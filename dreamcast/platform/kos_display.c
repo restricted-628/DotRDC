@@ -205,6 +205,17 @@ int dotr_native_world_install(const dotr_native_world_renderer_t *renderer) {
     return 0;
 }
 
+int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket) {
+    if(!ticket)
+        return -EINVAL;
+    if(!native_active || faulted || close_phase != OPEN)
+        return -ENODEV;
+    if(recording || pending_color)
+        return -EBUSY;
+    *ticket = last;
+    return 0;
+}
+
 int dotr_native_world_accepts(int mode) {
     return world_renderer && world_renderer->accepts(mode);
 }

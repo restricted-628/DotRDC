@@ -1,0 +1,77 @@
+#ifndef DOTR_PRACTICE_WORLD_FRAME_H
+#define DOTR_PRACTICE_WORLD_FRAME_H
+
+#include "practice_card_frame.h"
+#include "practice_hud_frame.h"
+#include "practice_stage_frame.h"
+
+typedef struct {
+    void *packets;
+    size_t capacity;
+} dotr_practice_frame_buffer_t;
+
+typedef struct {
+    dotr_practice_frame_buffer_t lists[DOTR_WORLD_LIST_COUNT];
+    dotr_practice_frame_buffer_t tint, preview_opaque, preview_cutout;
+} dotr_practice_frame_buffers_t;
+
+/* Snapshot and append the selected unit/effect producer while its game
+ * inputs are current, before DrawAllCard. Return a terminal error for
+ * any active producer the caller cannot render. No TA submission here. */
+typedef int (*dotr_practice_frame_actors_t)(void *context,
+                                          const dotr_practice_scene_frame_t *scene,
+                                          const dotr_practice_draw_view_t *view,
+                                          dotr_practice_model_work_t *work,
+                                          dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
+                                          const uint8_t fog_rgba[4]);
+
+typedef struct {
+    dotr_practice_scene_owner_t *scene;
+    dotr_duel_window_media_t *windows;
+    dotr_duel_hand_media_t *cards;
+    dotr_practice_card_frame_t *card_scratch;
+    dotr_practice_model_work_t *model_scratch;
+    dotr_practice_frame_actors_t actors;
+    void *actor_context;
+    uint32_t medium, back_generation;
+} dotr_practice_frame_sources_t;
+
+typedef struct {
+    dotr_practice_stage_frame_t stage;
+    dotr_practice_hud_frame_t hud;
+    dotr_practice_card_bank_t cards;
+    dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
+    dotr_field_packet_buffer_t ui;
+    dotr_practice_scene_owner_t *scene;
+    dotr_practice_card_frame_t *pending_cards;
+    uint32_t generation, medium;
+    int failure;
+    bool captured, ready, retiring;
+} dotr_practice_world_frame_t;
+
+/* Begin one game-frame snapshot after the current RhView has been applied.
+ * A partially captured failure can still hold resources. Call retire
+ * before reusing that bank. The five packet ranges are private through
+ * the last replay; model and RTT packet scratch serve only this capture. */
+int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
+                                     const dotr_practice_frame_sources_t *sources,
+                                     const dotr_practice_frame_buffers_t *buffers);
+
+/* Run from the world's prepare hook before publishing any bank. A retry
+ * advances its existing card request or RTT ticket. It does not recapture.
+ * Prior PVR work must be retired or identified by the supplied ticket. */
+int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
+                                       const dotr_duel_card_skin_view_t backs[2],
+                                       const pvr_render_ticket_t *preceding);
+
+/* Main display rendering is replayable. The display owns the returned
+ * ticket and retains the frame through its last render COMPLETE. */
+int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
+                                      const dotr_fade_color_t *fades, size_t fade_count,
+                                      pvr_render_ticket_t *ticket);
+
+/* Retire an unpublished frame, or a published frame after the display
+ * releases it. Optional close also frees idle per-bank RTT surfaces. */
+int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool close);
+
+#endif

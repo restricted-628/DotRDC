@@ -14,7 +14,7 @@ typedef struct {
     size_t tint_offset;
     uint32_t generation;
     uint8_t fog_rgba[4];
-    bool ready;
+    bool base_fog, after_stage, ready;
 } dotr_practice_stage_frame_t;
 
 /* Capture the native stage portion of a pending bank once, with the view
@@ -28,6 +28,19 @@ int dotr_practice_stage_frame_capture(dotr_practice_stage_frame_t *frame,
                                       dotr_practice_model_work_t *work,
                                       const dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
                                       void *color_packets, size_t color_capacity);
+
+/* Split at the original ModeDraw call. Capture the panel while the
+ * base stage and its selection are held, then capture walls and marks. */
+int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *frame,
+                                           const dotr_practice_scene_frame_t *scene,
+                                           const dotr_practice_draw_view_t *view,
+                                           dotr_practice_model_work_t *work,
+                                           const dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
+                                           void *color_packets, size_t color_capacity);
+int dotr_practice_stage_frame_capture_after(dotr_practice_stage_frame_t *frame,
+                                            const dotr_practice_scene_frame_t *scene,
+                                            const dotr_practice_draw_view_t *view,
+                                            dotr_practice_model_work_t *work);
 
 /* Continue the same capture after any pending tint RTT. Call on the
  * prepare path. The caller applies fog_rgba before the display scene. */

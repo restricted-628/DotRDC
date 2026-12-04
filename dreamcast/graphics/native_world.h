@@ -69,6 +69,11 @@ int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST
                                    const dotr_fade_color_t *fades, size_t fade_count,
                                    pvr_render_ticket_t *ticket);
 
+/* Read the exact preceding display submission for offscreen preparation.
+ * A zero id means the display has not submitted a tracked render yet.
+ * This copies the ticket and does not change display or render custody. */
+int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket);
+
 /* Console-style return: 0 on success, -1 and errno on refusal. The renderer
  * descriptor and all callbacks must remain valid until uninstalled. */
 int dotr_native_world_install(const dotr_native_world_renderer_t *renderer);

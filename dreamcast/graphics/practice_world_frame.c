@@ -1,0 +1,179 @@
+#include "practice_world_frame.h"
+
+#include <errno.h>
+
+static int refuse(dotr_practice_world_frame_t *frame, int status) {
+    frame->failure = status == -EAGAIN ? -EBUSY : status < 0 ? status : -EIO;
+    return frame->failure;
+}
+
+static bool buffers_valid(const dotr_practice_frame_buffers_t *buffers) {
+    const dotr_practice_frame_buffer_t all[] = {
+        buffers->lists[DOTR_WORLD_OPAQUE], buffers->lists[DOTR_WORLD_CUTOUT],
+        buffers->lists[DOTR_WORLD_ORDERED_FIELD], buffers->lists[DOTR_WORLD_SORTED_WORLD],
+        buffers->lists[DOTR_WORLD_ORDERED_UI], buffers->tint, buffers->preview_opaque, buffers->preview_cutout,
+    };
+    for(unsigned i = 0; i < sizeof(all) / sizeof(*all); ++i) {
+        const uintptr_t lo = (uintptr_t)all[i].packets;
+        const size_t bytes = all[i].capacity;
+        if(!lo || !bytes || ((lo | bytes) & 31u) || bytes > UINTPTR_MAX - lo)
+            return false;
+        for(unsigned j = 0; j < i; ++j) {
+            const uintptr_t other = (uintptr_t)all[j].packets;
+            if(lo < other + all[j].capacity && other < lo + bytes)
+                return false;
+        }
+    }
+    return true;
+}
+
+int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
+                                     const dotr_practice_frame_sources_t *sources,
+                                     const dotr_practice_frame_buffers_t *buffers) {
+    if(!frame || !sources || !buffers || !sources->scene || !sources->windows || !sources->cards ||
+       !sources->card_scratch || !sources->model_scratch || !sources->actors || !sources->medium ||
+       !buffers_valid(buffers))
+        return -EINVAL;
+    if(frame->retiring || frame->generation || frame->pending_cards ||
+       sources->card_scratch->bank || frame->cards.media)
+        return -EBUSY;
+
+    dotr_practice_scene_frame_t scene;
+    int status = dotr_practice_scene_acquire(sources->scene, sources->medium, &scene);
+    if(status < 0)
+        return status;
+    frame->scene = sources->scene;
+    frame->generation = scene.generation;
+    frame->medium = sources->medium;
+
+    dotr_practice_draw_view_t view;
+    status = dotr_practice_draw_capture_view(&view);
+    if(status < 0)
+        return refuse(frame, status);
+
+    dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS];
+    for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
+        spans[i] = (dotr_field_packet_buffer_t){buffers->lists[i].packets, buffers->lists[i].capacity, 0};
+
+    status = dotr_practice_stage_frame_capture_base(&frame->stage, &scene, &view, sources->model_scratch,
+                       spans, buffers->tint.packets, buffers->tint.capacity);
+    if(status < 0)
+        return refuse(frame, status);
+
+    status = dotr_practice_hud_frame_capture(&frame->hud, sources->windows, sources->medium,
+                       &scene, sources->model_scratch, buffers->preview_opaque.packets,
+                       buffers->preview_opaque.capacity, buffers->preview_cutout.packets,
+                       buffers->preview_cutout.capacity);
+    if(status < 0)
+        return refuse(frame, status);
+
+    status = dotr_practice_stage_frame_capture_after(&frame->stage, &scene, &view, sources->model_scratch);
+    if(status < 0)
+        return refuse(frame, status);
+    for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
+        spans[i].bytes = frame->stage.spans[i].bytes;
+    status = sources->actors(sources->actor_context, &scene, &view, sources->model_scratch,
+                             frame->stage.spans, frame->stage.fog_rgba);
+    if(status != 0)
+        return refuse(frame, status);
+    for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i) {
+        const dotr_field_packet_buffer_t *span = &frame->stage.spans[i];
+        if(span->packets != spans[i].packets || span->capacity != spans[i].capacity ||
+           span->bytes < spans[i].bytes || span->bytes > span->capacity || (span->bytes & 31u))
+            return refuse(frame, -EINVAL);
+    }
+
+    const dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
+    status = dotr_practice_cards_capture(sources->card_scratch, &frame->cards, sources->cards,
+                                        frame->hud.media.bases, &view.view, sources->medium,
+                                        sources->back_generation, field->packets, field->capacity, field->bytes);
+    if(status < 0)
+        return refuse(frame, status);
+    frame->pending_cards = sources->card_scratch;
+    const dotr_practice_frame_buffer_t *ui = &buffers->lists[DOTR_WORLD_ORDERED_UI];
+    frame->ui = (dotr_field_packet_buffer_t){ui->packets, ui->capacity, 0};
+    frame->captured = true;
+    return 0;
+}
+
+int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
+                                       const dotr_duel_card_skin_view_t backs[2],
+                                       const pvr_render_ticket_t *preceding) {
+    if(!frame || frame->retiring)
+        return -EINVAL;
+    if(frame->failure)
+        return frame->failure;
+    if(!frame->captured)
+        return -EINVAL;
+    if(frame->ready)
+        return 0;
+
+    int status;
+    if(frame->pending_cards) {
+        dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
+        status = dotr_practice_cards_prepare(frame->pending_cards, frame->medium, backs, &field->bytes);
+        if(status < 0)
+            return status == -EAGAIN ? status : refuse(frame, status);
+        frame->pending_cards = NULL;
+    }
+    status = dotr_practice_stage_frame_finish(&frame->stage, preceding, frame->spans);
+    if(status < 0)
+        return status == -EAGAIN ? status : refuse(frame, status);
+    status = dotr_practice_hud_frame_prepare(&frame->hud, preceding);
+    if(status < 0)
+        return status == -EAGAIN ? status : refuse(frame, status);
+    status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
+    if(status < 0)
+        return refuse(frame, status);
+    frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){frame->ui.packets, frame->ui.bytes};
+    frame->ready = true;
+    return 0;
+}
+
+int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
+                                      const dotr_fade_color_t *fades, size_t fade_count,
+                                      pvr_render_ticket_t *ticket) {
+    if(!frame || !frame->ready || frame->retiring || !ticket || fade_count > 2 || (fade_count && !fades))
+        return -EINVAL;
+    int status = dotr_practice_hud_frame_activate(&frame->hud);
+    if(status < 0)
+        return status;
+    const uint8_t *fog = frame->stage.fog_rgba;
+    pvr_fog_vertex_color(fog[0] / 255.0f, fog[1] / 255.0f, fog[2] / 255.0f);
+    return dotr_native_world_submit_spans(frame->spans, fades, fade_count, ticket);
+}
+
+int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool close) {
+    if(!frame)
+        return -EINVAL;
+    frame->retiring = true;
+    int status;
+    if(frame->pending_cards) {
+        status = dotr_practice_cards_discard(frame->pending_cards);
+        if(status < 0)
+            return status;
+        frame->pending_cards = NULL;
+    }
+    status = dotr_practice_hud_frame_retire(&frame->hud, close);
+    if(status < 0)
+        return status;
+    status = dotr_practice_stage_frame_retire(&frame->stage, close);
+    if(status < 0)
+        return status;
+    if(frame->cards.media) {
+        status = dotr_practice_card_bank_retire(&frame->cards);
+        if(status < 0)
+            return status;
+    }
+    if(frame->generation) {
+        status = dotr_practice_scene_release(frame->scene, frame->generation);
+        if(status < 0)
+            return status;
+        frame->generation = 0;
+    }
+    frame->scene = NULL;
+    frame->medium = 0;
+    frame->failure = 0;
+    frame->captured = frame->ready = frame->retiring = false;
+    return 0;
+}
