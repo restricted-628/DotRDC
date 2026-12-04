@@ -21,6 +21,7 @@ static Vector load_vector(const void *p) {
 #pragma GCC optimize ("Os")
 #endif
 #include <sh4zam/shz_vector.h>
+#include <sh4zam/shz_trig.h>
 
 static inline __attribute__((always_inline)) shz_vec4_t load_shz_vector(const void *src)
 {
@@ -62,6 +63,14 @@ void sceVu0TransMatrix(void *out, void *src, void *translation) {
     m[13] = translated.y;
     m[14] = translated.z;
     __builtin_memcpy(out,m,sizeof(m));
+}
+
+void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3])
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        const shz_sincos_t pair = shz_sincosu16((uint16_t)angles[axis]);
+        out[axis] = (dotr_geom_sincos_t){.sin = pair.sin, .cos = pair.cos};
+    }
 }
 
 void dotr_model_root_normal_basis(float *out, const float *position)
@@ -121,9 +130,13 @@ void sceVu0CopyMatrix(void *out, void *src) {
 }
 
 void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {
-    float m[16];
+    float scratch[16];
+    const float *m = matrix;
     Vector v=load_vector(src), result;
-    __builtin_memcpy(m,matrix,sizeof(m));
+    if (((uintptr_t)matrix & 3u) != 0) {
+        __builtin_memcpy(scratch, matrix, sizeof(scratch));
+        m = scratch;
+    }
     dotr_transform(m,v.lane,result.lane);
     __builtin_memcpy(out,&result,sizeof(result));
 }

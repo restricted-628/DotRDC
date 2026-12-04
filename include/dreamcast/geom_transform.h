@@ -7,4 +7,11 @@
  * The byte buffers need no additional alignment. Zero count touches nothing. */
 void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count);
 
+typedef struct {
+    float sin, cos;
+} dotr_geom_sincos_t;
+
+/* Three wrapped 16-bit angles, one full turn per 65536 units. */
+void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3]);
+
 #endif

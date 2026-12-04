@@ -384,12 +384,23 @@ void RhGeom_GetRotXYZMatrix(void *dst, void *src) {
     f32 cz;
     f32 sz;
 
+#if defined(DOTR_DREAMCAST) && defined(__sh__)
+    dotr_geom_sincos_t phase[3];
+    dotr_geom_sincos_xyz(phase, angles);
+    cx = phase[0].cos;
+    sx = phase[0].sin;
+    cy = phase[1].cos;
+    sy = phase[1].sin;
+    cz = phase[2].cos;
+    sz = phase[2].sin;
+#else
     cx = RhMath_CosI(angles[0]);
     sx = RhMath_SinI(angles[0]);
     cy = RhMath_CosI(angles[1]);
     sy = RhMath_SinI(angles[1]);
     cz = RhMath_CosI(angles[2]);
     sz = RhMath_SinI(angles[2]);
+#endif
     matrix[0] = cy * cz;
     matrix[4] = cz * (sx * sy) - cx * sz;
     matrix[8] = cz * (cx * sy) + sx * sz;

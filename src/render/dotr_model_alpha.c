@@ -29,13 +29,15 @@ dotr_model_alpha_view_t dotr_model_alpha_from_view(const dotr_model_view_t *view
 void dotr_model_alpha_accumulate(float sum[4], const float position[4],
                                   const float local_to_screen[16], uint16_t weight)
 {
-    shz_vec4_t projected, total;
     float xyzw[4];
     dotr_transform(local_to_screen, position, xyzw);
-    __builtin_memcpy(&projected, xyzw, sizeof(projected));
-    __builtin_memcpy(&total, sum, sizeof(total));
-    total = shz_vec4_add(total, shz_vec4_scale(projected, (int)weight * (1.0f / 4096.0f)));
-    __builtin_memcpy(sum, &total, sizeof(total));
+    const shz_vec4_t projected = shz_vec4_init(xyzw[0], xyzw[1], xyzw[2], xyzw[3]);
+    const shz_vec4_t total = shz_vec4_init(sum[0], sum[1], sum[2], sum[3]);
+    const shz_vec4_t next = shz_vec4_add(total, shz_vec4_scale(projected, weight * (1.0f / 4096.0f)));
+    sum[0] = next.x;
+    sum[1] = next.y;
+    sum[2] = next.z;
+    sum[3] = next.w;
 }
 
 uint32_t dotr_model_alpha_color(const dotr_model_material_record_t *material)

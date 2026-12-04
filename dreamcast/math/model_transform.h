@@ -2,10 +2,23 @@
 #define DOTR_MODEL_TRANSFORM_H
 
 #include <stdint.h>
-#include <sh4zam/shz_vector.h>
+#include <sh4zam/shz_matrix.h>
 
 static shz_vec4_t project(const float matrix[4][4], shz_vec4_t v)
 {
+#if SHZ_BACKEND == SHZ_SH4
+    /* Joint palettes and method parameters guarantee float alignment.
+       The SH4ZAM matrix type requires eight-byte alignment. */
+    shz_mat4x4_t aligned;
+    const shz_mat4x4_t *transform;
+    if (((uintptr_t)matrix & (_Alignof(shz_mat4x4_t) - 1u)) == 0) {
+        transform = (const void *)matrix;
+    } else {
+        __builtin_memcpy(&aligned, matrix, sizeof(aligned));
+        transform = &aligned;
+    }
+    return shz_mat4x4_transform_vec4(transform, v);
+#else
     shz_vec4_t c0, c1, c2, c3;
     __builtin_memcpy(&c0, matrix[0], sizeof(c0));
     __builtin_memcpy(&c1, matrix[1], sizeof(c1));
@@ -14,6 +27,7 @@ static shz_vec4_t project(const float matrix[4][4], shz_vec4_t v)
     shz_vec4_t sum = shz_vec4_add(shz_vec4_scale(c0, v.x), shz_vec4_scale(c1, v.y));
     sum = shz_vec4_add(sum, shz_vec4_scale(c2, v.z));
     return shz_vec4_add(sum, shz_vec4_scale(c3, v.w));
+#endif
 }
 
 static shz_vec3_t direct_rgb(const float basis[3][3], const int16_t normal[3])
