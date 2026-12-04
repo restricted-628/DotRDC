@@ -2,6 +2,7 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/model_draw_inputs.h"
 #include "dreamcast/model_placement.h"
@@ -6091,6 +6092,31 @@ s32 SzModel_SetFilter(s32 index, s32 filterMode, void *color) {
     }
     return 1;
 }
+
+#ifdef DOTR_DREAMCAST
+bool dotr_szmodel_capture_unit_filter(int slot, dotr_duel_unit_filter_t *out) {
+    if (!out || slot < 0 || slot >= 0x54 || !modelSlots[slot])
+        return false;
+    const Obj_0031ABB0 *obj = modelSlots[slot];
+    const u8 *bytes = (const u8 *)obj;
+    const Flags_001F2860 *filter = (const void *)(bytes + 0x1F8);
+    const u8 overlay_mode = filter->mode;
+    const u8 raw_alpha = obj->pad040[0xF3];
+    u8 alpha = 0;
+    if (overlay_mode && raw_alpha) {
+        f32 gain;
+        __builtin_memcpy(&gain, bytes + 0x128, sizeof(gain));
+        alpha = (u8)func_001A23B0((f32)raw_alpha * gain);
+    }
+    *out = (dotr_duel_unit_filter_t) {
+        .overlay_rgb = {obj->pad040[0xF2], obj->pad040[0xF1], obj->pad040[0xF0]},
+        .overlay_raw_alpha = raw_alpha, .overlay_alpha = alpha, .overlay_mode = overlay_mode,
+        .composite_rgba = {obj->pad040[0xEE], obj->pad040[0xED], obj->pad040[0xEC], obj->pad040[0xEF]},
+        .composite_mode = filter->low,
+    };
+    return true;
+}
+#endif
 
 /* The model number loaded in slot `index`. */
 s16 SzModel_GetModelNo(s32 index) {

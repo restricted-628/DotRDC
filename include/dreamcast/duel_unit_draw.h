@@ -1,7 +1,18 @@
 #ifndef DOTR_DUEL_UNIT_DRAW_H
 #define DOTR_DUEL_UNIT_DRAW_H
 
+#include <stdbool.h>
 #include <stdint.h>
+
+typedef struct {
+    uint8_t overlay_rgb[3], overlay_raw_alpha, overlay_alpha, overlay_mode;
+    uint8_t composite_rgba[4], composite_mode;
+} dotr_duel_unit_filter_t;
+
+/* Sample within the synchronous unit draw callback while its temporary
+ * filter is still installed. A nonzero overlay mode and raw alpha
+ * require the original offscreen route even if overlay_alpha rounds to zero. */
+bool dotr_szmodel_capture_unit_filter(int slot, dotr_duel_unit_filter_t *out);
 
 /* Consume one authored model invocation while its current filter remains
  * active. Optional overrides borrow three components for this call.
