@@ -957,18 +957,7 @@ void RhGeom_RoationComplexInterpolate(s32 *out, s32 *from, s32 *to, f32 weight0,
     out[2] = (((s32)(start[2] * weight0 + end[pick][2] * weight1) & 0xFFFFF) + 8) >> 4;
 }
 
-#ifdef DOTR_DREAMCAST
-static _Alignas(16) f32 camera_axes[3][4];
-#define vecX camera_axes[0][0]
-#define D_003269F4 camera_axes[0][1]
-#define D_003269F8 camera_axes[0][2]
-#define vecY camera_axes[1][0]
-#define D_00326A04 camera_axes[1][1]
-#define D_00326A08 camera_axes[1][2]
-#define vecZ camera_axes[2][0]
-#define D_00326A14 camera_axes[2][1]
-#define D_00326A18 camera_axes[2][2]
-#else
+#ifndef DOTR_DREAMCAST
 extern f32 vecX;
 extern f32 D_003269F4;
 extern f32 D_003269F8;
@@ -990,6 +979,11 @@ typedef union Matrix_0020D5E0 {
     __int128 q[4];
 } Matrix_0020D5E0;
 
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
+
 /* Scales a vector to length 1. */
 static inline void normalize_0020D5E0(f32 *dest, f32 *src) {
     f32 length;
@@ -998,7 +992,9 @@ static inline void normalize_0020D5E0(f32 *dest, f32 *src) {
     dest[0] = src[0] / length;
     dest[1] = src[1] / length;
     dest[2] = src[2] / length;
+#ifndef DOTR_DREAMCAST
     dest[3] = src[3];
+#endif
 }
 
 /* The camera matrix for a camera at `eye` looking at `target`, rolled by `roll`, into `out`. */
@@ -1006,17 +1002,28 @@ void RhGeom_CreateCameraMatrix2(f32 *out, f32 *eye, f32 *target, s32 roll) {
     Angles_0020D5E0 angles;
     Matrix_0020D5E0 matrix;
 
+#ifdef DOTR_DREAMCAST
+    const f32 x = target[0], y = target[1], z = target[2];
+    f32 right[3] = {z, 0.0f, -x};
+    f32 up[3] = {-y*x, x*x + z*z, -y*z};
+    f32 forward[3] = {x, y, z};
+    normalize_0020D5E0(right, right);
+    normalize_0020D5E0(up, up);
+    normalize_0020D5E0(forward, forward);
+    for (int i = 0; i < 3; ++i) {
+        out[i] = -right[i];
+        out[4+i] = -up[i];
+        out[8+i] = forward[i];
+    }
+    out[3] = out[7] = out[11] = 0.0f;
+#else
     vecX = target[2];
     D_003269F4 = 0.0f;
     D_003269F8 = -target[0];
     vecY = -target[1] * target[0];
     D_00326A04 = target[0] * target[0] + target[2] * target[2];
     D_00326A08 = -target[1] * target[2];
-#ifdef DOTR_DREAMCAST
-    __builtin_memcpy(camera_axes[2],target,16);
-#else
     *(__int128 *)&vecZ = *(__int128 *)target;
-#endif
     normalize_0020D5E0(&vecX, &vecX);
     normalize_0020D5E0(&vecY, &vecY);
     normalize_0020D5E0(&vecZ, &vecZ);
@@ -1032,6 +1039,7 @@ void RhGeom_CreateCameraMatrix2(f32 *out, f32 *eye, f32 *target, s32 roll) {
     out[9] = D_00326A14;
     out[10] = D_00326A18;
     out[11] = 0.0f;
+#endif
     out[12] = eye[0];
     out[13] = eye[1];
     out[14] = eye[2];
@@ -1043,6 +1051,9 @@ void RhGeom_CreateCameraMatrix2(f32 *out, f32 *eye, f32 *target, s32 roll) {
     RhGeom_MulMatrix(out, &matrix);
     RhGeom_InvertMatrix(out, out);
 }
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 /* The projection matrix for the screen distance, aspect, clip and screen offsets into `out`. */
 void RhGeom_GetScreenMatrix(f32 *out, f32 fparg0, f32 fparg1, f32 fparg2, f32 fparg3, f32 fparg4, f32 fparg5, f32 fparg6, f32 fparg7, f32 arg_sp0) {

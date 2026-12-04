@@ -3,6 +3,7 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/model_view.h"
 #include "dreamcast/model_volume.h"
 #include "dreamcast/practice_camera_state.h"
 #endif
@@ -610,6 +611,35 @@ void RhView_GetViewScreenMatrix(void *dst) {
 }
 
 #ifdef DOTR_DREAMCAST
+int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
+    if (!out || (u32)viewStackIndex >= 2)
+        return 0;
+
+    const Entry_0020DDB0 *view = &viewStack[viewStackIndex];
+    /* RhGeom_InvertMatrix leaves its output untouched on a zero determinant. */
+    _Alignas(16) f32 inverse[16] = {[1] = __builtin_nanf(""), [5] = __builtin_nanf(""),
+                                  [9] = __builtin_nanf(""), [13] = __builtin_nanf("")};
+    RhGeom_InvertMatrix(inverse, (void *)view);
+    for (int col = 0; col < 4; ++col)
+        if (!__builtin_isfinite(inverse[4*col+1]))
+            return 0;
+
+    s32 gs_x, gs_y;
+    RhBase_GetScreenCenter(&gs_x, &gs_y);
+    RhView_GetWorldViewMatrix(out->world_to_view);
+    RhView_GetViewScreenMatrix(out->view_to_gs);
+    for (int col = 0; col < 4; ++col)
+        out->gs_to_world_y[col] = inverse[4*col+1];
+    out->gs_origin_x = (f32)gs_x - view->width / 2.0f;
+    out->gs_origin_y = (f32)gs_y - view->height / 2.0f;
+    out->width = view->width;
+    out->height = view->height;
+    out->focal_distance = view->unk160;
+    out->near_depth = view->unk16C;
+    out->far_depth = view->farZ;
+    return 1;
+}
+
 int dotr_rhview_capture_practice(dotr_practice_camera_state_t *out) {
     s32 gs_x, gs_y;
     f32 inverse[4][4];
