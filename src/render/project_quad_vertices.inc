@@ -37,8 +37,8 @@ s32 Ex3d_RotTransPersAuto(void *points, void *work, void *transform, void *packe
                 output[1] < 0.0f || !(output[1] <= 4095.0f)) {
                 return 0;
             }
-            dotr_store_projected_xyz(vertex, func_001A23B0(16.0f * output[0]),
-                                     func_001A23B0(16.0f * output[1]), func_001A23B0(output[2]));
+            dotr_store_projected_xyz(vertex, (s32)(16.0f * output[0]),
+                                     (s32)(16.0f * output[1]), (s32)output[2]);
             sum += output[3];
             output += 4;
         }

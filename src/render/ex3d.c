@@ -53,9 +53,10 @@ s32 Ex3d_RotTransPers(void *point, void *matrix, void *out, f32 *outW) {
         return 0;
     }
 #ifdef DOTR_DREAMCAST
-    u16 x = func_001A23B0(16.0f * v.x);
-    u16 y = func_001A23B0(16.0f * v.y);
-    u32 z = func_001A23B0(v.z);
+    /* The range gate makes each conversion valid as a signed FTRC. */
+    u16 x = (s32)(16.0f * v.x);
+    u16 y = (s32)(16.0f * v.y);
+    u32 z = (s32)v.z;
     dotr_store_projected_xyz(out, x, y, z);
 #else
     ((Xyz_00205440 *)out)->xy.x = func_001A23B0(16.0f * v.x);
@@ -187,6 +188,13 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
     }
 #ifdef DOTR_DREAMCAST
     dotr_geom_transform_batch(vertices, matrix, src, vertex_count);
+    /* Legacy packet writes can overlap the work array. Only the disjoint
+       route can reuse the already range-checked Y and Z values. */
+    const uintptr_t packet_address = (uintptr_t)packet;
+    const uintptr_t work_address = (uintptr_t)work;
+    const int separate = packet_address >= work_address
+        ? packet_address - work_address >= (u32)vertex_count * 16u
+        : work_address - packet_address >= 16u + (u32)count * 8u;
 #else
     RhGeom_PushMatrix((s32)matrix);
     RhGeom_MulMatrixVectorArray(vertices, 0, src, vertex_count);
@@ -222,9 +230,19 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
                 (y = vertices[1]) < 0.0f || !(y <= 4095.0f)) {
                 return 0;
             }
-            *(s16 *)(entry + 0) = func_001A23B0(16.0f * x);
-            *(s16 *)(entry + 2) = func_001A23B0(16.0f * vertices[1]);
-            ((Packed_002058D0 *)entry)->z = func_001A23B0(vertices[2]);
+#ifdef DOTR_DREAMCAST
+            if (separate) {
+                *(s16 *)(entry + 0) = (s32)(16.0f * x);
+                *(s16 *)(entry + 2) = (s32)(16.0f * y);
+                ((Packed_002058D0 *)entry)->z = (s32)z;
+            } else {
+#endif
+                *(s16 *)(entry + 0) = func_001A23B0(16.0f * x);
+                *(s16 *)(entry + 2) = func_001A23B0(16.0f * vertices[1]);
+                ((Packed_002058D0 *)entry)->z = func_001A23B0(vertices[2]);
+#ifdef DOTR_DREAMCAST
+            }
+#endif
             total += vertices[3];
             vertices += 4;
             break;
