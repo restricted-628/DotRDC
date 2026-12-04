@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/file_disc.h"
+#include "dreamcast/model_motion_state.h"
 #include "model_pack_dc.h"
 #include "dreamcast/title_rose.h"
 #include "dotr_resident_aliases.generated.h"
@@ -3473,6 +3474,45 @@ typedef struct {
     f32 values[4];
     u8 pad40[0x10];
 } Model_001EE6C0;
+
+#ifdef DOTR_DREAMCAST
+static dotr_model_motion_state_t dotr_szmodel_motion(const Obj_0031ABB0 *obj) {
+    dotr_model_motion_state_t result = {
+        .kind = DOTR_MODEL_REST,
+        .clip = {-1, -1},
+        .weight = {1.0f, 0.0f},
+    };
+    const int first = obj->lv[0];
+    if (first < 0 || first >= 8 || !obj->slots[first])
+        return result;
+
+    result.kind = DOTR_MODEL_FLOAT;
+    result.clip[0] = first;
+    __builtin_memcpy(&result.frame[0], &obj->slots[9], 4);
+    __builtin_memcpy(&result.weight[0], &obj->slots[10], 4);
+    const int second = obj->lv[1];
+    if (second >= 0 && second < 8 && second != first && obj->slots[second]) {
+        result.kind = DOTR_MODEL_BLEND;
+        result.clip[1] = second;
+        __builtin_memcpy(&result.frame[1], &obj->slots[12], 4);
+        __builtin_memcpy(&result.weight[1], &obj->slots[13], 4);
+    }
+    return result;
+}
+
+int dotr_szmodel_capture_motion(int slot, dotr_model_motion_state_t *out) {
+    if (!out || slot < 0 || slot >= 0x54)
+        return 0;
+    const Obj_0031ABB0 *obj = modelSlots[slot];
+    if (!obj)
+        return 0;
+    if (!*(const void *const *)((const u8 *)obj + 0x138) ||
+        !*(const void *const *)((const u8 *)obj + 0x13C))
+        return 0;
+    *out = dotr_szmodel_motion(obj);
+    return 1;
+}
+#endif
 typedef struct {
     u16 count, type;
     s32 pad04;
@@ -3695,6 +3735,24 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
         modelDrawCache = *(s32 *)((u8 *)obj + 0x138);
     }
     {
+#ifdef DOTR_DREAMCAST
+        const dotr_model_motion_state_t motion = dotr_szmodel_motion(obj);
+        RhMem_FillMemory4(&model, 0, 0x18);
+        model.model = *(s32 *)((u8 *)obj + 0x138);
+        if (motion.kind != DOTR_MODEL_REST) {
+            model.flags0.b2 = 1;
+            model.flags0.b4 = 1;
+            model.slot0 = obj->slots[motion.clip[0]];
+            model.value0 = motion.frame[0];
+            model.value2 = motion.weight[0];
+        }
+        if (motion.kind == DOTR_MODEL_BLEND) {
+            model.flags0.b3 = 1;
+            model.slot1 = obj->slots[motion.clip[1]];
+            model.value1 = motion.frame[1];
+            model.value3 = motion.weight[1];
+        }
+#else
         s8 *lv = &obj->lv[0];
         s8 *lvNext = &obj->lv[1];
         f32 *slotpos = (f32 *)&obj->slots[8];
@@ -3714,6 +3772,7 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
                 model.value3 = slotpos2[2];
             }
         }
+#endif
     }
     if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b7) {
         model.flags0.b1 = SzView_IsFogZ(0, *(s8 *)((u8 *)obj + 0x1F3));
