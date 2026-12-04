@@ -13,6 +13,7 @@ from resident_names import emit
 from native_components import build as build_native_components
 
 ROOT = Path(__file__).resolve().parents[1]
+PS2_VU_SOURCES = {Path("src/sdk/libvu0_1.c"), Path("src/sdk/libvu0_2.c")}
 FLAGS = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O0",
          "-ffreestanding", "-fno-strict-aliasing", "-fkeep-static-functions",
          "-fdiagnostics-color=never", "-Werror=return-local-addr",
@@ -114,7 +115,9 @@ def run():
         movie=dict(object="kos_movie.o",archives={str(p):digest(p) for p in
                    (libs/"libSFD.a",support/"libsh4zam.a",support/"libkallisti.a")},
                    headers={str(p):digest(p) for p in sorted((stage/"include/kosdec").glob("*.h"))})
-    sources = sorted(p.relative_to(ROOT) for p in (ROOT / "src").rglob("*.c"))
+    all_sources = {p.relative_to(ROOT) for p in (ROOT / "src").rglob("*.c")}
+    excluded_ps2_vu = sorted(all_sources & PS2_VU_SOURCES)
+    sources = sorted(all_sources - PS2_VU_SOURCES)
     if args.stock_overlay_pilot:
         from effects.build_pilot_members import PAIR
         sources = [p for p in sources if p.parts[1] != "mod" or p.stem in PAIR]
@@ -295,6 +298,7 @@ def run():
                   disc_map_sha256=hashlib.sha256((dest/"disc_map.c").read_bytes()).hexdigest()
                                   if entries is not None else None,
                   stock_overlay_pilot=args.stock_overlay_pilot,
+                  ps2_vu_excluded=[p.as_posix() for p in excluded_ps2_vu],
                   module_tables=module_tables, totals=totals, units=rows)
     (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(totals, flush=True)

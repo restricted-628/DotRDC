@@ -1,6 +1,7 @@
 /* Native SH-4 implementation of full-vector operations. The EE routines
  * load every input quadword before storing, including on in-place calls. */
 #include "dreamcast/matrix_math.h"
+#include "dreamcast/model_normal.h"
 
 /* Copy through aligned locals. The caller's byte spans may overlap. */
 typedef struct { float lane[4]; } Vector;
@@ -60,6 +61,25 @@ void sceVu0TransMatrix(void *out, void *src, void *translation) {
     m[13] = translated.y;
     m[14] = translated.z;
     __builtin_memcpy(out,m,sizeof(m));
+}
+
+void dotr_model_root_normal_basis(float *out, const float *position)
+{
+    extern float func_001A6C60(float);
+    for (int col = 0; col < 3; ++col, out += 4, position += 4) {
+        const shz_vec3_t axis = shz_vec3_init(position[0], position[1], position[2]);
+        const shz_vec3_t squares = shz_vec3_mul(axis, axis);
+        const float squared = (squares.x + squares.y) + squares.z;
+        /* The authored VU reciprocal square root saturates at zero. */
+        const float inverse = squared == 0.0f
+            ? 0x1.fffffep127f
+            : (1.0f / 32760.0f) / func_001A6C60(squared);
+        const shz_vec3_t normal = shz_vec3_scale(axis, inverse);
+        out[0] = normal.x;
+        out[1] = normal.y;
+        out[2] = normal.z;
+        out[3] = 0.0f;
+    }
 }
 
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)

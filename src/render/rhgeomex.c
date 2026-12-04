@@ -4,19 +4,13 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/geom_state.h"
+#include "dreamcast/model_normal.h"
 /* vf24..27: the first three columns are the normal basis. The fourth is
  * saved by the extended stack but is not in the seven-column GetMatrix. */
 static _Alignas(16) f32 light_basis[16];
 static f32 last_stack_tail[4];
 void RhGeomEx_SetMatrixForPointLight(void) {
-    for (int c=0;c<3;++c) {
-        const f32 *v=dotr_geom_current+4*c;
-        f32 squared=(v[0]*v[0]+v[1]*v[1])+v[2]*v[2];
-        /* VU reciprocal sqrt of zero saturates; a zero axis stays zero. */
-        f32 q=squared==0.0f ? 0x1.fffffep127f : (1.0f/32760.0f)/func_001A6C60(squared);
-        for (int r=0;r<3;++r) light_basis[4*c+r]=v[r]*q;
-        light_basis[4*c+3]=0.0f;
-    }
+    dotr_model_root_normal_basis(light_basis, dotr_geom_current);
 }
 void RhGeomEx_SetMatrixForStraightLight(void *lights) {
     RhGeomEx_SetMatrixForPointLight();
