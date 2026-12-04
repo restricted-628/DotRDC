@@ -4,6 +4,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/card_popup.h"
+#include "dreamcast/duel_player_panels.h"
 /* Use the callee's SH-4 prototype, not EE register-class declarations. */
 #define WINDOW_EE(...)
 #define WINDOW_WORD(p) ((s32)(p))
@@ -926,6 +927,77 @@ struct DotrWindowControl {
 };
 extern struct DotrWindowControl D_00317490_b;
 #ifdef DOTR_DREAMCAST
+static bool advance_duel_window(struct DotrWindowControl *window) {
+    if (window->unknown_d67_bit_1)
+        return false;
+    bool toward_visible = window->unknown_d67_bit_0;
+    int step = 8;
+    if ((window->unknown_d67_bit_2 || window->unknown_d45 || window->unknown_d47 || window->unknown_d48) &&
+        !window->unknown_d65_bit_4) {
+        toward_visible = true;
+        step = 16;
+    }
+    if (toward_visible) {
+        int slide = window->slide - step;
+        window->slide = slide > 0 ? slide : 0;
+    } else {
+        int slide = window->slide + step;
+        window->slide = slide < 128 ? slide : 128;
+        if (window->slide == 128) {
+            window->side = window->unknown_d54;
+            window->unknown_d3d = window->unknown_d53;
+            window->unknown_d67_bit_0 = window->unknown_d66_bit_7;
+            const struct DotrWindowSide *side = &window->sides[window->side];
+            window->x = side->x;
+            window->y = side->y;
+        }
+    }
+    return window->slide != 128;
+}
+
+static bool reveal_duel_panel_counts(unsigned side, unsigned window_side, const bool human[2]) {
+    return (!human[0] && !human[1]) || human[window_side] == (side == window_side);
+}
+
+static int panel_portrait_row(unsigned side) {
+    const int leader = SzData_GetLeader(side, SzData_GetCurrentDeck(side));
+    if (leader == 999)
+        return -1;
+    const int alternate = SzData_ExchSpecial(side, leader);
+    return alternate == leader ? leader : alternate - 0xAB;
+}
+
+void dotr_duel_player_panel_portraits(int16_t rows[2]) {
+    for (unsigned side = 0; side < 2; ++side)
+        rows[side] = panel_portrait_row(side);
+}
+
+int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out) {
+    if (!out)
+        return -1;
+    struct DotrWindowControl *window = &D_00317490_b;
+    if (!advance_duel_window(window))
+        return 0;
+    const bool human[2] = {SzDuel_GetPlayer(0) >= 100, SzDuel_GetPlayer(1) >= 100};
+    dotr_duel_player_panels_t captured = {.side = window->side, .slide = window->slide};
+    for (unsigned side = 0; side < 2; ++side) {
+        const DuelPlayer *player = &duelState.s.players[side];
+        dotr_duel_player_panel_t *panel = &captured.panels[side];
+        panel->life_points = player->lifePoints;
+        panel->reveal_counts = reveal_duel_panel_counts(side, window->side, human);
+        panel->human = player->duelistId >= 100;
+        panel->deck = SzDuel_GetDeckCount(side);
+        panel->portrait_row = panel_portrait_row(side);
+        if (panel->reveal_counts) {
+            panel->power = player->summonPower;
+            panel->monsters = SzDuel_GetUnitMonsterCount(side);
+            panel->spells = SzDuel_GetUnitSpellCount(side);
+        }
+    }
+    *out = captured;
+    return 1;
+}
+
 #define func_001B3790_b(p,c,k,f,x,y) lSzDuel_DrawWindow_FieldPiece_Pipe(p,c,k,x,y,f)
 #define func_001DF540_b(s,i) ((struct DotrWindowUnit *)SzDuel_GetUnit(s,i))
 #define func_001E36E0_b(x,y) ((struct DotrWindowUnit *)SzDuel_GetMapUnit(x,y))
@@ -959,9 +1031,11 @@ int SzDuel_DrawWindow_Pipe(int cursor)
     struct DotrWindowSide *side;
     long first = 1;
     int adv2;
+#ifndef DOTR_DREAMCAST
     int closing = D_00317490_b.unknown_d67_bit_0;
     int step = 8;
     struct DotrWindowSide *s;
+#endif
     int v;
     int a;
     int px;
@@ -969,6 +1043,10 @@ int SzDuel_DrawWindow_Pipe(int cursor)
     int c2;
     int py;
 
+#ifdef DOTR_DREAMCAST
+    if (!advance_duel_window(g))
+        return cursor;
+#else
     if (D_00317490_b.unknown_d67_bit_1) {
         return cursor;
     }
@@ -996,6 +1074,7 @@ int SzDuel_DrawWindow_Pipe(int cursor)
     if (g->slide == 128) {
         return cursor;
     }
+#endif
     off = g->slide << 7 >> 7;
     side = &g->sides[g->side];
     SzDuel_SetWindowDefPrioZ(0xfffff8);
@@ -1156,6 +1235,10 @@ s32 lSzDuel_DrawWindow_PlayerInfo_Pipe(s32 packet, s32 side, s32 x, s32 y, s32 v
     } else {
         lowLevel = 0;
     }
+#ifdef DOTR_DREAMCAST
+    const bool human[2] = {SzDuel_GetPlayer(0) >= 100, SzDuel_GetPlayer(1) >= 100};
+    hidden = !reveal_duel_panel_counts(side, data[0xD3C], human);
+#else
     if (SzDuel_GetPlayer(0) < 100 && SzDuel_GetPlayer(1) < 100) {
         hidden = 0;
     } else {
@@ -1167,6 +1250,7 @@ s32 lSzDuel_DrawWindow_PlayerInfo_Pipe(s32 packet, s32 side, s32 x, s32 y, s32 v
             hidden = 0;
         }
     }
+#endif
     packet = lSzDuel_DrawWindow_Frame_Pipe(packet, side, side, 0, x - 13, y - 15, 37, 13, 1);
     iconX = x + 3 + (side != 0 ? 1 : 127);
     iconY = y + 4;

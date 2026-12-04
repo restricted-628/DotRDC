@@ -10,7 +10,8 @@ GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
             "gallery_texture", "title_assets", "picture_draw", "model_texture_motion",
             "title_draw", "title_rose_mesh", "title_rose_light", "title_rose_layers",
             "title_media", "title_room", "loading_draw", "loading_room",
-            "duel_window_assets", "duel_window_media", "duel_window_icon")
+            "duel_window_assets", "duel_window_media", "duel_window_icon",
+            "duel_player_panel_draw")
 STORAGE = ("card_frame_io", "card_text_io", "model_range", "vram_read",
            "gallery_queue", "gallery_window", "title_io", "starter_portraits",
            "gallery_details", "gallery_reincarnation", "gallery_texture_source",
@@ -19,7 +20,7 @@ MATH = ("model_draw_bounds", "model_palette", "model_point", "model_strip",
         "model_vertex", "practice_field_math", "practice_projection")
 
 
-def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers):
+def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers, original_disc):
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -62,6 +63,14 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                        cwd=root, check=True)
         generated.append(prepare)
     shutil.copyfile(ranges, dest / "title_rose_ranges.generated.h")
+    panel_cooker = Path("dreamcast/graphics/tools/prepare_duel_panel_layout.py")
+    panel_layout = dest / "duel_panel_layout.inc"
+    subprocess.run([sys.executable, "-B", panel_cooker, original_disc.resolve(strict=True),
+                    panel_layout], cwd=root, check=True)
+    generated.append(panel_cooker)
+    panel_layout_hash = digest(panel_layout)
+    if panel_layout_hash != "142acd6917e7b509903caf8a37290b5b52c6d51c40225860b20dfef29c104f65":
+        raise ValueError("duel panel layout does not match the authored NTSC-U table")
     disc.update({
         "MODEL/TROSES.BIN": digest(package),
         "MODEL/TITLESTA.BIN": "4dc0c0bfbc76c502161500d4f75a6f38172e9d7d176e5b796b4660a2fa8f86a3",
@@ -87,5 +96,6 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
+                duel_panel_layout_sha256=panel_layout_hash,
                 sdk_sha256={"addons/libkosoverlay/sha256.c": digest(overlay / "sha256.c"),
                             "addons/libkosoverlay/sha256.h": digest(overlay / "sha256.h")}), [*generated, *sources]

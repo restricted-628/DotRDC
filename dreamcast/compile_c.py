@@ -140,7 +140,7 @@ def run():
     if args.kos_base:
         native_scene, native_sources = build_native_components(
             ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
-            args.rose_assets, args.title_scene, sh4zam_headers)
+            args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc)
         for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
                             *(["-DDOTR_DC_FLYCAST_BANK_REUSE"] if args.flycast_bank_reuse and
@@ -251,7 +251,8 @@ def run():
         inputs.extend((ROOT/"dreamcast/native_components.py", dest/"card_assets.generated.h",
                        dest/"title_chunks.h"))
         inputs.extend(dest/name for name in ("title_roses.generated.h", "title_draw.generated.h",
-                                               "title_rose_ranges.generated.h", "loading.generated.h"))
+                                               "title_rose_ranges.generated.h", "loading.generated.h",
+                                               "duel_panel_layout.inc"))
         for component in ("graphics", "storage"):
             inputs.extend(p for p in (ROOT/"dreamcast"/component).glob("*")
                           if p.suffix in (".h", ".inc"))

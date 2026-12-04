@@ -1,7 +1,16 @@
 #include "duel_window_media.h"
+#include "duel_panel_ranges.h"
 
+#include <dc/sq.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
+
+static const int16_t practice_portrait_rows[2] = {60, 0};
+_Static_assert((unsigned)DOTR_DUEL_PANEL_STAGING_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
+               "one scratch serves both named HUD files");
+_Static_assert(sizeof(((dotr_duel_window_media_t *)0)->digit_palette) ==
+               DOTR_DUEL_PANEL_PALETTE_BYTES, "digit palette size");
 
 int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t medium, unsigned first_bank) {
     if(!owner || !medium || first_bank > 2)
@@ -22,6 +31,26 @@ int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t mediu
     return 0;
 }
 
+int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint32_t medium,
+                                         unsigned first_bank, unsigned digit_bank,
+                                         const int16_t portrait_rows[2]) {
+    if(!portrait_rows || first_bank > 2 || digit_bank > 63 ||
+       digit_bank / 16 == first_bank || digit_bank / 16 == first_bank + 1)
+        return -EINVAL;
+    if(memcmp(portrait_rows, practice_portrait_rows, sizeof(practice_portrait_rows)))
+        return -ENOENT;
+    int status = dotr_duel_window_media_begin(owner, medium, first_bank);
+    if(!status) {
+        owner->with_panels = true;
+        owner->digit_bank = digit_bank;
+    }
+    return status;
+}
+
+static unsigned media_chunks(const dotr_duel_window_media_t *owner) {
+    return DOTR_DUEL_HUD_CHUNKS + (owner->with_panels ? DOTR_DUEL_PANEL_RANGE_COUNT : 0);
+}
+
 static int release_chunk(dotr_duel_window_media_t *owner) {
     const int status = dotr_model_release(&owner->reader, owner->transfer);
     if(!status) {
@@ -31,18 +60,51 @@ static int release_chunk(dotr_duel_window_media_t *owner) {
     return status;
 }
 
-static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+    if(owner->chunk < DOTR_DUEL_HUD_CHUNKS)
+        return dotr_duel_hud_begin(&owner->reader, owner->chunk, owner->staging,
+                                   DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+    const unsigned member = owner->chunk - DOTR_DUEL_HUD_CHUNKS;
+    return dotr_model_begin(&owner->reader, dotr_duel_panel_path, DOTR_DUEL_PANEL_FILE_BYTES,
+                            &dotr_duel_panel_ranges[member], owner->staging,
+                            DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+}
+
+static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const void *data,
+                         size_t bytes) {
+    if(member == DOTR_DUEL_PANEL_PALETTE) {
+        memcpy(owner->digit_palette, data, DOTR_DUEL_PANEL_PALETTE_BYTES);
+        return 0;
+    }
+    const bool digits = member == DOTR_DUEL_PANEL_DIGITS;
+    pvr_txr_surface_t *surface = digits ? &owner->digits : &owner->portraits;
+    const pvr_txr_surface_format_t format = digits ? PVR_TXR_SURFACE_PAL4BPP : PVR_TXR_SURFACE_ARGB1555;
+    if(pvr_txr_surface_alloc(surface, 128, digits ? 64 : 32, format, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return errno ? -errno : -EIO;
+    if(!sq_lock(surface->vram))
+        return errno ? -errno : -EIO;
+    const int transfer = pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_SQ);
+    const int status = transfer < 0 ? (errno ? -errno : -EIO) : 0;
+    sq_wait();
+    sq_unlock();
+    return status;
+}
+
+static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
+    if(owner->chunk >= DOTR_DUEL_HUD_CHUNKS)
+        return consume_panel(owner, owner->chunk - DOTR_DUEL_HUD_CHUNKS, data, bytes);
     const dotr_duel_hud_chunk_t *chunk = dotr_duel_hud_chunk(owner->chunk);
-    if(!chunk)
-        return -EINVAL;
-    int status;
+    return dotr_duel_windows_write(&owner->assets, owner->generation, owner->medium,
+                                   chunk->member, chunk->destination_offset, data, bytes);
+}
+
+static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
     if(!owner->transfer) {
-        status = dotr_duel_hud_begin(&owner->reader, owner->chunk, owner->staging,
-                                     DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+        int status = start_chunk(owner, verify);
         if(status < 0)
             return status;
     }
-    status = dotr_model_poll(&owner->reader, owner->transfer);
+    int status = dotr_model_poll(&owner->reader, owner->transfer);
     if(status < 0)
         return status;
 
@@ -52,8 +114,7 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
     if(status < 0)
         return status;
     owner->reader_leased = true;
-    const int copied = dotr_duel_windows_write(&owner->assets, owner->generation, owner->medium,
-                                               chunk->member, chunk->destination_offset, data, bytes);
+    const int copied = consume_chunk(owner, data, bytes);
     status = release_chunk(owner);
     if(copied < 0 || status < 0) {
         /* An upload or release refusal after acquiring is terminal. Only
@@ -61,7 +122,7 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
         const int failure = copied < 0 ? copied : status;
         return failure == -EAGAIN ? -EBUSY : failure;
     }
-    if(++owner->chunk < DOTR_DUEL_HUD_CHUNKS)
+    if(++owner->chunk < media_chunks(owner))
         return -EAGAIN;
     free(owner->staging);
     owner->staging = NULL;
@@ -78,7 +139,7 @@ int dotr_duel_window_media_poll(dotr_duel_window_media_t *owner, uint32_t medium
         return owner->failure;
     int status = -ESTALE;
     if(owner->medium == medium) {
-        status = owner->chunk == DOTR_DUEL_HUD_CHUNKS ?
+        status = owner->chunk == media_chunks(owner) ?
                  dotr_duel_windows_ready(&owner->assets, medium) : load_chunk(owner, verify);
     }
     if(status < 0 && status != -EAGAIN)
@@ -94,9 +155,71 @@ int dotr_duel_window_media_acquire(dotr_duel_window_media_t *owner, uint32_t med
         return -ENOENT;
     if(owner->failure)
         return owner->failure;
-    if(owner->chunk != DOTR_DUEL_HUD_CHUNKS)
+    if(owner->chunk != media_chunks(owner))
         return -EAGAIN;
     return dotr_duel_windows_acquire(&owner->assets, medium, view);
+}
+
+int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint32_t medium,
+                                         dotr_duel_panel_frame_t *frame) {
+    if(!owner || !frame)
+        return -EINVAL;
+    if(!owner->with_panels)
+        return -ENOENT;
+    dotr_duel_panel_frame_t next = {0};
+    int status = dotr_duel_window_media_acquire(owner, medium, &next.windows);
+    if(status < 0)
+        return status;
+    if(!owner->panel_materials_ready) {
+        status = dotr_duel_panel_bind(&owner->panel_materials, &next.windows, &owner->digits,
+                                      owner->digit_bank, &owner->portraits, practice_portrait_rows);
+        if(status < 0) {
+            dotr_duel_windows_release(&owner->assets, next.windows.generation);
+            return status;
+        }
+        owner->panel_materials_ready = true;
+    }
+    next.materials = &owner->panel_materials;
+    *frame = next;
+    return 0;
+}
+
+int dotr_duel_window_media_record_panels(dotr_duel_window_media_t *owner, uint32_t medium,
+                                         void *packets, size_t capacity, size_t *written,
+                                         dotr_duel_panel_frame_t *frame) {
+    if(!owner || !packets || !written || !frame || *written > capacity ||
+       (((uintptr_t)packets | *written) & 31u))
+        return -EINVAL;
+    if(!dotr_duel_player_panels_mode_draw())
+        return 0;
+    dotr_duel_panel_frame_t next;
+    int status = dotr_duel_window_media_acquire_panels(owner, medium, &next);
+    if(status < 0)
+        return status;
+    dotr_duel_player_panels_t captured;
+    status = dotr_duel_capture_player_panels(&captured);
+    if(status > 0) {
+        status = dotr_duel_panel_append(next.materials, &captured, packets, capacity, written);
+        if(!status) {
+            *frame = next;
+            return 1;
+        }
+    }
+    dotr_duel_windows_release(&owner->assets, next.windows.generation);
+    return status;
+}
+
+int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
+                                          const dotr_duel_panel_frame_t *frame) {
+    if(!owner || !frame || !owner->with_panels || frame->materials != &owner->panel_materials)
+        return -EINVAL;
+    int status = dotr_duel_windows_activate(&owner->assets, frame->windows.generation);
+    if(status < 0 || owner->digit_palette_active)
+        return status;
+    if(pvr_set_pal_entries(owner->digit_bank * 16, owner->digit_palette, 16) < 0)
+        return errno ? -errno : -EIO;
+    owner->digit_palette_active = true;
+    return 0;
 }
 
 int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
@@ -123,6 +246,11 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
     owner->staging = NULL;
     const int status = dotr_duel_windows_close(&owner->assets);
     if(status == 0) {
+        pvr_txr_surface_release(&owner->digits);
+        pvr_txr_surface_release(&owner->portraits);
+        owner->with_panels = false;
+        owner->digit_palette_active = false;
+        owner->panel_materials_ready = false;
         owner->generation = 0;
         owner->failure = 0;
         owner->closing = owner->cancel_requested = false;

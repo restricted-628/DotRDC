@@ -1,0 +1,32 @@
+#ifndef DOTR_GAME_DUEL_PLAYER_PANELS_H
+#define DOTR_GAME_DUEL_PLAYER_PANELS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    uint16_t life_points;
+    int16_t portrait_row;
+    uint8_t power, deck, monsters, spells;
+    bool human, reveal_counts;
+} dotr_duel_player_panel_t;
+
+typedef struct {
+    dotr_duel_player_panel_t panels[2];
+    uint8_t side, slide;
+} dotr_duel_player_panels_t;
+
+/* Read the same two PICMINI selectors as SzText_LoadMerge(5/6) without
+ * advancing the HUD. The practice entry uses these before claiming I/O. */
+void dotr_duel_player_panel_portraits(int16_t rows[2]);
+
+/* True only when the original mode draw would call SzDuel_DrawWindow. */
+bool dotr_duel_player_panels_mode_draw(void);
+
+/* In the live mode-1 draw, call once in place of the window preamble.
+ * Advances the authored window slide by one draw, including the hidden
+ * side/turn latch. Returns 1 when the panels draw, 0 when hidden or busy.
+ * Replaying a submitted bank uses the existing snapshot. */
+int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out);
+
+#endif

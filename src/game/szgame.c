@@ -8,6 +8,7 @@
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/native_scene.h"
+#include "dreamcast/duel_player_panels.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
 #endif
@@ -1424,6 +1425,13 @@ typedef struct Sprite_001A9590 {
 } Sprite_001A9590;
 #pragma conditional_move off
 #pragma opt_propagation off
+
+#ifdef DOTR_DREAMCAST
+bool dotr_duel_player_panels_mode_draw(void) {
+    const u8 *state = (const u8 *)&gameState;
+    return CurrentMode.state < 3 && state[0x228] == 0 && SzGame_GetMode(1) == 1;
+}
+#endif
 
 /* Draws the current game mode. */
 void SzGame_ModeDraw(void) {
