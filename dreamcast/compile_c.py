@@ -31,6 +31,8 @@ def run():
     parser.add_argument("--stock-overlay-pilot", action="store_true",
                         help="experimental non-playable C400/C401 split build; never retain module bodies in the resident")
     parser.add_argument("--kos-base", type=Path, help="compile the live KOS disc backend against this checkout")
+    parser.add_argument("--sh4zam-headers", type=Path,
+                        help="include root of the pinned SH4ZAM used by the native math providers")
     parser.add_argument("--native-assets", nargs=3, type=Path,
                         metavar=("CARD_TEXT_DIR", "FRAME_ATLAS", "TITLE_CHUNKS"),
                         help="explicit approved private asset inputs for the native scene objects")
@@ -182,6 +184,14 @@ def run():
         obj = dest / path.with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         flags = compile_flags.copy()
+        if path.as_posix() == "src/sdk/dreamcast/vu0_vectors.c":
+            headers = args.sh4zam_headers
+            if headers is None and args.kos_base is not None:
+                sdk_headers = args.kos_base / "addons/libsh4zam/upstream/include"
+                if (sdk_headers / "sh4zam/shz_vector.h").is_file():
+                    headers = sdk_headers
+            if headers is not None:
+                flags.extend(("-isystem", str(headers.resolve())))
         if args.stock_overlay_pilot and path.as_posix() in (
                 "src/battle/szeffect.c", "src/campaign/tkcamp.c"):
             flags.extend(("-DDOTR_DCO_STOCK_PILOT", "-Idreamcast/effects"))

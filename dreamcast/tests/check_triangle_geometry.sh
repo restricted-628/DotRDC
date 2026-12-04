@@ -1,5 +1,11 @@
 #!/bin/sh
 set -eu
+# Pass the include root of the same pinned SH4ZAM used by the resident build.
+sh4zam_headers=${2:-}
+case "$sh4zam_headers" in
+    ""|/*) ;;
+    *) sh4zam_headers="$PWD/$sh4zam_headers" ;;
+esac
 cd "$(dirname "$0")/../.."
 cc=$(command -v "${1:-sh-elf-gcc}")
 mkdir -p build/dreamcast
@@ -29,9 +35,14 @@ PYCODE
 resident) geom=src/render/rhgeom.c ;;
 *) exit 2 ;;
 esac
-for unit in src/effect_lib/g.c src/render/ex3d_clip.c "$geom" src/sdk/lgcc.c src/sdk/dreamcast/vu0_vectors.c; do
+for unit in src/effect_lib/g.c src/render/ex3d_clip.c "$geom" src/sdk/lgcc.c; do
     "$cc" "$@" -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
+if [ -n "$sh4zam_headers" ]; then
+    "$cc" "$@" -isystem "$sh4zam_headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
+else
+    "$cc" "$@" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
+fi
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/triangle_geometry.c -o "$out/test.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lm -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
