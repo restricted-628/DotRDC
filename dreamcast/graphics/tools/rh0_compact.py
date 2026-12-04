@@ -49,8 +49,6 @@ def mesh(body,h,skeleton,textures):
                     raise ValueError("unsupported wrap or minification mode")
                 clamp_axes = ((clamp & 1) << 1) | ((clamp >> 2) & 1)
                 sampler = (8 | clamp_axes << 12, surface | int(tex1==0x60) << 14)
-                if section==4 and alpha_mode not in (0x8000000042,0x8000000044,0x8000000048):
-                    raise ValueError("unsupported translucent blend factors")
                 dst_factor = 5 if alpha_mode==0x8000000044 else 1
                 at+=144
                 continue
@@ -87,6 +85,10 @@ def mesh(body,h,skeleton,textures):
                 textured=bool(prim & 0x80000)
                 if textured and surface is None:
                     raise ValueError("textured strip lacks a sampler")
+                # GIFtag PRIM.ABE controls blending independently of DMA section.
+                blended = bool(prim & 0x200000)
+                if blended and alpha_mode not in (None, 0x8000000042, 0x8000000044, 0x8000000048):
+                    raise ValueError("unsupported translucent blend factors")
                 flat=not (prim&0x40000)
                 if not 3<=count<=256: raise ValueError("strip count")
                 q=offset+(20 if weighted else 24)
@@ -117,26 +119,26 @@ def mesh(body,h,skeleton,textures):
                 if flags&32768: offset+=4
                 if offset>len(data): raise ValueError("strip span")
                 opacity=struct.unpack_from('<f',list(materials)[material],28)[0]
-                alpha=round(int(opacity)*255/128) if section==4 else 255
+                alpha=round(int(opacity)*255/128) if blended else 255
                 color=alpha<<24|0xffffff
-                packed_flags=0x90 | (0x20 if flat else 0) | (8 if section==4 or (textured and not opacity_by_index[surface]) else 0)
-                if section==4 and alpha_mode==0x8000000042:
+                packed_flags=0x90 | (0x20 if flat else 0) | (8 if blended or (textured and not opacity_by_index[surface]) else 0)
+                if blended and alpha_mode==0x8000000042:
                     # (0 - Cs) * As + Cd. The additive contribution can only
                     # run on an inverted destination, then requires inversion.
                     reverse_subtract.append(len(groups))
-                if section==4 and dst_factor is None:
+                if blended and dst_factor is None:
                     # The alpha sorter emitted no sampler/ALPHA update for this
                     # draw. Prepare both observed scene bindings for selection.
                     inherited_blends.append((len(polygon),len(groups)))
                 dst=dst_factor if dst_factor is not None else 5
-                blend=(4<<3)|dst if section==4 else 1<<3
+                blend=(4<<3)|dst if blended else 1<<3
                 polygon.extend((17|blend<<8,2,color&65535,color>>16))
                 if textured:
                     polygon.extend(sampler)
                 kind = 84 if textured else 64
                 polygon.extend((kind|packed_flags<<8,2+len(corners)//2,1,count))
                 polygon.extend(struct.unpack('<'+'H'*(len(corners)//2),corners))
-                groups.append((surface if textured else None,material,section,count,weighted,address if textured else None))
+                groups.append((surface if textured else None,material,section,count,weighted,address if textured else None, blended))
     vb=bytearray()
     for start in range(0,len(vertices),12000):
         block=vertices[start:start+12000]

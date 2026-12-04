@@ -188,7 +188,9 @@ def convert(source, pool):
                 bind_bounds=[[op(v[k] for v in vertices) for k in range(3)] for op in (min,max)],
                 translation_factor=skeleton.factor, streams=ranges, surfaces=surfaces,
                 draws=[dict(texture=s, material=m, section=k, corners=n,
-                            weighted=w, binding=a) for s,m,k,n,w,a in groups], motions=clips)
+                            weighted=w, binding=a,
+                            **({"blend_enabled": b} if b != (k == 4) else {}))
+                       for s,m,k,n,w,a,b in groups], motions=clips)
 
 
 def build(iso_path, out, monster_ids, campaign):

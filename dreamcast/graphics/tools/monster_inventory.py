@@ -98,7 +98,7 @@ def geometry(body, h, index, bindings):
                         continue
                     _, flags, prim, regs = words(data, at, 4)
                     count = flags & 32767
-                    forms = (0x301e4000,0x30164000) if index == 6 else (0x303e4000,0x30364000)
+                    forms = (0x301e4000, 0x30164000, 0x303e4000, 0x30364000)
                     if prim | 0x40000 not in forms or not 3 <= count <= 256:
                         raise ValueError(f"strip {prim:#x} count {count} at {cursor:#x}/{at:#x}")
                     weighted = bool(regs & 32768)
