@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "duel_card_skin_ranges.inc"
+#include "duel_card_back_ranges.inc"
 
 enum { PALETTE_BYTES = 256 * sizeof(uint32_t),
        SCRATCH_BYTES = DOTR_SMALL_CARD_WORDS * sizeof(uint16_t) };
@@ -22,6 +23,15 @@ int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
     owner->verify = verify;
     owner->medium = medium;
     owner->closing = false;
+    return 0;
+}
+
+int dotr_duel_hand_media_enable_campaign_backs(dotr_duel_hand_media_t *owner) {
+    if(!owner || !owner->medium)
+        return -EINVAL;
+    if(owner->active || owner->closing || owner->cache.next_id || owner->campaign_backs)
+        return -EBUSY;
+    owner->campaign_backs = true;
     return 0;
 }
 
@@ -44,12 +54,13 @@ int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
     return 0;
 }
 
-static int try_member(dotr_duel_hand_media_t *owner, const dotr_model_extent_t *extent,
+static int try_member(dotr_duel_hand_media_t *owner, bool back, const dotr_model_extent_t *extent,
                       const void **data) {
     if(!owner->transfer) {
-        const int status = dotr_model_begin(&owner->reader, "UI/CARDSKIN.PVR", DUEL_CARD_SKIN_FILE_BYTES,
-                                   extent, owner->scratch, DOTR_CARD_SKIN_BYTES,
-                                   owner->verify, &owner->transfer);
+        const char *path = back ? "UI/DUELBACK.PVR" : "UI/CARDSKIN.PVR";
+        const unsigned file_bytes = back ? DUEL_CARD_BACK_FILE_BYTES : DUEL_CARD_SKIN_FILE_BYTES;
+        const int status = dotr_model_begin(&owner->reader, path, file_bytes, extent,
+                                   owner->scratch, DOTR_CARD_SKIN_BYTES, owner->verify, &owner->transfer);
         if(status < 0)
             return status;
     }
@@ -67,20 +78,23 @@ static int release_member(dotr_duel_hand_media_t *owner) {
     return status;
 }
 
-static int prepare_palette(dotr_duel_hand_media_t *owner) {
-    if(owner->palette_ready)
+static int prepare_palette(dotr_duel_hand_media_t *owner, bool back) {
+    bool *ready = back ? &owner->back_palette_ready : &owner->palette_ready;
+    if(*ready)
         return 0;
+    const dotr_model_extent_t *extent = back ? &duel_card_back_ranges[0] : &duel_card_skin_palette;
     const void *data;
-    const int status = try_member(owner, &duel_card_skin_palette, &data);
+    const int status = try_member(owner, back, extent, &data);
     if(status < 0)
         return status;
     const uint8_t *pal = data;
+    uint16_t *palette = back ? owner->back_palette : owner->palette;
     for(unsigned i = 0; i < PALETTE_BYTES; i += sizeof(uint32_t))
-        owner->palette[i/4] = (pal[i+3] & 128) << 8 | (pal[i+2] >> 3) << 10 |
+        palette[i/4] = (pal[i+3] & 128) << 8 | (pal[i+2] >> 3) << 10 |
                                (pal[i+1] >> 3) << 5 | (pal[i] >> 3);
     const int released = release_member(owner);
     if(!released)
-        owner->palette_ready = true;
+        *ready = true;
     return released;
 }
 
@@ -123,7 +137,7 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
                         dotr_duel_small_card_loan_t *loan) {
     const bool back = m->face == DOTR_CARD_BACK;
     const uint32_t source = back ? owner->back_generation : owner->medium;
-    if(back && !source)
+    if(back && (!source || m->skin < 8 || m->skin >= 10))
         return -ENODATA;
     int status = dotr_duel_small_card_cache_acquire(&owner->cache, m, source, row,
                                                     NULL, NULL, NULL, loan);
@@ -139,26 +153,26 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
     }
 
     dotr_duel_card_skin_view_t skin;
-    if(back) {
+    if(back && !owner->campaign_backs) {
         if(!backs)
             return -ENODATA;
-        if(m->skin < 8 || m->skin >= 10)
-            return -EINVAL;
         skin = backs[m->skin - 8];
     } else {
-        status = prepare_palette(owner);
+        status = prepare_palette(owner, back);
         if(status < 0)
             return status;
         if(!owner->skin_ready) {
             const void *data;
-            const unsigned range = duel_card_skin_roles[m->skin];
-            status = try_member(owner, &duel_card_skin_ranges[range], &data);
+            const dotr_model_extent_t *extent = back ? &duel_card_back_ranges[1 + m->skin - 8] :
+                                                   &duel_card_skin_ranges[duel_card_skin_roles[m->skin]];
+            status = try_member(owner, back, extent, &data);
             if(status < 0)
                 return status;
             /* The bytes stay private in owner scratch with a reader lease. */
             owner->skin_ready = true;
         }
-        skin = (dotr_duel_card_skin_view_t){owner->scratch, owner->palette, m->face, m->skin};
+        const uint16_t *palette = back ? owner->back_palette : owner->palette;
+        skin = (dotr_duel_card_skin_view_t){owner->scratch, palette, m->face, m->skin};
     }
 
     dotr_gallery_row_t picture;
@@ -286,5 +300,7 @@ int dotr_duel_hand_media_close(dotr_duel_hand_media_t *owner) {
     owner->scratch = NULL;
     owner->medium = 0;
     owner->palette_ready = false;
+    owner->back_palette_ready = false;
+    owner->campaign_backs = false;
     return 0;
 }

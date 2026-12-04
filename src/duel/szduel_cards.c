@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
+#include "dreamcast/duel_leader_base.h"
 #include <errno.h>
 #endif
 
@@ -2466,6 +2467,51 @@ typedef struct {
 extern Points_001DC790 D_00291590;
 extern u8 leaderBaseIcons[]; /* original: gSzDuel_Base */
 extern u8 DeckLeaderRoseSize;
+
+#ifdef DOTR_DREAMCAST
+int dotr_duel_capture_leader_base(unsigned side, const float position[3], uint8_t alpha,
+                                 bool outline, dotr_duel_leader_base_t *out) {
+    if(side > 1 || !position || !out)
+        return -EINVAL;
+    const Unit *leader = (const Unit *)SzDuel_GetUnit(side, 0);
+    if(!leader || leader->cardModel)
+        return 0;
+    const MapInfo *tile = SzDuel_GetMapInfo(leader->locCol, leader->locRow);
+    if(!tile)
+        return -ENODATA;
+    const unsigned gain = leader->status.fCardBusy || leader->modelStatusFlags.fCardColBusy ?
+                          128u : tile->mapAlpha;
+
+    Points_001DC790 points = D_00291590;
+    const float size = (16.666666f * DeckLeaderRoseSize) / 128.0f;
+    points.v[0][0] = points.v[1][0] = size;
+    points.v[2][0] = points.v[3][0] = -size;
+    points.v[0][2] = points.v[3][2] = size;
+    points.v[1][2] = points.v[2][2] = -size;
+    float rotation[4];
+    Points_001DC790 matrix;
+    SzModel_GetRot(leader->modelId, rotation);
+    rotation[2] = rotation[0] = 0;
+    RhGeom_GetRotXYZMatrix(&matrix, rotation);
+    RhGeom_PushMatrix((s32)&matrix);
+    RhGeom_MulMatrixVectorArray(&points, 0, &points, 4);
+    RhGeom_PopMatrix();
+
+    dotr_duel_leader_base_t result = {
+        .outline_rgb = {(tile->BorderOutline.r * gain) >> 7,
+                        (tile->BorderOutline.g * gain) >> 7,
+                        (tile->BorderOutline.b * gain) >> 7},
+        .intensity = (leader->CardHighlight * gain) >> 7,
+        .opacity = alpha, .side = side, .outline = outline,
+    };
+    for(unsigned i = 0; i < 4; ++i) {
+        for(unsigned axis = 0; axis < 3; ++axis)
+            result.corners[i][axis] = position[axis] + points.v[i][axis];
+    }
+    *out = result;
+    return 1;
+}
+#endif
 
 /* Draws the base under side `side`'s leader at `position`, with alpha `alpha` and an outline if `outline`. */
 s32 SzDuel_DrawLeaderBase_Pipe(s32 out, s32 side, f32 *position, s32 baseAlpha, s32 outline) {

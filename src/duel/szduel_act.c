@@ -4,6 +4,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/duel_card_draw.h"
+#include "dreamcast/duel_leader_base.h"
 #include "dreamcast/duel_unit_draw.h"
 #include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
@@ -853,6 +854,57 @@ s32 SzDuel_DrawAllCard_Pipe(s32 packet) {
         return original;
     }
 }
+
+#ifdef DOTR_DREAMCAST
+int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) {
+    if(!out)
+        return -EINVAL;
+    dotr_duel_leader_layer_t next = {0};
+    if((u32)SzGame_GetMode(1) < 2u && SzModel_GetDrawFlag(0)) {
+        Vec4_001CD710 position;
+        for(unsigned side = 0; side < 2; ++side) {
+            SzDuel_GetUnitPos(side, 0, &position.x);
+            const float base_position[3] = {position.x, 0.0f, position.z};
+            const int status = dotr_duel_capture_leader_base(side, base_position, 128, true,
+                                                             &next.bases[next.count]);
+            if(status < 0)
+                return status;
+            next.count += status;
+        }
+
+        const u8 *base = duelState.b;
+        const Object_001CD710 *object = *(Object_001CD710 *const *)(base + 0x6C8);
+        if(object && object->flags.active) {
+            if(base[0xD57] == 0x1D && SzView_InqRequest(-1, -1) != NULL) {
+                extern s32 SzView_GetCP();
+                position = *(const Vec4_001CD710 *)SzView_GetCP(0);
+            } else {
+                const u8 *player = base + D_003181E4 * 0x350;
+                SzDuel_CalcUnitPos(player[0x33D], player[0x33E], 0, &position);
+            }
+            position.y = 1.0f;
+            if(object->field45 == 0) {
+                const float base_position[3] = {position.x, position.y, position.z};
+                const int status = dotr_duel_capture_leader_base(object->field44, base_position,
+                                                           64, false, &next.bases[next.count]);
+                if(status < 0)
+                    return status;
+                next.count += status;
+            } else if(object->command) {
+                Command_001CD710 command = *object->command;
+                command.flags = ((s32)command.flags << 6) >> 7;
+                *(__int128 *)&command = *(__int128 *)&position;
+                const void *source = SzDuel_GetCardNode(&command, 1) ? object : NULL;
+                const int status = dotr_duel_capture_card_draw(source, &command, &next.selected);
+                if(status < 0)
+                    return status;
+            }
+        }
+    }
+    *out = next;
+    return 0;
+}
+#endif
 
 /* Empties the card request list. */
 void SzDuel_InitCardRequest(void) {

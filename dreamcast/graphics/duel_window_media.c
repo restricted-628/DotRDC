@@ -2,6 +2,7 @@
 #include "duel_panel_ranges.h"
 #include "duel_guide_assets.inc"
 #include "duel_guide_extent.inc"
+#include "duel_base_ranges.inc"
 
 #include <dc/sq.h>
 #include <errno.h>
@@ -9,6 +10,7 @@
 #include <string.h>
 
 static const char duel_guide_path[] = "UI/DUELGUID.PVR";
+static const char duel_base_path[] = "UI/DUELBASE.PVR";
 static const int16_t practice_portrait_rows[2] = {60, 0};
 _Static_assert((unsigned)DOTR_DUEL_PANEL_STAGING_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
                "one scratch serves both named HUD files");
@@ -55,8 +57,30 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
     return status;
 }
 
+int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
+                                       unsigned bank, pvr_filter_mode_t filter,
+                                       pvr_uv_clamp_t clamp) {
+    if(!owner || !owner->with_panels || bank >= 4 ||
+       bank == owner->assets.bank || bank == owner->assets.bank + 1 ||
+       bank == owner->digit_bank / 16 || bank == owner->button_bank / 16 ||
+       (filter != PVR_FILTER_NONE && filter != PVR_FILTER_BILINEAR) ||
+       (unsigned)clamp > PVR_UVCLAMP_UV)
+        return -EINVAL;
+    if(owner->closing || owner->transfer || owner->chunk || owner->with_bases)
+        return -EBUSY;
+    owner->with_bases = true;
+    owner->base_bank = bank;
+    owner->base_filter = filter;
+    owner->base_clamp = clamp;
+    return 0;
+}
+
+enum { DUEL_BASE_FIRST_CHUNK = DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_RANGE_COUNT + 1 };
+
 static unsigned media_chunks(const dotr_duel_window_media_t *owner) {
-    return DOTR_DUEL_HUD_CHUNKS + (owner->with_panels ? DOTR_DUEL_PANEL_RANGE_COUNT + 1 : 0);
+    if(owner->with_bases)
+        return DUEL_BASE_FIRST_CHUNK + DUEL_BASE_RANGE_COUNT;
+    return owner->with_panels ? DUEL_BASE_FIRST_CHUNK : DOTR_DUEL_HUD_CHUNKS;
 }
 
 static int release_chunk(dotr_duel_window_media_t *owner) {
@@ -72,6 +96,10 @@ static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t veri
     if(owner->chunk < DOTR_DUEL_HUD_CHUNKS)
         return dotr_duel_hud_begin(&owner->reader, owner->chunk, owner->staging,
                                    DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+    if(owner->chunk >= DUEL_BASE_FIRST_CHUNK)
+        return dotr_model_begin(&owner->reader, duel_base_path, DUEL_BASE_BYTES,
+                                &duel_base_ranges[owner->chunk - DUEL_BASE_FIRST_CHUNK],
+                                owner->staging, DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
     const unsigned member = owner->chunk - DOTR_DUEL_HUD_CHUNKS;
     if(member == DOTR_DUEL_PANEL_RANGE_COUNT)
         return dotr_model_begin(&owner->reader, duel_guide_path, DUEL_GUIDE_BYTES,
@@ -110,6 +138,15 @@ static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const
 }
 
 static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
+    if(owner->chunk == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_PALETTE) {
+        if(bytes != sizeof(owner->base_palette))
+            return -EBADMSG;
+        memcpy(owner->base_palette, data, bytes);
+        return 0;
+    }
+    if(owner->chunk == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_SURFACE)
+        return upload_panel_surface(&owner->bases, DUEL_BASE_WIDTH, DUEL_BASE_HEIGHT,
+                                    PVR_TXR_SURFACE_PAL8BPP, data, bytes);
     if(owner->chunk >= DOTR_DUEL_HUD_CHUNKS)
         return consume_panel(owner, owner->chunk - DOTR_DUEL_HUD_CHUNKS, data, bytes);
     const dotr_duel_hud_chunk_t *chunk = dotr_duel_hud_chunk(owner->chunk);
@@ -193,6 +230,9 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
         status = dotr_duel_panel_bind(&owner->panel_materials, &next.windows, &owner->digits,
                                       owner->digit_bank, &owner->portraits, practice_portrait_rows,
                                       &owner->guide, owner->button_bank);
+        if(!status && owner->with_bases)
+            status = dotr_duel_leader_bind(&owner->base_material, owner->bases.vram,
+                                         owner->base_bank, owner->base_filter, owner->base_clamp);
         if(status < 0) {
             dotr_duel_windows_release(&owner->assets, next.windows.generation);
             return status;
@@ -200,6 +240,7 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
         owner->panel_materials_ready = true;
     }
     next.materials = &owner->panel_materials;
+    next.bases = owner->with_bases ? &owner->base_material : NULL;
     *frame = next;
     return 0;
 }
@@ -233,13 +274,15 @@ int dotr_duel_window_media_record_panels(dotr_duel_window_media_t *owner, uint32
 
 int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
                                           const dotr_duel_panel_frame_t *frame) {
-    if(!owner || !frame || !owner->with_panels || frame->materials != &owner->panel_materials)
+    if(!owner || !frame || !owner->with_panels || frame->materials != &owner->panel_materials ||
+       frame->bases != (owner->with_bases ? &owner->base_material : NULL))
         return -EINVAL;
     int status = dotr_duel_windows_activate(&owner->assets, frame->windows.generation);
     if(status < 0 || owner->panel_palettes_active)
         return status;
     if(pvr_set_pal_entries(owner->digit_bank * 16, owner->digit_palette, 16) < 0 ||
-       pvr_set_pal_entries(owner->button_bank * 16, duel_guide_button_palette, 16) < 0)
+       pvr_set_pal_entries(owner->button_bank * 16, duel_guide_button_palette, 16) < 0 ||
+       (owner->with_bases && pvr_set_pal_entries(owner->base_bank * 256, owner->base_palette, 256) < 0))
         return errno ? -errno : -EIO;
     owner->panel_palettes_active = true;
     return 0;
@@ -272,7 +315,9 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         pvr_txr_surface_release(&owner->digits);
         pvr_txr_surface_release(&owner->portraits);
         pvr_txr_surface_release(&owner->guide);
+        pvr_txr_surface_release(&owner->bases);
         owner->with_panels = false;
+        owner->with_bases = false;
         owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;
         owner->generation = 0;

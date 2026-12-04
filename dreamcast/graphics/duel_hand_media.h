@@ -13,13 +13,13 @@ typedef struct {
     dotr_duel_hand_draw_t capture;
     dotr_duel_hand_frame_t pending;
     uint16_t picture_rows[DOTR_HAND_CARD_COUNT];
-    uint16_t palette[256];
+    uint16_t palette[256], back_palette[256];
     uint8_t *scratch;
     void *packets;
     size_t capacity, written;
     uint32_t medium, transfer, picture_ticket, back_generation;
     int failure;
-    bool palette_ready, skin_ready, reading_picture, active, closing;
+    bool palette_ready, back_palette_ready, campaign_backs, skin_ready, reading_picture, active, closing;
 } dotr_duel_hand_media_t;
 
 /* A stable scene-thread owner, with a borrowed native picture queue.
@@ -29,6 +29,12 @@ typedef struct {
 int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
                               uint32_t medium, dotr_gallery_queue_t *pictures,
                               dotr_model_verify_t verify);
+
+/* Use the named set-16 package only while the authored campaign mode-11
+ * texture identity is held through the practice transition. Enable after
+ * open, before any card capture. Other incoming source sets use the
+ * explicit borrowed-back path. */
+int dotr_duel_hand_media_enable_campaign_backs(dotr_duel_hand_media_t *owner);
 
 /* Copy the one authored hand capture and each chosen picture row. The
  * caller selects alternate art only when admitted by the game. The packet

@@ -11,7 +11,7 @@ GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
             "title_draw", "title_rose_mesh", "title_rose_light", "title_rose_layers",
             "title_media", "title_room", "loading_draw", "loading_room",
             "duel_window_assets", "duel_window_media", "duel_window_icon",
-            "duel_player_panel_draw")
+            "duel_player_panel_draw", "duel_leader_base_draw")
 STORAGE = ("card_frame_io", "card_text_io", "model_range", "vram_read",
            "gallery_queue", "gallery_window", "title_io", "starter_portraits",
            "gallery_details", "gallery_reincarnation", "gallery_texture_source",
@@ -85,6 +85,17 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if digest(source) != sha:
             raise ValueError(f"unapproved duel guide generated input: {name}")
         shutil.copyfile(source, dest / name)
+    base_cooker = Path("dreamcast/graphics/tools/cook_duel_leader_base.py")
+    base_inputs = dest / "duel_base"
+    subprocess.run([sys.executable, "-B", base_cooker, original_disc.resolve(strict=True),
+                    base_inputs], cwd=root, check=True)
+    base_ranges = base_inputs / "duel_base_ranges.inc"
+    base_ranges_hash = digest(base_ranges)
+    if base_ranges_hash != "a301daa49d59c204042ef97554655a0ea108f0b7a8a2b720816a6671783aad83":
+        raise ValueError("unapproved duel leader base ranges")
+    shutil.copyfile(base_ranges, dest / base_ranges.name)
+    generated.extend((base_cooker, Path("dreamcast/graphics/tools/cook_duel_card_skins.py"),
+                      Path("dreamcast/graphics/tools/rh2_surface.py")))
     disc.update({
         "MODEL/TROSES.BIN": digest(package),
         "MODEL/TITLESTA.BIN": "4dc0c0bfbc76c502161500d4f75a6f38172e9d7d176e5b796b4660a2fa8f86a3",
@@ -95,7 +106,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
              "-D_arch_dreamcast", "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME"]
-    for d in (root / "include", root / "dreamcast/graphics", root / "dreamcast/storage",
+    for d in (root / "include", root / "dreamcast/graphics", root / "dreamcast/storage", root / "dreamcast/math",
               sdk / "include", sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
               overlay, dest):
         flags.append("-I" + str(d))
@@ -111,5 +122,6 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,
+                duel_base_ranges_sha256=base_ranges_hash,
                 sdk_sha256={"addons/libkosoverlay/sha256.c": digest(overlay / "sha256.c"),
                             "addons/libkosoverlay/sha256.h": digest(overlay / "sha256.h")}), [*generated, *sources]
