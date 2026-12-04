@@ -13,12 +13,14 @@ static void func_01E04290_b848(struct Scene_b848_01E04290 *s);
 #include "dreamcast/model_snapshot.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/model_shot_view.h"
+
 static s32 func_01E02190_b848(s32);
 static void *func_01E02240_b848(void *);
 /* Original module BSS: the shot selects the image before the pre-hook;
    the pre-hook snapshots all 0x90 camera bytes before post restores them. */
 static s32 D_01E04510_b848;
-static struct b848_saved_camera D_01E04480_b848 __attribute__((aligned(16)));
+static dotr_model_shot_view_t D_01E04480_b848;
 #endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
@@ -895,25 +897,28 @@ static s32 func_01E01DD0_b848(s32 obj, Spr_b848_01E01DD0 *spr, Cam_b848_01E01DD0
 
 /* shape b848:01E02190, 43 insns: b848:01E02240 with a camera set up first: copy the module's camera, aim it at (0, 50, 0) from (0, 0, -distance), apply */
 
-typedef struct
 #ifdef DOTR_DREAMCAST
-    b848_saved_camera
-#endif
+typedef dotr_model_shot_view_t Cam_b848_01E02190;
+#else
+typedef struct
 {
     u8 pad0[0x40];
     Vec4f at;
     Vec4f eye;
     u8 pad60[0x30];
 } Cam_b848_01E02190;
+#endif
 
 extern Cam_b848_01E02190 D_01E04480_b848;
 extern s32 D_01E04510_b848;
 
 #ifdef DOTR_DREAMCAST
 static s32 func_01E02190_b848(s32 arg) {
+    dotr_rhview_begin_model_shot(&D_01E04480_b848, D_01E04510_b848);
+    return RhView_SendViewParameters(arg);
+}
 #else
 static void func_01E02190_b848(s32 arg) {
-#endif
     Cam_b848_01E02190 c;
 
     func_0020DEF0(&D_01E04480_b848);
@@ -927,30 +932,26 @@ static void func_01E02190_b848(s32 arg) {
     c.eye.z = -1.0f * D_01E04510_b848;
     c.eye.w = 1.0f;
     func_0020E360(&c);
-#ifdef DOTR_DREAMCAST
-    return RhView_SendViewParameters(arg);
-#else
     func_0020EC60(arg);
-#endif
 }
+#endif
 
 /* shape b848:01E02240 (LkPrim_PostFuncEnemyImage), 13 insns, 1 copy: load the module's camera (D_01E04480_b848,
    set up by func_01E02190_b848) as the view and pass the packet on (func_0020EC60) */
 
 #ifdef DOTR_DREAMCAST
 static void *func_01E02240_b848(void *arg) {
+    dotr_rhview_end_model_shot(&D_01E04480_b848);
+    return (void *)RhView_SendViewParameters((s32)arg);
+}
 #else
 static void func_01E02240_b848(s32 arg) {
-#endif
     extern s32 func_0020EC60(s32 packet);
 
     func_0020E360(&D_01E04480_b848);
-#ifdef DOTR_DREAMCAST
-    return (void *)RhView_SendViewParameters((s32)arg);
-#else
     func_0020EC60(arg);
-#endif
 }
+#endif
 
 /* OVL_WARM */
 

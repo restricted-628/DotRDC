@@ -876,6 +876,32 @@ extern char D_002CFA2A[];
 extern char *func_001FFF90_b(const char *label);
 extern void func_001F3910_b(int a, int b, int c);
 
+#ifdef DOTR_DREAMCAST
+_Static_assert(__builtin_offsetof(struct DotrModelLoadObject, pos) == 0x90, "loaded root center");
+_Static_assert(__builtin_offsetof(struct DotrModelLoadObject, radius) == 0x1E4, "loaded root radius");
+_Static_assert(__builtin_offsetof(struct DotrModelLoadObject, scale) == 0x1E8, "loaded radius scale");
+
+static void dotr_szmodel_set_load_bounds(struct DotrModelLoadObject *obj,
+                                        const f32 center[3], f32 radius) {
+    __builtin_memcpy(obj->pos, center, sizeof(f32) * 3);
+    obj->pos[3] = 1.0f;
+    obj->radius = radius;
+    obj->scale = 40.0f / radius;
+    if (obj->scale > 1.0f) obj->scale = 1.0f;
+    if (obj->scale < 0.3f) obj->scale = 0.3f;
+}
+
+int dotr_szmodel_publish_retained_bounds(int slot, const dotr_model_node_sphere_t *root) {
+    if (!root || slot < 0 || slot >= 84)
+        return 0;
+    struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+    if (!obj || obj->base)
+        return 0;
+    dotr_szmodel_set_load_bounds(obj, root->center, root->radius);
+    return 1;
+}
+#endif
+
 /* A model file has loaded into slot `index`: sets up its nodes, textures and animations. */
 void lSzModel_LoadCB(int index)
 {
@@ -901,6 +927,10 @@ skip:
     obj->node = node;
     obj->level = obj->desc->flags >> 6;
     lSzModel_GetGNode(index, -1, &obj->desc->gnode_flag);
+#ifdef DOTR_DREAMCAST
+    const f32 center[3] = {node->x, node->y, node->z};
+    dotr_szmodel_set_load_bounds(obj, center, node->radius);
+#else
     obj->pos[0] = node->x;
     obj->pos[1] = node->y;
     obj->pos[2] = node->z;
@@ -909,6 +939,7 @@ skip:
     obj->scale = 40.0f / obj->radius;
     if (obj->scale > 1.0f) obj->scale = 1.0f;
     if (obj->scale < 0.3f) obj->scale = 0.3f;
+#endif
     if (obj->heads[obj->motion[0]] == 0) {
         obj->motion[0] = 0;
         for (i = 0; i < 8; i++) {
@@ -2861,6 +2892,44 @@ typedef struct {
     Flags_001ED4A0 options;
 } Fields_001ED4A0;
 
+#ifdef DOTR_DREAMCAST
+static u8 retained_motion_masks[0x54];
+
+int dotr_szmodel_set_retained_motion(int slot, const uint32_t frame_counts[8]) {
+    if (slot < 0 || slot >= 0x54)
+        return 0;
+    if (!frame_counts) {
+        retained_motion_masks[slot] = 0;
+        return 1;
+    }
+    Obj_0031ABB0 *obj = modelSlots[slot];
+    if (!obj || *(const void *const *)((const u8 *)obj + 0x138))
+        return 0;
+
+    unsigned mask = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        if (frame_counts[i])
+            mask |= 1u << i;
+    if (!mask)
+        return 0;
+    for (unsigned i = 0; i < 8; ++i)
+        obj->vals[i] = frame_counts[i];
+    retained_motion_masks[slot] = mask;
+    return 1;
+}
+
+static int dotr_szmodel_motion_mask(int slot, const Obj_0031ABB0 *obj) {
+    const int mask = retained_motion_masks[slot];
+    return mask && !*(const void *const *)((const u8 *)obj + 0x138) ? mask : -1;
+}
+
+static int dotr_szmodel_clip_ready(const Obj_0031ABB0 *obj, int clip, int mask) {
+    if ((unsigned)clip >= 8)
+        return 0;
+    return mask < 0 ? obj->slots[clip] != NULL : (mask & (1u << clip)) != 0;
+}
+#endif
+
 /* Advances model slot `index`'s animation by one game frame (speed, blending, loops, the end of a one-shot
    motion). */
 s32 SzModel_Motion(s32 index)
@@ -2892,7 +2961,12 @@ s32 SzModel_Motion(s32 index)
     if (fields->status < 0) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    const int clip_mask = dotr_szmodel_motion_mask(index, obj);
+    if (clip_mask < 0 && ((s32 *)obj)[0x138 / 4] == 0) {
+#else
     if (((s32 *)obj)[0x138 / 4] == 0) {
+#endif
         return 0;
     }
     if (fields->flags.b3) {
@@ -2905,7 +2979,11 @@ s32 SzModel_Motion(s32 index)
         return 1;
     }
 
+#ifdef DOTR_DREAMCAST
+    if (dotr_szmodel_clip_ready(obj, *previous_slot, clip_mask)) {
+#else
     if (*previous_slot >= 0 && obj->slots[*previous_slot] != NULL) {
+#endif
         f32 end = (f32)(u32)obj->vals[*previous_slot] - 1.0f;
         f32 advance = previous->speed * ticks;
         s32 direction = fields->control.direction;
@@ -2942,7 +3020,11 @@ s32 SzModel_Motion(s32 index)
         previous->blend = 1.0f - animation->blend;
     }
 
+#ifdef DOTR_DREAMCAST
+    if (dotr_szmodel_clip_ready(obj, *current_slot, clip_mask)) {
+#else
     if (obj->slots[*current_slot] != NULL) {
+#endif
         f32 end = (f32)(u32)obj->vals[*current_slot] - 1.0f;
         f32 advance = animation->speed * ticks;
         if (fields->control.direction != 0) {
@@ -3489,20 +3571,25 @@ static int dotr_szmodel_has_previous_center(const u8 *state) {
     return kind >= 4 && kind <= 6 && state[0x1FE] && (state[0x20C] & 0x60) == 0x60;
 }
 
-int dotr_szmodel_capture_draw_lighting(int slot, dotr_model_draw_lighting_t *out) {
-    if (!out || slot < 0 || slot >= 0x54)
-        return 0;
-    const u8 *state = (const u8 *)modelSlots[slot];
-    if (!state || !*(const void *const *)(state + 0x138) ||
-        !*(const void *const *)(state + 0x13C))
-        return 0;
+static bool dotr_szmodel_suppress_base_draw(const u8 *state) {
+    if (!((const Obj_0031ABB0 *)state)->pad040[0xEF])
+        return true;
+    const s8 kind = (s8)state[0x1F3];
+    if (kind >= 4 && kind <= 6)
+        return false;
+    return __builtin_fabsf(*(const f32 *)(state + 0x128)) <= 0.000001f ||
+        (__builtin_fabsf(*(const f32 *)(state + 0x120)) <= 0.000001f &&
+         __builtin_fabsf(*(const f32 *)(state + 0x124)) <= 0.000001f);
+}
 
+static int dotr_szmodel_draw_lighting(const u8 *state, dotr_model_draw_lighting_t *out) {
     const f32 gain = *(const f32 *)(state + 0x128);
     if (!dotr_szview_capture_practice_light(&out->light, (s8)state[0x1F3], gain, state[0x20C] & 0x80))
         return 0;
 
     out->material_gain[0] = *(const f32 *)(state + 0x120) * gain;
     out->material_gain[1] = *(const f32 *)(state + 0x124) * gain;
+    out->suppress_base_draw = dotr_szmodel_suppress_base_draw(state);
     out->has_previous_center = dotr_szmodel_has_previous_center(state);
     if (out->has_previous_center)
         __builtin_memcpy(out->previous_world_center, state + 0x80, sizeof(out->previous_world_center));
@@ -3511,14 +3598,24 @@ int dotr_szmodel_capture_draw_lighting(int slot, dotr_model_draw_lighting_t *out
     return 1;
 }
 
-static dotr_model_motion_state_t dotr_szmodel_motion(const Obj_0031ABB0 *obj) {
+int dotr_szmodel_capture_draw_lighting(int slot, dotr_model_draw_lighting_t *out) {
+    if (!out || slot < 0 || slot >= 0x54)
+        return 0;
+    const u8 *state = (const u8 *)modelSlots[slot];
+    if (!state || !*(const void *const *)(state + 0x138) ||
+        !*(const void *const *)(state + 0x13C))
+        return 0;
+    return dotr_szmodel_draw_lighting(state, out);
+}
+
+static dotr_model_motion_state_t dotr_szmodel_motion(const Obj_0031ABB0 *obj, int mask) {
     dotr_model_motion_state_t result = {
         .kind = DOTR_MODEL_REST,
         .clip = {-1, -1},
         .weight = {1.0f, 0.0f},
     };
     const int first = obj->lv[0];
-    if (first < 0 || first >= 8 || !obj->slots[first])
+    if (!dotr_szmodel_clip_ready(obj, first, mask))
         return result;
 
     result.kind = DOTR_MODEL_FLOAT;
@@ -3526,7 +3623,7 @@ static dotr_model_motion_state_t dotr_szmodel_motion(const Obj_0031ABB0 *obj) {
     __builtin_memcpy(&result.frame[0], &obj->slots[9], 4);
     __builtin_memcpy(&result.weight[0], &obj->slots[10], 4);
     const int second = obj->lv[1];
-    if (second >= 0 && second < 8 && second != first && obj->slots[second]) {
+    if (second != first && dotr_szmodel_clip_ready(obj, second, mask)) {
         result.kind = DOTR_MODEL_BLEND;
         result.clip[1] = second;
         __builtin_memcpy(&result.frame[1], &obj->slots[12], 4);
@@ -3544,7 +3641,7 @@ int dotr_szmodel_capture_motion(int slot, dotr_model_motion_state_t *out) {
     if (!*(const void *const *)((const u8 *)obj + 0x138) ||
         !*(const void *const *)((const u8 *)obj + 0x13C))
         return 0;
-    *out = dotr_szmodel_motion(obj);
+    *out = dotr_szmodel_motion(obj, -1);
     return 1;
 }
 #endif
@@ -3597,15 +3694,14 @@ static f32 dotr_szmodel_radius_scale(const f32 scale[3]) {
     return maximum;
 }
 
-static void dotr_szmodel_placement_inputs(dotr_model_placement_t *out, int slot,
-                                          const Obj_0031ABB0 *obj,
-                                          const Transform_001EE6C0 *transform, f32 radius_scale) {
+static void dotr_szmodel_place(dotr_model_placement_t *out, const Obj_0031ABB0 *obj,
+                                const Transform_001EE6C0 *transform, f32 radius_scale,
+                                const f32 *root_center, const f32 *center_offset) {
     const u8 *state = (const u8 *)obj;
-    const u8 *node = *(const u8 *const *)(state + 0x134);
     const s8 type = *(const s8 *)(state + 0x1F3);
     out->recenter = type == 4 || type == 5 || type == 6;
     out->root_radius = *(const f32 *)(state + 0x1E4) * radius_scale;
-    __builtin_memcpy(out->root_center, node + 0x30, sizeof(out->root_center));
+    __builtin_memcpy(out->root_center, root_center, sizeof(out->root_center));
     __builtin_memcpy(out->position, transform->position.f, sizeof(out->position));
     __builtin_memcpy(out->local_rotation, &transform->extra, sizeof(out->local_rotation));
     __builtin_memcpy(out->rotation, transform->rotation, sizeof(out->rotation));
@@ -3613,12 +3709,9 @@ static void dotr_szmodel_placement_inputs(dotr_model_placement_t *out, int slot,
     __builtin_memcpy(out->pivot_origin, D_00292FD0.f, sizeof(out->pivot_origin));
     __builtin_memcpy(out->pivot_offset, D_00292FE0.f, sizeof(out->pivot_offset));
     if (out->recenter) {
-        const u8 *bounds = (const u8 *)lSzModel_GetGNode(slot, 1, NULL);
-        if (bounds) {
-            const u8 *data = *(const u8 *const *)(state + 0x13C);
-            const f32 denominator = *(const f32 *)(data + 0x54);
+        if (center_offset) {
             for (int i = 0; i < 3; ++i) {
-                const f32 offset = ((const f32 *)(bounds + 0x20))[i] / denominator;
+                const f32 offset = center_offset[i];
                 out->pivot_offset[i] = offset;
                 out->pivot_origin[i] = offset * -1.0f;
             }
@@ -3634,6 +3727,45 @@ static void dotr_szmodel_placement_inputs(dotr_model_placement_t *out, int slot,
             out->pivot_offset[2] *= remainder;
         }
     }
+}
+
+static void dotr_szmodel_placement_inputs(dotr_model_placement_t *out, int slot,
+                                          const Obj_0031ABB0 *obj,
+                                          const Transform_001EE6C0 *transform, f32 radius_scale) {
+    const u8 *state = (const u8 *)obj;
+    const u8 *node = *(const u8 *const *)(state + 0x134);
+    const s8 kind = *(const s8 *)(state + 0x1F3);
+    f32 offset[3];
+    const f32 *pivot = NULL;
+    if (kind >= 4 && kind <= 6) {
+        const u8 *bounds = (const u8 *)lSzModel_GetGNode(slot, 1, NULL);
+        if (bounds) {
+            const u8 *data = *(const u8 *const *)(state + 0x13C);
+            const f32 denominator = *(const f32 *)(data + 0x54);
+            for (int i = 0; i < 3; ++i)
+                offset[i] = ((const f32 *)(bounds + 0x20))[i] / denominator;
+            pivot = offset;
+        }
+    }
+    dotr_szmodel_place(out, obj, transform, radius_scale, (const f32 *)(node + 0x30), pivot);
+}
+
+int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *out,
+                                       const dotr_retained_draw_source_t *source) {
+    if (!out || !source || slot < 0 || slot >= 0x54)
+        return 0;
+    const Obj_0031ABB0 *obj = modelSlots[slot];
+    if (!obj)
+        return 0;
+
+    if (!dotr_szmodel_draw_lighting((const u8 *)obj, &out->lighting))
+        return 0;
+    Transform_001EE6C0 transform;
+    __builtin_memcpy(&transform, obj, sizeof(transform));
+    dotr_szmodel_place(&out->placement, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f),
+                       source->root_center, source->center_offset);
+    out->motion = dotr_szmodel_motion(obj, source->motion_mask);
+    return 1;
 }
 
 int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
@@ -3765,6 +3897,11 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
     if (!((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b1) {
         return out;
     }
+#ifdef DOTR_DREAMCAST
+    if (headerIn == 0 && dotr_szmodel_suppress_base_draw((const u8 *)obj)) {
+        return out;
+    }
+#else
     if (headerIn == 0) {
         s32 type;
         if (obj->pad040[0xEF] == 0) {
@@ -3781,6 +3918,7 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
             }
         }
     }
+#endif
     RhMem_CopyMemory16(&transform, obj, 4);
     if (0 != pos) {
         transform.position.f[0] += ((f32 *)pos)[0];
@@ -3850,7 +3988,7 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
     }
     {
 #ifdef DOTR_DREAMCAST
-        const dotr_model_motion_state_t motion = dotr_szmodel_motion(obj);
+        const dotr_model_motion_state_t motion = dotr_szmodel_motion(obj, -1);
         RhMem_FillMemory4(&model, 0, 0x18);
         model.model = *(s32 *)((u8 *)obj + 0x138);
         if (motion.kind != DOTR_MODEL_REST) {
@@ -5213,7 +5351,11 @@ s32 SzModel_SetAnimParam(s32 index, s32 anim, s32 which) {
     if (obj == NULL) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    if (!dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
+#else
     if (obj->slots[anim] == NULL) {
+#endif
         return 0;
     }
 
@@ -5258,7 +5400,11 @@ s32 SzModel_SetAnimIntrParam(s32 index, s32 anim, s32 frames) {
     previous = (Vec3_001F1560 *)&obj->slots[11];
     current_slot = &obj->lv[0];
     previous_slot = &obj->lv[1];
+#ifdef DOTR_DREAMCAST
+    if (dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
+#else
     if (obj->slots[anim] != NULL) {
+#endif
         last_frame = (f32)(u32)obj->vals[anim] - 1.0f;
         *previous = *current;
         *previous_slot = *current_slot;
@@ -5353,7 +5499,11 @@ s32 SzModel_SetAnimDirect(s32 index, s32 anim) {
     state = (f32 *)&obj->slots[8];
     next = &obj->lv[1];
     selected = &obj->lv[0];
+#ifdef DOTR_DREAMCAST
+    if (dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
+#else
     if (obj->slots[anim] != NULL) {
+#endif
         value = (f32)(u32)obj->vals[anim];
         start = value - 1.0f;
         *next = -1;

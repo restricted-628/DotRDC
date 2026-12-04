@@ -1,5 +1,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/model_shot_view.h"
+
 /* Overlay BSS: borrowed scene word written before the synchronous model shot. */
 static s32 D_01E05100_b543;
 #endif
@@ -1786,12 +1788,16 @@ static s32 func_01E00C30_b543(s32 arg0, s32 code) {
 /* shape b543:01E04F30, 45 insns: refresh the scene's camera (0xAE40, func_0020DEF0), copy it, aim the copy along
    (0, 50, 0) / (0, 0, -c) with c the scene's s32 at 0xC, load it (func_0020E360) and func_0020EC60(arg) */
 
+#ifdef DOTR_DREAMCAST
+typedef dotr_model_shot_view_t Cam_b543_01E04F30;
+#else
 typedef struct {
     f32 m[16];
     Vec4f a;
     Vec4f b;
     __int128 pad60[3];
 } Cam_b543_01E04F30;
+#endif
 
 typedef struct {
     u8 pad0[0xC];
@@ -1801,6 +1807,7 @@ typedef struct {
 } Scene_b543_01E04F30;
 
 #ifdef DOTR_DREAMCAST
+_Static_assert(offsetof(Scene_b543_01E04F30, cam) == 0xAE40, "B543 saved view");
 extern s32 D_01E05100_b543;
 #else
 extern Scene_b543_01E04F30 *D_01E05100_b543;
@@ -1808,17 +1815,16 @@ extern Scene_b543_01E04F30 *D_01E05100_b543;
 
 #ifdef DOTR_DREAMCAST
 static s32 func_01E04F30_b543(s32 arg) {
+    Scene_b543_01E04F30 *s = (void *)D_01E05100_b543;
+    dotr_rhview_begin_model_shot(&s->cam, s->c);
+    return RhView_SendViewParameters(arg);
+}
 #else
 static void func_01E04F30_b543(s32 arg) {
-#endif
     Scene_b543_01E04F30 *s;
     Cam_b543_01E04F30 cam;
 
-#ifdef DOTR_DREAMCAST
-    s = (void *)D_01E05100_b543;
-#else
     s = D_01E05100_b543;
-#endif
     func_0020DEF0(&s->cam);
     cam = s->cam;
     cam.a.x = 0.0f;
@@ -1830,29 +1836,22 @@ static void func_01E04F30_b543(s32 arg) {
     cam.b.z = -1.0f * s->c;
     cam.b.w = 1.0f;
     func_0020E360(&cam);
-#ifdef DOTR_DREAMCAST
-    return RhView_SendViewParameters(arg);
-#else
     func_0020EC60(arg);
-#endif
 }
+#endif
 
 /* shape b543:01E04FF0, 15 insns, 1 copy: load the scene's own camera as the view (unchanged, unlike
    func_01E04F30_b543's) and pass the packet on (func_0020EC60) */
 
 #ifdef DOTR_DREAMCAST
 static void *func_01E04FF0_b543(void *arg) {
+    Scene_b543_01E04F30 *s = (void *)D_01E05100_b543;
+    dotr_rhview_end_model_shot(&s->cam);
+    return (void *)RhView_SendViewParameters((s32)arg);
+}
 #else
 static void func_01E04FF0_b543(s32 arg) {
-#endif
-#ifdef DOTR_DREAMCAST
-    func_0020E360(&((Scene_b543_01E04F30 *)D_01E05100_b543)->cam);
-#else
     func_0020E360(&D_01E05100_b543->cam);
-#endif
-#ifdef DOTR_DREAMCAST
-    return (void *)RhView_SendViewParameters((s32)arg);
-#else
     func_0020EC60(arg);
-#endif
 }
+#endif

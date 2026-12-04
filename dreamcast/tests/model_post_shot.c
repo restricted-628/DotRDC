@@ -2,6 +2,7 @@
 #include "common.h"
 #include "dreamcast/model_snapshot.h"
 #include "b066_gray.inc"
+#include "dreamcast/model_shot_view.h"
 #include "b848_camera.inc"
 
 static u32 stream[5];
@@ -14,16 +15,32 @@ s32 D_01E04510_b848 = 64;
 
 s32 RhView_GetCurView(void *out) {
     failures += step++ != 0 || out != &D_01E04480_b848;
-    D_01E04480_b848.at.y = 3.0f;
-    D_01E04480_b848.eye.z = -17.0f;
+    dotr_model_shot_view_t *saved = out;
+    saved->matrix[5] = 2.0f;
+    saved->target[1] = 3.0f;
+    saved->eye[2] = -17.0f;
+    saved->controls[11] = 0x12345678;
     return 0;
 }
 s32 RhView_Modify(void *view) {
     Cam_b848_01E02190 *c = view;
-    if (step == 1)
-        failures += c == &D_01E04480_b848 || c->at.y != 50.0f || c->eye.z != -64.0f;
-    else
-        failures += step != 3 || c != &D_01E04480_b848 || c->at.y != 3.0f || c->eye.z != -17.0f;
+    failures += c->matrix[5] != 2.0f || c->controls[11] != 0x12345678;
+    failures += ((uintptr_t)c & 15u) != 0;
+    if (step == 1) {
+        failures += c == &D_01E04480_b848;
+        failures += c->target[0] != 0 || c->target[1] != 50 || c->target[2] != 0 || c->target[3] != 1;
+        failures += c->eye[0] != 0 || c->eye[1] != 0 || c->eye[3] != 1;
+        union { float f; uint32_t bits; } z = { .f = c->eye[2] };
+        uint32_t expected = 0xc2800000;
+        if (D_01E04510_b848 == 0)
+            expected = 0x80000000;
+        if (D_01E04510_b848 == INT32_MIN)
+            expected = 0x4f000000;
+        failures += z.bits != expected;
+        c->matrix[5] = -5.0f;
+    } else {
+        failures += step != 3 || c != &D_01E04480_b848 || c->target[1] != 3.0f || c->eye[2] != -17.0f;
+    }
     ++step;
     return 0;
 }
@@ -82,6 +99,13 @@ int main(void) {
     failures += dotr_unit_model_post_shot(0x20a, 1, &tex0, &tex1, func_01E03BE0_b066) != 1;
     failures += dotr_unit_model_hooks(0x20a, 1, &tex0, &tex1, func_01E02190_b848, func_01E02240_b848) != 1;
     failures += registrations != 3;
+    const int32_t edge_distances[] = {0, INT32_MIN};
+    for (unsigned i = 0; i < sizeof(edge_distances) / sizeof(edge_distances[0]); ++i) {
+        D_01E04510_b848 = edge_distances[i];
+        step = 0;
+        s32 next = func_01E02190_b848((s32)stream);
+        failures += func_01E02240_b848((void *)next) != &stream[2] || step != 5;
+    }
     step = 0;
     failures += dotr_test_b705_backdrop(stream) != &stream[3];
     failures += step != 5;
