@@ -43,7 +43,7 @@ def generate(receipt_path, archive_path):
         extents = []
         by_ordinal = {}
 
-        def record(ref):
+        def record(ref, opaque=False):
             ordinal, offset, logical, stored, digest = (
                 ref[k] for k in ("ordinal", "offset", "bytes", "sector_bytes", "sha256"))
             require(0 <= ordinal < len(directory) and directory[ordinal] == (offset, logical),
@@ -52,14 +52,20 @@ def generate(receipt_path, archive_path):
                     stored == ((logical + SECTOR - 1) // SECTOR) * SECTOR and
                     offset + stored <= byte_count, f"invalid AFS extent {ordinal}")
             entry = (offset, logical, stored, digest)
-            if ordinal in by_ordinal:
-                index = by_ordinal[ordinal]
+            index = by_ordinal.get(ordinal)
+            if index is not None:
                 require(extents[index] == entry, f"contradictory duplicate AFS extent {ordinal}")
-                return index
+                if not opaque:
+                    return index
             archive.seek(offset)
             payload = archive.read(stored)
             require(len(payload) == stored and sha256(payload[:logical]).hexdigest() == digest and
                     not any(payload[logical:]), f"wrong payload or sector padding for AFS row {ordinal}")
+            if opaque:
+                require(all(pixel & 0x8000 for pixel, in struct.iter_unpack("<H", payload[:logical])),
+                        f"nonopaque actor surface at AFS row {ordinal}")
+            if index is not None:
+                return index
             index = len(extents)
             require(index < 0xffff, "too many extents for the runtime index")
             by_ordinal[ordinal] = index
@@ -93,7 +99,7 @@ def generate(receipt_path, archive_path):
                 tracks = surface["motion"]
                 extents_for_motion = tuple(record(tracks[name]) for name in ("tracks", "cells", "cursors")) \
                     if tracks else ("DOTR_ACTOR_NO_EXTENT",) * 3
-                surfaces.append((record(surface["payload"]), width, height, *extents_for_motion))
+                surfaces.append((record(surface["payload"], opaque=True), width, height, *extents_for_motion))
             plans.append((row, body, motion, surfaces))
     return byte_count, extents, plans
 

@@ -1,4 +1,5 @@
 #include "practice_selection_tint.h"
+#include "practice_actor_frame.h"
 #include "native_pvr.h"
 
 #include <errno.h>
@@ -36,21 +37,11 @@ static bool is_vertex(uint32_t command) {
     return command == PVR_CMD_VERTEX || command == PVR_CMD_VERTEX_EOL;
 }
 
-int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
-                               const dotr_practice_selected_tile_t *tile,
-                               const uint8_t fog[4], void *color_packets, size_t capacity) {
-    if(!tint || !tile || !fog)
-        return -EINVAL;
-    if(tint->phase != TINT_IDLE)
-        return -EBUSY;
-    if(!tile->source.active || !tile->source.rgba[3])
+static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t bytes,
+                        const uint8_t rgba[4], const uint8_t fog[4],
+                        void *color_packets, size_t capacity) {
+    if(!bytes)
         return 0;
-    if(tile->cutout_bytes)
-        return -ENOTSUP;
-    if(!tile->model_bytes)
-        return 0;
-    const void *source = tile->model_packets;
-    const size_t bytes = tile->model_bytes;
     if(!source || !color_packets || (((uintptr_t)source | (uintptr_t)color_packets | bytes) & 31u))
         return -EINVAL;
     if(bytes > capacity)
@@ -99,7 +90,7 @@ int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
 
     uint32_t rgb = 0;
     for(unsigned channel = 0; channel < 3; ++channel) {
-        const unsigned c = (tile->source.rgba[channel] * tile->source.rgba[3]) >> 7;
+        const unsigned c = (rgba[channel] * rgba[3]) >> 7;
         rgb = (rgb << 8) | (c > 255 ? 255 : c);
     }
     tint->coverage = source;
@@ -112,6 +103,46 @@ int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
     memcpy(tint->fog, fog, sizeof(tint->fog));
     tint->phase = TINT_CAPTURED;
     return 1;
+}
+
+int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
+                               const dotr_practice_selected_tile_t *tile,
+                               const uint8_t fog[4], void *color_packets, size_t capacity) {
+    if(!tint || !tile || !fog)
+        return -EINVAL;
+    if(tint->phase != TINT_IDLE)
+        return -EBUSY;
+    if(!tile->source.active || !tile->source.rgba[3])
+        return 0;
+    if(tile->cutout_bytes)
+        return -ENOTSUP;
+    return prepare_crop(tint, tile->model_packets, tile->model_bytes, tile->source.rgba,
+                        fog, color_packets, capacity);
+}
+
+int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
+                                     const dotr_practice_actor_layer_t *layer,
+                                     void *color_packets, size_t capacity) {
+    if(!tint || !layer)
+        return -EINVAL;
+    if(tint->phase != TINT_IDLE)
+        return -EBUSY;
+    if(!layer->coverage.bytes)
+        return 0;
+    static const uint8_t nominal[] = {128, 128, 128, 128};
+    const dotr_duel_unit_filter_t *filter = &layer->filter;
+    /* Replay the texture over the source silhouette only for the opaque
+     * base composite. A fading or different base blend needs one coverage
+     * application per pixel, including at overlapping triangles. */
+    if(layer->depth != 0xfffff6u || filter->overlay_mode != 1 || !filter->overlay_raw_alpha ||
+       filter->composite_mode || memcmp(filter->composite_rgba, nominal, sizeof(nominal)))
+        return -ENOTSUP;
+
+    uint8_t overlay[4];
+    memcpy(overlay, filter->overlay_rgb, 3);
+    overlay[3] = filter->overlay_alpha;
+    return prepare_crop(tint, layer->coverage.packets, layer->coverage.bytes, overlay,
+                        layer->fog_rgba, color_packets, capacity);
 }
 
 static int submit_list(pvr_list_t list, const void *packets, size_t bytes) {

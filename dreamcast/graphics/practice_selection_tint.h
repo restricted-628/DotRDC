@@ -23,6 +23,14 @@ int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
                                const dotr_practice_selected_tile_t *tile,
                                const uint8_t fog[4], void *color_packets, size_t capacity);
 
+/* Selected actor's mode-1 additive tint with the opaque nominal base.
+ * Texture coverage was verified by the private actor plan. Preserve
+ * private-target routing when post-gain alpha rounds to zero. */
+struct dotr_practice_actor_layer;
+int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
+                                     const struct dotr_practice_actor_layer *layer,
+                                     void *color_packets, size_t capacity);
+
 /* Render the cropped color on the existing tile-major profile before
  * recording the display bank. The previous render must have a matching
  * COMPLETE receipt before global fog is changed. The SDK owns the copy
