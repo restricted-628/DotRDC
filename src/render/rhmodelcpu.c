@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/matrix_math.h"
+#include "dreamcast/model_alpha.h"
 /* The original keeps the view matrix in vf20..23 even after the material
  * command overwrites scratch[0..63]. Matrix upload destinations and vertex
  * selectors are quadword indices, not byte addresses or matrix numbers. */
@@ -12,11 +13,6 @@ static int cpu_load(u32 q) {
     if(q>252) return 0;
     __builtin_memcpy(cpu_loaded,cpu_matrix[q],64);
     return 1;
-}
-static void cpu_project(const f32 v[4],f32 out[4]) {
-    f32 q=1.0f/v[3];
-    for(int i=0;i<3;i++) out[i]=v[i]*q;
-    out[3]=v[3];
 }
 #endif
 
@@ -370,18 +366,29 @@ typedef struct In_00213680 {
 s8 lRhModelCpu_CalcIndepPoint(s32 arg0, s32 *arg1) {
     Spr_00213680 *spr = (Spr_00213680 *)SCRATCHPAD_ADDR;
     register f32 *src = spr->in;
+#ifndef DOTR_DREAMCAST
     register f32 *dst = spr->res;
     f32 w;
     f32 fog;
+#endif
 
     OUT_00213680->color = spr->f100;
     spr->in[0] = IN_00213680->x;
     spr->in[1] = IN_00213680->y;
     spr->in[2] = IN_00213680->z;
 #ifdef DOTR_DREAMCAST
-    f32 v[4];
-    dotr_transform(cpu_loaded,src,v);
-    cpu_project(v,dst);
+    dotr_model_alpha_vertex_t result;
+    const dotr_model_alpha_view_t view = {spr->fF8, spr->f110, spr->f114, 0, 0};
+    dotr_transform(cpu_loaded,src,spr->res);
+    if (!dotr_model_alpha_finish(&result, &view, spr->res, IN_00213680->u, IN_00213680->v))
+        return 0;
+    OUT_00213680->x = result.xy[0];
+    OUT_00213680->y = result.xy[1];
+    OUT_00213680->z = result.depth;
+    OUT_00213680->fog = result.fog;
+    OUT_00213680->s = result.s;
+    OUT_00213680->t = result.t;
+    OUT_00213680->q = result.q;
 #else
     asm {
         lqc2 vf1, 0x0(src)
@@ -394,7 +401,6 @@ s8 lRhModelCpu_CalcIndepPoint(s32 arg0, s32 *arg1) {
         vmulq.xyz vf1, vf1, Q
         sqc2 vf1, 0x0(dst)
     }
-#endif
     w = spr->res[3];
     if (w < 1.0f || !(w < spr->fF8) || spr->res[0] <= 1.0f || !(spr->res[0] < 4095.0f) || spr->res[1] <= 1.0f ||
         !(spr->res[1] < 4095.0f)) {
@@ -414,6 +420,7 @@ s8 lRhModelCpu_CalcIndepPoint(s32 arg0, s32 *arg1) {
     OUT_00213680->s = IN_00213680->u / spr->res[3] / 4096.0f;
     OUT_00213680->t = IN_00213680->v / spr->res[3] / 4096.0f;
     OUT_00213680->q = 1.0f / spr->res[3];
+#endif
     return 1;
 }
 
@@ -531,8 +538,10 @@ s8 lRhModelCpu_CalcSharedPoint(s32 arg0, s32 *arg1) {
     s32 n;
     s32 last;
     register f32 *src;
+#ifndef DOTR_DREAMCAST
     f32 w;
     f32 fog;
+#endif
 
 #ifdef DOTR_DREAMCAST
     f32 sum[4]={0};
@@ -547,7 +556,9 @@ s8 lRhModelCpu_CalcSharedPoint(s32 arg0, s32 *arg1) {
     src = spr->in;
     for (i = 0; i < n; i++, rec++) {
         register u32 m = rec->matrix;
+#ifndef DOTR_DREAMCAST
         register u32 wgt;
+#endif
         if (last != m) {
             last = m;
 #ifdef DOTR_DREAMCAST
@@ -565,12 +576,15 @@ s8 lRhModelCpu_CalcSharedPoint(s32 arg0, s32 *arg1) {
         spr->in[0] = rec->x;
         spr->in[1] = rec->y;
         spr->in[2] = rec->z;
-        wgt = rec->weight;
 #ifdef DOTR_DREAMCAST
         f32 v[4];
         dotr_transform(cpu_loaded,src,v);
-        for(int j=0;j<4;j++) sum[j]+=v[j]*((f32)wgt/4096.0f);
+        /* Preserve the source halfword range for the SH-4 float conversion. */
+        register f32 weight = (f32)rec->weight / 4096.0f;
+        for (int j = 0; j < 4; ++j)
+            sum[j] += v[j] * weight;
 #else
+        wgt = rec->weight;
         asm {
             qmtc2.ni wgt, vf4
             lqc2 vf2, 0x0(src)
@@ -584,18 +598,29 @@ s8 lRhModelCpu_CalcSharedPoint(s32 arg0, s32 *arg1) {
         }
 #endif
     }
+#ifdef DOTR_DREAMCAST
+    dotr_model_alpha_vertex_t result;
+    const dotr_model_alpha_view_t view = {spr->fF8, spr->f110, spr->f114, 0, 0};
+    __builtin_memcpy(spr->res, sum, sizeof(sum));
+    if (!dotr_model_alpha_finish(&result, &view, spr->res, IN_00213A40->u, IN_00213A40->v))
+        return 0;
+    OUT_00213A40->x = result.xy[0];
+    OUT_00213A40->y = result.xy[1];
+    OUT_00213A40->z = result.depth;
+    OUT_00213A40->fog = result.fog;
+    OUT_00213A40->s = result.s;
+    OUT_00213A40->t = result.t;
+    OUT_00213A40->q = result.q;
+    OUT_00213A40->color = spr->f100;
+#else
     {
         register f32 *dst = spr->res;
-#ifdef DOTR_DREAMCAST
-        cpu_project(sum,dst);
-#else
         asm {
             vdiv Q, vf0w, vf1w
             vwaitq
             vmulq.xyz vf1, vf1, Q
             sqc2 vf1, 0x0(dst)
         }
-#endif
     }
     w = spr->res[3];
     if (w < 1.0f || !(w < spr->fF8) || spr->res[0] <= 1.0f || !(spr->res[0] < 4095.0f) || spr->res[1] <= 1.0f ||
@@ -617,6 +642,7 @@ s8 lRhModelCpu_CalcSharedPoint(s32 arg0, s32 *arg1) {
     OUT_00213A40->s = IN_00213A40->u / spr->res[3] / 4096.0f;
     OUT_00213A40->t = IN_00213A40->v / spr->res[3] / 4096.0f;
     OUT_00213A40->q = 1.0f / spr->res[3];
+#endif
     return 1;
 }
 
