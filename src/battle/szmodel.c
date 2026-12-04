@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/file_disc.h"
+#include "dreamcast/model_placement.h"
 #include "dreamcast/model_motion_state.h"
 #include "model_pack_dc.h"
 #include "dreamcast/title_rose.h"
@@ -3552,6 +3553,81 @@ typedef struct {
 extern Vector_001EE6C0 D_00292FD0;
 extern Vector_001EE6C0 D_00292FE0;
 
+#ifdef DOTR_DREAMCAST
+static f32 dotr_szmodel_radius_scale(const f32 scale[3]) {
+    f32 maximum = scale[0];
+    const f32 vertical = 1.0638298f * scale[1];
+    maximum = maximum > vertical ? maximum : vertical;
+    if (maximum < scale[2])
+        maximum = scale[2];
+    return maximum;
+}
+
+static void dotr_szmodel_placement_inputs(dotr_model_placement_t *out, int slot,
+                                          const Obj_0031ABB0 *obj,
+                                          const Transform_001EE6C0 *transform, f32 radius_scale) {
+    const u8 *state = (const u8 *)obj;
+    const u8 *node = *(const u8 *const *)(state + 0x134);
+    const s8 type = *(const s8 *)(state + 0x1F3);
+    out->recenter = type == 4 || type == 5 || type == 6;
+    out->root_radius = *(const f32 *)(state + 0x1E4) * radius_scale;
+    __builtin_memcpy(out->root_center, node + 0x30, sizeof(out->root_center));
+    __builtin_memcpy(out->position, transform->position.f, sizeof(out->position));
+    __builtin_memcpy(out->local_rotation, &transform->extra, sizeof(out->local_rotation));
+    __builtin_memcpy(out->rotation, transform->rotation, sizeof(out->rotation));
+    __builtin_memcpy(out->scale, transform->scale.f, sizeof(out->scale));
+    __builtin_memcpy(out->pivot_origin, D_00292FD0.f, sizeof(out->pivot_origin));
+    __builtin_memcpy(out->pivot_offset, D_00292FE0.f, sizeof(out->pivot_offset));
+    if (out->recenter) {
+        const u8 *bounds = (const u8 *)lSzModel_GetGNode(slot, 1, NULL);
+        if (bounds) {
+            const u8 *data = *(const u8 *const *)(state + 0x13C);
+            const f32 denominator = *(const f32 *)(data + 0x54);
+            for (int i = 0; i < 3; ++i) {
+                const f32 offset = ((const f32 *)(bounds + 0x20))[i] / denominator;
+                out->pivot_offset[i] = offset;
+                out->pivot_origin[i] = offset * -1.0f;
+            }
+        }
+        if (state[0x1FF]) {
+            const f32 blend = (f32)state[0x1FF] / 32.0f;
+            const f32 factor = 1.0f + (*(const f32 *)(state + 0x1E8) - 1.0f) * blend;
+            const f32 remainder = 1.0f - blend;
+            out->root_radius *= factor;
+            for (int i = 0; i < 3; ++i)
+                out->scale[i] *= factor;
+            out->pivot_offset[0] *= remainder;
+            out->pivot_offset[2] *= remainder;
+        }
+    }
+}
+
+int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
+                                   const float position[3], const int rotation[3],
+                                   const float scale[3]) {
+    if (!out || slot < 0 || slot >= 0x54 || !modelSlots[slot])
+        return 0;
+    const Obj_0031ABB0 *obj = modelSlots[slot];
+    const u8 *state = (const u8 *)obj;
+    if (!*(const void *const *)(state + 0x134) ||
+        !*(const void *const *)(state + 0x138) || !*(const void *const *)(state + 0x13C))
+        return 0;
+
+    Transform_001EE6C0 transform;
+    __builtin_memcpy(&transform, obj, sizeof(transform));
+    for (int i = 0; i < 3; ++i) {
+        if (position)
+            transform.position.f[i] += position[i];
+        if (rotation)
+            transform.rotation[i] = (s32)((u32)transform.rotation[i] + (u32)rotation[i]);
+        if (scale)
+            transform.scale.f[i] *= scale[i];
+    }
+    dotr_szmodel_placement_inputs(out, slot, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f));
+    return 1;
+}
+#endif
+
 /* Missing fields in the shared Obj_0031ABB0 declaration, accessed by casts:
  * needs shared field: modelSlots +0x080 f32[4]
  * needs shared field: modelSlots +0x090 f32[4]
@@ -3690,12 +3766,16 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
     sx = &transform.scale.f[0];
     sy = &transform.scale.f[1];
     sz = &transform.scale.f[2];
+#ifdef DOTR_DREAMCAST
+    scale = dotr_szmodel_radius_scale(transform.scale.f);
+#else
     scale = *sx;
     scaledY = 1.0638298f * *sy;
     scale = (scale > scaledY) ? scale : scaledY;
     if (scale < *sz) {
         scale = *sz;
     }
+#endif
     if (abs_001EE6C0(scale) <= 0.000001f) {
         return out;
     }
@@ -3821,9 +3901,20 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
         }
     }
     RhGeom_PushMatrix(0);
+#ifdef DOTR_DREAMCAST
+    dotr_model_placement_t placement;
+    f32 parent[16];
+    dotr_szmodel_placement_inputs(&placement, index, obj, &transform, scale);
+    *(f32 *)(*(u8 **)((u8 *)obj + 0x134) + 0x3C) = placement.root_radius;
+    RhGeom_GetMatrix(parent);
+    dotr_model_to_view(matrix.f, parent, &placement);
+    RhGeom_SetMatrix(&matrix);
+#else
     *(f32 *)(*(u8 **)((u8 *)obj + 0x134) + 0x3C) =
         *(f32 *)((u8 *)obj + 0x1E4) * scale;
+#endif
     if (*(s8 *)((u8 *)obj + 0x1F3) == 4 || *(s8 *)((u8 *)obj + 0x1F3) == 5 || *(s8 *)((u8 *)obj + 0x1F3) == 6) {
+#ifndef DOTR_DREAMCAST
         s32 bounds;
         bounds = lSzModel_GetGNode(index, 1, NULL);
         if (bounds) {
@@ -3859,6 +3950,7 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
         RhGeom_MulMatrix(0, &matrix);
         RhGeom_GetTransMatrix(&matrix, origin.f);
         RhGeom_MulMatrix(0, &matrix);
+#endif
         packet = RhModel_Draw((void *)out, &model);
         if (*(u8 *)((u8 *)obj + 0x1FE) &&
             ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b6) {
@@ -3898,9 +3990,11 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
             ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5 = 1;
         }
     } else {
+#ifndef DOTR_DREAMCAST
         RhGeom_ScaleRotXYZTransMatrix(0, 0, (s32 *)&transform.extra, transform.position.f);
         RhGeom_GetScaleRotXYZTransMatrix(&matrix, (f32 *)&transform.scale, transform.rotation, NULL);
         RhGeom_MulMatrix(0, &matrix);
+#endif
         packet = RhModel_Draw((void *)out, &model);
         if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b6) {
             RhView_GetWorldViewMatrix(&matrix);
