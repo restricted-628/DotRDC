@@ -79,21 +79,13 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
         tint->target = replacement;
     }
 
-    memcpy(color_packets, source, bytes);
-    for(size_t at = 0; at < bytes; at += sizeof(pvr_vertex_t)) {
-        pvr_vertex_t *v = (pvr_vertex_t *)((uint8_t *)color_packets + at);
-        if(is_vertex(v->flags)) {
-            v->x -= x;
-            v->y -= y;
-        }
-    }
-
     uint32_t rgb = 0;
     for(unsigned channel = 0; channel < 3; ++channel) {
         const unsigned c = (rgba[channel] * rgba[3]) >> 7;
         rgb = (rgb << 8) | (c > 255 ? 255 : c);
     }
     tint->coverage = source;
+    tint->color_packets = color_packets;
     tint->bytes = bytes;
     tint->x = x;
     tint->y = y;
@@ -195,14 +187,12 @@ static int tint_poll(dotr_practice_tint_t *tint) {
     return tint->failure;
 }
 
-int dotr_practice_tint_render(dotr_practice_tint_t *tint, const void *color_packets,
+int dotr_practice_tint_render(dotr_practice_tint_t *tint,
                               const pvr_render_ticket_t *preceding) {
     if(!tint)
         return -EINVAL;
     if(tint->phase != TINT_CAPTURED)
         return tint_poll(tint);
-    if(!color_packets || ((uintptr_t)color_packets & 31u))
-        return -EINVAL;
     if(preceding && pvr_render_ticket_wait(preceding, PVR_RENDER_STAGE_COMPLETE, TINT_WAIT_MS) < 0)
         return pvr_error();
     if(pvr_wait_ready() < 0)
@@ -214,6 +204,15 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint, const void *color_pack
     tint->ticket = (pvr_render_ticket_t){0};
     pvr_fog_vertex_color(tint->fog[0] / 255.0f, tint->fog[1] / 255.0f, tint->fog[2] / 255.0f);
 
+    void *color_packets = tint->color_packets;
+    memcpy(color_packets, tint->coverage, tint->bytes);
+    for(size_t at = 0; at < tint->bytes; at += sizeof(pvr_vertex_t)) {
+        pvr_vertex_t *vertex = (pvr_vertex_t *)((uint8_t *)color_packets + at);
+        if(is_vertex(vertex->flags)) {
+            vertex->x -= tint->x;
+            vertex->y -= tint->y;
+        }
+    }
     int status = submit_list(PVR_LIST_OP_POLY, color_packets, tint->bytes);
     if(!status) {
         if(dotr_pvr_enter_ordered_pass() < 0)
@@ -301,6 +300,7 @@ int dotr_practice_tint_retire(dotr_practice_tint_t *tint, bool close) {
     tint->phase = TINT_IDLE;
     tint->failure = 0;
     tint->coverage = NULL;
+    tint->color_packets = NULL;
     tint->bytes = 0;
     if(close)
         pvr_txr_surface_release(&tint->target);

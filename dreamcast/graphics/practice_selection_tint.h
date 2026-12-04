@@ -7,6 +7,7 @@ typedef struct {
     pvr_txr_surface_t target;
     pvr_render_ticket_t ticket;
     const void *coverage;
+    void *color_packets;
     size_t bytes;
     unsigned x, y, width, height, phase;
     uint32_t additive_rgb;
@@ -34,8 +35,9 @@ int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
 /* Render the cropped color on the existing tile-major profile before
  * recording the display bank. The previous render must have a matching
  * COMPLETE receipt before global fog is changed. The SDK owns the copy
- * of color packets after submission. Retry the same RTT ticket if pending. */
-int dotr_practice_tint_render(dotr_practice_tint_t *tint, const void *color_packets,
+ * of color packets after submission. Captured targets may share the color
+ * scratch when submitted in series. Retry the held ticket if pending. */
+int dotr_practice_tint_render(dotr_practice_tint_t *tint,
                               const pvr_render_ticket_t *preceding);
 
 /* Replace color over the original triangle silhouette at the authored

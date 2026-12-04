@@ -1,4 +1,5 @@
 #include "practice_world.h"
+#include "practice_actor_game.h"
 
 #include <errno.h>
 #include <string.h>
@@ -91,6 +92,11 @@ static int close_world(void) {
     }
     owner->pending = NULL;
     int status;
+    if(owner->sources.scene) {
+        status = dotr_practice_actor_game_close();
+        if(status < 0)
+            return status;
+    }
     if(owner->sources.cards) {
         status = dotr_duel_hand_media_close(owner->sources.cards);
         if(status < 0)
@@ -134,7 +140,7 @@ int dotr_practice_world_arm(dotr_practice_world_t *owner, const dotr_practice_fr
                             const dotr_practice_frame_buffers_t buffers[DOTR_PRACTICE_WORLD_BANKS],
                             const dotr_duel_card_skin_view_t backs[2]) {
     if(!owner || owner != installed || !sources || !buffers || !sources->scene || !sources->windows ||
-       !sources->cards || !sources->card_scratch || !sources->model_scratch || !sources->actors ||
+       !sources->cards || !sources->card_scratch || !sources->model_scratch || !sources->effects ||
        !sources->medium || sources->cards->medium != sources->medium ||
        sources->windows->medium != sources->medium || !sources->cards->field.open)
         return -EINVAL;
@@ -154,6 +160,7 @@ int dotr_practice_world_arm(dotr_practice_world_t *owner, const dotr_practice_fr
                     const dotr_practice_frame_buffer_t compare[] = {
                         buffers[k].lists[0], buffers[k].lists[1], buffers[k].lists[2], buffers[k].lists[3],
                         buffers[k].lists[4], buffers[k].tint, buffers[k].preview_opaque, buffers[k].preview_cutout,
+                        buffers[k].actor_coverage[0], buffers[k].actor_coverage[1],
                     };
                     for(unsigned n = 0; n < sizeof(compare) / sizeof(*compare); ++n) {
                         const uintptr_t other = (uintptr_t)compare[n].packets;

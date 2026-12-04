@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import struct
 
+from cook_duel_panels import twiddled
+
 RECEIPT = "e959f831ef6f974a1ca15f8089bb61cb46833cc9a25922f57a63efd1c74095f2"
 ARCHIVE = "/cd/DATA/MONSTER.AFS"
 SECTOR = 2048
@@ -18,6 +20,38 @@ SELECTION = [(30, 5, 34, 60), (31, 5, 0, 0)]
 def require(value, detail):
     if not value:
         raise ValueError(detail)
+
+
+def animation_plan(read, row, surface):
+    """Validate the one fixed animation cell and plan its VRAM byte copies."""
+    motion = surface["motion"]
+    require(row["physical_id"] == 60 and surface["texture"] == 0 and
+            surface["layout"]["width"] == surface["layout"]["height"] == 128,
+            "unsupported moving practice surface")
+    tracks = read(motion["tracks"])
+    cells = read(motion["cells"])
+    cursor = read(motion["cursors"])
+    kind, counted, mask, count, period, second, cell, w, h, dx, dy = struct.unpack("<BBBB7H", tracks)
+    sx, sy = struct.unpack("<2H", cells)
+    require((kind, counted, count, cell) == (6, 1, 1, 0) and period and cursor == bytes(8),
+            "unsupported moving practice track")
+    require(w > 0 and h > 0 and max(sx, dx) + w <= 128 and max(sy, dy) + h <= 128 and
+            all(value % 4 == 0 for value in (sx, sy, dx, dy, w, h)),
+            "actor animation rectangle leaves the supported aligned texture")
+    coordinates = sorted((2 * twiddled(dx + x, dy + y, 128),
+                          2 * twiddled(sx + x, sy + y, 128))
+                         for y in range(h) for x in range(w))
+    runs = []
+    for dest, source in coordinates:
+        if runs:
+            old_dest, old_source, size = runs[-1]
+            if old_dest + size == dest and old_source + size == source:
+                runs[-1] = (old_dest, old_source, size + 2)
+                continue
+        runs.append((dest, source, 2))
+    require(all(not ((dst | src | size) & 31) for dst, src, size in runs),
+            "animated copy runs must cover complete twiddled cells")
+    return (kind, counted, mask, count, period, second, cell, w, h, dx, dy), (sx, sy), runs
 
 
 def generate(receipt_path, archive_path):
@@ -43,7 +77,7 @@ def generate(receipt_path, archive_path):
         extents = []
         by_ordinal = {}
 
-        def record(ref, opaque=False):
+        def verified(ref):
             ordinal, offset, logical, stored, digest = (
                 ref[k] for k in ("ordinal", "offset", "bytes", "sector_bytes", "sha256"))
             require(0 <= ordinal < len(directory) and directory[ordinal] == (offset, logical),
@@ -51,18 +85,23 @@ def generate(receipt_path, archive_path):
             require(offset % SECTOR == 0 and logical > 0 and
                     stored == ((logical + SECTOR - 1) // SECTOR) * SECTOR and
                     offset + stored <= byte_count, f"invalid AFS extent {ordinal}")
-            entry = (offset, logical, stored, digest)
+            archive.seek(offset)
+            payload = archive.read(stored)
+            require(len(payload) == stored and sha256(payload[:logical]).hexdigest() == digest and
+                    not any(payload[logical:]), f"wrong payload or sector padding for AFS row {ordinal}")
+            return payload[:logical]
+
+        def record(ref, opaque=False):
+            ordinal = ref["ordinal"]
+            entry = tuple(ref[key] for key in ("offset", "bytes", "sector_bytes", "sha256"))
             index = by_ordinal.get(ordinal)
             if index is not None:
                 require(extents[index] == entry, f"contradictory duplicate AFS extent {ordinal}")
                 if not opaque:
                     return index
-            archive.seek(offset)
-            payload = archive.read(stored)
-            require(len(payload) == stored and sha256(payload[:logical]).hexdigest() == digest and
-                    not any(payload[logical:]), f"wrong payload or sector padding for AFS row {ordinal}")
+            payload = verified(ref)
             if opaque:
-                require(all(pixel & 0x8000 for pixel, in struct.iter_unpack("<H", payload[:logical])),
+                require(all(pixel & 0x8000 for pixel, in struct.iter_unpack("<H", payload)),
                         f"nonopaque actor surface at AFS row {ordinal}")
             if index is not None:
                 return index
@@ -86,6 +125,7 @@ def generate(receipt_path, archive_path):
                 motion[index] = (record(clip["payload"]), frames, channels)
 
             surfaces = []
+            animation = None
             for surface in row["surfaces"]:
                 require(surface["texture"] == len(surfaces) < SURFACE_COUNT, "unexpected actor texture index")
                 layout = surface["layout"]
@@ -96,11 +136,11 @@ def generate(receipt_path, archive_path):
                         layout["sample_address_bias"] == layout["codebook_entries"] == layout["index_base"] == 0 and
                         layout["payload_bytes"] == layout["upload_bytes"] ==
                         surface["payload"]["bytes"] == width * height * 2, "unsupported actor surface layout")
-                tracks = surface["motion"]
-                extents_for_motion = tuple(record(tracks[name]) for name in ("tracks", "cells", "cursors")) \
-                    if tracks else ("DOTR_ACTOR_NO_EXTENT",) * 3
-                surfaces.append((record(surface["payload"], opaque=True), width, height, *extents_for_motion))
-            plans.append((row, body, motion, surfaces))
+                if surface["motion"]:
+                    require(animation is None, "unexpected second animated surface")
+                    animation = animation_plan(verified, row, surface)
+                surfaces.append((record(surface["payload"], opaque=True), width, height))
+            plans.append((row, body, motion, surfaces, animation))
     return byte_count, extents, plans
 
 
@@ -117,8 +157,21 @@ def emit(byte_count, extents, plans):
         sha = ", ".join(f"0x{byte:02x}" for byte in bytes.fromhex(digest))
         yield f"    {{{offset}, {logical}, {stored}, {{{sha}}}}},"
     yield "};"
+    for row, _, _, _, animation in plans:
+        if animation is None:
+            continue
+        tag = row["physical_id"]
+        track, cell, runs = animation
+        yield f"static const dotr_actor_texture_run_t dotr_actor_runs_{tag}[] = {{"
+        for run in runs:
+            yield f"    {{{csv(run)}}},"
+        yield "};"
+        yield f"static const dotr_actor_texture_plan_t dotr_actor_animation_{tag} = {{"
+        yield f"    .track = {{{csv(track)}}}, .cell = {{{csv(cell)}}},"
+        yield f"    .runs = dotr_actor_runs_{tag}, .count = {len(runs)},"
+        yield "};"
     yield "static const dotr_practice_actor_plan_t dotr_actor_plans[] = {"
-    for row, body, motion, surfaces in plans:
+    for row, body, motion, surfaces, animation in plans:
         yield "    {"
         for key in ("slot", "kind", "xax", "physical_id", "node_count"):
             yield f"        .{key} = {row[key]},"
@@ -133,6 +186,8 @@ def emit(byte_count, extents, plans):
         for surface in surfaces:
             yield f"            {{{csv(surface)}}},"
         yield "        },"
+        if animation is not None:
+            yield f"        .animation = &dotr_actor_animation_{row['physical_id']},"
         yield "    },"
     yield "};"
 

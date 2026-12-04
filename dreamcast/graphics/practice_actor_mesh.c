@@ -8,9 +8,17 @@
  * records. Keep the header pool bounded at admission and index per strip. */
 enum { ACTOR_HEADERS = 32 };
 
+typedef struct {
+    dotr_practice_model_asset_t asset;
+    dotr_practice_model_draw_t draw;
+    const pvr_poly_hdr_t **strip_headers;
+    _Alignas(32) pvr_poly_hdr_t headers[ACTOR_HEADERS];
+} actor_alternate_t;
+
 struct dotr_practice_actor_mesh {
     pvr_chunk_cache_draw_t geometry;
     void *geometry_storage;
+    actor_alternate_t *alternate;
     const pvr_poly_hdr_t **strip_headers;
     dotr_practice_model_asset_t asset;
     dotr_practice_actor_binding_t packed;
@@ -69,8 +77,22 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
     mesh->strip_headers = malloc(cache->strip_count * sizeof(*mesh->strip_headers));
     if(!mesh->strip_headers)
         return -ENOMEM;
-    return dotr_practice_packed_opaque_bind(&mesh->draw, &mesh->asset, &mesh->packed, mesh->pivot,
+    result = dotr_practice_packed_opaque_bind(&mesh->draw, &mesh->asset, &mesh->packed, mesh->pivot,
         base, mesh->headers, mesh->strip_headers, cache->strip_count, ACTOR_HEADERS);
+    if(result < 0 || !view->animated_textures.table.binding_count)
+        return result;
+
+    actor_alternate_t *alternate = aligned_alloc(_Alignof(actor_alternate_t), sizeof(*alternate));
+    if(!alternate)
+        return -ENOMEM;
+    mesh->alternate = alternate;
+    alternate->strip_headers = malloc(cache->strip_count * sizeof(*mesh->strip_headers));
+    if(!alternate->strip_headers)
+        return -ENOMEM;
+    alternate->asset = mesh->asset;
+    alternate->asset.textures = view->animated_textures;
+    return dotr_practice_packed_opaque_bind(&alternate->draw, &alternate->asset, &mesh->packed, mesh->pivot,
+        base, alternate->headers, alternate->strip_headers, cache->strip_count, ACTOR_HEADERS);
 }
 
 int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
@@ -96,8 +118,16 @@ const dotr_practice_model_draw_t *dotr_practice_actor_mesh_draw(const dotr_pract
     return mesh ? &mesh->draw : NULL;
 }
 
+const dotr_practice_model_draw_t *dotr_practice_actor_mesh_animated_draw(const dotr_practice_actor_mesh_t *mesh) {
+    return mesh && mesh->alternate ? &mesh->alternate->draw : NULL;
+}
+
 void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) {
     if(mesh) {
+        if(mesh->alternate) {
+            free(mesh->alternate->strip_headers);
+            free(mesh->alternate);
+        }
         free(mesh->strip_headers);
         free(mesh->geometry_storage);
         free(mesh);

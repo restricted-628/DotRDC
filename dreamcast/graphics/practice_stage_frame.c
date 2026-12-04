@@ -56,7 +56,6 @@ int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *frame,
     field->bytes += frame->tint.bytes;
     memcpy(frame->spans, next, sizeof(next));
     memcpy(frame->fog_rgba, fog, sizeof(fog));
-    frame->color_packets = color_packets;
     frame->tint_offset = tint_offset;
     frame->generation = scene->generation;
     frame->base_fog = has_base;
@@ -120,7 +119,7 @@ int dotr_practice_stage_frame_finish(dotr_practice_stage_frame_t *frame,
     if(!frame || !frame->generation || !frame->after_stage || !out)
         return -EINVAL;
     if(!frame->ready) {
-        int status = dotr_practice_tint_render(&frame->tint, frame->color_packets, preceding);
+        int status = dotr_practice_tint_render(&frame->tint, preceding);
         if(status < 0)
             return status;
         dotr_field_packet_buffer_t field = frame->spans[DOTR_WORLD_ORDERED_FIELD];
@@ -145,6 +144,5 @@ int dotr_practice_stage_frame_retire(dotr_practice_stage_frame_t *frame, bool cl
         return status;
     frame->generation = 0;
     frame->base_fog = frame->after_stage = frame->ready = false;
-    frame->color_packets = NULL;
     return 0;
 }

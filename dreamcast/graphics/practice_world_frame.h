@@ -1,6 +1,7 @@
 #ifndef DOTR_PRACTICE_WORLD_FRAME_H
 #define DOTR_PRACTICE_WORLD_FRAME_H
 
+#include "practice_actor_frame.h"
 #include "practice_card_frame.h"
 #include "practice_hud_frame.h"
 #include "practice_stage_frame.h"
@@ -13,12 +14,13 @@ typedef struct {
 typedef struct {
     dotr_practice_frame_buffer_t lists[DOTR_WORLD_LIST_COUNT];
     dotr_practice_frame_buffer_t tint, preview_opaque, preview_cutout;
+    dotr_practice_frame_buffer_t actor_coverage[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
 } dotr_practice_frame_buffers_t;
 
-/* Snapshot and append the selected unit/effect producer while its game
+/* Snapshot and append the selected effect producers while its game
  * inputs are current, before DrawAllCard. Return a terminal error for
  * any active producer the caller cannot render. No TA submission here. */
-typedef int (*dotr_practice_frame_actors_t)(void *context,
+typedef int (*dotr_practice_frame_effects_t)(void *context,
                                           const dotr_practice_scene_frame_t *scene,
                                           const dotr_practice_draw_view_t *view,
                                           dotr_practice_model_work_t *work,
@@ -31,14 +33,18 @@ typedef struct {
     dotr_duel_hand_media_t *cards;
     dotr_practice_card_frame_t *card_scratch;
     dotr_practice_model_work_t *model_scratch;
-    dotr_practice_frame_actors_t actors;
-    void *actor_context;
+    dotr_practice_frame_effects_t effects;
+    void *effect_context;
     uint32_t medium, back_generation;
 } dotr_practice_frame_sources_t;
 
 typedef struct {
     dotr_practice_stage_frame_t stage;
     dotr_practice_hud_frame_t hud;
+    dotr_practice_actor_frame_t actors;
+    dotr_practice_tint_t actor_tint[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
+    size_t actor_offset;
+    unsigned next_actor_tint;
     dotr_practice_card_bank_t cards;
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
     dotr_field_packet_buffer_t ui;

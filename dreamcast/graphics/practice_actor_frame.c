@@ -3,6 +3,13 @@
 #include <errno.h>
 #include <string.h>
 
+/* Read the original live texture state before the temporary draw setup is
+ * unwound. The retained motion snapshot supplies the pointer-free clock. */
+extern int8_t SzModel_GetAnim(int slot);
+extern int SzModel_GetPauseFlag(int slot);
+extern int SzModel_GetStoneFlag(int slot);
+extern int func_001A23B0(float value);
+
 enum { FIRST_BOARD_ACTOR = 30, FORCED_DEPTH = 0xfffff6 };
 
 typedef struct {
@@ -30,6 +37,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     if(frame->visited & (1u << i))
         return -EALREADY;
     frame->visited |= 1u << i;
+    frame->order[frame->count++] = i;
 
     const dotr_practice_actor_view_t *assets;
     dotr_practice_actor_slot_t *owner = frame->owner[i];
@@ -53,6 +61,22 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     result = dotr_practice_model_capture(&model, draw, capture->view, capture->work);
     if(result < 0 || model.lighting.suppress_base_draw)
         return result;
+
+    if(assets->plan->animation) {
+        const unsigned clip = (unsigned)SzModel_GetAnim(slot);
+        const float motion_frame = model.motion.kind == DOTR_MODEL_REST ? -1.0f : model.motion.time[0];
+        const bool paused_or_stoned = SzModel_GetPauseFlag(slot) || SzModel_GetStoneFlag(slot);
+        bool animated;
+        result = dotr_practice_actor_slot_texture_draw(owner, frame->lease[i], clip,
+            (uint32_t)func_001A23B0(motion_frame), paused_or_stoned, &animated);
+        if(result < 0)
+            return result;
+        if(animated) {
+            model.model = dotr_practice_actor_mesh_animated_draw(mesh);
+            if(!model.model)
+                return -ENODATA;
+        }
+    }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;
     if(filtered(&layer->filter)) {

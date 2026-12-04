@@ -17,7 +17,8 @@ typedef struct {
     dotr_practice_actor_slot_t *owner[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
     uint32_t lease[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
     dotr_practice_actor_layer_t layer[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
-    unsigned visited;
+    unsigned visited, count;
+    uint8_t order[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
     bool captured;
 } dotr_practice_actor_frame_t;
 

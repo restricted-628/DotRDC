@@ -10,10 +10,7 @@ typedef struct {
     const dotr_practice_actor_plan_t *plan;
     dotr_practice_span_t body[DOTR_ACTOR_BODY_MEMBERS];
     dotr_practice_motion_asset_t motion[DOTR_ACTOR_MOTIONS];
-    struct {
-        dotr_practice_span_t tracks, cells, cursors, base;
-    } texture_motion[DOTR_ACTOR_SURFACES];
-    pvr_chunk_texture_table_view_t textures;
+    pvr_chunk_texture_table_view_t textures, animated_textures;
 } dotr_practice_actor_view_t;
 
 struct dotr_practice_actor_state;
@@ -45,6 +42,12 @@ int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uin
                                           const pvr_poly_cxt_t *base);
 const struct dotr_practice_actor_mesh *dotr_practice_actor_slot_mesh(const dotr_practice_actor_slot_t *owner,
                                                                      uint32_t lease);
+
+/* Advance the original texture track once for the source draw and select
+ * the held base or animated mesh. Do not call during render-ticket retries.
+ * Both prepared addresses are immutable for the duration of the lease. */
+int dotr_practice_actor_slot_texture_draw(dotr_practice_actor_slot_t *owner, uint32_t lease,
+    unsigned animation, uint32_t frame, bool paused_or_stoned, bool *animated);
 
 /* A captured frame releases only after every bank replay has retired. */
 int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *owner, uint32_t lease);

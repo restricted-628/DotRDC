@@ -10,7 +10,6 @@ enum { DOTR_PRACTICE_STAGE_SPANS = DOTR_WORLD_ORDERED_UI };
 typedef struct {
     dotr_practice_tint_t tint;
     dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS];
-    const void *color_packets;
     size_t tint_offset;
     uint32_t generation;
     uint8_t fog_rgba[4];
