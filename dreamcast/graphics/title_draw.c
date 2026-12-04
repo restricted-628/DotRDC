@@ -83,10 +83,19 @@ static uint32_t opacity(unsigned a) {
     return ((a * 255u + 64u) >> 7) << 24;
 }
 
-static void build(dotr_title_draw_t *d, const dotr_title_state_t *s) {
+enum {
+    BACKDROP_BYTES = sizeof(backdrop) / sizeof(backdrop[0]) *
+                     (sizeof(pvr_poly_hdr_t) + 4 * sizeof(pvr_vertex_t))
+};
+
+static void build_backdrop(dotr_title_draw_t *d) {
     uint8_t *out = d->before;
-    for(unsigned i=0; i<6; ++i)
+    for(unsigned i=0; i<sizeof(backdrop)/sizeof(backdrop[0]); ++i)
         out = quad(header(out,&d->headers[i]),&backdrop[i],0,0xffffffff);
+}
+
+static void build(dotr_title_draw_t *d, const dotr_title_state_t *s) {
+    uint8_t *out = d->before + BACKDROP_BYTES;
     if(s->menu_alpha < 128) {
         unsigned a = ((128 - s->menu_alpha) * s->intensity) >> 7;
         out = quad(header(out,&d->headers[PROMPT]),&prompt_rect,0,opacity(a)|0xffffff);
@@ -122,6 +131,7 @@ int dotr_title_draw_prepare(dotr_title_draw_t *d, dotr_title_assets_t *assets, u
     if(status < 0) return status;
     if(d->owner != assets || d->generation != assets->generation || d->pulse_bank != bank) {
         materials(d, assets, bank);
+        build_backdrop(d);
         d->owner = assets;
         d->generation = assets->generation;
         d->pulse_bank = bank;
