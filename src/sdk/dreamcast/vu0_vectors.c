@@ -23,46 +23,86 @@ static Vector load_vector(const void *p) {
 #include <sh4zam/shz_vector.h>
 #include <sh4zam/shz_trig.h>
 
-static inline __attribute__((always_inline)) shz_vec4_t load_shz_vector(const void *src)
+typedef float __attribute__((may_alias)) dotr_float_word_t;
+
+static inline __attribute__((always_inline)) shz_vec4_t load_float_words(const void *src)
+{
+    const dotr_float_word_t *lane = src;
+    return shz_vec4_init(lane[0], lane[1], lane[2], lane[3]);
+}
+
+static inline __attribute__((always_inline)) void store_float_words(void *dst, shz_vec4_t value)
+{
+    dotr_float_word_t *lane = dst;
+    lane[0] = value.x;
+    lane[1] = value.y;
+    lane[2] = value.z;
+    lane[3] = value.w;
+}
+
+static inline __attribute__((always_inline)) shz_vec4_t load_vector_bytes(const void *src)
 {
     shz_vec4_t value;
     __builtin_memcpy(&value, src, sizeof(value));
     return value;
 }
 
+static inline __attribute__((always_inline)) shz_vec4_t load_shz_vector(const void *src)
+{
+    return ((uintptr_t)src & (_Alignof(float) - 1u)) == 0
+        ? load_float_words(src) : load_vector_bytes(src);
+}
+
+static inline __attribute__((always_inline)) void store_shz_vector(void *dst, shz_vec4_t value)
+{
+    if (((uintptr_t)dst & (_Alignof(float) - 1u)) == 0)
+        store_float_words(dst, value);
+    else
+        __builtin_memcpy(dst, &value, sizeof(value));
+}
+
 _Static_assert(sizeof(shz_vec4_t) == sizeof(Vector), "VU0 XYZW storage");
 
 void sceVu0AddVector(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_add(load_shz_vector(lhs), load_shz_vector(rhs));
-    __builtin_memcpy(out, &result, sizeof(result));
+    store_shz_vector(out, result);
 }
 
 void sceVu0SubVector(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_sub(load_shz_vector(lhs), load_shz_vector(rhs));
-    __builtin_memcpy(out, &result, sizeof(result));
+    store_shz_vector(out, result);
 }
 
 void sceVu0MulVector(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_mul(load_shz_vector(lhs), load_shz_vector(rhs));
-    __builtin_memcpy(out, &result, sizeof(result));
+    store_shz_vector(out, result);
 }
 
 void sceVu0ScaleVector(void *out, void *src, float scale) {
     shz_vec4_t result = shz_vec4_scale(load_shz_vector(src), scale);
-    __builtin_memcpy(out, &result, sizeof(result));
+    store_shz_vector(out, result);
 }
 
 void sceVu0TransMatrix(void *out, void *src, void *translation) {
-    float m[16];
-    Vector offset=load_vector(translation);
-    __builtin_memcpy(m,src,sizeof(m));
-    shz_vec3_t position = shz_vec3_init(m[12], m[13], m[14]);
-    shz_vec3_t delta = shz_vec3_init(offset.lane[0], offset.lane[1], offset.lane[2]);
-    shz_vec3_t translated = shz_vec3_add(position, delta);
-    m[12] = translated.x;
-    m[13] = translated.y;
-    m[14] = translated.z;
-    __builtin_memcpy(out,m,sizeof(m));
+    const unsigned char *column = (const unsigned char *)src + 48;
+    const shz_vec4_t position = load_shz_vector(column);
+    const shz_vec4_t delta = load_shz_vector(translation);
+    const shz_vec3_t translated = shz_vec3_add(position.xyz, delta.xyz);
+
+    /* Resolve the new XYZ before any write, including when translation
+       overlaps either matrix. In place, only XYZ needs to be written. */
+    if (out != src)
+        __builtin_memmove(out, src, 64);
+
+    unsigned char *destination = (unsigned char *)out + 48;
+    if (((uintptr_t)destination & (_Alignof(float) - 1u)) == 0) {
+        dotr_float_word_t *lane = (void *)destination;
+        lane[0] = translated.x;
+        lane[1] = translated.y;
+        lane[2] = translated.z;
+    } else {
+        __builtin_memcpy(destination, &translated, 3 * sizeof(float));
+    }
 }
 
 void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3])
@@ -96,25 +136,51 @@ void dotr_model_root_normal_basis(float *out, const float *position)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
 
-void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count)
+static inline __attribute__((always_inline))
+void transform_batch(void *out, const void *matrix, const void *src, int count, bool word_aligned)
 {
-    if (count <= 0)
-        return;
     const unsigned char *columns = matrix;
-    const shz_vec4_t x = load_shz_vector(columns);
-    const shz_vec4_t y = load_shz_vector(columns + 16);
-    const shz_vec4_t z = load_shz_vector(columns + 32);
-    const shz_vec4_t w = load_shz_vector(columns + 48);
+    const shz_vec4_t x = word_aligned ? load_float_words(columns) : load_vector_bytes(columns);
+    const shz_vec4_t y = word_aligned ? load_float_words(columns + 16) : load_vector_bytes(columns + 16);
+    const shz_vec4_t z = word_aligned ? load_float_words(columns + 32) : load_vector_bytes(columns + 32);
+    const shz_vec4_t w = word_aligned ? load_float_words(columns + 48) : load_vector_bytes(columns + 48);
 
     const unsigned char *input = src;
     unsigned char *dest = out;
     for (int i = 0; i < count; ++i, input += 16, dest += 16) {
-        const shz_vec4_t v = load_shz_vector(input);
+        const shz_vec4_t v = word_aligned ? load_float_words(input) : load_vector_bytes(input);
         shz_vec4_t result = shz_vec4_add(shz_vec4_scale(x, v.x), shz_vec4_scale(y, v.y));
         result = shz_vec4_add(result, shz_vec4_scale(z, v.z));
         result = shz_vec4_add(result, shz_vec4_scale(w, v.w));
-        __builtin_memcpy(dest, &result, sizeof(result));
+        if (word_aligned)
+            store_float_words(dest, result);
+        else
+            __builtin_memcpy(dest, &result, sizeof(result));
     }
+}
+
+static __attribute__((noinline))
+void transform_batch_bytes(void *out, const void *matrix, const void *src, int count)
+{
+    transform_batch(out, matrix, src, count, false);
+}
+
+static __attribute__((noinline))
+void transform_batch_words(void *out, const void *matrix, const void *src, int count)
+{
+    transform_batch(out, matrix, src, count, true);
+}
+
+void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count)
+{
+    if (count <= 0)
+        return;
+    /* A 16-byte stride leaves word alignment invariant across the batch. */
+    const uintptr_t addresses = (uintptr_t)out | (uintptr_t)matrix | (uintptr_t)src;
+    if ((addresses & (_Alignof(float) - 1u)) == 0)
+        transform_batch_words(out, matrix, src, count);
+    else
+        transform_batch_bytes(out, matrix, src, count);
 }
 
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
