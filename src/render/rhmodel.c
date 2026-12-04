@@ -2,6 +2,7 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/geom_state.h"
 #include "dreamcast/model_material.h"
 #include "dreamcast/model_motion.h"
 #include "dreamcast/model_pose.h"
@@ -19,6 +20,27 @@ _Static_assert(sizeof(DotrCoord)==0x50, "coordinate request stride");
 _Alignas(16) DotrCoord require_coordinate[256];
 s32 require_coordinate_index;
 u32 require_coordinate_no;
+
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("Os")))
+#endif
+static void dotr_model_store_coordinate(s32 id, const float matrix[16]) {
+    for (u32 i = 0; i < require_coordinate_no; ++i) {
+        DotrCoord *record = &require_coordinate[i];
+        if (record->id == id) {
+            record->used = 1;
+            __builtin_memcpy(record->matrix, matrix, sizeof(record->matrix));
+            return;
+        }
+    }
+}
+
+void dotr_rhmodel_publish_pose_coordinates(const dotr_model_pose_t *pose, size_t count) {
+    if (!require_coordinate_no)
+        return;
+    for (size_t i = 0; i < count; ++i)
+        dotr_model_store_coordinate((s32)i, pose[i].position_basis);
+}
 #else
 #define RH_EE_DECL(...) __VA_ARGS__
 #define RH_NATIVE_PTR(x) (x)
@@ -520,12 +542,10 @@ void lRhModel_SetupNoMotionRecursive(void *modelIn, void *node, void *parentScal
     s32 mode;
     f32 *matrix;
     s32 matrixIndex;
-#ifdef DOTR_DREAMCAST
-    DotrCoord *entry;
-#else
+#ifndef DOTR_DREAMCAST
     Entry_00210010 *entry;
-#endif
     u32 i;
+#endif
     u32 offset;
     Model_00210010 *model = modelIn;
     Vec3_00210010 *parentScale = parentScaleIn;
@@ -555,6 +575,10 @@ void lRhModel_SetupNoMotionRecursive(void *modelIn, void *node, void *parentScal
             RhGeomEx_GetMatrix(matrix);
             RhGeom_ScaleMatrix(matrix, scale);
         }
+#ifdef DOTR_DREAMCAST
+        if (require_coordinate_no)
+            dotr_model_store_coordinate(require_coordinate_index, dotr_geom_current);
+#else
         entry = require_coordinate;
         for (i = 0; i < require_coordinate_no; entry++, i++) {
             if (require_coordinate_index == entry->id) {
@@ -563,6 +587,7 @@ void lRhModel_SetupNoMotionRecursive(void *modelIn, void *node, void *parentScal
                 break;
             }
         }
+#endif
         require_coordinate_index++;
         offset = ((Node_00210010 *)node)->child;
         if (offset != 0) {
@@ -701,7 +726,9 @@ s32 lRhModel_SetupMultiMotionRecursive(void *arg0, s32 depth, void *arg2) {
     u8 *q;
     f32 f;
     f32 max;
+#ifndef DOTR_DREAMCAST
     u32 i;
+#endif
 
     for (;;) {
         Node_00210310 *node = arg0;
@@ -772,6 +799,10 @@ s32 lRhModel_SetupMultiMotionRecursive(void *arg0, s32 depth, void *arg2) {
             spr->flagsB0 |= RhView_CheckViewVolume(spr->v20, f);
             RhGeomEx_PopMatrix();
         }
+#ifdef DOTR_DREAMCAST
+        if (require_coordinate_no)
+            dotr_model_store_coordinate(require_coordinate_index, dotr_geom_current);
+#else
         for (i = 0; i < require_coordinate_no; i++) {
             if (require_coordinate_index == require_coordinate[i].id) {
                 require_coordinate[i].used = 1;
@@ -779,6 +810,7 @@ s32 lRhModel_SetupMultiMotionRecursive(void *arg0, s32 depth, void *arg2) {
                 break;
             }
         }
+#endif
         require_coordinate_index++;
         if (node->child != 0) {
             depth = lRhModel_SetupMultiMotionRecursive(spr->base90 + (node->child & 0x0FFFFFFF), depth, vec);
@@ -921,7 +953,9 @@ s32 lRhModel_SetupFloatMotionRecursive(void *arg0, s32 depth, void *arg2) {
     u8 *p;
     f32 f;
     f32 max;
+#ifndef DOTR_DREAMCAST
     u32 i;
+#endif
 
     for (;;) {
         Node_00210940 *node = arg0;
@@ -987,6 +1021,10 @@ s32 lRhModel_SetupFloatMotionRecursive(void *arg0, s32 depth, void *arg2) {
             spr->flagsB0 |= RhView_CheckViewVolume(spr->v20, f);
             RhGeomEx_PopMatrix();
         }
+#ifdef DOTR_DREAMCAST
+        if (require_coordinate_no)
+            dotr_model_store_coordinate(require_coordinate_index, dotr_geom_current);
+#else
         for (i = 0; i < require_coordinate_no; i++) {
             if (require_coordinate_index == require_coordinate[i].id) {
                 require_coordinate[i].used = 1;
@@ -994,6 +1032,7 @@ s32 lRhModel_SetupFloatMotionRecursive(void *arg0, s32 depth, void *arg2) {
                 break;
             }
         }
+#endif
         require_coordinate_index++;
         if (node->child != 0) {
             depth = lRhModel_SetupFloatMotionRecursive(spr->base90 + (node->child & 0x0FFFFFFF), depth, vec);
@@ -1284,7 +1323,9 @@ s32 lRhModel_SetupPulseMotionRecursive(void *arg0, s32 depth, void *arg2) {
     u8 *p;
     f32 f;
     f32 max;
+#ifndef DOTR_DREAMCAST
     u32 i;
+#endif
 
     for (;;) {
         Node_00211530 *node = arg0;
@@ -1346,6 +1387,10 @@ s32 lRhModel_SetupPulseMotionRecursive(void *arg0, s32 depth, void *arg2) {
             spr->flagsB0 |= RhView_CheckViewVolume(spr->v20, f);
             RhGeomEx_PopMatrix();
         }
+#ifdef DOTR_DREAMCAST
+        if (require_coordinate_no)
+            dotr_model_store_coordinate(require_coordinate_index, dotr_geom_current);
+#else
         for (i = 0; i < require_coordinate_no; i++) {
             if (require_coordinate_index == require_coordinate[i].id) {
                 require_coordinate[i].used = 1;
@@ -1353,6 +1398,7 @@ s32 lRhModel_SetupPulseMotionRecursive(void *arg0, s32 depth, void *arg2) {
                 break;
             }
         }
+#endif
         require_coordinate_index++;
         if (node->child != 0) {
             depth = lRhModel_SetupPulseMotionRecursive(spr->base90 + (node->child & 0x0FFFFFFF), depth, vec);

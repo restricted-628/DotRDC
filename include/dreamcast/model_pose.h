@@ -58,6 +58,12 @@ int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_nod
 void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
                            float normal_view[3][3]);
 
+/* Publish a normal view-space pose to the current draw owner's existing
+ * coordinate bookings. Call once after booking and before GetAnyCoordinate
+ * or changing views. IDs index original traversal records, including
+ * nodes with no exported joint. The recorded basis excludes node scale. */
+void dotr_rhmodel_publish_pose_coordinates(const dotr_model_pose_t *pose, size_t count);
+
 /* In-place preprojection for the original seven-column palette layout.
  * Only the 64-byte position portion of each 112-byte record changes. */
 void dotr_model_project_palette(void *records, size_t count, const float view_to_screen[16]);
