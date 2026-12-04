@@ -70,6 +70,13 @@ def run():
         parser.error("supply an SH-4 GCC and a positive job count")
     if args.kos_base and not (args.original_disc and args.effect_elf):
         parser.error("--kos-base requires --original-disc and --effect-elf")
+    sh4zam_headers = args.sh4zam_headers
+    if sh4zam_headers is None and args.kos_base is not None:
+        default_headers = args.kos_base / "addons/libsh4zam/upstream/include"
+        if (default_headers / "sh4zam/shz_vector.h").is_file():
+            sh4zam_headers = default_headers
+    if args.kos_base and sh4zam_headers is None:
+        parser.error("supply the pinned SH4ZAM include root with --sh4zam-headers")
     if bool(args.kos_base) != bool(args.native_assets):
         parser.error("--kos-base requires --native-assets, and vice versa")
     if args.compare_direct_card_atlas and not args.native_assets:
@@ -133,7 +140,7 @@ def run():
     if args.kos_base:
         native_scene, native_sources = build_native_components(
             ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
-            args.rose_assets, args.title_scene)
+            args.rose_assets, args.title_scene, sh4zam_headers)
         for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
                             *(["-DDOTR_DC_FLYCAST_BANK_REUSE"] if args.flycast_bank_reuse and
@@ -189,13 +196,8 @@ def run():
         flags = compile_flags.copy()
         if path.as_posix() in (
                 "src/sdk/dreamcast/vu0_vectors.c", "src/render/dotr_model_alpha.c"):
-            headers = args.sh4zam_headers
-            if headers is None and args.kos_base is not None:
-                sdk_headers = args.kos_base / "addons/libsh4zam/upstream/include"
-                if (sdk_headers / "sh4zam/shz_vector.h").is_file():
-                    headers = sdk_headers
-            if headers is not None:
-                flags.extend(("-isystem", str(headers.resolve())))
+            if sh4zam_headers is not None:
+                flags.extend(("-isystem", str(sh4zam_headers.resolve())))
         if args.stock_overlay_pilot and path.as_posix() in (
                 "src/battle/szeffect.c", "src/campaign/tkcamp.c"):
             flags.extend(("-DDOTR_DCO_STOCK_PILOT", "-Idreamcast/effects"))

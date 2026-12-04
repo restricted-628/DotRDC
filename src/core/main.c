@@ -273,11 +273,13 @@ void Main_Draw(void) {
 #ifdef DOTR_DREAMCAST
     dotr_card_popups_t popups={0};
     dotr_title_state_t title={0};
-    int title_mode=SzGame_GetMode(1)==10;
+    int mode = SzGame_GetMode(1);
+    int title_mode = mode == 10;
     dotr_loading_layer_t loading;
     int loading_mode = dotr_game_cold_loading(&loading);
-    int active = loading_mode;
-    if (!loading_mode)
+    int world_mode = !loading_mode && !title_mode && mode != 36 && dotr_native_world_accepts(mode);
+    int active = loading_mode ? loading_mode : world_mode;
+    if (!active)
         active = title_mode ? dotr_game_title_snapshot(&title) : dotr_game_boot_dialogs(&popups);
     if(active < 0 || SzGame_InqAutoBlur() || SzEffect_IsUse2(-1,-1))
         dotr_native_unsupported("mode, effect or blur");
@@ -286,12 +288,12 @@ void Main_Draw(void) {
     for(int slot=0;slot<84;slot++) {
         /* Title initialization enables the forty event slots. The title
          * producer explicitly draws 34 and 35 when the menu is visible. */
-        if(!title_mode && SzModel_GetDrawFlag(slot))
+        if(!title_mode && !world_mode && SzModel_GetDrawFlag(slot))
             dotr_native_unsupported("model");
         SzModel_SetMaxOT(slot,0);
     }
     SzModel_SetDrawCache(0);
-    dotr_apply_game_view(0);
+    int view_status = dotr_apply_game_view(0);
     SzText_FreeRequest(4,-1);
     SzText_FreeRequest(5,-1);
     SzText_FreeRequest(6,-1);
@@ -299,6 +301,9 @@ void Main_Draw(void) {
     if (loading_mode) {
         if (dotr_native_loading_record(&loading) < 0)
             dotr_native_unsupported("loading bank");
+    } else if (world_mode) {
+        if (view_status <= 0 || dotr_native_world_record(mode) < 0)
+            dotr_native_unsupported("native world frame");
     } else if(title_mode && active) {
         if(dotr_native_title_record(&title)<0) dotr_native_unsupported("title layers");
     } else if(dotr_native_boot_record(&popups, SzGame_GetFrameCount())<0) {

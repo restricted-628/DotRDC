@@ -1,0 +1,23 @@
+#include "monster_viewer.h"
+
+#include <errno.h>
+
+#include "monster_viewer_ranges.inc"
+
+size_t dotr_monster_viewer_member_bytes(unsigned physical_id,
+                                        dotr_monster_viewer_member_t member) {
+    if(physical_id != 0 || (unsigned)member >= DOTR_MONSTER_VIEWER_MEMBER_COUNT)
+        return 0;
+    return viewer_extents[member].logical_bytes;
+}
+
+int dotr_monster_viewer_begin(dotr_model_reader_t *reader, unsigned physical_id,
+                              dotr_monster_viewer_member_t member, void *destination,
+                              size_t capacity, dotr_model_verify_t verify, uint32_t *generation) {
+    if(physical_id != 0)
+        return -ENOENT;
+    if((unsigned)member >= DOTR_MONSTER_VIEWER_MEMBER_COUNT)
+        return -EINVAL;
+    return dotr_model_begin(reader, "DATA/MONSTER.AFS", viewer_package_bytes,
+                            &viewer_extents[member], destination, capacity, verify, generation);
+}

@@ -11,6 +11,23 @@ dotr_model_method_t dotr_model_select_method(int clipped, int height_fog, int po
         return clipped ? DOTR_MODEL_DIRECT_CLIPPED_HEIGHT : DOTR_MODEL_DIRECT_HEIGHT;
     return clipped ? DOTR_MODEL_DIRECT_CLIPPED : DOTR_MODEL_DIRECT;
 }
+
+dotr_model_draw_plan_t dotr_model_plan_draw(dotr_model_route_t route, int volume_flags,
+                                           int height_fog, int point) {
+    if (route == DOTR_MODEL_CULLED || !(volume_flags & DOTR_MODEL_VOLUME_VISIBLE))
+        return (dotr_model_draw_plan_t) {DOTR_MODEL_NO_METHOD, DOTR_MODEL_VIEW_SPACE};
+
+    if (route == DOTR_MODEL_FAST)
+        return (dotr_model_draw_plan_t) {
+            dotr_model_select_method(0, height_fog, 0), DOTR_MODEL_PROJECT_ROOT,
+        };
+
+    const int guarded = volume_flags & DOTR_MODEL_VOLUME_GUARD;
+    return (dotr_model_draw_plan_t) {
+        dotr_model_select_method(guarded, height_fog, point),
+        guarded || point ? DOTR_MODEL_VIEW_SPACE : DOTR_MODEL_PROJECT_JOINTS,
+    };
+}
 #endif
 
 /* Picks the VU1 microprogram for draw `flags` (lit, fogged, clipped...) in the packet. */

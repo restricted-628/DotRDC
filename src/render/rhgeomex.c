@@ -4,6 +4,7 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/geom_state.h"
+#include "dreamcast/geom_transform.h"
 #include "dreamcast/model_normal.h"
 /* vf24..27: the first three columns are the normal basis. The fourth is
  * saved by the extended stack but is not in the seven-column GetMatrix. */
@@ -43,7 +44,7 @@ void RhGeomEx_ScaleRotXYZTransMatrix(void *scale, void *rot, void *trans) {
     if (rot) {
         f32 m[16], normal[12];
         RhGeom_GetRotXYZMatrix(m,rot);
-        RhGeom_MulMatrixVectorArray(normal,light_basis,m,3);
+        dotr_geom_transform_batch(normal, light_basis, m, 3);
         __builtin_memcpy(light_basis,normal,48);
     }
     if (scale) RhGeom_ScaleMatrix(NULL,scale);

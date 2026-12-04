@@ -1,6 +1,38 @@
 #include "model_vertex.h"
 #include "model_transform.h"
 
+void dotr_model_prepare_directional(float out[3][3], const float world_to_view[4][4],
+                                    const float world_directions[3][3], const float light_rgb[3][3])
+{
+    if (!world_directions) {
+        __builtin_memset(out, 0, sizeof(float[3][3]));
+        return;
+    }
+
+    shz_vec3_t view[3], rgb[3];
+    const shz_vec3_t x = shz_vec3_init(world_to_view[0][0], world_to_view[0][1], world_to_view[0][2]);
+    const shz_vec3_t y = shz_vec3_init(world_to_view[1][0], world_to_view[1][1], world_to_view[1][2]);
+    const shz_vec3_t z = shz_vec3_init(world_to_view[2][0], world_to_view[2][1], world_to_view[2][2]);
+    for (int i = 0; i < 3; ++i) {
+        const float *world = world_directions[i];
+        const float *color = light_rgb[i];
+        view[i] = shz_vec3_add(shz_vec3_add(shz_vec3_scale(x, world[0]), shz_vec3_scale(y, world[1])),
+                               shz_vec3_scale(z, world[2]));
+        rgb[i] = shz_vec3_init(color[0], color[1], color[2]);
+    }
+    const float row[3][3] = {{view[0].x, view[1].x, view[2].x},
+                             {view[0].y, view[1].y, view[2].y},
+                             {view[0].z, view[1].z, view[2].z}};
+    for (int col = 0; col < 3; ++col) {
+        shz_vec3_t color = shz_vec3_add(shz_vec3_scale(rgb[0], row[col][0]),
+                                        shz_vec3_scale(rgb[1], row[col][1]));
+        color = shz_vec3_add(color, shz_vec3_scale(rgb[2], row[col][2]));
+        out[col][0] = color.x;
+        out[col][1] = color.y;
+        out[col][2] = color.z;
+    }
+}
+
 static uint8_t material_channel(float direct, const dotr_model_material_t *m, size_t ch)
 {
     float lit = shz_fmaxf(direct, 0.0f) * m->diffuse[ch] + m->ambient[ch];

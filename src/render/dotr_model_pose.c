@@ -116,14 +116,19 @@ int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_nod
     return build_pose(out, nodes, count, object_to_view, &rest, 0, view_to_screen);
 }
 
-void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
-                           float normal_view[3][3])
+void dotr_model_pose_position(const dotr_model_pose_t *pose, float *position)
 {
     const float *s = pose->cumulative_scale;
     const float diagonal[4][4] = {
         {s[0], 0, 0, 0}, {0, s[1], 0, 0}, {0, 0, s[2], 0}, {0, 0, 0, 1}
     };
     dotr_multiply(position, pose->position_basis, diagonal);
+}
+
+void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
+                           float normal_view[3][3])
+{
+    dotr_model_pose_position(pose, &position[0][0]);
     __builtin_memcpy(normal_view, pose->normal_basis, sizeof(pose->normal_basis));
 }
 

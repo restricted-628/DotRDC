@@ -2,6 +2,7 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/geom_transform.h"
 #include "dreamcast/projected_xyz.h"
 _Alignas(16) unsigned char dotr_effect_scratchpad[0x4000];
 #endif
@@ -34,10 +35,15 @@ s32 Ex3d_RotTransPers(void *point, void *matrix, void *out, f32 *outW) {
         RhView_GetWorldScreenMatrix(mtx);
         matrix = mtx;
     }
+#ifdef DOTR_DREAMCAST
+    v.w = 1.0f;
+    RhGeom_MulMatrixVector(&v, matrix, &v);
+#else
     RhGeom_PushMatrix((s32)matrix);
     v.w = 1.0f;
     RhGeom_MulMatrixVector(&v, NULL, &v);
     RhGeom_PopMatrix();
+#endif
     inv = 1.0f / v.w;
     v.x *= inv;
     v.y *= inv;
@@ -179,9 +185,13 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
         }
         types >>= 4;
     }
+#ifdef DOTR_DREAMCAST
+    dotr_geom_transform_batch(vertices, matrix, src, vertex_count);
+#else
     RhGeom_PushMatrix((s32)matrix);
     RhGeom_MulMatrixVectorArray(vertices, 0, src, vertex_count);
     RhGeom_PopMatrix();
+#endif
     types = *type_word;
     for (i = 0; i < (u16)count; i++, entry += 8, types >>= 4) {
         s32 kind = types & 0xF;

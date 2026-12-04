@@ -55,6 +55,7 @@ int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_nod
 
 /* Materialize an exported joint for the selected vertex method. The
  * unscaled position basis is available separately for coordinate bookings. */
+void dotr_model_pose_position(const dotr_model_pose_t *pose, float *position);
 void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
                            float normal_view[3][3]);
 

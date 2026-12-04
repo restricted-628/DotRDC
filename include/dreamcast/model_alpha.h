@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "dreamcast/model_material.h"
+#include "dreamcast/model_view.h"
 
 typedef struct {
     float far_depth, fog_offset, fog_slope;
@@ -21,6 +22,11 @@ typedef struct {
 dotr_model_alpha_view_t dotr_model_alpha_view(float far_depth, float fog_near,
                                                float fog_far, int with_fog,
                                                float origin_x, float origin_y);
+
+/* The CPU draw reads the applied RhView's base depth fog even when
+ * SzView selected an override for the opaque method. Its palette uses
+ * raw GS coordinates, so the viewport origin stays zero here. */
+dotr_model_alpha_view_t dotr_model_alpha_from_view(const dotr_model_view_t *view, int depth_fog);
 
 /* Accumulate one Compact influence in authored order. Both the input point
  * and the result are homogeneous four-float records. */

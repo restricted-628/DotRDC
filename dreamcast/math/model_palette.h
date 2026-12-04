@@ -14,4 +14,12 @@ bool dotr_model_prepare_palette(dotr_model_joint_t *joint, dotr_model_point_join
                                  const dotr_model_pose_node_t *nodes, size_t count,
                                  const float rgb_from_view[3][3], const float *postprojection);
 
+/* CPU alpha always receives the normal view-space pose and then composes
+ * the raw GS projection on the left. Leave joint 0 and holes untouched.
+ * Keep the two output rails separate when both palettes are live. */
+bool dotr_model_prepare_alpha_palette(float (*positions)[16], size_t joint_count,
+                                       const dotr_model_pose_t *pose,
+                                       const dotr_model_pose_node_t *nodes, size_t count,
+                                       const float view_to_gs[16]);
+
 #endif

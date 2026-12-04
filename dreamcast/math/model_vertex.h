@@ -65,6 +65,12 @@ typedef struct {
     dotr_model_point_light_t light;
 } dotr_model_point_t;
 
+/* Prepare directional RGB columns from the selected game's light set
+ * and the view applied before model placement. Pass NULL directions for
+ * an inactive set to clear all columns. The output must be disjoint from the inputs. */
+void dotr_model_prepare_directional(float out[3][3], const float world_to_view[4][4],
+                                    const float world_directions[3][3], const float light_rgb[3][3]);
+
 /* The clipped methods take local-to-view columns. The unclipped methods
  * take the authored precomposed local-to-screen columns. Select fog pairs
  * before the draw. Supply readable, finite values in caller-owned storage

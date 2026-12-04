@@ -14,6 +14,7 @@
 #include "../graphics/boot_card_room.h"
 #include "../graphics/title_room.h"
 #include "../graphics/loading_room.h"
+#include "../graphics/native_world.h"
 #include "dreamcast/title_legacy.h"
 #include "dreamcast/title_state.h"
 #include <kos/thread.h>
@@ -32,14 +33,21 @@ static pvr_poly_hdr_t movie_header;
 static pvr_poly_hdr_t solid_header;
 static uint32_t native_color[2], pending_color;
 static int native_active, recording, waiting_bank = -1;
-enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING };
+enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING, FRAME_WORLD };
 static unsigned bank_kind[2];
 static dotr_boot_layer_t pending_boot, boot_banks[2];
 static dotr_title_layer_t pending_title, title_banks[2];
 static dotr_loading_frame_t pending_loading, loading_banks[2];
+typedef struct {
+    const void *frame;
+    dotr_fade_color_t fades[2];
+    size_t fade_count;
+} world_frame_t;
+static const dotr_native_world_renderer_t *world_renderer;
+static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
 static int faulted, depth_known;
-enum { OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_PVR };
+enum { OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_PVR };
 static unsigned close_phase;
 static unsigned depth24;
 
@@ -143,8 +151,52 @@ int dotr_native_loading_record(const dotr_loading_layer_t *layer) {
     return 0;
 }
 
+int dotr_native_world_install(const dotr_native_world_renderer_t *renderer) {
+    if(texture || faulted || close_phase != OPEN)
+        return reject(EBUSY);
+    if(renderer && (!renderer->accepts || !renderer->capture || !renderer->submit || !renderer->release))
+        return reject(EINVAL);
+    world_renderer = renderer;
+    return 0;
+}
+
+int dotr_native_world_accepts(int mode) {
+    return world_renderer && world_renderer->accepts(mode);
+}
+
+int dotr_native_world_record(int mode) {
+    if(!native_active || faulted || close_phase != OPEN)
+        return reject(ENODEV);
+    if(recording || pending_color)
+        return reject(EBUSY);
+    if(!world_renderer)
+        return reject(ENOTSUP);
+    const void *frame = NULL;
+    int status = world_renderer->capture(mode, &frame);
+    if(status < 0)
+        return reject(-status);
+    if(status != 0 || !frame)
+        return reject(EIO);
+    pending_world = (world_frame_t){.frame = frame};
+    recording = FRAME_WORLD;
+    return 0;
+}
+
+static void release_world(world_frame_t *frame) {
+    if(frame->frame) {
+        world_renderer->release(frame->frame);
+        *frame = (world_frame_t){0};
+    }
+}
+
 int dotr_native_fade(const dotr_fade_color_t *color) {
     if(!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if (recording == FRAME_WORLD) {
+        if (!color || color->opacity > 128 || pending_world.fade_count == 2)
+            return reject(ENOTSUP);
+        pending_world.fades[pending_world.fade_count++] = *color;
+        return 0;
+    }
     if (recording == FRAME_LOADING) {
         if (!color || color->opacity > 128 || pending_loading.fade_count == 2)
             return reject(ENOTSUP);
@@ -284,6 +336,7 @@ int dotr_display_present(int w,int h,int base,int psm,int blend) {
  * not modify the logical clear pages; the next game flip uploads them anew. */
 int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr) {
     if(!texture || faulted || close_phase!=OPEN || !luma || !cb || !cr) return reject(ENODEV);
+    if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
     if(pvr_wait_ready()<0) return -1;
     /* Source is authored at native 640x448, padded only at bottom to the
        decoder's 640x480 profile. Pack one row directly into PVR UYVY. */
@@ -317,6 +370,7 @@ int dotr_native_present(unsigned bank) {
         switch (bank_kind[waiting_bank]) {
             case FRAME_TITLE: status = dotr_title_room_retire(); break;
             case FRAME_LOADING: status = dotr_loading_room_retire(); break;
+            case FRAME_WORLD: status = 0; break;
             default: status = dotr_boot_card_retire(); break;
         }
         if(status < 0) return reject(-status);
@@ -355,6 +409,26 @@ int dotr_native_present(unsigned bank) {
         }
         return 0;
     }
+    if(bank_kind[bank] == FRAME_WORLD) {
+        int status = dotr_boot_card_close();
+        if(status < 0)
+            return reject(-status);
+        const world_frame_t *frame = &world_banks[bank];
+        pvr_render_ticket_t ticket = {0};
+        status = world_renderer->submit(frame->frame, frame->fades, frame->fade_count, &ticket);
+        if(ticket.id)
+            last = ticket;
+        if(status < 0 || !ticket.id) {
+            /* Submission may have reached the TA. Keep every lease. */
+            faulted = 1;
+            return reject(status < 0 ? -status : EIO);
+        }
+        if(pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_DISPLAYED, 5000) < 0) {
+            waiting_bank = (int)bank;
+            return -1;
+        }
+        return 0;
+    }
     if(bank_kind[bank]==FRAME_BOOT && boot_banks[bank].popups.count) {
         pvr_render_ticket_t ticket = {0};
         int status = dotr_boot_card_present(&boot_banks[bank], &ticket);
@@ -378,7 +452,12 @@ int dotr_native_flip(unsigned visible_bank) {
         if(dotr_native_present(visible_bank)<0) return -1;
     }
     unsigned next=visible_bank^1;
+    release_world(&world_banks[next]);
     bank_kind[next]=recording;
+    if(recording == FRAME_WORLD) {
+        world_banks[next] = pending_world;
+        pending_world = (world_frame_t){0};
+    }
     if (recording == FRAME_LOADING) loading_banks[next] = pending_loading;
     if(recording==FRAME_TITLE) title_banks[next]=pending_title;
     if(recording==FRAME_BOOT) boot_banks[next]=pending_boot;
@@ -461,6 +540,19 @@ int dotr_display_close(void) {
     if(close_phase==CLOSE_LOADING) {
         int rc=dotr_loading_room_close();
         if(rc<0) return reject(-rc);
+        close_phase=CLOSE_WORLD;
+    }
+    if(close_phase==CLOSE_WORLD) {
+        if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) {
+            pvr_render_stage_t stage;
+            if(pvr_render_ticket_get_stage(&last, &stage) < 0)
+                return -1;
+            if(stage < PVR_RENDER_STAGE_COMPLETE)
+                return reject(EAGAIN);
+        }
+        release_world(&pending_world);
+        release_world(&world_banks[0]);
+        release_world(&world_banks[1]);
         close_phase=CLOSE_PVR;
     }
     /* The accepted SDK rejects a flush borrow before changing PVR state.

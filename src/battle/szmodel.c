@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/file_disc.h"
+#include "dreamcast/model_draw_inputs.h"
 #include "dreamcast/model_placement.h"
 #include "dreamcast/model_motion_state.h"
 #include "model_pack_dc.h"
@@ -3474,9 +3475,42 @@ typedef struct {
     s32 depth;
     f32 values[4];
     u8 pad40[0x10];
+#ifdef DOTR_DREAMCAST
+    Vector_001EE6C0 previous_view_center;
+#endif
 } Model_001EE6C0;
 
 #ifdef DOTR_DREAMCAST
+_Static_assert(__builtin_offsetof(Model_001EE6C0, previous_view_center) == 0x50,
+               "RhModel_Draw previous-center argument");
+
+static int dotr_szmodel_has_previous_center(const u8 *state) {
+    const s8 kind = (s8)state[0x1F3];
+    return kind >= 4 && kind <= 6 && state[0x1FE] && (state[0x20C] & 0x60) == 0x60;
+}
+
+int dotr_szmodel_capture_draw_lighting(int slot, dotr_model_draw_lighting_t *out) {
+    if (!out || slot < 0 || slot >= 0x54)
+        return 0;
+    const u8 *state = (const u8 *)modelSlots[slot];
+    if (!state || !*(const void *const *)(state + 0x138) ||
+        !*(const void *const *)(state + 0x13C))
+        return 0;
+
+    const f32 gain = *(const f32 *)(state + 0x128);
+    if (!dotr_szview_capture_practice_light(&out->light, (s8)state[0x1F3], gain, state[0x20C] & 0x80))
+        return 0;
+
+    out->material_gain[0] = *(const f32 *)(state + 0x120) * gain;
+    out->material_gain[1] = *(const f32 *)(state + 0x124) * gain;
+    out->has_previous_center = dotr_szmodel_has_previous_center(state);
+    if (out->has_previous_center)
+        __builtin_memcpy(out->previous_world_center, state + 0x80, sizeof(out->previous_world_center));
+    else
+        __builtin_memset(out->previous_world_center, 0, sizeof(out->previous_world_center));
+    return 1;
+}
+
 static dotr_model_motion_state_t dotr_szmodel_motion(const Obj_0031ABB0 *obj) {
     dotr_model_motion_state_t result = {
         .kind = DOTR_MODEL_REST,
@@ -3890,6 +3924,14 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
                     i++;
                 } while (i < 8);
             }
+#ifdef DOTR_DREAMCAST
+            if (dotr_szmodel_has_previous_center((const u8 *)obj)) {
+                RhGeom_PushMatrix(0);
+                RhGeom_MulMatrixVector(&model.previous_view_center, NULL, (u8 *)obj + 0x80);
+                fl->b4 = 1;
+                RhGeom_PopMatrix();
+            }
+#else
             if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5) {
                 RhGeom_PushMatrix(0);
                 *(Vec4f *)&position = *(Vec4f *)((u8 *)obj + 0x80);
@@ -3897,6 +3939,7 @@ s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
                 fl->b4 = 1;
                 RhGeom_PopMatrix();
             }
+#endif
             ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5 = 0;
         }
     }

@@ -12,10 +12,13 @@ GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
             "title_media", "title_room", "loading_draw", "loading_room")
 STORAGE = ("card_frame_io", "card_text_io", "model_range", "vram_read",
            "gallery_queue", "gallery_window", "title_io", "starter_portraits",
-           "gallery_details", "gallery_reincarnation", "gallery_texture_source")
+           "gallery_details", "gallery_reincarnation", "gallery_texture_source",
+           "monster_viewer")
+MATH = ("model_draw_bounds", "model_palette", "model_point", "model_strip",
+        "model_vertex", "practice_field_math", "practice_projection")
 
 
-def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene):
+def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers):
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -31,7 +34,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene):
                     "--frame-atlas", atlas], cwd=root, check=True)
 
     sources = [Path(f"dreamcast/{folder}/{stem}.c") for folder, names in
-               (("graphics", GRAPHICS), ("storage", STORAGE)) for stem in names]
+               (("graphics", GRAPHICS), ("storage", STORAGE), ("math", MATH))
+               for stem in names]
     generated = [cooker]
     disc = {"UI/CARDTEXT.PVR": digest(card_dir / "CARDTEXT.PVR"), "UI/CARDFRME.PVR": digest(atlas)}
     manifest, package = (Path(part).resolve(strict=True) for part in rose_assets)
@@ -75,6 +79,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene):
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_DIRECT_CARD_ATLAS=1"] if direct and path.stem == "boot_card_room" else []
+        if path.parts[:2] == ("dreamcast", "math"):
+            select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
     return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",

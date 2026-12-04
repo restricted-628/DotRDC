@@ -51,6 +51,17 @@ if [ "$test" = sound_start ] || [ "$test" = sound_cue ] || [ "$test" = sound_con
 fi
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
 objects=
+case "$test:$test_flags" in
+  native_camera:*|native_lights:*|c051_scene:*DOTR_C051_REAL_GEOMETRY*)
+    sh4zam_headers=${SH4ZAM_HEADERS:-${KOS_BASE:+$KOS_BASE/addons/libsh4zam/upstream/include}}
+    if [ ! -f "$sh4zam_headers/sh4zam/shz_vector.h" ]; then
+        printf '%s\n' 'Set SH4ZAM_HEADERS to the pinned SH4ZAM include root.' >&2
+        exit 2
+    fi
+    "$cc" "$@" -isystem "$sh4zam_headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
+    objects="$out/vu0_vectors.o"
+    ;;
+esac
 for unit in $impl; do
     "$cc" "$@" $impl_flags -fno-strict-aliasing -c "$unit" -o "$out/impl-$(basename "$unit" .c).o"
     objects="$objects $out/impl-$(basename "$unit" .c).o"

@@ -23,9 +23,7 @@ s32 Ex3d_RotTransPersAuto(void *points, void *work, void *transform, void *packe
             count++;
         }
     }
-    RhGeom_PushMatrix((s32)transform);
-    RhGeom_MulMatrixVectorArray(work, 0, points, count);
-    RhGeom_PopMatrix();
+    dotr_geom_transform_batch(work, transform, points, count);
 
     __builtin_memcpy(&flags, (u8 *)packet + 8, sizeof(flags));
     for (i = 0; i < length; i++, vertex+=8, flags >>= 4) {

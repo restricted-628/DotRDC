@@ -1,5 +1,6 @@
 /* Native SH-4 implementation of full-vector operations. The EE routines
  * load every input quadword before storing, including on in-place calls. */
+#include "dreamcast/geom_transform.h"
 #include "dreamcast/matrix_math.h"
 #include "dreamcast/model_normal.h"
 
@@ -79,6 +80,31 @@ void dotr_model_root_normal_basis(float *out, const float *position)
         out[1] = normal.y;
         out[2] = normal.z;
         out[3] = 0.0f;
+    }
+}
+
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
+
+void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count)
+{
+    if (count <= 0)
+        return;
+    const unsigned char *columns = matrix;
+    const shz_vec4_t x = load_shz_vector(columns);
+    const shz_vec4_t y = load_shz_vector(columns + 16);
+    const shz_vec4_t z = load_shz_vector(columns + 32);
+    const shz_vec4_t w = load_shz_vector(columns + 48);
+
+    const unsigned char *input = src;
+    unsigned char *dest = out;
+    for (int i = 0; i < count; ++i, input += 16, dest += 16) {
+        const shz_vec4_t v = load_shz_vector(input);
+        shz_vec4_t result = shz_vec4_add(shz_vec4_scale(x, v.x), shz_vec4_scale(y, v.y));
+        result = shz_vec4_add(result, shz_vec4_scale(z, v.z));
+        result = shz_vec4_add(result, shz_vec4_scale(w, v.w));
+        __builtin_memcpy(dest, &result, sizeof(result));
     }
 }
 

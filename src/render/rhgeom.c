@@ -2,7 +2,9 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include <stdint.h>
 #include "dreamcast/geom_state.h"
+#include "dreamcast/geom_transform.h"
 #include "matrix_product.inc"
 _Alignas(16) u8 matrixStack[0x3800];
 s32 RhGeom_Related;
@@ -32,8 +34,22 @@ void RhGeom_MulMatrixVector(void *out, void *mat, void *vec) {
     __builtin_memcpy(out,result,16);
 }
 void RhGeom_MulMatrixVectorArray(void *out, void *mat, void *vec, s32 count) {
-    for (s32 i=0;i<count;++i)
-        RhGeom_MulMatrixVector((u8 *)out+i*16,mat,(u8 *)vec+i*16);
+    if (count <= 0)
+        return;
+    const void *matrix = mat ? mat : dotr_geom_current;
+    const uintptr_t destination = (uintptr_t)out;
+    const uintptr_t columns = (uintptr_t)matrix;
+    const int disjoint = destination >= columns ? destination - columns >= 64
+        : (u32)count <= (columns - destination) / 16;
+    if (disjoint) {
+        dotr_geom_transform_batch(out, matrix, vec, count);
+        return;
+    }
+
+    /* A store into an explicit matrix or the current software matrix is
+     * visible to the next vector on this legacy entry. */
+    for (s32 i = 0; i < count; ++i)
+        RhGeom_MulMatrixVector((u8 *)out + i*16, mat, (u8 *)vec + i*16);
 }
 #endif
 

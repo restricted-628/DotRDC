@@ -637,6 +637,9 @@ int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
     out->focal_distance = view->unk160;
     out->near_depth = view->unk16C;
     out->far_depth = view->farZ;
+    const u8 *bytes = (const u8 *)view;
+    __builtin_memcpy(&out->base_fog, bytes + 0x174, sizeof(out->base_fog));
+    __builtin_memcpy(out->base_fog_rgba, bytes + 0x184, sizeof(out->base_fog_rgba));
     return 1;
 }
 

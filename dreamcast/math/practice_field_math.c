@@ -21,11 +21,7 @@ bool dotr_practice_field_camera_prepare(dotr_practice_field_camera_t *out,
         return false;
 
     dotr_practice_field_camera_t result;
-    result.strip_clip = (dotr_model_clip_t) {
-        .lateral_scale = 645.0f / (2.0f * state->focal_distance),
-        .near_z = state->near_z + 0.01f,
-        .far_z = state->far_z - 0.01f,
-    };
+    result.strip_clip = dotr_model_prepare_clip(state->focal_distance, state->near_z, state->far_z);
     if (!__builtin_isfinite(result.strip_clip.lateral_scale) ||
         result.strip_clip.near_z >= result.strip_clip.far_z)
         return false;
@@ -70,53 +66,14 @@ bool dotr_practice_field_prepare_lighting(dotr_practice_field_lighting_t *out,
                                          const dotr_practice_field_camera_t *camera,
                                          const dotr_practice_light_state_t *light)
 {
-    dotr_practice_field_lighting_t result = {.fog = {.depth_offset = 255.0f}};
-    if (light->depth_fog) {
-        const float near_z = light->depth_range[0], far_z = light->depth_range[1];
-        const float span = far_z - near_z;
-        if (!__builtin_isfinite(span) || span == 0.0f)
-            return false;
-        result.fog.depth_slope = 255.0f / span;
-        result.fog.depth_offset = far_z * result.fog.depth_slope;
-        if (!__builtin_isfinite(result.fog.depth_slope) || !__builtin_isfinite(result.fog.depth_offset))
-            return false;
-    }
-    if (light->height_fog) {
-        const float near_y = light->height_range[0], far_y = light->height_range[1];
-        const float span = far_y - near_y;
-        if (!__builtin_isfinite(span) || span == 0.0f)
-            return false;
-        result.fog.height_slope = 255.0f / span;
-        result.fog.height_offset = near_y * result.fog.height_slope;
-        if (!__builtin_isfinite(result.fog.height_slope) || !__builtin_isfinite(result.fog.height_offset))
-            return false;
-    }
+    dotr_practice_field_lighting_t result = {0};
+    if (!dotr_model_prepare_fog(&result.fog, light->depth_range, light->height_range,
+                                light->depth_fog, light->height_fog))
+        return false;
 
-    if (light->directional_active) {
-        shz_vec3_t view[3], rgb[3];
-        const matrix_t *m = &camera->world_to_view;
-        const shz_vec3_t x = shz_vec3_init((*m)[0][0], (*m)[0][1], (*m)[0][2]);
-        const shz_vec3_t y = shz_vec3_init((*m)[1][0], (*m)[1][1], (*m)[1][2]);
-        const shz_vec3_t z = shz_vec3_init((*m)[2][0], (*m)[2][1], (*m)[2][2]);
-        for (int i = 0; i < 3; ++i) {
-            const float *world = light->directional_world[i];
-            const float *color = light->directional_rgb[i];
-            view[i] = shz_vec3_add(shz_vec3_add(shz_vec3_scale(x, world[0]), shz_vec3_scale(y, world[1])),
-                                   shz_vec3_scale(z, world[2]));
-            rgb[i] = shz_vec3_init(color[0], color[1], color[2]);
-        }
-        const float row[3][3] = {{view[0].x, view[1].x, view[2].x},
-                                 {view[0].y, view[1].y, view[2].y},
-                                 {view[0].z, view[1].z, view[2].z}};
-        for (int col = 0; col < 3; ++col) {
-            shz_vec3_t color = shz_vec3_add(shz_vec3_scale(rgb[0], row[col][0]),
-                                            shz_vec3_scale(rgb[1], row[col][1]));
-            color = shz_vec3_add(color, shz_vec3_scale(rgb[2], row[col][2]));
-            result.rgb_from_view[col][0] = color.x;
-            result.rgb_from_view[col][1] = color.y;
-            result.rgb_from_view[col][2] = color.z;
-        }
-    }
+    dotr_model_prepare_directional(result.rgb_from_view, camera->world_to_view,
+                                    light->directional_active ? light->directional_world : NULL,
+                                    light->directional_rgb);
     *out = result;
     return true;
 }

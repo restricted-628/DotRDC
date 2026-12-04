@@ -19,5 +19,7 @@ int dotr_native_fade(const dotr_fade_color_t *color);
 int dotr_game_boot_dialogs(dotr_card_popups_t *popups);
 int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick);
 int dotr_apply_game_view(int index);
+int dotr_native_world_accepts(int mode);
+int dotr_native_world_record(int mode);
 __attribute__((noreturn)) void dotr_native_unsupported(const char *operation);
 #endif

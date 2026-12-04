@@ -10,6 +10,12 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
 for src in src/render/ex3d.c src/render/exprim.c src/render/rhgeom.c src/sdk/lgcc.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
+sh4zam_headers=${SH4ZAM_HEADERS:-${KOS_BASE:+$KOS_BASE/addons/libsh4zam/upstream/include}}
+if [ ! -f "$sh4zam_headers/sh4zam/shz_vector.h" ]; then
+    printf '%s\n' 'Set SH4ZAM_HEADERS to the pinned SH4ZAM include root.' >&2
+    exit 2
+fi
+"$cc" "$@" -isystem "$sh4zam_headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
 "$cc" "$@" -include common.h -x c -c src/effect_lib/projected_quad.inc -o "$out/quad.o"
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/projected_quad.c -o "$out/check.o"
 for name in _PAINT_PIRM_G4 _PAINT_PIRM_GT4 _PAINT_PIRM_LG2 _ExSortPrim_Pipe; do "${cc%gcc}nm" -u "$out/check.o" | grep -w "$name"; done
