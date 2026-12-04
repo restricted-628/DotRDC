@@ -55,7 +55,7 @@ def member_gate(name, index, data=False):
     ])
 
 
-def compile_pair(build, sdk, out, cc, slot_base, slot_bytes):
+def compile_pair(build, sdk, out, cc, slot_base, slot_bytes, c400_ftrv_headers=None):
     run = lambda cmd: subprocess.check_call(list(map(str, cmd)), cwd=ROOT)
     ld = cc.with_name(cc.name.removesuffix("gcc") + "ld")
     tools = sdk / "utils/kos-overlay"
@@ -78,6 +78,11 @@ def compile_pair(build, sdk, out, cc, slot_base, slot_bytes):
     run([sys.executable, "-B", tools/"project.py", "layout", manifest, out/"layout"])
     tables = []
     inputs = {}
+    if c400_ftrv_headers is not None:
+        if not (c400_ftrv_headers / "sh4zam/shz_xmtrx.h").is_file():
+            raise ValueError("supply the accepted SH4ZAM include root for C400 FTRV")
+        for path in sorted(c400_ftrv_headers.rglob("*.h")):
+            inputs[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     for name in PAIR:
         source = ROOT/f"src/mod/{name}.c"
         unit = units[f"src/mod/{name}.c"]
@@ -91,7 +96,18 @@ def compile_pair(build, sdk, out, cc, slot_base, slot_bytes):
         flags = [*unit["flags"], "-DDOTR_DCO_PILOT_MEMBER", "-ffunction-sections",
                  "-fdata-sections", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
         body, entry, gate = (out/f"{name}.{part}.o" for part in ("body", "entry", "gate"))
-        run([cc,*flags,"-c",wrapper,"-o",body])
+        extra_math = []
+        body_flags = flags
+        if name == "c400" and c400_ftrv_headers is not None:
+            body_flags = [*flags, "-DDOTR_C400_FTRV"]
+            helper = ROOT / "dreamcast/math/c400_ftrv.c"
+            for path in (helper, ROOT / "include/dreamcast/c400_ftrv.h"):
+                inputs[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+            compiled = out / "c400.ftrv.o"
+            run([cc, *flags, "-Os", "-ffp-contract=off", "-isystem", c400_ftrv_headers,
+                 "-c", helper, "-o", compiled])
+            extra_math.append(compiled)
+        run([cc,*body_flags,"-c",wrapper,"-o",body])
         run([cc,*flags,f"-DDOTR_DCO_CARD={int(name[1:])}",f"-DDOTR_DCO_PLAY=dotr_play_{name}",
              "-Ddotr_effect_dco_entry=overlay_entry","-c",HERE/"stock_member.c","-o",entry])
         glue = out/f"{name}.S"
@@ -100,7 +116,7 @@ def compile_pair(build, sdk, out, cc, slot_base, slot_bytes):
         run([cc,"-ml","-m4-single","-Wa,--isa=sh4","-c",glue,"-o",gate])
         run([ld,"-m","shlelf","--gc-sections","--fatal-warnings","-T",
              out/"layout"/f"member_{name}.ld","-T",HERE/"pilot_member.ld",
-             body,entry,gate,"-o",out/f"{name}.elf"])
+             body,entry,gate,*extra_math,"-o",out/f"{name}.elf"])
         tables.extend([f".section .rodata.pilot_{name},\"a\"", ".balign 4",
                        f".global _dotr_services_{name}", f"_dotr_services_{name}:",
                        *[f".long _{THUNKS.get(s,s)}" for s in FUNCS[name]],
@@ -129,6 +145,9 @@ if __name__ == "__main__":
     parser.add_argument("--cc", type=Path, required=True)
     parser.add_argument("--slot-base", type=lambda s:int(s,0), required=True)
     parser.add_argument("--slot-bytes", type=lambda s:int(s,0), required=True)
+    parser.add_argument("--c400-ftrv-headers", type=Path,
+                        help="opt in to C400's local FTRV kernel with the accepted SH4ZAM include root")
     a = parser.parse_args()
     compile_pair(a.build.resolve(), a.sdk.resolve(), a.output.resolve(),
-                 a.cc.resolve(), a.slot_base, a.slot_bytes)
+                 a.cc.resolve(), a.slot_base, a.slot_bytes,
+                 a.c400_ftrv_headers.resolve() if a.c400_ftrv_headers else None)

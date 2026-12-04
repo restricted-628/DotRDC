@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C400_FTRV)
+#include "dreamcast/c400_ftrv.h"
+_Static_assert(sizeof(Vec4f) == 4 * sizeof(f32), "C400 float lanes");
+#endif
 #ifdef DOTR_DCO_PILOT_MEMBER
 extern s8 dotr_dco_c400_campaign_phase(void);
 #endif
@@ -77,7 +81,9 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     s32 ret;
     u8 *ot __attribute__((aligned(8)));
     s32 i;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C400_FTRV)
     s32 j;
+#endif
     s32 k;
     s32 a;
     s32 s;
@@ -87,7 +93,11 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     f32 f;
     f32 al;
     Vec4f q[4];
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C400_FTRV)
+    _Alignas(8) f32 m[4][4];
+#else
     f32 m[4][4];
+#endif
     Vec4f off;
     Spr_c400_01E00080 pk __attribute__((aligned(8)));
 
@@ -196,10 +206,14 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
                 q[3].y = s;
                 q[3].z = 0.0f;
                 q[3].w = 1.0f;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C400_FTRV)
+                dotr_c400_transform_quad(q, m, &off);
+#else
                 for (j = 0; j < 4; j++) {
                     func_00187B00(&q[j], &q[j], &off);
                     func_001878E0(&q[j], m, &q[j]);
                 }
+#endif
                 x = (s32)q[0].x;
                 y = (s32)q[0].y;
                 pk.v[0].p.x = (x + 0x800) << 4;
