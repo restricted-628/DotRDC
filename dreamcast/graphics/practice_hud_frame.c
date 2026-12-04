@@ -75,6 +75,19 @@ int dotr_practice_hud_frame_append(const dotr_practice_hud_frame_t *frame,
         return status;
     status = dotr_practice_preview_append(&frame->preview, &frame->view,
                                            ordered_ui->packets, ordered_ui->capacity, &used);
+    if(!status && frame->media.materials->banner_font_bound) {
+        status = dotr_duel_banners_append(frame->media.materials, &frame->panels.detail,
+                                          ordered_ui->packets, ordered_ui->capacity, &used);
+        if(!status)
+            status = dotr_duel_guide_append(frame->media.materials, &frame->panels, ordered_ui->packets,
+                                            ordered_ui->capacity, &used);
+        if(!status)
+            status = dotr_duel_help_append(frame->media.materials, &frame->panels, ordered_ui->packets,
+                                           ordered_ui->capacity, &used);
+        if(!status)
+            status = dotr_duel_hand_marks_append(frame->media.materials, &frame->panels, ordered_ui->packets,
+                                                 ordered_ui->capacity, &used);
+    }
     if(status == 0)
         ordered_ui->bytes = used;
     return status;

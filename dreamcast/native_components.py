@@ -91,8 +91,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                     banner_inputs], cwd=root, check=True)
     generated.append(banner_cooker)
     for name, sha in (
-        ("duel_banner_font.inc", "6efa78a3c5a2e8d7ef23172c13f9f68c12515d5e9d53417523a1ad38ccbe428a"),
-        ("duel_banner_layout.inc", "95ebf35a928ed0585e82b3026e31935486e6e60280ea0dc091e7d04c34d6e68e"),
+        ("duel_banner_font.inc", "1fe22a329afea95d7fcf5eaa63805940657eb68e95d2c6a17dc454c130711571"),
+        ("duel_banner_layout.inc", "15bae794035d4551dbfa7fe2bd9b4e683139a149bce45c22ed144e6cf9b45e0f"),
     ):
         source = banner_inputs / name
         if digest(source) != sha:

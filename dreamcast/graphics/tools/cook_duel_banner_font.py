@@ -19,6 +19,7 @@ CARD_COUNT = 0x356
 LABELS = (0x1C, 0x1D, *range(0x1F, 0x45), *range(0x51, 0x5F))
 # The thirteenth glyph of the stock HUD digit string is used for infinite bind.
 BIND_DASH = 0x14F
+CONTROLLER = (0, 192, 48, 32)
 
 
 def sha(data):
@@ -31,6 +32,47 @@ def atlas_size(count):
                if (w // CELL) * (h // CELL) >= count)[2:]
 
 
+def controller_pixel(x, y):
+    """Front-facing HKT-7700 in the existing Maple button palette."""
+    def disk(cx, cy, rx, ry):
+        return ((x - cx) * ry) ** 2 + ((y - cy) * rx) ** 2 <= (rx * ry) ** 2
+
+    outer = (21, 18, 17, 16, 15, 13, 10, 10, 9, 9, 9, 9, 9, 9, 9,
+             9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 11, 12, 12, 13, 14)
+    side = min(x, 47 - x)
+    # Lower arch between the handgrips, with the cord exiting at the bottom.
+    arch = (20, 17, 16, 15, 14)
+    body = y < len(outer) and side >= outer[y] and (y < 25 or side <= arch[y - 25])
+    if not body:
+        return 3 if 23 <= x <= 24 and y >= 25 else 0
+    if side == outer[y] or (y >= 25 and side == arch[y - 25]):
+        return 14
+    # Stick, D-pad, and colored Y/B/A/X diamond.
+    if disk(12, 10, 3.5, 3.5):
+        if disk(12, 10, 2.5, 2.5):
+            return 14
+        return 3 if y > 10 else 4
+    if (12 <= x <= 17 and 16 <= y <= 17) or (14 <= x <= 15 and 14 <= y <= 19):
+        return 14 if y < 17 else 3
+    for cx, cy, color in ((34, 10, 12), (37, 13, 8), (34, 16, 6), (31, 13, 10)):
+        if disk(cx, cy, 1.25, 1.25):
+            return color
+    if (y == 21 and 23 <= x <= 24) or (y == 22 and 22 <= x <= 25) or (y == 23 and 21 <= x <= 26):
+        return 3
+    if 20 <= x <= 27 and 5 <= y <= 12:
+        if x in (20, 27) or y in (5, 12):
+            return 14
+        return 1 if y < 9 else 3
+    if ((x in (18, 29) and 2 <= y <= 12) or (x in (19, 28) and 13 <= y <= 14)
+            or (x in (20, 27) and y == 15) or (21 <= x <= 26 and y == 16)):
+        return 3
+    if (22 <= x <= 25 and 2 <= y <= 3) or (x == 25 and y == 4):
+        return 7
+    if y < 5 or disk(23.5, 10, 12, 11):
+        return 4
+    return 2
+
+
 def cook(elf):
     if sha(elf) != ELF:
         raise ValueError("unexpected NTSC-U banner source")
@@ -40,14 +82,24 @@ def cook(elf):
     glyphs = sorted({glyph for recipe in recipes.values() for glyph, _ in recipe} | {BIND_DASH})
     width, height = atlas_size(len(glyphs))
     raster = bytearray(width * height // 2)
+    ctl_x, ctl_y, ctl_w, ctl_h = CONTROLLER
+    if ctl_x + ctl_w > width or ctl_y + ctl_h > height or CELL * ((len(glyphs) + width // CELL - 1) // (width // CELL)) > ctl_y:
+        raise ValueError("controller overlaps the banner glyphs")
+
+    def put(x, y, shade):
+        at = twiddled(x, y, min(width, height))
+        raster[at // 2] |= shade << (4 * (at & 1))
+
     for i, code in enumerate(glyphs):
         left, top = CELL * (i % (width // CELL)), CELL * (i // (width // CELL))
         source = read(0x2F8DEC + code * 242, 242)
         for y in range(GLYPH_SIZE):
             for x in range(GLYPH_SIZE):
-                at = twiddled(left+x, top+y, min(width, height))
                 shade = (source[y*11 + x//2] >> (4 * (x & 1))) & 15
-                raster[at//2] |= shade << (4 * (at & 1))
+                put(left+x, top+y, shade)
+    for y in range(ctl_h):
+        for x in range(ctl_w):
+            put(ctl_x + x, ctl_y + y, controller_pixel(x, y))
 
     # Coalesce identical lines. The high bit records a half-width glyph.
     if len(glyphs) > 128:
@@ -66,6 +118,7 @@ def cook(elf):
     manifest = {"path": PATH, "bytes": len(raster), "sha256": sha(raster), "elf_sha256": ELF,
                 "format": "twiddled-pal4", "width": width, "height": height,
                 "asset": "NTSC-U SzMsg: 22x22 glyphs, source font-0 digit palette",
+                "maple_orientation": {"rect": CONTROLLER, "palette": "maple-buttons"},
                 "glyph_codes": glyphs, "messages": len(messages), "unique_recipes": len(offsets),
                 "recipe_tokens": len(tokens),
                 "max_name_glyphs": max(messages[msg][2] for msg in cards),
@@ -76,6 +129,8 @@ def cook(elf):
         f'       DUEL_FONT_CELL = {CELL}, DUEL_FONT_GLYPH_SIZE = {GLYPH_SIZE},',
         f'       DUEL_FONT_BIND_DASH = {index[BIND_DASH]},',
         f'       DUEL_FONT_CARD_BASE = {CARD_BASE}, DUEL_FONT_CARD_COUNT = {CARD_COUNT} }};',
+        f'enum {{ DUEL_CONTROLLER_U = {ctl_x}, DUEL_CONTROLLER_V = {ctl_y},',
+        f'       DUEL_CONTROLLER_WIDTH = {ctl_w}, DUEL_CONTROLLER_HEIGHT = {ctl_h} }};',
         'const dotr_model_extent_t dotr_duel_banner_font_extent = {',
         f'    .logical_bytes = {len(raster)}, .stored_bytes = {len(raster)},',
         '    .sha256 = {' + ', '.join(f'0x{b:02x}' for b in sha256(raster).digest()) + '},',

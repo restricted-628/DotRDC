@@ -6,7 +6,7 @@
 
 typedef struct {
     dotr_duel_icon_materials_t icons;
-    pvr_poly_hdr_t solid, digits, portraits, guide_text, guide_buttons, banner_font;
+    pvr_poly_hdr_t solid, add, invert, digits, portraits, guide_text, guide_buttons, banner_font, controller;
     int16_t portrait_rows[2];
     bool banner_font_bound;
 } dotr_duel_panel_materials_t;
@@ -21,7 +21,7 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,
                           const pvr_txr_surface_t *guide, unsigned button_bank);
 
 int dotr_duel_banner_font_bind(dotr_duel_panel_materials_t *materials,
-                              const pvr_txr_surface_t *font, unsigned digit_bank);
+                              const pvr_txr_surface_t *font, unsigned digit_bank, unsigned button_bank);
 
 /* Append one banner's text at its authored positions after the frame and
  * backing plates. The input contains only the caller's visible values. */
@@ -29,11 +29,15 @@ int dotr_duel_banner_text_append(const dotr_duel_panel_materials_t *materials,
                                  const dotr_duel_card_info_t *banner, void *packets,
                                  size_t capacity, size_t *written);
 
-/* Record the frame, labels, stats and static badges from one capture.
- * The scene owns the separate animated badge overlays and help layer. */
-int dotr_duel_banner_frame_append(const dotr_duel_panel_materials_t *materials,
-                                  const dotr_duel_card_info_t *banner, void *packets,
-                                  size_t capacity, size_t *written);
+int dotr_duel_banners_append(const dotr_duel_panel_materials_t *materials,
+                             const dotr_duel_window_detail_t *detail, void *packets,
+                             size_t capacity, size_t *written);
+
+/* Append the timer, rotating pad orientation and hand-cost help after
+ * the field/command guide. This uses the same captured window state. */
+int dotr_duel_help_append(const dotr_duel_panel_materials_t *materials,
+                          const dotr_duel_player_panels_t *panels, void *packets,
+                          size_t capacity, size_t *written);
 
 /* Append the pair to an ordered UI span, preserving its existing prefix.
  * The input is a capture for this bank, so replays do not advance the game. */

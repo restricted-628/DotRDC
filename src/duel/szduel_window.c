@@ -1626,6 +1626,7 @@ static void capture_card_info(const DotrWindowCardRequest *request, dotr_duel_ca
 
     const int kind = card->type >> 5;
     const bool hidden = SzGame_GetMenuNum(0x1e) && card->state > 0 && lSzDuel_IsUnitHide(card);
+    out->advantage = request->mode;
     if (hidden) {
         out->kind = DOTR_DUEL_INFO_HIDDEN;
         out->name_message = 0x1c;
@@ -1642,7 +1643,6 @@ static void capture_card_info(const DotrWindowCardRequest *request, dotr_duel_ca
         out->type_message = kind ? kind + 0x1e : type + 0x25;
         out->type_icon = kind ? kind + 0x14 : type;
         out->attribute = SzDuel_Kind2Attr(kind, card->attribute);
-        out->advantage = request->mode;
         if (kind == 0) {
             const int x = request->column, y = request->row;
             if (!card->state) {
@@ -1679,6 +1679,7 @@ static void capture_window_detail(struct DotrWindowControl *g, dotr_duel_window_
     for (unsigned i = 0; i < out->count; ++i)
         capture_card_info(&banners[i], &out->card_info[i]);
 
+    out->badge_alpha = D_00318118 >> 8;
     out->turn_remaining = 100 - g->unknown_d3d;
     out->controller_visible = g->unknown_d44 != 0;
     if (out->controller_visible) {
@@ -1686,7 +1687,9 @@ static void capture_window_detail(struct DotrWindowControl *g, dotr_duel_window_
         const u8 *player = duelState.b + side * 0x350;
         s32 view_yaw;
         __builtin_memcpy(&view_yaw, player + 0x1D4, sizeof(view_yaw));
-        out->controller_yaw = (int32_t)((side ? 0xc000u : 0x4000u) - (uint32_t)view_yaw);
+        const int16_t angle = (uint16_t)((side ? 0xc000u : 0x4000u) - (uint32_t)view_yaw);
+        out->controller_cos = RhMath_CosI(angle);
+        out->controller_sin = RhMath_SinI(angle);
         out->controller_alpha = g->unknown_d44;
         out->controller_y = 72 - g->slide;
     }

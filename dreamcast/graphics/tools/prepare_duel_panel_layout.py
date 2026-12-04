@@ -69,6 +69,19 @@ def layout(read, guide_only=False, *, banner_only=False):
     white = 0xFFFFFFFF
     m_left, m_right, m_top, m_bottom = read(0x2BE9C0, 4)
     if banner_only:
+        def gradient(style, x, y, cols, rows, side):
+            first = 59 + style * 9
+            left, right, top, bottom = read(0x2BE9C0 + 4 * style, 4)
+            w, h = dimensions(first, cols, rows)
+            inside_w = w - left - right
+            half = (h - top - bottom) // 2
+            colors = read(0x2BE840 + side * 8, 8)
+            outer, center = (header_color(colors[i:i + 4]) for i in (0, 4))
+            if outer >> 24 != 255 or center >> 24 != 255:
+                raise ValueError("unexpected translucent window gradient")
+            yield quad((x + left, y + top, inside_w, half), top=outer, bottom=center)
+            yield quad((x + left, y + top + half, inside_w, half), top=center, bottom=outer)
+
         for style in (3, 6):
             first = 59 + style * 9
             left, right, top, bottom = read(0x2BE9C0 + 4 * style, 4)
@@ -115,6 +128,33 @@ def layout(read, guide_only=False, *, banner_only=False):
                               ("banner_star", (sprite(0x290864),))):
             group(name, (quad((0, 0, width(row) * 3 // 4, height(row) * 3 // 4), row, uv_bias=8)
                          for row in sources))
+        timer_style, timer_x = 4, 292
+        timer_first = 59 + 9 * timer_style
+        group("turn_frame", (*gradient(timer_style, timer_x, 0, 4, 2, 5),
+                             *frame_parts(timer_first, timer_x, 0, 4, 2)))
+        arrow = icon(47 + 3)
+        margin_left, margin_right, margin_top, _ = read(0x2BE9C0 + timer_style * 4, 4)
+        shift = read(0x2BE9F8 + 3, 1)[0]
+        timer_width, _ = dimensions(timer_first, 4, 2)
+        group("turn_arrow", (
+            quad((timer_x + margin_left - shift + 0.5, margin_top + 0.5, height(arrow), width(arrow)), arrow),
+            quad((timer_x + timer_width - margin_right - height(arrow) + shift - 1.5,
+                  margin_top + 0.5, height(arrow), width(arrow)), arrow),
+        ))
+        digit_ink = header_color(read(0x2BEA00, 4), modulation=True)
+        digit_step = read(0x2BE954, 1)[0]
+        digits = [sprite(0x290B70 + (2 * 37 + 26 + i) * 10) for i in range(10)]
+        group("turn_digits", (
+            quad(((digit_step - width(row)) * 0.5, 0, width(row), height(row)), row, digit_ink, uv_bias=8)
+            for row in digits
+        ))
+        lines.append(f"enum {{ TURN_DIGIT_STEP = {digit_step} }};")
+        for side in range(2):
+            ink = header_color(read(0x2BE844 + side * 8, 4), modulation=True)
+            group(f"cost_frame_{side}", (*gradient(6, 0, 0, 8, 3, side),
+                                        *frame_parts(59 + 6 * 9, 0, 0, 8, 3),
+                                        *frame_parts(140, 33, 4, 3, 1, ink)))
+        group("cost_icons", (art(sprite(at), 7, 6) for at in (0x2901CA, 0x2909B8)))
         return "\n".join(lines) + "\n"
 
     if guide_only:

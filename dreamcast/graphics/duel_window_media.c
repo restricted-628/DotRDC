@@ -257,7 +257,7 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
                                          owner->base_bank, owner->base_filter, owner->base_clamp);
         if(!status && owner->with_banner_font)
             status = dotr_duel_banner_font_bind(&owner->panel_materials, &owner->banner_font,
-                                                owner->digit_bank);
+                                                owner->digit_bank, owner->button_bank);
         if(status < 0) {
             dotr_duel_windows_release(&owner->assets, next.windows.generation);
             return status;

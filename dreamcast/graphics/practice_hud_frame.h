@@ -29,9 +29,8 @@ int dotr_practice_hud_frame_capture(dotr_practice_hud_frame_t *frame,
 int dotr_practice_hud_frame_prepare(dotr_practice_hud_frame_t *frame,
                                     const pvr_render_ticket_t *preceding);
 
-/* Record the backdrop and player panels, then the preview texture.
- * Append card info, command/field guide, help and hand marks in the
- * original order using the same exposed snapshot and materials. */
+/* Record the window layers in their authored order. Selecting the
+ * complete window media also records banners, guides, help and hand marks. */
 int dotr_practice_hud_frame_append(const dotr_practice_hud_frame_t *frame,
                                    dotr_field_packet_buffer_t *ordered_ui);
 
