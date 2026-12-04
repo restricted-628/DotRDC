@@ -4,16 +4,6 @@
 #include "dreamcast/matrix_math.h"
 #include "dreamcast/model_normal.h"
 
-/* Copy through aligned locals. The caller's byte spans may overlap. */
-typedef struct { float lane[4]; } Vector;
-_Static_assert(sizeof(Vector)==16, "four word lanes");
-
-static Vector load_vector(const void *p) {
-    Vector v;
-    __builtin_memcpy(&v,p,sizeof(v));
-    return v;
-}
-
 /* Coalesce the pinned inline tuple temporaries in the five lane-wise
  * functions. The existing matrix-product path keeps its compile options. */
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
@@ -61,7 +51,7 @@ static inline __attribute__((always_inline)) void store_shz_vector(void *dst, sh
         __builtin_memcpy(dst, &value, sizeof(value));
 }
 
-_Static_assert(sizeof(shz_vec4_t) == sizeof(Vector), "VU0 XYZW storage");
+_Static_assert(sizeof(shz_vec4_t) == 4 * sizeof(float), "VU0 XYZW storage");
 
 void sceVu0AddVector(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_add(load_shz_vector(lhs), load_shz_vector(rhs));
@@ -183,6 +173,10 @@ void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, i
         transform_batch_bytes(out, matrix, src, count);
 }
 
+void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {
+    dotr_geom_transform_batch(out, matrix, src, 1);
+}
+
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
@@ -193,18 +187,6 @@ void sceVu0CopyVector(void *out, void *src) {
 
 void sceVu0CopyMatrix(void *out, void *src) {
     __builtin_memmove(out,src,64);
-}
-
-void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {
-    float scratch[16];
-    const float *m = matrix;
-    Vector v=load_vector(src), result;
-    if (((uintptr_t)matrix & 3u) != 0) {
-        __builtin_memcpy(scratch, matrix, sizeof(scratch));
-        m = scratch;
-    }
-    dotr_transform(m,v.lane,result.lane);
-    __builtin_memcpy(out,&result,sizeof(result));
 }
 
 void sceVu0MulMatrix(void *out, void *left, void *right) {
