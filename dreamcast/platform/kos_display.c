@@ -4,6 +4,7 @@
 #include <dc/pvr.h>
 #include <dc/video.h>
 #include <arch/arch.h>
+#include <arch/timer.h>
 #include <string.h>
 #include <errno.h>
 #include <stdio.h>
@@ -48,6 +49,8 @@ typedef struct {
 static const dotr_native_world_renderer_t *world_renderer;
 static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
+static uint64_t movie_wait_deadline;
+static bool movie_ticket_pending;
 static int faulted, depth_known;
 enum {
     OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_WORLD_OWNER, CLOSE_PVR,
@@ -363,7 +366,17 @@ int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel) 
     return 0;
 }
 
-static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb);
+static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,float u,float v);
+
+static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb) {
+    if(submit_scanout(hdr,argb,640.0f/1024,448.0f/512)<0)
+        return -1;
+    if(pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,5000)<0) {
+        faulted=1;
+        return -1;
+    }
+    return 0;
+}
 
 int dotr_display_present(int w,int h,int base,int psm,int blend) {
     if(native_active) return reject(ENOTSUP);
@@ -399,31 +412,104 @@ int dotr_display_present(int w,int h,int base,int psm,int blend) {
 
 /* Same viewport and tracked display ticket as the game. Movie uploads do
  * not modify the logical clear pages; the next game flip uploads them anew. */
-int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr) {
-    if(!texture || faulted || close_phase!=OPEN || !luma || !cb || !cr) return reject(ENODEV);
+int dotr_display_movie_ready(void) {
+    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
     if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
-    if(pvr_wait_ready()<0) return -1;
-    /* Source is authored at native 640x448, padded only at bottom to the
-       decoder's 640x480 profile. Pack one row directly into PVR UYVY. */
-    _Alignas(32) uint8_t row[W*2];
-    for(unsigned y=0;y<H;y++) {
-        for(unsigned x=0;x<W;x+=2) {
-            unsigned chroma=(y/2)*(W/2)+x/2;
-            row[2*x]=cb[chroma]; row[2*x+1]=luma[y*W+x];
-            row[2*x+2]=cr[chroma]; row[2*x+3]=luma[y*W+x+1];
-        }
-        pvr_txr_load(row,(uint8_t *)texture+y*2048,sizeof(row));
+    pvr_render_stage_t stage=PVR_RENDER_STAGE_DISPLAYED;
+    if(last.id && last.to_texture) {
+        faulted=1;
+        return reject(EPROTO);
     }
-    return draw_scanout(&movie_header,0xffffffff);
-}
-
-static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb) {
-    pvr_scene_begin();
-    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad(hdr,argb)<0 || pvr_list_finish()<0 ||
-       dotr_pvr_enter_ordered_pass()<0 || pvr_scene_finish_tracked(&last)<0 ||
-       pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,5000)<0) {
+    if(last.id && pvr_render_ticket_get_stage(&last,&stage)<0) {
         faulted=1;
         return -1;
+    }
+    if(stage==PVR_RENDER_STAGE_DISPLAYED && pvr_check_ready()==0) {
+        if(pvr_wait_ready()<0) {
+            faulted=1;
+            return -1;
+        }
+        movie_ticket_pending=false;
+        movie_wait_deadline=0;
+        return 0;
+    }
+    const uint64_t now=timer_ms_gettime64();
+    if(!movie_wait_deadline)
+        movie_wait_deadline=now+5000;
+    if(now<movie_wait_deadline) return reject(EAGAIN);
+    faulted=1;
+    return reject(ETIMEDOUT);
+}
+
+/* The playback owner calls ready before borrowing the frame and owns scanout
+ * until this submission returns. The next service turn polls its ticket. */
+int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,
+                       unsigned width,unsigned active_rows) {
+    if(!((width==320 && active_rows==224) || (width==W && active_rows==H)))
+        return reject(EINVAL);
+    if(!texture || faulted || close_phase!=OPEN || !luma || !cb || !cr) return reject(ENODEV);
+    if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
+    if(movie_ticket_pending) return reject(EAGAIN);
+    /* Upload only active rows. A decoded plane's row stride is its coded width. */
+    _Alignas(32) uint8_t row[W*2];
+    for(unsigned y=0;y<active_rows;y++) {
+        for(unsigned x=0;x<width;x+=2) {
+            unsigned chroma=(y/2)*(width/2)+x/2;
+            row[2*x]=cb[chroma]; row[2*x+1]=luma[y*width+x];
+            row[2*x+2]=cr[chroma]; row[2*x+3]=luma[y*width+x+1];
+        }
+        pvr_txr_load(row,(uint8_t *)texture+y*2048,width*2);
+    }
+    if(submit_scanout(&movie_header,0xffffffff,width/1024.0f,active_rows/512.0f)<0)
+        return -1;
+    movie_ticket_pending=true;
+    movie_wait_deadline=timer_ms_gettime64()+5000;
+    return 0;
+}
+
+int dotr_display_movie_finish(void) {
+    if(!movie_ticket_pending) {
+        movie_wait_deadline=0;
+        return 0;
+    }
+    if(!last.id || last.to_texture) {
+        faulted=1;
+        return reject(EPROTO);
+    }
+    pvr_render_stage_t stage;
+    if(pvr_render_ticket_get_stage(&last,&stage)<0) {
+        faulted=1;
+        return -1;
+    }
+    if(stage!=PVR_RENDER_STAGE_DISPLAYED) {
+        const uint64_t now=timer_ms_gettime64();
+        if(now>=movie_wait_deadline) {
+            faulted=1;
+            return reject(ETIMEDOUT);
+        }
+        if(pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,
+                                   (unsigned)(movie_wait_deadline-now))<0) {
+            faulted=1;
+            return -1;
+        }
+    }
+    if(faulted)
+        return reject(EIO);
+    movie_ticket_pending=false;
+    movie_wait_deadline=0;
+    return 0;
+}
+
+static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,float u,float v) {
+    pvr_scene_begin();
+    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad_uv(hdr,argb,u,v)<0 || pvr_list_finish()<0 ||
+       dotr_pvr_enter_ordered_pass()<0 || pvr_scene_finish_tracked(&last)<0) {
+        faulted=1;
+        return -1;
+    }
+    if(!last.id || last.to_texture) {
+        faulted=1;
+        return reject(EPROTO);
     }
     return 0;
 }

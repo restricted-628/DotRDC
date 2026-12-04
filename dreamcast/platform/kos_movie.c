@@ -2,21 +2,31 @@
 #include <kos.h>
 #include <arch/mmu.h>
 #include <dc/cache.h>
+#include <dc/memory.h>
 #include <dc/sound/stream.h>
 #include <kosdec/sfd_playback.h>
 #include <kosdec/sfd_system.h>
+#if __has_include(<kosdec/dotr_opening.h>)
+#include <kosdec/dotr_opening.h>
+#endif
 #include <malloc.h>
 #include <errno.h>
 #include <string.h>
 #include "dreamcast/pad.h"
 
-extern int dotr_display_movie(const uint8_t *,const uint8_t *,const uint8_t *);
+extern int dotr_display_movie(const uint8_t *,const uint8_t *,const uint8_t *,unsigned,unsigned);
+extern int dotr_display_movie_ready(void);
+extern int dotr_display_movie_finish(void);
 
 enum {
     movie_ram_base = 0x8c000000,
     movie_stock_ram_bytes = 16 * 1024 * 1024,
     movie_cache_line_bytes = 32,
-    movie_cache_color = 1u << 25
+    movie_cache_color = 1u << 25,
+    movie_decoder_va = 0x0e000000,
+    movie_page_bytes = 64 * 1024,
+    movie_max_pages = 61, /* Reserve KOS's two SQ entries and a replacement entry. */
+    opening_spool_bytes = 1024 * 1024
 };
 
 struct movie_decoder_storage {
@@ -25,6 +35,8 @@ struct movie_decoder_storage {
     size_t bytes;
     bool owns_lock;
     bool restore_oix;
+    bool translated;
+    bool mmu_owned;
 };
 
 static bool movie_cache_owned;
@@ -38,6 +50,8 @@ static void movie_decoder_close(struct movie_decoder_storage *storage) {
         dcache_purge_range((uintptr_t)storage->view, storage->bytes);
     if(storage->restore_oix)
         cache_write_ccr(CCR_OIX, 0);
+    if(storage->mmu_owned)
+        mmu_shutdown_basic();
     free(storage->backing);
     *storage=(struct movie_decoder_storage){0};
     int irq = irq_disable();
@@ -68,29 +82,33 @@ static int movie_cache_begin(struct movie_decoder_storage *storage) {
     uint32_t bcr1 = *(volatile const uint32_t *)0xff800000;
     unsigned amx = (mcr >> 3) & 7u;
     unsigned dram = (bcr1 >> 2) & 7u;
-    /* AMX3 needs a translated A25 view. Direct A25 is valid in AMX2/4. */
-    if(!(*ccr & CCR_OIX) || (amx != 2 && amx != 4) ||
-       ((mcr >> 7) & 3u) || (dram != 2 && dram != 3) ||
-       HW_MEMSIZE != movie_stock_ram_bytes)
+    if(!(*ccr & CCR_OIX) || ((mcr >> 7) & 3u) || (dram != 2 && dram != 3))
+        return ENOTSUP;
+    if((amx == 2 || amx == 4) && HW_MEMSIZE == movie_stock_ram_bytes)
+        return 0;
+    if(amx != 3 || HW_MEMSIZE != 2 * movie_stock_ram_bytes || mmu_cxt_current ||
+       (*(volatile const uint32_t *)0xff000000 & 255u))
         return ENOTSUP;
 
+    storage->translated = true;
     return 0;
 }
 
 static int movie_decoder_allocate(struct movie_decoder_storage *storage,
                                   size_t bytes, size_t alignment) {
-    if(!bytes || bytes > movie_stock_ram_bytes)
+    const size_t granularity = storage->translated ? movie_page_bytes : movie_cache_line_bytes;
+    if(!bytes || bytes > (storage->translated ? movie_max_pages * movie_page_bytes :
+                                              movie_stock_ram_bytes))
         return EINVAL;
-    if(alignment < movie_cache_line_bytes)
-        alignment = movie_cache_line_bytes;
-    storage->bytes = (bytes + movie_cache_line_bytes - 1) &
-                     ~(size_t)(movie_cache_line_bytes - 1);
+    if(alignment < granularity)
+        alignment = granularity;
+    storage->bytes = (bytes + granularity - 1) & ~(granularity - 1);
     storage->backing = memalign(alignment, storage->bytes);
     if(!storage->backing)
         return ENOMEM;
 
     uintptr_t backing = (uintptr_t)storage->backing;
-    uintptr_t end = (uintptr_t)movie_ram_base + movie_stock_ram_bytes;
+    uintptr_t end = (uintptr_t)movie_ram_base + HW_MEMSIZE;
     if(backing < movie_ram_base || backing >= end ||
        storage->bytes > end - backing)
         return EFAULT;
@@ -100,12 +118,32 @@ static int movie_decoder_allocate(struct movie_decoder_storage *storage,
     probe[0] = 0x731ae902u;
     probe[1] = 0x5ce843bdu;
     dcache_purge_range(backing, storage->bytes);
-    storage->view = (void *)(backing | movie_cache_color);
+    if(storage->translated) {
+        const uintptr_t physical = backing & MEM_AREA_CACHE_MASK;
+        mmu_init_basic();
+        storage->mmu_owned = true;
+        for(size_t offset = 0; offset < storage->bytes; offset += movie_page_bytes) {
+            if(mmu_page_map_static(movie_decoder_va + offset, physical + offset,
+                                   PAGE_SIZE_64K, MMU_KERNEL_RDWR, true))
+                return errno ? errno : EIO;
+        }
+        storage->view = (void *)movie_decoder_va;
+    } else {
+        storage->view = (void *)(backing | movie_cache_color);
+    }
     probe = storage->view;
     if(probe[0] != 0x731ae902u || probe[1] != 0x5ce843bdu)
         return EIO;
     return 0;
 }
+
+#ifdef KOSDEC_DOTR_OPENING
+static uint64_t movie_clock_us(void) {
+    uint32_t seconds, micros;
+    timer_us_gettime(&seconds,&micros);
+    return ((uint64_t)seconds * 1000000u) + micros;
+}
+#endif
 
 static const char *movie_path(const char *name) {
     if(!name) return NULL;
@@ -126,20 +164,27 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     struct kosdec_sfd_system fields={0};
     unsigned last=0,held=0,shown=0;
     int error=0,hook=0,created=0;
+    void *video_spool=NULL;
+    bool small_opening=false;
+    bool frame_posted=false;
+#ifdef KOSDEC_DOTR_OPENING
+    small_opening=!strcmp(file,"/cd/MOVIE/OPMV_US.SFD");
+#endif
 
     if(use_indexed_decoder) {
         error=movie_cache_begin(&decoder);
         if(error==ENOTSUP) {
-            /* Non-stock controllers keep the existing movie route. */
+            /* Unrecognized or already-owned cache configurations use canonical storage. */
             movie_decoder_close(&decoder);
             error=0;
         } else if(error) goto end;
     }
     const struct kosdec_sfd_playback_config config={
-        .title={.profile=KOSDEC_SFD_PICTURE_640X480,.video_coded_bytes=131072,
+        .title={.profile=small_opening ? KOSDEC_SFD_PICTURE_320X240 : KOSDEC_SFD_PICTURE_640X480,
+                .video_coded_bytes=131072,
                 .input_queue_bytes=32768,.picture_slots=4,.expose_audio=true,
                 .external_decoder=decoder.owns_lock},
-        .audio_coded_bytes=4096,.pcm_frames=12288,.ring_frames=8192,
+        .audio_coded_bytes=4096,.pcm_frames=small_opening ? 32768 : 12288,.ring_frames=8192,
         .cadence=vid_mode->cable_type==CT_VGA ? KOSDEC_SFD_VSYNC_VGA :
                  vid_mode->flags & VID_PAL ? KOSDEC_SFD_VSYNC_PAL : KOSDEC_SFD_VSYNC_NTSC
     };
@@ -148,6 +193,10 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     area.memory=memalign(req.alignment,req.bytes);
     area.bytes=req.bytes;
     if(!area.memory) {error=ENOMEM; goto end;}
+    if(small_opening && audio && !(video_spool=malloc(opening_spool_bytes))) {
+        error=ENOMEM;
+        goto end;
+    }
     if(decoder.owns_lock) {
         error=movie_decoder_allocate(&decoder,req.decoder_bytes,req.decoder_alignment);
         if(error) goto end;
@@ -163,20 +212,39 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     if(kosdec_sfd_player_start_file(parts.title.player,file)!=KOSDEC_SFD_PLAYER_OK) {
         error=errno ? errno : EIO; goto end;
     }
+#ifdef KOSDEC_DOTR_OPENING
+    if(small_opening && audio &&
+       (!dotr_sfd_opening_bind(parts.playback,movie_clock_us,video_spool,opening_spool_bytes) ||
+        !kosdec_sfd_playback_set_adaptive_sync(parts.playback,true,0))) {
+        error=EINVAL;
+        goto end;
+    }
+#endif
     while(!kosdec_sfd_playback_finished(parts.playback)) {
+        if((error=kosdec_sfd_system_service_playback(&fields,parts.playback))) break;
+        const int display_ready=dotr_display_movie_ready();
+        if(display_ready<0 && errno!=EAGAIN) {
+            error=errno ? errno : EIO;
+            break;
+        }
+        if(!display_ready && frame_posted) {
+            frame_posted=false;
+            ++shown;
+        }
         struct dotr_pad_sample pad;
         held=dotr_pad_sample(0,&pad) ? pad.buttons : 0;
         if(allow_skip && shown>10 && (held & ~last & 0x8e0)) break;
         last=held;
-        if((error=kosdec_sfd_system_service_playback(&fields,parts.playback))) break;
+        if(display_ready<0) { thd_pass(); continue; }
         struct kosdec_sfd_mpeg_frame frame;
         enum kosdec_sfd_present_result r=kosdec_sfd_present_pull(parts.title.present,&frame);
         if(r==KOSDEC_SFD_PRESENT_FRAME || r==KOSDEC_SFD_PRESENT_UNTIMED) {
             if(frame.profile!=config.title.profile) error=EINVAL;
-            else if(dotr_display_movie(frame.y,frame.cb,frame.cr)<0) error=errno ? errno : EIO;
+            else if(dotr_display_movie(frame.y,frame.cb,frame.cr,small_opening ? 320 : 640,
+                                       small_opening ? 224 : 448)<0) error=errno ? errno : EIO;
             if(kosdec_sfd_present_release(parts.title.present)!=KOSDEC_SFD_PRESENT_OK) error=EIO;
             if(error) break;
-            ++shown;
+            frame_posted=true;
         } else if(r==KOSDEC_SFD_PRESENT_EMPTY || r==KOSDEC_SFD_PRESENT_NO_CLOCK ||
                   r==KOSDEC_SFD_PRESENT_EARLY) thd_pass();
         else {error=EIO; break;}
@@ -188,6 +256,9 @@ end:
         arch_panic("DotR: movie playback owner did not retire");
     if(hook && kosdec_sfd_system_finish(&fields))
         arch_panic("DotR: movie field hook did not retire");
+    if(dotr_display_movie_finish()<0 && !error)
+        error=errno ? errno : EIO;
+    free(video_spool);
     movie_decoder_close(&decoder);
     free(area.memory);
     if(error) { printf("DotR: %s playback error %d\n",file,error); errno=error; return -1; }
