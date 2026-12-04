@@ -85,6 +85,21 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if digest(source) != sha:
             raise ValueError(f"unapproved duel guide generated input: {name}")
         shutil.copyfile(source, dest / name)
+    banner_cooker = Path("dreamcast/graphics/tools/cook_duel_banner_font.py")
+    banner_inputs = dest / "duel_banner"
+    subprocess.run([sys.executable, "-B", banner_cooker, original_disc.resolve(strict=True),
+                    banner_inputs], cwd=root, check=True)
+    generated.append(banner_cooker)
+    for name, sha in (
+        ("duel_banner_font.inc", "6efa78a3c5a2e8d7ef23172c13f9f68c12515d5e9d53417523a1ad38ccbe428a"),
+        ("duel_banner_layout.inc", "95ebf35a928ed0585e82b3026e31935486e6e60280ea0dc091e7d04c34d6e68e"),
+    ):
+        source = banner_inputs / name
+        if digest(source) != sha:
+            raise ValueError(f"unapproved duel banner generated input: {name}")
+        shutil.copyfile(source, dest / name)
+    # The practice owner has not selected the banner, so do not add its
+    # cooked atlas to the stock disc asset requirements.
     base_cooker = Path("dreamcast/graphics/tools/cook_duel_leader_base.py")
     base_inputs = dest / "duel_base"
     subprocess.run([sys.executable, "-B", base_cooker, original_disc.resolve(strict=True),

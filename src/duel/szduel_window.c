@@ -1042,6 +1042,81 @@ void dotr_duel_player_panel_portraits(int16_t rows[2]) {
         rows[side] = panel_portrait_row(side);
 }
 
+typedef struct {
+    struct DotrWindowUnit *unit;
+    int column, row, side, top, mode, frame_style;
+    bool highlight;
+} DotrWindowCardRequest;
+
+static DotrWindowCardRequest window_card_request(struct DotrWindowUnit *unit,
+                                                 int column, int row, int side,
+                                                 int top, int mode, int style, bool highlight) {
+    return (DotrWindowCardRequest){unit, column, row, unit ? unit->side : side,
+                                    top, mode, style, highlight};
+}
+
+static unsigned advance_window_card_requests(struct DotrWindowControl *g,
+                                             DotrWindowCardRequest out[DOTR_DUEL_CARD_INFO_COUNT]) {
+    const struct DotrWindowSide *side = &g->sides[g->side];
+    unsigned count = 0;
+    const int top = 368 + g->slide;
+    if (g->unknown_d45 || g->unknown_d47) {
+        struct DotrWindowUnit *other = g->unit_6cc;
+        struct DotrWindowUnit *unit = (void *)SzDuel_GetUnit(2, g->unknown_d4f + 1);
+        const bool hide = g->unknown_d67_bit_3 || (!g->unknown_d67_bit_4 && g->unknown_d47);
+        const int slide = g->slide2 + (hide ? -16 : 16);
+        g->slide2 = slide < 0 ? 0 : slide > 128 ? 128 : slide;
+        const unsigned command = g->unknown_d57;
+        if ((command >= 81 && command <= 83) ||
+            (g->unknown_d35 == 83 && command >= 32 && command <= 34))
+            other = g->unit_6c8;
+        if (g->slide2)
+            out[count++] = window_card_request(unit, side->x, side->y, g->side,
+                                                top - (g->slide2 >> 1), -1, 6, true);
+        out[count] = window_card_request(other, side->x, side->y, g->side, top, -1, 3, count == 0);
+    } else {
+        int x = -1, y = -1, primary = 1, secondary = 1;
+        struct DotrWindowUnit *unit = g->unit_6c8, *other = g->unit_6cc;
+        if (unit && unit->place < 11 && other && other->place < 11) {
+            const int control = Ta_IsUnitControl(unit->side, unit->place);
+            const int other_control = Ta_IsUnitControl(other->side, other->place);
+            if (control != other_control) {
+                primary = Ta_IsVisualAttrAdv(unit->side, unit->place, other->side, other->place);
+                secondary = primary < 0 ? primary : 2 - primary;
+            }
+        }
+        if (unit && unit->place < 11 && unit->unknown_57_bit_6) {
+            g->x = unit->x;
+            g->y = unit->y;
+            if (side->x != g->x || side->y != g->y) {
+                x = side->x;
+                y = side->y;
+                if (!g->slide2) {
+                    g->x2 = x;
+                    g->y2 = y;
+                }
+            }
+        } else if (g->unknown_d57 == 24 || g->unknown_d57 == 62 || g->unknown_d57 == 48) {
+            g->x = side->x;
+            g->y = side->y;
+        }
+        const bool visible = g->x2 == x && g->y2 == y && SzDuel_GetMapUnit(x, y) != 0;
+        const int slide = g->slide2 + (visible ? 16 : -16);
+        g->slide2 = slide < 0 ? 0 : slide > 128 ? 128 : slide;
+        if (g->slide2) {
+            unit = (void *)SzDuel_GetMapUnit(g->x2, g->y2);
+            out[count++] = window_card_request(unit, g->x2, g->y2, g->side,
+                                                top - (g->slide2 >> 1), secondary, 3, true);
+        }
+        unit = (void *)SzDuel_GetMapUnit(g->x, g->y);
+        out[count] = window_card_request(unit, side->x, side->y, g->side,
+                                         top, primary, 3, count == 0);
+    }
+    return count + 1;
+}
+
+static void capture_window_detail(struct DotrWindowControl *g, dotr_duel_window_detail_t *out);
+
 static int duel_command_guide_choice(void);
 
 int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out) {
@@ -1067,6 +1142,7 @@ int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out) {
         }
     }
     const struct DotrWindowSide *side = &window->sides[window->side];
+    capture_window_detail(window, &captured.detail);
     captured.guide_variant = duel_command_guide_choice();
     captured.field_kind = SzDuel_GetField(side->x, side->y);
     capture_duel_hand_marks(&captured);
@@ -1097,6 +1173,11 @@ int SzDuel_DrawWindow_Pipe(int cursor)
         unsigned char side, int a5, int a6, int a7, long a8, long a9);
 #endif
     struct DotrWindowControl *g = &D_00317490_b;
+#ifdef DOTR_DREAMCAST
+    int off, y;
+    DotrDrawWord out;
+    struct DotrWindowSide *side;
+#else
     int off;
     struct DotrWindowUnit *unit;
     struct DotrWindowUnit *other;
@@ -1118,6 +1199,8 @@ int SzDuel_DrawWindow_Pipe(int cursor)
     int c1;
     int c2;
     int py;
+
+#endif
 
 #ifdef DOTR_DREAMCAST
     if (!advance_duel_window(g))
@@ -1159,6 +1242,15 @@ int SzDuel_DrawWindow_Pipe(int cursor)
     cursor = SzDuel_StartWindowSessionWithPalette_Pipe(cursor, 0);
     cursor = lSzDuel_DrawWindow_PlayerInfo_Pipe(cursor, 0, 18, 20 - off, g->side == 0 ? 1 : 0);
     out = lSzDuel_DrawWindow_PlayerInfo_Pipe(cursor, 1, 440, 20 - off, g->side == 1 ? 1 : 0);
+#ifdef DOTR_DREAMCAST
+    DotrWindowCardRequest banners[DOTR_DUEL_CARD_INFO_COUNT];
+    const unsigned count = advance_window_card_requests(g, banners);
+    for (unsigned i = 0; i < count; ++i) {
+        const DotrWindowCardRequest *banner = &banners[i];
+        out = lSzDuel_DrawWindow_CardInfo_Pipe(out, banner->unit, banner->column, banner->row,
+                           banner->side, 104, banner->top, banner->mode, banner->frame_style, banner->highlight);
+    }
+#else
     if (g->unknown_d45 != 0 || g->unknown_d47 != 0) {
         other = g->unit_6cc;
         unit = func_001DF540_b(2, g->unknown_d4f + 1);
@@ -1237,6 +1329,7 @@ int SzDuel_DrawWindow_Pipe(int cursor)
         out = lSzDuel_DrawWindow_CardInfo_Pipe(out, unit, side->x, side->y, unit != 0 ? (int)unit->side : (int)g->side, 104, off + 368,
                                                adv, 3, first);
     }
+#endif
     cursor = func_001B3100_b(out, g->side, g->side != 0 ? 538 : 6, off + 336);
     cursor = lSzDuel_DrawWindow_Field_Pipe(cursor, SzDuel_GetField(side->x, side->y), g->side != 0 ? 6 : 538, off + 336);
     cursor = func_001B4780_b(cursor, 5, 3, 4, 292, 16 - off, 4, 2, 1);
@@ -1518,6 +1611,99 @@ typedef struct Card_001B22F0 {
     u8 pad4B[0xD];
     Flags_001B22F0 flags;
 } Card_001B22F0;
+
+#ifdef DOTR_DREAMCAST
+static unsigned window_card_stat(int value) {
+    return value < 0 ? 0 : value > 9999 ? 9999 : value;
+}
+
+static void capture_card_info(const DotrWindowCardRequest *request, dotr_duel_card_info_t *out) {
+    Card_001B22F0 *card = (void *)request->unit;
+    *out = (dotr_duel_card_info_t){.side = request->side, .top = request->top,
+                                   .frame_style = request->frame_style, .highlight = request->highlight};
+    if (!card || !card->active)
+        return;
+
+    const int kind = card->type >> 5;
+    const bool hidden = SzGame_GetMenuNum(0x1e) && card->state > 0 && lSzDuel_IsUnitHide(card);
+    if (hidden) {
+        out->kind = DOTR_DUEL_INFO_HIDDEN;
+        out->name_message = 0x1c;
+        out->type_message = 0x1d;
+        out->rank_message = 0x51;
+    } else {
+        const unsigned type = card->type & 31;
+        const int rank = SzData_GetRank(request->side, card->id);
+        out->kind = kind != 0 ? DOTR_DUEL_INFO_CARD :
+                    card->state ? DOTR_DUEL_INFO_MONSTER : DOTR_DUEL_INFO_LEADER;
+        out->rank = rank;
+        out->rank_message = rank + 0x52;
+        out->name_message = SzDuel_GetMsgName(card->id);
+        out->type_message = kind ? kind + 0x1e : type + 0x25;
+        out->type_icon = kind ? kind + 0x14 : type;
+        out->attribute = SzDuel_Kind2Attr(kind, card->attribute);
+        out->advantage = request->mode;
+        if (kind == 0) {
+            const int x = request->column, y = request->row;
+            if (!card->state) {
+                const u8 *player = duelState.b + request->side * 0x350;
+                if (duelState.b[0xD3C] == card->owner) {
+                    const int deck = SzDuel_GetDeckCount(card->owner);
+                    const int hand = SzDuel_GetHandCount(card->owner);
+                    if ((player[0x346] & 1) && deck + hand > 0) {
+                        out->summon_icon = true;
+                        out->summon_ready = deck > 0 && player[0x344] > 0 && !(player[0x344] & 0x80);
+                    }
+                }
+                for (unsigned i = 4; i <= 16; ++i) {
+                    if (SzDuel_GetUnitLeaderAbility2(card, i, 0))
+                        out->leader_abilities |= 1u << (i - 4);
+                }
+            } else {
+                out->attack = window_card_stat(Ta_GetParamOfs((s32)card, x, y, 1) + SzDuel_GetUnitAP2(card, 0));
+                out->defense = window_card_stat(Ta_GetParamOfs((s32)card, x, y, 0) + SzDuel_GetUnitDP2(card, 0));
+                out->land_effect = CheckLandAgreement(SzDuel_GetField(x, y), card);
+                out->monster_effect = SzDuel_GetUnitConstEffect2(card, 0) != NULL;
+            }
+            out->extended_range = (GetMoveRange((s32)card, x, y) & 15) > 1;
+        }
+    }
+
+    if ((kind != 0 || card->state != 0) && !card->flags.bit2)
+        out->bind = card->count1 > card->count2 ? card->count1 : card->count2;
+}
+
+static void capture_window_detail(struct DotrWindowControl *g, dotr_duel_window_detail_t *out) {
+    DotrWindowCardRequest banners[DOTR_DUEL_CARD_INFO_COUNT];
+    out->count = advance_window_card_requests(g, banners);
+    for (unsigned i = 0; i < out->count; ++i)
+        capture_card_info(&banners[i], &out->card_info[i]);
+
+    out->turn_remaining = 100 - g->unknown_d3d;
+    out->controller_visible = g->unknown_d44 != 0;
+    if (out->controller_visible) {
+        const unsigned side = WhoGoesFirst;
+        const u8 *player = duelState.b + side * 0x350;
+        s32 view_yaw;
+        __builtin_memcpy(&view_yaw, player + 0x1D4, sizeof(view_yaw));
+        out->controller_yaw = (int32_t)((side ? 0xc000u : 0x4000u) - (uint32_t)view_yaw);
+        out->controller_alpha = g->unknown_d44;
+        out->controller_y = 72 - g->slide;
+    }
+
+    out->cost_visible = g->unknown_d48 != 0;
+    if (out->cost_visible) {
+        out->cost_side = duelState.b[0xD54];
+        out->cost_y = 54 - g->slide + (g->unknown_d45 - 128);
+        out->cost_hidden = SzDuel_GetPlayer(WhoGoesFirst) < 0x20 &&
+                           SzDuel_GetPlayer(duelState.b[0xD3C] ^ 1) >= 0x64;
+        if (!out->cost_hidden) {
+            out->level = SzDuel_GetUnitLevel(2, duelState.b[0xD4F] + 1, 0);
+            out->summon_cost = duelState.b[0xD4E] ? Ta_GetSummonCost() : out->level;
+        }
+    }
+}
+#endif
 
 #define MAX_001B22F0(a, b) ((a) > (b) ? (a) : (b))
 #define MIN_001B22F0(a, b) ((a) < (b) ? (a) : (b))

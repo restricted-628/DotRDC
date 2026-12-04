@@ -8,7 +8,7 @@ from cook_practice import ELF
 from monster_inventory import digest, image_reader
 
 
-def layout(read, guide_only=False):
+def layout(read, guide_only=False, *, banner_only=False):
     def sprite(address):
         slot, _, x0, y0, x1, y1 = struct.unpack("<BB4H", read(address, 10))
         if slot not in (6, 7) or not (0 <= x0 < x1 <= 256 and 0 <= y0 < y1 <= 256):
@@ -68,6 +68,55 @@ def layout(read, guide_only=False):
     lines = ["/* Private generated authored graphics layout. */"]
     white = 0xFFFFFFFF
     m_left, m_right, m_top, m_bottom = read(0x2BE9C0, 4)
+    if banner_only:
+        for style in (3, 6):
+            first = 59 + style * 9
+            left, right, top, bottom = read(0x2BE9C0 + 4 * style, 4)
+            w, h = dimensions(first, 51, 10)
+            inside_w = w - left - right
+            half = (h - top - bottom) // 2
+            highlight = icon(47 + 7)
+            group(f"banner_frame_{style}", frame_parts(first, 104, 0, 51, 10))
+            group(f"banner_highlight_{style}", (
+                art(highlight, 104 + left + inside_w // 2 - width(highlight) // 2,
+                    top - read(0x2BE9F8 + 7, 1)[0]),
+            ))
+            for side in range(2):
+                colors = read(0x2BE840 + side * 8, 8)
+                outer, center = (header_color(colors[i:i + 4]) for i in (0, 4))
+                if outer >> 24 != 255 or center >> 24 != 255:
+                    raise ValueError("unexpected translucent banner gradient")
+                group(f"banner_gradient_{style}_{side}", (
+                    quad((104 + left, top, inside_w, half), top=outer, bottom=center),
+                    quad((104 + left, top + half, inside_w, half), top=center, bottom=outer),
+                ))
+        for side in range(2):
+            ink = header_color(read(0x2BE844 + side * 8, 4), modulation=True)
+            group(f"banner_plates_{side}", (
+                *frame_parts(140, 109, 4, 27, 1, ink),
+                *frame_parts(140, 136, 33, 11, 1, ink),
+            ))
+            group(f"banner_rank_plate_{side}", frame_parts(140, 375, 4, 9, 1, ink))
+            group(f"banner_defense_plate_{side}", frame_parts(140, 375, 33, 9, 1, ink))
+            group(f"banner_bind_plate_{side}", frame_parts(140, 499, 33, 1, 1, ink))
+        group("banner_badges", (
+            art(sprite(address), x, y)
+            for address, x, y in (
+                (0x2909A4, 349, 6), (0x2909AE, 349, 35), (0x2909B8, 473, 6),
+                (0x2909C2, 473, 35), (0x2909E0, 502, 6), (0x2909EA, 280, 32),
+                (0x290080 + 238 * 10, 473, 6), (0x290080 + 239 * 10, 473, 6),
+            )
+        ))
+        group("banner_abilities", (art(sprite(0x2901D4 + i * 10), 0, 35) for i in range(13)))
+        group("banner_types", (art(icon(i), 110, 35) for i in range(32)))
+        group("banner_attributes", (art(sprite(0x290020 + i * 10), 251, 35) for i in range(9)))
+        group("banner_empty_icon", (art(sprite(0x2909F4), 0, 35),))
+        for name, sources in (("banner_emblems", (icon(198 + i) for i in range(4))),
+                              ("banner_star", (sprite(0x290864),))):
+            group(name, (quad((0, 0, width(row) * 3 // 4, height(row) * 3 // 4), row, uv_bias=8)
+                         for row in sources))
+        return "\n".join(lines) + "\n"
+
     if guide_only:
         first = 59 + 3 * 9
         left, right, top, bottom = read(0x2BE9C0 + 3 * 4, 4)

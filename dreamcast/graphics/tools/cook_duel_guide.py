@@ -55,7 +55,7 @@ def guide_rows(read):
     return rows
 
 
-def label_image(read, message, limit):
+def label_glyphs(read, message):
     def word(at):
         if not 0 <= at < (0x2F8DEC - 0x2D49D4) // 2:
             raise ValueError("message word outside retail table")
@@ -88,7 +88,7 @@ def label_image(read, message, limit):
             return 2
         if code >= 369 or code == newline:
             raise ValueError(f"expected single-line guide text for message {message}")
-        glyphs.append((read(0x2F8DEC + code * 242, 242), 12 if op & 0x2000 else 22))
+        glyphs.append((code, 12 if op & 0x2000 else 22))
         return 1
 
     at = offset(message)
@@ -100,6 +100,12 @@ def label_image(read, message, limit):
     else:
         raise ValueError("unterminated guide label")
 
+    return glyphs
+
+
+def label_image(read, message, limit):
+    glyphs = [(read(0x2F8DEC + code * 242, 242), advance)
+              for code, advance in label_glyphs(read, message)]
     width = sum(w for _, w in glyphs)
     if width <= 0:
         raise ValueError("empty guide label")

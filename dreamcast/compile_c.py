@@ -254,6 +254,7 @@ def run():
                                                "title_rose_ranges.generated.h", "loading.generated.h",
                                                "duel_panel_layout.inc", "duel_guide_assets.inc",
                                                "duel_guide_extent.inc", "duel_guide_layout.inc",
+                                               "duel_banner_font.inc", "duel_banner_layout.inc",
                                                "duel_base_ranges.inc"))
         for component in ("graphics", "storage"):
             inputs.extend(p for p in (ROOT/"dreamcast"/component).glob("*")

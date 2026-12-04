@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "duel_card_info.h"
 
 typedef struct {
     uint16_t life_points;
@@ -23,6 +24,7 @@ typedef struct {
     dotr_duel_hand_mark_t hand_marks[DOTR_DUEL_HAND_CAPACITY];
     uint8_t side, slide, field_kind, hand_mark_count;
     int8_t guide_variant;
+    dotr_duel_window_detail_t detail;
 } dotr_duel_player_panels_t;
 
 /* Read the same two PICMINI selectors as SzText_LoadMerge(5/6) without

@@ -1,4 +1,5 @@
 #include "duel_player_panel_draw.h"
+#include "duel_banner_font_asset.h"
 
 #include <errno.h>
 #include <string.h>
@@ -19,10 +20,13 @@ typedef struct {
     guide_tile_t tile;
     uint8_t center;
 } field_label_t;
+typedef struct { uint16_t offset, width; uint8_t count; } banner_font_line_t;
 
 #include "duel_panel_layout.inc"
 #include "duel_guide_layout.inc"
 #include "duel_guide_assets.inc"
+#include "duel_banner_font.inc"
+#include "duel_banner_layout.inc"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -106,6 +110,29 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,
     context.txr.format = guide_format | PVR_TXRFMT_4BPP_PAL(button_bank);
     pvr_poly_compile(&out->guide_buttons, &context);
     memcpy(out->portrait_rows, portrait_rows, sizeof(out->portrait_rows));
+    out->banner_font_bound = false;
+    return 0;
+}
+
+_Static_assert((unsigned)DOTR_DUEL_BANNER_FONT_WIDTH == DUEL_FONT_WIDTH &&
+               (unsigned)DOTR_DUEL_BANNER_FONT_HEIGHT == DUEL_FONT_HEIGHT &&
+               (unsigned)DOTR_DUEL_BANNER_FONT_BYTES == DUEL_FONT_BYTES, "banner font asset dimensions");
+
+int dotr_duel_banner_font_bind(dotr_duel_panel_materials_t *materials,
+                              const pvr_txr_surface_t *font, unsigned digit_bank) {
+    if(!materials || !font || !font->vram || digit_bank > 63 ||
+       font->format != PVR_TXR_SURFACE_PAL4BPP || font->width != DUEL_FONT_WIDTH ||
+       font->height != DUEL_FONT_HEIGHT)
+        return -EINVAL;
+    pvr_poly_cxt_t context;
+    const uint32_t format = pvr_txr_surface_pvr_format(font) | PVR_TXRFMT_4BPP_PAL(digit_bank);
+    pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, format, DUEL_FONT_WIDTH, DUEL_FONT_HEIGHT,
+                     font->vram, PVR_FILTER_NONE);
+    set_overlay_context(&context);
+    context.txr.env = PVR_TXRENV_REPLACE;
+    context.txr.uv_clamp = PVR_UVCLAMP_UV;
+    pvr_poly_compile(&materials->banner_font, &context);
+    materials->banner_font_bound = true;
     return 0;
 }
 
@@ -160,6 +187,79 @@ static int emit_quad(panel_writer_t *writer, panel_quad_t quad, const pvr_poly_h
     return 0;
 }
 
+static const banner_font_line_t *banner_line(int message) {
+    if(message >= DUEL_FONT_CARD_BASE && message < DUEL_FONT_CARD_BASE + DUEL_FONT_CARD_COUNT)
+        return &duel_font_names[message - DUEL_FONT_CARD_BASE];
+    if(message >= 0 && (unsigned)message < COUNT(duel_font_labels) && duel_font_labels[message].count)
+        return &duel_font_labels[message];
+    return NULL;
+}
+
+static int emit_banner_glyph(panel_writer_t *writer, unsigned index, unsigned advance, float x, float y,
+                             float width) {
+    const unsigned columns = DUEL_FONT_WIDTH / DUEL_FONT_CELL;
+    const unsigned u = (index % columns) * DUEL_FONT_CELL * 16;
+    const unsigned v = (index / columns) * DUEL_FONT_CELL * 16;
+    const panel_quad_t glyph = {x, y, width, DUEL_FONT_GLYPH_SIZE,
+                                {u, v, u + advance * 16, v + DUEL_FONT_GLYPH_SIZE * 16},
+                                0xffffffffu, 0xffffffffu, 0};
+    return emit_quad(writer, glyph, &writer->materials->banner_font,
+                     1.0f / (16 * DUEL_FONT_WIDTH), 1.0f / (16 * DUEL_FONT_HEIGHT));
+}
+
+static int emit_banner_line(panel_writer_t *writer, int message, float x, float y,
+                            unsigned limit) {
+    if(message == -1)
+        return 0;
+    const banner_font_line_t *line = banner_line(message);
+    if(!line)
+        return -ENOTSUP;
+    if(!line->width)
+        return 0;
+
+    /* SzMsg_DrawRatioX truncates the whole scaled rectangle. Keep every
+     * glyph on that rectangle so rounding does not accumulate per glyph. */
+    float scale = 1;
+    if(line->width > limit) {
+        const float ratio = (float)limit / line->width;
+        const unsigned width = (unsigned)(line->width * ratio);
+        scale = (float)width / line->width;
+    }
+    unsigned offset = 0;
+    for(unsigned i = 0; i < line->count; ++i) {
+        const unsigned token = duel_font_tokens[line->offset + i];
+        const unsigned advance = token & 128 ? 12 : DUEL_FONT_GLYPH_SIZE;
+        const float left = x + offset * scale;
+        offset += advance;
+        const int status = emit_banner_glyph(writer, token & 127, advance, left, y, x + offset * scale - left);
+        if(status < 0)
+            return status;
+    }
+    return 0;
+}
+
+int dotr_duel_banner_text_append(const dotr_duel_panel_materials_t *materials,
+                                 const dotr_duel_card_info_t *banner, void *packets,
+                                 size_t capacity, size_t *written) {
+    if(!materials || !banner || !packets || !written || *written > capacity ||
+       (((uintptr_t)packets | *written) & 31u) || banner->kind > DOTR_DUEL_INFO_LEADER)
+        return -EINVAL;
+    if(banner->kind == DOTR_DUEL_INFO_EMPTY)
+        return 0;
+    if(!materials->banner_font_bound)
+        return -ENOENT;
+    panel_writer_t writer = {materials, NULL, packets, capacity, *written, 0,
+                             (0xfffff8u + 1u) * 0x1p-24f};
+    int status = emit_banner_line(&writer, banner->name_message, 114, banner->top + 6, 228);
+    if(!status)
+        status = emit_banner_line(&writer, banner->type_message, 141, banner->top + 35, 100);
+    if(!status && banner->kind == DOTR_DUEL_INFO_LEADER)
+        status = emit_banner_line(&writer, banner->rank_message, 378, banner->top + 6, 88);
+    if(!status)
+        *written = writer.used;
+    return status;
+}
+
 static int emit_layout(panel_writer_t *writer, const panel_quad_t *quads, size_t count, bool dim) {
     for(size_t i = 0; i < count; ++i) {
         panel_quad_t quad = quads[i];
@@ -184,10 +284,10 @@ static int emit_portrait(panel_writer_t *writer, unsigned side, int index, bool 
     return emit_quad(writer, q, &writer->materials->portraits, 0x1p-11f, 0x1p-9f);
 }
 
-static int emit_life_points(panel_writer_t *writer, float x, unsigned value) {
-    for(unsigned i = 0; i < 4; ++i) {
+static int emit_large_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value) {
+    for(unsigned i = 0; i < width; ++i) {
         const unsigned digit = value % 10, u0 = 384 * (digit % 5) + 8, v0 = 384 * (digit / 5) + 8;
-        const panel_quad_t q = {x + (3 - i) * 20, 31, 22, 22,
+        const panel_quad_t q = {x + (width - 1 - i) * 20, y, 22, 22,
                                {u0, v0, u0 + 352, v0 + 352}, 0xffffffffu, 0xffffffffu, 0};
         const int status = emit_quad(writer, q, &writer->materials->digits, 0x1p-11f, 0x1p-10f);
         if(status < 0)
@@ -226,7 +326,7 @@ static int emit_player(panel_writer_t *writer, const dotr_duel_player_panel_t *p
     if(!status)
         status = emit_layout(writer, layout->counter, COUNT(counter_board_0), false);
     if(!status)
-        status = emit_life_points(writer, x + 38, panel->life_points);
+        status = emit_large_number(writer, x + 38, 31, 4, panel->life_points);
     if(!status)
         status = emit_layout(writer, &layout->badges[!panel->human], 1, !visible);
     if(!status)
@@ -296,6 +396,161 @@ static int emit_guide_frame(panel_writer_t *writer, const panel_quad_t *quads, s
             return status;
     }
     return 0;
+}
+
+typedef struct {
+    const panel_quad_t *border, *highlight, *gradient[2];
+} banner_template_t;
+
+static const banner_template_t banner_templates[] = {
+    {banner_frame_3, banner_highlight_3, {banner_gradient_3_0, banner_gradient_3_1}},
+    {banner_frame_6, banner_highlight_6, {banner_gradient_6_0, banner_gradient_6_1}},
+};
+
+static const panel_quad_t *const banner_plates[] = {banner_plates_0, banner_plates_1};
+static const panel_quad_t *const banner_upper_stat_plates[] = {banner_rank_plate_0, banner_rank_plate_1};
+static const panel_quad_t *const banner_lower_stat_plates[] = {banner_defense_plate_0, banner_defense_plate_1};
+static const panel_quad_t *const banner_bind_plates[] = {banner_bind_plate_0, banner_bind_plate_1};
+
+enum {
+    BANNER_ATTACK, BANNER_DEFENSE, BANNER_SUMMON, BANNER_BIND,
+    BANNER_RANGE, BANNER_EFFECT, BANNER_LAND_BONUS, BANNER_LAND_PENALTY,
+};
+
+static int emit_banner_badge(panel_writer_t *writer, unsigned badge, float top) {
+    return emit_guide_frame(writer, &banner_badges[badge], 1, 0, top);
+}
+
+static int emit_banner_icons(panel_writer_t *writer, const dotr_duel_card_info_t *banner) {
+    const float top = banner->top;
+    const panel_quad_t type = banner_types[banner->type_icon];
+    const panel_quad_t attribute = banner_attributes[banner->attribute];
+    const panel_quad_t black = {attribute.x, top + attribute.y, attribute.width, attribute.height,
+                                {0}, 0xff000000u, 0xff000000u, 0};
+    const bool concealed = banner->kind == DOTR_DUEL_INFO_HIDDEN;
+    int status = emit_layout(writer, &black, 1, false);
+    if(!status && concealed) {
+        panel_quad_t blank = black;
+        blank.x = type.x;
+        blank.width = type.width;
+        blank.height = type.height;
+        status = emit_layout(writer, &blank, 1, false);
+        if(!status)
+            status = emit_guide_frame(writer, banner_empty_icon, 1, type.x, top);
+    }
+    if(!status && !concealed)
+        status = emit_guide_frame(writer, &type, 1, 0, top);
+    if(!status && !concealed)
+        status = emit_guide_frame(writer, &attribute, 1, 0, top);
+    if(!status)
+        status = emit_guide_frame(writer, banner_empty_icon, 1, attribute.x, top);
+    return status;
+}
+
+static int emit_banner_leader(panel_writer_t *writer, const dotr_duel_card_info_t *banner) {
+    const float top = banner->top;
+    int status = 0;
+    if(banner->rank > 0) {
+        const unsigned width = (banner->rank - 1) % 3 + 1;
+        const panel_quad_t *emblem = &banner_emblems[(banner->rank - 1) / 3];
+        status = emit_guide_frame(writer, emblem, 1, 348, top + 6);
+        if(!status && (width & 1))
+            status = emit_guide_frame(writer, banner_star, 1, 360, top + 6);
+        if(!status && (width & 2)) {
+            status = emit_guide_frame(writer, banner_star, 1, 348, top + 6);
+            if(!status)
+                status = emit_guide_frame(writer, banner_star, 1, 360, top + 18);
+        }
+    }
+    if(!status && banner->summon_icon)
+        status = emit_banner_badge(writer, BANNER_SUMMON, top);
+    float x = 348;
+    for(unsigned i = 0; !status && i < COUNT(banner_abilities); ++i) {
+        if(banner->leader_abilities & (1u << i)) {
+            status = emit_guide_frame(writer, &banner_abilities[i], 1, x, top);
+            x += 25;
+        }
+    }
+    return status;
+}
+
+static int emit_banner_monster(panel_writer_t *writer, const dotr_duel_card_info_t *banner) {
+    const float top = banner->top;
+    int status = 0;
+    if(banner->monster_effect)
+        status = emit_banner_badge(writer, BANNER_EFFECT, top);
+    if(!status)
+        status = emit_banner_badge(writer, BANNER_ATTACK, top);
+    if(!status)
+        status = emit_large_number(writer, 381, top + 6, 4, banner->attack);
+    if(!status)
+        status = emit_banner_badge(writer, BANNER_DEFENSE, top);
+    if(!status)
+        status = emit_large_number(writer, 381, top + 35, 4, banner->defense);
+    if(!status && banner->land_effect)
+        status = emit_banner_badge(writer, BANNER_LAND_BONUS + banner->land_effect - 1, top);
+    return status;
+}
+
+static int emit_banner_bind(panel_writer_t *writer, const dotr_duel_card_info_t *banner) {
+    const float top = banner->top;
+    const int status = emit_banner_badge(writer, BANNER_BIND, top);
+    if(status < 0)
+        return status;
+    if(banner->bind != DOTR_DUEL_BIND_INFINITE)
+        return emit_large_number(writer, 503, top + 35, 1, banner->bind);
+
+    return emit_banner_glyph(writer, DUEL_FONT_BIND_DASH, DUEL_FONT_GLYPH_SIZE, 503, top + 35,
+                             DUEL_FONT_GLYPH_SIZE);
+}
+
+int dotr_duel_banner_frame_append(const dotr_duel_panel_materials_t *materials,
+                                  const dotr_duel_card_info_t *banner, void *packets,
+                                  size_t capacity, size_t *written) {
+    if(!materials || !banner || !packets || !written || *written > capacity ||
+       (((uintptr_t)packets | *written) & 31u) || banner->side > 1 ||
+       (banner->frame_style != 3 && banner->frame_style != 6) || banner->kind > DOTR_DUEL_INFO_LEADER ||
+       banner->type_icon >= COUNT(banner_types) || banner->attribute >= COUNT(banner_attributes) ||
+       banner->rank > 3 * (int)COUNT(banner_emblems) || banner->land_effect > 2)
+        return -EINVAL;
+    if(banner->kind != DOTR_DUEL_INFO_EMPTY && !materials->banner_font_bound)
+        return -ENOENT;
+    panel_writer_t writer = {materials, NULL, packets, capacity, *written, 0,
+                             (0xfffff8u + 1u) * 0x1p-24f};
+    const banner_template_t *layout = &banner_templates[banner->frame_style == 6];
+    const unsigned side = banner->side;
+    const float top = banner->top;
+    int status = emit_guide_frame(&writer, layout->gradient[side], COUNT(banner_gradient_3_0), 0, top);
+    if(!status)
+        status = emit_guide_frame(&writer, layout->border, COUNT(banner_frame_3), 0, top);
+    if(!status && banner->highlight)
+        status = emit_guide_frame(&writer, layout->highlight, 1, 0, top);
+    if(!status && banner->kind != DOTR_DUEL_INFO_EMPTY) {
+        status = emit_guide_frame(&writer, banner_plates[side], COUNT(banner_plates_0), 0, top);
+        if(!status && (banner->kind == DOTR_DUEL_INFO_LEADER || banner->kind == DOTR_DUEL_INFO_MONSTER))
+            status = emit_guide_frame(&writer, banner_upper_stat_plates[side], COUNT(banner_rank_plate_0), 0, top);
+        if(!status && banner->kind == DOTR_DUEL_INFO_MONSTER)
+            status = emit_guide_frame(&writer, banner_lower_stat_plates[side], COUNT(banner_defense_plate_0), 0, top);
+        if(!status && banner->bind)
+            status = emit_guide_frame(&writer, banner_bind_plates[side], COUNT(banner_bind_plate_0), 0, top);
+        if(!status)
+            status = dotr_duel_banner_text_append(materials, banner, packets, capacity, &writer.used);
+        if(!status) {
+            writer.last = NULL;
+            status = emit_banner_icons(&writer, banner);
+        }
+        if(!status && banner->kind == DOTR_DUEL_INFO_MONSTER)
+            status = emit_banner_monster(&writer, banner);
+        if(!status && banner->kind == DOTR_DUEL_INFO_LEADER)
+            status = emit_banner_leader(&writer, banner);
+        if(!status && banner->extended_range)
+            status = emit_banner_badge(&writer, BANNER_RANGE, top);
+        if(!status && banner->bind)
+            status = emit_banner_bind(&writer, banner);
+    }
+    if(!status)
+        *written = writer.used;
+    return status;
 }
 
 static int emit_guide_tile(panel_writer_t *writer, guide_tile_t tile, float x, float y,
