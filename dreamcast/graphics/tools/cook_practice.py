@@ -15,7 +15,7 @@ from rh0_compact import mesh
 from prepare_texture_motion import prepare
 from practice_afs import emit
 from rh0_pose import Skeleton, read_motions
-from rh2_surface import raster, representation
+from rh2_surface import cook_surface
 
 ELF = '1df7759b68e6aee73d8deab2efd2e556ec553d952af00fe8bf0f499a57298719'
 MODEL = 'a3b31c2db9a96ddf1c3e49faa8060eebb32094e7164930eac249fc6400721441'
@@ -130,10 +130,8 @@ def convert(source, pool):
         record = extent(body, at, t['bytes'])
         states = bindings(body,h,t)
         w,hgt = t['width'],t['height']
-        raw = raster(record,w,hgt)
-        t['opaque'] = all(raw[i]&128 for i in range(1,len(raw),2))
         point = bool(states) and all((s['tex1'] & 0x1e0) == 0 for s in states)
-        data,layout = representation(raw,w,hgt,point)
+        data,layout,t['opaque'] = cook_surface(record,w,hgt,point)
         surfaces.append(dict(texture=t['index'], source_sha256=t['sha256'],
                              opaque=t['opaque'], bindings=states, motion=tracks.get(t['index']),
                              payload=pool.put(data), layout=layout))

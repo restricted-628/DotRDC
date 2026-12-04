@@ -1,4 +1,4 @@
-"""Cook RH2/PSMT8 into losslessly sampled PVR ARGB1555 surfaces on the host."""
+"""Cook indexed RH2 surfaces on the host, preserving their source CLUT precision."""
 from functools import lru_cache
 import struct
 from monster_inventory import digest, extent, words
@@ -29,19 +29,59 @@ def storage_order(width, height):
     return order
 
 
-def raster(record, width, height):
-    palette_at, _, packets_at = words(record, 24, 3)
-    palette = struct.unpack('<256H', extent(record, palette_at + 96, 512))
-    native = []
-    for index in range(256):
-        color = palette[(index & ~24) | ((index & 8) << 1) | ((index & 16) >> 1)]
-        native.append(struct.pack('<H', (color & 0x83e0) | (color & 31) << 10 | (color >> 10 & 31)))
+def twiddled_indices(record, width, height):
+    packets_at, = words(record, 0x20, 1)
     pixels = bytearray()
     for pos in range(0, width * height, 8192):
         size = min(8192, width * height - pos)
         pixels.extend(extent(record, packets_at + 96, size))
         packets_at += size + 96
-    return b''.join(native[pixels[pos]] for pos in storage_order(width, height))
+    return bytes(pixels[i] for i in storage_order(width, height))
+
+
+def cook_surface(record, width, height, point_only):
+    tex0, = struct.unpack_from('<Q', record, 0x30)
+    psm, cpsm = (tex0 >> 20) & 63, (tex0 >> 51) & 15
+    if psm != 19 or (tex0 >> 55) & 63 or cpsm not in (0, 2):
+        raise ValueError('unsupported indexed surface or CLUT mode')
+    if cpsm == 2:
+        raw = raster(record, width, height)
+        data, layout = representation(raw, width, height, point_only)
+        return data, layout, all(raw[i] & 128 for i in range(1, len(raw), 2))
+
+    # An ARGB8888 PVR palette keeps the authored RGB and every distinct GS
+    # alpha step. Its 256 entries live in palette RAM, separately from VRAM.
+    palette_at, packet_bytes = words(record, 0x18, 2)
+    if packet_bytes != 96 + 1024:
+        raise ValueError('invalid 32-bit palette transfer length')
+    source = extent(record, palette_at + 96, 1024)
+    palette = bytearray()
+    for index in range(256):
+        slot = (index & ~24) | ((index & 8) << 1) | ((index & 16) >> 1)
+        r, g, b, a = source[4*slot:4*slot + 4]
+        if a > 128:
+            raise ValueError('palette uses over-unity GS alpha')
+        palette.extend((b, g, r, (a * 255 + 64) // 128))
+    indices = twiddled_indices(record, width, height)
+    data = indices + palette
+    layout = dict(format='pal8-argb8888', logical_width=width, logical_height=height,
+        width=width, height=height, payload_bytes=len(data), upload_bytes=len(indices),
+        palette_offset=len(indices), palette_bytes=len(palette), palette_banks=1,
+        palette_format='argb8888', sector_bytes=(len(data)+2047)//2048*2048,
+        decoded_sha256=digest(b''.join(palette[i*4:i*4+4] for i in indices)))
+    return data, layout, all(palette[4*i+3] == 255 for i in set(indices))
+
+
+def raster(record, width, height):
+    palette_at, packet_bytes = words(record, 24, 2)
+    if packet_bytes != 608:
+        raise ValueError("invalid 16-bit palette transfer length")
+    palette = struct.unpack('<256H', extent(record, palette_at + 96, 512))
+    native = []
+    for index in range(256):
+        color = palette[(index & ~24) | ((index & 8) << 1) | ((index & 16) >> 1)]
+        native.append(struct.pack('<H', (color & 0x83e0) | (color & 31) << 10 | (color >> 10 & 31)))
+    return b''.join(native[i] for i in twiddled_indices(record, width, height))
 
 
 def representation(raw, width, height, point_only):
