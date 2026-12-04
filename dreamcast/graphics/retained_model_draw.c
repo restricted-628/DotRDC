@@ -1,11 +1,13 @@
 #include "retained_model_draw.h"
 #include "model_palette.h"
+#include "retained_skin.h"
 
 #include <errno.h>
 #include <string.h>
 
-int retained_model_project(const retained_model_t *model, const retained_instance_t *instance,
-                           retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
+static int project_model(const retained_model_t *model, const retained_packed_model_t *packed,
+                          const retained_instance_t *instance,
+                          retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
     const bool requested_point = instance->point_in_range && !instance->use_height_fog;
     const dotr_model_draw_plan_t plan = dotr_model_plan_draw(instance->route, instance->volume_flags,
                                                             instance->use_height_fog, requested_point);
@@ -75,8 +77,21 @@ int retained_model_project(const retained_model_t *model, const retained_instanc
         memcpy(method.directional.view_to_screen, view->view_to_gs, sizeof(view->view_to_gs));
         memcpy(method.directional.screen_to_world_y, view->gs_to_world_y, sizeof(view->gs_to_world_y));
     }
+    const uint8_t *cursor = packed ? packed->skin : NULL;
     for(size_t i = 0; i < model->sample_count; ++i) {
-        const retained_sample_t *sample = &model->samples[i];
+        retained_sample_t current;
+        const retained_sample_t *sample;
+        if(packed) {
+            const dotr_packed_skin_row_t *row = (const void *)cursor;
+            current = (retained_sample_t){
+                .influences = row->influences, .influence_count = row->count,
+                .weighted = dotr_packed_skin_uses_weights(row), .material = &packed->materials[row->material],
+            };
+            cursor += dotr_packed_skin_row_bytes(row);
+            sample = &current;
+        } else {
+            sample = &model->samples[i];
+        }
         dotr_model_vertex_t *vertex = &work->vertices[i];
         const bool accepts = point ?
             dotr_model_point_vertex(&method.point, point_joints, model->joint_count, sample->influences,
@@ -92,6 +107,16 @@ int retained_model_project(const retained_model_t *model, const retained_instanc
     }
     *selected = plan;
     return 0;
+}
+
+int retained_model_project(const retained_model_t *model, const retained_instance_t *instance,
+                           retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
+    return project_model(model, NULL, instance, work, selected);
+}
+
+int retained_model_project_packed(const retained_packed_model_t *model, const retained_instance_t *instance,
+                                  retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
+    return project_model(&model->model, model, instance, work, selected);
 }
 
 bool retained_model_alpha(const dotr_model_alpha_view_t *view,

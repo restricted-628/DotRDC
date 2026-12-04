@@ -24,6 +24,15 @@ typedef struct {
     size_t sample_count;
 } retained_model_t;
 
+/* Alternate topology for a verified sequential MONSTER skin stream.
+ * The influence/material views are derived while visiting vertices. This
+ * keeps the file bytes authoritative and avoids one pointer table per model. */
+typedef struct {
+    retained_model_t model;
+    const void *skin;
+    const dotr_model_material_t *materials;
+} retained_packed_model_t;
+
 typedef struct {
     const dotr_model_view_t *view;
     const float *object_to_view;
@@ -57,6 +66,11 @@ typedef struct {
  * its authored units, and q is the reciprocal projection depth. */
 int retained_model_project(const retained_model_t *model, const retained_instance_t *instance,
                            retained_model_work_t *work, dotr_model_draw_plan_t *selected);
+
+/* The packed topology has already passed admission. Consume the same draw
+ * plan and math leaves as retained_model_project. */
+int retained_model_project_packed(const retained_packed_model_t *model, const retained_instance_t *instance,
+                                  retained_model_work_t *work, dotr_model_draw_plan_t *selected);
 
 /* Use the prepared GS-space position palette and the already adjusted
  * material. A clipped/refused corner leaves position/color outputs intact. */
