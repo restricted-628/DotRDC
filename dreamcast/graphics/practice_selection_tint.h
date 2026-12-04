@@ -1,0 +1,42 @@
+#ifndef DOTR_PRACTICE_SELECTION_TINT_H
+#define DOTR_PRACTICE_SELECTION_TINT_H
+
+#include "practice_opaque_stage.h"
+
+typedef struct {
+    pvr_txr_surface_t target;
+    pvr_render_ticket_t ticket;
+    const void *coverage;
+    size_t bytes;
+    unsigned x, y, width, height, phase;
+    uint32_t additive_rgb;
+    uint8_t fog[3];
+    int failure;
+} dotr_practice_tint_t;
+
+/* Borrow the selected tile's already projected opaque packets. The color
+ * packet buffer is private workspace of at least tile->model_bytes.
+ * The selected model remains held through RTT and the eventual bank's
+ * last sampling ticket. Every verified practice terrain uses opaque strips.
+ * Return zero when the selected composite is empty. */
+int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
+                               const dotr_practice_selected_tile_t *tile,
+                               const uint8_t fog[4], void *color_packets, size_t capacity);
+
+/* Render the cropped color on the existing tile-major profile before
+ * recording the display bank. The previous render must have a matching
+ * COMPLETE receipt before global fog is changed. The SDK owns the copy
+ * of color packets after submission. Retry the same RTT ticket if pending. */
+int dotr_practice_tint_render(dotr_practice_tint_t *tint, const void *color_packets,
+                              const pvr_render_ticket_t *preceding);
+
+/* Replace color over the original triangle silhouette at the authored
+ * fixed depth. Append to the start of the ordered field pass. */
+int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
+                              dotr_field_packet_buffer_t *ordered_field);
+
+/* Retire only when this bank has no further replay or sampling. close
+ * releases the RGB565 surface. An uncertain RTT keeps its custody. */
+int dotr_practice_tint_retire(dotr_practice_tint_t *tint, bool close);
+
+#endif

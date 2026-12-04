@@ -10,6 +10,33 @@ GROUPS = ((0, 0, 0, 5), (6, 38, 74, 10))
 KINDS = {"field-cache": "PRACTICE_CACHE", "surface": "PRACTICE_SURFACE"}
 
 
+def check_terrain_tint_coverage(archive, member, offset, logical, slot, width, height, entries):
+    """The native selected-tile composite masks with the opaque silhouette."""
+    if member == "surface":
+        data = archive[offset:offset + logical]
+        if entries:
+            book = data[:entries * 8]
+            indices = set(data[entries * 8:entries * 8 + width * height // 4])
+            bank = 256 - entries
+            fail_if(any(index < bank or any(channel < 128 for channel in
+                        book[(index-bank)*8+1:(index-bank+1)*8:2]) for index in indices),
+                    f"selected-terrain coverage requires opaque VQ texels at slot {slot}")
+        else:
+            fail_if(any(channel < 128 for channel in data[1:width*height*2:2]),
+                    f"selected-terrain coverage requires opaque texels at slot {slot}")
+    elif member == "field-cache":
+        section = archive[offset:offset + logical]
+        strips, = struct.unpack_from("<I", section, 16)
+        first, = struct.unpack_from("<I", section, 32)
+        stride, = struct.unpack_from("<H", section, 72)
+        fail_if(section[:4] != b"PCC1" or stride != 160 or first + strips * stride > logical,
+                f"invalid selected-terrain cache descriptor at slot {slot}")
+        for at in range(first, first + strips * stride, stride):
+            present, source, destination = struct.unpack_from("<III", section, at)
+            fail_if((present & 1 and (source, destination) != (1, 0)) or section[at + 14] & 8,
+                    f"selected-terrain coverage requires opaque strips at slot {slot}")
+
+
 def fail_if(condition, message):
     if condition:
         raise ValueError(message)
@@ -113,6 +140,9 @@ def generate(plan_path, catalogue_path, archive_path, leader_plan=None):
                 fail_if(ref["source_sampler"] != [{k: b[k] for k in ("address", "tex1", "clamp")}
                                                    for b in surface["bindings"]],
                         f"sampler receipt differs at member {index}")
+            if 74 <= slot < 84 and kind in ("surface", "field-cache"):
+                check_terrain_tint_coverage(archive, kind, offset, logical, slot,
+                                            width, height, entries)
             data = (KINDS.get(kind, "PRACTICE_CPU"), offset, logical, stored,
                     ref["sha256"], width, height, entries)
             fail_if(index in resources and resources[index] != data, f"incompatible alias {index}")

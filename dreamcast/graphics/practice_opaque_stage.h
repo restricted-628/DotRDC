@@ -59,6 +59,13 @@ int dotr_practice_capture_selected_stage(const dotr_practice_opaque_stage_t *sta
                                          void *packets, size_t capacity, size_t *written,
                                          uint8_t fog_rgba[4], dotr_field_selection_t *selection);
 
+typedef struct {
+    dotr_field_selection_t source;
+    const void *model_packets;
+    size_t model_bytes;
+    size_t cutout_bytes;
+} dotr_practice_selected_tile_t;
+
 /* Complete pass-0 stage capture, including authored punch-through strips.
  * Route the buffers to DOTR_WORLD_OPAQUE and DOTR_WORLD_CUTOUT in the
  * same pass. Neither extent publishes if any draw refuses. */
@@ -68,5 +75,14 @@ int dotr_practice_capture_split_stage(const dotr_practice_opaque_stage_t *stage,
                                       dotr_field_packet_buffer_t *opaque,
                                       dotr_field_packet_buffer_t *cutout,
                                       uint8_t fog_rgba[4], dotr_field_selection_t *selection);
+
+/* Also borrow the selected model's self-contained TA range, excluding
+ * raised sides. It belongs to the same frame as the original spans. */
+int dotr_practice_capture_tint_stage(const dotr_practice_opaque_stage_t *stage,
+                                     const dotr_practice_draw_view_t *view,
+                                     dotr_practice_model_work_t *work,
+                                     dotr_field_packet_buffer_t *opaque,
+                                     dotr_field_packet_buffer_t *cutout,
+                                     uint8_t fog_rgba[4], dotr_practice_selected_tile_t *tile);
 
 #endif

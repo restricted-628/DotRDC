@@ -201,14 +201,14 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                           dotr_practice_model_work_t *work,
                           void *packets, size_t capacity, size_t *written,
                           uint8_t fog_rgba[4], dotr_field_selection_t *selection,
-                          dotr_field_packet_buffer_t *cutout) {
+                          dotr_field_packet_buffer_t *cutout, dotr_practice_selected_tile_t *tile) {
     if(!stage || !view || !work || !packets || !written || !fog_rgba || *written > capacity ||
        (((uintptr_t)packets | *written) & 31u))
         return -EINVAL;
 
     dotr_field_placement_t cells[DOTR_FIELD_CAPACITY];
     dotr_field_selection_t chosen = {0};
-    const int cells_count = selection ?
+    const int cells_count = selection || tile ?
         dotr_duel_capture_practice_stage(cells, DOTR_FIELD_CAPACITY, &chosen) :
         dotr_duel_capture_base_field(cells, DOTR_FIELD_CAPACITY);
     if(cells_count < 0)
@@ -234,7 +234,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
             return -ENODATA;
     }
 
-    if(!selection) {
+    if(!selection && !tile) {
         const int stage_visible = dotr_duel_prepare_retained_stage();
         if(stage_visible <= 0)
             return stage_visible < 0 ? -ENOTSUP : 0;
@@ -247,14 +247,26 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
         frame.cutout = *cutout;
     int status;
 
+    dotr_practice_selected_tile_t selected = {.source = chosen};
     if(selected_model) {
         dotr_practice_model_state_t state;
         status = dotr_practice_model_capture(&state, selected_model, view, work);
         if(status < 0)
             return status;
-        status = append_tile(&frame, &stage->raised_sides, &state, &chosen.placement);
+        if(chosen.placement.height > 0) {
+            status = append_raised_sides(&frame, &stage->raised_sides, chosen.placement.position);
+            if(status < 0)
+                return status;
+        }
+        const size_t op = frame.opaque.bytes, pt = frame.cutout.bytes;
+        status = append_model(&frame, &state, chosen.placement.position, NULL);
         if(status < 0)
             return status;
+        if(tile) {
+            selected.model_packets = (const uint8_t *)packets + op;
+            selected.model_bytes = frame.opaque.bytes - op;
+            selected.cutout_bytes = frame.cutout.bytes - pt;
+        }
     }
     for(int i = 0; i < cells_count;) {
         const unsigned slot = cells[i].model_slot;
@@ -291,6 +303,8 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
         memcpy(fog_rgba, frame.fog_rgba, sizeof(frame.fog_rgba));
     if(selection)
         *selection = chosen;
+    if(tile)
+        *tile = selected;
     return 0;
 }
 
@@ -299,7 +313,7 @@ int dotr_practice_capture_opaque_stage(const dotr_practice_opaque_stage_t *stage
                                        dotr_practice_model_work_t *work,
                                        void *packets, size_t capacity, size_t *written,
                                        uint8_t fog_rgba[4]) {
-    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, NULL, NULL);
+    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, NULL, NULL, NULL);
 }
 
 int dotr_practice_capture_selected_stage(const dotr_practice_opaque_stage_t *stage,
@@ -309,9 +323,26 @@ int dotr_practice_capture_selected_stage(const dotr_practice_opaque_stage_t *sta
                                          uint8_t fog_rgba[4], dotr_field_selection_t *selection) {
     if(!selection)
         return -EINVAL;
-    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, selection, NULL);
+    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, selection, NULL, NULL);
 }
 
+
+static int capture_split_stage(const dotr_practice_opaque_stage_t *stage,
+                                      const dotr_practice_draw_view_t *view,
+                                      dotr_practice_model_work_t *work,
+                                      dotr_field_packet_buffer_t *opaque,
+                                      dotr_field_packet_buffer_t *cutout,
+                                      uint8_t fog_rgba[4], dotr_field_selection_t *selection,
+                               dotr_practice_selected_tile_t *tile) {
+    if(!opaque || !cutout || (!selection && !tile) || !opaque->packets || !cutout->packets ||
+       cutout->bytes > cutout->capacity || (((uintptr_t)cutout->packets | cutout->bytes) & 31u))
+        return -EINVAL;
+    const uintptr_t a = (uintptr_t)opaque->packets, b = (uintptr_t)cutout->packets;
+    if(a <= b ? b - a < opaque->capacity : a - b < cutout->capacity)
+        return -EINVAL;
+    return capture_stage(stage, view, work, opaque->packets, opaque->capacity,
+                         &opaque->bytes, fog_rgba, selection, cutout, tile);
+}
 
 int dotr_practice_capture_split_stage(const dotr_practice_opaque_stage_t *stage,
                                       const dotr_practice_draw_view_t *view,
@@ -319,12 +350,18 @@ int dotr_practice_capture_split_stage(const dotr_practice_opaque_stage_t *stage,
                                       dotr_field_packet_buffer_t *opaque,
                                       dotr_field_packet_buffer_t *cutout,
                                       uint8_t fog_rgba[4], dotr_field_selection_t *selection) {
-    if(!opaque || !cutout || !selection || !opaque->packets || !cutout->packets ||
-       cutout->bytes > cutout->capacity || (((uintptr_t)cutout->packets | cutout->bytes) & 31u))
+    if(!selection)
         return -EINVAL;
-    const uintptr_t a = (uintptr_t)opaque->packets, b = (uintptr_t)cutout->packets;
-    if(a <= b ? b - a < opaque->capacity : a - b < cutout->capacity)
+    return capture_split_stage(stage, view, work, opaque, cutout, fog_rgba, selection, NULL);
+}
+
+int dotr_practice_capture_tint_stage(const dotr_practice_opaque_stage_t *stage,
+                                     const dotr_practice_draw_view_t *view,
+                                     dotr_practice_model_work_t *work,
+                                     dotr_field_packet_buffer_t *opaque,
+                                     dotr_field_packet_buffer_t *cutout,
+                                     uint8_t fog_rgba[4], dotr_practice_selected_tile_t *tile) {
+    if(!tile)
         return -EINVAL;
-    return capture_stage(stage, view, work, opaque->packets, opaque->capacity,
-                         &opaque->bytes, fog_rgba, selection, cutout);
+    return capture_split_stage(stage, view, work, opaque, cutout, fog_rgba, NULL, tile);
 }

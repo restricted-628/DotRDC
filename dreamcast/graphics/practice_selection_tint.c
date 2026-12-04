@@ -1,0 +1,277 @@
+#include "practice_selection_tint.h"
+#include "native_pvr.h"
+
+#include <errno.h>
+#include <string.h>
+
+enum { TINT_IDLE, TINT_CAPTURED, TINT_UNKNOWN, TINT_IN_FLIGHT, TINT_READY };
+enum { TINT_FRAME_WIDTH = 640, TINT_FRAME_TOP = 16, TINT_FRAME_BOTTOM = 464, TINT_WAIT_MS = 100 };
+
+_Static_assert(sizeof(pvr_vertex_t) == sizeof(pvr_poly_hdr_t), "uniform TA packet size");
+
+static int pvr_error(void) {
+    return errno ? -errno : -EIO;
+}
+
+static unsigned target_dimension(unsigned extent) {
+    unsigned dim = 8;
+    while(dim < extent)
+        dim *= 2;
+    return dim;
+}
+
+static unsigned crop_begin(float a, unsigned lo, unsigned hi) {
+    return a <= lo ? lo : a >= hi ? hi : (unsigned)a;
+}
+
+static unsigned crop_end(float a, unsigned lo, unsigned hi) {
+    if(a <= lo)
+        return lo;
+    if(a >= hi - 1)
+        return hi;
+    return (unsigned)a + 1;
+}
+
+static bool is_vertex(uint32_t command) {
+    return command == PVR_CMD_VERTEX || command == PVR_CMD_VERTEX_EOL;
+}
+
+int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
+                               const dotr_practice_selected_tile_t *tile,
+                               const uint8_t fog[4], void *color_packets, size_t capacity) {
+    if(!tint || !tile || !fog)
+        return -EINVAL;
+    if(tint->phase != TINT_IDLE)
+        return -EBUSY;
+    if(!tile->source.active || !tile->source.rgba[3])
+        return 0;
+    if(tile->cutout_bytes)
+        return -ENOTSUP;
+    if(!tile->model_bytes)
+        return 0;
+    const void *source = tile->model_packets;
+    const size_t bytes = tile->model_bytes;
+    if(!source || !color_packets || (((uintptr_t)source | (uintptr_t)color_packets | bytes) & 31u))
+        return -EINVAL;
+    if(bytes > capacity)
+        return -ENOSPC;
+    const uintptr_t a = (uintptr_t)source, b = (uintptr_t)color_packets;
+    if((a < b ? b - a : a - b) < bytes)
+        return -EINVAL;
+
+    float min_x = TINT_FRAME_WIDTH, min_y = TINT_FRAME_BOTTOM, max_x = 0, max_y = TINT_FRAME_TOP;
+    for(size_t at = 0; at < bytes; at += sizeof(pvr_vertex_t)) {
+        pvr_vertex_t vertex;
+        memcpy(&vertex, (const uint8_t *)source + at, sizeof(vertex));
+        if(!is_vertex(vertex.flags))
+            continue;
+        if(!__builtin_isfinite(vertex.x) || !__builtin_isfinite(vertex.y))
+            return -ERANGE;
+        if(vertex.x < min_x) min_x = vertex.x;
+        if(vertex.y < min_y) min_y = vertex.y;
+        if(vertex.x > max_x) max_x = vertex.x;
+        if(vertex.y > max_y) max_y = vertex.y;
+    }
+    const unsigned x = crop_begin(min_x, 0, TINT_FRAME_WIDTH);
+    const unsigned y = crop_begin(min_y, TINT_FRAME_TOP, TINT_FRAME_BOTTOM);
+    const unsigned right = crop_end(max_x, 0, TINT_FRAME_WIDTH);
+    const unsigned bottom = crop_end(max_y, TINT_FRAME_TOP, TINT_FRAME_BOTTOM);
+    if(x >= right || y >= bottom)
+        return 0;
+    const unsigned width = right - x, height = bottom - y;
+    if(tint->target.width < width || tint->target.height < height) {
+        pvr_txr_surface_t replacement;
+        if(pvr_txr_surface_alloc(&replacement, target_dimension(width), target_dimension(height),
+                                  PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_LINEAR, false) < 0)
+            return pvr_error();
+        pvr_txr_surface_release(&tint->target);
+        tint->target = replacement;
+    }
+
+    memcpy(color_packets, source, bytes);
+    for(size_t at = 0; at < bytes; at += sizeof(pvr_vertex_t)) {
+        pvr_vertex_t *v = (pvr_vertex_t *)((uint8_t *)color_packets + at);
+        if(is_vertex(v->flags)) {
+            v->x -= x;
+            v->y -= y;
+        }
+    }
+
+    uint32_t rgb = 0;
+    for(unsigned channel = 0; channel < 3; ++channel) {
+        const unsigned c = (tile->source.rgba[channel] * tile->source.rgba[3]) >> 7;
+        rgb = (rgb << 8) | (c > 255 ? 255 : c);
+    }
+    tint->coverage = source;
+    tint->bytes = bytes;
+    tint->x = x;
+    tint->y = y;
+    tint->width = width;
+    tint->height = height;
+    tint->additive_rgb = rgb;
+    memcpy(tint->fog, fog, sizeof(tint->fog));
+    tint->phase = TINT_CAPTURED;
+    return 1;
+}
+
+static int submit_list(pvr_list_t list, const void *packets, size_t bytes) {
+    if(pvr_list_begin(list) < 0)
+        return pvr_error();
+    const int status = pvr_prim(packets, bytes) < 0 ? pvr_error() : 0;
+    if(pvr_list_finish() < 0 && !status)
+        return pvr_error();
+    return status;
+}
+
+static int submit_additive(const dotr_practice_tint_t *tint) {
+    if(!tint->additive_rgb)
+        return 0;
+    struct {
+        pvr_poly_hdr_t header;
+        pvr_vertex_t vertices[4];
+    } packets;
+    pvr_poly_cxt_t context;
+    pvr_poly_cxt_col(&context, PVR_LIST_TR_POLY);
+    context.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    context.depth.write = PVR_DEPTHWRITE_DISABLE;
+    context.gen.culling = PVR_CULLING_NONE;
+    context.blend.src = PVR_BLEND_ONE;
+    context.blend.dst = PVR_BLEND_ONE;
+    pvr_poly_compile(&packets.header, &context);
+    const uint32_t argb = 0xff000000u | tint->additive_rgb;
+    for(unsigned i = 0; i < 4; ++i) {
+        packets.vertices[i] = (pvr_vertex_t){
+            .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = i & 1 ? tint->width : 0,
+            .y = i & 2 ? tint->height : 0,
+            .z = 1.0f, .argb = argb,
+        };
+    }
+    return submit_list(PVR_LIST_TR_POLY, &packets, sizeof(packets));
+}
+
+static int tint_poll(dotr_practice_tint_t *tint) {
+    if(tint->phase == TINT_UNKNOWN || tint->phase == TINT_READY)
+        return tint->failure;
+    if(tint->phase == TINT_IN_FLIGHT) {
+        pvr_render_stage_t stage;
+        if(pvr_render_ticket_get_stage(&tint->ticket, &stage) < 0)
+            return pvr_error();
+        if(stage < PVR_RENDER_STAGE_COMPLETE)
+            return -EAGAIN;
+        tint->phase = TINT_READY;
+    }
+    return tint->failure;
+}
+
+int dotr_practice_tint_render(dotr_practice_tint_t *tint, const void *color_packets,
+                              const pvr_render_ticket_t *preceding) {
+    if(!tint)
+        return -EINVAL;
+    if(tint->phase != TINT_CAPTURED)
+        return tint_poll(tint);
+    if(!color_packets || ((uintptr_t)color_packets & 31u))
+        return -EINVAL;
+    if(preceding && pvr_render_ticket_wait(preceding, PVR_RENDER_STAGE_COMPLETE, TINT_WAIT_MS) < 0)
+        return pvr_error();
+    if(pvr_wait_ready() < 0)
+        return pvr_error();
+    if(pvr_txr_surface_begin_render(&tint->target, tint->width, tint->height) < 0)
+        return pvr_error();
+    tint->phase = TINT_UNKNOWN;
+    tint->failure = -EIO;
+    tint->ticket = (pvr_render_ticket_t){0};
+    pvr_fog_vertex_color(tint->fog[0] / 255.0f, tint->fog[1] / 255.0f, tint->fog[2] / 255.0f);
+
+    int status = submit_list(PVR_LIST_OP_POLY, color_packets, tint->bytes);
+    if(!status) {
+        if(dotr_pvr_enter_ordered_pass() < 0)
+            status = pvr_error();
+        else
+            status = submit_additive(tint);
+    }
+    if(pvr_scene_finish_tracked(&tint->ticket) < 0)
+        return tint->failure = pvr_error();
+    const pvr_render_ticket_t *ticket = &tint->ticket;
+    if(!ticket->id || !ticket->to_texture || ticket->target != tint->target.vram ||
+       ticket->width != tint->width || ticket->height != tint->height ||
+       ticket->stride != tint->target.width)
+        return tint->failure;
+    tint->phase = TINT_IN_FLIGHT;
+    tint->failure = status;
+    return tint_poll(tint);
+}
+
+int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
+                              dotr_field_packet_buffer_t *ordered_field) {
+    if(!tint || !ordered_field || !ordered_field->packets ||
+       ordered_field->bytes > ordered_field->capacity ||
+       (((uintptr_t)ordered_field->packets | ordered_field->bytes) & 31u))
+        return -EINVAL;
+    if(tint->phase == TINT_IDLE)
+        return 0;
+    if(tint->failure && tint->phase != TINT_IN_FLIGHT)
+        return tint->failure;
+    if(tint->phase != TINT_READY)
+        return -EAGAIN;
+    if(tint->bytes > ordered_field->capacity - ordered_field->bytes)
+        return -ENOSPC;
+
+    uint8_t *target = (uint8_t *)ordered_field->packets + ordered_field->bytes;
+    const uintptr_t a = (uintptr_t)tint->coverage, b = (uintptr_t)target;
+    if((a < b ? b - a : a - b) < tint->bytes)
+        return -EINVAL;
+    const float inv_w = 1.0f / tint->target.width, inv_h = 1.0f / tint->target.height;
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(&tint->target),
+                      tint->target.width, tint->target.height, tint->target.vram, PVR_FILTER_NONE);
+    c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    c.depth.write = PVR_DEPTHWRITE_ENABLE;
+    c.gen.fog_type = PVR_FOG_DISABLE;
+    c.txr.env = PVR_TXRENV_REPLACE;
+    c.txr.uv_clamp = PVR_UVCLAMP_UV;
+    c.blend.src = PVR_BLEND_ONE;
+    c.blend.dst = PVR_BLEND_ZERO;
+    pvr_poly_hdr_t composite;
+    pvr_poly_compile(&composite, &c);
+
+    for(size_t at = 0; at < tint->bytes; at += sizeof(pvr_vertex_t)) {
+        pvr_vertex_t v;
+        const uint8_t *packet = (const uint8_t *)tint->coverage + at;
+        memcpy(&v, packet, sizeof(v));
+        if(is_vertex(v.flags)) {
+            v.u = (v.x - tint->x) * inv_w;
+            v.v = (v.y - tint->y) * inv_h;
+            v.z = (0xFFFFF6u + 1u) * 0x1p-24f;
+            v.argb = 0xffffffffu;
+            v.oargb = 0;
+            memcpy(target + at, &v, sizeof(v));
+        } else {
+            pvr_poly_hdr_t original;
+            memcpy(&original, packet, sizeof(original));
+            composite.m1.culling = original.m1.culling;
+            memcpy(target + at, &composite, sizeof(composite));
+        }
+    }
+    ordered_field->bytes += tint->bytes;
+    return 0;
+}
+
+int dotr_practice_tint_retire(dotr_practice_tint_t *tint, bool close) {
+    if(!tint)
+        return -EINVAL;
+    if(tint->phase == TINT_UNKNOWN)
+        return tint->failure;
+    if(tint->phase == TINT_IN_FLIGHT) {
+        const int status = tint_poll(tint);
+        if(tint->phase != TINT_READY)
+            return status;
+    }
+    tint->phase = TINT_IDLE;
+    tint->failure = 0;
+    tint->coverage = NULL;
+    tint->bytes = 0;
+    if(close)
+        pvr_txr_surface_release(&tint->target);
+    return 0;
+}
