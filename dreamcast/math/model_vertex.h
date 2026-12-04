@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
     bool clipped;
     bool height_fog;
+    bool joint_in_xmtrx;
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
     _Alignas(8) float view_to_screen[4][4];
@@ -60,6 +61,7 @@ typedef struct {
 
 typedef struct {
     bool clipped;
+    bool joint_in_xmtrx;
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
     _Alignas(8) float view_to_screen[4][4];
@@ -75,7 +77,9 @@ void dotr_model_prepare_directional(float out[3][3], const float world_to_view[4
 /* The clipped methods take local-to-view columns. The unclipped methods
  * take the authored precomposed local-to-screen columns. Select fog pairs
  * before the draw. Supply readable, finite values in caller-owned storage
- * disjoint from vertex. A rejected corner leaves vertex untouched. */
+ * disjoint from vertex. A rejected corner leaves vertex untouched.
+ * Set joint_in_xmtrx only for a single unweighted influence and only while
+ * its position matrix is resident in the caller-owned SH-4 XMTRX. */
 bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
                                 const dotr_model_joint_t *joints, size_t joint_count,
                                 const dotr_model_influence_t *influences, size_t count,
@@ -96,7 +100,8 @@ bool dotr_model_point_light_in_range(const dotr_model_point_light_t *light,
 
 /* Native numeric entries for the 0x580/0x6D4 point methods. Inputs are
  * finite in the authored model/camera range. The two methods accept
- * independent and weighted Compact influences with the nonpoint rules. */
+ * independent and weighted Compact influences with the nonpoint rules,
+ * including the same joint_in_xmtrx contract. */
 bool dotr_model_point_vertex(const dotr_model_point_t *method,
                              const dotr_model_point_joint_t *joints, size_t joint_count,
                              const dotr_model_influence_t *influences, size_t count,

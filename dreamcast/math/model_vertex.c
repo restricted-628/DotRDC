@@ -56,7 +56,7 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
             return false;
         const dotr_model_joint_t *joint = &joints[input->joint];
         shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
-        shz_vec4_t transformed = project(joint->position, point);
+        shz_vec4_t transformed = skin_position(joint->position, point, method->joint_in_xmtrx);
         shz_vec3_t lit = direct_rgb(joint->normal_rgb, input->normal);
         if (weighted) {
             float w = input->weight * (1.0f / 4096.0f);

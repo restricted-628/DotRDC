@@ -91,7 +91,7 @@ bool dotr_model_point_vertex(const dotr_model_point_t *method,
             return false;
         const dotr_model_point_joint_t *joint = &joints[input->joint];
         shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
-        shz_vec4_t transformed = project(joint->joint.position, point);
+        shz_vec4_t transformed = skin_position(joint->joint.position, point, method->joint_in_xmtrx);
         shz_vec3_t lit = direct_rgb(joint->joint.normal_rgb, input->normal);
         shz_vec3_t n = direct_rgb(joint->normal_view, input->normal);
         if (weighted) {

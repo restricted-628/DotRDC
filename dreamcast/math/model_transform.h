@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <sh4zam/shz_matrix.h>
+#include <sh4zam/shz_xmtrx.h>
 
 static shz_vec4_t project(const float matrix[4][4], shz_vec4_t v)
 {
@@ -21,6 +22,18 @@ static shz_vec4_t project(const float matrix[4][4], shz_vec4_t v)
     sum = shz_vec4_add(sum, shz_vec4_scale(c2, v.z));
     return shz_vec4_add(sum, shz_vec4_scale(c3, v.w));
 #endif
+}
+
+static inline shz_vec4_t skin_position(const float matrix[4][4], shz_vec4_t v,
+                                       bool joint_in_xmtrx)
+{
+#if SHZ_BACKEND == SHZ_SH4
+    if (joint_in_xmtrx)
+        return shz_xmtrx_transform_vec4(v);
+#else
+    (void)joint_in_xmtrx;
+#endif
+    return project(matrix, v);
 }
 
 static shz_vec3_t direct_rgb(const float basis[3][3], const int16_t normal[3])

@@ -2,6 +2,8 @@
 #include "model_palette.h"
 #include "retained_skin.h"
 
+#include <sh4zam/shz_xmtrx.h>
+
 #include <errno.h>
 #include <string.h>
 
@@ -77,6 +79,11 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
         memcpy(method.directional.view_to_screen, view->view_to_gs, sizeof(view->view_to_gs));
         memcpy(method.directional.screen_to_world_y, view->gs_to_world_y, sizeof(view->gs_to_world_y));
     }
+#if SHZ_BACKEND == SHZ_SH4
+    shz_mat4x4_t saved_xmtrx;
+    size_t active_joint = model->joint_count;
+    size_t previous_joint = model->joint_count;
+#endif
     const uint8_t *cursor = packed ? packed->skin : NULL;
     for(size_t i = 0; i < model->sample_count; ++i) {
         retained_sample_t current;
@@ -92,6 +99,32 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
         } else {
             sample = &model->samples[i];
         }
+#if SHZ_BACKEND == SHZ_SH4
+        /* A second consecutive rigid vertex pays for one palette load.
+         * Keep that matrix through isolated or weighted vertices, whose
+         * register-local FIPR path leaves XMTRX available for the next hit. */
+        bool use_xmtrx = false;
+        if (!sample->weighted && sample->influence_count == 1 &&
+            sample->influences[0].joint < model->joint_count) {
+            const size_t joint = sample->influences[0].joint;
+            if (joint != active_joint && joint == previous_joint) {
+                if (active_joint == model->joint_count)
+                    shz_xmtrx_store_4x4(&saved_xmtrx);
+                const float (*matrix)[4] = point ? point_joints[joint].joint.position :
+                                                  directional[joint].position;
+                shz_xmtrx_load_4x4((const void *)matrix);
+                active_joint = joint;
+            }
+            use_xmtrx = joint == active_joint;
+            previous_joint = joint;
+        } else {
+            previous_joint = model->joint_count;
+        }
+        if (point)
+            method.point.joint_in_xmtrx = use_xmtrx;
+        else
+            method.directional.joint_in_xmtrx = use_xmtrx;
+#endif
         dotr_model_vertex_t *vertex = &work->vertices[i];
         const bool accepts = point ?
             dotr_model_point_vertex(&method.point, point_joints, model->joint_count, sample->influences,
@@ -105,6 +138,10 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
             vertex->screen[1] -= view->gs_origin_y;
         }
     }
+#if SHZ_BACKEND == SHZ_SH4
+    if (active_joint != model->joint_count)
+        shz_xmtrx_load_4x4(&saved_xmtrx);
+#endif
     *selected = plan;
     return 0;
 }
