@@ -55,18 +55,19 @@ int dotr_vms_exists(int port) {
     if(vmufs_get_file_info(d,save_name,&entry)==0) return 1;
     return errno==ENOENT ? 0 : -1;
 }
-static int load_record(maple_device_t *d,uint8_t *scratch) {
+static int read_record(maple_device_t *d,uint8_t *scratch,const uint8_t *expected) {
     void *file=NULL;
     int bytes=0, ok=0;
     vmu_pkg_t pkg;
-    if(!d || !scratch || vmufs_read(d,save_name,&file,&bytes)<0) return 0;
+    if(!d || (!scratch && !expected) || vmufs_read(d,save_name,&file,&bytes)<0) return 0;
     if(bytes>0 && vmu_pkg_parse(file,(size_t)bytes,&pkg)==0 &&
        !strcmp(pkg.app_id,save_id) && pkg.data_len>0)
-        ok=dotr_save_decode(pkg.data,(size_t)pkg.data_len,scratch);
+        ok=expected ? dotr_save_matches(pkg.data,(size_t)pkg.data_len,expected)
+                    : dotr_save_decode(pkg.data,(size_t)pkg.data_len,scratch);
     free(file);
     return ok;
 }
-int dotr_vms_load(int port,uint8_t *scratch) { return load_record(save_device(port),scratch); }
+int dotr_vms_load(int port,uint8_t *scratch) { return read_record(save_device(port),scratch,NULL); }
 int dotr_vms_writing(void) { return save_req!=NULL; }
 /* Poll result: 0 pending, 1 committed, -2 insufficient space, -1 failure.
  * A failed post-commit cleanup is not an invitation to retry the write. */
@@ -90,10 +91,7 @@ int dotr_vms_write(int port,const uint8_t *record,const uint8_t *old) {
     if(old) {
         /* Refuse a foreign, damaged or changed save in the confirmation
          * window. Never turn a failed exclusive create into an overwrite. */
-        uint8_t *previous=malloc(DOTR_SAVE_BYTES);
-        int same=previous && load_record(d,previous) && !memcmp(previous,old,DOTR_SAVE_BYTES);
-        free(previous);
-        if(!same) return -1;
+        if(!read_record(d,NULL,old)) return -1;
     }
     size_t len=dotr_save_encode(record,NULL,0);
     uint8_t *payload=malloc(len);

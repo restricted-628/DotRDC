@@ -11,6 +11,8 @@
  * Decode only into scratch until the outer VMS CRC and game checksum pass. */
 size_t dotr_save_encode(const uint8_t *record,uint8_t *out,size_t capacity);
 int dotr_save_decode(const uint8_t *src,size_t length,uint8_t *record);
+/* Validate a payload and compare its decoded bytes without a scratch record. */
+int dotr_save_matches(const uint8_t *src,size_t length,const uint8_t *record);
 /* One VMS file on the selected controller's first VMU. Caller serializes
  * ordinary save/load menu operations. The old record is the one presented
  * for overwrite confirmation, or NULL for exclusive creation. */
