@@ -7,6 +7,8 @@ typedef struct Vec4_00205E70 {
 } Vec4_00205E70;
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/matrix_math.h"
+
 /* Both retail edge temporaries are initialized from four zero words. */
 static const Vec4_00205E70 D_00293D60 = {0}, D_00293D70 = {0};
 #else
@@ -414,7 +416,11 @@ typedef struct Vertex_002070F0 {
 /* Transforms a node's `count` vertices by `matrix` (local to view); its average depth through `depth`. */
 s32 Ex3d_NodeL2V(void *matrix, s32 count, void *vertices, s32 normals, void *out, s32 flags, f32 *depth) {
     f32 identity[16];
+#ifdef DOTR_DREAMCAST
+    s32 result = count;
+#else
     s32 result;
+#endif
     s32 i;
     Vertex_002070F0 *vertex;
     f32 sum;
@@ -424,14 +430,28 @@ s32 Ex3d_NodeL2V(void *matrix, s32 count, void *vertices, s32 normals, void *out
         RhView_GetWorldViewMatrix(identity);
         matrix = identity;
     }
+#ifdef DOTR_DREAMCAST
+    else {
+        __builtin_memcpy(identity, matrix, sizeof(identity));
+    }
+#else
     RhGeom_PushMatrix((s32)matrix);
+#endif
     vertex = vertices;
     for (i = 0; i < count; i++) {
+#ifdef DOTR_DREAMCAST
+        const f32 point[4] = {vertex[i].position[0], vertex[i].position[1],
+                              vertex[i].position[2], 1.0f};
+        dotr_transform(identity, point, vertex[i].position);
+#else
         vertex[i].position[3] = 1.0f;
         RhGeom_MulMatrixVector(&vertex[i], NULL, &vertex[i]);
+#endif
         sum += vertex[i].position[2];
     }
+#ifndef DOTR_DREAMCAST
     RhGeom_PopMatrix();
+#endif
     if (flags >= 0) {
         result = Ex3d_Clipping(6, viewClipPlanes, count, (s32)vertices, normals, (s32)out, flags);
     }
@@ -474,16 +494,29 @@ void Ex3d_NodeV2S(void *matrix, s32 count, void *vertices) {
         RhView_GetViewScreenMatrix(identity);
         matrix = identity;
     }
+#ifdef DOTR_DREAMCAST
+    else {
+        __builtin_memcpy(identity, matrix, sizeof(identity));
+    }
+#else
     RhGeom_PushMatrix((s32)matrix);
+#endif
     for (i = 0; i < count; i++, vertex++) {
         xyz = &vertex->xyz;
+#ifdef DOTR_DREAMCAST
+        const f32 point[4] = {vertex->position[0], vertex->position[1], vertex->position[2], 1.0f};
+        dotr_transform(identity, point, vertex->position);
+#else
         vertex->position[3] = 1.0f;
         RhGeom_MulMatrixVector(vertex, NULL, vertex);
+#endif
         reciprocal = 1.0f / vertex->position[3];
         xyz->components.x = func_001A23B0(16.0f * (vertex->position[0] * reciprocal));
         xyz->components.y = func_001A23B0(16.0f * (vertex->position[1] * reciprocal));
         xyz->bits.z = (u32)func_001A23B0(vertex->position[2] * reciprocal);
         xyz->components.flags = 0;
     }
+#ifndef DOTR_DREAMCAST
     RhGeom_PopMatrix();
+#endif
 }
