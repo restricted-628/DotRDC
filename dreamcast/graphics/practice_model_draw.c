@@ -1,0 +1,337 @@
+#include "practice_model_draw.h"
+#include "field_model_bounds.h"
+#include "model_draw_bounds.h"
+#include "model_palette.h"
+#include "practice_meadow.h"
+
+#include <errno.h>
+#include <string.h>
+
+static size_t exported_joints(const dotr_practice_model_asset_t *asset) {
+    size_t count = 1;
+    for(unsigned i = 0; i < asset->node_count; ++i) {
+        const unsigned joint = asset->skeleton[i].joint;
+        if(joint >= count)
+            count = joint + 1u;
+    }
+    return count;
+}
+
+static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
+                      const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                      const pvr_poly_hdr_t **materials, size_t strip_capacity, pvr_list_t list) {
+    if(!out || !asset || !base || !headers || !materials)
+        return -EINVAL;
+    const size_t count = asset->geometry->cache.strip_count;
+    if(count > strip_capacity)
+        return -ENOSPC;
+    size_t spheres;
+    dotr_practice_model_draw_t binding = {
+        .asset = asset, .materials = materials, .joint_count = exported_joints(asset), .list = list,
+        .spheres = dotr_practice_field_nodes(asset->slot, &spheres),
+    };
+    if(!binding.spheres || spheres != asset->node_count)
+        return -EINVAL;
+    memcpy(binding.source.root_center, binding.spheres->center, sizeof(binding.source.root_center));
+    for(unsigned i = 0; i < sizeof(asset->motion) / sizeof(asset->motion[0]); ++i) {
+        if(asset->motion[i].frames)
+            binding.source.motion_mask |= (unsigned char)(1u << i);
+    }
+    const size_t samples = asset->skin.bytes / sizeof(dotr_meadow_vertex_t);
+    int status = dotr_retained_field_bind(&binding.mesh, asset->geometry, samples);
+    if(status < 0)
+        return status;
+
+    for(unsigned i = 0; i < count; ++i) {
+        pvr_material_t material;
+        status = dotr_practice_compile_material(&material, asset, i, base);
+        if(status < 0)
+            return status;
+        if(material.list != list)
+            return -ENOTSUP;
+        if(i && !memcmp(materials[i - 1], &material.header, sizeof(material.header))) {
+            materials[i] = materials[i - 1];
+        } else {
+            headers[i] = material.header;
+            materials[i] = &headers[i];
+        }
+    }
+    *out = binding;
+    return 0;
+}
+
+int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
+                             const dotr_practice_model_asset_t *asset,
+                             const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                             const pvr_poly_hdr_t **materials, size_t strip_capacity) {
+    return bind_model(out, asset, base, headers, materials, strip_capacity, PVR_LIST_OP_POLY);
+}
+
+int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
+                            const dotr_practice_model_asset_t *asset,
+                            const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                            const pvr_poly_hdr_t **materials, size_t strip_capacity) {
+    if(!asset || (asset->slot != 3 && asset->slot != 4) || !base)
+        return -EINVAL;
+    pvr_poly_cxt_t context = *base;
+    context.depth.write = PVR_DEPTHWRITE_DISABLE;
+    return bind_model(out, asset, &context, headers, materials, strip_capacity, PVR_LIST_TR_POLY);
+}
+
+int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {
+    if(!out)
+        return -EINVAL;
+    dotr_practice_draw_view_t view;
+    if(!dotr_rhview_capture_model_view(&view.view) || !dotr_rhview_model_volume(&view.volume))
+        return -ENODATA;
+    memcpy(view.world_to_view, view.view.world_to_view, sizeof(view.world_to_view));
+    *out = view;
+    return 0;
+}
+
+static bool clip_tracks(const dotr_practice_motion_asset_t *clip, size_t nodes,
+                        dotr_model_motion_tracks_t *tracks) {
+    const uint8_t *cursor = clip->span.data;
+    size_t remaining = clip->span.bytes;
+    for(size_t node = 0; node < nodes; ++node) {
+        tracks[node] = (dotr_model_motion_tracks_t){0};
+        dotr_model_motion_track_t *const channels[] = {
+            &tracks[node].position, &tracks[node].rotation, &tracks[node].scale};
+        for(unsigned channel = 0; channel < clip->channels; ++channel) {
+            if(remaining < sizeof(uint32_t))
+                return false;
+            uint32_t count;
+            memcpy(&count, cursor, sizeof(count));
+            cursor += sizeof(count);
+            remaining -= sizeof(count);
+            if(count > remaining / 16u)
+                return false;
+            *channels[channel] = (dotr_model_motion_track_t){count ? cursor : NULL, count};
+            cursor += 16u * count;
+            remaining -= 16u * count;
+        }
+    }
+    return !remaining;
+}
+
+static int prepare_motion(dotr_practice_model_state_t *state,
+                          const dotr_model_motion_state_t *in, dotr_practice_model_work_t *work) {
+    const dotr_practice_model_asset_t *asset = state->model->asset;
+    state->motion = (dotr_model_pose_motion_t){
+        .kind = in->kind, .time = {in->frame[0], in->frame[1]},
+        .weight = {in->weight[0], in->weight[1]}, .translation_factor = asset->translation_factor,
+    };
+    const unsigned clips = in->kind == DOTR_MODEL_REST ? 0u : in->kind == DOTR_MODEL_BLEND ? 2u : 1u;
+    if(clips && (!work->tracks || work->track_capacity < clips * asset->node_count))
+        return -ENOSPC;
+    for(unsigned i = 0; i < clips; ++i) {
+        const int index = in->clip[i];
+        if(index < 0 || index >= 8)
+            return -ENODATA;
+        const dotr_practice_motion_asset_t *clip = &asset->motion[index];
+        dotr_model_motion_tracks_t *tracks = work->tracks + i * asset->node_count;
+        if(!clip->frames || !clip_tracks(clip, asset->node_count, tracks))
+            return -ENODATA;
+        state->motion.tracks[i] = tracks;
+        state->motion.track_count[i] = asset->node_count;
+    }
+    return 0;
+}
+
+static void prepare_samples(dotr_practice_model_work_t *work, const dotr_practice_model_draw_t *model,
+                            size_t material_count, const float gain[2]) {
+    const dotr_practice_model_asset_t *asset = model->asset;
+    const dotr_meadow_vertex_t *skin = asset->skin.data;
+    const dotr_model_material_record_t *material = asset->materials.data;
+    const dotr_model_material_control_t control = {
+        .scale = 1, .diffuse_gain = gain[0], .ambient_gain = gain[1], .ceiling_gain = 1.0f,
+    };
+    for(size_t i = 0; i < material_count; ++i) {
+        dotr_model_material_record_t record = material[i];
+        dotr_model_adjust_material(&record, &control);
+        dotr_model_material_t *out = &work->materials[i];
+        memcpy(out->ambient, record.ambient, sizeof(out->ambient));
+        memcpy(out->diffuse, record.diffuse, sizeof(out->diffuse));
+        memcpy(out->ceiling, record.ceiling, sizeof(out->ceiling));
+        out->alpha = record.alpha;
+    }
+    for(size_t i = 0; i < model->mesh.projected_count; ++i) {
+        work->samples[i] = (retained_sample_t){.influences = &skin[i].influence, .influence_count = 1,
+                                              .material = &work->materials[skin[i].material]};
+    }
+}
+
+int dotr_practice_model_capture(dotr_practice_model_state_t *out,
+                                const dotr_practice_model_draw_t *model,
+                                const dotr_practice_draw_view_t *view,
+                                dotr_practice_model_work_t *work) {
+    if(!out || !model || !view || !work)
+        return -EINVAL;
+    dotr_retained_draw_inputs_t input;
+    if(!dotr_szmodel_capture_retained_draw(model->asset->slot, &input, &model->source))
+        return -ENODATA;
+    dotr_practice_model_state_t state = {
+        .model = model, .lighting = input.lighting, .placement = input.placement,
+    };
+    if(input.lighting.suppress_base_draw) {
+        *out = state;
+        return 0;
+    }
+
+    const size_t materials = model->asset->materials.bytes / sizeof(dotr_model_material_record_t);
+    if(!work->samples || !work->materials || !work->project.pose ||
+       !work->project.vertices || !work->project.accepted || !work->project.joint_storage ||
+       work->sample_capacity < model->mesh.projected_count || work->material_capacity < materials ||
+       work->project.vertex_capacity < model->mesh.projected_count ||
+       work->project.pose_capacity < model->asset->node_count)
+        return -ENOSPC;
+    if(input.placement.recenter)
+        return -ENOTSUP;
+
+    const int status = prepare_motion(&state, &input.motion, work);
+    if(status < 0)
+        return status;
+    const dotr_practice_light_state_t *light = &input.lighting.light;
+    if(model->list == PVR_LIST_OP_POLY) {
+        memcpy(state.fog.depth, light->depth_range, sizeof(state.fog.depth));
+        memcpy(state.fog.height, light->height_range, sizeof(state.fog.height));
+        dotr_model_prepare_directional(state.directional, view->view.world_to_view,
+                                       light->directional_active ? light->directional_world : NULL,
+                                       light->directional_rgb);
+        if(light->point_candidate && !light->height_fog) {
+            if(!dotr_model_prepare_point_light(&state.point, view->view.world_to_view, light->point_world,
+                                               light->point_rgb, light->point_range[0], light->point_range[1],
+                                               light->point_range[2]))
+                return -ENOTSUP;
+            state.point_ready = true;
+        }
+    }
+    prepare_samples(work, model, materials, input.lighting.material_gain);
+    *out = state;
+    return 0;
+}
+
+static bool prepare_bounds(dotr_model_draw_bounds_t *out, float basis[16],
+                           const dotr_practice_model_state_t *state, const dotr_practice_draw_view_t *view,
+                           const float position[3], const int rotation[3], dotr_practice_model_work_t *work) {
+    const dotr_practice_model_draw_t *model = state->model;
+    dotr_model_placement_t placement = state->placement;
+    for(unsigned i = 0; i < 3; ++i) {
+        if(position)
+            placement.position[i] += position[i];
+        if(rotation)
+            placement.rotation[i] = (int)((unsigned)placement.rotation[i] + (unsigned)rotation[i]);
+    }
+    dotr_model_to_view(basis, view->world_to_view, &placement);
+    const dotr_model_bound_inputs_t inputs = {
+        .object_to_view = basis, .world_to_view = view->world_to_view,
+        .placement = &placement, .volume = &view->volume, .has_alpha = model->list == PVR_LIST_TR_POLY,
+        .point = state->point_ready ? &state->point : NULL,
+        .previous_world_center = state->lighting.has_previous_center ?
+                                 state->lighting.previous_world_center : NULL,
+    };
+    const dotr_practice_model_asset_t *asset = model->asset;
+    return dotr_model_prepare_draw_bounds(out, &inputs, work->project.pose,
+                                          work->project.pose_capacity, asset->skeleton,
+                                          model->spheres, asset->node_count, &state->motion);
+}
+
+int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,
+                               const dotr_practice_draw_view_t *view,
+                               const float position[3], const int rotation[3],
+                               dotr_practice_model_work_t *work, float viewport_y,
+                               void *packets, size_t capacity, size_t *written) {
+    if(!state || !state->model || !view || !work || !packets || !written)
+        return -EINVAL;
+    if(state->lighting.suppress_base_draw)
+        return 0;
+
+    const dotr_practice_model_draw_t *model = state->model;
+    if(model->list != PVR_LIST_OP_POLY)
+        return -EINVAL;
+    float basis[16];
+    dotr_model_draw_bounds_t bounds;
+    if(!prepare_bounds(&bounds, basis, state, view, position, rotation, work))
+        return -EINVAL;
+    const dotr_practice_model_asset_t *asset = model->asset;
+
+    const retained_model_t drawable = {
+        .nodes = asset->skeleton, .node_count = asset->node_count, .joint_count = model->joint_count,
+        .samples = work->samples, .sample_count = model->mesh.projected_count,
+    };
+    const retained_instance_t instance = {
+        .view = &view->view, .object_to_view = basis, .motion = &state->motion,
+        .light_rgb = state->directional, .point_in_range = bounds.point_in_range ? &state->point : NULL,
+        .fog_override = &state->fog, .route = bounds.route, .volume_flags = bounds.volume_flags,
+        .use_depth_fog = state->lighting.light.depth_fog, .use_height_fog = state->lighting.light.height_fog,
+        .reuse_view_pose = state->motion.kind != DOTR_MODEL_REST,
+    };
+    dotr_model_draw_plan_t plan;
+    int status = retained_model_project(&drawable, &instance, &work->project, &plan);
+    if(status || plan.method == DOTR_MODEL_NO_METHOD)
+        return status;
+    return dotr_retained_field_emit_prepared(&model->mesh, work->project.vertices, work->project.accepted,
+                                            model->materials, viewport_y, packets, capacity, written);
+}
+
+int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
+                              const dotr_practice_draw_view_t *view,
+                              const float position[3], dotr_practice_model_work_t *work,
+                              float viewport_y, void *packets, size_t capacity, size_t *written) {
+    if(!state || !state->model || !view || !work || !packets || !written ||
+       state->model->list != PVR_LIST_TR_POLY)
+        return -EINVAL;
+    if(state->lighting.suppress_base_draw)
+        return 0;
+
+    const dotr_practice_model_draw_t *model = state->model;
+    const dotr_practice_model_asset_t *asset = model->asset;
+    if(model->joint_count > work->project.joint_bytes / sizeof(float[16]))
+        return -ENOSPC;
+    float basis[16];
+    dotr_model_draw_bounds_t bounds;
+    if(!prepare_bounds(&bounds, basis, state, view, position, NULL, work))
+        return -EINVAL;
+    if(!(bounds.volume_flags & DOTR_MODEL_VOLUME_VISIBLE))
+        return 0;
+    if(state->motion.kind == DOTR_MODEL_REST &&
+       !dotr_model_pose_build(work->project.pose, asset->skeleton, asset->node_count,
+                              basis, &state->motion, NULL))
+        return -EINVAL;
+
+    float view_to_gs[16];
+    memcpy(view_to_gs, view->view.view_to_gs, sizeof(view_to_gs));
+    float (*positions)[16] = work->project.joint_storage;
+    if(!dotr_model_prepare_alpha_palette(positions, model->joint_count, work->project.pose,
+                                        asset->skeleton, asset->node_count, view_to_gs))
+        return -EINVAL;
+    const dotr_model_alpha_view_t alpha =
+        dotr_model_alpha_from_view(&view->view, state->lighting.light.depth_fog);
+    for(size_t i = 0; i < model->mesh.projected_count; ++i) {
+        const retained_sample_t *sample = &work->samples[i];
+        dotr_model_material_record_t material = {.alpha = sample->material->alpha};
+        memcpy(material.ambient, sample->material->ambient, sizeof(material.ambient));
+        memcpy(material.diffuse, sample->material->diffuse, sizeof(material.diffuse));
+        dotr_model_alpha_vertex_t corner;
+        uint32_t rgba;
+        /* The Compact corner already owns the raw UV. The PVR interpolates
+         * that normalized UV with reciprocal depth. */
+        const bool accepted = retained_model_alpha(&alpha, positions, model->joint_count,
+            sample->influences, sample->influence_count, &material, 0, 0, &corner, &rgba);
+        work->project.accepted[i] = accepted;
+        if(accepted) {
+            dotr_model_vertex_t *vertex = &work->project.vertices[i];
+            vertex->screen[0] = corner.xy[0] * (1.0f / 16.0f) - view->view.gs_origin_x;
+            vertex->screen[1] = corner.xy[1] * (1.0f / 16.0f) - view->view.gs_origin_y;
+            vertex->q = corner.q;
+            vertex->fog = corner.fog;
+            const unsigned opacity = rgba >> 24;
+            vertex->rgba[0] = rgba & 255u;
+            vertex->rgba[1] = (rgba >> 8) & 255u;
+            vertex->rgba[2] = (rgba >> 16) & 255u;
+            vertex->rgba[3] = opacity >= 128u ? 255u : (opacity * 255u + 64u) >> 7;
+        }
+    }
+    return dotr_retained_field_emit_prepared(&model->mesh, work->project.vertices, work->project.accepted,
+                                            model->materials, viewport_y, packets, capacity, written);
+}

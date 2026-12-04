@@ -1,0 +1,83 @@
+#ifndef DOTR_PRACTICE_MODEL_DRAW_H
+#define DOTR_PRACTICE_MODEL_DRAW_H
+
+#include "practice_assets.h"
+#include "retained_field.h"
+#include "retained_model_draw.h"
+#include "dreamcast/model_draw_inputs.h"
+
+typedef struct {
+    const dotr_practice_model_asset_t *asset;
+    const dotr_model_node_sphere_t *spheres;
+    dotr_retained_draw_source_t source;
+    dotr_retained_field_mesh_t mesh;
+    const pvr_poly_hdr_t *const *materials;
+    size_t joint_count;
+    pvr_list_t list;
+} dotr_practice_model_draw_t;
+
+typedef struct {
+    dotr_model_view_t view;
+    dotr_model_volume_t volume;
+    float world_to_view[16];
+} dotr_practice_draw_view_t;
+
+typedef struct {
+    const dotr_practice_model_draw_t *model;
+    dotr_model_draw_lighting_t lighting;
+    dotr_model_placement_t placement;
+    dotr_model_pose_motion_t motion;
+    dotr_model_fog_ranges_t fog;
+    dotr_model_point_light_t point;
+    float directional[3][3];
+    bool point_ready;
+} dotr_practice_model_state_t;
+
+/* Reusable scene scratch. It may be shared by successive model types,
+ * but views within one prepared state borrow samples, materials and tracks. */
+typedef struct {
+    retained_sample_t *samples;
+    size_t sample_capacity;
+    dotr_model_material_t *materials;
+    size_t material_capacity;
+    dotr_model_motion_tracks_t *tracks;
+    size_t track_capacity;
+    retained_model_work_t project;
+} dotr_practice_model_work_t;
+
+/* Prepare opaque strips once per leased asset and chosen pass. The caller
+ * keeps both arrays at stable addresses until the binding is replaced.
+ * Each array has one entry of capacity per source strip. */
+int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
+                             const dotr_practice_model_asset_t *asset,
+                             const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                             const pvr_poly_hdr_t **materials, size_t strip_capacity);
+
+/* Authored after-stage walls use the CPU alpha path and a translucent list. */
+int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
+                            const dotr_practice_model_asset_t *asset,
+                            const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                            const pvr_poly_hdr_t **materials, size_t strip_capacity);
+
+/* The caller runs the game's view application and stage preamble first.
+ * Capture one view per scene and one state per model slot. */
+int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out);
+int dotr_practice_model_capture(dotr_practice_model_state_t *out,
+                                const dotr_practice_model_draw_t *model,
+                                const dotr_practice_draw_view_t *view,
+                                dotr_practice_model_work_t *work);
+
+/* Apply the source placement offsets and append to the caller's opaque span.
+ * Reuse captured slot/material data for all placements of the same model. */
+int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,
+                               const dotr_practice_draw_view_t *view,
+                               const float position[3], const int rotation[3],
+                               dotr_practice_model_work_t *work, float viewport_y,
+                               void *packets, size_t capacity, size_t *written);
+
+int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
+                              const dotr_practice_draw_view_t *view,
+                              const float position[3], dotr_practice_model_work_t *work,
+                              float viewport_y, void *packets, size_t capacity, size_t *written);
+
+#endif

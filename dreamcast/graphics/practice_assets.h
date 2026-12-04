@@ -36,8 +36,15 @@ typedef struct {
 /* Keep a zero-initialized owner alive across scene/media changes. These
  * calls run on the scene/SzFile owner thread outside the file pump. */
 int dotr_practice_assets_begin(dotr_practice_assets_t *owner, uint32_t medium, dotr_model_verify_t verify);
+/* Use the original SetupDuel selector's model numbers in slot 5/6 order.
+ * -ENOENT declines an unenrolled pair before I/O. A claimed pair remains
+ * in this owner through ready, failure or retirement. The stage plus both
+ * selected leaders become visible under one lease. */
+int dotr_practice_assets_begin_selected(dotr_practice_assets_t *owner, uint32_t medium,
+                                        dotr_model_verify_t verify, const int model_numbers[2]);
+
 /* Service SzFile separately. Return -EAGAIN while pending, or zero only
- * after all 15 models have verified CPU data and uploaded surfaces. */
+ * after all enrolled models have verified CPU data and uploaded surfaces. */
 int dotr_practice_assets_poll(dotr_practice_assets_t *owner, uint32_t medium);
 /* One lease can feed all models in a frame. Release it after all CPU uses,
  * the last matching render COMPLETE and removal of the replayable bank. */
@@ -48,6 +55,14 @@ int dotr_practice_assets_release(dotr_practice_assets_t *owner, uint32_t lease);
 /* Stop new acquisitions immediately. -EAGAIN retains all backing until the
  * file descriptor and frame leases retire. Call before PVR shutdown. */
 int dotr_practice_assets_close(dotr_practice_assets_t *owner);
+
+/* Prepare authored bounds and motion clocks from the held asset lease.
+ * The setup owner keeps destination slots hidden and without RH0 backing
+ * until this succeeds, then publishes game admission for the selected slots.
+ * Clear clocks before replacing the slots or releasing their final owner.
+ */
+int dotr_practice_prepare_slots(const dotr_practice_assets_t *owner, uint32_t lease);
+void dotr_practice_clear_slot_clocks(const dotr_practice_assets_t *owner, uint32_t lease);
 
 /* Build a native header for an admitted stripped material. The caller owns
  * pass/depth/fog policy in base and caches the result until surface rebind. */

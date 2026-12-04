@@ -109,6 +109,16 @@ int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
                       output, capacity, written);
 }
 
+int dotr_retained_field_emit_prepared(const dotr_retained_field_mesh_t *mesh,
+                                      const dotr_model_vertex_t *vertices, const bool *visible,
+                                      const pvr_poly_hdr_t *const *materials, float viewport_y,
+                                      void *output, size_t capacity, size_t *written) {
+    if(!output || !written || ((uintptr_t)output & 31u) || (*written & 31u) || *written > capacity)
+        return -EINVAL;
+    return emit_bound(mesh->cache, vertices, visible, materials, 0.0f, 0.0f,
+                      viewport_y, output, capacity, written);
+}
+
 int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned slot,
                                 const pvr_poly_hdr_t *const *materials,
                                 dotr_field_project_t project, void *context,

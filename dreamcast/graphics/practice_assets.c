@@ -54,12 +54,14 @@ typedef struct dotr_practice_asset_state {
     dotr_model_reader_t reader;
     practice_member_t members[COUNT(practice_members)];
     practice_model_t models[COUNT(practice_models)];
+    pvr_chunk_cache_draw_t leader_geometry;
+    void *leader_cache_memory;
     dotr_model_verify_t verify;
     void *staging;
     uint32_t medium, read_generation, leases[FRAME_LEASES];
-    unsigned member, phase;
+    unsigned member, member_limit, model_limit, phase;
     int failure;
-    bool reader_leased, cancel_requested;
+    bool reader_leased, cancel_requested, with_leaders;
 } practice_state_t;
 
 static int fail(practice_state_t *state, int status) {
@@ -72,20 +74,41 @@ static void *allocate_input(size_t bytes) {
     return aligned_alloc(32, (bytes + 31u) & ~(size_t)31u);
 }
 
-int dotr_practice_assets_begin(dotr_practice_assets_t *owner, uint32_t medium, dotr_model_verify_t verify) {
+static int begin_assets(dotr_practice_assets_t *owner, uint32_t medium,
+                        dotr_model_verify_t verify, bool with_leaders) {
     if(!owner || !medium || !verify)
         return -EINVAL;
     practice_state_t *state = owner->state;
-    if(state)
-        return state->phase == READY && state->medium == medium ? 0 : -EBUSY;
+    if(state) {
+        const bool same = state->phase == READY && state->medium == medium &&
+                          state->with_leaders == with_leaders;
+        return same ? 0 : -EBUSY;
+    }
     state = allocate_input(sizeof(*state));
     if(!state)
         return -ENOMEM;
     memset(state, 0, sizeof(*state));
     state->verify = verify;
     state->medium = medium;
+    state->with_leaders = with_leaders;
+    state->member_limit = with_leaders ? COUNT(practice_members) : PRACTICE_STAGE_MEMBER_COUNT;
+    state->model_limit = with_leaders ? COUNT(practice_models) : PRACTICE_STAGE_MODEL_COUNT;
     owner->state = state;
     return 0;
+}
+
+int dotr_practice_assets_begin(dotr_practice_assets_t *owner, uint32_t medium, dotr_model_verify_t verify) {
+    return begin_assets(owner, medium, verify, false);
+}
+
+int dotr_practice_assets_begin_selected(dotr_practice_assets_t *owner, uint32_t medium,
+                                        dotr_model_verify_t verify, const int model_numbers[2]) {
+    if(!model_numbers)
+        return -EINVAL;
+    if(COUNT(practice_models) != PRACTICE_STAGE_MODEL_COUNT + 2u ||
+       model_numbers[0] != practice_leader_numbers[0] || model_numbers[1] != practice_leader_numbers[1])
+        return -ENOENT;
+    return begin_assets(owner, medium, verify, true);
 }
 
 static int upload_surface(pvr_txr_surface_t *out, const practice_member_plan_t *plan,
@@ -174,11 +197,67 @@ static dotr_practice_span_t member_span(const practice_state_t *state, unsigned 
     return (dotr_practice_span_t){state->members[member].memory, practice_members[member].extent.logical_bytes};
 }
 
+static int build_leader_geometry(practice_state_t *state) {
+    const dotr_practice_span_t vertex = member_span(state, PRACTICE_LEADER_VERTEX);
+    const dotr_practice_span_t polygon = member_span(state, PRACTICE_LEADER_POLYGON);
+    const dotr_model_node_sphere_t *root = dotr_practice_field_root(5);
+    if(!vertex.data || !polygon.data || !root || vertex.bytes % sizeof(uint32_t) ||
+       polygon.bytes % sizeof(uint16_t))
+        return -EBADMSG;
+    const pvr_chunk_model_t raw = {
+        .vertex_words = vertex.data, .vertex_word_count = vertex.bytes / sizeof(uint32_t),
+        .polygon_words = polygon.data, .polygon_word_count = polygon.bytes / sizeof(uint16_t),
+        .center = {root->center[0], root->center[1], root->center[2]}, .radius = root->radius,
+    };
+    pvr_chunk_model_view_t view;
+    pvr_chunk_model_plan_requirements_t index_need;
+    if(pvr_chunk_model_open(&raw, &view) < 0 || pvr_chunk_model_plan_query(&view, &index_need) < 0)
+        return -errno;
+
+    pvr_chunk_vertex_index_entry_t *index = malloc(index_need.vertex_index_bytes);
+    if(!index)
+        return -ENOMEM;
+    pvr_chunk_model_plan_t plan;
+    pvr_chunk_cache_requirements_t need;
+    int status = 0;
+    if(pvr_chunk_model_plan_build(&view, index, index_need.vertex_index_entries, &plan) < 0 ||
+       pvr_chunk_model_cache_query(&plan, &need) < 0) {
+        status = -errno;
+    } else {
+        state->leader_cache_memory = aligned_alloc(need.alignment, need.bytes);
+        if(!state->leader_cache_memory) {
+            status = -ENOMEM;
+        } else {
+            pvr_chunk_model_cache_t cache;
+            if(pvr_chunk_model_cache_build(&plan, state->leader_cache_memory, need.bytes, NULL, NULL, &cache) < 0 ||
+               pvr_chunk_model_cache_draw_prepare(&cache, &state->leader_geometry) < 0)
+                status = -errno;
+        }
+    }
+    free(index);
+    if(status)
+        return status;
+
+    /* The native cache keeps source indices and packets, with no raw
+     * stream borrow. Both leader slots share this one materialization. */
+    free(state->members[PRACTICE_LEADER_VERTEX].memory);
+    free(state->members[PRACTICE_LEADER_POLYGON].memory);
+    state->members[PRACTICE_LEADER_VERTEX].memory = NULL;
+    state->members[PRACTICE_LEADER_POLYGON].memory = NULL;
+    return 0;
+}
+
 static int bind_models(practice_state_t *state) {
-    for(unsigned i = 0; i < COUNT(practice_models); ++i) {
+    if(state->with_leaders) {
+        const int status = build_leader_geometry(state);
+        if(status < 0)
+            return status;
+    }
+    for(unsigned i = 0; i < state->model_limit; ++i) {
         const practice_model_plan_t *plan = &practice_models[i];
         practice_model_t *model = &state->models[i];
-        model->view.geometry = &state->members[plan->cache].geometry;
+        model->view.geometry = (plan->slot == 5 || plan->slot == 6) ?
+                               &state->leader_geometry : &state->members[plan->cache].geometry;
         model->view.skin = member_span(state, plan->skin);
         model->view.materials = member_span(state, plan->material);
         model->view.skeleton = state->members[plan->skeleton].memory;
@@ -222,7 +301,7 @@ int dotr_practice_assets_poll(dotr_practice_assets_t *owner, uint32_t medium) {
     const int result = load_member(state);
     if(result < 0)
         return result == -EAGAIN ? result : fail(state, result);
-    if(state->member < COUNT(practice_members))
+    if(state->member < state->member_limit)
         return -EAGAIN;
     const int binding = bind_models(state);
     if(binding < 0)
@@ -270,7 +349,7 @@ const dotr_practice_model_asset_t *dotr_practice_assets_model(const dotr_practic
     if(!owner || !find_lease(owner->state, lease))
         return NULL;
     const practice_state_t *state = owner->state;
-    for(unsigned i = 0; i < COUNT(practice_models); ++i) {
+    for(unsigned i = 0; i < state->model_limit; ++i) {
         if(practice_models[i].slot == slot)
             return &state->models[i].view;
     }
@@ -319,7 +398,8 @@ int dotr_practice_assets_close(dotr_practice_assets_t *owner) {
             return -EAGAIN;
     }
     free(state->staging);
-    for(unsigned i = 0; i < COUNT(practice_members); ++i) {
+    free(state->leader_cache_memory);
+    for(unsigned i = 0; i < state->member_limit; ++i) {
         if(practice_members[i].kind == PRACTICE_SURFACE)
             pvr_txr_surface_release(&state->members[i].surface);
         else

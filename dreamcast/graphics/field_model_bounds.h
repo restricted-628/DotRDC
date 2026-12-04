@@ -8,4 +8,8 @@
  * before making the slot visible. Leader and other sets have separate data. */
 const dotr_model_node_sphere_t *dotr_practice_field_root(unsigned slot);
 
+/* Full authored traversal, including the root and nodes with no exported
+ * joint. Return NULL for other sets. On refusal leave count unchanged. */
+const dotr_model_node_sphere_t *dotr_practice_field_nodes(unsigned slot, size_t *count);
+
 #endif

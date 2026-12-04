@@ -28,6 +28,13 @@ int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
                              float gs_x, float gs_y, float viewport_y,
                              void *output, size_t capacity, size_t *written);
 
+/* The asset owner has validated and pinned every header and the bound mesh.
+ * Check only the caller's mutable packet destination on each instance. */
+int dotr_retained_field_emit_prepared(const dotr_retained_field_mesh_t *mesh,
+                                      const dotr_model_vertex_t *vertices, const bool *visible,
+                                      const pvr_poly_hdr_t *const *materials, float viewport_y,
+                                      void *output, size_t capacity, size_t *written);
+
 /* Project each source vertex once per placed instance. The owner resolves
  * the live view, pose, light/fog and matching texture generation. */
 typedef int (*dotr_field_project_t)(const dotr_field_placement_t *placement,

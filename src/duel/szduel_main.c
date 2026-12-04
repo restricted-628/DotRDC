@@ -459,6 +459,7 @@ extern u16 D_00318116;
 #ifdef DOTR_DREAMCAST
 #include "../../dreamcast/graphics/field_placements.h"
 #include "../../dreamcast/graphics/field_stage_models.h"
+#include "../../dreamcast/graphics/field_marks.h"
 enum { FIELD_SIDE = 7, FIELD_CELLS = DOTR_FIELD_CAPACITY, FIELD_KINDS = 10 };
 
 typedef struct {
@@ -513,13 +514,53 @@ static u8 apply_stage_intensity(void) {
     return opacity;
 }
 
+static void apply_stage_map_color(u8 opacity, s64 mode) {
+    for (int row = 0; row < FIELD_SIDE; ++row) {
+        for (int col = 0; col < FIELD_SIDE; ++col)
+            SzDuel_SetMapAlpha(col, row, (s8)opacity);
+    }
+    if ((u64)mode < 2U)
+        SzDuel_InitMapColor(0, 0, 0);
+}
+
 int dotr_duel_prepare_retained_stage(void) {
     if (SzModel_GetDrawFlag(0) == 0)
         return 0;
-    if (SzGame_GetMode(1) == 1 && duelState.b[0xD57] >= 0x13)
+    const s64 mode = SzGame_GetMode(1);
+    if (mode == 1 && duelState.b[0xD57] >= 0x13)
         return -1;
-    apply_stage_intensity();
+    apply_stage_map_color(apply_stage_intensity(), mode);
     return 1;
+}
+
+static dotr_duel_mark_t field_mark(int col, int row, u8 map_alpha, Bgra color,
+                                  float height, u8 mode, u8 kind) {
+    return (dotr_duel_mark_t){
+        .position = {(col - 3) * 50.0f, height, (row - 3) * 50.0f},
+        .rgba = {(color.r * map_alpha) >> 7, (color.g * map_alpha) >> 7,
+                 (color.b * map_alpha) >> 7, color.a},
+        .alpha_mode = mode, .kind = kind,
+    };
+}
+
+int dotr_duel_capture_field_marks(dotr_duel_mark_t *out, size_t capacity) {
+    if (!out || capacity < DOTR_DUEL_MARK_CAPACITY)
+        return -1;
+    if (SzModel_GetDrawFlag(0) == 0)
+        return 0;
+    int count = 0;
+    for (int row = 0; row < FIELD_SIDE; ++row) {
+        for (int col = 0; col < FIELD_SIDE; ++col) {
+            const MapInfo *cell = SzDuel_GetMapInfo(col, row);
+            if (cell->Highlight.a)
+                out[count++] = field_mark(col, row, cell->mapAlpha, cell->Highlight,
+                                          -0.2f, cell->SelectionHighlightType, DOTR_DUEL_MARK_HIGHLIGHT);
+            if (cell->BorderOutline.a)
+                out[count++] = field_mark(col, row, cell->mapAlpha, cell->BorderOutline,
+                                          -0.1f, 1, DOTR_DUEL_MARK_BORDER);
+        }
+    }
+    return count;
 }
 
 int dotr_duel_capture_base_field(dotr_field_placement_t *out, size_t capacity) {
@@ -558,7 +599,9 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
 #endif
     u8 *player;
     u8 *state;
+#ifndef DOTR_DREAMCAST
     u32 opacity;
+#endif
     s32 x;
     s32 y;
     u8 alpha;
@@ -574,8 +617,8 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     Color_001AE5F0 background;
 #ifndef DOTR_DREAMCAST
     f32 scale;
-#endif
     s32 brightness;
+#endif
 
     state = duelState.b;
     player = duelState.b + duelState.s.turnOwner * 0x350;
@@ -598,14 +641,13 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     special.a = alpha;
     color = NULL;
 #ifdef DOTR_DREAMCAST
-    opacity = apply_stage_intensity();
+    apply_stage_map_color(apply_stage_intensity(), mode);
 #else
     opacity = (u8)SzEffect_GetBlackOutForDuel();
     scale = (f32)opacity / 128.0f;
     SzEffect_SetIntensityOnly(0, scale);
     SzEffect_SetIntensityOnly(1, scale);
     SzEffect_SetIntensityOnly(8, scale);
-#endif
     brightness = (u8)opacity;
     y = 0;
     do {
@@ -620,6 +662,7 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     if ((u64)mode < 2U) {
         SzDuel_InitMapColor(0, 0, 0);
     }
+#endif
     if (mode == 1 && state[0xD57] >= 0x13) {
         s32 row;
         s32 col;

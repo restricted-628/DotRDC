@@ -14,7 +14,7 @@ typedef struct {
 
 enum { DOTR_FIELD_CAPACITY = 49 };
 
-/* Apply the original stage gains before sampling slot draw state. Return 1
+/* Apply the original stage gains and board-color preamble. Return 1
  * when ready, 0 when hidden, or -1 when the highlighted stage needs its
  * separate composer. This performs no PVR work. */
 int dotr_duel_prepare_retained_stage(void);
