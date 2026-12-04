@@ -10,7 +10,19 @@ typedef struct {
     unsigned slot;
 } panel_quad_t;
 
+typedef struct { uint8_t u, v, width, height, x, y; } guide_tile_t;
+typedef struct {
+    guide_tile_t button, label;
+    uint8_t offset_x, offset_y;
+} guide_row_t;
+typedef struct {
+    guide_tile_t tile;
+    uint8_t center;
+} field_label_t;
+
 #include "duel_panel_layout.inc"
+#include "duel_guide_layout.inc"
+#include "duel_guide_assets.inc"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -48,10 +60,14 @@ static void set_overlay_context(pvr_poly_cxt_t *context) {
 int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,
                           const dotr_duel_window_view_t *windows,
                           const pvr_txr_surface_t *digits, unsigned digit_bank,
-                          const pvr_txr_surface_t *portraits, const int16_t portrait_rows[2]) {
+                          const pvr_txr_surface_t *portraits, const int16_t portrait_rows[2],
+                          const pvr_txr_surface_t *guide, unsigned button_bank) {
     if(!out || !windows || !digits || !portraits || !portrait_rows || digit_bank > 63 ||
        windows->first_bank > 2 || digit_bank / 16 == windows->first_bank ||
-       digit_bank / 16 == windows->first_bank + 1 ||
+       digit_bank / 16 == windows->first_bank + 1 || button_bank > 63 || button_bank == digit_bank ||
+       button_bank / 16 == windows->first_bank || button_bank / 16 == windows->first_bank + 1 ||
+       !guide || !guide->vram || guide->format != PVR_TXR_SURFACE_PAL4BPP ||
+       guide->width != DUEL_GUIDE_WIDTH || guide->height != DUEL_GUIDE_HEIGHT ||
        !digits->vram || digits->format != PVR_TXR_SURFACE_PAL4BPP || digits->width != 128 ||
        digits->height != 64 || !portraits->vram || portraits->format != PVR_TXR_SURFACE_ARGB1555 ||
        portraits->width != 128 || portraits->height != 32)
@@ -80,6 +96,15 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,
     context.txr.env = PVR_TXRENV_MODULATEALPHA;
     context.txr.uv_clamp = PVR_UVCLAMP_UV;
     pvr_poly_compile(&out->portraits, &context);
+    const unsigned guide_format = pvr_txr_surface_pvr_format(guide);
+    pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, guide_format | PVR_TXRFMT_4BPP_PAL(digit_bank),
+                     guide->width, guide->height, guide->vram, PVR_FILTER_NONE);
+    set_overlay_context(&context);
+    context.txr.env = PVR_TXRENV_REPLACE;
+    context.txr.uv_clamp = PVR_UVCLAMP_UV;
+    pvr_poly_compile(&out->guide_text, &context);
+    context.txr.format = guide_format | PVR_TXRFMT_4BPP_PAL(button_bank);
+    pvr_poly_compile(&out->guide_buttons, &context);
     memcpy(out->portrait_rows, portrait_rows, sizeof(out->portrait_rows));
     return 0;
 }
@@ -244,6 +269,11 @@ int dotr_duel_panel_append(const dotr_duel_panel_materials_t *materials,
         if(portraits[side] < 0)
             return -ENOENT;
     }
+    writer.slide = -(float)panels->slide;
+    const int backdrop = emit_layout(&writer, &field_backdrop[panels->side], 1, false);
+    if(backdrop < 0)
+        return backdrop;
+    writer.slide = panels->slide;
     for(unsigned side = 0; side < 2; ++side) {
         const int status = emit_player(&writer, &panels->panels[side], side,
                                         side == panels->side, portraits[side]);
@@ -252,4 +282,70 @@ int dotr_duel_panel_append(const dotr_duel_panel_materials_t *materials,
     }
     *written = writer.used;
     return 0;
+}
+
+static int emit_guide_frame(panel_writer_t *writer, const panel_quad_t *quads, size_t count,
+                            float x, float y) {
+    for(size_t i = 0; i < count; ++i) {
+        panel_quad_t moved = quads[i];
+        moved.x += x;
+        moved.y += y;
+        const int status = emit_layout(writer, &moved, 1, false);
+        if(status < 0)
+            return status;
+    }
+    return 0;
+}
+
+static int emit_guide_tile(panel_writer_t *writer, guide_tile_t tile, float x, float y,
+                            const pvr_poly_hdr_t *header) {
+    if(!tile.width)
+        return 0;
+    const unsigned u = tile.u * 16, v = tile.v * 16;
+    const panel_quad_t q = {x + tile.x, y + tile.y, tile.width, tile.height,
+                           {u, v, u + tile.width * 16, v + tile.height * 16},
+                            0xffffffffu, 0xffffffffu, 0};
+    return emit_quad(writer, q, header, 1.0f / (16 * DUEL_GUIDE_WIDTH),
+                     1.0f / (16 * DUEL_GUIDE_HEIGHT));
+}
+
+int dotr_duel_guide_append(const dotr_duel_panel_materials_t *materials,
+                          const dotr_duel_player_panels_t *panels, void *packets,
+                          size_t capacity, size_t *written) {
+    if(!materials || !panels || !packets || !written || *written > capacity ||
+       (((uintptr_t)packets | *written) & 31u) || panels->side >= 2 || panels->slide >= 128 ||
+       panels->guide_variant < -1 || panels->guide_variant >= (int)COUNT(guide_rows) ||
+       panels->field_kind >= COUNT(field_labels))
+        return -EINVAL;
+
+    panel_writer_t writer = {materials, NULL, packets, capacity, *written, -(float)panels->slide};
+    const float left = panels->side ? 538 : 6;
+    const float top = 336;
+    const panel_quad_t *frame = panels->side ? guide_right : guide_left;
+    _Static_assert(COUNT(guide_right) == COUNT(guide_left), "paired guide frames");
+    int status = emit_guide_frame(&writer, frame, COUNT(guide_left), left, top);
+    if(status < 0)
+        return status;
+    if(panels->guide_variant >= 0) {
+        const guide_row_t *rows = guide_rows[panels->guide_variant];
+        for(unsigned i = 0; i < 4; ++i) {
+            const float y = top + 4 + i * 22;
+            status = emit_guide_tile(&writer, rows[i].button, left + 14 + rows[i].offset_x,
+                                     y + rows[i].offset_y, &materials->guide_buttons);
+            if(!status)
+                status = emit_guide_tile(&writer, rows[i].label, left + 40, y, &materials->guide_text);
+            if(status < 0)
+                return status;
+        }
+    }
+    const float field = panels->side ? 6 : 538;
+    status = emit_guide_frame(&writer, field_frame, COUNT(field_frame), field, top);
+    if(!status) {
+        const field_label_t *label = &field_labels[panels->field_kind];
+        status = emit_guide_tile(&writer, label->tile, field + 48 - label->center, top + 67,
+                                 &materials->guide_text);
+    }
+    if(!status)
+        *written = writer.used;
+    return status;
 }

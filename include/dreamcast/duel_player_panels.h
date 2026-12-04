@@ -13,7 +13,8 @@ typedef struct {
 
 typedef struct {
     dotr_duel_player_panel_t panels[2];
-    uint8_t side, slide;
+    uint8_t side, slide, field_kind;
+    int8_t guide_variant;
 } dotr_duel_player_panels_t;
 
 /* Read the same two PICMINI selectors as SzText_LoadMerge(5/6) without

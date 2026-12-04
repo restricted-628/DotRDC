@@ -252,7 +252,8 @@ def run():
                        dest/"title_chunks.h"))
         inputs.extend(dest/name for name in ("title_roses.generated.h", "title_draw.generated.h",
                                                "title_rose_ranges.generated.h", "loading.generated.h",
-                                               "duel_panel_layout.inc"))
+                                               "duel_panel_layout.inc", "duel_guide_assets.inc",
+                                               "duel_guide_extent.inc", "duel_guide_layout.inc"))
         for component in ("graphics", "storage"):
             inputs.extend(p for p in (ROOT/"dreamcast"/component).glob("*")
                           if p.suffix in (".h", ".inc"))

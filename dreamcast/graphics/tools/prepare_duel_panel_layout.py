@@ -8,7 +8,7 @@ from cook_practice import ELF
 from monster_inventory import digest, image_reader
 
 
-def layout(read):
+def layout(read, guide_only=False):
     def sprite(address):
         slot, _, x0, y0, x1, y1 = struct.unpack("<BB4H", read(address, 10))
         if slot not in (6, 7) or not (0 <= x0 < x1 <= 256 and 0 <= y0 < y1 <= 256):
@@ -68,6 +68,38 @@ def layout(read):
     lines = ["/* Private generated authored graphics layout. */"]
     white = 0xFFFFFFFF
     m_left, m_right, m_top, m_bottom = read(0x2BE9C0, 4)
+    if guide_only:
+        first = 59 + 3 * 9
+        left, right, top, bottom = read(0x2BE9C0 + 3 * 4, 4)
+        icon_width, _ = dimensions(first, 9, 18)
+        decoration = icon(49)
+        deco_x = left + (icon_width - left - right) // 2 - width(decoration) // 2
+        deco_y = top - read(0x2BE9F8 + 2, 1)[0]
+
+        def guide_frame(x, y, row_count, side, decorated):
+            w, h = dimensions(first, 9, row_count)
+            half = (h - top - bottom) // 2
+            if side is not None:
+                colors = read(0x2BE840 + side * 8, 8)
+                outer, center = (header_color(colors[i:i + 4]) for i in (0, 4))
+                if outer >> 24 != 255 or center >> 24 != 255:
+                    raise ValueError("unexpected translucent guide gradient")
+                yield quad((x + left, y + top, w - left - right, half), top=outer, bottom=center)
+                yield quad((x + left, y + top + half, w - left - right, half), top=center, bottom=outer)
+            yield from frame_parts(first, x, y, 9, row_count)
+            if decorated:
+                yield art(decoration, x + deco_x, y + deco_y)
+
+        group("guide_left", guide_frame(0, 0, 18, 0, True))
+        group("guide_right", guide_frame(0, 0, 18, 1, True))
+        group("field_frame", (*guide_frame(0, 0, 18, None, True),
+                              *guide_frame(0, 64, 2, 5, False)))
+        group("field_backdrop", (
+            quad((x + 2, 338, 92, 62), top=header_color(read(0x2BE844 + side * 8, 4)))
+            for side, x in enumerate((538, 6))
+        ))
+        return "\n".join(lines) + "\n"
+
     pw, ph = dimensions(59, 37, 13)
     inside_w = pw - m_left - m_right
     half = (ph - m_top - m_bottom) // 2

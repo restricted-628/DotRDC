@@ -1,14 +1,19 @@
 #include "duel_window_media.h"
 #include "duel_panel_ranges.h"
+#include "duel_guide_assets.inc"
+#include "duel_guide_extent.inc"
 
 #include <dc/sq.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
+static const char duel_guide_path[] = "UI/DUELGUID.PVR";
 static const int16_t practice_portrait_rows[2] = {60, 0};
 _Static_assert((unsigned)DOTR_DUEL_PANEL_STAGING_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
                "one scratch serves both named HUD files");
+_Static_assert((unsigned)DUEL_GUIDE_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
+               "guide reuses the existing HUD staging allocation");
 _Static_assert(sizeof(((dotr_duel_window_media_t *)0)->digit_palette) ==
                DOTR_DUEL_PANEL_PALETTE_BYTES, "digit palette size");
 
@@ -32,9 +37,11 @@ int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t mediu
 }
 
 int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint32_t medium,
-                                         unsigned first_bank, unsigned digit_bank,
+                                         unsigned first_bank, unsigned digit_bank, unsigned button_bank,
                                          const int16_t portrait_rows[2]) {
-    if(!portrait_rows || first_bank > 2 || digit_bank > 63 ||
+    if(!portrait_rows || first_bank > 2 || digit_bank > 63 || button_bank > 63 ||
+       digit_bank == button_bank || button_bank / 16 == first_bank ||
+       button_bank / 16 == first_bank + 1 ||
        digit_bank / 16 == first_bank || digit_bank / 16 == first_bank + 1)
         return -EINVAL;
     if(memcmp(portrait_rows, practice_portrait_rows, sizeof(practice_portrait_rows)))
@@ -43,12 +50,13 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
     if(!status) {
         owner->with_panels = true;
         owner->digit_bank = digit_bank;
+        owner->button_bank = button_bank;
     }
     return status;
 }
 
 static unsigned media_chunks(const dotr_duel_window_media_t *owner) {
-    return DOTR_DUEL_HUD_CHUNKS + (owner->with_panels ? DOTR_DUEL_PANEL_RANGE_COUNT : 0);
+    return DOTR_DUEL_HUD_CHUNKS + (owner->with_panels ? DOTR_DUEL_PANEL_RANGE_COUNT + 1 : 0);
 }
 
 static int release_chunk(dotr_duel_window_media_t *owner) {
@@ -65,21 +73,18 @@ static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t veri
         return dotr_duel_hud_begin(&owner->reader, owner->chunk, owner->staging,
                                    DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
     const unsigned member = owner->chunk - DOTR_DUEL_HUD_CHUNKS;
+    if(member == DOTR_DUEL_PANEL_RANGE_COUNT)
+        return dotr_model_begin(&owner->reader, duel_guide_path, DUEL_GUIDE_BYTES,
+                                &duel_guide_extent, owner->staging,
+                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
     return dotr_model_begin(&owner->reader, dotr_duel_panel_path, DOTR_DUEL_PANEL_FILE_BYTES,
                             &dotr_duel_panel_ranges[member], owner->staging,
                             DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
 }
 
-static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const void *data,
-                         size_t bytes) {
-    if(member == DOTR_DUEL_PANEL_PALETTE) {
-        memcpy(owner->digit_palette, data, DOTR_DUEL_PANEL_PALETTE_BYTES);
-        return 0;
-    }
-    const bool digits = member == DOTR_DUEL_PANEL_DIGITS;
-    pvr_txr_surface_t *surface = digits ? &owner->digits : &owner->portraits;
-    const pvr_txr_surface_format_t format = digits ? PVR_TXR_SURFACE_PAL4BPP : PVR_TXR_SURFACE_ARGB1555;
-    if(pvr_txr_surface_alloc(surface, 128, digits ? 64 : 32, format, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+static int upload_panel_surface(pvr_txr_surface_t *surface, unsigned width, unsigned height,
+                                pvr_txr_surface_format_t format, const void *data, size_t bytes) {
+    if(pvr_txr_surface_alloc(surface, width, height, format, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
     if(!sq_lock(surface->vram))
         return errno ? -errno : -EIO;
@@ -88,6 +93,20 @@ static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const
     sq_wait();
     sq_unlock();
     return status;
+}
+
+static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const void *data,
+                         size_t bytes) {
+    if(member == DOTR_DUEL_PANEL_RANGE_COUNT)
+        return upload_panel_surface(&owner->guide, DUEL_GUIDE_WIDTH, DUEL_GUIDE_HEIGHT,
+                                    PVR_TXR_SURFACE_PAL4BPP, data, bytes);
+    if(member == DOTR_DUEL_PANEL_PALETTE) {
+        memcpy(owner->digit_palette, data, DOTR_DUEL_PANEL_PALETTE_BYTES);
+        return 0;
+    }
+    if(member == DOTR_DUEL_PANEL_DIGITS)
+        return upload_panel_surface(&owner->digits, 128, 64, PVR_TXR_SURFACE_PAL4BPP, data, bytes);
+    return upload_panel_surface(&owner->portraits, 128, 32, PVR_TXR_SURFACE_ARGB1555, data, bytes);
 }
 
 static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
@@ -172,7 +191,8 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
         return status;
     if(!owner->panel_materials_ready) {
         status = dotr_duel_panel_bind(&owner->panel_materials, &next.windows, &owner->digits,
-                                      owner->digit_bank, &owner->portraits, practice_portrait_rows);
+                                      owner->digit_bank, &owner->portraits, practice_portrait_rows,
+                                      &owner->guide, owner->button_bank);
         if(status < 0) {
             dotr_duel_windows_release(&owner->assets, next.windows.generation);
             return status;
@@ -186,8 +206,9 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
 
 int dotr_duel_window_media_record_panels(dotr_duel_window_media_t *owner, uint32_t medium,
                                          void *packets, size_t capacity, size_t *written,
-                                         dotr_duel_panel_frame_t *frame) {
-    if(!owner || !packets || !written || !frame || *written > capacity ||
+                                         dotr_duel_panel_frame_t *frame,
+                                         dotr_duel_player_panels_t *capture) {
+    if(!owner || !capture || !packets || !written || !frame || *written > capacity ||
        (((uintptr_t)packets | *written) & 31u))
         return -EINVAL;
     if(!dotr_duel_player_panels_mode_draw())
@@ -202,6 +223,7 @@ int dotr_duel_window_media_record_panels(dotr_duel_window_media_t *owner, uint32
         status = dotr_duel_panel_append(next.materials, &captured, packets, capacity, written);
         if(!status) {
             *frame = next;
+            *capture = captured;
             return 1;
         }
     }
@@ -214,11 +236,12 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
     if(!owner || !frame || !owner->with_panels || frame->materials != &owner->panel_materials)
         return -EINVAL;
     int status = dotr_duel_windows_activate(&owner->assets, frame->windows.generation);
-    if(status < 0 || owner->digit_palette_active)
+    if(status < 0 || owner->panel_palettes_active)
         return status;
-    if(pvr_set_pal_entries(owner->digit_bank * 16, owner->digit_palette, 16) < 0)
+    if(pvr_set_pal_entries(owner->digit_bank * 16, owner->digit_palette, 16) < 0 ||
+       pvr_set_pal_entries(owner->button_bank * 16, duel_guide_button_palette, 16) < 0)
         return errno ? -errno : -EIO;
-    owner->digit_palette_active = true;
+    owner->panel_palettes_active = true;
     return 0;
 }
 
@@ -248,8 +271,9 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
     if(status == 0) {
         pvr_txr_surface_release(&owner->digits);
         pvr_txr_surface_release(&owner->portraits);
+        pvr_txr_surface_release(&owner->guide);
         owner->with_panels = false;
-        owner->digit_palette_active = false;
+        owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;
         owner->generation = 0;
         owner->failure = 0;

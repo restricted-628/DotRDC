@@ -972,6 +972,8 @@ void dotr_duel_player_panel_portraits(int16_t rows[2]) {
         rows[side] = panel_portrait_row(side);
 }
 
+static int duel_command_guide_choice(void);
+
 int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out) {
     if (!out)
         return -1;
@@ -994,6 +996,9 @@ int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out) {
             panel->spells = SzDuel_GetUnitSpellCount(side);
         }
     }
+    const struct DotrWindowSide *side = &window->sides[window->side];
+    captured.guide_variant = duel_command_guide_choice();
+    captured.field_kind = SzDuel_GetField(side->x, side->y);
     *out = captured;
     return 1;
 }
@@ -1779,6 +1784,18 @@ extern Entry_001B3100 D_00291180[];
 extern u8 Player_GameState;
 #pragma opt_propagation reset
 
+#ifdef DOTR_DREAMCAST
+static int duel_command_guide_choice(void) {
+    State_001B3100 *state = (State_001B3100 *)duelState.b;
+    State_001B3100 *player = (State_001B3100 *)(duelState.b + WhoGoesFirst * 0x350);
+    s32 choice = -1;
+    s32 value, otherValue;
+
+#include "duel_command_guide_choice.inc"
+    return choice;
+}
+#endif
+
 /* Draws the button guide for side `side` at (left, top): which commands the square under the cursor allows. */
 s32 lSzDuel_DrawWindow_CommandGuide_Pipe(s32 packet, s32 side, s64 left, s64 top) {
     extern s32 lSzDuel_DrawWindow_Icon_Pipe();
@@ -1786,8 +1803,10 @@ s32 lSzDuel_DrawWindow_CommandGuide_Pipe(s32 packet, s32 side, s64 left, s64 top
     WINDOW_EE(extern void *SzMsg_GetInfo();)
     WINDOW_EE(extern s32 SzDuel_GetMapMovable();)
     WINDOW_EE(extern s32 SzMsg_DrawRatioX_Pipe(s32, s32, s32, s32, f32, f32, s32, void (*)(void));)
+#ifndef DOTR_DREAMCAST
     State_001B3100 *state;
     State_001B3100 *player;
+#endif
     s32 choice;
     s32 x;
     s32 y;
@@ -1795,129 +1814,29 @@ s32 lSzDuel_DrawWindow_CommandGuide_Pipe(s32 packet, s32 side, s64 left, s64 top
     s32 count;
     s32 text;
     Entry_001B3100 *entry;
+#ifndef DOTR_DREAMCAST
     s32 value;
     s32 otherValue;
+#endif
     Text_001B3100 *info;
     s32 graphic;
     s32 entryX;
     s32 entryY;
     f32 scale;
 
+#ifndef DOTR_DREAMCAST
     state = (State_001B3100 *)duelState.b;
     player = (State_001B3100 *)(duelState.b + WhoGoesFirst * 0x350);
+#endif
     x = (s32)left + 4;
     y = (s32)top + 4;
     choice = -1;
     packet = lSzDuel_DrawWindow_Frame_Pipe(packet, side, 2, 3, left, top, 9, 0x12, 1);
-    switch (Player_GameState) {
-    case 0x18:
-        if (state->card != NULL) {
-            value = Ta_IsUnitControl(state->card->x, state->card->y);
-            if (state->player == value) {
-                if (state->card->y == 0) {
-                    value = SzDuel_GetDeckCount(state->player);
-                    otherValue = SzDuel_GetHandCount(state->player);
-                    if (player->flags.bit0 && value + otherValue > 0) {
-                        if (state->card->flags.bit0) {
-                            choice = 3;
-                        } else {
-                            choice = 1;
-                        }
-                    } else if (otherValue != 0) {
-                        if (state->card->flags.bit0) {
-                            choice = 4;
-                        } else {
-                            choice = 2;
-                        }
-                    } else {
-                        if (state->card->flags.bit0) {
-                            choice = 11;
-                        } else {
-                            choice = 10;
-                        }
-                    }
-                } else {
-                    if (state->card->flags.bit0) {
-                        choice = 11;
-                    } else {
-                        choice = 10;
-                    }
-                }
-            } else {
-                value = 0;
-                if (state->card->y > 0) {
-                    value = Ta_IsUnitHide((s32)state->card, state->player);
-                }
-                choice = value == 0 ? 11 : 0;
-            }
-        } else {
-            choice = 0;
-        }
-        break;
-    case 0x1D:
-        if (state->card->y == 0) {
-            choice = 5;
-            if (state->other != NULL && state->other != state->card) {
-                value = Ta_IsUnitControl(state->other->x, state->other->y);
-                if (state->player == value) {
-                    choice = 6;
-                }
-            }
-        } else {
-            if (state->other != NULL) {
-                if (state->other == state->card) {
-                    if (state->card->flags.bit4) {
-                        choice = 13;
-                    } else {
-                        choice = 12;
-                    }
-                } else {
-                    value = Ta_IsUnitControl(state->other->x, state->other->y);
-                    if (state->player == value) {
-                        choice = 14;
-                    } else {
-                        choice = 15;
-                    }
-                }
-            } else {
-                choice = 5;
-            }
-        }
-        break;
-    case 0x3E:
-        if (SzDuel_GetMapMovable(player->x, player->y) == 0) {
-            choice = 7;
-        }
-        break;
-    case 0x43:
-        choice = 8;
-        break;
-    case 0x53:
-        choice = 17;
-        break;
-    case 0x46:
-        choice = 9;
-        break;
-    case 0x29:
-    case 0x25:
-        choice = 18;
-        break;
-    case 0x2D:
-        if (state->state.bit3) {
-            choice = 16;
-        } else {
-            choice = 17;
-        }
-        break;
-    case 0x30:
-        if (SzView_InqRequest(-1, -1) == NULL) {
-            choice = 19;
-        }
-        break;
-    case 0x63:
-        choice = 20;
-        break;
-    }
+#ifdef DOTR_DREAMCAST
+    choice = duel_command_guide_choice();
+#else
+#include "duel_command_guide_choice.inc"
+#endif
     if (choice < 0) {
         return packet;
     }

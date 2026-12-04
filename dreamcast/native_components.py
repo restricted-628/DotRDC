@@ -71,6 +71,20 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     panel_layout_hash = digest(panel_layout)
     if panel_layout_hash != "142acd6917e7b509903caf8a37290b5b52c6d51c40225860b20dfef29c104f65":
         raise ValueError("duel panel layout does not match the authored NTSC-U table")
+    guide_cooker = Path("dreamcast/graphics/tools/cook_duel_guide.py")
+    guide_layouts = dest / "duel_guide"
+    subprocess.run([sys.executable, "-B", guide_cooker, original_disc.resolve(strict=True),
+                    guide_layouts], cwd=root, check=True)
+    generated.extend((guide_cooker, Path("dreamcast/graphics/tools/cook_duel_panels.py")))
+    for name, sha in (
+        ("duel_guide_assets.inc", "a9607e8ca6c03ccd58de95454a7910b7b464a645a3f2e8e25decc12c90f86a99"),
+        ("duel_guide_extent.inc", "08e0ab6488cc057c2cff4a923c660f2c4be635aff402fc4dfa6335f31e87c23f"),
+        ("duel_guide_layout.inc", "31c55b61eec2d6cff05003dce70c56f97322c2c730f7acad441ab9f22bef629f"),
+    ):
+        source = guide_layouts / name
+        if digest(source) != sha:
+            raise ValueError(f"unapproved duel guide generated input: {name}")
+        shutil.copyfile(source, dest / name)
     disc.update({
         "MODEL/TROSES.BIN": digest(package),
         "MODEL/TITLESTA.BIN": "4dc0c0bfbc76c502161500d4f75a6f38172e9d7d176e5b796b4660a2fa8f86a3",
