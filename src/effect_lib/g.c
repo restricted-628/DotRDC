@@ -178,13 +178,10 @@ void GVec2RotMat_Z(void *matrix, f32 *vector) {
     RhGeom_RotXYZMatrix((s32)matrix, (u32 *)&rotationY);
 }
 
+#ifndef DOTR_DREAMCAST
 /* The centre of triangle (a, b, c) into `out`. */
-#ifdef DOTR_DREAMCAST
-void GGet_TriangleCenter(void *out, void *a, void *b, void *c) {
-#else
 void GGet_TriangleCenter(float *out, float *a, float *b, float *c)
 {
-#endif
     float v[2][4];
 
     sceVu0AddVector(v[0], a, b);
@@ -193,6 +190,7 @@ void GGet_TriangleCenter(float *out, float *a, float *b, float *c)
     sceVu0ScaleVector(v[1], v[1], 0.33333334f);
     sceVu0AddVector(out, v[1], v[0]);
 }
+#endif
 
 /* 1 until `value` passes `end`, then falling from 1 as it nears `start` (a fade-out ramp). */
 f32 GCalc_Decrease(f32 value, f32 start, f32 end) {

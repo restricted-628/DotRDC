@@ -191,6 +191,16 @@ void dotr_geom_transform_current_ftrv(void *out, const void *src, int count) {
     shz_xmtrx_load_4x4(&saved);
 }
 
+/* Keep the authored midpoint and displacement rounding for all four
+ * lanes. The caller's output may overlap any of the input vectors. */
+void GGet_TriangleCenter(void *out, void *a, void *b, void *c) {
+    const shz_vec4_t midpoint = shz_vec4_scale(
+        shz_vec4_add(load_shz_vector(a), load_shz_vector(b)), 0.5f);
+    const shz_vec4_t third = shz_vec4_scale(
+        shz_vec4_sub(load_shz_vector(c), midpoint), 0.33333334f);
+    store_shz_vector(out, shz_vec4_add(third, midpoint));
+}
+
 void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {
     dotr_geom_transform_batch(out, matrix, src, 1);
 }
