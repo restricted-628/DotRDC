@@ -98,6 +98,11 @@ s32 lRhModelCpu_SetupGlobal(s32 withLight) {
 #endif
     spr->f5C = 1.0f;
     RhView_GetFogParameter(&near, &far, &c, &d, e);
+#ifdef DOTR_DREAMCAST
+    const dotr_model_alpha_view_t view = dotr_model_alpha_view(spr->fF8, near, far, withLight, 0, 0);
+    spr->f110 = view.fog_offset;
+    spr->f114 = view.fog_slope;
+#else
     if (withLight != 0) {
         spr->f110 = 255.0f * far / (far - near);
         spr->f114 = 255.0f / (far - near);
@@ -105,6 +110,7 @@ s32 lRhModelCpu_SetupGlobal(s32 withLight) {
         spr->f110 = 255.0f;
         spr->f114 = 0.0f;
     }
+#endif
     return 1;
 }
 
@@ -577,12 +583,7 @@ s8 lRhModelCpu_CalcSharedPoint(s32 arg0, s32 *arg1) {
         spr->in[1] = rec->y;
         spr->in[2] = rec->z;
 #ifdef DOTR_DREAMCAST
-        f32 v[4];
-        dotr_transform(cpu_loaded,src,v);
-        /* Preserve the source halfword range for the SH-4 float conversion. */
-        register f32 weight = (f32)rec->weight / 4096.0f;
-        for (int j = 0; j < 4; ++j)
-            sum[j] += v[j] * weight;
+        dotr_model_alpha_accumulate(sum, src, cpu_loaded, rec->weight);
 #else
         wgt = rec->weight;
         asm {

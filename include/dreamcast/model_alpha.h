@@ -15,6 +15,17 @@ typedef struct {
     float s, t, q;
 } dotr_model_alpha_vertex_t;
 
+/* Match the authored CPU fog offset order. Origin is zero for the original
+ * GS-space matrix and is added only if the retained projection removed it. */
+dotr_model_alpha_view_t dotr_model_alpha_view(float far_depth, float fog_near,
+                                               float fog_far, int with_fog,
+                                               float origin_x, float origin_y);
+
+/* Accumulate one Compact influence in authored order. Both the input point
+ * and the result are homogeneous four-float records. */
+void dotr_model_alpha_accumulate(float sum[4], const float position[4],
+                                  const float local_to_screen[16], uint16_t weight);
+
 /* Divide homogeneous XYZ in place and preserve W. GS origin is added
  * for the authored XY guard and fixed-point conversion if the caller's
  * matrix removed it. UVs are the original signed 12-bit-fraction values.

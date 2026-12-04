@@ -187,7 +187,8 @@ def run():
         obj = dest / path.with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         flags = compile_flags.copy()
-        if path.as_posix() == "src/sdk/dreamcast/vu0_vectors.c":
+        if path.as_posix() in (
+                "src/sdk/dreamcast/vu0_vectors.c", "src/render/dotr_model_alpha.c"):
             headers = args.sh4zam_headers
             if headers is None and args.kos_base is not None:
                 sdk_headers = args.kos_base / "addons/libsh4zam/upstream/include"
