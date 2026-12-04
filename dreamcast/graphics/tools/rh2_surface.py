@@ -1,0 +1,81 @@
+"""Cook RH2/PSMT8 into losslessly sampled PVR ARGB1555 surfaces on the host."""
+from functools import lru_cache
+import struct
+from monster_inventory import digest, extent, words
+
+
+@lru_cache(maxsize=None)
+def storage_order(width, height):
+    if any(n < 16 or n > 1024 or n & (n - 1) for n in (width, height)):
+        raise ValueError("unsupported RH2 dimensions")
+    paged = width % 128 == 0 and height % 64 == 0
+    stride = 128 if paged else width
+    side = min(width, height)
+    spread = [sum(((i >> bit) & 1) << (2 * bit) for bit in range(10))
+              for i in range(side)]
+    order = [0] * (width * height)
+    for y in range(height):
+        for x in range(width):
+            u, v = (x % 128, y % 64) if paged else (x, y)
+            page = (y // 64 * (width // 128) + x // 128) * 8192 if paged else 0
+            block = (v & ~15) * stride + (u & ~15) * 2
+            column = (((v & ~3) // 2 + (v & 1)) & 7) * 2 * stride
+            column += ((u + (((v + 2) // 4 & 1) * 4)) & 7) * 4
+            byte = (v // 2 & 1) + (u // 4 & 2)
+            square = (x // side + y // side) * side * side
+            order[square + 2 * spread[x % side] + spread[y % side]] = page + block + column + byte
+    if sorted(order) != list(range(width * height)):
+        raise ValueError("RH2 addressing is not a permutation")
+    return order
+
+
+def raster(record, width, height):
+    palette_at, _, packets_at = words(record, 24, 3)
+    palette = struct.unpack('<256H', extent(record, palette_at + 96, 512))
+    native = []
+    for index in range(256):
+        color = palette[(index & ~24) | ((index & 8) << 1) | ((index & 16) >> 1)]
+        native.append(struct.pack('<H', (color & 0x83e0) | (color & 31) << 10 | (color >> 10 & 31)))
+    pixels = bytearray()
+    for pos in range(0, width * height, 8192):
+        size = min(8192, width * height - pos)
+        pixels.extend(extent(record, packets_at + 96, size))
+        packets_at += size + 96
+    return b''.join(native[pixels[pos]] for pos in storage_order(width, height))
+
+
+def representation(raw, width, height, point_only):
+    # In twiddle order each consecutive 8 bytes already has the hardware's
+    # TL, BL, TR, BR ordering for a single ARGB1555 codebook vector.
+    blocks = [raw[n:n+8] for n in range(0, len(raw), 8)]
+    colors = sorted(set(struct.iter_unpack('<H', raw)))
+    identity = digest(raw)
+    options = []
+    def add(name, data, entries, bias, w, h):
+        options.append((dict(format=name, payload_bytes=len(data), codebook_entries=entries,
+                             index_base=bias, sample_address_bias=-bias * 8, width=w, height=h,
+                             upload_bytes=(len(data)+31)//32*32,
+                             sector_bytes=(len(data)+2047)//2048*2048), data))
+
+    def encode(name, vectors, samples, w, h):
+        for entries in dict.fromkeys((256, (len(vectors)+3)//4*4)):
+            base = 256 - entries
+            ids = {block: base+i for i, block in enumerate(vectors)}
+            indices = bytes(ids[block] for block in samples)
+            book = b''.join(vectors).ljust(8*entries, b'\0')
+            if b''.join(book[8*(i-base):8*(i-base+1)] for i in indices) != b''.join(samples):
+                raise ValueError("VQ round trip")
+            add(name, book+indices, entries, base, w, h)
+
+    add("twiddled-argb1555", raw, 0, 0, width, height)
+    vectors = sorted(set(blocks))
+    if len(vectors) <= 256:
+        encode("vq-argb1555", vectors, blocks, width, height)
+    private_possible = len(colors) <= 256 and max(width, height) <= 512
+    if point_only and private_possible:
+        samples = [raw[i:i+2]*4 for i in range(0,len(raw),2)]
+        encode("private-colour-vq", sorted(set(samples)), samples, width*2, height*2)
+    desc, payload = min(options, key=lambda opt: (opt[0]['upload_bytes'], opt[0]['sector_bytes']))
+    return payload, dict(**desc, decoded_sha256=identity, exact_vectors=len(vectors),
+                         exact_colors=len(colors), private_point_only_eligible=point_only and private_possible,
+                         candidates=[o for o,_ in options], logical_width=width, logical_height=height)
