@@ -138,13 +138,29 @@ def convert(source, pool):
                              opaque=t['opaque'], bindings=states, motion=tracks.get(t['index']),
                              payload=pool.put(data), layout=layout))
     skeleton = Skeleton(body)
-    streams, vertices, skins, groups = mesh(body,h,skeleton,textures)
+    streams, vertices, skins, groups, inherited, subtract = mesh(body,h,skeleton,textures)
     if not vertices or len(groups) == 0:
         raise ValueError("empty mesh")
     nodes = b''.join(struct.pack('<iHH3f3i3f',parent,flags,joint,*scale,*rot,*pos)
                      for parent,scale,flags,joint,rot,pos in skeleton.nodes)
     ranges = {name:pool.put(data) for name,data in zip(
         ('vertex','polygon','skin','material'),streams,strict=True)}
+    blend_variants = None
+    if inherited:
+        # No default geometry for an ambiguous material. The caller must
+        # select the inherited source blend state before opening a view.
+        alternative = bytearray(streams[1])
+        for at,_ in inherited:
+            struct.pack_into('<H',alternative,2*at,17 | (4*8+1)<<8)
+        blend_variants = dict(src_alpha_inverse_src_alpha=ranges.pop('polygon'),
+                              src_alpha_one=pool.put(alternative),
+                              affected_draws=[draw for _,draw in inherited])
+    composition = None
+    if subtract:
+        if inherited:
+            raise ValueError("combined scene-inherited blend and destination inversion")
+        composition = dict(operation='destination-minus-source-times-alpha',
+                           affected_draws=subtract, polygon=ranges.pop('polygon'))
     ranges['skeleton'] = pool.put(nodes)
     # Per-joint local position bounds enclose every influence. At the live
     # pose SH4ZAM can transform these boxes and union them; normalized
@@ -168,6 +184,8 @@ def convert(source, pool):
     return dict(rh0_sha256=digest(body), rh0_bytes=len(body), vertices=len(vertices),
                 strips=len(groups), triangles=sum(g[3]-2 for g in groups),
                 joint_position_bounds=bounds, nodes=len(skeleton.nodes),
+                inherited_blend=blend_variants, composition=composition,
+                bind_bounds=[[op(v[k] for v in vertices) for k in range(3)] for op in (min,max)],
                 translation_factor=skeleton.factor, streams=ranges, surfaces=surfaces,
                 draws=[dict(texture=s, material=m, section=k, corners=n,
                             weighted=w, binding=a) for s,m,k,n,w,a in groups], motions=clips)
@@ -240,13 +258,21 @@ def build(iso_path, out, monster_ids, campaign):
         monster_sha = archive_digest.hexdigest()
         if monster_sha != MONSTER:
             raise ValueError("unexpected retail MONSTER archive")
+        card_numbers = {}
+        for old,physical in enumerate(struct.unpack('<854H',read(0x2cd8a0,1708))):
+            if old==0x2e1:
+                physical=0x29f
+            elif physical==0x29f:
+                continue
+            if physical<683:
+                card_numbers.setdefault(physical,[]).append(old)
         for ordinal in monster_ids:
             if not 0 <= ordinal < 683:
                 raise ValueError("invalid monster ordinal")
             slot_data = iso.read(lba+ordinal*512,1<<20)
             if digest(slot_data) != slot_hashes[ordinal]:
                 raise ValueError("monster changed during cooking")
-            add(slot_data,'MONSTER',ordinal,0,'monster',ordinal<<20)
+            add(slot_data,'MONSTER',ordinal,0,'monster',ordinal<<20, card_numbers=card_numbers.get(ordinal,[]))
     emit(out, models)
     result = dict(version=1,source_elf_sha256=ELF,source_model_archive_sha256=MODEL,source_monster_archive_sha256=MONSTER,
                   models=models, payload_count=len(pool.sizes),payload_bytes=sum(pool.sizes.values()))

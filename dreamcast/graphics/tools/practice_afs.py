@@ -21,6 +21,12 @@ def emit(output, models):
         arc = 'DATA/'+model['archive']+'.MRG'
         for role,payload in model['streams'].items():
             bind(arc,model,role,payload)
+        if model.get('composition'):
+            bind(arc,model,'polygon',model['composition']['polygon'])
+        variants = model.get('inherited_blend')
+        if variants:
+            for role in ('src_alpha_inverse_src_alpha','src_alpha_one'):
+                bind(arc,model,'polygon',variants[role])
         for clip in model['motions']:
             bind(arc,model,'motion',clip['payload'])
         for surface in model['surfaces']:

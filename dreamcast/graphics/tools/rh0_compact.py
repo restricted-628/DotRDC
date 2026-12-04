@@ -27,6 +27,8 @@ def mesh(body,h,skeleton,textures):
     rest=skeleton.palette()
     vertices, polygon, skins, corner_ids, groups=[],[],[],{},[]
     materials={}
+    inherited_blends=[]
+    reverse_subtract=[]
     for ix,section in [(6,2),(10,4)]:
         cmd=extent(body,h[ix],h[ix+1])
         if not cmd:
@@ -35,7 +37,7 @@ def mesh(body,h,skeleton,textures):
         at=words(cmd,4,1)[0]&0xfffffff if ix==6 else 0
         joints={}
         surface=material=address=None
-        dst_factor=None
+        dst_factor=alpha_mode=None
         while at<len(cmd):
             tag,ref,_,vif=words(cmd,at,4)
             if tag==0x10000008:
@@ -47,9 +49,9 @@ def mesh(body,h,skeleton,textures):
                     raise ValueError("unsupported wrap or minification mode")
                 clamp_axes = ((clamp & 1) << 1) | ((clamp >> 2) & 1)
                 sampler = (8 | clamp_axes << 12, surface | int(tex1==0x60) << 14)
-                if section==4 and alpha_mode not in (0x8000000044,0x8000000048):
+                if section==4 and alpha_mode not in (0x8000000042,0x8000000044,0x8000000048):
                     raise ValueError("unsupported translucent blend factors")
-                dst_factor = 1 if alpha_mode==0x8000000048 else 5
+                dst_factor = 5 if alpha_mode==0x8000000044 else 1
                 at+=144
                 continue
             if tag==0x10000003:
@@ -118,9 +120,16 @@ def mesh(body,h,skeleton,textures):
                 alpha=round(int(opacity)*255/128) if section==4 else 255
                 color=alpha<<24|0xffffff
                 packed_flags=0x90 | (0x20 if flat else 0) | (8 if section==4 or (textured and not opacity_by_index[surface]) else 0)
+                if section==4 and alpha_mode==0x8000000042:
+                    # (0 - Cs) * As + Cd. The additive contribution can only
+                    # run on an inverted destination, then requires inversion.
+                    reverse_subtract.append(len(groups))
                 if section==4 and dst_factor is None:
-                    raise ValueError("undefined translucent blend state")
-                blend=(4<<3)|dst_factor if section==4 else 1<<3
+                    # The alpha sorter emitted no sampler/ALPHA update for this
+                    # draw. Prepare both observed scene bindings for selection.
+                    inherited_blends.append((len(polygon),len(groups)))
+                dst=dst_factor if dst_factor is not None else 5
+                blend=(4<<3)|dst if section==4 else 1<<3
                 polygon.extend((17|blend<<8,2,color&65535,color>>16))
                 if textured:
                     polygon.extend(sampler)
@@ -140,4 +149,4 @@ def mesh(body,h,skeleton,textures):
         binding.extend(struct.pack('<HH',material,len(skin)))
         for influence in skin:
             binding.extend(struct.pack('<HH6h',*influence))
-    return (bytes(vb),pb,bytes(binding),b''.join(materials)),vertices,skins,groups
+    return (bytes(vb),pb,bytes(binding),b''.join(materials)),vertices,skins,groups,inherited_blends,reverse_subtract
