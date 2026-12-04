@@ -12,6 +12,8 @@
 #endif
 #include <sh4zam/shz_vector.h>
 #include <sh4zam/shz_trig.h>
+#include "dreamcast/geom_state.h"
+#include <sh4zam/shz_xmtrx.h>
 
 typedef float __attribute__((may_alias)) dotr_float_word_t;
 
@@ -171,6 +173,22 @@ void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, i
         transform_batch_words(out, matrix, src, count);
     else
         transform_batch_bytes(out, matrix, src, count);
+}
+
+void dotr_geom_transform_current_ftrv(void *out, const void *src, int count) {
+    shz_mat4x4_t saved;
+    const shz_mat4x4_t *current = (const void *)dotr_geom_current;
+    shz_xmtrx_store_4x4(&saved);
+    shz_xmtrx_load_4x4(current);
+
+    unsigned char *destination = out;
+    const unsigned char *input = src;
+    for (int i = 0; i < count; ++i, destination += 16, input += 16) {
+        const shz_vec4_t v = load_float_words(input);
+        store_float_words(destination, shz_xmtrx_transform_vec4(v));
+    }
+
+    shz_xmtrx_load_4x4(&saved);
 }
 
 void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {

@@ -7,6 +7,11 @@
  * The byte buffers need no additional alignment. Zero count touches nothing. */
 void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count);
 
+/* Transform float-aligned vectors through the aligned current matrix.
+ * The destination is disjoint from the matrix. Load all lanes of each
+ * input before storing, in forward order. Borrow XMTRX for this call. */
+void dotr_geom_transform_current_ftrv(void *out, const void *src, int count);
+
 typedef struct {
     float sin, cos;
 } dotr_geom_sincos_t;

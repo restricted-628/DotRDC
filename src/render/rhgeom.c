@@ -42,6 +42,13 @@ void RhGeom_MulMatrixVectorArray(void *out, void *mat, void *vec, s32 count) {
     const int disjoint = destination >= columns ? destination - columns >= 64
         : (u32)count <= (columns - destination) / 16;
     if (disjoint) {
+        /* The current matrix is 16-byte aligned. Native card and cursor
+         * callers use typed float vectors in batches of four or eight. */
+        const uintptr_t vector_addresses = destination | (uintptr_t)vec;
+        if (!mat && count >= 4 && (vector_addresses & (_Alignof(float) - 1u)) == 0) {
+            dotr_geom_transform_current_ftrv(out, vec, count);
+            return;
+        }
         dotr_geom_transform_batch(out, matrix, vec, count);
         return;
     }
