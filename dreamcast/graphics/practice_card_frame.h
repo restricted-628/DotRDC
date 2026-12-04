@@ -1,0 +1,58 @@
+#ifndef DOTR_GRAPHICS_PRACTICE_CARD_FRAME_H
+#define DOTR_GRAPHICS_PRACTICE_CARD_FRAME_H
+
+#include "duel_hand_media.h"
+#include "duel_leader_base_draw.h"
+
+enum {
+    /* The authored request table is bounded independently of the hand.
+     * Selected card and hand follow the leader bases in separate batches. */
+    DOTR_PRACTICE_CARD_BATCHES =
+        (DOTR_CARD_REQUEST_COUNT + DOTR_HAND_CARD_COUNT - 1) / DOTR_HAND_CARD_COUNT + 2,
+};
+
+typedef struct {
+    dotr_duel_hand_media_t *media;
+    dotr_duel_hand_frame_t batches[DOTR_PRACTICE_CARD_BATCHES];
+    unsigned count;
+} dotr_practice_card_bank_t;
+
+/* Only the next private bank holds game captures. Previously published
+ * banks keep their packets and texture loans without retaining captures. */
+typedef struct {
+    dotr_practice_card_bank_t *bank;
+    const dotr_duel_leader_material_t *bases;
+    dotr_model_view_t view;
+    dotr_duel_card_draw_t requests[DOTR_CARD_REQUEST_COUNT];
+    dotr_duel_leader_layer_t leaders;
+    dotr_duel_hand_draw_t hand;
+    uint16_t request_rows[DOTR_CARD_REQUEST_COUNT], selected_row, hand_rows[DOTR_HAND_CARD_COUNT];
+    void *packets;
+    size_t capacity, used;
+    uint32_t medium, back_generation;
+    unsigned requests_count, next_request, phase, pending_count;
+    int failure;
+} dotr_practice_card_frame_t;
+
+/* Run once at the original DrawAllCard slot after applying the game view.
+ * The caller holds the HUD window lease supplying bases and an exclusive
+ * hand-media queue through prepare or discard. This base path admits
+ * small canvases. An authored large card requires its separate canvas. */
+int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice_card_bank_t *bank,
+                                dotr_duel_hand_media_t *media, const dotr_duel_leader_material_t *bases,
+                                const dotr_model_view_t *view, uint32_t medium, uint32_t back_generation,
+                                void *packets, size_t capacity, size_t used);
+
+/* Continue after a file pump without running the game capture again. The
+ * ordered span's extent becomes visible only after every layer succeeds. */
+int dotr_practice_cards_prepare(dotr_practice_card_frame_t *frame, uint32_t medium,
+                                const dotr_duel_card_skin_view_t backs[2], size_t *written);
+
+/* Finish any transfer cancellation before releasing a private bank.
+ * Preserve frame and bank custody while a retry or refusal is outstanding. */
+int dotr_practice_cards_discard(dotr_practice_card_frame_t *frame);
+
+/* Release a published bank after its last replay and render COMPLETE. */
+int dotr_practice_card_bank_retire(dotr_practice_card_bank_t *bank);
+
+#endif

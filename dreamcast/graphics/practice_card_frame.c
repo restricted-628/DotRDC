@@ -1,0 +1,189 @@
+#include "practice_card_frame.h"
+
+#include <errno.h>
+#include <string.h>
+
+extern int64_t SzGame_GetMode(int which);
+extern int SzModel_GetDrawFlag(int slot);
+
+enum { CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_DONE };
+
+static int select_rows(dotr_gallery_cache_t *gallery, const dotr_duel_card_draw_t *draws,
+                        unsigned count, uint16_t *rows) {
+    for(unsigned i = 0; i < count; ++i) {
+        const dotr_duel_card_material_t *card = &draws[i].material;
+        if(card->large)
+            return -ENOTSUP;
+        rows[i] = card->picture;
+        if(card->face != DOTR_CARD_FACE || card->alternate_picture == card->picture ||
+           card->alternate_picture >= DOTR_GALLERY_ROWS)
+            continue;
+        dotr_gallery_row_t alternate;
+        int status = dotr_gallery_acquire(gallery, card->alternate_picture, &alternate);
+        if(status == -EAGAIN)
+            continue;
+        if(status < 0)
+            return status;
+        status = dotr_gallery_release(gallery, alternate.ticket);
+        if(status < 0)
+            return status;
+        rows[i] = card->alternate_picture;
+    }
+    return 0;
+}
+
+int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice_card_bank_t *bank,
+                                dotr_duel_hand_media_t *media, const dotr_duel_leader_material_t *bases,
+                                const dotr_model_view_t *view, uint32_t medium, uint32_t back_generation,
+                                void *packets, size_t capacity, size_t used) {
+    if(!frame || !bank || !media || !view || !medium || !packets || used > capacity ||
+       (((uintptr_t)packets | used) & 31u) || !media->pictures || !media->pictures->cache)
+        return -EINVAL;
+    if(frame->bank || bank->media || bank->count || media->active || media->closing)
+        return -EBUSY;
+    if(medium != media->medium)
+        return -ESTALE;
+
+    frame->phase = CARD_DONE;
+    if((uint64_t)SzGame_GetMode(1) < 2u && SzModel_GetDrawFlag(0)) {
+        int status = dotr_duel_capture_card_requests(frame->requests, DOTR_CARD_REQUEST_COUNT,
+                                                    &frame->requests_count);
+        if(!status)
+            status = dotr_duel_capture_leader_layer(&frame->leaders);
+        if(!status)
+            status = dotr_duel_capture_hand_draw(&frame->hand);
+        if(status < 0)
+            return status;
+        if(frame->leaders.count && !bases)
+            return -ENODATA;
+
+        /* Match native picture readiness at this draw boundary. An
+         * alternate admitted after a retry affects the next capture. */
+        dotr_gallery_cache_t *gallery = media->pictures->cache;
+        status = select_rows(gallery, frame->requests, frame->requests_count, frame->request_rows);
+        if(!status && frame->leaders.selected.count)
+            status = select_rows(gallery, &frame->leaders.selected, 1, &frame->selected_row);
+        if(!status)
+            status = select_rows(gallery, frame->hand.cards, frame->hand.count, frame->hand_rows);
+        if(status < 0)
+            return status;
+        frame->phase = CARD_REQUESTS;
+    }
+
+    frame->view = *view;
+    frame->bases = bases;
+    frame->medium = medium;
+    frame->back_generation = back_generation;
+    frame->packets = packets;
+    frame->used = used;
+    frame->capacity = capacity;
+    frame->next_request = frame->pending_count = 0;
+    frame->failure = 0;
+    bank->media = media;
+    frame->bank = bank;
+    return 0;
+}
+
+static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card_draw_t *cards,
+                          const uint16_t *rows, unsigned count,
+                          const dotr_duel_card_skin_view_t backs[2]) {
+    dotr_practice_card_bank_t *bank = frame->bank;
+    if(!count)
+        return 0;
+    if(bank->count >= DOTR_PRACTICE_CARD_BATCHES)
+        return -ENOSPC;
+    if(!frame->pending_count) {
+        dotr_duel_hand_draw_t batch = {.count = count};
+        uint16_t padded_rows[DOTR_HAND_CARD_COUNT] = {0};
+        memcpy(batch.cards, cards, count * sizeof(*cards));
+        memcpy(padded_rows, rows, count * sizeof(*rows));
+        const int status = dotr_duel_hand_media_begin(bank->media, &batch, padded_rows,
+                                   frame->back_generation, frame->packets, frame->capacity, frame->used);
+        if(status < 0)
+            return status;
+        frame->pending_count = count;
+    }
+    const int status = dotr_duel_hand_media_poll(bank->media, frame->medium, backs,
+                                               &bank->batches[bank->count], &frame->used);
+    if(!status) {
+        ++bank->count;
+        frame->pending_count = 0;
+    }
+    return status;
+}
+
+int dotr_practice_cards_prepare(dotr_practice_card_frame_t *frame, uint32_t medium,
+                                const dotr_duel_card_skin_view_t backs[2], size_t *written) {
+    if(!frame || !frame->bank || !written)
+        return -EINVAL;
+    if(frame->failure)
+        return frame->failure;
+    if(medium != frame->medium)
+        return frame->failure = -ESTALE;
+
+    int status = 0;
+    while(frame->phase == CARD_REQUESTS && frame->next_request < frame->requests_count) {
+        const unsigned left = frame->requests_count - frame->next_request;
+        const unsigned count = left < DOTR_HAND_CARD_COUNT ? left : DOTR_HAND_CARD_COUNT;
+        status = prepare_batch(frame, frame->requests + frame->next_request,
+                               frame->request_rows + frame->next_request, count, backs);
+        if(status < 0)
+            break;
+        frame->next_request += count;
+    }
+    if(!status && frame->phase == CARD_REQUESTS)
+        frame->phase = CARD_BASES;
+    if(!status && frame->phase == CARD_BASES) {
+        if(frame->leaders.count)
+            status = dotr_duel_leader_append(frame->bases, &frame->leaders, &frame->view,
+                                               frame->packets, frame->capacity, &frame->used);
+        if(!status)
+            frame->phase = CARD_SELECTED;
+    }
+    if(!status && frame->phase == CARD_SELECTED) {
+        if(frame->leaders.selected.count)
+            status = prepare_batch(frame, &frame->leaders.selected, &frame->selected_row, 1, backs);
+        if(!status)
+            frame->phase = CARD_HAND;
+    }
+    if(!status && frame->phase == CARD_HAND) {
+        status = prepare_batch(frame, frame->hand.cards, frame->hand_rows, frame->hand.count, backs);
+        if(!status)
+            frame->phase = CARD_DONE;
+    }
+    if(status < 0)
+        return status == -EAGAIN ? status : (frame->failure = status);
+    *written = frame->used;
+    frame->bank = NULL;
+    return 0;
+}
+
+int dotr_practice_card_bank_retire(dotr_practice_card_bank_t *bank) {
+    if(!bank)
+        return -EINVAL;
+    while(bank->count) {
+        const int status = dotr_duel_hand_media_release(bank->media, &bank->batches[bank->count - 1]);
+        if(status < 0)
+            return status;
+        --bank->count;
+    }
+    bank->media = NULL;
+    return 0;
+}
+
+int dotr_practice_cards_discard(dotr_practice_card_frame_t *frame) {
+    if(!frame)
+        return -EINVAL;
+    if(!frame->bank)
+        return 0;
+    if(frame->pending_count) {
+        const int status = dotr_duel_hand_media_discard(frame->bank->media);
+        if(status < 0)
+            return status;
+        frame->pending_count = 0;
+    }
+    const int status = dotr_practice_card_bank_retire(frame->bank);
+    if(!status)
+        frame->bank = NULL;
+    return status;
+}
