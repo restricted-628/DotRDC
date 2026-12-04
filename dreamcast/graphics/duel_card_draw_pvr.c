@@ -1,14 +1,15 @@
 #include "duel_card_draw_pvr.h"
+#include "duel_large_card_canvas.h"
 
 #include <errno.h>
 #include <string.h>
 
-int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
-                       bool large, pvr_list_t list, bool depth_write) {
+static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                     bool large, bool field, pvr_list_t list, bool depth_write) {
     if(!out || !canvas || !canvas->vram || (list != PVR_LIST_PT_POLY && list != PVR_LIST_TR_POLY))
         return -EINVAL;
-    const unsigned width = large ? 256 : 128;
-    const unsigned height = large ? 512 : 256;
+    const unsigned width = field ? DOTR_FIELD_CARD_WIDTH : large ? 256 : 128;
+    const unsigned height = field ? DOTR_FIELD_CARD_HEIGHT : large ? 512 : 256;
     if(canvas->width != width || canvas->height != height ||
        (canvas->format != PVR_TXR_SURFACE_ARGB1555 && canvas->format != PVR_TXR_SURFACE_ARGB4444))
         return -ENOTSUP;
@@ -23,13 +24,23 @@ int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *
     context.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     context.depth.write = depth_write ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
     const dotr_duel_card_binding_t next = {
-        .inv_width = 1.0f / width, .inv_height = 1.0f / height,
+        .inv_width = 1.0f / (large ? 256 : 128), .inv_height = 1.0f / (large ? 512 : 256),
         .content_width = large ? 256 : 120, .content_height = large ? 368 : 180,
         .list = list,
     };
     *out = next;
     pvr_poly_compile(&out->header, &context);
     return 0;
+}
+
+int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                       bool large, pvr_list_t list, bool depth_write) {
+    return bind_card(out, canvas, large, false, list, depth_write);
+}
+
+int dotr_duel_card_bind_field(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                             pvr_list_t list, bool depth_write) {
+    return bind_card(out, canvas, true, true, list, depth_write);
 }
 
 static float clamp_card_uv(float input, float limit) {

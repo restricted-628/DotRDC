@@ -1,0 +1,288 @@
+#include "duel_field_card_media.h"
+
+#include <errno.h>
+#include <stdlib.h>
+
+#include "duel_field_card_ranges.inc"
+
+enum {
+    FIELD_CARD_BANKS = 3,
+    FIELD_CARD_MAX = FIELD_CARD_BANKS * (DOTR_CARD_REQUEST_COUNT + 1),
+    FIELD_NAME_BYTES = 22 * 192 / 2,
+};
+
+struct dotr_duel_field_card_buffers {
+    _Alignas(32) uint16_t base[DOTR_FIELD_CARD_WORDS];
+    _Alignas(32) uint16_t badges[DOTR_LARGE_CARD_BADGE_WORDS];
+    _Alignas(32) uint8_t digits[DOTR_LARGE_CARD_DIGIT_BYTES];
+    _Alignas(32) uint8_t name[FIELD_NAME_BYTES];
+    uint16_t name_width, name_bytes;
+};
+
+static int transfer_error(void) {
+    return errno ? -errno : -EIO;
+}
+
+int dotr_duel_field_card_media_open(dotr_duel_field_card_media_t *owner, unsigned capacity) {
+    if(!owner || !capacity || capacity > FIELD_CARD_MAX)
+        return -EINVAL;
+    if(owner->open || owner->unknown)
+        return -EBUSY;
+    if(owner->session == UINT64_MAX)
+        return -EOVERFLOW;
+
+    pvr_txr_residency_slot_t *slots = calloc(capacity, sizeof(*slots));
+    pvr_txr_surface_t *surfaces = calloc(capacity, sizeof(*surfaces));
+    dotr_duel_small_card_key_t *keys = calloc(capacity, sizeof(*keys));
+    int status = -ENOMEM;
+    pvr_txr_surface_t prototype;
+    if(slots && surfaces && keys) {
+        if(pvr_txr_surface_init(&prototype, DOTR_FIELD_CARD_WIDTH, DOTR_FIELD_CARD_HEIGHT,
+                                PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false) < 0 ||
+           pvr_txr_residency_init(&owner->cache, slots, surfaces, capacity, &prototype) < 0) {
+            status = transfer_error();
+        } else {
+            ++owner->session;
+            owner->keys = keys;
+            owner->next_id = 0;
+            owner->open = true;
+            return 0;
+        }
+    }
+    free(keys);
+    free(surfaces);
+    free(slots);
+    return status;
+}
+
+int dotr_duel_field_card_find(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
+                              dotr_duel_small_card_loan_t *loan) {
+    if(!owner || !key || !loan)
+        return -EINVAL;
+    if(!owner->open || owner->unknown)
+        return -EBUSY;
+    for(unsigned i = 0; i < owner->cache.slot_count; ++i) {
+        const pvr_txr_residency_slot_t *slot = &owner->cache.slots[i];
+        if(slot->state == PVR_TXR_RESIDENCY_READY && dotr_duel_card_same_key(key, &owner->keys[i])) {
+            dotr_duel_small_card_loan_t next = {.session = owner->session};
+            pvr_txr_surface_t *surface;
+            if(pvr_txr_residency_acquire(&owner->cache, slot->identifier, &next.handle, &surface) < 0)
+                return transfer_error();
+            next.surface = surface;
+            *loan = next;
+            return 0;
+        }
+    }
+    return -ENOENT;
+}
+
+static int finish_read(dotr_duel_field_card_media_t *owner, size_t *bytes) {
+    int status = dotr_model_poll(&owner->reader, owner->transfer);
+    if(status < 0)
+        return status;
+    const void *view;
+    status = dotr_model_acquire(&owner->reader, owner->transfer, &view, bytes);
+    if(status < 0)
+        return status;
+    status = dotr_model_release(&owner->reader, owner->transfer);
+    if(!status)
+        owner->transfer = 0;
+    return status;
+}
+
+static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_model_verify_t verify) {
+    if(!owner->transfer) {
+        const dotr_model_extent_t *extent = &duel_field_ranges[duel_field_roles[role]];
+        const int status = dotr_model_begin(&owner->reader, "UI/DUELFLD.PVR", DUEL_FIELD_FILE_BYTES, extent,
+                                          owner->buffers->base, sizeof(owner->buffers->base),
+                                          verify, &owner->transfer);
+        if(status < 0)
+            return status;
+    }
+    size_t bytes;
+    const int status = finish_read(owner, &bytes);
+    if(status < 0)
+        return status;
+    if(bytes != sizeof(owner->buffers->base))
+        return -EIO;
+    owner->base_ready = true;
+    return 0;
+}
+
+static int load_detail(dotr_duel_field_card_media_t *owner, void *target, size_t capacity,
+                        dotr_model_verify_t verify, size_t *bytes) {
+    if(!owner->transfer) {
+        const int status = dotr_duel_large_card_begin(&owner->reader, &owner->plan, owner->next_read,
+                                    target, capacity, verify, &owner->transfer);
+        if(status < 0)
+            return status;
+    }
+    return finish_read(owner, bytes);
+}
+
+int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
+                                 const dotr_duel_card_material_t *material, bool campaign_backs,
+                                 dotr_model_verify_t verify) {
+    if(!owner || !key || !verify || !owner->open || owner->unknown)
+        return -EINVAL;
+    const int role = dotr_duel_large_card_role(material, campaign_backs);
+    if(role < 0)
+        return role;
+    if(!owner->loading) {
+        const int status = dotr_duel_large_card_plan(material, campaign_backs, &owner->plan);
+        if(status < 0)
+            return status;
+        if(!owner->buffers) {
+            owner->buffers = aligned_alloc(32, sizeof(*owner->buffers));
+            if(!owner->buffers)
+                return -ENOMEM;
+        }
+        owner->pending = *key;
+        owner->next_read = 4; /* Host-cooked base replaces palette and three source rows. */
+        owner->loading = true;
+    } else if(!dotr_duel_card_same_key(&owner->pending, key)) {
+        return -EBUSY;
+    }
+    if(!owner->base_ready) {
+        const int status = load_base(owner, role, verify);
+        if(status < 0)
+            return status;
+    }
+
+    struct dotr_duel_field_card_buffers *buffers = owner->buffers;
+    while(owner->next_read < owner->plan.count) {
+        const dotr_duel_large_card_read_t *read = &owner->plan.reads[owner->next_read];
+        size_t bytes;
+        int status = 0;
+        switch(read->kind) {
+            case DOTR_LARGE_CARD_BADGES:
+                if(!owner->badges_ready) {
+                    status = load_detail(owner, buffers->badges, sizeof(buffers->badges), verify, &bytes);
+                    if(!status && bytes != sizeof(buffers->badges))
+                        status = -EIO;
+                    owner->badges_ready = !status;
+                }
+                break;
+            case DOTR_LARGE_CARD_DIGITS:
+                if(!owner->digits_ready) {
+                    status = load_detail(owner, buffers->digits, sizeof(buffers->digits), verify, &bytes);
+                    if(!status && bytes != sizeof(buffers->digits))
+                        status = -EIO;
+                    owner->digits_ready = !status;
+                }
+                break;
+            case DOTR_LARGE_CARD_NAME:
+                status = load_detail(owner, buffers->name, sizeof(buffers->name), verify, &bytes);
+                if(!status) {
+                    buffers->name_bytes = bytes;
+                    buffers->name_width = read->name_width;
+                }
+                break;
+            default:
+                return -EINVAL;
+        }
+        if(status < 0)
+            return status;
+        ++owner->next_read;
+    }
+    return 0;
+}
+
+int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr_duel_card_material_t *material,
+                                 const dotr_duel_card_art_view_t *art, dotr_duel_small_card_loan_t *loan) {
+    if(!owner || !material || !loan || !owner->loading || !owner->base_ready ||
+       owner->next_read != owner->plan.count || owner->unknown)
+        return -EINVAL;
+    if(owner->next_id == UINT32_MAX)
+        return -EOVERFLOW;
+    const uint16_t row = art ? art->row : UINT16_MAX;
+    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, owner->pending.sources, row);
+    if(!dotr_duel_card_same_key(&key, &owner->pending))
+        return -ESTALE;
+
+    dotr_duel_small_card_loan_t next = {.session = owner->session};
+    pvr_txr_surface_t *surface;
+    if(pvr_txr_residency_reserve(&owner->cache, owner->next_id + 1, &next.handle, &surface) < 0)
+        return transfer_error();
+    ++owner->next_id;
+
+    struct dotr_duel_field_card_buffers *buffers = owner->buffers;
+    const dotr_duel_large_card_detail_t detail = {
+        .badge_words = buffers->badges, .digit_masks = buffers->digits, .name_mask = buffers->name,
+        .name_bytes = material->face == DOTR_CARD_FACE ? buffers->name_bytes : 0,
+        .name_message = material->name, .name_width = material->face == DOTR_CARD_FACE ? buffers->name_width : 0,
+    };
+    int status = dotr_duel_field_card_finish(buffers->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
+    if(!status && pvr_txr_surface_upload(surface, buffers->base, sizeof(buffers->base),
+                                         PVR_TXR_TRANSFER_CPU) < 0)
+        status = transfer_error();
+    if(!status && pvr_txr_residency_publish(&owner->cache, next.handle) < 0)
+        status = transfer_error();
+    if(status < 0) {
+        /* The CPU copy is complete or refused before we abandon the slot.
+         * A subsequent attempt reloads the immutable base before stamping. */
+        owner->base_ready = false;
+        if(pvr_txr_residency_abort(&owner->cache, next.handle) < 0)
+            owner->unknown = true;
+        return status;
+    }
+    owner->keys[next.handle.slot] = key;
+    owner->loading = owner->base_ready = false;
+    next.surface = surface;
+    *loan = next;
+    return 0;
+}
+
+int dotr_duel_field_card_release(dotr_duel_field_card_media_t *owner, dotr_duel_small_card_loan_t *loan) {
+    if(!owner || !loan || !loan->surface || loan->session != owner->session)
+        return -ESTALE;
+    if(!owner->open || owner->unknown)
+        return -EBUSY;
+    if(loan->handle.slot >= owner->cache.slot_count || loan->surface != &owner->cache.surfaces[loan->handle.slot])
+        return -ESTALE;
+    if(pvr_txr_residency_unpin(&owner->cache, loan->handle) < 0)
+        return transfer_error();
+    *loan = (dotr_duel_small_card_loan_t){0};
+    return 0;
+}
+
+int dotr_duel_field_card_discard(dotr_duel_field_card_media_t *owner) {
+    if(!owner)
+        return -EINVAL;
+    if(owner->unknown)
+        return -EBUSY;
+    if(owner->transfer) {
+        int status;
+        if(owner->reader.leased) {
+            status = dotr_model_release(&owner->reader, owner->transfer);
+        } else {
+            status = dotr_model_cancel(&owner->reader, owner->transfer);
+            if(status < 0 && status != -EBUSY && status != -EAGAIN && status != -EALREADY)
+                return status;
+            status = dotr_model_discard(&owner->reader, owner->transfer);
+        }
+        if(status < 0)
+            return status == -EBUSY ? -EAGAIN : status;
+        owner->transfer = 0;
+    }
+    owner->loading = owner->base_ready = false;
+    return 0;
+}
+
+int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner) {
+    const int status = dotr_duel_field_card_discard(owner);
+    if(status < 0 || !owner->open)
+        return status;
+    pvr_txr_residency_slot_t *slots = owner->cache.slots;
+    pvr_txr_surface_t *surfaces = owner->cache.surfaces;
+    if(pvr_txr_residency_destroy(&owner->cache) < 0)
+        return errno == EBUSY ? -EAGAIN : transfer_error();
+    free(slots);
+    free(surfaces);
+    free(owner->keys);
+    free(owner->buffers);
+    owner->keys = NULL;
+    owner->buffers = NULL;
+    owner->badges_ready = owner->digits_ready = owner->open = false;
+    return 0;
+}

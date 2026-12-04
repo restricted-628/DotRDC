@@ -7,9 +7,8 @@
 
 static const char large_card_path[] = "UI/DUELLARG.PVR";
 
-int dotr_duel_large_card_plan(const dotr_duel_card_material_t *material, bool campaign_backs,
-                              dotr_duel_large_card_plan_t *out) {
-    if(!material || !material->large || !out)
+int dotr_duel_large_card_role(const dotr_duel_card_material_t *material, bool campaign_backs) {
+    if(!material || !material->large)
         return -EINVAL;
 
     unsigned role = material->skin;
@@ -34,6 +33,17 @@ int dotr_duel_large_card_plan(const dotr_duel_card_material_t *material, bool ca
         default:
             return -EINVAL;
     }
+
+    return role;
+}
+
+int dotr_duel_large_card_plan(const dotr_duel_card_material_t *material, bool campaign_backs,
+                              dotr_duel_large_card_plan_t *out) {
+    if(!out)
+        return -EINVAL;
+    const int role = dotr_duel_large_card_role(material, campaign_backs);
+    if(role < 0)
+        return role;
 
     const unsigned image = duel_large_card_roles[role];
     dotr_duel_large_card_plan_t plan = {

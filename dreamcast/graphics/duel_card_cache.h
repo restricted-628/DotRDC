@@ -8,9 +8,15 @@ enum { DOTR_CARD_BANK_MAX = 3 * DOTR_HAND_CARD_COUNT };
 
 typedef struct {
     uint32_t sources;
-    uint16_t row, attack, defense;
-    uint8_t face, skin, level, stats, tint_mode, tint[4];
+    uint16_t row, attack, defense, name;
+    uint8_t face, skin, level, stats, tint_mode, tint[4], attribute;
 } dotr_duel_small_card_key_t;
+
+/* Canonical cache identity. Large-source faces also use their authored
+ * name and attribute. Pose, camera and hidden card identity are excluded. */
+dotr_duel_small_card_key_t dotr_duel_card_make_key(const dotr_duel_card_material_t *material,
+                                                 uint32_t sources, uint16_t row);
+bool dotr_duel_card_same_key(const dotr_duel_small_card_key_t *a, const dotr_duel_small_card_key_t *b);
 
 typedef struct {
     pvr_txr_residency_t cache;

@@ -17,6 +17,11 @@ typedef struct {
 int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                        bool large, pvr_list_t list, bool depth_write);
 
+/* Sample 64×128 field storage at the same normalized UVs as its
+ * authored 256×512 source canvas. Only the texture detail changes. */
+int dotr_duel_card_bind_field(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                             pvr_list_t list, bool depth_write);
+
 /* Keep source corner UV/color and reciprocal W through native submission.
  * The caller chooses the list/order and retains canvas custody through the
  * last replay and matching render COMPLETE. Failure preserves *written. */

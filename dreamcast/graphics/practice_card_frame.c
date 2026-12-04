@@ -8,11 +8,11 @@ extern int SzModel_GetDrawFlag(int slot);
 
 enum { CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_DONE };
 
-static int select_rows(dotr_gallery_cache_t *gallery, const dotr_duel_card_draw_t *draws,
+static int select_rows(dotr_gallery_cache_t *gallery, bool field, const dotr_duel_card_draw_t *draws,
                         unsigned count, uint16_t *rows) {
     for(unsigned i = 0; i < count; ++i) {
         const dotr_duel_card_material_t *card = &draws[i].material;
-        if(card->large)
+        if(card->large && !field)
             return -ENOTSUP;
         rows[i] = card->picture;
         if(card->face != DOTR_CARD_FACE || card->alternate_picture == card->picture ||
@@ -60,11 +60,11 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
         /* Match native picture readiness at this draw boundary. An
          * alternate admitted after a retry affects the next capture. */
         dotr_gallery_cache_t *gallery = media->pictures->cache;
-        status = select_rows(gallery, frame->requests, frame->requests_count, frame->request_rows);
+        status = select_rows(gallery, media->field.open, frame->requests, frame->requests_count, frame->request_rows);
         if(!status && frame->leaders.selected.count)
-            status = select_rows(gallery, &frame->leaders.selected, 1, &frame->selected_row);
+            status = select_rows(gallery, media->field.open, &frame->leaders.selected, 1, &frame->selected_row);
         if(!status)
-            status = select_rows(gallery, frame->hand.cards, frame->hand.count, frame->hand_rows);
+            status = select_rows(gallery, false, frame->hand.cards, frame->hand.count, frame->hand_rows);
         if(status < 0)
             return status;
         frame->phase = CARD_REQUESTS;

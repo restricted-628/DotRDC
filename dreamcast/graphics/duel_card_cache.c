@@ -26,7 +26,7 @@ int dotr_duel_small_card_cache_open(dotr_duel_small_card_cache_t *owner, unsigne
     return 0;
 }
 
-static dotr_duel_small_card_key_t make_key(const dotr_duel_card_material_t *material,
+dotr_duel_small_card_key_t dotr_duel_card_make_key(const dotr_duel_card_material_t *material,
                                           uint32_t sources, uint16_t row) {
     dotr_duel_small_card_key_t key = {
         .sources = sources, .row = UINT16_MAX,
@@ -35,6 +35,10 @@ static dotr_duel_small_card_key_t make_key(const dotr_duel_card_material_t *mate
     if(material->face == DOTR_CARD_FACE) {
         key.row = row;
         key.level = material->level;
+        if(material->large) {
+            key.name = material->name;
+            key.attribute = material->attribute;
+        }
         key.stats = material->show_stats;
         if(key.stats) {
             key.attack = material->attack;
@@ -48,10 +52,11 @@ static dotr_duel_small_card_key_t make_key(const dotr_duel_card_material_t *mate
     return key;
 }
 
-static bool same_card(const dotr_duel_small_card_key_t *a, const dotr_duel_small_card_key_t *b) {
+bool dotr_duel_card_same_key(const dotr_duel_small_card_key_t *a, const dotr_duel_small_card_key_t *b) {
     return a->sources == b->sources && a->row == b->row && a->attack == b->attack &&
            a->defense == b->defense && a->face == b->face && a->skin == b->skin &&
            a->level == b->level && a->stats == b->stats && a->tint_mode == b->tint_mode &&
+           a->name == b->name && a->attribute == b->attribute &&
            memcmp(a->tint, b->tint, sizeof(a->tint)) == 0;
 }
 
@@ -82,9 +87,9 @@ int dotr_duel_small_card_cache_acquire(dotr_duel_small_card_cache_t *owner,
         return -EBUSY;
     dotr_duel_small_card_loan_t next = {.session = owner->session};
     pvr_txr_surface_t *surface;
-    const dotr_duel_small_card_key_t key = make_key(material, source_generation, picture_row);
+    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, source_generation, picture_row);
     for(unsigned i = 0; i < owner->cache.slot_count; ++i) {
-        if(owner->slots[i].state == PVR_TXR_RESIDENCY_READY && same_card(&key, &owner->keys[i])) {
+        if(owner->slots[i].state == PVR_TXR_RESIDENCY_READY && dotr_duel_card_same_key(&key, &owner->keys[i])) {
             if(pvr_txr_residency_acquire(&owner->cache, owner->slots[i].identifier,
                                          &next.handle, &surface) < 0)
                 return transfer_error();

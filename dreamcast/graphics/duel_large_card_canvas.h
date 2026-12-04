@@ -34,6 +34,17 @@ int dotr_duel_large_card_skin(uint16_t *canvas, size_t words, unsigned first_row
 int dotr_duel_large_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
                                const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail);
 
+enum {
+    DOTR_FIELD_CARD_WIDTH = 64, DOTR_FIELD_CARD_HEIGHT = 128,
+    DOTR_FIELD_CARD_ROWS = DOTR_LARGE_CARD_ROWS / 4,
+    DOTR_FIELD_CARD_WORDS = DOTR_FIELD_CARD_WIDTH * DOTR_FIELD_CARD_HEIGHT,
+};
+
+/* Add the live layers to a freshly loaded, pre-twiddled field base.
+ * Sample the same source coordinates used by the host cooker. */
+int dotr_duel_field_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
+                               const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail);
+
 /* Compose one band into two consecutive 32 KiB PVR tiles. The caller
  * uploads them to the returned byte offsets of one private 256×512
  * surface. Band 3 has no authored index rows. Keep read/detail views

@@ -1,12 +1,13 @@
 #ifndef DOTR_DUEL_HAND_MEDIA_H
 #define DOTR_DUEL_HAND_MEDIA_H
 
-#include "duel_card_cache.h"
+#include "duel_field_card_media.h"
 #include "gallery_queue.h"
 #include "model_range.h"
 
 typedef struct {
     dotr_duel_small_card_cache_t cache;
+    dotr_duel_field_card_media_t field;
     dotr_model_reader_t reader;
     dotr_gallery_queue_t *pictures;
     dotr_model_verify_t verify;
@@ -35,6 +36,10 @@ int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
  * open, before any card capture. Other incoming source sets use the
  * explicit borrowed-back path. */
 int dotr_duel_hand_media_enable_campaign_backs(dotr_duel_hand_media_t *owner);
+
+/* Admit the budgeted 16 KiB field cache before beginning a practice
+ * capture. Existing hand-only callers keep using their small-card cache. */
+int dotr_duel_hand_media_enable_field(dotr_duel_hand_media_t *owner, unsigned surfaces);
 
 /* Copy the one authored hand capture and each chosen picture row. The
  * caller selects alternate art only when admitted by the game. The packet

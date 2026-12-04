@@ -26,6 +26,9 @@ typedef struct {
     unsigned count;
 } dotr_duel_large_card_plan_t;
 
+/* Return the source frame role, including the separately admitted backs. */
+int dotr_duel_large_card_role(const dotr_duel_card_material_t *material, bool campaign_backs);
+
 /* Resolve a captured material once. Only select the category-9 backs
  * while the authored set-16 identity is held. A plan has no device state. */
 int dotr_duel_large_card_plan(const dotr_duel_card_material_t *material, bool campaign_backs,

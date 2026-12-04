@@ -1,7 +1,6 @@
 #include "duel_large_card_canvas.h"
 
 #include <errno.h>
-#include <stdbool.h>
 
 #include "duel_large_card_layout.inc"
 
@@ -19,15 +18,34 @@ static unsigned spread(unsigned n) {
     return (n | (n << 1)) & 0x5555;
 }
 
+enum { CARD_CANVAS, CARD_BAND, CARD_FIELD };
+
 typedef struct {
     uint16_t *texels;
-    unsigned first, end;
-    bool band;
+    unsigned first, end, layout;
 } card_rows_t;
 
+static unsigned sample_step(const card_rows_t *rows) {
+    return rows->layout == CARD_FIELD ? 4 : 1;
+}
+
+/* Point-sample source positions 2, 6, 10 ... across the entire face.
+ * Align a layer's first texel to this grid even when its origin is odd. */
+static unsigned first_sample(unsigned origin, unsigned step) {
+    return (step / 2 - origin) & (step - 1);
+}
+
 static uint16_t *pixel(const card_rows_t *rows, unsigned x, unsigned y) {
-    const unsigned address = rows->band ? ((x & 128) << 7) | (spread(x & 127) << 1) | spread(y - rows->first)
-                        : ((y & 256) << 8) | (spread(x) << 1) | spread(y & 255);
+    unsigned address;
+    if(rows->layout == CARD_FIELD) {
+        x >>= 2;
+        y >>= 2;
+        address = ((y & 64) << 6) | (spread(x) << 1) | spread(y & 63);
+    } else if(rows->layout == CARD_BAND) {
+        address = ((x & 128) << 7) | (spread(x & 127) << 1) | spread(y - rows->first);
+    } else {
+        address = ((y & 256) << 8) | (spread(x) << 1) | spread(y & 255);
+    }
     return rows->texels + address;
 }
 
@@ -44,18 +62,19 @@ int dotr_duel_large_card_skin(uint16_t *canvas, size_t words, unsigned first_row
        first_row > DOTR_LARGE_CARD_ROWS || row_count > DOTR_LARGE_CARD_ROWS - first_row ||
        bytes != row_count * DOTR_LARGE_CARD_WIDTH)
         return -EINVAL;
-    const card_rows_t rows = {canvas, first_row, first_row + row_count, false};
+    const card_rows_t rows = {canvas, first_row, first_row + row_count, CARD_CANVAS};
     skin_rows(&rows, rows.end, indices, palette);
     return 0;
 }
 
 static void overlay_art(const card_rows_t *rows, const uint8_t *picture) {
-    for(unsigned y = 0; y < ART_SIDE; ++y) {
+    const unsigned step = sample_step(rows);
+    for(unsigned y = first_sample(LARGE_PICTURE_Y, step); y < ART_SIDE; y += step) {
         const unsigned dst_y = LARGE_PICTURE_Y + y;
         if(dst_y < rows->first || dst_y >= rows->end)
             continue;
         const unsigned source_y = large_picture_offsets[y];
-        for(unsigned x = 0; x < ART_SIDE; ++x) {
+        for(unsigned x = first_sample(LARGE_PICTURE_X, step); x < ART_SIDE; x += step) {
             const unsigned codeword = picture[2048 + (source_y | (large_picture_offsets[x] << 1))] * 8;
             const unsigned value = picture[codeword] | (uint16_t)picture[codeword + 1] << 8;
             *pixel(rows, LARGE_PICTURE_X + x, dst_y) = value | 0x8000u;
@@ -64,10 +83,11 @@ static void overlay_art(const card_rows_t *rows, const uint8_t *picture) {
 }
 
 static void badge(const card_rows_t *rows, const uint16_t *texels, unsigned left, unsigned top, unsigned side) {
-    for(unsigned y = 0; y < side; ++y) {
+    const unsigned step = sample_step(rows);
+    for(unsigned y = first_sample(top, step); y < side; y += step) {
         if(top + y < rows->first || top + y >= rows->end)
             continue;
-        for(unsigned x = 0; x < side; ++x) {
+        for(unsigned x = first_sample(left, step); x < side; x += step) {
             const uint16_t value = texels[y * side + x];
             if(value & 0x8000)
                 *pixel(rows, left + x, top + y) = value;
@@ -77,10 +97,11 @@ static void badge(const card_rows_t *rows, const uint16_t *texels, unsigned left
 
 static void mask(const card_rows_t *rows, const uint8_t *indices, unsigned left, unsigned top, unsigned width) {
     const unsigned stride = (width + 1) >> 1;
-    for(unsigned y = 0; y < GLYPH; ++y) {
+    const unsigned step = sample_step(rows);
+    for(unsigned y = first_sample(top, step); y < GLYPH; y += step) {
         if(top + y < rows->first || top + y >= rows->end)
             continue;
-        for(unsigned x = 0; x < width; ++x) {
+        for(unsigned x = first_sample(left, step); x < width; x += step) {
             const unsigned sample = indices[y * stride + x / 2] >> ((x & 1) * 4) & 15;
             const unsigned remain = 128u - large_card_alpha[sample];
             if(remain == 128)
@@ -120,8 +141,9 @@ static unsigned tint_channel(unsigned value, unsigned src, unsigned alpha, unsig
 
 static void tint(const card_rows_t *rows, const dotr_duel_card_material_t *material) {
     const uint8_t *color = material->tint;
-    for(unsigned y = rows->first; y < rows->end; ++y) {
-        for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x) {
+    const unsigned step = sample_step(rows);
+    for(unsigned y = rows->first + first_sample(rows->first, step); y < rows->end; y += step) {
+        for(unsigned x = step / 2; x < DOTR_LARGE_CARD_WIDTH; x += step) {
             uint16_t *word = pixel(rows, x, y);
             const unsigned r = tint_channel((*word >> 10) & 31, color[0], color[3], material->tint_mode);
             const unsigned g = tint_channel((*word >> 5) & 31, color[1], color[3], material->tint_mode);
@@ -171,7 +193,12 @@ static void finish_rows(const card_rows_t *rows, const dotr_duel_card_material_t
     if(material->tint_mode && material->tint[3])
         tint(rows, material);
 
-    /* Bilinear reads at the content edge repeat the last authored row. */
+    /* Bilinear reads at the content edge repeat the last sampled row. */
+    if(rows->layout == CARD_FIELD) {
+        for(unsigned x = 2; x < DOTR_LARGE_CARD_WIDTH; x += 4)
+            *pixel(rows, x, DOTR_LARGE_CARD_ROWS + 2) = *pixel(rows, x, DOTR_LARGE_CARD_ROWS - 2);
+        return;
+    }
     unsigned y = rows->end;
     if(y == DOTR_LARGE_CARD_ROWS && rows->first < y) {
         for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
@@ -191,8 +218,20 @@ int dotr_duel_large_card_finish(uint16_t *canvas, size_t words, const dotr_duel_
     const int status = validate_material(material, art, detail);
     if(status < 0)
         return status;
-    const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, false};
+    const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, CARD_CANVAS};
     finish_rows(&rows, material, art, detail, DOTR_LARGE_CARD_HEIGHT);
+    return 0;
+}
+
+int dotr_duel_field_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
+                               const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail) {
+    if(!canvas || words != DOTR_FIELD_CARD_WORDS)
+        return -EINVAL;
+    const int status = validate_material(material, art, detail);
+    if(status < 0)
+        return status;
+    const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, CARD_FIELD};
+    finish_rows(&rows, material, art, detail, DOTR_LARGE_CARD_ROWS);
     return 0;
 }
 
@@ -213,7 +252,7 @@ int dotr_duel_large_card_band(uint16_t *tiles, size_t words, unsigned band, cons
     if(status < 0)
         return status;
 
-    const card_rows_t rows = {tiles, first, end, true};
+    const card_rows_t rows = {tiles, first, end, CARD_BAND};
     skin_rows(&rows, end, indices, palette);
     finish_rows(&rows, material, art, detail, limit);
     offsets[0] = ((band / 2) * 256 * 256 + (band % 2) * 128 * 128) * sizeof(*tiles);

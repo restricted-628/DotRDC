@@ -1,0 +1,42 @@
+#ifndef DOTR_DUEL_FIELD_CARD_MEDIA_H
+#define DOTR_DUEL_FIELD_CARD_MEDIA_H
+
+#include "duel_card_cache.h"
+#include "duel_large_card_io.h"
+
+struct dotr_duel_field_card_buffers;
+
+typedef struct {
+    pvr_txr_residency_t cache;
+    dotr_model_reader_t reader;
+    dotr_duel_small_card_key_t *keys;
+    struct dotr_duel_field_card_buffers *buffers;
+    dotr_duel_large_card_plan_t plan;
+    dotr_duel_small_card_key_t pending;
+    uint64_t session;
+    uint32_t next_id, transfer;
+    unsigned next_read;
+    bool open, loading, base_ready, badges_ready, digits_ready, unknown;
+} dotr_duel_field_card_media_t;
+
+/* The scene budgets the number of unique ready or render-pinned faces.
+ * A full slot is 16 KiB. Use one stable owner across capture and retirement. */
+int dotr_duel_field_card_media_open(dotr_duel_field_card_media_t *owner, unsigned capacity);
+int dotr_duel_field_card_find(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
+                              dotr_duel_small_card_loan_t *loan);
+
+/* Prepare only a miss. Call again with the same key and captured material
+ * after servicing SzFile. The owner reads the shared detail atlas once,
+ * then reads only the source skin and necessary name. */
+int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
+                                 const dotr_duel_card_material_t *material, bool campaign_backs,
+                                 dotr_model_verify_t verify);
+int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr_duel_card_material_t *material,
+                                 const dotr_duel_card_art_view_t *art, dotr_duel_small_card_loan_t *loan);
+
+/* The loan belongs to the recorded bank until its last render COMPLETE. */
+int dotr_duel_field_card_release(dotr_duel_field_card_media_t *owner, dotr_duel_small_card_loan_t *loan);
+int dotr_duel_field_card_discard(dotr_duel_field_card_media_t *owner);
+int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner);
+
+#endif

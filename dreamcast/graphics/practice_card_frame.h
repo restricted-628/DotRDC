@@ -36,8 +36,9 @@ typedef struct {
 
 /* Run once at the original DrawAllCard slot after applying the game view.
  * The caller holds the HUD window lease supplying bases and an exclusive
- * hand-media queue through prepare or discard. This base path admits
- * small canvases. An authored large card requires its separate canvas. */
+ * hand-media queue through prepare or discard. A budgeted field cache
+ * admits large-source board and selected cards at field resolution.
+ * The hand keeps its small-card canvas. */
 int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice_card_bank_t *bank,
                                 dotr_duel_hand_media_t *media, const dotr_duel_leader_material_t *bases,
                                 const dotr_model_view_t *view, uint32_t medium, uint32_t back_generation,

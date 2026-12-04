@@ -35,6 +35,14 @@ int dotr_duel_hand_media_enable_campaign_backs(dotr_duel_hand_media_t *owner) {
     return 0;
 }
 
+int dotr_duel_hand_media_enable_field(dotr_duel_hand_media_t *owner, unsigned surfaces) {
+    if(!owner || !owner->medium)
+        return -EINVAL;
+    if(owner->active || owner->closing)
+        return -EBUSY;
+    return dotr_duel_field_card_media_open(&owner->field, surfaces);
+}
+
 int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
                                const dotr_duel_hand_draw_t *capture,
                                const uint16_t rows[DOTR_HAND_CARD_COUNT],
@@ -132,6 +140,36 @@ static int release_picture(dotr_duel_hand_media_t *owner) {
     return status;
 }
 
+static int prepare_field_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *material,
+                              uint16_t row, uint32_t source, dotr_duel_small_card_loan_t *loan) {
+    const bool face = material->face == DOTR_CARD_FACE;
+    if(!owner->field.open)
+        return -ENOTSUP;
+    if(face && (row >= DOTR_GALLERY_ROWS || (row != material->picture && row != material->alternate_picture)))
+        return -EINVAL;
+    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, source, row);
+    int status = dotr_duel_field_card_find(&owner->field, &key, loan);
+    if(status == -ENOENT) {
+        status = dotr_duel_field_card_prepare(&owner->field, &key, material, owner->campaign_backs, owner->verify);
+        if(status < 0)
+            return status;
+        dotr_duel_card_art_view_t art;
+        if(face) {
+            dotr_gallery_row_t picture;
+            status = acquire_picture(owner, row, &picture);
+            if(status < 0)
+                return status;
+            owner->picture_ticket = picture.ticket;
+            art = (dotr_duel_card_art_view_t){picture.data, picture.row_bytes, row};
+        }
+        status = dotr_duel_field_card_publish(&owner->field, material, face ? &art : NULL, loan);
+    }
+    if(!status)
+        ++owner->pending.count;
+    const int released = release_picture(owner);
+    return released < 0 ? released : status;
+}
+
 static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *m,
                         uint16_t row, const dotr_duel_card_skin_view_t backs[2],
                         dotr_duel_small_card_loan_t *loan) {
@@ -139,6 +177,8 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
     const uint32_t source = back ? owner->back_generation : owner->medium;
     if(back && (!source || m->skin < 8 || m->skin >= 10))
         return -ENODATA;
+    if(m->large)
+        return prepare_field_card(owner, m, row, source, loan);
     int status = dotr_duel_small_card_cache_acquire(&owner->cache, m, source, row,
                                                     NULL, NULL, NULL, loan);
     if(status != -ENOENT) {
@@ -223,7 +263,8 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
         dotr_duel_card_binding_t binding;
-        status = dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
+        status = card->material.large ? dotr_duel_card_bind_field(&binding, loan->surface, PVR_LIST_TR_POLY, true)
+                                      : dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
         if(!status)
             status = dotr_duel_card_append(card, &binding, owner->packets, owner->capacity, &owner->written);
         if(status < 0)
@@ -240,9 +281,18 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
 
 int dotr_duel_hand_media_release(dotr_duel_hand_media_t *owner,
                                  dotr_duel_hand_frame_t *bank) {
-    if(!owner)
+    if(!owner || !bank || bank->count > DOTR_HAND_CARD_COUNT)
         return -EINVAL;
-    return dotr_duel_small_hand_release(&owner->cache, bank);
+    while(bank->count) {
+        dotr_duel_small_card_loan_t *loan = &bank->cards[bank->count - 1];
+        const int status = loan->surface && loan->surface->width == DOTR_FIELD_CARD_WIDTH
+                           ? dotr_duel_field_card_release(&owner->field, loan)
+                           : dotr_duel_small_card_cache_release(&owner->cache, loan);
+        if(status < 0)
+            return status;
+        --bank->count;
+    }
+    return 0;
 }
 
 int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner) {
@@ -277,7 +327,10 @@ int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner) {
             return status;
         owner->skin_ready = false;
     }
-    const int status = dotr_duel_small_hand_release(&owner->cache, &owner->pending);
+    int status = dotr_duel_field_card_discard(&owner->field);
+    if(status < 0)
+        return status;
+    status = dotr_duel_hand_media_release(owner, &owner->pending);
     if(status < 0)
         return status;
     owner->packets = NULL;
@@ -291,6 +344,9 @@ int dotr_duel_hand_media_close(dotr_duel_hand_media_t *owner) {
         return -EINVAL;
     owner->closing = true;
     int status = dotr_duel_hand_media_discard(owner);
+    if(status < 0)
+        return status;
+    status = dotr_duel_field_card_close(&owner->field);
     if(status < 0)
         return status;
     status = dotr_duel_small_card_cache_close(&owner->cache);
