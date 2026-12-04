@@ -3,12 +3,13 @@
 
 #include "practice_assets.h"
 #include "retained_field.h"
-#include "retained_model_draw.h"
+#include "practice_actor_binding.h"
 #include "dreamcast/model_draw_inputs.h"
 
 typedef struct {
     const dotr_practice_model_asset_t *asset;
     const dotr_model_node_sphere_t *spheres;
+    const dotr_practice_actor_binding_t *packed;
     dotr_retained_draw_source_t source;
     dotr_retained_field_mesh_t mesh;
     const pvr_poly_hdr_t *const *materials;
@@ -53,6 +54,14 @@ int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const dotr_practice_model_asset_t *asset,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity);
+
+/* Bind verified weighted skin and an authored board pivot. The stage
+ * working sample array is unused on this base-model path. */
+int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
+                                     const dotr_practice_model_asset_t *asset,
+                                     const dotr_practice_actor_binding_t *packed, const float pivot[3],
+                                     const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                                     const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity);
 
 /* Authored after-stage walls use the CPU alpha path and a translucent list. */
 int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,

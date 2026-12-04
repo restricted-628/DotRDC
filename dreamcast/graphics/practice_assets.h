@@ -64,6 +64,13 @@ int dotr_practice_assets_close(dotr_practice_assets_t *owner);
 int dotr_practice_prepare_slots(const dotr_practice_assets_t *owner, uint32_t lease);
 void dotr_practice_clear_slot_clocks(const dotr_practice_assets_t *owner, uint32_t lease);
 
+/* Prepare an owned draw cache from authenticated Compact streams. Free the
+ * returned memory after the last CPU draw uses it. The prepared cache owns
+ * its decoded corners and source-index map and does not borrow the streams. */
+int dotr_practice_build_geometry(pvr_chunk_cache_draw_t *draw, void **memory,
+                                 dotr_practice_span_t vertex, dotr_practice_span_t polygon,
+                                 const dotr_model_node_sphere_t *root);
+
 /* Build a native header for an admitted stripped material. The caller owns
  * pass/depth/fog policy in base and caches the result until surface rebind. */
 int dotr_practice_compile_material(pvr_material_t *out, const dotr_practice_model_asset_t *model,

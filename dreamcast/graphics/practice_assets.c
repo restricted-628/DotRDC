@@ -1,7 +1,6 @@
 #include "practice_assets.h"
 #include "field_model_bounds.h"
 
-#include <dc/sq.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -120,15 +119,9 @@ static int upload_surface(pvr_txr_surface_t *out, const practice_member_plan_t *
                               PVR_TXR_SURFACE_TWIDDLED, false);
     if(status < 0)
         return -errno;
-    if(!sq_lock(out->vram))
-        return -errno;
-    /* The checked SQ path borrows the outer lock. Drain before the reader
-     * can release the upload source, even on a transfer refusal. */
-    const int upload = pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_SQ);
-    const int result = upload < 0 ? -errno : 0;
-    sq_wait();
-    sq_unlock();
-    return result;
+    /* This synchronous upload preserves the reader's verified span until
+     * the native copy has either completed or reported a binding error. */
+    return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_CPU) < 0 ? -errno : 0;
 }
 
 static int load_cache(practice_member_t *asset, const void *data, size_t bytes) {
@@ -197,10 +190,11 @@ static dotr_practice_span_t member_span(const practice_state_t *state, unsigned 
     return (dotr_practice_span_t){state->members[member].memory, practice_members[member].extent.logical_bytes};
 }
 
-static int build_leader_geometry(practice_state_t *state) {
-    const dotr_practice_span_t vertex = member_span(state, PRACTICE_LEADER_VERTEX);
-    const dotr_practice_span_t polygon = member_span(state, PRACTICE_LEADER_POLYGON);
-    const dotr_model_node_sphere_t *root = dotr_practice_field_root(5);
+int dotr_practice_build_geometry(pvr_chunk_cache_draw_t *draw, void **memory,
+                                 dotr_practice_span_t vertex, dotr_practice_span_t polygon,
+                                 const dotr_model_node_sphere_t *root) {
+    if(!draw || !memory)
+        return -EINVAL;
     if(!vertex.data || !polygon.data || !root || vertex.bytes % sizeof(uint32_t) ||
        polygon.bytes % sizeof(uint16_t))
         return -EBADMSG;
@@ -220,24 +214,36 @@ static int build_leader_geometry(practice_state_t *state) {
     pvr_chunk_model_plan_t plan;
     pvr_chunk_cache_requirements_t need;
     int status = 0;
+    void *backing = NULL;
     if(pvr_chunk_model_plan_build(&view, index, index_need.vertex_index_entries, &plan) < 0 ||
        pvr_chunk_model_cache_query(&plan, &need) < 0) {
         status = -errno;
     } else {
-        state->leader_cache_memory = aligned_alloc(need.alignment, need.bytes);
-        if(!state->leader_cache_memory) {
+        backing = aligned_alloc(need.alignment, need.bytes);
+        if(!backing) {
             status = -ENOMEM;
         } else {
             pvr_chunk_model_cache_t cache;
-            if(pvr_chunk_model_cache_build(&plan, state->leader_cache_memory, need.bytes, NULL, NULL, &cache) < 0 ||
-               pvr_chunk_model_cache_draw_prepare(&cache, &state->leader_geometry) < 0)
+            if(pvr_chunk_model_cache_build(&plan, backing, need.bytes, NULL, NULL, &cache) < 0 ||
+               pvr_chunk_model_cache_draw_prepare(&cache, draw) < 0)
                 status = -errno;
         }
     }
     free(index);
+    if(status) {
+        free(backing);
+        return status;
+    }
+    *memory = backing;
+    return 0;
+}
+
+static int build_leader_geometry(practice_state_t *state) {
+    const int status = dotr_practice_build_geometry(&state->leader_geometry, &state->leader_cache_memory,
+        member_span(state, PRACTICE_LEADER_VERTEX), member_span(state, PRACTICE_LEADER_POLYGON),
+        dotr_practice_field_root(5));
     if(status)
         return status;
-
     /* The native cache keeps source indices and packets, with no raw
      * stream borrow. Both leader slots share this one materialization. */
     free(state->members[PRACTICE_LEADER_VERTEX].memory);

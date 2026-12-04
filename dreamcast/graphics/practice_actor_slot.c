@@ -1,0 +1,321 @@
+#include "practice_actor_slot.h"
+#include "practice_actor_mesh.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "practice_actor_plan.inc"
+
+enum { LOADING, READY, FAILED, CLOSING };
+enum { SURFACE_PAYLOAD, SURFACE_TRACKS, SURFACE_CELLS, SURFACE_CURSORS, SURFACE_PARTS };
+enum { MOTION_START = DOTR_ACTOR_BODY_MEMBERS, SURFACE_START = MOTION_START + DOTR_ACTOR_MOTIONS };
+
+typedef struct dotr_practice_actor_state {
+    dotr_model_reader_t reader;
+    dotr_practice_actor_view_t view;
+    dotr_practice_actor_mesh_t *mesh;
+    pvr_txr_surface_t surfaces[DOTR_ACTOR_SURFACES];
+    pvr_chunk_texture_binding_t bindings[DOTR_ACTOR_SURFACES];
+    dotr_model_verify_t verify;
+    void *staging;
+    uint32_t medium, read_generation, leases[DOTR_ACTOR_FRAME_LEASES];
+    unsigned member, phase;
+    int failure;
+    bool reader_leased, cancel_requested;
+} actor_state_t;
+
+static int failure(actor_state_t *state, int status) {
+    state->failure = status == -EAGAIN ? -EIO : status;
+    state->phase = FAILED;
+    return state->failure;
+}
+
+int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned slot, unsigned kind,
+                                   unsigned xax, unsigned physical_id, uint32_t medium,
+                                   dotr_model_verify_t verify) {
+    if(!owner || !medium || !verify)
+        return -EINVAL;
+    const dotr_practice_actor_plan_t *plan = NULL;
+    for(size_t i = 0; i < sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans); ++i) {
+        const dotr_practice_actor_plan_t *candidate = &dotr_actor_plans[i];
+        if(candidate->slot == slot && candidate->kind == kind &&
+           candidate->xax == xax && candidate->physical_id == physical_id) {
+            plan = candidate;
+            break;
+        }
+    }
+    if(!plan)
+        return -ENOENT;
+    if(owner->state) {
+        const actor_state_t *state = owner->state;
+        return state->phase == READY && state->medium == medium && state->view.plan == plan ?
+               DOTR_ACTOR_SLOT_WARM : -EBUSY;
+    }
+
+    actor_state_t *state = aligned_alloc(_Alignof(actor_state_t), sizeof(*state));
+    if(!state)
+        return -ENOMEM;
+    memset(state, 0, sizeof(*state));
+    state->view.plan = plan;
+    state->medium = medium;
+    state->verify = verify;
+    owner->state = state;
+    return 0;
+}
+
+static unsigned member_extent(const actor_state_t *state) {
+    const dotr_practice_actor_plan_t *plan = state->view.plan;
+    const unsigned member = state->member;
+    if(member < MOTION_START)
+        return plan->body[member];
+    if(member < SURFACE_START)
+        return plan->motion[member - MOTION_START].extent;
+    const unsigned surface = (member - SURFACE_START) / SURFACE_PARTS;
+    const unsigned part = (member - SURFACE_START) % SURFACE_PARTS;
+    const dotr_actor_surface_extent_t *texture = &plan->surface[surface];
+    const unsigned extents[] = {texture->extent, texture->tracks, texture->cells, texture->cursors};
+    return extents[part];
+}
+
+static int release_reader(actor_state_t *state) {
+    const int result = dotr_model_release(&state->reader, state->read_generation);
+    if(!result) {
+        state->reader_leased = false;
+        state->read_generation = 0;
+    }
+    return result;
+}
+
+static int upload_surface(pvr_txr_surface_t *out, const dotr_actor_surface_extent_t *texture,
+                          const void *data, size_t bytes) {
+    if(pvr_txr_surface_alloc(out, texture->width, texture->height, PVR_TXR_SURFACE_ARGB1555,
+                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return -errno;
+    /* These surfaces publish only after the verified source reaches VRAM.
+     * The blocking CPU path on the pinned SDK reports validation failures. */
+    return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_CPU) < 0 ? -errno : 0;
+}
+
+static int commit_member(actor_state_t *state, const void *data, size_t bytes) {
+    const dotr_practice_actor_plan_t *plan = state->view.plan;
+    const unsigned member = state->member;
+    const unsigned surface = member >= SURFACE_START ? (member - SURFACE_START) / SURFACE_PARTS : 0;
+    const unsigned part = member >= SURFACE_START ? (member - SURFACE_START) % SURFACE_PARTS : SURFACE_PARTS;
+    int uploaded = 0;
+    if(part == SURFACE_PAYLOAD)
+        uploaded = upload_surface(&state->surfaces[surface], &plan->surface[surface], data, bytes);
+    const int released = release_reader(state);
+    if(released < 0)
+        return released;
+    if(uploaded < 0)
+        return uploaded;
+
+    dotr_practice_span_t span = {data, bytes};
+    if(member < MOTION_START) {
+        state->view.body[member] = span;
+    } else if(member < SURFACE_START) {
+        const unsigned clip = member - MOTION_START;
+        const dotr_actor_motion_extent_t *motion = &plan->motion[clip];
+        state->view.motion[clip] = (dotr_practice_motion_asset_t){span, motion->channels, motion->frames};
+    } else {
+        switch(part) {
+            case SURFACE_PAYLOAD:
+                state->bindings[surface] = (pvr_chunk_texture_binding_t){
+                    .identifier = surface, .surface = &state->surfaces[surface],
+                };
+                if(plan->surface[surface].tracks != DOTR_ACTOR_NO_EXTENT)
+                    state->view.texture_motion[surface].base = span;
+                else
+                    free(state->staging);
+                break;
+            case SURFACE_TRACKS: state->view.texture_motion[surface].tracks = span; break;
+            case SURFACE_CELLS: state->view.texture_motion[surface].cells = span; break;
+            case SURFACE_CURSORS: state->view.texture_motion[surface].cursors = span; break;
+        }
+    }
+    state->staging = NULL;
+    ++state->member;
+    return 0;
+}
+
+int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t medium) {
+    if(!owner || !owner->state)
+        return -ENOENT;
+    actor_state_t *state = owner->state;
+    if(state->phase == CLOSING)
+        return -ENOENT;
+    if(state->phase == FAILED)
+        return state->failure;
+    if(state->medium != medium)
+        return failure(state, -ESTALE);
+    if(state->phase == READY)
+        return 0;
+
+    const unsigned limit = SURFACE_START + state->view.plan->surface_count * SURFACE_PARTS;
+    while(state->member < limit && member_extent(state) == DOTR_ACTOR_NO_EXTENT)
+        ++state->member;
+    if(state->member == limit) {
+        const pvr_chunk_texture_table_t textures = {state->bindings, state->view.plan->surface_count};
+        if(pvr_chunk_texture_table_open(&textures, &state->view.textures) < 0)
+            return failure(state, -errno);
+        state->phase = READY;
+        return 0;
+    }
+
+    if(!state->read_generation) {
+        const dotr_model_extent_t *range = &dotr_actor_extents[member_extent(state)];
+        state->staging = aligned_alloc(32, (range->logical_bytes + 31u) & ~(size_t)31u);
+        if(!state->staging)
+            return failure(state, -ENOMEM);
+        const int started = dotr_model_begin(&state->reader, dotr_actor_asset_path, dotr_actor_asset_bytes,
+            range, state->staging, range->logical_bytes, state->verify, &state->read_generation);
+        if(started < 0)
+            return failure(state, started);
+    }
+    const int result = dotr_model_poll(&state->reader, state->read_generation);
+    if(result < 0)
+        return result == -EAGAIN ? result : failure(state, result);
+
+    const void *data;
+    size_t bytes;
+    const int acquired = dotr_model_acquire(&state->reader, state->read_generation, &data, &bytes);
+    if(acquired < 0)
+        return failure(state, acquired);
+    state->reader_leased = true;
+    const int committed = commit_member(state, data, bytes);
+    return committed < 0 ? failure(state, committed) : -EAGAIN;
+}
+
+int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
+                                          const pvr_poly_cxt_t *base) {
+    if(!base)
+        return -EINVAL;
+    const int ready = dotr_practice_actor_slot_poll(owner, medium);
+    if(ready < 0)
+        return ready;
+    actor_state_t *state = owner->state;
+    if(state->mesh)
+        return 0;
+    for(unsigned i = 0; i < DOTR_ACTOR_FRAME_LEASES; ++i) {
+        if(state->leases[i])
+            return -EBUSY;
+    }
+    const int result = dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
+    if(result < 0)
+        return failure(state, result);
+
+    /* The bound cache owns its corners and source-index map. The raw
+     * Compact streams were staging inputs, so retire them before any
+     * frame can borrow the mesh, skin and texture addresses. */
+    free((void *)state->view.body[DOTR_ACTOR_VERTEX].data);
+    free((void *)state->view.body[DOTR_ACTOR_POLYGON].data);
+    state->view.body[DOTR_ACTOR_VERTEX] = (dotr_practice_span_t){0};
+    state->view.body[DOTR_ACTOR_POLYGON] = (dotr_practice_span_t){0};
+    return 0;
+}
+
+const dotr_practice_actor_mesh_t *dotr_practice_actor_slot_mesh(const dotr_practice_actor_slot_t *owner,
+                                                               uint32_t lease) {
+    if(!owner || !owner->state || !lease)
+        return NULL;
+    const actor_state_t *state = owner->state;
+    for(unsigned i = 0; i < DOTR_ACTOR_FRAME_LEASES; ++i) {
+        if(state->leases[i] == lease)
+            return state->mesh;
+    }
+    return NULL;
+}
+
+int dotr_practice_actor_slot_acquire(dotr_practice_actor_slot_t *owner, uint32_t medium,
+                                     const dotr_practice_actor_view_t **view, uint32_t *lease) {
+    if(!owner || !view || !lease)
+        return -EINVAL;
+    if(!owner->state || owner->state->phase == CLOSING)
+        return -ENOENT;
+    actor_state_t *state = owner->state;
+    if(state->phase == FAILED)
+        return state->failure;
+    if(state->medium != medium)
+        return -ESTALE;
+    if(state->phase != READY)
+        return -EAGAIN;
+    if(owner->sequence == UINT32_MAX)
+        return -EOVERFLOW;
+    for(unsigned i = 0; i < DOTR_ACTOR_FRAME_LEASES; ++i) {
+        if(!state->leases[i]) {
+            state->leases[i] = ++owner->sequence;
+            *lease = state->leases[i];
+            *view = &state->view;
+            return 0;
+        }
+    }
+    return -ENOSPC;
+}
+
+int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *owner, uint32_t lease) {
+    if(!owner || !lease)
+        return -EINVAL;
+    if(owner->state) {
+        for(unsigned i = 0; i < DOTR_ACTOR_FRAME_LEASES; ++i) {
+            if(owner->state->leases[i] == lease) {
+                owner->state->leases[i] = 0;
+                return 0;
+            }
+        }
+    }
+    return -ESTALE;
+}
+
+static int drain_reader(actor_state_t *state) {
+    if(state->reader_leased)
+        return release_reader(state);
+    if(!state->read_generation)
+        return 0;
+    if(!state->cancel_requested) {
+        const int result = dotr_model_cancel(&state->reader, state->read_generation);
+        if(result < 0 && result != -EALREADY)
+            return result;
+        state->cancel_requested = true;
+    }
+    const int result = dotr_model_discard(&state->reader, state->read_generation);
+    if(result == -EBUSY)
+        return -EAGAIN;
+    if(!result)
+        state->read_generation = 0;
+    return result;
+}
+
+int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner) {
+    if(!owner)
+        return -EINVAL;
+    if(!owner->state)
+        return 0;
+    actor_state_t *state = owner->state;
+    state->phase = CLOSING;
+    const int result = drain_reader(state);
+    if(result < 0)
+        return result;
+    for(unsigned i = 0; i < DOTR_ACTOR_FRAME_LEASES; ++i) {
+        if(state->leases[i])
+            return -EAGAIN;
+    }
+
+    dotr_practice_actor_mesh_close(state->mesh);
+    free(state->staging);
+    for(unsigned i = 0; i < DOTR_ACTOR_BODY_MEMBERS; ++i)
+        free((void *)state->view.body[i].data);
+    for(unsigned i = 0; i < DOTR_ACTOR_MOTIONS; ++i)
+        free((void *)state->view.motion[i].span.data);
+    for(unsigned i = 0; i < state->view.plan->surface_count; ++i) {
+        if(state->surfaces[i].vram)
+            pvr_txr_surface_release(&state->surfaces[i]);
+        free((void *)state->view.texture_motion[i].base.data);
+        free((void *)state->view.texture_motion[i].tracks.data);
+        free((void *)state->view.texture_motion[i].cells.data);
+        free((void *)state->view.texture_motion[i].cursors.data);
+    }
+    free(state);
+    owner->state = NULL;
+    return 0;
+}

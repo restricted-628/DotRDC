@@ -1,6 +1,5 @@
 #include "duel_window_assets.h"
 
-#include <dc/sq.h>
 #include <errno.h>
 #include <string.h>
 
@@ -39,13 +38,9 @@ static int upload(dotr_duel_window_assets_t *owner, unsigned member, size_t offs
     if(offset == 0 && pvr_txr_surface_alloc(surface, HUD_SIDE, HUD_SIDE,
             PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return device_error();
-    if(!sq_lock((unsigned char *)surface->vram + offset))
+    if(pvr_txr_surface_upload_part(surface, offset, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
         return device_error();
-    const int transfer = pvr_txr_surface_upload_part(surface, offset, data, bytes, PVR_TXR_TRANSFER_SQ);
-    const int status = transfer < 0 ? device_error() : 0;
-    sq_wait();
-    sq_unlock();
-    return status;
+    return 0;
 }
 
 int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,

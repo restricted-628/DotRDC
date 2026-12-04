@@ -19,29 +19,43 @@ static size_t exported_joints(const dotr_practice_model_asset_t *asset) {
 
 static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
                       const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
-                      const pvr_poly_hdr_t **materials, size_t strip_capacity, pvr_list_t list) {
+                      const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity, pvr_list_t list,
+                      const dotr_practice_actor_binding_t *packed, const float pivot[3]) {
     if(!out || !asset || !base || !headers || !materials)
         return -EINVAL;
     const size_t count = asset->geometry->cache.strip_count;
     if(count > strip_capacity)
         return -ENOSPC;
-    size_t spheres;
     dotr_practice_model_draw_t binding = {
-        .asset = asset, .materials = materials, .joint_count = exported_joints(asset), .list = list,
-        .spheres = dotr_practice_field_nodes(asset->slot, &spheres),
+        .asset = asset, .materials = materials, .list = list, .packed = packed,
     };
-    if(!binding.spheres || spheres != asset->node_count)
-        return -EINVAL;
+    size_t samples;
+    if(packed) {
+        const retained_model_t *model = &packed->topology.model;
+        if(model->nodes != asset->skeleton || model->node_count != asset->node_count)
+            return -EINVAL;
+        binding.spheres = packed->spheres;
+        binding.joint_count = model->joint_count;
+        binding.source.center_offset = pivot;
+        samples = model->sample_count;
+    } else {
+        size_t spheres;
+        binding.spheres = dotr_practice_field_nodes(asset->slot, &spheres);
+        if(!binding.spheres || spheres != asset->node_count)
+            return -EINVAL;
+        binding.joint_count = exported_joints(asset);
+        samples = asset->skin.bytes / sizeof(dotr_meadow_vertex_t);
+    }
     memcpy(binding.source.root_center, binding.spheres->center, sizeof(binding.source.root_center));
     for(unsigned i = 0; i < sizeof(asset->motion) / sizeof(asset->motion[0]); ++i) {
         if(asset->motion[i].frames)
             binding.source.motion_mask |= (unsigned char)(1u << i);
     }
-    const size_t samples = asset->skin.bytes / sizeof(dotr_meadow_vertex_t);
     int status = dotr_retained_field_bind(&binding.mesh, asset->geometry, samples);
     if(status < 0)
         return status;
 
+    size_t headers_used = 0;
     for(unsigned i = 0; i < count; ++i) {
         pvr_material_t material;
         status = dotr_practice_compile_material(&material, asset, i, base);
@@ -51,7 +65,18 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             binding.has_cutout = true;
         else if(material.list != list)
             return -ENOTSUP;
-        if(i && !memcmp(materials[i - 1], &material.header, sizeof(material.header))) {
+        if(packed) {
+            size_t existing = 0;
+            while(existing < headers_used &&
+                  memcmp(&headers[existing], &material.header, sizeof(material.header)))
+                ++existing;
+            if(existing == headers_used) {
+                if(headers_used == header_capacity)
+                    return -ENOSPC;
+                headers[headers_used++] = material.header;
+            }
+            materials[i] = &headers[existing];
+        } else if(i && !memcmp(materials[i - 1], &material.header, sizeof(material.header))) {
             materials[i] = materials[i - 1];
         } else {
             headers[i] = material.header;
@@ -66,7 +91,18 @@ int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const dotr_practice_model_asset_t *asset,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity) {
-    return bind_model(out, asset, base, headers, materials, strip_capacity, PVR_LIST_OP_POLY);
+    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL);
+}
+
+int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
+                                     const dotr_practice_model_asset_t *asset,
+                                     const dotr_practice_actor_binding_t *packed, const float pivot[3],
+                                     const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+                                     const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity) {
+    if(!packed)
+        return -EINVAL;
+    return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
+                      PVR_LIST_OP_POLY, packed, pivot);
 }
 
 int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
@@ -77,7 +113,7 @@ int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
         return -EINVAL;
     pvr_poly_cxt_t context = *base;
     context.depth.write = PVR_DEPTHWRITE_DISABLE;
-    return bind_model(out, asset, &context, headers, materials, strip_capacity, PVR_LIST_TR_POLY);
+    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL);
 }
 
 int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {
@@ -140,10 +176,9 @@ static int prepare_motion(dotr_practice_model_state_t *state,
     return 0;
 }
 
-static void prepare_samples(dotr_practice_model_work_t *work, const dotr_practice_model_draw_t *model,
+static void prepare_draw_materials(dotr_practice_model_work_t *work, const dotr_practice_model_draw_t *model,
                             size_t material_count, const float gain[2]) {
     const dotr_practice_model_asset_t *asset = model->asset;
-    const dotr_meadow_vertex_t *skin = asset->skin.data;
     const dotr_model_material_record_t *material = asset->materials.data;
     const dotr_model_material_control_t control = {
         .scale = 1, .diffuse_gain = gain[0], .ambient_gain = gain[1], .ceiling_gain = 1.0f,
@@ -157,6 +192,9 @@ static void prepare_samples(dotr_practice_model_work_t *work, const dotr_practic
         memcpy(out->ceiling, record.ceiling, sizeof(out->ceiling));
         out->alpha = record.alpha;
     }
+    if(model->packed)
+        return;
+    const dotr_meadow_vertex_t *skin = asset->skin.data;
     for(size_t i = 0; i < model->mesh.projected_count; ++i) {
         work->samples[i] = (retained_sample_t){.influences = &skin[i].influence, .influence_count = 1,
                                               .material = &work->materials[skin[i].material]};
@@ -181,13 +219,14 @@ int dotr_practice_model_capture(dotr_practice_model_state_t *out,
     }
 
     const size_t materials = model->asset->materials.bytes / sizeof(dotr_model_material_record_t);
-    if(!work->samples || !work->materials || !work->project.pose ||
+    if((!model->packed && (!work->samples || work->sample_capacity < model->mesh.projected_count)) ||
+       !work->materials || !work->project.pose ||
        !work->project.vertices || !work->project.accepted || !work->project.joint_storage ||
-       work->sample_capacity < model->mesh.projected_count || work->material_capacity < materials ||
+       work->material_capacity < materials ||
        work->project.vertex_capacity < model->mesh.projected_count ||
        work->project.pose_capacity < model->asset->node_count)
         return -ENOSPC;
-    if(input.placement.recenter)
+    if(!model->packed && input.placement.recenter)
         return -ENOTSUP;
 
     const int status = prepare_motion(&state, &input.motion, work);
@@ -208,7 +247,7 @@ int dotr_practice_model_capture(dotr_practice_model_state_t *out,
             state.point_ready = true;
         }
     }
-    prepare_samples(work, model, materials, input.lighting.material_gain);
+    prepare_draw_materials(work, model, materials, input.lighting.material_gain);
     *out = state;
     return 0;
 }
@@ -287,7 +326,14 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
         .reuse_view_pose = state->motion.kind != DOTR_MODEL_REST,
     };
     dotr_model_draw_plan_t plan;
-    int status = retained_model_project(&drawable, &instance, &work->project, &plan);
+    int status;
+    if(model->packed) {
+        retained_packed_model_t topology = model->packed->topology;
+        topology.materials = work->materials;
+        status = retained_model_project_packed(&topology, &instance, &work->project, &plan);
+    } else {
+        status = retained_model_project(&drawable, &instance, &work->project, &plan);
+    }
     if(status || plan.method == DOTR_MODEL_NO_METHOD)
         return status;
     return dotr_retained_field_emit_split(&model->mesh, work->project.vertices, work->project.accepted,

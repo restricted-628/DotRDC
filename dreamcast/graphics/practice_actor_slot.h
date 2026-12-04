@@ -1,0 +1,57 @@
+#ifndef DOTR_PRACTICE_ACTOR_SLOT_H
+#define DOTR_PRACTICE_ACTOR_SLOT_H
+
+#include "practice_actor_assets.h"
+#include "practice_assets.h"
+
+enum { DOTR_ACTOR_SLOT_WARM = 1, DOTR_ACTOR_FRAME_LEASES = 3 };
+
+typedef struct {
+    const dotr_practice_actor_plan_t *plan;
+    dotr_practice_span_t body[DOTR_ACTOR_BODY_MEMBERS];
+    dotr_practice_motion_asset_t motion[DOTR_ACTOR_MOTIONS];
+    struct {
+        dotr_practice_span_t tracks, cells, cursors, base;
+    } texture_motion[DOTR_ACTOR_SURFACES];
+    pvr_chunk_texture_table_view_t textures;
+} dotr_practice_actor_view_t;
+
+struct dotr_practice_actor_state;
+typedef struct {
+    struct dotr_practice_actor_state *state;
+    uint32_t sequence;
+} dotr_practice_actor_slot_t;
+
+/* Keep the zero-initialized owner on the game thread. Only the exact
+ * selected slot, kind, XAX and physical ID may claim a request.
+ * An unenrolled request returns -ENOENT before starting I/O. */
+int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned slot, unsigned kind,
+                                   unsigned xax, unsigned physical_id, uint32_t medium,
+                                   dotr_model_verify_t verify);
+
+/* Poll outside SzFile's callback and service SzFile separately. Success
+ * means the CPU spans and initial surfaces are fully verified and ready.
+ * The caller publishes game slot data only after its draw bind succeeds. */
+int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t medium);
+int dotr_practice_actor_slot_acquire(dotr_practice_actor_slot_t *owner, uint32_t medium,
+                                     const dotr_practice_actor_view_t **view, uint32_t *lease);
+
+/* A successful prepare attaches the draw mesh to the same owner as the
+ * sampled surfaces. Call after poll succeeds and before making the game
+ * slot visible. This retires the raw vertex/polygon spans, so no views
+ * may be held during the first call. Subsequent frame leases cover the
+ * bound cache, remaining CPU data and sampled surfaces. */
+int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
+                                          const pvr_poly_cxt_t *base);
+const struct dotr_practice_actor_mesh *dotr_practice_actor_slot_mesh(const dotr_practice_actor_slot_t *owner,
+                                                                     uint32_t lease);
+
+/* A captured frame releases only after every bank replay has retired. */
+int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *owner, uint32_t lease);
+
+/* Stop acquisitions, cancel any pending read and retain the owner across
+ * -EAGAIN until both the exact read and all frame loans are retired.
+ * Close before PVR shutdown. */
+int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner);
+
+#endif
