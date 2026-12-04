@@ -1,6 +1,7 @@
 /* Production game, bank, voice and movie entry points with controlled
  * SD/ARM/G2 and presentation boundaries. Target SH-4 instruction test. */
 #include "common.h"
+#include <stdbool.h>
 #include "dreamcast/bgm.h"
 #include "dreamcast/sfx_bank.h"
 #include "dreamcast/sfx_device.h"
@@ -278,7 +279,8 @@ s32 sceGsSetDefClear(void *clear,s16 ztest,s16 x,s16 y,s16 w,s16 h,
 }
 void dotr_submit_clear_packet(const void *packet,unsigned bytes) { check(packet && bytes && suspended==expects_bgm_suspend); }
 
-int dotr_movie_play(const char *path,int audio,int skip) {
+int dotr_movie_play(const char *path,int audio,int skip, bool use_indexed_decoder) {
+    check(use_indexed_decoder);
     int tick=bgm_ticks;
     check(path && audio && skip && suspended==expects_bgm_suspend && !dma && !playing && !bgm &&
           dotr_sfx_device_ready(0,0));

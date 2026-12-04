@@ -1,6 +1,7 @@
 /* Execute DotRDC's actual sound and movie wrappers on SH-4. Controlled
  * boundary services observe ownership and arguments without device I/O. */
 #include "common.h"
+#include <stdbool.h>
 #include "dreamcast/bgm.h"
 #include "dreamcast/sfx_device.h"
 
@@ -141,7 +142,8 @@ void dotr_submit_clear_packet(const void *packet, unsigned bytes) {
     check(packet != NULL && bytes > 0);
 }
 
-int dotr_movie_play(const char *path, int audio, int skip) {
+int dotr_movie_play(const char *path, int audio, int skip, bool use_indexed_decoder) {
+    check(use_indexed_decoder);
     check(!__builtin_strcmp(path, "MOVIE/OPMV_US.PSS") && audio && skip &&
           !queued_io && suspended);
     if (movie_calls < 3)

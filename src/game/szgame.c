@@ -11,6 +11,9 @@
 #include "dreamcast/duel_player_panels.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
+
+static s32 lSzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2, bool use_indexed_decoder);
+static void lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder);
 #endif
 
 typedef struct Flags2C_001A6C80 {
@@ -653,7 +656,11 @@ void SzGame_DEBUGMENU(void) {
                 return;
             case 16:
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
+#ifdef DOTR_DREAMCAST
+                    lSzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1, false);
+#else
                     SzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1);
+#endif
                 }
                 return;
             case 33:
@@ -725,7 +732,15 @@ s32 SzGame_SetMenuNum(s32 item, s32 value) {
 }
 
 /* Plays movie number `movie` (the movieFileNames list) from the movie folder. */
+#ifdef DOTR_DREAMCAST
 void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
+    lSzGame_PlayMovieNo(movie, arg1, arg2, true);
+}
+
+static void lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+#else
+void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
+#endif
 #ifndef DOTR_DREAMCAST
     u8 *SzFile_GetEnv(u8 *);
     void func_0019B648(void *, void *, ...);
@@ -734,17 +749,23 @@ void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
 
 #ifdef DOTR_DREAMCAST
     func_0019B648((char *)buf, (const char *)D_002BE809, SzFile_GetEnv((s32)D_002BE80F), movieFileNames[movie]);
+    lSzGame_PlayMovie(buf, arg1, arg2, use_indexed_decoder);
 #else
     func_0019B648(buf, D_002BE809, SzFile_GetEnv(D_002BE80F), movieFileNames[movie]);
-#endif
     SzGame_PlayMovie(buf, arg1, arg2);
+#endif
 }
 
 /* Plays the movie file at `path`: stops the sound, waits for loading, plays it, then restores the screen and sound. */
-s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
 #ifdef DOTR_DREAMCAST
-    extern int dotr_movie_play(const char *, int, int);
+s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
+    return lSzGame_PlayMovie(path, arg1, arg2, true);
+}
+
+static s32 lSzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+    extern int dotr_movie_play(const char *, int, int, bool);
 #else
+s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
     extern s32 movie_play();
 #endif
 #ifndef DOTR_DREAMCAST
@@ -780,7 +801,7 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
 #ifdef DOTR_DREAMCAST
     /* The movie draws through the already-open scanout. Neither side of
        this handoff resets the PVR or invalidates the game's VRAM. */
-    result = dotr_movie_play((const char *)path, arg1, arg2);
+    result = dotr_movie_play((const char *)path, arg1, arg2, use_indexed_decoder);
     movie_error = errno;
     sceGsSyncV(0);
 #else
