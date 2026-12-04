@@ -225,8 +225,11 @@ int dotr_practice_preview_append(const dotr_practice_preview_t *preview,
         return 0;
     if(capture->stage_generation != preview->stage_generation)
         return -ESTALE;
-    if(!preview->surface.vram || preview->state != PREVIEW_CAPTURED)
+    if(!preview->surface.vram ||
+       (preview->state != PREVIEW_CAPTURED && preview->state != PREVIEW_COMPLETE))
         return -EBUSY;
+    if(preview->failure)
+        return preview->failure;
 
     const float x = (capture->side ? 6 : 538) + 2.5f;
     const float y = 338.5f + capture->slide;

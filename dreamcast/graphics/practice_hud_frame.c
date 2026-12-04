@@ -1,0 +1,107 @@
+#include "practice_hud_frame.h"
+
+#include <errno.h>
+
+int dotr_practice_hud_frame_capture(dotr_practice_hud_frame_t *frame,
+                                    dotr_duel_window_media_t *windows, uint32_t medium,
+                                    const dotr_practice_scene_frame_t *scene,
+                                    dotr_practice_model_work_t *work,
+                                    void *preview_op, size_t preview_op_bytes,
+                                    void *preview_pt, size_t preview_pt_bytes) {
+    if(!frame || !windows || !medium || !scene || !scene->generation || !work)
+        return -EINVAL;
+    if(frame->media.windows.generation)
+        return -EBUSY;
+    dotr_duel_panel_frame_t media;
+    int status = dotr_duel_window_media_acquire_panels(windows, medium, &media);
+    if(status < 0)
+        return status;
+
+    dotr_duel_player_panels_t panels = {0};
+    dotr_practice_preview_capture_t view = {0};
+    bool visible = false;
+    if(dotr_duel_player_panels_mode_draw()) {
+        status = dotr_duel_capture_player_panels(&panels);
+        if(status >= 0) {
+            visible = status > 0;
+            if(visible)
+                status = dotr_practice_preview_capture(&frame->preview, scene, &panels, work,
+                                   preview_op, preview_op_bytes, preview_pt, preview_pt_bytes, &view);
+        }
+    }
+    if(status < 0) {
+        const int released = dotr_duel_windows_release(&windows->assets, media.windows.generation);
+        if(released < 0) {
+            frame->windows = windows;
+            frame->media = media;
+            return released;
+        }
+        return status;
+    }
+
+    frame->windows = windows;
+    frame->media = media;
+    frame->panels = panels;
+    frame->view = view;
+    frame->visible = visible;
+    frame->ready = !visible;
+    return 0;
+}
+
+int dotr_practice_hud_frame_prepare(dotr_practice_hud_frame_t *frame,
+                                    const pvr_render_ticket_t *preceding) {
+    if(!frame || !frame->media.windows.generation)
+        return -EINVAL;
+    if(frame->ready)
+        return 0;
+    const int status = dotr_practice_preview_render(&frame->preview, &frame->view, preceding);
+    if(status == 0)
+        frame->ready = true;
+    return status;
+}
+
+int dotr_practice_hud_frame_append(const dotr_practice_hud_frame_t *frame,
+                                   dotr_field_packet_buffer_t *ordered_ui) {
+    if(!frame || !frame->media.windows.generation || !ordered_ui)
+        return -EINVAL;
+    if(!frame->ready)
+        return -EAGAIN;
+    if(!frame->visible)
+        return 0;
+    size_t used = ordered_ui->bytes;
+    int status = dotr_duel_panel_append(frame->media.materials, &frame->panels,
+                                         ordered_ui->packets, ordered_ui->capacity, &used);
+    if(status < 0)
+        return status;
+    status = dotr_practice_preview_append(&frame->preview, &frame->view,
+                                           ordered_ui->packets, ordered_ui->capacity, &used);
+    if(status == 0)
+        ordered_ui->bytes = used;
+    return status;
+}
+
+int dotr_practice_hud_frame_activate(const dotr_practice_hud_frame_t *frame) {
+    if(!frame || !frame->media.windows.generation)
+        return -EINVAL;
+    if(!frame->ready)
+        return -EAGAIN;
+    return dotr_duel_window_media_activate_panels(frame->windows, &frame->media);
+}
+
+int dotr_practice_hud_frame_retire(dotr_practice_hud_frame_t *frame, bool close) {
+    if(!frame)
+        return -EINVAL;
+    int status = dotr_practice_preview_retire(&frame->preview, close);
+    if(status < 0)
+        return status;
+    if(frame->media.windows.generation) {
+        status = dotr_duel_windows_release(&frame->windows->assets, frame->media.windows.generation);
+        if(status < 0)
+            return status;
+    }
+    frame->windows = NULL;
+    frame->media = (dotr_duel_panel_frame_t){0};
+    frame->ready = false;
+    frame->visible = false;
+    return 0;
+}
