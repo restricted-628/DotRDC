@@ -148,13 +148,15 @@ u8 *lRhModelCpu_TraceDynamicBlock(u8 *out, s32 data, s32 size) {
 #ifdef DOTR_DREAMCAST
             if(limit-(u32)data<0x40) return NULL;
             RhMem_CopyMemory16(spr,q,4);
+            const dotr_model_material_record_t *material = (const void *)(spr + 0x10);
+            *(u32 *)(spr + 0x100) = dotr_model_alpha_color(material);
 #else
             func_0020B380(spr, q, 4);
-#endif
             *(u32 *)(spr + 0x100) = (u8)(u32)(*(f32 *)(spr + 0x20) / 2.0f + *(f32 *)(spr + 0x10));
             *(u32 *)(spr + 0x100) |= (u8)(u32)(*(f32 *)(spr + 0x24) / 2.0f + *(f32 *)(spr + 0x14)) << 8;
             *(u32 *)(spr + 0x100) |= (u8)(u32)(*(f32 *)(spr + 0x28) / 2.0f + *(f32 *)(spr + 0x18)) << 16;
             *(u32 *)(spr + 0x100) |= (u32)*(f32 *)(spr + 0x2C) << 24;
+#endif
             data = (s32)(q + 0x40);
         } else if ((cmd & 0xF0000000) == 0x30000000) {
             s32 x = *(s32 *)(P_002131D0 + 0xC);

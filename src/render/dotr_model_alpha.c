@@ -32,6 +32,17 @@ void dotr_model_alpha_accumulate(float sum[4], const float position[4],
     __builtin_memcpy(sum, &total, sizeof(total));
 }
 
+uint32_t dotr_model_alpha_color(const dotr_model_material_record_t *material)
+{
+    const shz_vec3_t ambient = shz_vec3_init(material->ambient[0], material->ambient[1], material->ambient[2]);
+    const shz_vec3_t diffuse = shz_vec3_init(material->diffuse[0], material->diffuse[1], material->diffuse[2]);
+    const shz_vec3_t rgb = shz_vec3_add(shz_vec3_scale(diffuse, 0.5f), ambient);
+    const uint32_t r = (uint32_t)rgb.x & 0xff;
+    const uint32_t g = (uint32_t)rgb.y & 0xff;
+    const uint32_t b = (uint32_t)rgb.z & 0xff;
+    return r | (g << 8) | (b << 16) | ((uint32_t)material->alpha << 24);
+}
+
 int dotr_model_alpha_finish(dotr_model_alpha_vertex_t *out, const dotr_model_alpha_view_t *view,
                              float projected[4], int raw_u, int raw_v)
 {

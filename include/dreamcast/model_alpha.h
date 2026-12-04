@@ -2,6 +2,7 @@
 #define DOTR_MODEL_ALPHA_H
 
 #include <stdint.h>
+#include "dreamcast/model_material.h"
 
 typedef struct {
     float far_depth, fog_offset, fog_slope;
@@ -25,6 +26,9 @@ dotr_model_alpha_view_t dotr_model_alpha_view(float far_depth, float fog_near,
  * and the result are homogeneous four-float records. */
 void dotr_model_alpha_accumulate(float sum[4], const float position[4],
                                   const float local_to_screen[16], uint16_t weight);
+
+/* Pack the CPU fallback color from the already adjusted RH0 material. */
+uint32_t dotr_model_alpha_color(const dotr_model_material_record_t *material);
 
 /* Divide homogeneous XYZ in place and preserve W. GS origin is added
  * for the authored XY guard and fixed-point conversion if the caller's
