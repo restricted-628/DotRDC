@@ -7,6 +7,10 @@ enum {
     DOTR_LARGE_CARD_WIDTH = 256, DOTR_LARGE_CARD_ROWS = 368, DOTR_LARGE_CARD_HEIGHT = 512,
     DOTR_LARGE_CARD_WORDS = DOTR_LARGE_CARD_WIDTH * DOTR_LARGE_CARD_HEIGHT,
     DOTR_LARGE_CARD_BADGE_WORDS = 16 * 16 + 9 * 24 * 24,
+    DOTR_LARGE_CARD_BAND_ROWS = 128,
+    DOTR_LARGE_CARD_BANDS = DOTR_LARGE_CARD_HEIGHT / DOTR_LARGE_CARD_BAND_ROWS,
+    DOTR_LARGE_CARD_BAND_WORDS = DOTR_LARGE_CARD_WIDTH * DOTR_LARGE_CARD_BAND_ROWS,
+    DOTR_LARGE_CARD_TILE_BYTES = DOTR_LARGE_CARD_BAND_WORDS * sizeof(uint16_t) / 2,
     DOTR_LARGE_CARD_DIGIT_BYTES = 12 * 242,
 };
 
@@ -29,5 +33,14 @@ int dotr_duel_large_card_skin(uint16_t *canvas, size_t words, unsigned first_row
  * Concealed, back and blank faces use the already admitted skin alone. */
 int dotr_duel_large_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
                                const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail);
+
+/* Compose one band into two consecutive 32 KiB PVR tiles. The caller
+ * uploads them to the returned byte offsets of one private 256×512
+ * surface. Band 3 has no authored index rows. Keep read/detail views
+ * through composition and keep tiles through upload retirement. */
+int dotr_duel_large_card_band(uint16_t *tiles, size_t words, unsigned band, const uint8_t *indices,
+                              size_t bytes, const uint16_t palette[256],
+                              const dotr_duel_card_material_t *material, const dotr_duel_card_art_view_t *art,
+                              const dotr_duel_large_card_detail_t *detail, size_t offsets[2]);
 
 #endif

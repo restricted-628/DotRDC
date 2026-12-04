@@ -1,6 +1,7 @@
 #include "duel_large_card_canvas.h"
 
 #include <errno.h>
+#include <stdbool.h>
 
 #include "duel_large_card_layout.inc"
 
@@ -18,8 +19,23 @@ static unsigned spread(unsigned n) {
     return (n | (n << 1)) & 0x5555;
 }
 
-static unsigned at(unsigned x, unsigned y) {
-    return ((y & 256) << 8) | (spread(x) << 1) | spread(y & 255);
+typedef struct {
+    uint16_t *texels;
+    unsigned first, end;
+    bool band;
+} card_rows_t;
+
+static uint16_t *pixel(const card_rows_t *rows, unsigned x, unsigned y) {
+    const unsigned address = rows->band ? ((x & 128) << 7) | (spread(x & 127) << 1) | spread(y - rows->first)
+                        : ((y & 256) << 8) | (spread(x) << 1) | spread(y & 255);
+    return rows->texels + address;
+}
+
+static void skin_rows(const card_rows_t *rows, unsigned end, const uint8_t *indices, const uint16_t *palette) {
+    for(unsigned y = rows->first; y < end; ++y) {
+        for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
+            *pixel(rows, x, y) = palette[*indices++];
+    }
 }
 
 int dotr_duel_large_card_skin(uint16_t *canvas, size_t words, unsigned first_row, unsigned row_count,
@@ -28,56 +44,60 @@ int dotr_duel_large_card_skin(uint16_t *canvas, size_t words, unsigned first_row
        first_row > DOTR_LARGE_CARD_ROWS || row_count > DOTR_LARGE_CARD_ROWS - first_row ||
        bytes != row_count * DOTR_LARGE_CARD_WIDTH)
         return -EINVAL;
-    for(unsigned y = first_row; y < first_row + row_count; ++y) {
-        const unsigned column = at(0, y);
-        for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
-            canvas[column | spread(x) << 1] = palette[*indices++];
-    }
+    const card_rows_t rows = {canvas, first_row, first_row + row_count, false};
+    skin_rows(&rows, rows.end, indices, palette);
     return 0;
 }
 
-static void overlay_art(uint16_t *canvas, const uint8_t *picture) {
+static void overlay_art(const card_rows_t *rows, const uint8_t *picture) {
     for(unsigned y = 0; y < ART_SIDE; ++y) {
+        const unsigned dst_y = LARGE_PICTURE_Y + y;
+        if(dst_y < rows->first || dst_y >= rows->end)
+            continue;
         const unsigned source_y = large_picture_offsets[y];
         for(unsigned x = 0; x < ART_SIDE; ++x) {
             const unsigned codeword = picture[2048 + (source_y | (large_picture_offsets[x] << 1))] * 8;
             const unsigned value = picture[codeword] | (uint16_t)picture[codeword + 1] << 8;
-            canvas[at(LARGE_PICTURE_X + x, LARGE_PICTURE_Y + y)] = value | 0x8000u;
+            *pixel(rows, LARGE_PICTURE_X + x, dst_y) = value | 0x8000u;
         }
     }
 }
 
-static void badge(uint16_t *canvas, const uint16_t *texels, unsigned left, unsigned top, unsigned side) {
+static void badge(const card_rows_t *rows, const uint16_t *texels, unsigned left, unsigned top, unsigned side) {
     for(unsigned y = 0; y < side; ++y) {
+        if(top + y < rows->first || top + y >= rows->end)
+            continue;
         for(unsigned x = 0; x < side; ++x) {
-            const uint16_t value = *texels++;
+            const uint16_t value = texels[y * side + x];
             if(value & 0x8000)
-                canvas[at(left + x, top + y)] = value;
+                *pixel(rows, left + x, top + y) = value;
         }
     }
 }
 
-static void mask(uint16_t *canvas, const uint8_t *indices, unsigned left, unsigned top, unsigned width) {
+static void mask(const card_rows_t *rows, const uint8_t *indices, unsigned left, unsigned top, unsigned width) {
     const unsigned stride = (width + 1) >> 1;
     for(unsigned y = 0; y < GLYPH; ++y) {
+        if(top + y < rows->first || top + y >= rows->end)
+            continue;
         for(unsigned x = 0; x < width; ++x) {
             const unsigned sample = indices[y * stride + x / 2] >> ((x & 1) * 4) & 15;
             const unsigned remain = 128u - large_card_alpha[sample];
             if(remain == 128)
                 continue;
-            uint16_t *pixel = &canvas[at(left + x, top + y)];
-            const unsigned r = ((*pixel >> 10) & 31) * remain >> 7;
-            const unsigned g = ((*pixel >> 5) & 31) * remain >> 7;
-            const unsigned b = (*pixel & 31) * remain >> 7;
-            *pixel = (*pixel & 0x8000) | r << 10 | g << 5 | b;
+            uint16_t *word = pixel(rows, left + x, top + y);
+            const unsigned r = ((*word >> 10) & 31) * remain >> 7;
+            const unsigned g = ((*word >> 5) & 31) * remain >> 7;
+            const unsigned b = (*word & 31) * remain >> 7;
+            *word = (*word & 0x8000) | r << 10 | g << 5 | b;
         }
     }
 }
 
-static void stat(uint16_t *canvas, const uint8_t *digits, unsigned value, unsigned x, unsigned y) {
+static void stat(const card_rows_t *rows, const uint8_t *digits, unsigned value, unsigned x, unsigned y) {
     unsigned column = 4;
     do {
-        mask(canvas, digits + GLYPH_BYTES * (value % 10), x + GLYPH * column, y, GLYPH);
+        mask(rows, digits + GLYPH_BYTES * (value % 10), x + GLYPH * column, y, GLYPH);
         value /= 10;
         --column;
     } while(value);
@@ -98,57 +118,105 @@ static unsigned tint_channel(unsigned value, unsigned src, unsigned alpha, unsig
     return result <= 0 ? 0 : result >= 255 ? 31 : (unsigned)result >> 3;
 }
 
-static void tint(uint16_t *canvas, const dotr_duel_card_material_t *material) {
+static void tint(const card_rows_t *rows, const dotr_duel_card_material_t *material) {
     const uint8_t *color = material->tint;
-    for(unsigned y = 0; y < DOTR_LARGE_CARD_ROWS; ++y) {
+    for(unsigned y = rows->first; y < rows->end; ++y) {
         for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x) {
-            uint16_t *pixel = &canvas[at(x, y)];
-            const unsigned r = tint_channel((*pixel >> 10) & 31, color[0], color[3], material->tint_mode);
-            const unsigned g = tint_channel((*pixel >> 5) & 31, color[1], color[3], material->tint_mode);
-            const unsigned b = tint_channel(*pixel & 31, color[2], color[3], material->tint_mode);
-            *pixel = (*pixel & 0x8000) | r << 10 | g << 5 | b;
+            uint16_t *word = pixel(rows, x, y);
+            const unsigned r = tint_channel((*word >> 10) & 31, color[0], color[3], material->tint_mode);
+            const unsigned g = tint_channel((*word >> 5) & 31, color[1], color[3], material->tint_mode);
+            const unsigned b = tint_channel(*word & 31, color[2], color[3], material->tint_mode);
+            *word = (*word & 0x8000) | r << 10 | g << 5 | b;
         }
+    }
+}
+
+static int validate_material(const dotr_duel_card_material_t *material,
+                             const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail) {
+    if(!material || !material->large || material->face > DOTR_CARD_FACE || material->tint_mode > 3)
+        return -EINVAL;
+    if(material->face != DOTR_CARD_FACE)
+        return 0;
+    if(!art || !art->payload || !detail || !detail->badge_words || !detail->name_mask ||
+       (material->show_stats && !detail->digit_masks))
+        return -EAGAIN;
+    const unsigned width = detail->name_width;
+    if(material->level > 12 || material->attribute >= 9 || material->attack > 9999 ||
+       material->defense > 9999 || !width || width > NAME_LIMIT ||
+       detail->name_message != material->name || detail->name_bytes != GLYPH * ((width + 1) >> 1) ||
+       art->bytes != DOTR_CARD_ART_BYTES || art->row >= 871 ||
+       (art->row != material->picture && art->row != material->alternate_picture))
+        return -EINVAL;
+    return 0;
+}
+
+static void finish_rows(const card_rows_t *rows, const dotr_duel_card_material_t *material,
+                        const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail,
+                        unsigned end) {
+    if(rows->first < rows->end && material->face == DOTR_CARD_FACE) {
+        for(unsigned i = 0; i < material->level; ++i)
+            badge(rows, detail->badge_words, LARGE_STARS_X + 17 * (11 - i), LARGE_STARS_Y, 16);
+        overlay_art(rows, art->payload);
+        badge(rows, detail->badge_words + 16 * 16 + material->attribute * 24 * 24,
+              LARGE_ATTRIBUTE_X, LARGE_ATTRIBUTE_Y, 24);
+        mask(rows, detail->name_mask, LARGE_NAME_X, LARGE_NAME_Y, detail->name_width);
+        if(material->show_stats) {
+            const uint8_t *digits = detail->digit_masks;
+            mask(rows, digits + 10 * GLYPH_BYTES, LARGE_ATK_LABEL_X, LARGE_ATK_LABEL_Y, GLYPH);
+            stat(rows, digits, material->attack, LARGE_ATTACK_X, LARGE_ATTACK_Y);
+            mask(rows, digits + 11 * GLYPH_BYTES, LARGE_DEF_LABEL_X, LARGE_DEF_LABEL_Y, GLYPH);
+            stat(rows, digits, material->defense, LARGE_DEFENSE_X, LARGE_DEFENSE_Y);
+        }
+    }
+    if(material->tint_mode && material->tint[3])
+        tint(rows, material);
+
+    /* Bilinear reads at the content edge repeat the last authored row. */
+    unsigned y = rows->end;
+    if(y == DOTR_LARGE_CARD_ROWS && rows->first < y) {
+        for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
+            *pixel(rows, x, y) = *pixel(rows, x, y - 1);
+        ++y;
+    }
+    for(; y < end; ++y) {
+        for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
+            *pixel(rows, x, y) = 0;
     }
 }
 
 int dotr_duel_large_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
                                const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail) {
-    if(!canvas || !material || !material->large || words != DOTR_LARGE_CARD_WORDS ||
-       material->face > DOTR_CARD_FACE || material->tint_mode > 3)
+    if(!canvas || words != DOTR_LARGE_CARD_WORDS)
         return -EINVAL;
-    if(material->face == DOTR_CARD_FACE) {
-        if(!art || !art->payload || !detail || !detail->badge_words || !detail->name_mask ||
-           (material->show_stats && !detail->digit_masks))
-            return -EAGAIN;
-        const unsigned width = detail->name_width;
-        if(material->level > 12 || material->attribute >= 9 || material->attack > 9999 ||
-           material->defense > 9999 || !width || width > NAME_LIMIT ||
-           detail->name_message != material->name || detail->name_bytes != GLYPH * ((width + 1) >> 1) ||
-           art->bytes != DOTR_CARD_ART_BYTES || art->row >= 871 ||
-           (art->row != material->picture && art->row != material->alternate_picture))
-            return -EINVAL;
-        for(unsigned i = 0; i < material->level; ++i)
-            badge(canvas, detail->badge_words, LARGE_STARS_X + 17 * (11 - i), LARGE_STARS_Y, 16);
-        overlay_art(canvas, art->payload);
-        badge(canvas, detail->badge_words + 16 * 16 + material->attribute * 24 * 24,
-              LARGE_ATTRIBUTE_X, LARGE_ATTRIBUTE_Y, 24);
-        mask(canvas, detail->name_mask, LARGE_NAME_X, LARGE_NAME_Y, width);
-        if(material->show_stats) {
-            const uint8_t *digits = detail->digit_masks;
-            mask(canvas, digits + 10 * GLYPH_BYTES, LARGE_ATK_LABEL_X, LARGE_ATK_LABEL_Y, GLYPH);
-            stat(canvas, digits, material->attack, LARGE_ATTACK_X, LARGE_ATTACK_Y);
-            mask(canvas, digits + 11 * GLYPH_BYTES, LARGE_DEF_LABEL_X, LARGE_DEF_LABEL_Y, GLYPH);
-            stat(canvas, digits, material->defense, LARGE_DEFENSE_X, LARGE_DEFENSE_Y);
-        }
-    }
-    if(material->tint_mode && material->tint[3])
-        tint(canvas, material);
-    /* Bilinear reads at the content edge repeat the last authored row. */
-    for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
-        canvas[at(x, DOTR_LARGE_CARD_ROWS)] = canvas[at(x, DOTR_LARGE_CARD_ROWS - 1)];
-    for(unsigned y = DOTR_LARGE_CARD_ROWS + 1; y < DOTR_LARGE_CARD_HEIGHT; ++y) {
-        for(unsigned x = 0; x < DOTR_LARGE_CARD_WIDTH; ++x)
-            canvas[at(x, y)] = 0;
-    }
+    const int status = validate_material(material, art, detail);
+    if(status < 0)
+        return status;
+    const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, false};
+    finish_rows(&rows, material, art, detail, DOTR_LARGE_CARD_HEIGHT);
+    return 0;
+}
+
+int dotr_duel_large_card_band(uint16_t *tiles, size_t words, unsigned band, const uint8_t *indices,
+                              size_t bytes, const uint16_t palette[256],
+                              const dotr_duel_card_material_t *material, const dotr_duel_card_art_view_t *art,
+                              const dotr_duel_large_card_detail_t *detail, size_t offsets[2]) {
+    if(!tiles || words != DOTR_LARGE_CARD_BAND_WORDS || band >= DOTR_LARGE_CARD_BANDS || !offsets)
+        return -EINVAL;
+
+    const unsigned first = band * DOTR_LARGE_CARD_BAND_ROWS;
+    const unsigned limit = first + DOTR_LARGE_CARD_BAND_ROWS;
+    const unsigned end = limit < DOTR_LARGE_CARD_ROWS ? limit :
+                         first < DOTR_LARGE_CARD_ROWS ? DOTR_LARGE_CARD_ROWS : first;
+    if(bytes != (end - first) * DOTR_LARGE_CARD_WIDTH || (bytes && (!indices || !palette)))
+        return -EINVAL;
+    const int status = validate_material(material, art, detail);
+    if(status < 0)
+        return status;
+
+    const card_rows_t rows = {tiles, first, end, true};
+    skin_rows(&rows, end, indices, palette);
+    finish_rows(&rows, material, art, detail, limit);
+    offsets[0] = ((band / 2) * 256 * 256 + (band % 2) * 128 * 128) * sizeof(*tiles);
+    offsets[1] = offsets[0] + 2 * DOTR_LARGE_CARD_TILE_BYTES;
     return 0;
 }
