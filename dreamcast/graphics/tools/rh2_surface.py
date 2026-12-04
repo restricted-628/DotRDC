@@ -5,7 +5,7 @@ from monster_inventory import digest, extent, words
 
 
 @lru_cache(maxsize=None)
-def storage_order(width, height):
+def storage_order(width, height, direct=False):
     if any(n < 16 or n > 1024 or n & (n - 1) for n in (width, height)):
         raise ValueError("unsupported RH2 dimensions")
     paged = width % 128 == 0 and height % 64 == 0
@@ -23,20 +23,42 @@ def storage_order(width, height):
             column += ((u + (((v + 2) // 4 & 1) * 4)) & 7) * 4
             byte = (v // 2 & 1) + (u // 4 & 2)
             square = (x // side + y // side) * side * side
-            order[square + 2 * spread[x % side] + spread[y % side]] = page + block + column + byte
+            order[square + 2 * spread[x % side] + spread[y % side]] = y * width + x if direct else page + block + column + byte
     if sorted(order) != list(range(width * height)):
         raise ValueError("RH2 addressing is not a permutation")
     return order
 
 
 def twiddled_indices(record, width, height):
-    packets_at, = words(record, 0x20, 1)
+    table, table_bytes = words(record, 0x10, 2)
+    tex0, = struct.unpack_from('<Q', record, 0x30)
+    tex_width = (tex0 >> 14) & 63
     pixels = bytearray()
-    for pos in range(0, width * height, 8192):
-        size = min(8192, width * height - pos)
-        pixels.extend(extent(record, packets_at + 96, size))
-        packets_at += size + 96
-    return bytes(pixels[i] for i in storage_order(width, height))
+    direct = None
+    for entry in range(table + 48, table + table_bytes, 48):
+        packet, = words(record, entry + 4, 1)
+        bitblt, = struct.unpack_from('<Q', record, entry + 32)
+        dpsm, stride = (bitblt >> 56) & 63, (bitblt >> 48) & 63
+        width_in, height_in = words(record, packet + 48, 2)
+        if dpsm == 19:
+            # A narrow upright picture can occupy one left-hand rectangle in
+            # each of several GS pages. The game advances the destination by
+            # one page per packet. Padding between pages is never a source row.
+            if (width_in != width or not 0 < width <= 128 or not 0 < height_in <= 64
+                    or stride * 64 < width or tex_width * 64 < width
+                    or (table_bytes > 96 and (height_in != 64 or tex_width // 2 != 1))):
+                raise ValueError('unexpected direct indexed rectangle or stride')
+            size = width_in * height_in
+            direct = True
+        elif (dpsm, stride, width_in, height_in) == (0, 1, 64, 32):
+            size = 8192
+            direct = False
+        else:
+            raise ValueError('unsupported indexed upload packet')
+        pixels.extend(extent(record, packet + 96, size))
+    if direct is None or len(pixels) != width * height:
+        raise ValueError('upload does not cover the logical image')
+    return bytes(pixels[i] for i in storage_order(width, height, direct))
 
 
 def cook_surface(record, width, height, point_only):
