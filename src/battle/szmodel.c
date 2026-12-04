@@ -11,6 +11,9 @@
 #include "dreamcast/title_rose.h"
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/title_state.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+#include "dreamcast/practice_actor_game_bridge.h"
+#endif
 #define __errno dotr_newlib_errno_declaration
 #include <errno.h>
 #undef __errno
@@ -252,6 +255,12 @@ s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
             SzFile_DoRequestS();
         }
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (dotr_practice_actor_game_owns(index)) {
+        if (!lSzModel_FreeModel(index))
+            return 0;
+    } else
+#endif
     lSzModel_FreeModel(index);
     *(s8 *) ((u8 *) obj + 0x1F2) = -1;
     if (kind >= 0) {
@@ -753,6 +762,16 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
             SzFile_DoRequestS();
         }
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (dotr_practice_actor_game_owns(slotIndex)) {
+        /* A replacement must be booked through Preset and drained first. */
+        if (!packed || (modelKind >= 0 && modelKind != obj->kind) ||
+            (value >= 0 && value != obj->value))
+            return 0;
+        const int status = dotr_practice_actor_game_status(slotIndex);
+        return status == 0 || status == -EAGAIN;
+    }
+#endif
     obj->state = -1;
     if (modelKind >= 0) {
         obj->kind = modelKind;
@@ -793,6 +812,12 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
                     id = SzDuel_Xax2New(value);
                 }
                 if (id < 0x2AB) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+                    const int claim = SzGame_GetMode(1) == 1 ?
+                        dotr_practice_actor_game_claim(slotIndex, obj->kind, value, id) : -ENOENT;
+                    if (claim != -ENOENT)
+                        return claim >= 0;
+#endif
                     slot = obj->kind - 4;
 #ifndef DOTR_DREAMCAST
                     slots = D_00292F20;
@@ -901,6 +926,42 @@ int dotr_szmodel_publish_retained_bounds(int slot, const dotr_model_node_sphere_
     dotr_szmodel_set_load_bounds(obj, root->center, root->radius);
     return 1;
 }
+
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
+                                        const dotr_model_node_sphere_t *root,
+                                        const uint32_t frame_counts[8]) {
+    if ((slot != 30 && slot != 31) || !modelSlots[slot])
+        return 0;
+    struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+    if (obj->kind != 5 || obj->id != xax || obj->base || !frame_counts[0])
+        return 0;
+    if (!lSzModel_Clean(slot) || !dotr_szmodel_publish_retained_bounds(slot, root) ||
+        !dotr_szmodel_set_retained_motion(slot, frame_counts))
+        return 0;
+    obj->loaded_id = obj->id;
+    obj->look = gSzDuel_Camera[AlternateCardIds[obj->id]] & 0x3fff;
+    obj->loading = 0;
+    obj->index = slot;
+    SzEffect_LoadModule(1, obj->id, 0, NULL);
+    return 1;
+}
+
+void dotr_szmodel_retire_practice_actor(int slot) {
+    if ((slot != 30 && slot != 31) || !modelSlots[slot])
+        return;
+    struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+    obj->index = -1;
+    dotr_szmodel_set_retained_motion(slot, NULL);
+    SzView_FreeRequest(0, 1);
+    s32 *effect = (void *)((u8 *)obj + 0x1EC);
+    if (*effect >= 0) {
+        SzEffect_Destroy(*effect);
+        *effect = -1;
+    }
+    SzModel_CancelMotionBlur(slot);
+}
+#endif
 #endif
 
 /* A model file has loaded into slot `index`: sets up its nodes, textures and animations. */
@@ -4852,6 +4913,10 @@ s32 lSzModel_FreeModel(s32 index) {
     if (obj == NULL) {
         return 0;
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (dotr_practice_actor_game_owns(index))
+        return dotr_practice_actor_game_release(index) == 0;
+#endif
     data = (u8 *)read_001F08D0(obj, 0x138);
 #ifdef DOTR_DREAMCAST
     /* A queued first read has a live callback but no bound data yet. */
@@ -5248,6 +5313,11 @@ typedef struct {
 s32 SzModel_IsModelLoading(s32 index) {
     Obj_0031ABB0 *obj;
     s32 ret;
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (dotr_practice_actor_game_owns(index))
+        return dotr_practice_actor_game_loading(index);
+#endif
 
     if (index < 0 || index >= 0x54) {
         ret = 0;
