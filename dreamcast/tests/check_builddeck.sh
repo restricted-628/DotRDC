@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+elf=${1:?original NTSC-U executable}; cc=$(command -v "${2:-sh-elf-gcc}")
+mkdir -p build/dreamcast
+out=$(mktemp -d build/dreamcast/builddeck-XXXXXX); echo "$out"
+python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
+# Independently read original ELF section bytes, not generated resident data or
+# the production comparators. Equal cards are identical IDs; no assumed sort stability.
+python3 -B - "$elf" "$out/deck_oracle.h" <<'PY'
+import struct,sys
+from pathlib import Path
+elf=Path(sys.argv[1]).read_bytes()
+off,=struct.unpack_from('<I',elf,32)
+stride,n=struct.unpack_from('<HH',elf,46)
+sections=[struct.unpack_from('<10I',elf,off+i*stride) for i in range(n)]
+def span(at,size):
+    for _,kind,_,va,src,length,*_ in sections:
+        if kind==1 and va<=at<=va+length-size:
+            return elf[src+at-va:src+at-va+size]
+    raise ValueError(hex(at))
+deck=[4+37*(i%20) for i in range(40)]
+bag=set(deck)|{853,42,77,96,501}
+newest={deck[-1],42,77,96,501}
+cards=span(0x2bf080,20*854)
+def cls(i): return cards[20*i]
+def init(i): return (i not in newest,cls(i),i)
+def ap(i): return (-(struct.unpack_from('<H',cards,20*i+8)[0]&8191),i)
+def array(xs): return '{'+','.join(map(str,xs))+'}'
+lines=[f'enum {{ fixture_cost = {sum(cards[20*i+3] for i in deck)} }};']
+for name,values in [('initial_bag',sorted(bag,key=init)),('initial_deck',sorted(deck,key=init)),
+                    ('class_bag',sorted(bag,key=lambda i:(cls(i),i))),('ap_deck',sorted(deck,key=ap))]:
+    lines.append(f'static const u16 {name}[] = {array(values)};')
+for label,values in [('name_bag',bag),('name_deck',deck),('rebuilt',(bag-{77})|{311})]:
+    orders=[]
+    for address in (0x2ccb48,0x2cd1f4):
+        names=struct.unpack('<854H',span(address,1708))
+        assert sorted(names)==list(range(854))
+        orders.append(array(sorted(values,key=lambda i:(names[i],i))))
+    lines.append(f'static const u16 {label}[2][{len(values)}] = {{'+','.join(orders)+'};')
+Path(sys.argv[2]).write_text('\n'.join(lines)+'\n')
+PY
+set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
+    -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
+    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
+for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src/duel/szduel_board.c \
+    src/duel/szduel_state.c src/system/szdata.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
+    case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
+    "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
+done
+"$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \
+    "$out"/*.o -lc -lgcc -o "$out/check.elf"
+"${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+    -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
+grep -Fx 'cases=7488 failures=0 first_bad=0' "$out/run.log"

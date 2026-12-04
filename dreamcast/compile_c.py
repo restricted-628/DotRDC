@@ -1,0 +1,295 @@
+"""Compile every game C unit separately; this is not a link or runtime test."""
+import argparse
+import collections
+import concurrent.futures
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+from resident_names import emit
+from native_components import build as build_native_components
+
+ROOT = Path(__file__).resolve().parents[1]
+FLAGS = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O0",
+         "-ffreestanding", "-fno-strict-aliasing", "-fkeep-static-functions",
+         "-fdiagnostics-color=never", "-Werror=return-local-addr",
+         "-Werror=overflow", "-DDOTR_DREAMCAST",
+         "-Iinclude", "-Isrc"]
+
+
+def run():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cc", default="sh-elf-gcc")
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--sfd-port",type=Path,
+                        help="matched KOSdec bundle (stage/ and link-support/dreamcast/)")
+    parser.add_argument("--sections", action="store_true",
+                        help="split game functions and data for a reachability or executable link")
+    parser.add_argument("--stock-overlay-pilot", action="store_true",
+                        help="experimental non-playable C400/C401 split build; never retain module bodies in the resident")
+    parser.add_argument("--kos-base", type=Path, help="compile the live KOS disc backend against this checkout")
+    parser.add_argument("--native-assets", nargs=3, type=Path,
+                        metavar=("CARD_TEXT_DIR", "FRAME_ATLAS", "TITLE_CHUNKS"),
+                        help="explicit approved private asset inputs for the native scene objects")
+    parser.add_argument("--compare-direct-card-atlas", action="store_true",
+                        help="select explicit direct GD→VRAM atlas comparison instead of staged")
+    parser.add_argument("--rose-assets", nargs=2, type=Path, metavar=("MANIFEST", "TROSES_BIN"),
+                        help="compile the checked title rose mesh helper with its exact private inputs")
+    parser.add_argument("--title-scene", nargs=4, type=Path,
+                        metavar=("TITLE_PVR", "ROSE_RANGES", "LOADING_LAYOUT", "LOADING_PVR"),
+                        help="explicit verified inputs for the native title and loading draw")
+    parser.add_argument("--adx-bgm",nargs=3,type=Path,metavar=("ACX_SOURCE","ADX_ARCHIVE","ACX_ARCHIVE"),
+                        help="use the native music backend with these explicit SH-4 addon inputs")
+    parser.add_argument("--checked-bgm-restart",action="store_true",
+                        help="select checked BGM restart from the matched private media bundle")
+    parser.add_argument("--flycast-bank-reuse",action="store_true",
+                        help="enable same-owner monster SFB reload on the qualified Flycast mixer")
+    parser.add_argument("--flycast-cloud-sfx",action="store_true",
+                        help="enable the checked cloud-pair provider on the qualified Flycast mixer")
+    parser.add_argument("--original-disc", type=Path, help="original cooked US ISO for the retail LBA namespace")
+    parser.add_argument("--effect-elf", type=Path,
+                        help="bind manifest overlay entries using your original NTSC-U ELF")
+    parser.add_argument("--effect-modules", type=Path,
+                        help="bind verified numeric overlay tables from your original modules")
+    args = parser.parse_args()
+    if args.stock_overlay_pilot and not (args.sections and args.kos_base and args.effect_modules):
+        parser.error("--stock-overlay-pilot requires --sections, --kos-base and --effect-modules")
+    if args.checked_bgm_restart and not (args.adx_bgm and args.sfd_port):
+        parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
+    compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
+    if args.flycast_cloud_sfx:
+        compile_flags.append("-DDOTR_DC_FLYCAST_CLOUD_SFX")
+    cc = shutil.which(args.cc)
+    if not cc or args.jobs < 1:
+        parser.error("supply an SH-4 GCC and a positive job count")
+    if args.kos_base and not (args.original_disc and args.effect_elf):
+        parser.error("--kos-base requires --original-disc and --effect-elf")
+    if bool(args.kos_base) != bool(args.native_assets):
+        parser.error("--kos-base requires --native-assets, and vice versa")
+    if args.compare_direct_card_atlas and not args.native_assets:
+        parser.error("--compare-direct-card-atlas requires --native-assets")
+    if args.kos_base and not (args.rose_assets and args.title_scene):
+        parser.error("--kos-base requires --rose-assets and --title-scene")
+    if (args.rose_assets or args.title_scene) and not args.native_assets:
+        parser.error("--rose-assets and --title-scene require --native-assets")
+    if args.flycast_bank_reuse and not args.kos_base:
+        parser.error("--flycast-bank-reuse requires --kos-base")
+    if args.flycast_cloud_sfx and not args.kos_base:
+        parser.error("--flycast-cloud-sfx requires --kos-base with the checked restart archive")
+    music=None
+    if args.adx_bgm:
+        if not args.kos_base:
+            parser.error("--adx-bgm requires --kos-base")
+        acx,adxlib,acxlib=(p.resolve() for p in args.adx_bgm)
+        adx=args.kos_base/"addons/libkosdec/libADX"
+        headers=[p for base in (adx,acx) for p in sorted((base/"include/kosdec").glob("*.h"))]
+        if not all(p.is_file() for p in (acx/"include/kosdec/acx.h",adx/"include/kosdec/adx_player.h",adxlib,acxlib)):
+            parser.error("missing ADX/ACX headers or archives")
+        music=dict(object="kos_bgm.o",checked_restart=args.checked_bgm_restart,
+                   archives={str(p):hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in (adxlib,acxlib)},headers={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in headers})
+    movie=None
+    if args.sfd_port:
+        if not music: parser.error("--sfd-port requires --kos-base and --adx-bgm")
+        port=args.sfd_port.resolve()
+        stage=port/"stage"
+        libs=stage/"lib/dreamcast"
+        support=port/"link-support/dreamcast"
+        digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+        if digest(libs/"libADX.a")!=digest(adxlib) or digest(libs/"libACX.a")!=digest(acxlib):
+            parser.error("game music and movie must use the same ADX and ACX archives")
+        if digest(support/"libkallisti.a")!=digest(args.kos_base/"lib/dreamcast/libkallisti.a"):
+            parser.error("movie kernel must match the selected KOS build")
+        if args.checked_bgm_restart:
+            for name in ("adx_stream.h","adx_player.h","adx_compat_service.h"):
+                bundled=stage/"include/kosdec"/name
+                selected=adx/"include/kosdec"/name
+                if not bundled.is_file() or not selected.is_file() or digest(bundled)!=digest(selected):
+                    parser.error(f"checked BGM requires the selected KOS ADX header: {name}")
+        movie=dict(object="kos_movie.o",archives={str(p):digest(p) for p in
+                   (libs/"libSFD.a",support/"libsh4zam.a",support/"libkallisti.a")},
+                   headers={str(p):digest(p) for p in sorted((stage/"include/kosdec").glob("*.h"))})
+    sources = sorted(p.relative_to(ROOT) for p in (ROOT / "src").rglob("*.c"))
+    if args.stock_overlay_pilot:
+        from effects.build_pilot_members import PAIR
+        sources = [p for p in sources if p.parts[1] != "mod" or p.stem in PAIR]
+    if not sources:
+        raise SystemExit("no game source found")
+    out = ROOT / "build" / "dreamcast"
+    out.mkdir(parents=True, exist_ok=True)
+    dest = Path(tempfile.mkdtemp(prefix="compile-", dir=out))
+    print(dest, flush=True)
+    imported = emit(ROOT, dest / "dotr_resident_aliases.generated.h")
+    native_scene = None
+    native_sources = []
+    if args.kos_base:
+        native_scene, native_sources = build_native_components(
+            ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
+            args.rose_assets, args.title_scene)
+        for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
+            subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
+                            *(["-DDOTR_DC_FLYCAST_BANK_REUSE"] if args.flycast_bank_reuse and
+                              backend in ("kos_sfx","kos_voice") else []),
+                            *(["-DDOTR_DC_FLYCAST_CLOUD_SFX",
+                               "-I"+str(args.kos_base/"kernel/arch/dreamcast/sound")]
+                              if args.flycast_cloud_sfx and backend=="kos_sfx" else []),
+                            *(["-DDOTR_DC_BGM_CHECKED_RESTART","-matomic-model=soft-gusa",
+                               "-ffreestanding","-fdata-sections","-fno-strict-aliasing","-Isrc",
+                               "-D_arch_sub_pristine","-D__DREAMCAST__"]
+                              if args.checked_bgm_restart and backend=="kos_bgm" else []),
+                            *(["-I"+str(stage/"include")] if movie and backend in ("kos_bgm","kos_movie") else
+                              ["-I"+str(adx/"include"),"-I"+str(acx/"include")] if backend=="kos_bgm" else []),
+                            "-Iinclude", "-I"+str(args.kos_base/"include"), "-I"+str(args.kos_base/"addons/include"),
+                            "-I"+str(args.kos_base/"kernel/arch/dreamcast/include"), "-D_arch_dreamcast",
+                            "-c", "dreamcast/platform/"+backend+".c", "-o", str(dest/(backend+".o"))],
+                           cwd=ROOT, check=True)
+
+    module_tables = None
+    if args.effect_modules:
+        from effect_tables import TABLE_SOURCES, emit_tables
+        table_inputs = {name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in TABLE_SOURCES}
+        asm = dest / "effect_tables.S"
+        table_obj = dest / "effect_tables.o"
+        identities = emit_tables(args.effect_modules, asm)
+        subprocess.run([cc, "-ml", "-m4-single", "-Wa,--isa=sh4", "-c", str(asm),
+                        "-o", str(table_obj)], check=True)
+        module_tables = dict(object=table_obj.name, modules=identities)
+    entries = None
+    if args.effect_elf:
+        from effect_entries import generate
+        from disc_map import Iso, emit as emit_disc_map
+        if args.original_disc:
+            with args.original_disc.open("rb") as f:
+                emit_disc_map(args.effect_elf, dest / "disc_map.c", Iso(f))
+        else:
+            emit_disc_map(args.effect_elf, dest / "disc_map.c")
+        subprocess.run([cc, *compile_flags, "-c", str(dest/"disc_map.c"), "-o", str(dest/"disc_map.o")],
+                       cwd=ROOT, check=True)
+        from screen_data import emit as screen_data
+        screen_data(args.effect_elf, dest / "screen_data.S")
+        subprocess.run([cc, "-ml", "-m4-single", "-c", str(dest/"screen_data.S"), "-o", str(dest/"screen_data.o")], check=True)
+        from resident_data import RESIDENT_SOURCES, emit as resident_data
+        resident_data(args.effect_elf, dest / "resident_data.S")
+        subprocess.run([cc, "-ml", "-m4-single", "-c", str(dest/"resident_data.S"), "-o", str(dest/"resident_data.o")], check=True)
+        entry_dir = dest / "entries"
+        generate(args.effect_elf, entry_dir, [])
+        entries = json.loads((entry_dir / "inventory.json").read_text())
+
+    def compile_one(path):
+        obj = dest / path.with_suffix(".o")
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        flags = compile_flags.copy()
+        if args.stock_overlay_pilot and path.as_posix() in (
+                "src/battle/szeffect.c", "src/campaign/tkcamp.c"):
+            flags.extend(("-DDOTR_DCO_STOCK_PILOT", "-Idreamcast/effects"))
+        if args.kos_base and path.parts[1]=="sound":
+            flags.extend(("-DDOTR_DC_SFX_BANKS","-DDOTR_DC_SFX_VOICES"))
+        if path.as_posix() in ("src/battle/szmodel.c", "src/battle/szbattle.c",
+                              "src/duel/szduel_act.c", "src/duel/szduel_window.c"):
+            flags.append("-I" + str(dest))
+        if music and path.parts[1]=="sound":
+            flags.append("-DDOTR_DC_ADX_BGM")
+        if path.parts[1] != "sdk":
+            flags.append("-DDOTR_DREAMCAST_GAME")
+        if path.parts[1] == "mod":
+            flags.extend(["-DDOTR_DREAMCAST_MODULE",
+                          "-I" + str(dest)])
+        source = path
+        entry = None
+        if entries is not None and path.parts[1] == "mod":
+            wrapper = entry_dir / path.name
+            if wrapper.is_file():
+                source = wrapper
+                entry = "dotr_play_" + path.stem
+            else:
+                entry = entries["pending"][path.stem]
+        proc = subprocess.run([cc, *flags, "-c", str(source), "-o", str(obj)],
+                              cwd=ROOT, capture_output=True)
+        log = obj.with_suffix(".log")
+        if proc.stderr:
+            log.write_bytes(proc.stderr)
+        errors = [s for s in proc.stderr.decode(errors="replace").splitlines()
+                  if "error:" in s.lower()]
+        state = "rejected"
+        if proc.returncode == 0:
+            data = obj.read_bytes()
+            if not (data[:7] == b"\x7fELF\x01\x01\x01" and
+                    struct.unpack_from("<HH", data, 16) == (1, 42) and
+                    struct.unpack_from("<I", data, 36)[0] & 0x1f == 9):
+                raise ValueError(f"not a little-endian SH-4 relocatable: {path}")
+            state = "object"
+        return dict(source=str(path), state=state, errors=errors, flags=flags, entry=entry,
+                    source_sha256=hashlib.sha256((ROOT/path).read_bytes()).hexdigest())
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        rows = list(pool.map(compile_one, sources))
+    totals = dict(collections.Counter(row["state"] for row in rows))
+    inputs = [p for p in (ROOT/"include").rglob("*") if p.is_file() and p.suffix in (".h", ".inc")]
+    inputs += [ROOT/"config"/name for name in ("old_names.txt", "symbol_addrs.txt")]
+    inputs += [Path(__file__).resolve(), ROOT/"dreamcast/resident_names.py"]
+    if native_scene:
+        inputs.extend(ROOT/p for p in native_sources)
+        inputs.extend((ROOT/"dreamcast/native_components.py", dest/"card_assets.generated.h",
+                       dest/"title_chunks.h"))
+        inputs.extend(dest/name for name in ("title_roses.generated.h", "title_draw.generated.h",
+                                               "title_rose_ranges.generated.h", "loading.generated.h"))
+        for component in ("graphics", "storage"):
+            inputs.extend(p for p in (ROOT/"dreamcast"/component).glob("*")
+                          if p.suffix in (".h", ".inc"))
+    inputs += list((ROOT/"dreamcast/effects").glob("*.h"))
+    inputs += list((ROOT/"src").rglob("*.inc"))
+    inputs += list((ROOT/"src").rglob("*.h"))
+    if module_tables is not None:
+        if any(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()!=h for name,h in table_inputs.items()):
+            raise ValueError("effect table generator changed during full build")
+        inputs.extend([*(ROOT/name for name in TABLE_SOURCES), ROOT / "config/modules.tsv",
+                       ROOT / "config/module_names.tsv"])
+    if entries is not None:
+        inputs.extend(ROOT/name for name in RESIDENT_SOURCES)
+        inputs.append(ROOT/"config/linker_syms.txt")
+        inputs.extend([ROOT / "dreamcast/effect_entries.py", ROOT / "dreamcast/disc_map.py", ROOT / "dreamcast/screen_data.py", ROOT / "config/modules.tsv"])
+        print("Callable overlay objects:", sum(row["state"] == "object" and
+              (row["entry"] or "").startswith("dotr_play_") for row in rows), flush=True)
+    if args.kos_base:
+        if movie: inputs.append(ROOT/"dreamcast/platform/kos_movie.c")
+        if music: inputs.append(ROOT/"dreamcast/platform/kos_bgm.c")
+        inputs.append(ROOT/"dreamcast/platform/kos_pad.c")
+        inputs.append(ROOT/"dreamcast/platform/kos_sfx.c")
+        inputs.append(ROOT/"dreamcast/platform/kos_voice.c")
+        if args.flycast_cloud_sfx:
+            inputs.append(ROOT/"dreamcast/platform/kos_sfx_cloud.inc")
+        inputs.extend([ROOT / "dreamcast/platform/kos_disc.c", ROOT / "dreamcast/platform/kos_hsync.c", ROOT / "dreamcast/platform/kos_display.c", ROOT / "dreamcast/platform/kos_boot_services.c"])
+    report = dict(head=subprocess.check_output(["git","rev-parse","HEAD"], cwd=ROOT,
+                  text=True).strip(), compiler=subprocess.check_output([cc,"--version"],
+                  text=True).splitlines()[0], flags=compile_flags, resident_names=imported,
+                  input_sha256={str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                                for p in sorted(inputs)},
+                  disc_map="disc_map.o" if args.effect_elf else None,
+                  screen_data="screen_data.o" if args.effect_elf else None,
+                  resident_data="resident_data.o" if args.effect_elf else None,
+                  kos_boot_services="kos_boot_services.o" if args.kos_base else None,
+                  kos_pad="kos_pad.o" if args.kos_base else None, adx_bgm=music,sfd_movie=movie,
+                  kos_sfx="kos_sfx.o" if args.kos_base else None,
+                  kos_voice="kos_voice.o" if args.kos_base else None,
+                  flycast_bank_reuse=args.flycast_bank_reuse,
+                  flycast_cloud_sfx=args.flycast_cloud_sfx,
+                  kos_display="kos_display.o" if args.kos_base else None,
+                  native_scene=native_scene,
+                  kos_hsync="kos_hsync.o" if args.kos_base else None,
+                  kos_disc="kos_disc.o" if args.kos_base else None,
+                  kos_head=subprocess.check_output(["git","-C",args.kos_base,"rev-parse","HEAD"],
+                                                   text=True).strip() if args.kos_base else None,
+                  disc_map_sha256=hashlib.sha256((dest/"disc_map.c").read_bytes()).hexdigest()
+                                  if entries is not None else None,
+                  stock_overlay_pilot=args.stock_overlay_pilot,
+                  module_tables=module_tables, totals=totals, units=rows)
+    (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(totals, flush=True)
+    return int(bool(totals.get("rejected")))
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

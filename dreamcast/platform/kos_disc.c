@@ -1,0 +1,62 @@
+/* DotRDC's /cd transport. Original LBAs are translated by szfile before
+ * reaching this boundary. This file only ever submits a file-backed read. */
+#include <dc/fs_iso9660.h>
+#include <dc/cdrom.h>
+#include <kos/fs.h>
+#include <arch/timer.h>
+#include <fcntl.h>
+#include <string.h>
+#include <stdlib.h>
+#include "dreamcast/file_disc.h"
+
+unsigned char *dotr_disc_env(const char *key) {
+    if (!key) return NULL;
+    return (unsigned char *)getenv(key);
+}
+
+int dotr_disc_mounted(void) {
+    file_t d = fs_open("/cd", O_RDONLY | O_DIR);
+    if (d == FILEHND_INVALID) return 0;
+    fs_close(d);
+    return 1;
+}
+
+int dotr_disc_open(const char *name) {
+    char path[256] = "/cd/";
+    size_t n = 4;
+    if (!name) return -1;
+    if (!strncmp(name, "cdrom0:", 7)) name += 7;
+    while (*name == '/' || *name == '\\' ||
+           (name[0] == '.' && (name[1] == '/' || name[1] == '\\')))
+        name += name[0] == '.' ? 2 : 1;
+    for (; *name; ++name) {
+        if (name[0] == ';' && name[1] == '1' && !name[2]) break;
+        if (n+1 >= sizeof(path) || *name == ':' ||
+            (path[n-1] == '/' && name[0] == '.' && name[1] == '.' &&
+             (!name[2] || name[2] == '/' || name[2] == '\\'))) return -1;
+        path[n++] = *name == '\\' ? '/' : *name;
+    }
+    if (n == 4) return -1;
+    path[n] = 0;
+    return fs_open(path,O_RDONLY);
+}
+
+int dotr_disc_size(int fd) { return fs_total(fd); }
+void dotr_disc_close(int fd) { fs_close(fd); }
+unsigned dotr_disc_time_us(void) { return (unsigned)timer_us_gettime64(); }
+void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes) {
+    if (fs_seek(fd, offset, SEEK_SET) != (off_t)offset) return NULL;
+    return fs_iso9660_read_async(fd,dst,bytes,0,NULL,NULL);
+}
+
+int dotr_disc_retire(void *request, unsigned expected) {
+    cdrom_request_status_t s;
+    if (cdrom_request_get_status(request,&s) < 0) return 0; /* ownership unknown */
+    if (s.state == CDROM_REQUEST_QUEUED || s.state == CDROM_REQUEST_RUNNING) return 0;
+    if (cdrom_request_destroy(request) < 0) return 0;
+    return s.state == CDROM_REQUEST_COMPLETE && s.data_bytes == expected ? 1 : -1;
+}
+
+int dotr_disc_cancel(void *request) {
+    return cdrom_request_cancel(request);
+}

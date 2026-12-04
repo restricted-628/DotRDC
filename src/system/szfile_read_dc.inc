@@ -1,0 +1,197 @@
+/* One active read, selected by the game's 256-entry priority queue. No
+ * application callback is run in the GD worker or an interrupt. */
+static struct {
+    void *request;
+    int fd, slot;
+    unsigned bytes, padding;
+} disc_op = { .fd = -1, .slot = -1 };
+
+/* One exact named read can be queued beside ordinary reads. Keep its
+ * generation separate from the reusable 36-byte legacy slot. */
+static struct {
+    dotr_file_exact_complete_t complete;
+    dotr_file_owned_complete_t owned_complete;
+    void *context;
+    uint32_t ticket, issued;
+    unsigned slot, file_bytes, bytes;
+    int cancelled;
+} exact_read;
+
+static int queue_exact(const char *path, unsigned file_bytes, unsigned offset,
+                       void *destination, unsigned bytes, int owner, int argument) {
+    if(!path || !*path || is_sector_001FEDA0(path) || ((uintptr_t)destination & 31u) ||
+       !bytes || ((file_bytes | offset | bytes) & 2047u) ||
+       file_bytes > 0x3ffffff0u || offset > file_bytes || bytes > file_bytes - offset)
+        return -EINVAL;
+    if(!dotr_file_can_wait() || exact_read.ticket)
+        return -EBUSY;
+    if(exact_read.issued == UINT32_MAX)
+        return -EOVERFLOW;
+
+    s32 request = SzFile_ReadRequestParam(owner, DOTR_FILE_EXACT_NAME,
+        (s32)path, (s32)destination, bytes, offset, bytes, 0, argument);
+    if(!request)
+        return -EAGAIN;
+    Queue_001FECB0 *queue = (void *)file_state;
+    exact_read.slot = (Request_001FECB0 *)request - queue->requests;
+    exact_read.file_bytes = file_bytes;
+    exact_read.bytes = bytes;
+    exact_read.cancelled = 0;
+    exact_read.ticket = ++exact_read.issued;
+    return 0;
+}
+
+int dotr_file_read_exact_sectors(const char *path, unsigned file_bytes,
+                                  unsigned offset, void *destination, unsigned bytes,
+                                  dotr_file_exact_complete_t complete, void *context,
+                                  uint32_t *ticket) {
+    if(!destination || !complete || !ticket)
+        return -EINVAL;
+    int status = queue_exact(path, file_bytes, offset, destination, bytes, 0x1000, 0);
+    if(status < 0)
+        return status;
+    exact_read.complete = complete;
+    exact_read.context = context;
+    *ticket = exact_read.ticket;
+    return 0;
+}
+
+int dotr_file_read_exact_owned(const char *path, unsigned bytes, int owner,
+                               dotr_file_owned_complete_t complete, int argument) {
+    if(!complete)
+        return -EINVAL;
+    int status = queue_exact(path, bytes, 0, NULL, bytes, owner, argument);
+    if(!status)
+        exact_read.owned_complete = complete;
+    return status;
+}
+
+int dotr_file_cancel_exact(uint32_t ticket) {
+    if(!ticket || exact_read.ticket != ticket || !exact_read.complete)
+        return -EINVAL;
+    if(!dotr_file_can_wait())
+        return -EBUSY;
+    if(!exact_read.cancelled) {
+        exact_read.cancelled = 1;
+        /* Even if the transport cannot accept cancellation, discard after
+         * the existing owner observes retirement. */
+        if(disc_op.request && (unsigned)disc_op.slot == exact_read.slot)
+            (void)dotr_disc_cancel(disc_op.request);
+    }
+    return 0;
+}
+
+_Static_assert(sizeof(Entry_001FF480) == 36, "request stride");
+_Static_assert(__builtin_offsetof(State_001FF480, flags) == 0x6690, "queue flags");
+_Static_assert(__builtin_offsetof(Queue_001FECB0, head) == 0x668c, "queue head");
+
+s32 lSzFile_DoRequestMain(s32 index) {
+    State_001FF480 *s = (void *)file_state;
+    Entry_001FF480 *e;
+    const char *name;
+    unsigned base = 0, extent = 0, length, capacity, offset, available, bytes;
+    int result = -1, size, known_size;
+    if ((unsigned)index >= 256 || dotr_file_servicing) return 0;
+    e = &s->entries[index];
+    if (e->handle < 0) return 0;
+    const int exact = exact_read.ticket && exact_read.slot == (unsigned)index;
+    if (disc_op.request) {
+        if (index != disc_op.slot) return 0;
+        result = dotr_disc_retire(disc_op.request, disc_op.bytes);
+        if (!result) return 0;
+        if (result > 0 && disc_op.padding)
+            __builtin_memset((u8 *)e->buffer + disc_op.bytes, 0, disc_op.padding);
+        goto finish;
+    }
+    if (exact && exact_read.cancelled) goto finish;
+    if (e->length.flag) {
+        unsigned i, sector = e->handle;
+        for (i = 0; i < 97; ++i) {
+            const struct dotr_disc_file *f = dotr_disc_files+i;
+            if (sector >= f->first && sector-f->first < f->sectors) {
+                name = f->path;
+                base = (sector-f->first)*2048u;
+                extent = f->sectors*2048u;
+                break;
+            }
+        }
+        if (i == 97) goto finish;
+    } else {
+        name = (const char *)e->name;
+    }
+    if (!name || (disc_op.fd = dotr_disc_open(name)) < 0) goto finish;
+    size = dotr_disc_size(disc_op.fd);
+    if (size < 0 || e->offset.value < 0) goto finish;
+    if (exact && (unsigned)size != exact_read.file_bytes) goto finish;
+    if (extent && ((unsigned)size + 2047u)/2048u != extent/2048u) goto finish;
+    known_size = e->size.value;
+    capacity = known_size < 0 ? (unsigned)size : (unsigned)known_size;
+    if (capacity > 0x3ffffff0u) goto finish;
+    if (e->length.value < 0 && (unsigned)e->offset.value > capacity) goto finish;
+    length = e->length.value < 0 ? capacity-(unsigned)e->offset.value : (unsigned)e->length.value;
+    if (length > capacity || length > 0x3ffffff0u) goto finish;
+    offset = base+(unsigned)e->offset.value;
+    /* Named I/O has a 16-byte staging size; sector I/O includes the last
+     * physical sector's padding. Never extend a caller-supplied destination. */
+    available = extent ? extent : ((unsigned)size + 15u) & ~15u;
+    if (offset > available || length > available-offset) goto finish;
+    if (!e->buffer && capacity) {
+        extern void *memalign(unsigned alignment, unsigned bytes);
+        unsigned alloc = (capacity + 15u) & ~15u;
+        e->buffer = exact ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);
+        if (!e->buffer) goto finish;
+        e->offset.flag = 1;
+        if (e->length.value < 0 && !extent && known_size < 0)
+            length = alloc - (unsigned)e->offset.value;
+    }
+    bytes = offset < (unsigned)size ? (unsigned)size-offset : 0;
+    if (bytes > length) bytes = length;
+    e->size.value = extent ? capacity : (capacity + 15u) & ~15u;
+    e->length.value = length;
+    if (!bytes) {
+        if (length) __builtin_memset((void *)e->buffer, 0, length);
+        result = 1;
+        goto finish;
+    }
+    disc_op.request = dotr_disc_submit(disc_op.fd,offset,(void *)e->buffer,bytes);
+    if (!disc_op.request) goto finish;
+    disc_op.bytes = bytes;
+    disc_op.padding = length-bytes;
+    disc_op.slot = index;
+    e->size.flag = 1;
+    s->flags.busy = 1;
+    return 0;
+finish:
+    if (disc_op.fd >= 0) dotr_disc_close(disc_op.fd);
+    disc_op.fd = disc_op.slot = -1;
+    disc_op.request = NULL;
+    dotr_file_servicing = 1;
+    if (exact && exact_read.cancelled) result = -ECANCELED;
+    /* An owned exact consumer receives the actual result record after the
+     * queue retires it. The retired record no longer lends its filename. */
+    Entry_001FF480 retired;
+    if (exact && exact_read.owned_complete) {
+        retired = *e;
+        retired.name = 0;
+        if (result <= 0) retired.buffer = 0;
+    }
+    lSzFile_TermRequest(index,result > 0);
+    if (exact) {
+        dotr_file_exact_complete_t complete = exact_read.complete;
+        dotr_file_owned_complete_t owned_complete = exact_read.owned_complete;
+        void *context = exact_read.context;
+        uint32_t ticket = exact_read.ticket;
+        int transferred = result > 0 ? (int)exact_read.bytes :
+            result == -ECANCELED ? -ECANCELED : -EIO;
+        exact_read.complete = NULL;
+        exact_read.owned_complete = NULL;
+        exact_read.context = NULL;
+        exact_read.ticket = 0;
+        if (owned_complete)
+            owned_complete(&retired, result > 0);
+        else
+            complete(context, ticket, transferred);
+    }
+    dotr_file_servicing = 0;
+    return result > 0;
+}

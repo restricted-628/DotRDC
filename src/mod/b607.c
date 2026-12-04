@@ -1,0 +1,1360 @@
+#include "common.h"
+
+/* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
+
+typedef struct Src_b000_01E00100 {
+    u8 b, g, r, a;
+} Src_b000_01E00100;
+
+typedef struct Col_b000_01E00100 {
+    u8 r, g, b, a;
+    f32 q;
+} Col_b000_01E00100;
+
+typedef struct Vtx_b000_01E00100 {
+    u8 pad[0x10];
+    Col_b000_01E00100 c;
+} Vtx_b000_01E00100;
+
+
+/* static in its module (callers that include this file #define OVL_LOCAL static first) */
+
+static void func_01E00080_b607(Vtx_b000_01E00100 *v, Src_b000_01E00100 *s) {
+    v[0].c.r = s->r;
+    v[0].c.g = s->g;
+    v[0].c.b = s->b;
+    v[0].c.a = s->a;
+    v[0].c.q = 1.0f;
+    v[1].c.r = s->r;
+    v[1].c.g = s->g;
+    v[1].c.b = s->b;
+    v[1].c.a = s->a;
+    v[1].c.q = 1.0f;
+    v[2].c.r = s->r;
+    v[2].c.g = s->g;
+    v[2].c.b = s->b;
+    v[2].c.a = s->a;
+    v[2].c.q = 1.0f;
+    v[3].c.r = s->r;
+    v[3].c.g = s->g;
+    v[3].c.b = s->b;
+    v[3].c.a = s->a;
+    v[3].c.q = 1.0f;
+}
+
+/* shape b037:01E00F70, 77 insns, 10 copies: b001:01E00900 with the colour from the caller (b, g, r, a bytes): one GS sprite (RGBAQ, ST, XYZ2, ST, XYZ2) sent with the current texture */
+
+typedef struct {
+    s16 tag;
+    s16 count;
+    s32 pad;
+    u64 regs;
+} Hdr_b037_01E00F70;
+
+typedef struct {
+    Hdr_b037_01E00F70 h;
+    u8 r, g, b, a;
+    f32 q;
+    f32 s0, t0;
+    u64 x0 : 16;
+    u64 y0 : 16;
+    u64 z0 : 24;
+    u64 f0 : 8;
+    f32 s1, t1;
+    u64 x1 : 16;
+    u64 y1 : 16;
+    u64 z1 : 24;
+    u64 f1 : 8;
+    u8 tail[0x20];
+} Pkt_b037_01E00F70;
+
+static s32 func_01E00120_b607(u8 *c) {
+    Pkt_b037_01E00F70 p __attribute__((aligned(8)));
+
+    ((Hdr_b037_01E00F70 *)(s32)&p)->count = 0x26;
+    ((Hdr_b037_01E00F70 *)(s32)&p)->tag = 5;
+    ((Hdr_b037_01E00F70 *)(s32)&p)->regs = 0x42421;
+    ((Hdr_b037_01E00F70 *)(s32)&p)->pad = 0;
+    p.r = c[2];
+    p.g = c[1];
+    p.b = c[0];
+    p.a = c[3];
+    p.q = 1.0f;
+    p.x0 = 0x6BF8;
+    p.y0 = 0x71F8;
+    p.z0 = 0xFFFFFF;
+    p.f0 = 0;
+    p.x1 = 0x93F8;
+    p.y1 = 0x8DF8;
+    p.z1 = 0xFFFFFF;
+    p.f1 = 0;
+    p.s0 = 0.0f;
+    p.t0 = 0.0f;
+    p.s1 = 0.625f;
+    p.t1 = 0.875f;
+    func_002086D0(&p, ((u64)0x80 << 32) | 0x44);
+    func_002087A0(&p, 1);
+    func_002075F0((void *)&p, (s32)func_00207500(), 0);
+    return 0;
+}
+
+/* shape b000:01E01140, 1595 insns, 70 copies: draws an emitter's particles. Each particle is either a camera-facing
+   sprite (strip packet, 9 regs) sized by distance, or with flag 0x1F a quad (12 regs) turned by its own rotation;
+   UV or ST frames animate per particle; flag 2 respawns a particle on a circle when its animation wraps.
+   Calls the module's colour helper (shape b000:01E00100), included above as a static function. */
+
+typedef struct {
+    u8 b, g, r, a;
+} Src_b000_01E01140;
+
+typedef struct {
+    u64 u : 14;
+    u64 pad0 : 2;
+    u64 v : 14;
+    u64 pad1 : 34;
+} UV_b000_01E01140;
+
+typedef struct {
+    u64 x : 16;
+    u64 y : 16;
+    u64 z : 24;
+    u64 f : 8;
+} Xyz_b000_01E01140;
+
+typedef union {
+    UV_b000_01E01140 uv;
+    struct {
+        f32 s, t;
+    } st;
+} Tc_b000_01E01140;
+
+typedef struct {
+    Tc_b000_01E01140 tc;
+    Xyz_b000_01E01140 xyz;
+} Vtx1_b000_01E01140;
+
+typedef struct {
+    s16 tag;
+    u16 count;
+    s32 pad;
+    u64 regs;
+    u8 r, g, b, a;
+    f32 q;
+    Vtx1_b000_01E01140 v[4];
+    u8 tail[0x20];
+} Pkt1_b000_01E01140;
+
+typedef struct {
+    u8 r, g, b, a;
+    f32 q;
+    Tc_b000_01E01140 tc;
+    Xyz_b000_01E01140 xyz;
+} Vtx2_b000_01E01140;
+
+typedef struct {
+    s16 tag;
+    u16 count;
+    s32 pad;
+    u64 regs;
+    Vtx2_b000_01E01140 v[4];
+    u8 tail[0x20];
+} Pkt2_b000_01E01140;
+
+typedef struct {
+    f32 x, y, z;
+    u8 a;
+    u8 frame;
+    s16 t;
+} Pt_b000_01E01140;
+
+typedef struct {
+    void *texture;
+    s32 flags;
+    Src_b000_01E01140 color;
+    f32 size;
+    u8 pad10[0x10];
+    Vec4f rot;
+    union {
+        struct {
+            s16 u, v, w, h;
+            s16 u0, v0, tw, th;
+        } i;
+        struct {
+            f32 s, t, w, h;
+        } f;
+    } r;
+    Pt_b000_01E01140 *pts;
+    Vec4f *rots;
+    u8 pad48[4];
+    f32 radius;
+    f32 grow;
+    f32 amp;
+    s16 freq;
+    s16 count;
+    s16 nframes;
+    s16 rate;
+} Emit_b000_01E01140;
+
+typedef struct {
+    u8 pad[0x30];
+    f32 view[1];
+} Cam_b000_01E01140;
+
+#define UV1(k) ((UV_b000_01E01140 *)(s32)&p1.v[k].tc)
+#define UV2(k) ((UV_b000_01E01140 *)(s32)&p2.v[k].tc)
+
+static s32 func_01E00260_b607(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 *cam) {
+    extern s32 func_002058D0(void *, void *, void *, void *, f32 *);
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    extern void func_002075F0(void *, s32, s32);
+    f32 depth[4];
+    f32 m[16];
+    Vec4f c[4];
+    Vec4f off;
+    Vec4f tmp;
+    Vec4f pos;
+    Pkt1_b000_01E01140 p1 __attribute__((aligned(8)));
+    Pkt2_b000_01E01140 p2 __attribute__((aligned(8)));
+    f32 nx;
+    f32 ny;
+    f32 sx;
+    f32 sy;
+    s32 i;
+    f32 hx;
+    f32 hy;
+    f32 dz;
+    s32 a;
+
+    ((Pkt1_b000_01E01140 *)(s32)&p1)->count = 0x24;
+    ((Pkt1_b000_01E01140 *)(s32)&p1)->tag = 9;
+    ((Pkt1_b000_01E01140 *)(s32)&p1)->regs = ((u64)4 << 32) | 0x24242421;
+    ((Pkt1_b000_01E01140 *)(s32)&p1)->pad = 0;
+    ((Pkt2_b000_01E01140 *)(s32)&p2)->count = 0x34;
+    ((Pkt2_b000_01E01140 *)(s32)&p2)->tag = 0xC;
+    ((Pkt2_b000_01E01140 *)(s32)&p2)->regs = ((u64)0x4214 << 32) | 0x21421421;
+    ((Pkt2_b000_01E01140 *)(s32)&p2)->pad = 0;
+    if (e->rate == 0) {
+        e->rate = 1;
+    }
+    if (e->r.i.w == e->r.i.h) {
+        sy = e->size;
+        sx = sy;
+    } else if (e->r.i.h < e->r.i.w) {
+        sx = e->size;
+        sy = sx * ((f32)e->r.i.h / (f32)e->r.i.w);
+    } else {
+        sy = e->size;
+        sx = sy * ((f32)e->r.i.w / (f32)e->r.i.h);
+    }
+    if (func_00104520(e->flags, 0xC) != 0) {
+        func_002086D0(&p1, ((u64)0x80 << 32) | 0x44);
+        func_002086D0(&p2, ((u64)0x80 << 32) | 0x44);
+    } else if (func_00104520(e->flags, 0xB) != 0) {
+        func_002086D0(&p1, ((u64)0x80 << 32) | 0x88);
+        func_002086D0(&p2, ((u64)0x80 << 32) | 0x88);
+    } else if (func_00104520(e->flags, 0xA) != 0) {
+        func_002086D0(&p1, ((u64)0x80 << 32) | 0x42);
+        func_002086D0(&p2, ((u64)0x80 << 32) | 0x42);
+    } else {
+        func_002086D0(&p1, ((u64)0x80 << 32) | 0x48);
+        func_002086D0(&p2, ((u64)0x80 << 32) | 0x48);
+    }
+    p1.r = e->color.r;
+    p1.g = e->color.g;
+    p1.b = e->color.b;
+    *(u8 *)(s32)&p1.a = e->color.a;
+    p1.q = 1.0f;
+    func_01E00080_b607((Vtx_b000_01E00100 *)&p2, (Src_b000_01E00100 *)&e->color);
+    if (func_00104520(e->flags, 3) != 0) {
+        if (func_00104520(e->flags, 0) != 0) {
+            ((Pkt1_b000_01E01140 *)(s32)&p1)->count |= 0x800;
+            UV1(0)->u = e->r.i.u * 16;
+            UV1(0)->v = e->r.i.v * 16;
+            UV1(1)->u = (e->r.i.u + e->r.i.w) * 16;
+            UV1(1)->v = e->r.i.v * 16;
+            UV1(2)->u = e->r.i.u * 16;
+            UV1(2)->v = (e->r.i.v + e->r.i.h) * 16;
+            UV1(3)->u = (e->r.i.u + e->r.i.w) * 16;
+            UV1(3)->v = (e->r.i.v + e->r.i.h) * 16;
+            ((Pkt2_b000_01E01140 *)(s32)&p2)->count |= 0x800;
+            UV2(0)->u = e->r.i.u * 16;
+            UV2(0)->v = e->r.i.v * 16;
+            UV2(1)->u = (e->r.i.u + e->r.i.w) * 16;
+            UV2(1)->v = e->r.i.v * 16;
+            UV2(2)->u = e->r.i.u * 16;
+            UV2(2)->v = (e->r.i.v + e->r.i.h) * 16;
+            UV2(3)->u = (e->r.i.u + e->r.i.w) * 16;
+            UV2(3)->v = (e->r.i.v + e->r.i.h) * 16;
+        } else {
+            p1.v[0].tc.st.s = e->r.f.s;
+            p1.v[0].tc.st.t = e->r.f.t;
+            p1.v[1].tc.st.s = e->r.f.s + e->r.f.w;
+            p1.v[1].tc.st.t = e->r.f.t;
+            p1.v[2].tc.st.s = e->r.f.s;
+            p1.v[2].tc.st.t = e->r.f.t + e->r.f.h;
+            p1.v[3].tc.st.s = e->r.f.s + e->r.f.w;
+            p1.v[3].tc.st.t = e->r.f.t + e->r.f.h;
+            p2.v[0].tc.st.s = e->r.f.s;
+            p2.v[0].tc.st.t = e->r.f.t;
+            p2.v[1].tc.st.s = e->r.f.s + e->r.f.w;
+            p2.v[1].tc.st.t = e->r.f.t;
+            p2.v[2].tc.st.s = e->r.f.s;
+            p2.v[2].tc.st.t = e->r.f.t + e->r.f.h;
+            p2.v[3].tc.st.s = e->r.f.s + e->r.f.w;
+            p2.v[3].tc.st.t = e->r.f.t + e->r.f.h;
+        }
+    }
+    if (func_00104520(e->flags, 0x1C) != 0) {
+        func_0020C630(m, &e->rot);
+        for (i = 0; i < e->count; i++) {
+            tmp.x = e->pts[i].x;
+            tmp.y = e->pts[i].y;
+            tmp.z = e->pts[i].z;
+            func_0020CDD0(&off, m, &tmp);
+            e->pts[i].x = off.x;
+            e->pts[i].y = off.y;
+            e->pts[i].z = off.z;
+        }
+    }
+    nx = -sx;
+    ny = -sy;
+    for (i = 0; i < e->count; i++) {
+        if (e->pts[i].a < e->color.a) {
+            *(u8 *)(s32)&p1.a = p2.v[0].a = p2.v[1].a = p2.v[2].a = p2.v[3].a = e->pts[i].a;
+        } else {
+            *(u8 *)(s32)&p1.a = p2.v[0].a = p2.v[1].a = p2.v[2].a = p2.v[3].a = e->color.a;
+        }
+        if (func_00104520(e->flags, 3) == 0) {
+            if (func_00104520(e->flags, 0) != 0) {
+                if (func_00104520(e->flags, 1) != 0) {
+                    e->r.i.u = e->r.i.u0 + e->r.i.w * (e->pts[i].frame % (e->r.i.tw / e->r.i.w));
+                    e->r.i.v = e->r.i.v0 + e->r.i.h * (e->pts[i].frame / (e->r.i.tw / e->r.i.w));
+                } else {
+                    e->r.i.u = e->r.i.u0 + e->r.i.w * (e->pts[i].frame / (e->r.i.th / e->r.i.h));
+                    e->r.i.v = e->r.i.v0 + e->r.i.h * (e->pts[i].frame % (e->r.i.th / e->r.i.h));
+                }
+                ((Pkt1_b000_01E01140 *)(s32)&p1)->count |= 0x800;
+                UV1(0)->u = e->r.i.u * 16;
+                UV1(0)->v = e->r.i.v * 16;
+                UV1(1)->u = (e->r.i.u + e->r.i.w) * 16;
+                UV1(1)->v = e->r.i.v * 16;
+                UV1(2)->u = e->r.i.u * 16;
+                UV1(2)->v = (e->r.i.v + e->r.i.h) * 16;
+                UV1(3)->u = (e->r.i.u + e->r.i.w) * 16;
+                UV1(3)->v = (e->r.i.v + e->r.i.h) * 16;
+                ((Pkt2_b000_01E01140 *)(s32)&p2)->count |= 0x800;
+                UV2(0)->u = e->r.i.u * 16;
+                UV2(0)->v = e->r.i.v * 16;
+                UV2(1)->u = (e->r.i.u + e->r.i.w) * 16;
+                UV2(1)->v = e->r.i.v * 16;
+                UV2(2)->u = e->r.i.u * 16;
+                UV2(2)->v = (e->r.i.v + e->r.i.h) * 16;
+                UV2(3)->u = (e->r.i.u + e->r.i.w) * 16;
+                UV2(3)->v = (e->r.i.v + e->r.i.h) * 16;
+            } else {
+                if (func_00104520(e->flags, 1) != 0) {
+                    e->r.f.s = e->r.f.w * (e->pts[i].frame % (s16)(s32)(1.0f / e->r.f.w));
+                    e->r.f.t = e->r.f.h * (e->pts[i].frame / (s16)(s32)(1.0f / e->r.f.w));
+                } else {
+                    e->r.f.s = e->r.f.w * (e->pts[i].frame / (s16)(s32)(1.0f / e->r.f.h));
+                    e->r.f.t = e->r.f.h * (e->pts[i].frame % (s16)(s32)(1.0f / e->r.f.h));
+                }
+                p1.v[0].tc.st.s = e->r.f.s;
+                p1.v[0].tc.st.t = e->r.f.t;
+                p1.v[1].tc.st.s = e->r.f.s + e->r.f.w;
+                p1.v[1].tc.st.t = e->r.f.t;
+                p1.v[2].tc.st.s = e->r.f.s;
+                p1.v[2].tc.st.t = e->r.f.t + e->r.f.h;
+                p1.v[3].tc.st.s = e->r.f.s + e->r.f.w;
+                p1.v[3].tc.st.t = e->r.f.t + e->r.f.h;
+                p2.v[0].tc.st.s = e->r.f.s;
+                p2.v[0].tc.st.t = e->r.f.t;
+                p2.v[1].tc.st.s = e->r.f.s + e->r.f.w;
+                p2.v[1].tc.st.t = e->r.f.t;
+                p2.v[2].tc.st.s = e->r.f.s;
+                p2.v[2].tc.st.t = e->r.f.t + e->r.f.h;
+                p2.v[3].tc.st.s = e->r.f.s + e->r.f.w;
+                p2.v[3].tc.st.t = e->r.f.t + e->r.f.h;
+            }
+        }
+        if (func_00104520(e->flags, 0x18) != 0) {
+            func_00208700(&p1, e->texture, 0);
+            func_00208700(&p2, e->texture, 0);
+        } else {
+            if (func_00104520(e->flags, 0) != 0) {
+                func_00208CB0(&p1, (u64)0xA | ((u64)e->r.i.u << 4) | ((u64)(e->r.i.u + e->r.i.w - 1) << 14) |
+                                       ((u64)e->r.i.v << 24) | ((u64)(e->r.i.v + e->r.i.h - 1) << 34));
+                func_00208CB0(&p2, (u64)0xA | ((u64)e->r.i.u << 4) | ((u64)(e->r.i.u + e->r.i.w - 1) << 14) |
+                                       ((u64)e->r.i.v << 24) | ((u64)(e->r.i.v + e->r.i.h - 1) << 34));
+            }
+            func_00208700(&p1, e->texture, 1);
+            func_00208700(&p2, e->texture, 1);
+        }
+        pos.x = e->pts[i].x;
+        pos.y = e->pts[i].y;
+        pos.z = e->pts[i].z;
+        if (func_00104520(e->flags, 0x1A) != 0) {
+            dz = -(e->amp * func_0020B550(e->freq * e->pts[i].t));
+            pos.z += dz;
+        }
+        if (func_00104520(e->flags, 0x1F) != 0) {
+            func_0020C630(m, &e->rots[i]);
+            if (func_00104520(e->flags, 0x1B) != 0) {
+                hx = sx + sx * e->grow * e->pts[i].t;
+                hy = sy + sy * e->grow * e->pts[i].t;
+                off.x = -hx;
+                off.y = 0.0f;
+                off.z = -hy;
+                func_0020CDD0(&c[0], m, &off);
+                func_00103620(&c[0], &pos);
+                off.x = hx;
+                off.y = 0.0f;
+                off.z = -hy;
+                func_0020CDD0(&c[1], m, &off);
+                func_00103620(&c[1], &pos);
+                off.x = -hx;
+                off.y = 0.0f;
+                off.z = hy;
+                func_0020CDD0(&c[2], m, &off);
+                func_00103620(&c[2], &pos);
+                off.x = hx;
+                off.y = 0.0f;
+                off.z = hy;
+                func_0020CDD0(&c[3], m, &off);
+                func_00103620(&c[3], &pos);
+                if (func_002058D0(c, (void *)SCRATCHPAD_ADDR, cam->view, &p2, depth) != 0 && e->pts[i].t >= 0) {
+                    func_002075F0(&p2, obj, (u32)depth[0]);
+                }
+            } else {
+                off.x = nx;
+                off.y = 0.0f;
+                off.z = ny;
+                func_0020CDD0(&c[0], m, &off);
+                func_00103620(&c[0], &pos);
+                off.x = sx;
+                off.y = 0.0f;
+                off.z = ny;
+                func_0020CDD0(&c[1], m, &off);
+                func_00103620(&c[1], &pos);
+                off.x = nx;
+                off.y = 0.0f;
+                off.z = sy;
+                func_0020CDD0(&c[2], m, &off);
+                func_00103620(&c[2], &pos);
+                off.x = sx;
+                off.y = 0.0f;
+                off.z = sy;
+                func_0020CDD0(&c[3], m, &off);
+                func_00103620(&c[3], &pos);
+                if (func_002058D0(c, (void *)SCRATCHPAD_ADDR, cam->view, &p2, depth) != 0 && e->pts[i].t >= 0) {
+                    func_002075F0(&p2, obj, (u32)depth[0]);
+                }
+            }
+        } else {
+            if (func_00205440(&pos, cam->view, &p1.v[0].xyz, depth) != 0 && func_00101600(&p1.v[0].xyz) != 0) {
+                e->flags |= 0xF00000;
+            }
+            depth[1] = depth[2] = depth[3] = depth[0];
+            hx = 20.0f * func_001018E0(sx, depth[0]);
+            hy = 20.0f * func_001018E0(sy, depth[0]);
+            if (func_00104520(e->flags, 0x1B) != 0) {
+                hx += sx * e->grow * e->pts[i].t;
+                hy += sy * e->grow * e->pts[i].t;
+            }
+            p1.v[1].xyz.x = p1.v[0].xyz.x + hx;
+            p1.v[1].xyz.y = p1.v[0].xyz.y - hy;
+            p1.v[2].xyz.x = p1.v[0].xyz.x - hx;
+            p1.v[2].xyz.y = p1.v[0].xyz.y + hy;
+            p1.v[3].xyz.x = p1.v[0].xyz.x + hx;
+            p1.v[3].xyz.y = p1.v[0].xyz.y + hy;
+            p1.v[0].xyz.x = p1.v[0].xyz.x - hx;
+            p1.v[0].xyz.y = p1.v[0].xyz.y - hy;
+            p1.v[1].xyz.z = p1.v[2].xyz.z = p1.v[3].xyz.z = p1.v[0].xyz.z;
+            if (func_00104520(e->flags, 0x14) != 0 && func_00104520(e->flags, 0x15) != 0 &&
+                func_00104520(e->flags, 0x16) != 0 && func_00104520(e->flags, 0x17) != 0) {
+                if (func_00104520(e->flags, 0x13) != 0) {
+                    p1.v[0].xyz.z = p1.v[1].xyz.z = p1.v[2].xyz.z = p1.v[3].xyz.z = 0xFFFFFF;
+                    if (e->pts[i].t >= 0) {
+                        func_002075F0(&p1, obj, 0);
+                    }
+                } else if (e->pts[i].t >= 0) {
+                    func_002075F0(&p1, obj, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
+                }
+            }
+            e->flags &= 0xFF0FFFFF;
+        }
+        if (func_00104520(e->flags, 3) == 0) {
+            e->pts[i].t++;
+            if (e->pts[i].t % e->rate == 0) {
+                e->pts[i].frame++;
+                if (e->nframes == e->pts[i].frame) {
+                    e->pts[i].frame = 0;
+                    if (func_00104520(e->flags, 2) != 0) {
+                        if (func_00104520(e->flags, 0x1D) != 0) {
+                            a = func_0019A5C8() % 0x10000;
+                            e->pts[i].y = e->radius * func_0020B550(a);
+                            e->pts[i].z = func_0019A5C8() % 20;
+                            e->pts[i].x = e->radius * func_0020B480(a);
+                        } else {
+                            a = func_0019A5C8() % 0x10000;
+                            e->pts[i].y = func_0019A5C8() % 20;
+                            e->pts[i].z = e->radius * func_0020B480(a);
+                            e->pts[i].x = e->radius * func_0020B550(a);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* OVL_WARM: compile warm (DK_WARM=1, after a runtime-helper call as in the original many-files-per-run build).
+   Its float -> int casts are MWCC runtime calls: fptosi = 0x001A22C0, fptoui = 0x001A23B0 (link names). */
+
+/* shape b015:01E01620, 110 insns, 54 copies: scatter the particles on a random ring (flag 0x1D) or at a spawn point */
+
+typedef struct {
+    f32 x, y, z;
+    u8 c;
+    u8 d;
+    s16 t;
+} Part_b015_01E01620;
+
+typedef struct {
+    u8 pad00[4];
+    s32 flags;
+    u8 pad08[3];
+    u8 c;
+    Part_b015_01E01620 *parts;
+    u8 pad10[0x18];
+    f32 radius;
+    s16 count;
+} Obj_b015_01E01620;
+
+static s32 func_01E01B50_b607(Obj_b015_01E01620 *obj, s32 life, f32 y) {
+    f32 v[4];
+    s32 a;
+    s32 n;
+    s32 i;
+    f32 r;
+
+    n = (s32)(10.0f * obj->radius);
+    for (i = 0; i < obj->count; i++) {
+        if (func_00104520(obj->flags, 0x1D) != 0) {
+            a = func_0019A5C8() % 0x10000;
+            r = 0.1f * (f32)(func_0019A5C8() % n);
+            obj->parts[i].y = y;
+            obj->parts[i].z = r * func_0020B480(a);
+            obj->parts[i].x = r * func_0020B550(a);
+        } else {
+            func_001043F0(v, y);
+            obj->parts[i].x = v[0];
+            obj->parts[i].y = v[1];
+            obj->parts[i].z = v[2];
+        }
+        obj->parts[i].t = -(func_0019A5C8() % life);
+        obj->parts[i].c = obj->c;
+        obj->parts[i].d = 0;
+    }
+    return 0;
+}
+
+/* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
+   line quad from its position back along its direction (or straight down), texture-animated */
+
+typedef struct {
+    u64 u : 14;
+    u64 pad0 : 2;
+    u64 v : 14;
+    u64 pad1 : 34;
+} UV_b489_01E00240;
+
+typedef struct {
+    u64 x : 16;
+    u64 y : 16;
+    u64 z : 24;
+    u64 f : 8;
+} Xyz_b489_01E00240;
+
+typedef struct {
+    UV_b489_01E00240 uv;
+    Xyz_b489_01E00240 xyz;
+} Vtx_b489_01E00240;
+
+typedef struct {
+    s16 tag;
+    u16 count;
+    s32 pad;
+    u64 regs;
+    u8 r, g, b, a;
+    f32 q;
+    Vtx_b489_01E00240 v[4];
+    u8 tail[0x20];
+} Pkt_b489_01E00240;
+
+typedef struct {
+    f32 x, y, z;
+    u8 a;
+    u8 frame;
+    s16 age;
+} Part_b489_01E00240;
+
+typedef struct {
+    void *texture;
+    s32 flags;
+    u8 b, g, r, a;
+    Part_b489_01E00240 *parts;
+    s16 u, v, w, h;
+    s16 u0, v0, tw, th;
+    f32 width;
+    f32 len;
+    u8 pad28[4];
+    s16 count;
+    u8 nframes;
+    u8 rate;
+} Emit_b489_01E00240;
+
+typedef struct {
+    u8 pad[0x30];
+    f32 view[1];
+} Cam_b489_01E00240;
+
+#define UV_b489_01E00240(k) ((UV_b489_01E00240 *)(s32)&pkt.v[k].uv)
+
+/* ot, cam aligned: their spill slot, needed for the match */
+static s32 func_01E01D10_b607(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b489_01E00240 *cam MW_ALIGN(16)) {
+    extern s32 func_00104520(s32, s32);
+    extern s32 func_002086D0(void *, s64);
+    DOTR_PS2_IMPORT(extern void func_0020D070(f32 *vec);)
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    extern s32 func_00101600(void *);
+    extern f32 func_001A6970(f32);
+    extern f32 func_001A6C60(f32);
+    extern s32 func_00208CB0(void *, s64);
+    DOTR_PS2_IMPORT(extern void func_00208700(void *, void *, s32);)
+    extern void func_002075F0(void *, s32, s32);
+    Vec4f t;
+    Xyz_b489_01E00240 q[2];
+    Pkt_b489_01E00240 pkt __attribute__((aligned(8)));
+    f32 dep[2];
+    s32 i;
+    f32 w;
+    f32 dx;
+    f32 dy;
+
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->count = 0x24;
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->tag = 9;
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->regs = ((u64)4 << 32) | 0x24242421;
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->pad = 0;
+    if (func_00104520(e->flags, 0xC) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x44);
+    } else if (func_00104520(e->flags, 0xB) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
+    } else if (func_00104520(e->flags, 0xA) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
+    } else {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
+    }
+    pkt.r = e->r;
+    pkt.g = e->g;
+    pkt.b = e->b;
+    pkt.a = e->a;
+    pkt.q = 1.0f;
+    if (func_00104520(e->flags, 3) != 0) {
+        ((Pkt_b489_01E00240 *)(s32)&pkt)->count |= 0x800;
+        UV_b489_01E00240(0)->u = e->u << 4;
+        UV_b489_01E00240(0)->v = e->v << 4;
+        UV_b489_01E00240(1)->u = e->u << 4;
+        UV_b489_01E00240(1)->v = (e->v + e->h - 1) << 4;
+        UV_b489_01E00240(2)->u = (e->u + e->w - 1) << 4;
+        UV_b489_01E00240(2)->v = e->v << 4;
+        UV_b489_01E00240(3)->u = (e->u + e->w - 1) << 4;
+        UV_b489_01E00240(3)->v = (e->v + e->h - 1) << 4;
+    }
+    for (i = 0; i < e->count; i++) {
+        if (e->parts[i].age >= 0) {
+            if (e->parts[i].a < e->a) {
+                pkt.a = e->parts[i].a;
+            } else {
+                pkt.a = e->a;
+            }
+            if (func_00104520(e->flags, 3) == 0) {
+                if (func_00104520(e->flags, 1) != 0) {
+                    e->u = e->u0 + e->w * (e->parts[i].frame % (e->tw / e->w));
+                    e->v = e->v0 + e->h * (e->parts[i].frame / (e->tw / e->w));
+                } else {
+                    e->u = e->u0 + e->w * (e->parts[i].frame / (e->th / e->h));
+                    e->v = e->v0 + e->h * (e->parts[i].frame % (e->th / e->h));
+                }
+                ((Pkt_b489_01E00240 *)(s32)&pkt)->count |= 0x800;
+                UV_b489_01E00240(0)->u = e->u << 4;
+                UV_b489_01E00240(0)->v = e->v << 4;
+                UV_b489_01E00240(1)->u = e->u << 4;
+                UV_b489_01E00240(1)->v = (e->v + e->h - 1) << 4;
+                UV_b489_01E00240(2)->u = (e->u + e->w - 1) << 4;
+                UV_b489_01E00240(2)->v = e->v << 4;
+                UV_b489_01E00240(3)->u = (e->u + e->w - 1) << 4;
+                UV_b489_01E00240(3)->v = (e->v + e->h - 1) << 4;
+            }
+            if (func_00104520(e->flags, 0x1E) != 0) {
+                t.x = e->parts[i].x;
+                t.y = e->parts[i].y - e->len;
+                t.z = e->parts[i].z;
+            } else {
+                t.x = e->parts[i].x;
+                t.y = e->parts[i].y;
+                t.z = e->parts[i].z;
+                func_0020D070(&t);
+                t.x *= -e->len;
+                t.y *= -e->len;
+                t.z *= -e->len;
+                t.x += e->parts[i].x;
+                t.y += e->parts[i].y;
+                t.z += e->parts[i].z;
+            }
+            if (func_00205440(&e->parts[i], cam->view, &q[0], &dep[0]) != 0 && func_00101600(&q[0]) != 0) {
+                e->flags |= 0x100000;
+            }
+            if (func_00205440(&t, cam->view, &q[1], &dep[1]) != 0 && func_00101600(&q[1]) != 0) {
+                e->flags |= 0x200000;
+            }
+            if (func_00104520(e->flags, 0x14) != 0 && func_00104520(e->flags, 0x15) != 0) {
+                dx = func_001A6970(q[0].x - q[1].x);
+                dy = func_001A6970(q[0].y - q[1].y);
+                w = func_001A6C60(dx * dx + dy * dy);
+                w = w * e->width / e->len;
+                if (dx > dy) {
+                    pkt.v[0].xyz.x = pkt.v[2].xyz.x = q[0].x;
+                    pkt.v[1].xyz.x = pkt.v[3].xyz.x = q[1].x;
+                    pkt.v[0].xyz.y = (u32)(q[0].y - w);
+                    pkt.v[1].xyz.y = (u32)(q[1].y - w);
+                    pkt.v[2].xyz.y = (u32)(q[0].y + w);
+                    pkt.v[3].xyz.y = (u32)(q[1].y + w);
+                } else {
+                    pkt.v[0].xyz.x = (u32)(q[0].x - w);
+                    pkt.v[1].xyz.x = (u32)(q[1].x - w);
+                    pkt.v[2].xyz.x = (u32)(q[0].x + w);
+                    pkt.v[3].xyz.x = (u32)(q[1].x + w);
+                    pkt.v[0].xyz.y = pkt.v[2].xyz.y = q[0].y;
+                    pkt.v[1].xyz.y = pkt.v[3].xyz.y = q[1].y;
+                }
+                pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = pkt.v[3].xyz.z = q[0].z;
+                if (func_00104520(e->flags, 0) != 0) {
+                    func_00208CB0(&pkt, 0xA | ((s64)e->u << 4) | ((s64)(e->u + e->w - 1) << 14) |
+                                            ((s64)e->v << 24) | ((s64)(e->v + e->h - 1) << 34));
+                }
+                func_00208700(&pkt, e->texture, 1);
+                if (func_00104520(e->flags, 0x13) != 0) {
+                    pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = pkt.v[3].xyz.z = 0xFFFFFF;
+                    func_002075F0(&pkt, ot, 0);
+                } else {
+                    func_002075F0(&pkt, ot, (u32)((dep[0] + dep[1]) / 2.0f));
+                }
+            }
+            e->flags &= 0xFFCFFFFF;
+        }
+        if (func_00104520(e->flags, 3) == 0) {
+            e->parts[i].age++;
+            if (e->parts[i].age % e->rate == 0) {
+                e->parts[i].frame++;
+                if (e->nframes == e->parts[i].frame) {
+                    e->parts[i].frame = 0;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+typedef struct V4_b000_01E032C0 {
+    f32 x, y, z, w;
+} V4_b000_01E032C0;
+
+typedef struct Rnd_b000_01E032C0 {
+    s32 a, b, c, d;
+} Rnd_b000_01E032C0;
+
+typedef struct Obj_b000_01E032C0 {
+    s32 kind;
+    s32 model;
+    s32 pad8;
+    f32 scale;
+    s32 pad10[4];
+    V4_b000_01E032C0 v[4];
+    Rnd_b000_01E032C0 r[64];
+} Obj_b000_01E032C0;
+
+typedef struct Tbl_b000_01E032C0 {
+    V4_b000_01E032C0 v[4];
+} Tbl_b000_01E032C0;
+
+static s32 func_01E02A70_b607(Obj_b000_01E032C0 *obj, s32 kind, f32 scale) {
+    extern Tbl_b000_01E032C0 D_01E03D00_b607;
+    Tbl_b000_01E032C0 tbl = D_01E03D00_b607;
+    s32 flag;
+    s32 n;
+    s32 i;
+
+    flag = func_00104520(obj->model, 0x1F);
+    obj->scale = scale;
+    obj->kind = kind;
+    n = flag ? 0x10 : 0x40;
+    for (i = 0; i < 4; i++) {
+        obj->v[i].x = obj->scale * tbl.v[i].x;
+        obj->v[i].y = obj->scale * tbl.v[i].y;
+        obj->v[i].z = obj->scale * tbl.v[i].z;
+    }
+    for (i = 0; i < n; i++) {
+        obj->r[i].a = func_0019A5C8() % 0x10000;
+        obj->r[i].b = func_0019A5C8() % 0x10000;
+        obj->r[i].c = func_0019A5C8() % 0x10000;
+    }
+    return 0;
+}
+
+/* shape b000:01E03420, 387 insns, 68 copies: draws a textured sprite quad: n rotations of its 4 corner points,
+   UV (texel) or ST coordinates from the sprite rect, depth-sorted unless flag 0x13/0x12.
+   Calls the module's colour helper (shape b000:01E00100), included above as a static function. */
+
+typedef struct {
+    u8 b, g, r, a;
+} Src_b000_01E03420;
+
+typedef struct {
+    u8 r, g, b, a;
+    f32 q;
+    union {
+        struct {
+            f32 s, t;
+        } st;
+        struct {
+            u64 u : 14;
+            u64 pad0 : 2;
+            u64 v : 14;
+            u64 pad1 : 34;
+        } uv;
+    } tc;
+    u64 x : 16;
+    u64 y : 16;
+    u64 z : 24;
+    u64 f : 8;
+} Vtx_b000_01E03420;
+
+typedef struct {
+    u64 u : 14;
+    u64 pad0 : 2;
+    u64 v : 14;
+    u64 pad1 : 34;
+} UV_b000_01E03420;
+
+typedef struct {
+    s16 tag;
+    u16 count;
+    s32 pad;
+    u64 regs;
+    Vtx_b000_01E03420 v[4];
+    u8 tail[0x20];
+} Pkt_b000_01E03420;
+
+typedef struct {
+    f32 x, y, z, w;
+} Vec_b000_01E03420;
+
+typedef struct {
+    void *texture;
+    s32 flags;
+    Src_b000_01E03420 color;
+    u8 pad0C[4];
+    union {
+        struct {
+            s16 u, v, w, h;
+        } i;
+        struct {
+            f32 s, t, w, h;
+        } f;
+    } rect;
+    Vec_b000_01E03420 p[4];
+    Vec_b000_01E03420 rot[1];
+} Spr_b000_01E03420;
+
+typedef struct {
+    u8 pad[0x30];
+    f32 view[1];
+} Cam_b000_01E03420;
+
+static s32 func_01E02BD0_b607(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420 *cam) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    extern void func_002075F0(void *, s32, s32);
+    s32 n[1];
+    Vec_b000_01E03420 out;
+    f32 m[16];
+    f32 depth[4];
+    Pkt_b000_01E03420 pkt;
+    s32 i;
+    s32 t;
+
+    t = func_00104520(spr->flags, 0x1F);
+    n[0] = 0x10;
+    n[0] = t ? n[0] : 0x40;
+    ((Pkt_b000_01E03420 *)(s32)&pkt)->count = 0x34;
+    ((Pkt_b000_01E03420 *)(s32)&pkt)->tag = 0xC;
+    ((Pkt_b000_01E03420 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
+    ((Pkt_b000_01E03420 *)(s32)&pkt)->pad = 0;
+    if (func_00104520(spr->flags, 0xB) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
+    } else if (func_00104520(spr->flags, 0xA) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
+    } else {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
+    }
+    func_01E00080_b607((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&spr->color);
+    if (func_00104520(spr->flags, 0) != 0) {
+        ((Pkt_b000_01E03420 *)(s32)&pkt)->count |= 0x800;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[0].tc)->u = spr->rect.i.u * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[0].tc)->v = spr->rect.i.v * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[1].tc)->u = (spr->rect.i.u + spr->rect.i.w - 1) * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[1].tc)->v = spr->rect.i.v * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[2].tc)->u = spr->rect.i.u * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[2].tc)->v = (spr->rect.i.v + spr->rect.i.h - 1) * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[3].tc)->u = (spr->rect.i.u + spr->rect.i.w - 1) * 16;
+        ((UV_b000_01E03420 *)(s32)&pkt.v[3].tc)->v = (spr->rect.i.v + spr->rect.i.h - 1) * 16;
+    } else {
+        pkt.v[0].tc.st.s = spr->rect.f.s;
+        pkt.v[0].tc.st.t = spr->rect.f.t;
+        pkt.v[1].tc.st.s = spr->rect.f.s + spr->rect.f.w;
+        pkt.v[1].tc.st.t = spr->rect.f.t;
+        pkt.v[2].tc.st.s = spr->rect.f.s;
+        pkt.v[2].tc.st.t = spr->rect.f.t + spr->rect.f.h;
+        pkt.v[3].tc.st.s = spr->rect.f.s + spr->rect.f.w;
+        pkt.v[3].tc.st.t = spr->rect.f.t + spr->rect.f.h;
+    }
+    for (i = 0; i < n[0]; i++) {
+        func_0020C630(m, &spr->rot[i]);
+        func_0020CDD0(&out, m, &spr->p[0]);
+        if (func_00205440(&out, cam->view, &pkt.v[0].tc + 1, &depth[0]) != 0) {
+            spr->flags |= 0x100000;
+        }
+        func_0020CDD0(&out, m, &spr->p[1]);
+        if (func_00205440(&out, cam->view, &pkt.v[1].tc + 1, &depth[1]) != 0) {
+            spr->flags |= 0x200000;
+        }
+        func_0020CDD0(&out, m, &spr->p[2]);
+        if (func_00205440(&out, cam->view, &pkt.v[2].tc + 1, &depth[2]) != 0) {
+            spr->flags |= 0x400000;
+        }
+        func_0020CDD0(&out, m, &spr->p[3]);
+        if (func_00205440(&out, cam->view, &pkt.v[3].tc + 1, &depth[3]) != 0) {
+            spr->flags |= 0x800000;
+        }
+        func_00208700(&pkt, spr->texture, 0);
+        if (func_00104520(spr->flags, 0x14) != 0 && func_00104520(spr->flags, 0x15) != 0 &&
+            func_00104520(spr->flags, 0x16) != 0 && func_00104520(spr->flags, 0x17) != 0) {
+            if (func_00104520(spr->flags, 0x13) != 0) {
+                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
+                func_002075F0(&pkt, obj, 0);
+            } else if (func_00104520(spr->flags, 0x12) != 0) {
+                func_002075F0(&pkt, obj, 0xFFFFFF);
+            } else {
+                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
+            }
+        }
+        spr->flags &= 0xFF0FFFFF;
+    }
+    return 0;
+}
+
+/* shape b607:01E031E0 (b607), 682 insns, 1 copy: b607 scene manager: setup (a light with 64 random rays, a 34-point
+   rising ring stream, a 5-point ring pulse, a 256-particle burst), joints aim the light and rings, fades, rays spin
+   by parity, the streams respawn and the burst grows x1.3 from tick 222; returns 2/1/6/8 by tick */
+
+typedef struct Crd_b607_01E031E0 {
+    u8 pad0[0x10];
+    Vec4f rot;
+    Vec4f pos;
+    u8 pad30[0x40];
+} Crd_b607_01E031E0;
+
+typedef struct Rnd_b607_01E031E0 {
+    s32 a, b, c, d;
+} Rnd_b607_01E031E0;
+
+typedef struct Light_b607_01E031E0 {
+    s32 kind;
+    s32 model;
+    u8 b, g, r, a;
+    f32 scale;
+    s16 u, v, w, h;
+    u8 pad18[0x48];
+    Rnd_b607_01E031E0 rnd[64];
+} Light_b607_01E031E0;
+
+typedef struct Pt_b607_01E031E0 {
+    f32 x, y, z;
+    u8 c;
+    u8 d;
+    s16 t;
+} Pt_b607_01E031E0;
+
+typedef struct Rot_b607_01E031E0 {
+    s32 x, y, z, w;
+} Rot_b607_01E031E0;
+
+typedef struct Emit_b607_01E031E0 {
+    s32 tex;
+    s32 flags;
+    u8 b, g, r, a;
+    Pt_b607_01E031E0 *parts;
+    s16 u, v, w, h;
+    s16 u0, v0, tw, th;
+    f32 width;
+    f32 len;
+    f32 radius;
+    s16 count;
+    u8 nframes;
+    u8 rate;
+} Emit_b607_01E031E0;
+
+typedef struct Ring_b607_01E031E0 {
+    s32 tex;
+    s32 flags;
+    u8 b, g, r, a;
+    f32 size;
+    u8 pad10[0x10];
+    Vec4f rot;
+    s16 u, v, w, h;
+    s16 u0, v0, tw, th;
+    Pt_b607_01E031E0 *pts;
+    Rot_b607_01E031E0 *rots;
+    s32 f48;
+    f32 radius;
+    f32 grow;
+    f32 amp;
+    s16 freq;
+    s16 count;
+    s16 nframes;
+    s16 rate;
+} Ring_b607_01E031E0;
+
+typedef struct Scene_b607_01E031E0 {
+    Crd_b607_01E031E0 crd;
+    Crd_b607_01E031E0 aim;
+    Light_b607_01E031E0 light;
+    Crd_b607_01E031E0 cam;
+    Emit_b607_01E031E0 emit;
+    Pt_b607_01E031E0 parts[256];
+    Crd_b607_01E031E0 m1;
+    Ring_b607_01E031E0 r1;
+    Pt_b607_01E031E0 pts1[0x22];
+    Rot_b607_01E031E0 rots1[0x22];
+    Crd_b607_01E031E0 m2;
+    Ring_b607_01E031E0 r2;
+    Pt_b607_01E031E0 pts2[8];
+    Rot_b607_01E031E0 rots2[8];
+    u8 col[4];
+    s32 timer;
+    s32 t;
+    s32 code;
+    s32 j0;
+    s32 j1;
+    u8 fade;
+    u8 pad1CD9[7];
+} Scene_b607_01E031E0;
+
+static s32 func_01E031E0_b607(s32 arg0, s32 code) {
+    extern void func_00195108(void *, s32);
+    extern void func_00103890(void *);
+    extern void func_001038D0(void *);
+    extern u8 *func_00207500(void);
+    extern s32 func_001F53A0(void);
+    extern s32 func_001F5380(void);
+    extern s32 func_001F5560(s32, s32, s32);
+    extern s32 func_001F5620(s32, s32, void *);
+    extern s32 func_001F5F90(s32, void *);
+    extern s32 func_00103260(s32 *out, s32 id);
+    extern s32 func_00103290(s32 *out, s32 id);
+    extern s32 func_00103DB0(void *, void *, void *);
+    extern s32 func_001043F0(void *, f32);
+    extern s32 func_00103470(u8 *, u8, s32);
+#ifndef DOTR_DREAMCAST_MODULE
+    extern s32 func_001032C0(u8 *, u8, s32);
+#endif
+    extern void func_001F6D00(s32);
+    extern s32 func_0019A5C8(void);
+    Scene_b607_01E031E0 *g = (Scene_b607_01E031E0 *)arg0;
+    s32 ot;
+    Vec4f p;
+    Vec4f v[2];
+    s32 tex[4];
+    s32 i;
+
+    ot = (s32)func_00207500();
+    if (code >= 0) {
+        func_00195108(g, 0x1CE0);
+        func_00103890(&g->crd);
+        func_00103890(&g->aim);
+        func_00103890(&g->m1);
+        func_00103890(&g->m2);
+        func_00103890(&g->cam);
+        g->j0 = func_001F5560(func_001F53A0(), 3, 1);
+        g->j1 = func_001F5560(func_001F53A0(), 1, 0);
+        g->timer = 0x17C;
+        g->t = 1;
+        g->code = code;
+        g->fade = 0x80;
+        g->col[2] = 0x80;
+        g->col[1] = 0x80;
+        g->col[0] = 0x80;
+        g->col[3] = 0x60;
+        func_00103290(tex, 0);
+        g->r1.tex = tex[0];
+        g->r1.flags = 0xFC000003;
+        g->r1.r = 0x80;
+        g->r1.g = 0x80;
+        g->r1.b = 0x80;
+        g->r1.a = 0;
+        g->r1.size = 3.0f;
+        g->r1.rot.x = 0.0f;
+        g->r1.rot.y = 0.0f;
+        g->r1.rot.z = 0.0f;
+        g->r1.u = 0;
+        g->r1.v = 0;
+        g->r1.w = 0x40;
+        g->r1.h = 0x40;
+        g->r1.u0 = 0;
+        g->r1.v0 = 0;
+        g->r1.tw = 0x80;
+        g->r1.th = 0x40;
+        g->r1.pts = g->pts1;
+        g->r1.rots = g->rots1;
+        g->r1.f48 = 0;
+        g->r1.grow = 0.1f;
+        g->r1.radius = 15.0f;
+        g->r1.amp = 25.0f;
+        g->r1.freq = 0x400;
+        g->r1.count = 0x22;
+        g->r1.nframes = 1;
+        g->r1.rate = 0;
+        for (i = 0; i < g->r1.count; i++) {
+            g->pts1[i].t = -i;
+            g->pts1[i].c = 0x30;
+            g->pts1[i].d = 0;
+            g->pts1[i].z = 0.0f;
+            g->pts1[i].y = 0.0f;
+            g->pts1[i].x = 0.0f;
+            g->rots1[i].x = -0x2000;
+        }
+        g->r2.tex = tex[0];
+        g->r2.flags = 0xF8000003;
+        g->r2.r = 0x80;
+        g->r2.g = 0x80;
+        g->r2.b = 0x80;
+        g->r2.a = 0;
+        g->r2.size = 6.0f;
+        g->r2.rot.x = 0.0f;
+        g->r2.rot.y = 0.0f;
+        g->r2.rot.z = 0.0f;
+        g->r2.u = 0;
+        g->r2.v = 0;
+        g->r2.w = 0x40;
+        g->r2.h = 0x40;
+        g->r2.u0 = 0;
+        g->r2.v0 = 0;
+        g->r2.tw = 0x80;
+        g->r2.th = 0x40;
+        g->r2.pts = g->pts2;
+        g->r2.rots = g->rots2;
+        g->r2.f48 = 0;
+        g->r2.grow = 0.5f;
+        g->r2.radius = 1.0f;
+        g->r2.count = 5;
+        g->r2.nframes = 1;
+        g->r2.rate = 0;
+        for (i = 0; i < g->r2.count; i++) {
+            g->pts2[i].t = -i * 6;
+            g->pts2[i].c = 0;
+            g->pts2[i].d = 0;
+            g->pts2[i].z = 0.0f;
+            g->pts2[i].y = 0.0f;
+            g->pts2[i].x = 0.0f;
+        }
+        func_00103260(tex, 0xF);
+        g->light.model = 1;
+        g->light.u = 0x8E;
+        g->light.v = 0;
+        g->light.w = 0x22;
+        g->light.h = 0x40;
+        g->light.r = 0x80;
+        g->light.g = 0x80;
+        g->light.b = 0x60;
+        g->light.a = 0;
+        func_01E02A70_b607((Obj_b000_01E032C0 *)&g->light, tex[0], 0.8f);
+        for (i = 0; i < 64; i++) {
+            g->light.rnd[i].a = func_0019A5C8() % 0x1000 + 0x3800;
+            g->light.rnd[i].b = func_0019A5C8() % 0x10000;
+            g->light.rnd[i].c = func_0019A5C8() % 0x400 - 0x200;
+        }
+        g->emit.tex = tex[0];
+        g->emit.flags = 3;
+        g->emit.r = 0x80;
+        g->emit.g = 0x80;
+        g->emit.b = 0x60;
+        g->emit.a = 0x80;
+        g->emit.width = 0.2f;
+        g->emit.len = 5.0f;
+        g->emit.u = 0xB0;
+        g->emit.v = 0x60;
+        g->emit.w = 0x20;
+        g->emit.h = 0x20;
+        g->emit.u0 = 0xB0;
+        g->emit.v0 = 0x60;
+        g->emit.tw = 0x100;
+        g->emit.th = 0x100;
+        g->emit.parts = g->parts;
+        g->emit.radius = 10.0f;
+        g->emit.count = 0x100;
+        g->emit.nframes = 1;
+        g->emit.rate = 0;
+        func_01E01B50_b607((Obj_b015_01E01620 *)&g->emit, 0xC, 3.0f);
+        return 0;
+    }
+    func_001F5F90(func_001F5380(), &g->cam.pos);
+    func_001F5620(func_001F53A0(), g->j0, &g->aim.pos);
+    func_001F5620(func_001F53A0(), g->j0, &v[0]);
+    func_001F5620(func_001F53A0(), g->j1, &v[1]);
+    func_00103DB0(&v[0], &v[1], &g->aim.rot);
+    func_001F5620(func_001F53A0(), g->j0, &v[0]);
+    func_001F5F90(func_001F5380(), &v[1]);
+    func_001F5620(func_001F53A0(), g->j0, &g->m1.pos);
+    func_00103DB0(&v[1], &v[0], &g->m1.rot);
+    func_001F5F90(func_001F5380(), &g->m2.pos);
+    g->m2.rot = g->m1.rot;
+    func_001038D0(&g->crd);
+    func_001038D0(&g->aim);
+    func_001038D0(&g->m1);
+    func_001038D0(&g->m2);
+    func_001038D0(&g->cam);
+    if (g->t > 0xDE) {
+        func_00103470(&g->col[3], 0, 6);
+    }
+    func_01E00120_b607(g->col);
+    if (g->t > 0x16C) {
+        func_001032C0(&g->fade, 0x80, 6);
+    } else {
+        func_00103470(&g->fade, 0x20, 6);
+    }
+    func_001F6D00(g->fade);
+    if (g->t == 0xBE) {
+        g->light.a = 0x20;
+    }
+    func_01E02BD0_b607(ot, (Spr_b000_01E03420 *)&g->light, (Cam_b000_01E03420 *)&g->aim);
+    if (g->t > 0x2C && g->t < 0xBE) {
+        func_00103470(&g->light.a, 0, 2);
+    } else {
+        func_001032C0(&g->light.a, 0x20, 2);
+    }
+    for (i = 0; i < 64; i++) {
+        if (i % 2 == 0) {
+            g->light.rnd[i].b += 0x80;
+        } else {
+            g->light.rnd[i].b -= 0x80;
+        }
+    }
+    if (g->t == 0xBE) {
+        g->r1.a = 0x80;
+    }
+    func_01E00260_b607(ot, (Emit_b000_01E01140 *)&g->r1, (Cam_b000_01E01140 *)&g->m1);
+    if (g->t >= 0x16C) {
+        func_00103470(&g->r1.a, 0, 8);
+    }
+    for (i = 0; i < g->r1.count; i++) {
+        if (g->pts1[i].t >= 0) {
+            g->rots1[i].x = g->pts1[i].t * 0x180 - 0x2000;
+            if (g->pts1[i].y <= 160.0f) {
+                g->pts1[i].y += 5.0f;
+            }
+            if (g->pts1[i].y > 160.0f) {
+                g->pts1[i].y = 0.0f;
+                g->pts1[i].x = 0.0f;
+                g->pts1[i].z = 0.0f;
+                g->pts1[i].t = 0;
+                g->rots1[i].x = -0x2000;
+                if (g->t >= 0xBE) {
+                    if (i % 2 == 0) {
+                        g->pts1[i].c = 0x80;
+                    } else {
+                        g->pts1[i].c = 0x40;
+                    }
+                } else {
+                    g->pts1[i].c = 0;
+                }
+            }
+        }
+    }
+    if (g->t == 0xDE) {
+        g->r2.a = 0x80;
+    }
+    func_01E00260_b607(ot, (Emit_b000_01E01140 *)&g->r2, (Cam_b000_01E01140 *)&g->m2);
+    if (g->t >= 0x16C) {
+        func_00103470(&g->r2.a, 0, 8);
+    }
+    for (i = 0; i < g->r2.count; i++) {
+        if (g->pts2[i].t >= 0) {
+            if (g->pts2[i].t > 0x1E) {
+                g->pts2[i].t = 0;
+                g->pts2[i].y = 0.0f;
+                if (g->t >= 0xDE) {
+                    if (i % 2 == 0) {
+                        g->pts2[i].c = 0x80;
+                    } else {
+                        g->pts2[i].c = 0x40;
+                    }
+                }
+            } else {
+                if (g->pts2[i].t > 0x10) {
+                    if (i % 2 == 0) {
+                        func_00103470(&g->pts2[i].c, 0, 8);
+                    } else {
+                        func_00103470(&g->pts2[i].c, 0, 4);
+                    }
+                }
+                g->pts2[i].y += 1.0f;
+            }
+        }
+    }
+    if (g->t >= 0xDE) {
+        func_01E01D10_b607(ot, (Emit_b489_01E00240 *)&g->emit, (Cam_b489_01E00240 *)&g->cam);
+        if (g->t >= 0x16C) {
+            func_00103470(&g->emit.a, 0, 8);
+        }
+        for (i = 0; i < g->emit.count; i++) {
+            if (g->parts[i].t >= 0) {
+                g->parts[i].x *= 1.3f;
+                g->parts[i].y *= 1.3f;
+                g->parts[i].z *= 1.3f;
+                if (g->parts[i].t > 8) {
+                    func_001043F0(&p, 1.0f + 0.1f * (func_0019A5C8() % 10));
+                    g->parts[i].y = p.y;
+                    g->parts[i].z = p.z;
+                    g->parts[i].x = p.x;
+                    g->parts[i].t = -(func_0019A5C8() % 12);
+                }
+            }
+        }
+    }
+    g->t++;
+    g->timer--;
+    if (g->t == 0x16C) {
+        return 2;
+    }
+    if (g->t == 0xC4) {
+        return 1;
+    }
+    if (g->t >= 0xDE && g->t < 0x16C) {
+        return 6;
+    }
+    if (g->timer <= 0) {
+        return 8;
+    }
+    return 0;
+}

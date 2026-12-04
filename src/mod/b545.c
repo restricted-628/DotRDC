@@ -1,0 +1,787 @@
+#include "common.h"
+
+#ifdef DOTR_DREAMCAST_MODULE
+/* Native entries for the private EE jumps and handler addresses in this overlay. */
+static s32 func_01E001B0_b545(void *raw_obj, s32 life, f32 y);
+#define b545_01E001B0 func_01E001B0_b545
+#endif
+
+/* shape b001:01E00900, 73 insns, 54 copies: one GS sprite (RGBAQ, ST, XYZ2, ST, XYZ2) sent with the current texture */
+
+typedef struct {
+    s16 tag;
+    s16 count;
+    s32 pad;
+    u64 regs;
+} Hdr_b001_01E00900;
+
+typedef struct {
+    Hdr_b001_01E00900 h;
+    u8 r, g, b, a;
+    f32 q;
+    f32 s0, t0;
+    u64 x0 : 16;
+    u64 y0 : 16;
+    u64 z0 : 24;
+    u64 f0 : 8;
+    f32 s1, t1;
+    u64 x1 : 16;
+    u64 y1 : 16;
+    u64 z1 : 24;
+    u64 f1 : 8;
+    u8 tail[0x20];
+} Pkt_b001_01E00900;
+
+static s32 func_01E00080_b545(void) {
+    Pkt_b001_01E00900 p __attribute__((aligned(8)));
+
+    ((Hdr_b001_01E00900 *)(s32)&p)->count = 0x26;
+    ((Hdr_b001_01E00900 *)(s32)&p)->tag = 5;
+    ((Hdr_b001_01E00900 *)(s32)&p)->regs = 0x42421;
+    ((Hdr_b001_01E00900 *)(s32)&p)->pad = 0;
+    p.r = 0x80;
+    p.g = 0x80;
+    p.b = 0x80;
+    p.a = 0x60;
+    p.q = 1.0f;
+    p.x0 = 0x6BF8;
+    p.y0 = 0x71F8;
+    p.z0 = 0xFFFFFF;
+    p.f0 = 0;
+    p.x1 = 0x93F8;
+    p.y1 = 0x8DF8;
+    p.z1 = 0xFFFFFF;
+    p.f1 = 0;
+    p.s0 = 0.0f;
+    p.t0 = 0.0f;
+    p.s1 = 0.625f;
+    p.t1 = 0.875f;
+    func_002086D0(&p, ((u64)0x80 << 32) | 0x44);
+    func_002087A0(&p, 1);
+    func_002075F0((void *)&p, (s32)func_00207500(), 0);
+    return 0;
+}
+
+/* OVL_WARM: compile warm (DK_WARM=1, after a runtime-helper call as in the original many-files-per-run build).
+   Its float -> int casts are MWCC runtime calls: fptosi = 0x001A22C0, fptoui = 0x001A23B0 (link names). */
+
+/* shape b015:01E01620, 110 insns, 54 copies: scatter the particles on a random ring (flag 0x1D) or at a spawn point */
+
+typedef struct {
+    f32 x, y, z;
+    u8 c;
+    u8 d;
+    s16 t;
+} Part_b015_01E01620;
+
+typedef struct {
+    u8 pad00[4];
+    s32 flags;
+    u8 pad08[3];
+    u8 c;
+    Part_b015_01E01620 *parts;
+    u8 pad10[0x18];
+    f32 radius;
+    s16 count;
+} Obj_b015_01E01620;
+
+#ifdef DOTR_DREAMCAST_MODULE
+static s32 func_01E001B0_b545(void *raw_obj, s32 life, f32 y) {
+    Obj_b015_01E01620 *obj = raw_obj;
+#else
+static s32 func_01E001B0_b545(Obj_b015_01E01620 *obj, s32 life, f32 y) {
+#endif
+    f32 v[4];
+    s32 a;
+    s32 n;
+    s32 i;
+    f32 r;
+
+    n = (s32)(10.0f * obj->radius);
+    for (i = 0; i < obj->count; i++) {
+        if (func_00104520(obj->flags, 0x1D) != 0) {
+            a = func_0019A5C8() % 0x10000;
+            r = 0.1f * (f32)(func_0019A5C8() % n);
+            obj->parts[i].y = y;
+            obj->parts[i].z = r * func_0020B480(a);
+            obj->parts[i].x = r * func_0020B550(a);
+        } else {
+            func_001043F0(v, y);
+            obj->parts[i].x = v[0];
+            obj->parts[i].y = v[1];
+            obj->parts[i].z = v[2];
+        }
+        obj->parts[i].t = -(func_0019A5C8() % life);
+        obj->parts[i].c = obj->c;
+        obj->parts[i].d = 0;
+    }
+    return 0;
+}
+
+/* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
+   line quad from its position back along its direction (or straight down), texture-animated */
+
+typedef struct {
+    u64 u : 14;
+    u64 pad0 : 2;
+    u64 v : 14;
+    u64 pad1 : 34;
+} UV_b489_01E00240;
+
+typedef struct {
+    u64 x : 16;
+    u64 y : 16;
+    u64 z : 24;
+    u64 f : 8;
+} Xyz_b489_01E00240;
+
+typedef struct {
+    UV_b489_01E00240 uv;
+    Xyz_b489_01E00240 xyz;
+} Vtx_b489_01E00240;
+
+typedef struct {
+    s16 tag;
+    u16 count;
+    s32 pad;
+    u64 regs;
+    u8 r, g, b, a;
+    f32 q;
+    Vtx_b489_01E00240 v[4];
+    u8 tail[0x20];
+} Pkt_b489_01E00240;
+
+typedef struct {
+    f32 x, y, z;
+    u8 a;
+    u8 frame;
+    s16 age;
+} Part_b489_01E00240;
+
+typedef struct {
+    void *texture;
+    s32 flags;
+    u8 b, g, r, a;
+    Part_b489_01E00240 *parts;
+    s16 u, v, w, h;
+    s16 u0, v0, tw, th;
+    f32 width;
+    f32 len;
+    u8 pad28[4];
+    s16 count;
+    u8 nframes;
+    u8 rate;
+} Emit_b489_01E00240;
+
+typedef struct {
+    u8 pad[0x30];
+    f32 view[1];
+} Cam_b489_01E00240;
+
+#define UV_b489_01E00240(k) ((UV_b489_01E00240 *)(s32)&pkt.v[k].uv)
+
+/* ot, cam aligned: their spill slot, needed for the match */
+static s32 func_01E00370_b545(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b489_01E00240 *cam MW_ALIGN(16)) {
+    extern s32 func_00104520(s32, s32);
+    extern s32 func_002086D0(void *, s64);
+    DOTR_PS2_IMPORT(extern void func_0020D070(f32 *vec);)
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    extern s32 func_00101600(void *);
+    extern f32 func_001A6970(f32);
+    extern f32 func_001A6C60(f32);
+    extern s32 func_00208CB0(void *, s64);
+    DOTR_PS2_IMPORT(extern void func_00208700(void *, void *, s32);)
+    extern void func_002075F0(void *, s32, s32);
+    Vec4f t;
+    Xyz_b489_01E00240 q[2];
+    Pkt_b489_01E00240 pkt __attribute__((aligned(8)));
+    f32 dep[2];
+    s32 i;
+    f32 w;
+    f32 dx;
+    f32 dy;
+
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->count = 0x24;
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->tag = 9;
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->regs = ((u64)4 << 32) | 0x24242421;
+    ((Pkt_b489_01E00240 *)(s32)&pkt)->pad = 0;
+    if (func_00104520(e->flags, 0xC) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x44);
+    } else if (func_00104520(e->flags, 0xB) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
+    } else if (func_00104520(e->flags, 0xA) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
+    } else {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
+    }
+    pkt.r = e->r;
+    pkt.g = e->g;
+    pkt.b = e->b;
+    pkt.a = e->a;
+    pkt.q = 1.0f;
+    if (func_00104520(e->flags, 3) != 0) {
+        ((Pkt_b489_01E00240 *)(s32)&pkt)->count |= 0x800;
+        UV_b489_01E00240(0)->u = e->u << 4;
+        UV_b489_01E00240(0)->v = e->v << 4;
+        UV_b489_01E00240(1)->u = e->u << 4;
+        UV_b489_01E00240(1)->v = (e->v + e->h - 1) << 4;
+        UV_b489_01E00240(2)->u = (e->u + e->w - 1) << 4;
+        UV_b489_01E00240(2)->v = e->v << 4;
+        UV_b489_01E00240(3)->u = (e->u + e->w - 1) << 4;
+        UV_b489_01E00240(3)->v = (e->v + e->h - 1) << 4;
+    }
+    for (i = 0; i < e->count; i++) {
+        if (e->parts[i].age >= 0) {
+            if (e->parts[i].a < e->a) {
+                pkt.a = e->parts[i].a;
+            } else {
+                pkt.a = e->a;
+            }
+            if (func_00104520(e->flags, 3) == 0) {
+                if (func_00104520(e->flags, 1) != 0) {
+                    e->u = e->u0 + e->w * (e->parts[i].frame % (e->tw / e->w));
+                    e->v = e->v0 + e->h * (e->parts[i].frame / (e->tw / e->w));
+                } else {
+                    e->u = e->u0 + e->w * (e->parts[i].frame / (e->th / e->h));
+                    e->v = e->v0 + e->h * (e->parts[i].frame % (e->th / e->h));
+                }
+                ((Pkt_b489_01E00240 *)(s32)&pkt)->count |= 0x800;
+                UV_b489_01E00240(0)->u = e->u << 4;
+                UV_b489_01E00240(0)->v = e->v << 4;
+                UV_b489_01E00240(1)->u = e->u << 4;
+                UV_b489_01E00240(1)->v = (e->v + e->h - 1) << 4;
+                UV_b489_01E00240(2)->u = (e->u + e->w - 1) << 4;
+                UV_b489_01E00240(2)->v = e->v << 4;
+                UV_b489_01E00240(3)->u = (e->u + e->w - 1) << 4;
+                UV_b489_01E00240(3)->v = (e->v + e->h - 1) << 4;
+            }
+            if (func_00104520(e->flags, 0x1E) != 0) {
+                t.x = e->parts[i].x;
+                t.y = e->parts[i].y - e->len;
+                t.z = e->parts[i].z;
+            } else {
+                t.x = e->parts[i].x;
+                t.y = e->parts[i].y;
+                t.z = e->parts[i].z;
+                func_0020D070(&t);
+                t.x *= -e->len;
+                t.y *= -e->len;
+                t.z *= -e->len;
+                t.x += e->parts[i].x;
+                t.y += e->parts[i].y;
+                t.z += e->parts[i].z;
+            }
+            if (func_00205440(&e->parts[i], cam->view, &q[0], &dep[0]) != 0 && func_00101600(&q[0]) != 0) {
+                e->flags |= 0x100000;
+            }
+            if (func_00205440(&t, cam->view, &q[1], &dep[1]) != 0 && func_00101600(&q[1]) != 0) {
+                e->flags |= 0x200000;
+            }
+            if (func_00104520(e->flags, 0x14) != 0 && func_00104520(e->flags, 0x15) != 0) {
+                dx = func_001A6970(q[0].x - q[1].x);
+                dy = func_001A6970(q[0].y - q[1].y);
+                w = func_001A6C60(dx * dx + dy * dy);
+                w = w * e->width / e->len;
+                if (dx > dy) {
+                    pkt.v[0].xyz.x = pkt.v[2].xyz.x = q[0].x;
+                    pkt.v[1].xyz.x = pkt.v[3].xyz.x = q[1].x;
+                    pkt.v[0].xyz.y = (u32)(q[0].y - w);
+                    pkt.v[1].xyz.y = (u32)(q[1].y - w);
+                    pkt.v[2].xyz.y = (u32)(q[0].y + w);
+                    pkt.v[3].xyz.y = (u32)(q[1].y + w);
+                } else {
+                    pkt.v[0].xyz.x = (u32)(q[0].x - w);
+                    pkt.v[1].xyz.x = (u32)(q[1].x - w);
+                    pkt.v[2].xyz.x = (u32)(q[0].x + w);
+                    pkt.v[3].xyz.x = (u32)(q[1].x + w);
+                    pkt.v[0].xyz.y = pkt.v[2].xyz.y = q[0].y;
+                    pkt.v[1].xyz.y = pkt.v[3].xyz.y = q[1].y;
+                }
+                pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = pkt.v[3].xyz.z = q[0].z;
+                if (func_00104520(e->flags, 0) != 0) {
+                    func_00208CB0(&pkt, 0xA | ((s64)e->u << 4) | ((s64)(e->u + e->w - 1) << 14) |
+                                            ((s64)e->v << 24) | ((s64)(e->v + e->h - 1) << 34));
+                }
+                func_00208700(&pkt, e->texture, 1);
+                if (func_00104520(e->flags, 0x13) != 0) {
+                    pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = pkt.v[3].xyz.z = 0xFFFFFF;
+                    func_002075F0(&pkt, ot, 0);
+                } else {
+                    func_002075F0(&pkt, ot, (u32)((dep[0] + dep[1]) / 2.0f));
+                }
+            }
+            e->flags &= 0xFFCFFFFF;
+        }
+        if (func_00104520(e->flags, 3) == 0) {
+            e->parts[i].age++;
+            if (e->parts[i].age % e->rate == 0) {
+                e->parts[i].frame++;
+                if (e->nframes == e->parts[i].frame) {
+                    e->parts[i].frame = 0;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* shape b540:01E00250 (LkPrim_SortSpot), 341 insns, 66 copies: a flat disc drawn as count triangles from the centre
+   (the colour and its alpha) to the rim (alpha 0); flags 0x100000..0x400000 record which vertices projected, flag
+   bits 0x13/0x12 force the far or the near z */
+
+typedef struct {
+    u64 x : 16;
+    u64 y : 16;
+    u64 z : 24;
+    u64 f : 8;
+} Xyz_b540_01E00250;
+
+typedef struct {
+    u8 r, g, b, a;
+    f32 q;
+    Xyz_b540_01E00250 xyz;
+} Vtx_b540_01E00250;
+
+typedef struct {
+    s16 tag;
+    s16 count;
+    s32 pad;
+    u64 regs;
+    Vtx_b540_01E00250 v[3];
+    u8 tail[8];
+} Pkt_b540_01E00250;
+
+typedef struct {
+    s32 flags;
+    u8 b, g, r, a;
+    f32 radius;
+    s16 count;
+    s16 height;
+} Disc_b540_01E00250;
+
+typedef struct {
+    u8 pad[0x30];
+    f32 view[16];
+} Cam_b540_01E00250;
+
+static s32 func_01E010D0_b545(s32 ot, Disc_b540_01E00250 *d, Cam_b540_01E00250 *cam) {
+    extern s32 func_00104520(s32, s32);
+    extern s32 func_002086D0(void *, s64);
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    extern f32 func_0020B620(f32);
+    extern f32 func_0020B730(f32);
+    extern void func_002075F0(void *, s32, s32);
+    Vec4f c[3];
+    Pkt_b540_01E00250 pkt __attribute__((aligned(8)));
+    f32 dep[3];
+    f32 step;
+    f32 a;
+    s32 i;
+
+    step = 6.2831855f / d->count;
+    ((Pkt_b540_01E00250 *)(s32)&pkt)->count = 0x13;
+    ((Pkt_b540_01E00250 *)(s32)&pkt)->tag = 6;
+    ((Pkt_b540_01E00250 *)(s32)&pkt)->regs = 0x414141;
+    ((Pkt_b540_01E00250 *)(s32)&pkt)->pad = 0;
+    if (func_00104520(d->flags, 0xC) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x44);
+    } else if (func_00104520(d->flags, 0xA) != 0) {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
+    } else {
+        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
+    }
+    pkt.v[0].r = d->r;
+    pkt.v[0].g = d->g;
+    pkt.v[0].b = d->b;
+    pkt.v[0].a = d->a;
+    pkt.v[0].q = 1.0f;
+    pkt.v[1].r = d->r;
+    pkt.v[1].g = d->g;
+    pkt.v[1].b = d->b;
+    pkt.v[1].a = 0;
+    pkt.v[1].q = 1.0f;
+    pkt.v[2].r = d->r;
+    pkt.v[2].g = d->g;
+    pkt.v[2].b = d->b;
+    pkt.v[2].a = 0;
+    pkt.v[2].q = 1.0f;
+    c[0].y = 0.0f;
+    c[0].x = 0.0f;
+    c[0].z = c[1].z = c[2].z = 0.1f * d->height;
+    for (i = 0; i < d->count; i++) {
+        if (func_00205440(&c[0], cam->view, &pkt.v[0].xyz, &dep[0]) != 0) {
+            d->flags |= 0x100000;
+        }
+        a = step * i;
+        c[1].x = d->radius * func_0020B620(a);
+        c[1].y = d->radius * func_0020B730(a);
+        if (func_00205440(&c[1], cam->view, &pkt.v[1].xyz, &dep[1]) != 0) {
+            d->flags |= 0x200000;
+        }
+        if (i == d->count - 1) {
+            c[2].x = d->radius;
+            c[2].y = 0.0f;
+        } else {
+            a = step * (i + 1);
+            c[2].x = d->radius * func_0020B620(a);
+            c[2].y = d->radius * func_0020B730(a);
+        }
+        if (func_00205440(&c[2], cam->view, &pkt.v[2].xyz, &dep[2]) != 0) {
+            d->flags |= 0x400000;
+        }
+        if (func_00104520(d->flags, 0x14) != 0 && func_00104520(d->flags, 0x15) != 0 &&
+            func_00104520(d->flags, 0x16) != 0) {
+            if (func_00104520(d->flags, 0x13) != 0) {
+                pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = 0xFFFFFF;
+                func_002075F0(&pkt, ot, 0);
+                if (func_00104520(d->flags, 0x1C) != 0) {
+                    func_002075F0(&pkt, ot, 0);
+                }
+            } else if (func_00104520(d->flags, 0x12) != 0) {
+                func_002075F0(&pkt, ot, 0xFFFFFF);
+                if (func_00104520(d->flags, 0x1C) != 0) {
+                    func_002075F0(&pkt, ot, 0xFFFFFF);
+                }
+            } else {
+                func_002075F0(&pkt, ot, (u32)((dep[0] + dep[1] + dep[2]) / 3.0f));
+                if (func_00104520(d->flags, 0x1C) != 0) {
+                    func_002075F0(&pkt, ot, (u32)((dep[0] + dep[1] + dep[2]) / 3.0f));
+                }
+            }
+        }
+        d->flags &= 0xFF8FFFFF;
+    }
+    return 0;
+}
+
+/* shape b545:01E01630 (b545), 705 insns, 1 copy: scene manager: three line emitters (a fountain rising 10/7 by
+   parity, a 1.3x burst, a 1.3x ring respawned above 30) and a 30-radius disc from frame 160, auto-blur from frame 160
+   */
+
+typedef struct {
+    f32 x, y, z;
+    u8 c;
+    u8 d;
+    s16 t;
+} Pt_b545_01E01630;
+
+typedef struct {
+    void *texture;
+    s32 flags;
+    u8 b, g, r, a;
+    Pt_b545_01E01630 *parts;
+    s16 u, v, w, h;
+    s16 u0, v0, tw, th;
+    f32 width;
+    f32 len;
+    f32 radius;
+    s16 count;
+    u8 nframes;
+    u8 rate;
+} Emit_b545_01E01630;
+
+typedef struct {
+    s32 flags;
+    u8 b, g, r, a;
+    f32 radius;
+    s16 count;
+    s16 height;
+} Disc_b545_01E01630;
+
+typedef struct {
+    u8 crd[0x70];
+    u8 cam[0x10];
+    Vec4f dir;
+    Vec4f joint;
+    u8 padA0[0x40];
+    Emit_b545_01E01630 emit;
+    Pt_b545_01E01630 pts[256];
+    u8 crd1[0x20];
+    Vec4f v1130;
+    u8 pad1140[0x40];
+    Emit_b545_01E01630 emit2;
+    Pt_b545_01E01630 pts2[512];
+    u8 crd4[0x10];
+    Vec4f v31C0;
+    Vec4f v31D0;
+    u8 pad31E0[0x40];
+    Emit_b545_01E01630 emit3;
+    Pt_b545_01E01630 pts3[256];
+    u8 crd2[0x20];
+    Vec4f v4270;
+    u8 pad4280[0x40];
+    Disc_b545_01E01630 disc;
+    Vec4f v42D0;
+    s32 count;
+    s32 frame;
+    s32 id;
+    u8 col[4];
+    s32 jA;
+    u8 b42F4;
+    u8 pad42F5[0xB];
+} Scene_b545_01E01630;
+
+static s32 func_01E01630_b545(s32 arg0, s32 code) {
+    extern void func_00195108(void *, s32);
+    extern void func_00103890(void *);
+    extern void func_001038D0(void *);
+    extern s32 func_001039A0(void *obj);
+    extern u8 *func_00207500(void);
+    extern s32 func_001F53A0(void);
+    extern s32 func_001F5380(void);
+    extern s32 func_001F5560(s32, s32, s32);
+    extern s32 func_001F5620(s32, s32, void *);
+    extern s32 func_001F5F90(s32, void *);
+    DOTR_PS2_IMPORT(extern void func_001F6580(s32, void *);)
+    extern void func_001F6D00(s32);
+    extern s32 func_00103290(s32 *out, s32 id);
+    extern s32 func_00103DB0(void *, void *, void *);
+    extern s32 func_00103470(u8 *, u8, s32);
+    extern s32 func_001032C0(u8 *, u8, u8);
+    extern s32 func_001043F0(void *, f32);
+    extern f32 func_0020B480(s32);
+    extern f32 func_0020B550(s32);
+    extern s32 func_0019A5C8(void);
+    Scene_b545_01E01630 *g = (Scene_b545_01E01630 *)arg0;
+    u8 *ot;
+    f32 v2[4];
+    Vec4f t[2];
+    s32 tex[4];
+    s32 i;
+    s32 a;
+    s32 n;
+    f32 r;
+
+    ot = ExGetMyOT();
+    if (code >= 0) {
+        func_00195108(g, 0x4300);
+        func_00103890(g);
+        func_00103890(g->crd2);
+        func_00103890(g->cam);
+        func_00103890(g->crd1);
+        func_00103890(g->crd4);
+        g->jA = func_001F5560(func_001F53A0(), 0xF, 1);
+        g->count = 0x11E;
+        g->frame = 1;
+        g->id = code;
+        g->b42F4 = 0x80;
+        g->col[3] = 0x80;
+        g->col[0] = 0x80;
+        g->col[1] = 0x80;
+        g->col[2] = 0x80;
+        g->disc.flags = 0x80000;
+        g->disc.r = 0x40;
+        g->disc.g = 0x40;
+        g->disc.b = 0x80;
+        g->disc.a = 0;
+        g->disc.radius = 30.0f;
+        g->disc.count = 0x24;
+        g->disc.height = 0;
+        func_00103290(tex, 0);
+        g->emit.texture = (void *)tex[0];
+        g->emit.flags = 0x60000003;
+        g->emit.r = 0x80;
+        g->emit.g = 0x80;
+        g->emit.b = 0x80;
+        g->emit.a = 0;
+        g->emit.width = 0.5f;
+        g->emit.len = 22.0f;
+        g->emit.u = 0;
+        g->emit.v = 0;
+        g->emit.w = 0x20;
+        g->emit.h = 0x20;
+        g->emit.u0 = 0;
+        g->emit.v0 = 0;
+        g->emit.tw = 0x80;
+        g->emit.th = 0x40;
+        g->emit.parts = g->pts;
+        g->emit.radius = 10.0f;
+        g->emit.count = 0x100;
+        g->emit.nframes = 8;
+        g->emit.rate = 0;
+        {
+            DOTR_PS2_IMPORT(extern s32 b545_01E001B0(void *, s32, f32);)
+            b545_01E001B0(&g->emit, 0xC, 3.0f);
+        }
+        for (i = 0; i < g->emit.count; i++) {
+            a = func_0019A5C8() % 0x10000;
+            r = 0.1f * (f32)(func_0019A5C8() % 200);
+            g->emit.parts[i].y = 0.1f * (f32)(func_0019A5C8() % 2000);
+            g->emit.parts[i].z = r * func_0020B480(a);
+            g->emit.parts[i].x = r * func_0020B550(a);
+            g->emit.parts[i].c = 0;
+        }
+        g->emit2.texture = (void *)tex[0];
+        g->emit2.flags = 3;
+        g->emit2.r = 0x80;
+        g->emit2.g = 0x80;
+        g->emit2.b = 0x80;
+        g->emit2.a = 0;
+        g->emit2.width = 0.4f;
+        g->emit2.len = 10.0f;
+        g->emit2.u = 0;
+        g->emit2.v = 0;
+        g->emit2.w = 0x20;
+        g->emit2.h = 0x20;
+        g->emit2.u0 = 0;
+        g->emit2.v0 = 0;
+        g->emit2.tw = 0x80;
+        g->emit2.th = 0x40;
+        g->emit2.parts = g->pts2;
+        g->emit2.radius = 10.0f;
+        g->emit2.count = 0x200;
+        g->emit2.nframes = 8;
+        g->emit2.rate = 0;
+        {
+            DOTR_PS2_IMPORT(extern s32 b545_01E001B0(void *, s32, f32);)
+            b545_01E001B0(&g->emit2, 0xC, 3.0f);
+        }
+        g->emit3.texture = (void *)tex[0];
+        g->emit3.flags = 0x20000003;
+        g->emit3.r = 0x80;
+        g->emit3.g = 0x80;
+        g->emit3.b = 0x80;
+        g->emit3.a = 0xFF;
+        g->emit3.width = 0.5f;
+        g->emit3.len = 3.0f;
+        g->emit3.u = 0;
+        g->emit3.v = 0x20;
+        g->emit3.w = 0x20;
+        g->emit3.h = 0x20;
+        g->emit3.u0 = 0;
+        g->emit3.v0 = 0x20;
+        g->emit3.tw = 0x80;
+        g->emit3.th = 0x40;
+        g->emit3.parts = g->pts3;
+        g->emit3.radius = 10.0f;
+        g->emit3.count = 0x100;
+        g->emit3.nframes = 1;
+        g->emit3.rate = 0;
+        func_01E001B0_b545((Obj_b015_01E01620 *)&g->emit3, 0xC, 3.0f);
+        return 0;
+    }
+    func_001F5F90(func_001F5380(), &g->v42D0);
+    func_001F5620(func_001F53A0(), g->jA, &g->joint);
+    func_001F5F90(func_001F5380(), &g->v31D0);
+    func_001F5F90(func_001F5380(), &t[0]);
+    func_001F5620(func_001F53A0(), g->jA, &t[1]);
+    func_00103DB0(&t[0], &t[1], &g->dir);
+    func_00103DB0(&t[1], &t[0], &g->v31C0);
+    func_001F5620(func_001F53A0(), g->jA, &g->v1130);
+    func_001F5620(func_001F53A0(), g->jA, &g->v4270);
+    func_001038D0(g);
+    func_001039A0(g->crd2);
+    func_001038D0(g->cam);
+    func_001038D0(g->crd1);
+    func_001038D0(g->crd4);
+    if (g->frame >= 0x10A) {
+        func_001032C0(&g->b42F4, 0x80, 4);
+    } else {
+        func_00103470(&g->b42F4, 0x20, 4);
+    }
+    func_001F6D00(g->b42F4);
+    if (g->frame >= 0xA0) {
+        func_01E00080_b545();
+    }
+    if (g->frame > 0xB5 && g->frame <= 0x109) {
+        dotr_model_filter_color(func_001F5380(), g->col);
+        g->col[2] = func_0019A5C8() % 128;
+        g->col[1] = func_0019A5C8() % 128;
+        g->col[0] = func_0019A5C8() % 128;
+    }
+    if (g->frame == 0x10A) {
+        dotr_model_filter_color(func_001F5380(), 0);
+    }
+    if (g->frame >= 0xA0) {
+        func_01E010D0_b545((s32)ot, (Disc_b540_01E00250 *)&g->disc, (Cam_b540_01E00250 *)g->crd2);
+        if (g->frame >= 0x10A) {
+            func_00103470(&g->disc.a, 0, 0x10);
+        } else {
+            func_001032C0(&g->disc.a, 0xFF, 0x10);
+        }
+    }
+    func_01E00370_b545((s32)ot, (Emit_b489_01E00240 *)&g->emit, (Cam_b489_01E00240 *)g->cam);
+    if (g->frame > 0x10A) {
+        func_00103470(&g->emit.a, 0, 8);
+    } else if (g->frame >= 0xA0 && g->frame < 0x10A) {
+        func_001032C0(&g->emit.a, 0x80, 8);
+    }
+    for (i = 0; i < g->emit.count; i++) {
+        if (g->pts[i].t >= 0) {
+            if (i % 2 == 0) {
+                g->pts[i].y += 10.0f;
+            } else {
+                g->pts[i].y += 7.0f;
+            }
+            func_001032C0(&g->pts[i].c, 0x80, 0x10);
+            if (g->pts[i].y > 200.0f) {
+                a = func_0019A5C8() % 0x10000;
+                r = 0.1f * (f32)(func_0019A5C8() % 200);
+                g->emit.parts[i].y = 0.1f * (f32)(func_0019A5C8() % 30);
+                g->emit.parts[i].z = r * func_0020B480(a);
+                g->emit.parts[i].x = r * func_0020B550(a);
+                g->pts[i].c = 0;
+                g->pts[i].t = 0;
+            }
+        }
+    }
+    func_01E00370_b545((s32)ot, (Emit_b489_01E00240 *)&g->emit2, (Cam_b489_01E00240 *)g->crd1);
+    if (g->frame > 0x10A) {
+        func_00103470(&g->emit2.a, 0, 8);
+    } else if (g->frame >= 0xA0 && g->frame < 0x10A) {
+        func_001032C0(&g->emit2.a, 0x80, 8);
+    }
+    for (i = 0; i < g->emit2.count; i++) {
+        if (g->pts2[i].t >= 0) {
+            if (g->frame >= 0xA0) {
+                func_001032C0(&g->pts2[i].c, 0x80, 0x10);
+            }
+            g->pts2[i].x *= 1.3f;
+            g->pts2[i].y *= 1.3f;
+            g->pts2[i].z *= 1.3f;
+            if (g->pts2[i].t > 16) {
+                func_001043F0(v2, 1.0f);
+                g->pts2[i].y = v2[1];
+                g->pts2[i].z = v2[2];
+                g->pts2[i].x = v2[0];
+                g->pts2[i].t = -(func_0019A5C8() % 12);
+                g->pts2[i].c = 0;
+            }
+        }
+    }
+    func_01E00370_b545((s32)ot, (Emit_b489_01E00240 *)&g->emit3, (Cam_b489_01E00240 *)g->crd4);
+    if (g->frame > 0x10A) {
+        func_00103470(&g->emit3.a, 0, 0x10);
+    }
+    for (i = 0; i < g->emit3.count; i++) {
+        if (g->pts3[i].t >= 0) {
+            g->pts3[i].x *= 1.3f;
+            g->pts3[i].y *= 1.3f;
+            g->pts3[i].z *= 1.3f;
+            if (g->pts3[i].y > 30.0f) {
+                n = (s32)(10.0f * g->emit3.radius);
+                a = func_0019A5C8() % 0x10000;
+                r = 0.1f * (f32)(func_0019A5C8() % n);
+                g->pts3[i].y = 4.0f;
+                g->pts3[i].z = r * func_0020B480(a);
+                g->pts3[i].x = r * func_0020B550(a);
+                g->pts3[i].t = -(func_0019A5C8() % 12);
+            }
+        }
+    }
+    g->frame++;
+    g->count--;
+    if (g->frame == 0x10A) {
+        return 2;
+    }
+    if (g->frame == 0xAB) {
+        return 1;
+    }
+    if (g->frame >= 0xB5 && g->frame < 0x10A) {
+        return 6;
+    }
+    if (g->count <= 0) {
+        return 8;
+    }
+    return 0;
+}

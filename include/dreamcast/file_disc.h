@@ -1,0 +1,43 @@
+#ifndef DOTR_FILE_DISC_H
+#define DOTR_FILE_DISC_H
+
+#include <stdint.h>
+/* The stable sector namespace is the original file map, never the FAD on
+ * a newly authored CD. Generated from the owner's executable at build time. */
+struct dotr_disc_file { const char *path; unsigned first, sectors; };
+extern const struct dotr_disc_file dotr_disc_files[97];
+void dotr_game_start_environment(void);
+int dotr_file_can_wait(void);
+int dotr_disc_mounted(void);
+unsigned char *dotr_disc_env(const char *key);
+int dotr_disc_open(const char *name);
+int dotr_disc_size(int fd);
+void dotr_disc_close(int fd);
+void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes);
+/* 0: still owned by driver; 1: retired with the full range; -1: retired error. */
+int dotr_disc_retire(void *request, unsigned expected);
+int dotr_disc_cancel(void *request);
+
+/* One exact named-sector request in the ordinary game file queue. Offset,
+ * length and the exact expected file size are file-relative, not LBAs.
+ * Caller owns the aligned destination through the completion callback.
+ * Completion runs after request destruction, fd close and queue retirement.
+ * Its result is exact bytes on success or a negative errno. */
+typedef void (*dotr_file_exact_complete_t)(void *context, uint32_t ticket, int result);
+int dotr_file_read_exact_sectors(const char *path, unsigned file_bytes,
+                                  unsigned offset, void *destination, unsigned bytes,
+                                  dotr_file_exact_complete_t complete, void *context,
+                                  uint32_t *ticket);
+/* Request discard. An active transfer is asked to cancel; the completion
+ * callback still owns final notification and the destination cannot be reused
+ * until it runs. The request is scoped to its ticket, never a queue-slot pointer. */
+int dotr_file_cancel_exact(uint32_t ticket);
+
+/* A whole-file exact-name read with a queue-allocated, 32-byte-aligned
+ * destination. A successful callback inherits that allocation through the
+ * retired legacy record. Failure carries no transferable allocation. */
+typedef void (*dotr_file_owned_complete_t)(void *request, int ok);
+int dotr_file_read_exact_owned(const char *path, unsigned bytes, int owner,
+                               dotr_file_owned_complete_t complete, int argument);
+unsigned dotr_disc_time_us(void);
+#endif

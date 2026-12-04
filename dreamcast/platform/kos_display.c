@@ -1,0 +1,482 @@
+/* DotR's startup display path. The game's surface addresses are in 256-byte
+ * units, NOT Dreamcast VRAM offsets. Full-page clears are represented once,
+ * including pages outside both color buffers; nothing clears unowned PVR RAM. */
+#include <dc/pvr.h>
+#include <dc/video.h>
+#include <arch/arch.h>
+#include <string.h>
+#include <errno.h>
+#include <stdio.h>
+#include "dreamcast/scanout.h"
+
+#include "dreamcast/native_scene.h"
+#include "../graphics/screen_quad.h"
+#include "../graphics/boot_card_room.h"
+#include "../graphics/title_room.h"
+#include "../graphics/loading_room.h"
+#include "dreamcast/title_legacy.h"
+#include "dreamcast/title_state.h"
+#include <kos/thread.h>
+
+extern int32_t SzFile_DoRequestS(void);
+
+#define W 640
+#define H 448
+#define PAGES 512
+typedef struct { uint16_t pixel[16]; unsigned valid; } clear_page_t;
+static clear_page_t pages[PAGES];
+static uint64_t dimx;
+static pvr_ptr_t texture;
+static pvr_poly_hdr_t header;
+static pvr_poly_hdr_t movie_header;
+static pvr_poly_hdr_t solid_header;
+static uint32_t native_color[2], pending_color;
+static int native_active, recording, waiting_bank = -1;
+enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING };
+static unsigned bank_kind[2];
+static dotr_boot_layer_t pending_boot, boot_banks[2];
+static dotr_title_layer_t pending_title, title_banks[2];
+static dotr_loading_frame_t pending_loading, loading_banks[2];
+static pvr_render_ticket_t last;
+static int faulted, depth_known;
+enum { OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_PVR };
+static unsigned close_phase;
+static unsigned depth24;
+
+static int reject(int e) { errno=e; return -1; }
+
+static int open_device(void) {
+    if(!vid_mode || vid_mode->width!=W || vid_mode->height!=480 || vid_mode->pm!=PM_RGB565)
+        return reject(ENOTSUP);
+    if(pvr_init_defaults()<0) return -1;
+    if(pvr_set_vertical_scale(1.0f)<0 || !(texture=pvr_mem_malloc(1024*512*2))) {
+        /* A failed allocator/setup can still own an initialized PVR. */
+        int cause=errno ? errno : EIO;
+        close_phase=CLOSE_PVR;
+        if(dotr_display_close()<0) return -1;
+        return reject(cause);
+    }
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
+                     1024,512,texture,PVR_FILTER_NONE);
+    c.gen.culling=PVR_CULLING_NONE;
+    c.txr.env=PVR_TXRENV_REPLACE;
+    pvr_poly_compile(&header,&c);
+    pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_YUV422|PVR_TXRFMT_NONTWIDDLED,
+                     1024,512,texture,PVR_FILTER_NONE);
+    c.gen.culling=PVR_CULLING_NONE;
+    c.txr.env=PVR_TXRENV_REPLACE;
+    pvr_poly_compile(&movie_header,&c);
+    pvr_set_bg_color(0,0,0);
+    depth_known=0;
+    pvr_poly_cxt_col(&c,PVR_LIST_OP_POLY);
+    c.gen.culling=PVR_CULLING_NONE;
+    pvr_poly_compile(&solid_header,&c);
+    memset(&last,0,sizeof(last));
+    return 0;
+}
+
+int dotr_native_display_open(void) {
+    if(texture || faulted || close_phase!=OPEN) return reject(EBUSY);
+    if(open_device()<0) return -1;
+    /* Main_Init clears both targets to black before the first draw. */
+    native_color[0]=native_color[1]=0xff000000;
+    pending_color=0;
+    recording=0;
+    waiting_bank=-1;
+    memset(bank_kind,0,sizeof(bank_kind));
+    memset(boot_banks,0,sizeof(boot_banks));
+    native_active=1;
+    return 0;
+}
+
+int dotr_native_display_active(void) { return native_active || close_phase!=OPEN; }
+
+void dotr_native_unsupported(const char *operation) {
+    printf("DotR native scene stopped at %s\n",operation);
+    arch_panic("DotR: unsupported native scene");
+    __builtin_unreachable();
+}
+
+int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick) {
+    if(!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if(!popups || popups->count > 4 || recording || pending_color) return reject(EINVAL);
+    pending_boot = (dotr_boot_layer_t){.popups = *popups, .tick = tick};
+    recording = FRAME_BOOT;
+    return 0;
+}
+
+int dotr_native_title_release_legacy(void) {
+    if(last.id && pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_COMPLETE,5000)<0) return -1;
+    int status;
+    while((status=dotr_text_prepare_native_title())==-EAGAIN) {
+        SzFile_DoRequestS();
+        thd_pass();
+    }
+    return status<0 ? reject(-status) : 0;
+}
+
+int dotr_native_title_record(const dotr_title_state_t *state) {
+    if(!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if(!state || recording || pending_color) return reject(EINVAL);
+    dotr_title_layer_t next={.title=*state};
+    if(!state->prompt_only || state->menu_alpha==128) {
+        int status;
+        while((status=dotr_title_state_status())==-EAGAIN) {
+            SzFile_DoRequestS();
+            thd_pass();
+        }
+        if(status<0) return reject(-status);
+        status=dotr_rose_frame_capture(&next.roses);
+        if(status<0) return reject(-status);
+    }
+    pending_title=next;
+    recording=FRAME_TITLE;
+    return 0;
+}
+
+int dotr_native_loading_record(const dotr_loading_layer_t *layer) {
+    if (!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if (!layer || recording || pending_color) return reject(EINVAL);
+    pending_loading = (dotr_loading_frame_t){ .layer = *layer };
+    recording = FRAME_LOADING;
+    return 0;
+}
+
+int dotr_native_fade(const dotr_fade_color_t *color) {
+    if(!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if (recording == FRAME_LOADING) {
+        if (!color || color->opacity > 128 || pending_loading.fade_count == 2)
+            return reject(ENOTSUP);
+        pending_loading.fades[pending_loading.fade_count++] = *color;
+        return 0;
+    }
+    if(recording==FRAME_TITLE) {
+        if(!color || color->opacity>128 || pending_title.fade_count==2) return reject(ENOTSUP);
+        pending_title.fades[pending_title.fade_count++]=*color;
+        return 0;
+    }
+    if(recording==FRAME_BOOT && pending_boot.popups.count) {
+        if(!color || color->opacity > 128 || pending_boot.fade_count == 2) return reject(ENOTSUP);
+        pending_boot.fades[pending_boot.fade_count++] = *color;
+        return 0;
+    }
+    if(!color || pending_color || color->opacity>128)
+        return reject(ENOTSUP);
+    /* For this admitted scene the draw target starts black with no layers.
+     * Black blended onto black is exact at every authored opacity. */
+    if(color->opacity<128 && (color->red || color->green || color->blue))
+        return reject(ENOTSUP);
+    if((color->red!=0 && color->red!=255) || (color->green!=0 && color->green!=255) ||
+       (color->blue!=0 && color->blue!=255)) return reject(ENOTSUP);
+    pending_color=0xff000000u | ((uint32_t)color->red<<16) | ((uint32_t)color->green<<8) | color->blue;
+    return 0;
+}
+
+int dotr_display_open(const void *packet, unsigned bytes) {
+    const uint32_t *v=packet;
+    const uint64_t *q=packet;
+    if(texture || faulted || close_phase!=OPEN) return reject(EBUSY);
+    if(bytes!=160 || !q || ((uintptr_t)q & 15) ||
+       v[0]!=0x10000009 || v[1] || v[2]!=0x01000404 || v[3]!=0x20000000 ||
+       v[4]!=0x05000000 || v[5] || v[6] || v[7]!=0x51000008 ||
+       q[4]!=UINT64_C(0x1000000000008007) || q[5]!=14 ||
+       q[6]!=1 || q[7]!=0x46 || q[8]!=UINT64_C(0x01bf0000027f0000) || q[9]!=0x40 ||
+       q[10]!=1 || q[11]!=0x1a || q[12]!=(UINT64_C(128)<<32) || q[13]!=0x3b ||
+       q[14]!=0xc0c0c0 || q[15]!=0x3d || q[16]!=1 || q[17]!=0x45 || q[19]!=0x44)
+        return reject(ENOTSUP);
+    if(open_device()<0) return -1;
+    dimx=q[18];
+    memset(pages,0,sizeof(pages));
+    memset(&last,0,sizeof(last));
+    return 0;
+}
+
+static unsigned channel5(unsigned c,int d) {
+    int n=(int)c+d;
+    return (unsigned)(n<0?0:n>255?255:n)>>3;
+}
+
+static void fill_pages(unsigned first,unsigned n,uint32_t rgba) {
+    clear_page_t value={.valid=1};
+    for(unsigned i=0;i<16;++i) {
+        int d=(int)((dimx>>(4*i))&7);
+        if(d>=4) d-=8;
+        unsigned r=channel5(rgba&255,d), g=channel5((rgba>>8)&255,d);
+        unsigned b=channel5((rgba>>16)&255,d);
+        value.pixel[i]=r|(g<<5)|(b<<10)|((rgba>>16)&0x8000);
+    }
+    for(unsigned i=0;i<n;i++) pages[first+i]=value;
+}
+
+int dotr_display_clear(const void *packet,unsigned bytes) {
+    if(native_active) return reject(ENOTSUP);
+    const uint64_t *q=packet;
+    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if(!q || ((uintptr_t)q&15) || bytes!=288) return reject(EINVAL);
+    unsigned w=((q[10]>>16)&2047)+1, h=((q[10]>>48)&2047)+1;
+    unsigned n=(w/64)*(h/64);
+    if((w|h)&63 || w>1024 || h>1024 || !n || n>PAGES) return reject(ENOTSUP);
+    uint64_t ox=(2048-w/2)*16, oy=(2048-h/2)*16;
+    if(q[0]!=0x10000010 || q[1] || q[2]!=UINT64_C(0x1000000000000008) || q[3]!=14 ||
+       q[4]!=(UINT64_C(10)<<24 | (uint64_t)(w/64)<<16) || q[5]!=0x4c ||
+       q[6]!=(UINT64_C(1)<<32 | n) || q[7]!=0x4e || q[8]!=(oy<<32|ox) ||
+       q[9]!=0x18 || q[10]!=((uint64_t)(w-1)<<16|(uint64_t)(h-1)<<48) || q[11]!=0x40 ||
+       q[12]!=1 || q[13]!=0x1a || q[14]!=1 || q[15]!=0x46 || q[16]!=1 ||
+       q[17]!=0x45 || q[18]!=0x30000 || q[19]!=0x47 ||
+       q[20]!=UINT64_C(0x1000000000008006) || q[21]!=14 || q[22]!=0x30000 ||
+       q[23]!=0x47 || q[24]!=6 || q[25]!=0 || q[26]>>32!=0x3f800000 ||
+       q[27]!=1 || q[28] || q[29]!=5 || q[30]!=0xfff0fff0 || q[31]!=5 ||
+       q[32]!=0x50000 || q[33]!=0x47 || q[34]!=0x70000000 || q[35])
+        return reject(ENOTSUP);
+    fill_pages(0,n,(uint32_t)q[26]);
+    if(n>140) depth_known=0;
+    return 0;
+}
+
+void dotr_submit_clear_packet(const void *q,unsigned bytes) {
+    if(dotr_display_clear(q,bytes)<0) arch_panic("DotR: unsupported or unowned display clear");
+}
+
+int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel) {
+    if(native_active) return reject(ENOTSUP);
+    if(!texture || !pixel || page>=PAGES || x>=64 || y>=64) return reject(EINVAL);
+    if(!pages[page].valid) return reject(ENODATA);
+    *pixel=pages[page].pixel[(y&3)*4+(x&3)];
+    return 0;
+}
+
+static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb);
+
+int dotr_display_present(int w,int h,int base,int psm,int blend) {
+    if(native_active) return reject(ENOTSUP);
+    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if(w!=W || h!=H || (base!=0 && base!=70*32) || psm!=10 || (blend!=127 && blend!=255))
+        return reject(ENOTSUP);
+    unsigned start=(unsigned)base>>5;
+    for(unsigned i=0;i<70;i++) {
+        if(!pages[start+i].valid) return reject(ENODATA);
+        /* Half-blend is exact for a vertically invariant image; don't
+         * substitute dimming for the displaced second display circuit. */
+        if(blend==127) {
+            for(unsigned j=4;j<16;j++)
+                if(pages[start+i].pixel[j]!=pages[start+i].pixel[j&3]) return reject(ENOTSUP);
+            if(i>=10 && memcmp(pages[start+i].pixel,pages[start+i-10].pixel,8))
+                return reject(ENOTSUP);
+        }
+    }
+    /* This producer waits for DISPLAYED below. A failed wait poisons the
+     * owner: even shutdown cannot free or overwrite the sampled texture. */
+    if(pvr_wait_ready()<0) return -1;
+    _Alignas(32) uint16_t row[W];
+    for(unsigned y=0;y<H;y++) {
+        for(unsigned x=0;x<W;x++) {
+            unsigned p=pages[start+(y>>6)*10+(x>>6)].pixel[(y&3)*4+(x&3)];
+            unsigned g=(p>>5)&31;
+            row[x]=((p&31)<<11)|((g*2+(g>>4))<<5)|((p>>10)&31);
+        }
+        pvr_txr_load(row,(uint8_t *)texture+y*2048,sizeof(row));
+    }
+    return draw_scanout(&header,0xffffffff);
+}
+
+/* Same viewport and tracked display ticket as the game. Movie uploads do
+ * not modify the logical clear pages; the next game flip uploads them anew. */
+int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr) {
+    if(!texture || faulted || close_phase!=OPEN || !luma || !cb || !cr) return reject(ENODEV);
+    if(pvr_wait_ready()<0) return -1;
+    /* Source is authored at native 640x448, padded only at bottom to the
+       decoder's 640x480 profile. Pack one row directly into PVR UYVY. */
+    _Alignas(32) uint8_t row[W*2];
+    for(unsigned y=0;y<H;y++) {
+        for(unsigned x=0;x<W;x+=2) {
+            unsigned chroma=(y/2)*(W/2)+x/2;
+            row[2*x]=cb[chroma]; row[2*x+1]=luma[y*W+x];
+            row[2*x+2]=cr[chroma]; row[2*x+3]=luma[y*W+x+1];
+        }
+        pvr_txr_load(row,(uint8_t *)texture+y*2048,sizeof(row));
+    }
+    return draw_scanout(&movie_header,0xffffffff);
+}
+
+static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb) {
+    pvr_scene_begin();
+    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad(hdr,argb)<0 || pvr_list_finish()<0 || pvr_scene_finish_tracked(&last)<0 ||
+       pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,5000)<0) {
+        faulted=1;
+        return -1;
+    }
+    return 0;
+}
+
+int dotr_native_present(unsigned bank) {
+    if(!native_active || faulted || close_phase!=OPEN || bank>1) return reject(EINVAL);
+    if(waiting_bank >= 0) {
+        if(pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_DISPLAYED, 5000) < 0) return -1;
+        int status;
+        switch (bank_kind[waiting_bank]) {
+            case FRAME_TITLE: status = dotr_title_room_retire(); break;
+            case FRAME_LOADING: status = dotr_loading_room_retire(); break;
+            default: status = dotr_boot_card_retire(); break;
+        }
+        if(status < 0) return reject(-status);
+        int same = bank == (unsigned)waiting_bank;
+        waiting_bank = -1;
+        if(same) return 0;
+    }
+    if(pvr_wait_ready()<0) return -1;
+    if (bank_kind[bank] != FRAME_LOADING) {
+        int status = dotr_loading_room_close();
+        if (status < 0) return reject(-status);
+    }
+    if(bank_kind[bank]==FRAME_TITLE) {
+        int status=dotr_boot_card_close();
+        if(status<0) return reject(-status);
+        pvr_render_ticket_t ticket={0};
+        status=dotr_title_room_present(&title_banks[bank],&ticket);
+        if(ticket.id) last=ticket;
+        if(status<0) {
+            if(ticket.id && status==-ETIMEDOUT) waiting_bank=(int)bank;
+            return reject(-status);
+        }
+        return 0;
+    }
+    int title_status=dotr_title_room_close();
+    if(title_status<0) return reject(-title_status);
+    if (bank_kind[bank] == FRAME_LOADING) {
+        int status = dotr_boot_card_close();
+        if (status < 0) return reject(-status);
+        pvr_render_ticket_t ticket = {0};
+        status = dotr_loading_room_present(&loading_banks[bank], texture, &ticket);
+        if (ticket.id) last = ticket;
+        if (status < 0) {
+            if (ticket.id && status == -ETIMEDOUT) waiting_bank = (int)bank;
+            return reject(-status);
+        }
+        return 0;
+    }
+    if(bank_kind[bank]==FRAME_BOOT && boot_banks[bank].popups.count) {
+        pvr_render_ticket_t ticket = {0};
+        int status = dotr_boot_card_present(&boot_banks[bank], &ticket);
+        if(ticket.id) last = ticket;
+        if(status < 0) {
+            if(ticket.id) waiting_bank = (int)bank;
+            else if(dotr_boot_card_retire() < 0) faulted=1;
+            return reject(-status);
+        }
+        return 0;
+    }
+    return draw_scanout(&solid_header,native_color[bank]);
+}
+
+int dotr_native_flip(unsigned visible_bank) {
+    if((!pending_color && !recording) || visible_bank>1) return reject(EINVAL);
+    if(dotr_native_present(visible_bank)<0) {
+        /* Allow one late DISPLAYED receipt for this submitted bank. A second
+         * timeout returns to the game owner with its ticket still pending. */
+        if(waiting_bank != (int)visible_bank || errno != ETIMEDOUT) return -1;
+        if(dotr_native_present(visible_bank)<0) return -1;
+    }
+    unsigned next=visible_bank^1;
+    bank_kind[next]=recording;
+    if (recording == FRAME_LOADING) loading_banks[next] = pending_loading;
+    if(recording==FRAME_TITLE) title_banks[next]=pending_title;
+    if(recording==FRAME_BOOT) boot_banks[next]=pending_boot;
+    native_color[visible_bank^1]=pending_color ? pending_color : 0xff000000;
+    pending_color=0;
+    recording=0;
+    return 0;
+}
+
+/* A display flip swaps the SOURCE game buffers first, clears the opposite
+ * color/depth target using its DBuff record, then admits the frame commands.
+ * Until geometry translation lands we accept only an empty list or the
+ * original random-dither state list. Reject before a visible side effect. */
+int dotr_display_flip(const void *db,int frame,int focus,const void *list,unsigned bytes) {
+    if(native_active) return reject(ENOTSUP);
+    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if(!db || !list || ((uintptr_t)list&15) || ((uintptr_t)db&7) ||
+       (bytes!=16 && bytes!=80)) return reject(ENOTSUP);
+    const uint64_t *v=list, *end=(const void *)((const uint8_t *)list+bytes-16);
+    if(end[0]!=0x70000000 || end[1]) return reject(ENOTSUP);
+    if(bytes==80 && (v[0]!=0x10000003 || v[1]!=UINT64_C(0x5100000300000000) ||
+       v[2]!=UINT64_C(0x1000000000008002) || v[3]!=14 ||
+       v[4]!=1 || v[5]!=0x45 || v[7]!=0x44)) return reject(ENOTSUP);
+    unsigned visible=(frame&1)?70:0, draw=70-visible;
+    const uint64_t *d=(const void *)((const uint8_t *)db+((frame&1)?0x28:0));
+    const uint64_t *q=(const void *)((const uint8_t *)db+((frame&1)?0x150:0x60));
+    if((d[2]&511)!=visible || (q[-2]&0xffff)!=0x800e || q[-1]!=14 ||
+       q[0]!=(UINT64_C(0xa0a0000)|draw) || q[1]!=0x4c || q[2]!=0x0100008c || q[3]!=0x4e ||
+       q[4]!=UINT64_C(0x720000006c00) || q[5]!=0x18 || q[6]!=UINT64_C(0x01bf0000027f0000) ||
+       q[7]!=0x40 || q[8]!=1 || q[9]!=0x1a || q[10]!=1 || q[11]!=0x46 || q[12]!=1 || q[13]!=0x45 ||
+       q[14]!=0x70000 || q[15]!=0x47 || q[16]!=0x30000 || q[17]!=0x47 || q[18]!=6 || q[19]!=0 ||
+       q[21]!=1 || (uint32_t)q[22]!=0x72006c00 || q[23]!=5 || (uint32_t)q[24]!=0x8e009400 ||
+       q[25]!=5 || q[22]>>32!=q[24]>>32 || q[26]!=0x70000 || q[27]!=0x47)
+        return reject(ENOTSUP);
+    if(dotr_display_present(W,H,visible*32,10,focus?127:255)<0) return -1;
+    fill_pages(draw,70,(uint32_t)q[20]);
+    /* The 24-bit Z clear is not a 16-bit color clear. Do not expose these
+     * pages through the color view until they are defined as color again. */
+    for(unsigned i=140;i<280;i++) pages[i].valid=0;
+    depth24=(q[24]>>32)&0xffffff;
+    depth_known=1;
+    if(bytes==80) dimx=v[6];
+    return 0;
+}
+
+int dotr_display_get_depth(unsigned *z) {
+    if(native_active) return reject(ENOTSUP);
+    if(!texture || !depth_known || !z) return reject(ENODATA);
+    *z=depth24;
+    return 0;
+}
+
+void dotr_set_scanout(int w,int h,int base,int psm,int blend) {
+    if(dotr_display_present(w,h,base,psm,blend)<0) arch_panic("DotR: scanout did not complete");
+}
+
+void dotr_frame_rejected(int frame,const void *list,unsigned bytes) {
+    printf("DotR frame %d rejected: %u bytes, first tag %08lx, errno %d\n",
+           frame,bytes,(unsigned long)*(const uint32_t *)list,errno);
+    arch_panic("DotR: unhandled frame; packet arena retained");
+    __builtin_unreachable();
+}
+
+int dotr_display_close(void) {
+    if(faulted) return reject(EBUSY);
+    if(close_phase==OPEN) {
+        if(!texture) return 0;
+        close_phase=CLOSE_BOOT;
+    }
+    if(close_phase==CLOSE_BOOT) {
+        int rc=dotr_boot_card_close();
+        if(rc<0) return reject(-rc);
+        close_phase=CLOSE_TITLE;
+    }
+    if(close_phase==CLOSE_TITLE) {
+        int rc=dotr_title_room_close();
+        if(rc<0) return reject(-rc);
+        close_phase=CLOSE_LOADING;
+    }
+    if(close_phase==CLOSE_LOADING) {
+        int rc=dotr_loading_room_close();
+        if(rc<0) return reject(-rc);
+        close_phase=CLOSE_PVR;
+    }
+    /* The accepted SDK rejects a flush borrow before changing PVR state.
+     * Successful shutdown invalidates the VRAM pool, including scanout. */
+    if(pvr_shutdown()<0) {
+        if(errno==EBUSY) return reject(EAGAIN);
+        return -1;
+    }
+    texture=NULL;
+    native_active=0;
+    close_phase=OPEN;
+    return 0;
+}
+
+int dotr_display_close_status(void) {
+    if(dotr_display_close()==0) return 1;
+    if(errno==EAGAIN) return 0;
+    return errno ? -errno : -EIO;
+}
