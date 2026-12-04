@@ -47,7 +47,7 @@ typedef struct {
     const pvr_poly_hdr_t *last;
     unsigned char *packets;
     size_t capacity, used;
-    float slide;
+    float slide, depth;
 } panel_writer_t;
 
 static void set_overlay_context(pvr_poly_cxt_t *context) {
@@ -145,7 +145,7 @@ static int emit_quad(panel_writer_t *writer, panel_quad_t quad, const pvr_poly_h
         float y = i & 2 ? bottom : top;
         vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = x, .y = y + 16, .z = (0xfffff8u + 1u) * 0x1p-24f,
+            .x = x, .y = y + 16, .z = writer->depth,
             .u = (quad.uv[0] + (x - quad.x) * du) * inv_u,
             .v = (quad.uv[1] + (i & 2 ? t1 : t0) * dv) * inv_v,
             .argb = colors[i >> 1],
@@ -254,7 +254,8 @@ int dotr_duel_panel_append(const dotr_duel_panel_materials_t *materials,
     if(!materials || !panels || !packets || !written || *written > capacity ||
        (((uintptr_t)packets | *written) & 31u) || panels->side >= 2 || panels->slide >= 128)
         return -EINVAL;
-    panel_writer_t writer = {materials, NULL, packets, capacity, *written, panels->slide};
+    panel_writer_t writer = {materials, NULL, packets, capacity, *written, panels->slide,
+                             (0xfffff8u + 1u) * 0x1p-24f};
     int portraits[2] = {-1, -1};
     for(unsigned side = 0; side < 2; ++side) {
         const dotr_duel_player_panel_t *panel = &panels->panels[side];
@@ -318,7 +319,8 @@ int dotr_duel_guide_append(const dotr_duel_panel_materials_t *materials,
        panels->field_kind >= COUNT(field_labels))
         return -EINVAL;
 
-    panel_writer_t writer = {materials, NULL, packets, capacity, *written, -(float)panels->slide};
+    panel_writer_t writer = {materials, NULL, packets, capacity, *written, -(float)panels->slide,
+                             (0xfffff8u + 1u) * 0x1p-24f};
     const float left = panels->side ? 538 : 6;
     const float top = 336;
     const panel_quad_t *frame = panels->side ? guide_right : guide_left;
@@ -348,4 +350,38 @@ int dotr_duel_guide_append(const dotr_duel_panel_materials_t *materials,
     if(!status)
         *written = writer.used;
     return status;
+}
+
+int dotr_duel_hand_marks_append(const dotr_duel_panel_materials_t *materials,
+                               const dotr_duel_player_panels_t *panels, void *packets,
+                               size_t capacity, size_t *written) {
+    if(!materials || !panels || !packets || !written || *written > capacity ||
+       (((uintptr_t)packets | *written) & 31u) || panels->hand_mark_count > DOTR_DUEL_HAND_CAPACITY)
+        return -EINVAL;
+
+    panel_writer_t writer = {materials, NULL, packets, capacity, *written, 0,
+                             (0xfffffcu + 1u) * 0x1p-24f};
+    for(unsigned i = 0; i < panels->hand_mark_count; ++i) {
+        const dotr_duel_hand_mark_t *mark = &panels->hand_marks[i];
+        if(mark->pick_order > 15)
+            return -EINVAL;
+        int status = 0;
+        if(mark->selected)
+            status = emit_guide_frame(&writer, hand_selected_frame, COUNT(hand_selected_frame),
+                                      mark->x, mark->y);
+        if(!status && mark->pick_order) {
+            status = emit_guide_frame(&writer, hand_order_plate, COUNT(hand_order_plate),
+                                      mark->x, mark->y);
+            if(!status) {
+                panel_quad_t glyph = small_figures[mark->pick_order % 10];
+                glyph.x += mark->x + 16 - (PANEL_SMALL_FIGURE_STEP >> 1);
+                glyph.y += mark->y - 23;
+                status = emit_layout(&writer, &glyph, 1, false);
+            }
+        }
+        if(status < 0)
+            return status;
+    }
+    *written = writer.used;
+    return 0;
 }

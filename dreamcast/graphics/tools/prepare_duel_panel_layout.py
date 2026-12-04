@@ -90,6 +90,8 @@ def layout(read, guide_only=False):
             if decorated:
                 yield art(decoration, x + deco_x, y + deco_y)
 
+        group("hand_selected_frame", frame_parts(59 + 8 * 9, 0, -4, 12, 19))
+        group("hand_order_plate", (art(sprite(0x2902A6), 0, -28),))
         group("guide_left", guide_frame(0, 0, 18, 0, True))
         group("guide_right", guide_frame(0, 0, 18, 1, True))
         group("field_frame", (*guide_frame(0, 0, 18, None, True),

@@ -293,6 +293,38 @@ s32 SzDuel_DrawHandCursor_Pipe(s32 packet) {
     return packet;
 }
 
+#ifdef DOTR_DREAMCAST
+static void capture_duel_hand_marks(dotr_duel_player_panels_t *out) {
+    const u8 *state = duelState.b;
+    if (SzGame_GetMode(1) != 1 || state[0xD45] == 0 || state[0xD47] != 0)
+        return;
+    const int player = duelState.s.turnOwner;
+    const int count = SzDuel_GetHandCount(player);
+    for (int i = 0; i < count && i < DOTR_DUEL_HAND_CAPACITY; ++i) {
+        const void *unit = (const void *)(uintptr_t)(u32)SzDuel_GetUnit(2, i + 1);
+        if (!unit)
+            continue;
+        const f32 *position;
+        __builtin_memcpy(&position, (const u8 *)unit + sizeof(void *), sizeof(position));
+        if (!position)
+            continue;
+        const int card = SzDuel_InqHand(player, i);
+        if (card < 0)
+            continue;
+        const bool selected = state[0xD4F] == i;
+        const unsigned order = (card & 0xFFF) == 0x3E7 ? 0 : (card & 0xF000) >> 12;
+        if (!selected && !order)
+            continue;
+        out->hand_marks[out->hand_mark_count++] = (dotr_duel_hand_mark_t){
+            .x = (s32)position[0] + 0x104,
+            .y = (s32)position[1] + 0x8B,
+            .pick_order = order,
+            .selected = selected,
+        };
+    }
+}
+#endif
+
 /* Draws the duel's dialog layer. */
 void SzDuel_DrawDialog(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawDialog_Pipe(RhBase_GetVifPacketArea()));
@@ -999,6 +1031,7 @@ int dotr_duel_capture_player_panels(dotr_duel_player_panels_t *out) {
     const struct DotrWindowSide *side = &window->sides[window->side];
     captured.guide_variant = duel_command_guide_choice();
     captured.field_kind = SzDuel_GetField(side->x, side->y);
+    capture_duel_hand_marks(&captured);
     *out = captured;
     return 1;
 }

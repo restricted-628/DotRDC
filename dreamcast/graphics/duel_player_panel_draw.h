@@ -30,4 +30,10 @@ int dotr_duel_guide_append(const dotr_duel_panel_materials_t *materials,
                           const dotr_duel_player_panels_t *panels, void *packets,
                           size_t capacity, size_t *written);
 
+/* Append the hand's selection border and pick-order marks at the end of
+ * the window layer. These derive from the same game window capture. */
+int dotr_duel_hand_marks_append(const dotr_duel_panel_materials_t *materials,
+                               const dotr_duel_player_panels_t *panels, void *packets,
+                               size_t capacity, size_t *written);
+
 #endif

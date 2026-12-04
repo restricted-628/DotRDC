@@ -11,9 +11,17 @@ typedef struct {
     bool human, reveal_counts;
 } dotr_duel_player_panel_t;
 
+enum { DOTR_DUEL_HAND_CAPACITY = 5 };
+typedef struct {
+    int32_t x, y;
+    uint8_t pick_order;
+    bool selected;
+} dotr_duel_hand_mark_t;
+
 typedef struct {
     dotr_duel_player_panel_t panels[2];
-    uint8_t side, slide, field_kind;
+    dotr_duel_hand_mark_t hand_marks[DOTR_DUEL_HAND_CAPACITY];
+    uint8_t side, slide, field_kind, hand_mark_count;
     int8_t guide_variant;
 } dotr_duel_player_panels_t;
 

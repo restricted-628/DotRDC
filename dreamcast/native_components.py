@@ -79,7 +79,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     for name, sha in (
         ("duel_guide_assets.inc", "a9607e8ca6c03ccd58de95454a7910b7b464a645a3f2e8e25decc12c90f86a99"),
         ("duel_guide_extent.inc", "08e0ab6488cc057c2cff4a923c660f2c4be635aff402fc4dfa6335f31e87c23f"),
-        ("duel_guide_layout.inc", "31c55b61eec2d6cff05003dce70c56f97322c2c730f7acad441ab9f22bef629f"),
+        ("duel_guide_layout.inc", "e5887c0de5ac6687ccd372d31a65b0f78041b33431eb8533d258eeaece4674fc"),
     ):
         source = guide_layouts / name
         if digest(source) != sha:
