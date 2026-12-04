@@ -1,4 +1,5 @@
 #include "boot_card_room.h"
+#include "native_pvr.h"
 #include "card_assets.generated.h"
 #include "card_frame_io.h"
 #include "card_text_io.h"
@@ -155,7 +156,7 @@ int dotr_boot_card_present(const dotr_boot_layer_t *layer, pvr_render_ticket_t *
     if(status < 0) return status;
     /* One ordered UI scene. The black PVR background plane supplies the
      * source clear without a full-screen opaque polygon at foreground depth. */
-    pvr_set_presort_mode(true);
+    dotr_pvr_prepare_ordered();
     status = dotr_card_text_begin(&room->scene);
     if(status < 0) return status;
     room->issuing = true;

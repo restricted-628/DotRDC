@@ -1,0 +1,47 @@
+#ifndef DOTR_RETAINED_FIELD_H
+#define DOTR_RETAINED_FIELD_H
+
+#include <dc/pvr_chunk_cache.h>
+#include "field_placements.h"
+#include "model_vertex.h"
+
+typedef struct {
+    const pvr_chunk_model_cache_t *cache;
+    size_t projected_count;
+} dotr_retained_field_mesh_t;
+
+/* Bind an admitted Compact cache and its source-indexed projection table.
+ * Check the index mapping once. The native cache must stay immutable. */
+int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
+                             const pvr_chunk_cache_draw_t *draw, size_t projected_count);
+
+/* Append one projected mesh to a caller-owned, aligned TA list. vertices and
+ * visible have projected_count entries. The caller supplies one prepared
+ * header per strip in the intended list, indexed as the cache's strip table.
+ * Neighboring strips using the same header reuse its state. Keep projected
+ * depth and the cached per-corner UVs. GS origin is subtracted from XY, then
+ * viewport_y places the clip rectangle within the render target.
+ * On failure the original published byte count remains unchanged. */
+int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
+                             const dotr_model_vertex_t *vertices, const bool *visible,
+                             const pvr_poly_hdr_t *const *materials,
+                             float gs_x, float gs_y, float viewport_y,
+                             void *output, size_t capacity, size_t *written);
+
+/* Project each source vertex once per placed instance. The owner resolves
+ * the live view, pose, light/fog and matching texture generation. */
+typedef int (*dotr_field_project_t)(const dotr_field_placement_t *placement,
+                                     dotr_model_vertex_t *projected, bool *visible, void *context);
+
+/* Capture the real game base field and stage its native packets. Only
+ * placements belonging to slot are accepted for this single-cache capture.
+ * The scene owner composes cursor, deck leaders, walls and later layers.
+ * Packet storage remains private until written is advanced on success. */
+int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned slot,
+                                const pvr_poly_hdr_t *const *materials,
+                                dotr_field_project_t project, void *context,
+                                dotr_model_vertex_t *projected, bool *visible,
+                                float gs_x, float gs_y, float viewport_y,
+                                void *output, size_t capacity, size_t *written);
+
+#endif

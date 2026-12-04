@@ -1,4 +1,5 @@
 #include "loading_draw.h"
+#include "native_pvr.h"
 #include "model_range.h"
 #include "sha256.h"
 #include <dc/cdrom.h>
@@ -124,7 +125,7 @@ int dotr_loading_room_retire(void) {
 static int issue(const dotr_loading_frame_t *f,bool offscreen,bool copy,pvr_render_ticket_t *display) {
     if (pvr_wait_ready()<0) return device_error();
     if (f->layer.draw_atlas && room->admitted!=medium()) return -ESTALE;
-    pvr_set_presort_mode(true);
+    dotr_pvr_prepare_ordered();
     if (offscreen) {
         if (pvr_scene_begin_rtt(room->scanout,640,448,1024)<0) return device_error();
     } else pvr_scene_begin();
@@ -135,6 +136,7 @@ static int issue(const dotr_loading_frame_t *f,bool offscreen,bool copy,pvr_rend
             .vertices={{0,0,0.00001f,0},{1280,0,0.00001f,0},{0,896,0.00001f,0}}};
         if (pvr_scene_set_background_plane(&bg)<0) rc=device_error();
     }
+    if (dotr_pvr_enter_ordered_pass()<0) return device_error();
     if (!rc) {
         if (pvr_list_begin(PVR_LIST_TR_POLY)<0) rc=device_error();
         else {

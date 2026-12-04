@@ -15,6 +15,7 @@
 #include "../graphics/title_room.h"
 #include "../graphics/loading_room.h"
 #include "../graphics/native_world.h"
+#include "../graphics/native_pvr.h"
 #include "dreamcast/title_legacy.h"
 #include "dreamcast/title_state.h"
 #include <kos/thread.h>
@@ -30,7 +31,8 @@ static uint64_t dimx;
 static pvr_ptr_t texture;
 static pvr_poly_hdr_t header;
 static pvr_poly_hdr_t movie_header;
-static pvr_poly_hdr_t solid_header;
+static pvr_poly_hdr_t solid_header, world_fade;
+static bool tile_major_active;
 static uint32_t native_color[2], pending_color;
 static int native_active, recording, waiting_bank = -1;
 enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING, FRAME_WORLD };
@@ -53,10 +55,43 @@ static unsigned depth24;
 
 static int reject(int e) { errno=e; return -1; }
 
-static int open_device(void) {
+enum { WORLD_PASSES = 4 };
+
+static int open_tile_major(void) {
+    static const pvr_pass_config_t passes[WORLD_PASSES] = {
+        {.opb_sizes = {PVR_BINSIZE_16, 0, 0, 0, PVR_BINSIZE_16}},
+        {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}, .autosort_disabled = true},
+        {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}},
+        {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}, .autosort_disabled = true},
+    };
+    static const pvr_pass_depth_t depth[WORLD_PASSES] = {
+        PVR_PASS_DEPTH_CLEAR, PVR_PASS_DEPTH_PRESERVE,
+        PVR_PASS_DEPTH_PRESERVE, PVR_PASS_DEPTH_PRESERVE
+    };
+    const pvr_multipass_options_t options = {.depth = depth, .overflow = PVR_PASS_OVERFLOW_LARGEST};
+    return pvr_init_multipass_ex(&pvr_default_params, passes, WORLD_PASSES, &options);
+}
+
+void dotr_pvr_prepare_ordered(void) {
+    if(!tile_major_active)
+        pvr_set_presort_mode(true);
+}
+
+int dotr_pvr_enter_ordered_pass(void) {
+    if(tile_major_active)
+        for(unsigned i = 1; i < WORLD_PASSES; ++i)
+            if(pvr_scene_next_pass() < 0)
+                return -1;
+    return 0;
+}
+
+static int open_device(bool tile_major) {
     if(!vid_mode || vid_mode->width!=W || vid_mode->height!=480 || vid_mode->pm!=PM_RGB565)
         return reject(ENOTSUP);
-    if(pvr_init_defaults()<0) return -1;
+    int status = tile_major ? open_tile_major() : pvr_init_defaults();
+    if(status < 0)
+        return -1;
+    tile_major_active = tile_major;
     if(pvr_set_vertical_scale(1.0f)<0 || !(texture=pvr_mem_malloc(1024*512*2))) {
         /* A failed allocator/setup can still own an initialized PVR. */
         int cause=errno ? errno : EIO;
@@ -80,13 +115,20 @@ static int open_device(void) {
     pvr_poly_cxt_col(&c,PVR_LIST_OP_POLY);
     c.gen.culling=PVR_CULLING_NONE;
     pvr_poly_compile(&solid_header,&c);
+    if(tile_major_active) {
+        pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY);
+        c.gen.culling = PVR_CULLING_NONE;
+        c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+        c.depth.write = PVR_DEPTHWRITE_DISABLE;
+        pvr_poly_compile(&world_fade, &c);
+    }
     memset(&last,0,sizeof(last));
     return 0;
 }
 
 int dotr_native_display_open(void) {
     if(texture || faulted || close_phase!=OPEN) return reject(EBUSY);
-    if(open_device()<0) return -1;
+    if(open_device(world_renderer && world_renderer->tile_major)<0) return -1;
     /* Main_Init clears both targets to black before the first draw. */
     native_color[0]=native_color[1]=0xff000000;
     pending_color=0;
@@ -237,7 +279,7 @@ int dotr_display_open(const void *packet, unsigned bytes) {
        q[10]!=1 || q[11]!=0x1a || q[12]!=(UINT64_C(128)<<32) || q[13]!=0x3b ||
        q[14]!=0xc0c0c0 || q[15]!=0x3d || q[16]!=1 || q[17]!=0x45 || q[19]!=0x44)
         return reject(ENOTSUP);
-    if(open_device()<0) return -1;
+    if(open_device(false)<0) return -1;
     dimx=q[18];
     memset(pages,0,sizeof(pages));
     memset(&last,0,sizeof(last));
@@ -354,12 +396,57 @@ int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr) 
 
 static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb) {
     pvr_scene_begin();
-    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad(hdr,argb)<0 || pvr_list_finish()<0 || pvr_scene_finish_tracked(&last)<0 ||
+    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad(hdr,argb)<0 || pvr_list_finish()<0 ||
+       dotr_pvr_enter_ordered_pass()<0 || pvr_scene_finish_tracked(&last)<0 ||
        pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,5000)<0) {
         faulted=1;
         return -1;
     }
     return 0;
+}
+
+static int world_device_error(void) {
+    return errno ? -errno : -EIO;
+}
+
+int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                   const dotr_fade_color_t *fades, size_t fade_count,
+                                   pvr_render_ticket_t *ticket) {
+    static const pvr_list_t lists[DOTR_WORLD_LIST_COUNT] = {
+        PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY
+    };
+    if(!tile_major_active)
+        return -ENOTSUP;
+    if(!spans || !ticket || fade_count > 2 || (fade_count && !fades))
+        return -EINVAL;
+
+    pvr_scene_begin();
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+        if(i >= DOTR_WORLD_ORDERED_FIELD && pvr_scene_next_pass() < 0)
+            return world_device_error();
+        const bool draw_fade = i == DOTR_WORLD_ORDERED_UI && fade_count;
+        if(!spans[i].bytes && !draw_fade)
+            continue;
+        if(pvr_list_begin(lists[i]) < 0)
+            return world_device_error();
+        if(spans[i].bytes && pvr_prim(spans[i].packets, spans[i].bytes) < 0)
+            return world_device_error();
+        if(draw_fade) {
+            for(size_t f = 0; f < fade_count; ++f) {
+                const dotr_fade_color_t *color = &fades[f];
+                if(!color->opacity)
+                    continue;
+                const uint32_t alpha = (color->opacity * 255u + 64u) >> 7;
+                const uint32_t argb = alpha << 24 | (uint32_t)color->red << 16 |
+                                      (uint32_t)color->green << 8 | color->blue;
+                if(dotr_submit_screen_quad(&world_fade, argb) < 0)
+                    return world_device_error();
+            }
+        }
+        if(pvr_list_finish() < 0)
+            return world_device_error();
+    }
+    return pvr_scene_finish_tracked(ticket) < 0 ? world_device_error() : 0;
 }
 
 int dotr_native_present(unsigned bank) {
@@ -563,6 +650,7 @@ int dotr_display_close(void) {
     }
     texture=NULL;
     native_active=0;
+    tile_major_active=false;
     close_phase=OPEN;
     return 0;
 }

@@ -1,4 +1,5 @@
 #include "card_text.h"
+#include "native_pvr.h"
 #include <errno.h>
 #include <string.h>
 
@@ -126,6 +127,10 @@ static dotr_card_window_t card_window(const dotr_card_popup_t *popup,
 int dotr_card_text_begin(dotr_card_text_scene_t *scene) {
     if(!scene || scene->state != READY) return -EBUSY;
     pvr_scene_begin();
+    if(dotr_pvr_enter_ordered_pass() < 0) {
+        scene->state = UNKNOWN;
+        return pvr_error();
+    }
     scene->state = ISSUING;
     return 0;
 }

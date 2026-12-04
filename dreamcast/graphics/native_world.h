@@ -27,7 +27,31 @@ typedef struct {
     int (*submit)(const void *frame, const dotr_fade_color_t *fades, size_t fade_count,
                   pvr_render_ticket_t *ticket);
     void (*release)(const void *frame);
+    /* Reserve the mixed-sort, four-pass profile for this display lifetime. */
+    bool tile_major;
 } dotr_native_world_renderer_t;
+
+enum dotr_world_list {
+    DOTR_WORLD_OPAQUE,
+    DOTR_WORLD_CUTOUT,
+    DOTR_WORLD_ORDERED_FIELD,
+    DOTR_WORLD_SORTED_WORLD,
+    DOTR_WORLD_ORDERED_UI,
+    DOTR_WORLD_LIST_COUNT
+};
+
+typedef struct {
+    const void *packets;
+    size_t bytes;
+} dotr_world_span_t;
+
+/* Submit a captured frame prepared for the tile-major profile. The owner
+ * supplies 32-byte aligned native TA spans (or empty spans) and retains the
+ * associated packet storage and all sampled surfaces. This copies neither
+ * the spans nor their payloads. The display admits and retires the ticket. */
+int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                   const dotr_fade_color_t *fades, size_t fade_count,
+                                   pvr_render_ticket_t *ticket);
 
 /* Console-style return: 0 on success, -1 and errno on refusal. The renderer
  * descriptor and all callbacks must remain valid until uninstalled. */

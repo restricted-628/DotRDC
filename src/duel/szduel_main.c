@@ -457,7 +457,9 @@ extern Vector_001AE5F0 D_00291110;
 extern u16 D_00318116;
 
 #ifdef DOTR_DREAMCAST
-enum { FIELD_SIDE = 7, FIELD_CELLS = 49, FIELD_KINDS = 10 };
+#include "../../dreamcast/graphics/field_placements.h"
+#include "../../dreamcast/graphics/field_stage_models.h"
+enum { FIELD_SIDE = 7, FIELD_CELLS = DOTR_FIELD_CAPACITY, FIELD_KINDS = 10 };
 
 typedef struct {
     f32 position[4];
@@ -501,6 +503,47 @@ static void prepare_field_placements(void) {
     }
     field_placements_ready = 1;
 }
+
+static u8 apply_stage_intensity(void) {
+    const u8 opacity = SzEffect_GetBlackOutForDuel();
+    const f32 gain = (f32)opacity / 128.0f;
+    SzEffect_SetIntensityOnly(0, gain);
+    SzEffect_SetIntensityOnly(1, gain);
+    SzEffect_SetIntensityOnly(8, gain);
+    return opacity;
+}
+
+int dotr_duel_prepare_retained_stage(void) {
+    if (SzModel_GetDrawFlag(0) == 0)
+        return 0;
+    if (SzGame_GetMode(1) == 1 && duelState.b[0xD57] >= 0x13)
+        return -1;
+    apply_stage_intensity();
+    return 1;
+}
+
+int dotr_duel_capture_base_field(dotr_field_placement_t *out, size_t capacity) {
+    if (!out || capacity < FIELD_CELLS)
+        return -1;
+    if (SzModel_GetDrawFlag(0) == 0)
+        return 0;
+    if (SzGame_GetMode(1) == 1 && duelState.b[0xD57] >= 0x13)
+        return -1;
+    prepare_field_placements();
+    int count = 0;
+    for (unsigned kind = 0; kind < FIELD_KINDS; ++kind) {
+        const unsigned slot = 74 + kind;
+        if (SzModel_IsModelDisp(slot) == 0)
+            continue;
+        for (unsigned i = first_placement[kind]; i < FIELD_CELLS; i = field_placements[i].next) {
+            const FieldPlacement *placement = &field_placements[i];
+            __builtin_memcpy(out[count].position, placement->position, sizeof(placement->position));
+            out[count].height = placement->height;
+            out[count++].model_slot = slot;
+        }
+    }
+    return count;
+}
 #endif
 
 /* Draws the duel board: its squares and their colours, the movable-square highlights and the box cursor. */
@@ -529,7 +572,9 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     Color_001AE5F0 board;
     Color_001AE5F0 range;
     Color_001AE5F0 background;
+#ifndef DOTR_DREAMCAST
     f32 scale;
+#endif
     s32 brightness;
 
     state = duelState.b;
@@ -552,11 +597,15 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     special.b = state[0xD54] == 0 ? 0x80 : 0;
     special.a = alpha;
     color = NULL;
+#ifdef DOTR_DREAMCAST
+    opacity = apply_stage_intensity();
+#else
     opacity = (u8)SzEffect_GetBlackOutForDuel();
     scale = (f32)opacity / 128.0f;
     SzEffect_SetIntensityOnly(0, scale);
     SzEffect_SetIntensityOnly(1, scale);
     SzEffect_SetIntensityOnly(8, scale);
+#endif
     brightness = (u8)opacity;
     y = 0;
     do {
@@ -785,3 +834,55 @@ s32 SzDuel_DrawStageAfter_Pipe(s32 packet) {
     return SzDuel_DrawLine_Pipe(out);
 }
 #pragma opt_lifetimes reset
+
+#ifdef DOTR_DREAMCAST
+int dotr_duel_capture_stage_models(dotr_stage_model_placement_t *out, size_t capacity) {
+    if (!out || capacity < DOTR_STAGE_MODEL_CAPACITY)
+        return -1;
+    if (SzModel_GetDrawFlag(0) == 0)
+        return 0;
+
+    int count = 0;
+    for (int slot = 0; slot < 3; ++slot) {
+        if (SzModel_IsModelDisp(slot))
+            out[count++] = (dotr_stage_model_placement_t){.slot = slot};
+    }
+    for (int side = 0; side < 2; ++side) {
+        const int slot = 5 + side;
+        if (!SzModel_IsModelDisp(slot))
+            continue;
+        Vector_001AE5F0 rotation = D_00291110;
+        const s32 yaw = side ? 0 : 0x8000;
+        for (int direction = -1; direction <= 1; direction += 2) {
+            rotation.coord[1] = yaw + direction * 0x2000;
+            dotr_stage_model_placement_t draw = {.slot = slot, .use_rotation = true};
+            __builtin_memcpy(draw.rotation, rotation.coord, sizeof(draw.rotation));
+            out[count++] = draw;
+        }
+    }
+    return count;
+}
+
+int dotr_duel_capture_stage_walls(dotr_stage_model_placement_t *out, size_t capacity) {
+    if (!out || capacity < DOTR_STAGE_WALL_CAPACITY)
+        return -1;
+    if (SzModel_GetDrawFlag(0) == 0)
+        return 0;
+
+    int count = 0;
+    for (int slot = 3; slot < 5; ++slot) {
+        if (!SzModel_IsModelDisp(slot))
+            continue;
+        const Vec4_001AEEB0 position = D_00291120;
+        dotr_stage_model_placement_t draw = {
+            .slot = slot,
+            .use_position = true,
+            .position = {position.x, position.y, slot == 4 ? 180.0f : -180.0f},
+        };
+        out[count++] = draw;
+        draw.position[0] *= -1.0f;
+        out[count++] = draw;
+    }
+    return count;
+}
+#endif

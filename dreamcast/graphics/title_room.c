@@ -1,4 +1,5 @@
 #include "title_room.h"
+#include "native_pvr.h"
 #include "title_media.h"
 #include "screen_quad.h"
 #include "sha256.h"
@@ -130,7 +131,7 @@ int dotr_title_room_present(const dotr_title_layer_t *layer,pvr_render_ticket_t 
     bool roses=layer->roses.visible && (!layer->title.prompt_only || layer->title.menu_alpha==128);
     status=prepare_media(roses);
     if (status<0) return status;
-    pvr_set_presort_mode(true);
+    dotr_pvr_prepare_ordered();
     if (roses && (status=prepare_roses(&layer->roses))<0) return status;
     if (pvr_wait_ready()<0) return device_error();
     if (medium()!=room->admitted) return -ESTALE;
@@ -143,6 +144,7 @@ int dotr_title_room_present(const dotr_title_layer_t *layer,pvr_render_ticket_t 
     }
     room->rose_pin=roses;
     pvr_scene_begin();
+    if (dotr_pvr_enter_ordered_pass()<0) return device_error();
     if (pvr_list_begin(PVR_LIST_TR_POLY)<0) status=device_error();
     else {
         status=emit(layer);

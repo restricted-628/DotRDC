@@ -1,0 +1,343 @@
+#include "practice_assets.h"
+#include "field_model_bounds.h"
+
+#include <dc/sq.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { PRACTICE_CPU, PRACTICE_CACHE, PRACTICE_SURFACE };
+enum { LOADING, READY, FAILED, CLOSING };
+enum { MAX_SURFACES = 6, FRAME_LEASES = 3 };
+
+typedef struct {
+    dotr_model_extent_t extent;
+    uint16_t width, height, codebook_entries;
+    uint8_t kind;
+} practice_member_plan_t;
+
+typedef struct {
+    uint16_t identifier;
+    uint8_t member;
+} practice_surface_plan_t;
+
+typedef struct {
+    uint8_t member, channels;
+    uint16_t frames;
+} practice_motion_plan_t;
+
+typedef struct {
+    uint8_t slot, nodes, cache, skin, material, skeleton, surface_count;
+    float translation_factor;
+    practice_surface_plan_t surfaces[MAX_SURFACES];
+    practice_motion_plan_t motion[8];
+} practice_model_plan_t;
+
+#include "practice_assets_ranges.inc"
+
+#define COUNT(array) (sizeof(array) / sizeof((array)[0]))
+
+typedef struct {
+    void *memory;
+    union {
+        pvr_chunk_cache_draw_t geometry;
+        pvr_txr_surface_t surface;
+    };
+} practice_member_t;
+
+typedef struct {
+    dotr_practice_model_asset_t view;
+    pvr_chunk_texture_binding_t bindings[MAX_SURFACES];
+} practice_model_t;
+
+typedef struct dotr_practice_asset_state {
+    dotr_model_reader_t reader;
+    practice_member_t members[COUNT(practice_members)];
+    practice_model_t models[COUNT(practice_models)];
+    dotr_model_verify_t verify;
+    void *staging;
+    uint32_t medium, read_generation, leases[FRAME_LEASES];
+    unsigned member, phase;
+    int failure;
+    bool reader_leased, cancel_requested;
+} practice_state_t;
+
+static int fail(practice_state_t *state, int status) {
+    state->phase = FAILED;
+    state->failure = status;
+    return status;
+}
+
+static void *allocate_input(size_t bytes) {
+    return aligned_alloc(32, (bytes + 31u) & ~(size_t)31u);
+}
+
+int dotr_practice_assets_begin(dotr_practice_assets_t *owner, uint32_t medium, dotr_model_verify_t verify) {
+    if(!owner || !medium || !verify)
+        return -EINVAL;
+    practice_state_t *state = owner->state;
+    if(state)
+        return state->phase == READY && state->medium == medium ? 0 : -EBUSY;
+    state = allocate_input(sizeof(*state));
+    if(!state)
+        return -ENOMEM;
+    memset(state, 0, sizeof(*state));
+    state->verify = verify;
+    state->medium = medium;
+    owner->state = state;
+    return 0;
+}
+
+static int upload_surface(pvr_txr_surface_t *out, const practice_member_plan_t *plan,
+                          const void *data, size_t bytes) {
+    const int status = plan->codebook_entries ?
+        pvr_txr_surface_alloc_vq(out, plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555,
+                                 plan->codebook_entries, false) :
+        pvr_txr_surface_alloc(out, plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555,
+                              PVR_TXR_SURFACE_TWIDDLED, false);
+    if(status < 0)
+        return -errno;
+    if(!sq_lock(out->vram))
+        return -errno;
+    /* The checked SQ path borrows the outer lock. Drain before the reader
+     * can release the upload source, even on a transfer refusal. */
+    const int upload = pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_SQ);
+    const int result = upload < 0 ? -errno : 0;
+    sq_wait();
+    sq_unlock();
+    return result;
+}
+
+static int load_cache(practice_member_t *asset, const void *data, size_t bytes) {
+    pvr_chunk_cache_section_requirements_t work;
+    if(pvr_chunk_cache_section_ordinary_query(data, bytes, &work) < 0)
+        return -errno;
+    asset->memory = aligned_alloc(work.alignment, work.bytes);
+    if(!asset->memory)
+        return -ENOMEM;
+    if(pvr_chunk_cache_section_load_ordinary(data, bytes, asset->memory, work.bytes, &asset->geometry) < 0)
+        return -errno;
+    return 0;
+}
+
+static int release_reader(practice_state_t *state) {
+    const int result = dotr_model_release(&state->reader, state->read_generation);
+    if(!result) {
+        state->read_generation = 0;
+        state->reader_leased = false;
+    }
+    return result;
+}
+
+static int load_member(practice_state_t *state) {
+    const practice_member_plan_t *plan = &practice_members[state->member];
+    if(!state->read_generation) {
+        state->staging = allocate_input(plan->extent.logical_bytes);
+        if(!state->staging)
+            return -ENOMEM;
+        const int result = dotr_model_begin(&state->reader, "DATA/MODEL.AFS", practice_package_bytes,
+            &plan->extent, state->staging, plan->extent.logical_bytes, state->verify, &state->read_generation);
+        if(result < 0)
+            return result == -EAGAIN ? -EIO : result;
+    }
+    const int status = dotr_model_poll(&state->reader, state->read_generation);
+    if(status < 0)
+        return status;
+
+    const void *data;
+    size_t bytes;
+    int result = dotr_model_acquire(&state->reader, state->read_generation, &data, &bytes);
+    if(result < 0)
+        return result == -EAGAIN ? -EIO : result;
+    state->reader_leased = true;
+    practice_member_t *asset = &state->members[state->member];
+    if(plan->kind == PRACTICE_SURFACE)
+        result = upload_surface(&asset->surface, plan, data, bytes);
+    else if(plan->kind == PRACTICE_CACHE)
+        result = load_cache(asset, data, bytes);
+
+    const int retired = release_reader(state);
+    if(retired < 0)
+        return retired == -EAGAIN ? -EIO : retired;
+    if(result < 0)
+        return result == -EAGAIN ? -EIO : result;
+    if(plan->kind == PRACTICE_CPU)
+        asset->memory = state->staging;
+    else
+        free(state->staging);
+    state->staging = NULL;
+    ++state->member;
+    return 0;
+}
+
+static dotr_practice_span_t member_span(const practice_state_t *state, unsigned member) {
+    return (dotr_practice_span_t){state->members[member].memory, practice_members[member].extent.logical_bytes};
+}
+
+static int bind_models(practice_state_t *state) {
+    for(unsigned i = 0; i < COUNT(practice_models); ++i) {
+        const practice_model_plan_t *plan = &practice_models[i];
+        practice_model_t *model = &state->models[i];
+        model->view.geometry = &state->members[plan->cache].geometry;
+        model->view.skin = member_span(state, plan->skin);
+        model->view.materials = member_span(state, plan->material);
+        model->view.skeleton = state->members[plan->skeleton].memory;
+        model->view.root = dotr_practice_field_root(plan->slot);
+        if(!model->view.root)
+            return -EBADMSG;
+        model->view.slot = plan->slot;
+        model->view.node_count = plan->nodes;
+        model->view.translation_factor = plan->translation_factor;
+        for(unsigned clip = 0; clip < COUNT(plan->motion); ++clip) {
+            const practice_motion_plan_t *motion = &plan->motion[clip];
+            if(motion->frames)
+                model->view.motion[clip] = (dotr_practice_motion_asset_t){
+                    member_span(state, motion->member), motion->channels, motion->frames};
+        }
+        for(unsigned s = 0; s < plan->surface_count; ++s) {
+            const practice_surface_plan_t *surface = &plan->surfaces[s];
+            model->bindings[s] = (pvr_chunk_texture_binding_t){
+                .identifier = surface->identifier, .surface = &state->members[surface->member].surface};
+        }
+        const pvr_chunk_texture_table_t table = {model->bindings, plan->surface_count};
+        if(pvr_chunk_texture_table_open(&table, &model->view.textures) < 0)
+            return -errno;
+    }
+    return 0;
+}
+
+int dotr_practice_assets_poll(dotr_practice_assets_t *owner, uint32_t medium) {
+    if(!owner || !owner->state)
+        return -ENOENT;
+    practice_state_t *state = owner->state;
+    if(state->phase == CLOSING)
+        return -ENOENT;
+    if(state->phase == FAILED)
+        return state->failure;
+    if(medium != state->medium)
+        return fail(state, -ESTALE);
+    if(state->phase == READY)
+        return 0;
+
+    const int result = load_member(state);
+    if(result < 0)
+        return result == -EAGAIN ? result : fail(state, result);
+    if(state->member < COUNT(practice_members))
+        return -EAGAIN;
+    const int binding = bind_models(state);
+    if(binding < 0)
+        return fail(state, binding);
+    state->phase = READY;
+    return 0;
+}
+
+int dotr_practice_assets_acquire(dotr_practice_assets_t *owner, uint32_t medium, uint32_t *lease) {
+    if(!owner || !lease)
+        return -EINVAL;
+    practice_state_t *state = owner->state;
+    if(!state || state->phase == CLOSING)
+        return -ENOENT;
+    if(state->phase == FAILED)
+        return state->failure;
+    if(medium != state->medium)
+        return -ESTALE;
+    if(state->phase != READY)
+        return -EAGAIN;
+    if(owner->last_lease == UINT32_MAX)
+        return -EOVERFLOW;
+    for(unsigned i = 0; i < FRAME_LEASES; ++i) {
+        if(!state->leases[i]) {
+            state->leases[i] = ++owner->last_lease;
+            *lease = state->leases[i];
+            return 0;
+        }
+    }
+    return -ENOSPC;
+}
+
+static uint32_t *find_lease(practice_state_t *state, uint32_t lease) {
+    if(state && lease) {
+        for(unsigned i = 0; i < FRAME_LEASES; ++i) {
+            if(state->leases[i] == lease)
+                return &state->leases[i];
+        }
+    }
+    return NULL;
+}
+
+const dotr_practice_model_asset_t *dotr_practice_assets_model(const dotr_practice_assets_t *owner,
+                                                              uint32_t lease, unsigned slot) {
+    if(!owner || !find_lease(owner->state, lease))
+        return NULL;
+    const practice_state_t *state = owner->state;
+    for(unsigned i = 0; i < COUNT(practice_models); ++i) {
+        if(practice_models[i].slot == slot)
+            return &state->models[i].view;
+    }
+    return NULL;
+}
+
+int dotr_practice_assets_release(dotr_practice_assets_t *owner, uint32_t lease) {
+    uint32_t *entry = owner ? find_lease(owner->state, lease) : NULL;
+    if(!entry)
+        return -ESTALE;
+    *entry = 0;
+    return 0;
+}
+
+static int drain_reader(practice_state_t *state) {
+    if(state->reader_leased)
+        return release_reader(state);
+    if(!state->read_generation)
+        return 0;
+    if(!state->cancel_requested) {
+        const int cancel = dotr_model_cancel(&state->reader, state->read_generation);
+        if(cancel < 0 && cancel != -EALREADY)
+            return cancel;
+        state->cancel_requested = true;
+    }
+    const int result = dotr_model_discard(&state->reader, state->read_generation);
+    if(result == -EBUSY)
+        return -EAGAIN;
+    if(!result)
+        state->read_generation = 0;
+    return result;
+}
+
+int dotr_practice_assets_close(dotr_practice_assets_t *owner) {
+    if(!owner)
+        return -EINVAL;
+    practice_state_t *state = owner->state;
+    if(!state)
+        return 0;
+    state->phase = CLOSING;
+    const int result = drain_reader(state);
+    if(result < 0)
+        return result;
+    for(unsigned i = 0; i < FRAME_LEASES; ++i) {
+        if(state->leases[i])
+            return -EAGAIN;
+    }
+    free(state->staging);
+    for(unsigned i = 0; i < COUNT(practice_members); ++i) {
+        if(practice_members[i].kind == PRACTICE_SURFACE)
+            pvr_txr_surface_release(&state->members[i].surface);
+        else
+            free(state->members[i].memory);
+    }
+    free(state);
+    owner->state = NULL;
+    return 0;
+}
+
+int dotr_practice_compile_material(pvr_material_t *out, const dotr_practice_model_asset_t *model,
+                                  unsigned strip, const pvr_poly_cxt_t *base) {
+    if(!out || !model || !base || strip >= model->geometry->cache.strip_count)
+        return -EINVAL;
+    const pvr_chunk_cached_strip_t *cached = &model->geometry->cache.strips[strip];
+    pvr_poly_cxt_t context = *base;
+    if(pvr_chunk_render_state_list(&cached->state, &context.list_type) < 0)
+        return -errno;
+    const pvr_chunk_strip_view_t source = {.type = cached->source_type, .flags = cached->source_flags};
+    return pvr_chunk_material_resolve(out, &context, &model->textures, &cached->state, &source) < 0 ? -errno : 0;
+}

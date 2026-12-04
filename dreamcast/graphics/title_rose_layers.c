@@ -1,4 +1,5 @@
 #include "title_rose_layers.h"
+#include "native_pvr.h"
 #include <dc/sq.h>
 #include <errno.h>
 #include <string.h>
@@ -85,13 +86,14 @@ static int issue(dotr_rose_layers_t *o) {
     /* Black and far depth belong only to this offscreen pass. */
     const pvr_background_plane_t bg={.depth=0.00001f,
         .vertices={{0,0,0.00001f,0},{2*W,0,0.00001f,0},{0,2*H,0.00001f,0}}};
-    int failure=0;
-    if (pvr_scene_set_background_plane(&bg)<0 || pvr_list_begin(PVR_LIST_TR_POLY)<0) failure=error();
-    else {
+    o->state=UNKNOWN;
+    int failure=pvr_scene_set_background_plane(&bg)<0 ? error() : 0;
+    if (dotr_pvr_enter_ordered_pass()<0) return error();
+    if (!failure && pvr_list_begin(PVR_LIST_TR_POLY)<0) failure=error();
+    if (!failure) {
         failure=dotr_rose_submit(&o->batch[o->active]);
         if (pvr_list_finish()<0 && !failure) failure=error();
     }
-    o->state=UNKNOWN;
     pvr_render_ticket_t ticket={0};
     if (pvr_scene_finish_tracked(&ticket)<0) return error();
     if (!ticket.id || !ticket.to_texture || ticket.target!=o->target ||
