@@ -247,6 +247,14 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
             if (n > 32) {
                 n = 32;
             }
+#ifdef DOTR_DREAMCAST
+            /* Every ribbon uses the same authored height curve. */
+            f32 height[33];
+            if (n > 0) {
+                for (k = 0; k <= n; ++k)
+                    height[k] = 400.0f * (1.0f - func_00100D50(k, 0x20, 2));
+            }
+#endif
             f = (f32)(0x40 - g->slot[i].t) / 64.0f;
             j = 0;
             p = &g->slot[i].pos;
@@ -261,9 +269,17 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
                 k = 0;
                 if (k < n) {
                     u1 = 0.25f + u0;
+#ifdef DOTR_DREAMCAST
+                    x0 = sw * (g->slot[i].b[j] * func_0020B480((u16)(i * 0x15B3 + j * 0x411A)));
+#endif
                     do {
+#ifdef DOTR_DREAMCAST
+                    y0 = height[k];
+                    y1 = height[k + 1];
+#else
                     y0 = 400.0f * (1.0f - func_00100D50(k, 0x20, 2));
                     y1 = 400.0f * (1.0f - func_00100D50(k + 1, 0x20, 2));
+#endif
                     a = (u32)(al * (f32)k / 32.0f);
                     pk.v[0].c.r = 0x80;
                     pk.v[0].c.g = 0x80;
@@ -299,7 +315,9 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
                     z0 = g->slot[i].len * (f32)k / 32.0f;
                     z1 = g->slot[i].len * (f32)(k + 1) / 32.0f;
                     w = g->slot[i].a[j] * sc;
+#ifndef DOTR_DREAMCAST
                     x0 = sw * (g->slot[i].b[j] * func_0020B480((u16)(((k << 17) >> 5) + (i * 0x15B3 + j * 0x411A))));
+#endif
                     x1 = sw * (g->slot[i].b[j] * func_0020B480((u16)((((k + 1) << 17) >> 5) + (i * 0x15B3 + j * 0x411A))));
                     q[0].x = x0;
                     q[0].y = -w + y0;
@@ -325,6 +343,10 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
 #endif
                         func_002075F0(&pk, (s32)(ot), (u32)depth);
                     }
+#ifdef DOTR_DREAMCAST
+                    /* The next quad starts at this quad's far edge. */
+                    x0 = x1;
+#endif
                     } while (++k < n);
                 }
             }
