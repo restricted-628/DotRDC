@@ -1,0 +1,65 @@
+#ifndef DOTR_VIEWER_SLOT_H
+#define DOTR_VIEWER_SLOT_H
+
+#include <dc/pvr.h>
+#include "monster_viewer.h"
+#include "dreamcast/model_pose.h"
+
+enum {
+    DOTR_VIEWER_CPU_MEMBERS = DOTR_MONSTER_VIEWER_SURFACE0,
+    DOTR_VIEWER_SURFACES = DOTR_MONSTER_VIEWER_MEMBER_COUNT - DOTR_MONSTER_VIEWER_SURFACE0,
+    DOTR_VIEWER_LEASES = 4,
+    DOTR_VIEWER_WARM = 1,
+};
+
+typedef struct {
+    const void *data;
+    size_t bytes;
+} dotr_viewer_cpu_span_t;
+
+typedef struct {
+    unsigned xax, physical_id;
+    uint32_t medium;
+    dotr_viewer_cpu_span_t cpu[DOTR_VIEWER_CPU_MEMBERS];
+    pvr_txr_surface_t surface[DOTR_VIEWER_SURFACES];
+    const dotr_model_pose_node_t *skeleton;
+    const dotr_model_motion_tracks_t *idle_tracks;
+    size_t node_count;
+    const dotr_model_node_sphere_t *node_bounds;
+    float translation_factor;
+} dotr_viewer_assets_t;
+
+/* Zero-initialize once and keep at the same address until close succeeds.
+ * Calls are serialized with SzFile on the scene thread, outside its pump. */
+typedef struct {
+    dotr_model_reader_t reader;
+    dotr_viewer_assets_t assets;
+    void *destination;
+    dotr_model_verify_t verify;
+    uint32_t read_generation, next_lease, leases[DOTR_VIEWER_LEASES];
+    unsigned phase, member;
+    int failure;
+    bool reader_leased, cancel_requested;
+} dotr_viewer_slot_t;
+
+/* Return 0 for a new admission, DOTR_VIEWER_WARM for an identical verified
+ * binding, or negative errno. -ENOENT means not enrolled. A different
+ * selection must close the old binding before opening a new one. */
+int dotr_viewer_slot_begin(dotr_viewer_slot_t *slot, unsigned xax, unsigned physical_id,
+                           uint32_t medium, dotr_model_verify_t verify);
+/* Return -EAGAIN while acquiring, 0 when all assets are ready, or a terminal
+ * error. Pass the current medium on each call. The caller services SzFile. */
+int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium);
+/* Only asset readiness is published here. The viewer still owns its model
+ * accessors and actual draw readiness. A successful acquire grants one view. */
+int dotr_viewer_slot_acquire(dotr_viewer_slot_t *slot, uint32_t medium,
+                             const dotr_viewer_assets_t **assets, uint32_t *lease);
+/* Release only after the last CPU use or, for a captured display bank, after
+ * the bank is no longer replayable and its last render reached COMPLETE. */
+int dotr_viewer_slot_release(dotr_viewer_slot_t *slot, uint32_t lease);
+/* Stop acquisition and request cancellation. Retry -EAGAIN after driving
+ * SzFile and allowing the view/render owners to retire. Other errors retain
+ * custody. Close the asset owner before shutting down the PVR allocator. */
+int dotr_viewer_slot_close(dotr_viewer_slot_t *slot);
+
+#endif

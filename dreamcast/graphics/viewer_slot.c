@@ -1,0 +1,271 @@
+#include "viewer_slot.h"
+
+#include <dc/sq.h>
+
+#include <errno.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { EMPTY, LOADING, READY, FAILED, CLOSING };
+enum { SURFACE_WIDTH = 256, SURFACE_HEIGHT = 128, SURFACE_BYTES = SURFACE_WIDTH * SURFACE_HEIGHT * 2 };
+
+static int fail(dotr_viewer_slot_t *slot, int status) {
+    slot->failure = status;
+    slot->phase = FAILED;
+    return status;
+}
+
+int dotr_viewer_slot_begin(dotr_viewer_slot_t *slot, unsigned xax, unsigned physical_id,
+                           uint32_t medium, dotr_model_verify_t verify) {
+    if(!slot || !verify || !medium)
+        return -EINVAL;
+    if(physical_id != 0 || !dotr_monster_viewer_member_bytes(physical_id, DOTR_MONSTER_VIEWER_VERTEX))
+        return -ENOENT;
+    if(slot->phase == READY && slot->assets.medium == medium &&
+       slot->assets.physical_id == physical_id && slot->assets.xax == xax)
+        return DOTR_VIEWER_WARM;
+    if(slot->phase != EMPTY)
+        return -EBUSY;
+    slot->assets = (dotr_viewer_assets_t){.xax = xax, .physical_id = physical_id, .medium = medium};
+    slot->verify = verify;
+    slot->phase = LOADING;
+    return 0;
+}
+
+static int begin_member(dotr_viewer_slot_t *slot) {
+    size_t bytes = dotr_monster_viewer_member_bytes(slot->assets.physical_id, slot->member);
+    if(!bytes || bytes > SIZE_MAX - 31u)
+        return -EINVAL;
+    slot->destination = aligned_alloc(32, (bytes + 31u) & ~(size_t)31u);
+    if(!slot->destination)
+        return -ENOMEM;
+    return dotr_monster_viewer_begin(&slot->reader, slot->assets.physical_id, slot->member,
+                                     slot->destination, bytes, slot->verify, &slot->read_generation);
+}
+
+static int upload_surface(pvr_txr_surface_t *out, const void *data, size_t bytes) {
+    if(bytes != SURFACE_BYTES)
+        return -EBADMSG;
+    if(pvr_txr_surface_alloc(out, SURFACE_WIDTH, SURFACE_HEIGHT, PVR_TXR_SURFACE_ARGB1555,
+                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return errno ? -errno : -EIO;
+    if(!sq_lock(out->vram))
+        return errno ? -errno : -EIO;
+    int status = pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_SQ) < 0 ?
+                 (errno ? -errno : -EIO) : 0;
+    sq_wait();
+    sq_unlock();
+    return status;
+}
+
+/* This sealed MOT0 uses position and rotation only. The cooker writes
+ * count plus 16-byte keys per channel. Keep the keys in the verified span. */
+static int prepare_idle(dotr_viewer_assets_t *assets) {
+    _Static_assert(sizeof(dotr_model_pose_node_t) == 44, "Compact skeleton ABI");
+    const dotr_viewer_cpu_span_t *skeleton = &assets->cpu[DOTR_MONSTER_VIEWER_SKELETON];
+    const dotr_viewer_cpu_span_t *motion = &assets->cpu[DOTR_MONSTER_VIEWER_MOT0];
+    const size_t count = skeleton->bytes / sizeof(dotr_model_pose_node_t);
+    if(!count || skeleton->bytes % sizeof(dotr_model_pose_node_t) ||
+       count > SIZE_MAX / sizeof(dotr_model_motion_tracks_t))
+        return -EBADMSG;
+    dotr_model_motion_tracks_t *tracks = malloc(count * sizeof(*tracks));
+    if(!tracks)
+        return -ENOMEM;
+
+    const uint8_t *cursor = motion->data;
+    size_t remaining = motion->bytes;
+    for(size_t i = 0; i < count; ++i) {
+        tracks[i].scale = (dotr_model_motion_track_t){0};
+        dotr_model_motion_track_t *channels[] = {&tracks[i].position, &tracks[i].rotation};
+        for(size_t channel = 0; channel < sizeof(channels)/sizeof(*channels); ++channel) {
+            uint32_t keys;
+            if(remaining < sizeof(keys))
+                goto invalid;
+            memcpy(&keys, cursor, sizeof(keys));
+            cursor += sizeof(keys);
+            remaining -= sizeof(keys);
+            if(keys > remaining / 16u)
+                goto invalid;
+            *channels[channel] = (dotr_model_motion_track_t){.count = keys, .keys = keys ? cursor : NULL};
+            const size_t key_bytes = (size_t)keys * 16u;
+            cursor += key_bytes;
+            remaining -= key_bytes;
+        }
+    }
+    if(remaining)
+        goto invalid;
+    assets->skeleton = skeleton->data;
+    assets->idle_tracks = tracks;
+    assets->node_count = count;
+    return 0;
+
+invalid:
+    free(tracks);
+    return -EBADMSG;
+}
+
+/* viewer-bounds-v1 is a factor followed by the source-order float4 spheres.
+ * The archive digest binds the rows to the selected Compact skeleton. */
+static int prepare_bounds(dotr_viewer_assets_t *assets) {
+    _Static_assert(sizeof(dotr_model_node_sphere_t) == 16, "viewer bounds ABI");
+    const dotr_viewer_cpu_span_t *bounds = &assets->cpu[DOTR_MONSTER_VIEWER_BOUNDS];
+    if(bounds->bytes < sizeof(float) || bounds->bytes - sizeof(float) !=
+       assets->node_count * sizeof(dotr_model_node_sphere_t))
+        return -EBADMSG;
+    float factor;
+    memcpy(&factor, bounds->data, sizeof(factor));
+    if(!isfinite(factor) || factor <= 0.0f)
+        return -EBADMSG;
+    assets->translation_factor = factor;
+    assets->node_bounds = (const void *)((const uint8_t *)bounds->data + sizeof(factor));
+    return 0;
+}
+
+static int release_reader(dotr_viewer_slot_t *slot) {
+    int status = dotr_model_release(&slot->reader, slot->read_generation);
+    if(status == 0) {
+        slot->reader_leased = false;
+        slot->read_generation = 0;
+    }
+    return status;
+}
+
+int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium) {
+    if(!slot)
+        return -EINVAL;
+    if(slot->phase == FAILED)
+        return slot->failure;
+    if(slot->phase != LOADING && slot->phase != READY)
+        return -ENOENT;
+    if(slot->assets.medium != medium)
+        return fail(slot, -ESTALE);
+    if(slot->phase == READY)
+        return 0;
+
+    if(!slot->read_generation) {
+        int status = begin_member(slot);
+        if(status < 0)
+            return fail(slot, status);
+    }
+    int status = dotr_model_poll(&slot->reader, slot->read_generation);
+    if(status < 0)
+        return status == -EAGAIN ? status : fail(slot, status);
+
+    const void *data;
+    size_t bytes;
+    status = dotr_model_acquire(&slot->reader, slot->read_generation, &data, &bytes);
+    if(status < 0)
+        return fail(slot, status);
+    slot->reader_leased = true;
+
+    const bool surface = slot->member >= DOTR_VIEWER_CPU_MEMBERS;
+    if(surface)
+        status = upload_surface(&slot->assets.surface[slot->member - DOTR_VIEWER_CPU_MEMBERS], data, bytes);
+    int release_status = release_reader(slot);
+    if(release_status < 0)
+        return fail(slot, release_status);
+    if(status < 0)
+        return fail(slot, status);
+    if(surface)
+        free(slot->destination);
+    else
+        slot->assets.cpu[slot->member] = (dotr_viewer_cpu_span_t){data, bytes};
+    slot->destination = NULL;
+
+    if(slot->member == DOTR_MONSTER_VIEWER_MOT0)
+        status = prepare_idle(&slot->assets);
+    if(slot->member == DOTR_MONSTER_VIEWER_BOUNDS)
+        status = prepare_bounds(&slot->assets);
+    if(status < 0)
+        return fail(slot, status);
+    if(++slot->member < DOTR_MONSTER_VIEWER_MEMBER_COUNT)
+        return -EAGAIN;
+    slot->phase = READY;
+    return 0;
+}
+
+int dotr_viewer_slot_acquire(dotr_viewer_slot_t *slot, uint32_t medium,
+                             const dotr_viewer_assets_t **assets, uint32_t *lease) {
+    if(!slot || !assets || !lease)
+        return -EINVAL;
+    if(slot->phase == FAILED)
+        return slot->failure;
+    if(slot->phase == EMPTY || slot->phase == CLOSING)
+        return -ENOENT;
+    if(slot->assets.medium != medium)
+        return -ESTALE;
+    if(slot->phase != READY)
+        return -EAGAIN;
+    if(slot->next_lease == UINT32_MAX)
+        return -EOVERFLOW;
+    for(unsigned i = 0; i < DOTR_VIEWER_LEASES; ++i) {
+        if(!slot->leases[i]) {
+            slot->leases[i] = ++slot->next_lease;
+            *lease = slot->leases[i];
+            *assets = &slot->assets;
+            return 0;
+        }
+    }
+    return -ENOSPC;
+}
+
+int dotr_viewer_slot_release(dotr_viewer_slot_t *slot, uint32_t lease) {
+    if(!slot || !lease)
+        return -EINVAL;
+    for(unsigned i = 0; i < DOTR_VIEWER_LEASES; ++i) {
+        if(slot->leases[i] == lease) {
+            slot->leases[i] = 0;
+            return 0;
+        }
+    }
+    return -ESTALE;
+}
+
+static int drain_reader(dotr_viewer_slot_t *slot) {
+    if(slot->reader_leased)
+        return release_reader(slot);
+    if(!slot->read_generation)
+        return 0;
+    if(!slot->cancel_requested) {
+        int status = dotr_model_cancel(&slot->reader, slot->read_generation);
+        if(status < 0 && status != -EALREADY)
+            return status;
+        slot->cancel_requested = true;
+    }
+    int status = dotr_model_discard(&slot->reader, slot->read_generation);
+    if(status == -EBUSY)
+        return -EAGAIN;
+    if(status == 0)
+        slot->read_generation = 0;
+    return status;
+}
+
+int dotr_viewer_slot_close(dotr_viewer_slot_t *slot) {
+    if(!slot)
+        return -EINVAL;
+    if(slot->phase == EMPTY)
+        return 0;
+    slot->phase = CLOSING;
+    int status = drain_reader(slot);
+    if(status < 0)
+        return status;
+    for(unsigned i = 0; i < DOTR_VIEWER_LEASES; ++i)
+        if(slot->leases[i])
+            return -EAGAIN;
+    free(slot->destination);
+    free((void *)slot->assets.idle_tracks);
+    slot->destination = NULL;
+    for(unsigned i = 0; i < DOTR_VIEWER_CPU_MEMBERS; ++i)
+        free((void *)slot->assets.cpu[i].data);
+    for(unsigned i = 0; i < DOTR_VIEWER_SURFACES; ++i)
+        if(slot->assets.surface[i].vram)
+            pvr_txr_surface_release(&slot->assets.surface[i]);
+    slot->assets = (dotr_viewer_assets_t){0};
+    slot->member = 0;
+    slot->failure = 0;
+    slot->verify = NULL;
+    slot->cancel_requested = false;
+    slot->phase = EMPTY;
+    return 0;
+}

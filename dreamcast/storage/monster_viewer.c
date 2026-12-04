@@ -11,6 +11,10 @@ size_t dotr_monster_viewer_member_bytes(unsigned physical_id,
     return viewer_extents[member].logical_bytes;
 }
 
+uint32_t dotr_monster_viewer_idle_frames(unsigned physical_id) {
+    return physical_id == 0 ? viewer_idle_frames : 0;
+}
+
 int dotr_monster_viewer_begin(dotr_model_reader_t *reader, unsigned physical_id,
                               dotr_monster_viewer_member_t member, void *destination,
                               size_t capacity, dotr_model_verify_t verify, uint32_t *generation) {

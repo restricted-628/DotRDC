@@ -10,6 +10,7 @@ typedef enum {
     DOTR_MONSTER_VIEWER_MATERIAL,
     DOTR_MONSTER_VIEWER_SKELETON,
     DOTR_MONSTER_VIEWER_MOT0,
+    DOTR_MONSTER_VIEWER_BOUNDS,
     DOTR_MONSTER_VIEWER_SURFACE0,
     DOTR_MONSTER_VIEWER_SURFACE1,
     DOTR_MONSTER_VIEWER_SURFACE2,
@@ -21,6 +22,10 @@ typedef enum {
  * ID 0. A zero size means the ID or member is outside this package binding. */
 size_t dotr_monster_viewer_member_bytes(unsigned physical_id,
                                         dotr_monster_viewer_member_t member);
+
+/* Authored MOT0 length for the enrolled physical ID, or zero if absent.
+ * Use only with the matching verified MOT0 lease. */
+uint32_t dotr_monster_viewer_idle_frames(unsigned physical_id);
 
 /* The slot owner supplies the destination and keeps the reader on the SzFile
  * thread. After acquire, release the reader once the owner has consumed or
