@@ -44,9 +44,10 @@ static int sample_node(const dotr_model_pose_node_t *node, size_t index,
     return flags;
 }
 
-int dotr_model_pose_build(dotr_model_pose_t *out, const dotr_model_pose_node_t *nodes,
-                          size_t count, const float object_to_view[16],
-                          const dotr_model_pose_motion_t *motion, float root_translation[3])
+static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *nodes,
+                      size_t count, const float object_to_view[16],
+                      const dotr_model_pose_motion_t *motion, float root_translation[3],
+                      const float *view_to_screen)
 {
     if (count == 0 || (unsigned)motion->kind > DOTR_MODEL_BLEND)
         return 0;
@@ -55,7 +56,10 @@ int dotr_model_pose_build(dotr_model_pose_t *out, const dotr_model_pose_node_t *
             return 0;
 
     dotr_model_pose_t root = {.cumulative_scale = {1.0f, 1.0f, 1.0f}};
-    __builtin_memcpy(root.position_basis, object_to_view, sizeof(root.position_basis));
+    if (view_to_screen)
+        dotr_multiply(root.position_basis, view_to_screen, object_to_view);
+    else
+        __builtin_memcpy(root.position_basis, object_to_view, sizeof(root.position_basis));
     float root_normal[12];
     dotr_model_root_normal_basis(root_normal, object_to_view);
     for (int c = 0; c < 3; ++c)
@@ -95,6 +99,21 @@ int dotr_model_pose_build(dotr_model_pose_t *out, const dotr_model_pose_node_t *
                 pose->cumulative_scale[lane] *= scale[lane];
     }
     return 1;
+}
+
+int dotr_model_pose_build(dotr_model_pose_t *out, const dotr_model_pose_node_t *nodes,
+                          size_t count, const float object_to_view[16],
+                          const dotr_model_pose_motion_t *motion, float root_translation[3])
+{
+    return build_pose(out, nodes, count, object_to_view, motion, root_translation, 0);
+}
+
+int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_node_t *nodes,
+                              size_t count, const float object_to_view[16],
+                              const float view_to_screen[16])
+{
+    const dotr_model_pose_motion_t rest = {.kind = DOTR_MODEL_REST};
+    return build_pose(out, nodes, count, object_to_view, &rest, 0, view_to_screen);
 }
 
 void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],

@@ -46,6 +46,13 @@ int dotr_model_pose_build(dotr_model_pose_t *out, const dotr_model_pose_node_t *
                           size_t count, const float object_to_view[16],
                           const dotr_model_pose_motion_t *motion, float root_translation[3]);
 
+/* The static fast draw composes projection before the hierarchy. The normal
+ * columns are still seeded from the unprojected root. Use the view-space
+ * root sphere to choose this route before building its screen-space pose. */
+int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_node_t *nodes,
+                              size_t count, const float object_to_view[16],
+                              const float view_to_screen[16]);
+
 /* Materialize an exported joint for the selected vertex method. The
  * unscaled position basis is available separately for coordinate bookings. */
 void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
