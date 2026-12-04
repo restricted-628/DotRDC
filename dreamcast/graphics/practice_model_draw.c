@@ -47,7 +47,9 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         status = dotr_practice_compile_material(&material, asset, i, base);
         if(status < 0)
             return status;
-        if(material.list != list)
+        if(material.list == PVR_LIST_PT_POLY && list == PVR_LIST_OP_POLY)
+            binding.has_cutout = true;
+        else if(material.list != list)
             return -ENOTSUP;
         if(i && !memcmp(materials[i - 1], &material.header, sizeof(material.header))) {
             materials[i] = materials[i - 1];
@@ -241,7 +243,23 @@ int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,
                                const float position[3], const int rotation[3],
                                dotr_practice_model_work_t *work, float viewport_y,
                                void *packets, size_t capacity, size_t *written) {
-    if(!state || !state->model || !view || !work || !packets || !written)
+    if(!written)
+        return -EINVAL;
+    dotr_field_packet_buffer_t span = {packets, capacity, *written};
+    const int status = dotr_practice_opaque_append_split(state, view, position, rotation,
+                                                         work, viewport_y, &span, NULL);
+    if(!status)
+        *written = span.bytes;
+    return status;
+}
+
+int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
+                                      const dotr_practice_draw_view_t *view,
+                                      const float position[3], const int rotation[3],
+                                      dotr_practice_model_work_t *work, float viewport_y,
+                                      dotr_field_packet_buffer_t *opaque,
+                                      dotr_field_packet_buffer_t *cutout) {
+    if(!state || !state->model || !view || !work || !opaque)
         return -EINVAL;
     if(state->lighting.suppress_base_draw)
         return 0;
@@ -249,6 +267,8 @@ int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,
     const dotr_practice_model_draw_t *model = state->model;
     if(model->list != PVR_LIST_OP_POLY)
         return -EINVAL;
+    if(model->has_cutout && !cutout)
+        return -ENOTSUP;
     float basis[16];
     dotr_model_draw_bounds_t bounds;
     if(!prepare_bounds(&bounds, basis, state, view, position, rotation, work))
@@ -270,8 +290,9 @@ int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,
     int status = retained_model_project(&drawable, &instance, &work->project, &plan);
     if(status || plan.method == DOTR_MODEL_NO_METHOD)
         return status;
-    return dotr_retained_field_emit_prepared(&model->mesh, work->project.vertices, work->project.accepted,
-                                            model->materials, viewport_y, packets, capacity, written);
+    return dotr_retained_field_emit_split(&model->mesh, work->project.vertices, work->project.accepted,
+                                          model->materials, viewport_y, opaque,
+                                          model->has_cutout ? cutout : NULL);
 }
 
 int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,

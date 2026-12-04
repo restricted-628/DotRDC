@@ -8,8 +8,7 @@
 typedef struct {
     const dotr_practice_draw_view_t *view;
     dotr_practice_model_work_t *work;
-    void *packets;
-    size_t capacity, used;
+    dotr_field_packet_buffer_t opaque, cutout;
     uint8_t fog_rgba[4];
     bool fog_set;
     bool raised_frustum_ready;
@@ -125,7 +124,7 @@ static int append_raised_sides(opaque_frame_t *frame, const pvr_poly_hdr_t *head
     static const uint8_t edges[4][2] = {{0, 1}, {3, 2}, {0, 3}, {2, 1}};
     const float x[4] = {x0, x1, x1, x0}, z[4] = {z0, z0, z1, z1};
     static const uint8_t fan[2][3] = {{0, 1, 2}, {0, 2, 3}};
-    const size_t start = frame->used;
+    const size_t start = frame->opaque.bytes;
     size_t cursor = start;
     for(unsigned edge = 0; edge < 4; ++edge) {
         const unsigned a = edges[edge][0], b = edges[edge][1];
@@ -147,27 +146,27 @@ static int append_raised_sides(opaque_frame_t *frame, const pvr_poly_hdr_t *head
                 continue;
             const size_t bytes = result.output_vertices * sizeof(*projected);
             const size_t prefix = cursor == start ? sizeof(*header) : 0;
-            if(prefix + bytes > frame->capacity - cursor)
+            if(prefix + bytes > frame->opaque.capacity - cursor)
                 return -ENOSPC;
             cursor += prefix;
-            memcpy((uint8_t *)frame->packets + cursor, projected, bytes);
+            memcpy((uint8_t *)frame->opaque.packets + cursor, projected, bytes);
             cursor += bytes;
         }
     }
     if(cursor != start) {
-        memcpy((uint8_t *)frame->packets + start, header, sizeof(*header));
-        frame->used = cursor;
+        memcpy((uint8_t *)frame->opaque.packets + start, header, sizeof(*header));
+        frame->opaque.bytes = cursor;
     }
     return 0;
 }
 
 static int append_model(opaque_frame_t *frame, const dotr_practice_model_state_t *state,
                         const float position[3], const int rotation[3]) {
-    const size_t before = frame->used;
-    int status = dotr_practice_opaque_append(state, frame->view, position, rotation,
-                                             frame->work, 16.0f, frame->packets,
-                                             frame->capacity, &frame->used);
-    if(status < 0 || frame->used == before)
+    const size_t op_before = frame->opaque.bytes, pt_before = frame->cutout.bytes;
+    int status = dotr_practice_opaque_append_split(state, frame->view, position, rotation,
+                                                    frame->work, 16.0f, &frame->opaque,
+                                                    frame->cutout.packets ? &frame->cutout : NULL);
+    if(status < 0 || (frame->opaque.bytes == op_before && frame->cutout.bytes == pt_before))
         return status;
 
     const uint8_t *fog = state->lighting.light.fog_rgba;
@@ -201,7 +200,8 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                           const dotr_practice_draw_view_t *view,
                           dotr_practice_model_work_t *work,
                           void *packets, size_t capacity, size_t *written,
-                          uint8_t fog_rgba[4], dotr_field_selection_t *selection) {
+                          uint8_t fog_rgba[4], dotr_field_selection_t *selection,
+                          dotr_field_packet_buffer_t *cutout) {
     if(!stage || !view || !work || !packets || !written || !fog_rgba || *written > capacity ||
        (((uintptr_t)packets | *written) & 31u))
         return -EINVAL;
@@ -241,8 +241,10 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     }
 
     opaque_frame_t frame = {
-        .view = view, .work = work, .packets = packets, .capacity = capacity, .used = *written,
+        .view = view, .work = work, .opaque = {packets, capacity, *written},
     };
+    if(cutout)
+        frame.cutout = *cutout;
     int status;
 
     if(selected_model) {
@@ -282,7 +284,9 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                 return status;
         } while(i < model_count && models[i].slot == slot);
     }
-    *written = frame.used;
+    *written = frame.opaque.bytes;
+    if(cutout)
+        cutout->bytes = frame.cutout.bytes;
     if(frame.fog_set)
         memcpy(fog_rgba, frame.fog_rgba, sizeof(frame.fog_rgba));
     if(selection)
@@ -295,7 +299,7 @@ int dotr_practice_capture_opaque_stage(const dotr_practice_opaque_stage_t *stage
                                        dotr_practice_model_work_t *work,
                                        void *packets, size_t capacity, size_t *written,
                                        uint8_t fog_rgba[4]) {
-    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, NULL);
+    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, NULL, NULL);
 }
 
 int dotr_practice_capture_selected_stage(const dotr_practice_opaque_stage_t *stage,
@@ -305,5 +309,22 @@ int dotr_practice_capture_selected_stage(const dotr_practice_opaque_stage_t *sta
                                          uint8_t fog_rgba[4], dotr_field_selection_t *selection) {
     if(!selection)
         return -EINVAL;
-    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, selection);
+    return capture_stage(stage, view, work, packets, capacity, written, fog_rgba, selection, NULL);
+}
+
+
+int dotr_practice_capture_split_stage(const dotr_practice_opaque_stage_t *stage,
+                                      const dotr_practice_draw_view_t *view,
+                                      dotr_practice_model_work_t *work,
+                                      dotr_field_packet_buffer_t *opaque,
+                                      dotr_field_packet_buffer_t *cutout,
+                                      uint8_t fog_rgba[4], dotr_field_selection_t *selection) {
+    if(!opaque || !cutout || !selection || !opaque->packets || !cutout->packets ||
+       cutout->bytes > cutout->capacity || (((uintptr_t)cutout->packets | cutout->bytes) & 31u))
+        return -EINVAL;
+    const uintptr_t a = (uintptr_t)opaque->packets, b = (uintptr_t)cutout->packets;
+    if(a <= b ? b - a < opaque->capacity : a - b < cutout->capacity)
+        return -EINVAL;
+    return capture_stage(stage, view, work, opaque->packets, opaque->capacity,
+                         &opaque->bytes, fog_rgba, selection, cutout);
 }

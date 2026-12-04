@@ -14,6 +14,7 @@ typedef struct {
     const pvr_poly_hdr_t *const *materials;
     size_t joint_count;
     pvr_list_t list;
+    bool has_cutout;
 } dotr_practice_model_draw_t;
 
 typedef struct {
@@ -74,6 +75,14 @@ int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,
                                const float position[3], const int rotation[3],
                                dotr_practice_model_work_t *work, float viewport_y,
                                void *packets, size_t capacity, size_t *written);
+
+/* Project once and split the authored opaque and cutout strips. */
+int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
+                                      const dotr_practice_draw_view_t *view,
+                                      const float position[3], const int rotation[3],
+                                      dotr_practice_model_work_t *work, float viewport_y,
+                                      dotr_field_packet_buffer_t *opaque,
+                                      dotr_field_packet_buffer_t *cutout);
 
 int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
                               const dotr_practice_draw_view_t *view,

@@ -10,6 +10,11 @@ typedef struct {
     size_t projected_count;
 } dotr_retained_field_mesh_t;
 
+typedef struct {
+    void *packets;
+    size_t capacity, bytes;
+} dotr_field_packet_buffer_t;
+
 /* Bind an admitted Compact cache and its source-indexed projection table.
  * Check the index mapping once. The native cache must stay immutable. */
 int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
@@ -34,6 +39,15 @@ int dotr_retained_field_emit_prepared(const dotr_retained_field_mesh_t *mesh,
                                       const dotr_model_vertex_t *vertices, const bool *visible,
                                       const pvr_poly_hdr_t *const *materials, float viewport_y,
                                       void *output, size_t capacity, size_t *written);
+
+/* Route the precompiled opaque and punch-through headers into the two
+ * distinct pass-0 lists. Their buffers must be disjoint. Both byte
+ * extents publish only on success. */
+int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
+                                   const dotr_model_vertex_t *vertices, const bool *visible,
+                                   const pvr_poly_hdr_t *const *materials, float viewport_y,
+                                   dotr_field_packet_buffer_t *opaque,
+                                   dotr_field_packet_buffer_t *cutout);
 
 /* Project each source vertex once per placed instance. The owner resolves
  * the live view, pose, light/fog and matching texture generation. */
