@@ -2,6 +2,7 @@
 #define DOTR_PRACTICE_OPAQUE_STAGE_H
 
 #include "practice_model_draw.h"
+#include "field_placements.h"
 
 enum {
     DOTR_PRACTICE_TERRAIN_TYPES = 10, DOTR_PRACTICE_OPAQUE_STAGE_MODELS = 3,
@@ -12,6 +13,7 @@ typedef struct {
     const dotr_practice_model_draw_t *terrain[DOTR_PRACTICE_TERRAIN_TYPES];
     const dotr_practice_model_draw_t *stage[DOTR_PRACTICE_OPAQUE_STAGE_MODELS];
     const dotr_practice_model_draw_t *leaders[DOTR_PRACTICE_LEADERS];
+    pvr_poly_hdr_t raised_sides;
 } dotr_practice_opaque_stage_t;
 
 enum {
@@ -37,7 +39,8 @@ int dotr_practice_opaque_stage_bind(dotr_practice_opaque_stage_t *out,
 
 /* Append the stage's opaque terrain and base meshes to a private frame span.
  * The scene owner holds the bindings and asset lease until frame retirement.
- * Raised outlines or highlighted terrain require their separate composer.
+ * Raised base tiles include the authored four opaque walls. Highlighted
+ * terrain requires its separate composer.
  * A visible leader needs the admitted slot 5/6 binding. The after-stage
  * wall/line and HUD have their own layers.
  * On refusal the authoritative extent and fog color stay unchanged. */
@@ -46,5 +49,14 @@ int dotr_practice_capture_opaque_stage(const dotr_practice_opaque_stage_t *stage
                                        dotr_practice_model_work_t *work,
                                        void *packets, size_t capacity, size_t *written,
                                        uint8_t fog_rgba[4]);
+
+/* This entry also captures a source-selected tile and its later tint.
+ * Its base is already in the opaque span. The caller must consume the
+ * tint before publishing the complete frame. */
+int dotr_practice_capture_selected_stage(const dotr_practice_opaque_stage_t *stage,
+                                         const dotr_practice_draw_view_t *view,
+                                         dotr_practice_model_work_t *work,
+                                         void *packets, size_t capacity, size_t *written,
+                                         uint8_t fog_rgba[4], dotr_field_selection_t *selection);
 
 #endif
