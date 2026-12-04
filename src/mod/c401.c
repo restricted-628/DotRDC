@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C401_NATIVE_DRAW)
+#include "dreamcast/c401_draw.h"
+#define DOTR_C401_NATIVE 1
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
 #include "dreamcast/c401_ribbon_ftrv.h"
 #endif
@@ -93,6 +97,22 @@ typedef struct {
     s32 light_t;
 } Ctx_c401_01E00080;
 
+#if defined(DOTR_C401_NATIVE) && !defined(DOTR_C401_FTRV)
+static void c401_emit_ribbon(const Tex_c401_01E00080 *packet, unsigned ribbon, unsigned edge) {
+    dotr_c401_ribbon_quad_t quad;
+    for (unsigned i = 0; i < 4; ++i) {
+        quad.x[i] = packet->v[i].p.x;
+        quad.y[i] = packet->v[i].p.y;
+        quad.reciprocal_w[i] = packet->v[i].c.q;
+    }
+    quad.ribbon = ribbon;
+    quad.edge = edge;
+    quad.alpha_start = packet->v[0].c.a;
+    quad.alpha_end = packet->v[2].c.a;
+    dotr_campaign_c401_ribbon(&quad);
+}
+#endif
+
 static s32 func_01E00080_c401(s32 arg0, s32 code) {
     Ctx_c401_01E00080 *g = (Ctx_c401_01E00080 *)arg0;
 #if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
@@ -108,7 +128,9 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
     extern s32 func_002058D0(void *, void *, void *, void *, f32 *);
 #endif
     s32 ret;
+#ifndef DOTR_C401_NATIVE
     u8 *ot;
+#endif
     s32 i;
     s32 j;
     s32 k;
@@ -149,18 +171,26 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
 #endif
     Light_c401_01E00080 l;
     Tex_c401_01E00080 pk __attribute__((aligned(8)));
+#ifndef DOTR_C401_NATIVE
     Spr_c401_01E00080 sp __attribute__((aligned(8)));
+#endif
+#if !defined(DOTR_C401_NATIVE) || !defined(DOTR_C401_FTRV)
     f32 depth;
+#endif
 
     ret = 0;
+#ifndef DOTR_C401_NATIVE
     ot = ExGetMyOT();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x9A0);
         g->t = 0;
         g->t2 = 0;
+#ifndef DOTR_C401_NATIVE
         g->tex0 = (void *)func_00202BF0(8, 0x18);
         g->tex1 = (void *)func_00202BF0(8, 0x19);
         g->tex2 = (void *)func_00202BF0(8, 0x1A);
+#endif
         g->pos.x = 0.0f;
         g->pos.y = 800.0f;
         g->pos.z = 0.0f;
@@ -182,6 +212,9 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
         g->flash_t = 0;
     }
     if (g->flash == 1) {
+#ifdef DOTR_C401_NATIVE
+        dotr_campaign_c401_flash((u32)(128.0f * ((f32)(0x30 - g->flash_t) / 48.0f)));
+#else
         ((Spr_c401_01E00080 *)(s32)&sp)->flags = 6;
         ((Spr_c401_01E00080 *)(s32)&sp)->size = 3;
         ((Spr_c401_01E00080 *)(s32)&sp)->regs = 0x441;
@@ -202,6 +235,7 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
         sp.v[1].z = 0xFFFFF7;
         sp.v[1].f = 0;
         func_002075F0(&sp, (s32)(ot), 0);
+#endif
         g->flash_t++;
         if (g->flash_t > 0x30) {
             g->flash = 0;
@@ -259,9 +293,11 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
     ((Tex_c401_01E00080 *)(s32)&pk)->size = 0xC;
     ((Tex_c401_01E00080 *)(s32)&pk)->regs = ((u64)0x4214 << 32) | 0x21421421;
     ((Tex_c401_01E00080 *)(s32)&pk)->pad4 = 0;
+#ifndef DOTR_C401_NATIVE
     func_002086D0(&pk, func_00208D00(1));
     func_00208700(&pk, g->tex2, 1);
     func_00208CB0(&pk, 5);
+#endif
     for (i = 0; i < 1; i++) {
         if (g->slot[i].used != 0) {
             n = (s32)(32.0f * func_00101020((f32)g->slot[i].t, 16.0f));
@@ -350,6 +386,19 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
                     pk.v[3].s = u1;
                     pk.v[3].t = t1;
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
+#ifdef DOTR_C401_NATIVE
+                    dotr_c401_ribbon_quad_t quad;
+                    for (unsigned v = 0; v < 4; ++v) {
+                        quad.x[v] = vertices[v].screen.x;
+                        quad.y[v] = vertices[v].screen.y;
+                        quad.reciprocal_w[v] = vertices[v].screen.q;
+                    }
+                    quad.ribbon = j;
+                    quad.edge = k;
+                    quad.alpha_start = pk.v[0].c.a;
+                    quad.alpha_end = pk.v[2].c.a;
+                    dotr_campaign_c401_ribbon(&quad);
+#else
                     depth = 0.0f;
                     for (unsigned v = 0; v < 4; ++v) {
                         pk.v[v].c.q = vertices[v].screen.q;
@@ -361,6 +410,7 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
                         depth += vertices[v].screen.w;
                     }
                     func_002075F0(&pk, (s32)(ot), (u32)(depth / 4.0f));
+#endif
 #else
                     z0 = g->slot[i].len * (f32)k / 32.0f;
                     z1 = g->slot[i].len * (f32)(k + 1) / 32.0f;
@@ -391,7 +441,11 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
 #else
                     if (func_002058D0(q, D_0030FF00, mt, &pk, &depth) == 1) {
 #endif
+#ifdef DOTR_C401_NATIVE
+                        c401_emit_ribbon(&pk, j, k);
+#else
                         func_002075F0(&pk, (s32)(ot), (u32)depth);
+#endif
                     }
 #ifdef DOTR_DREAMCAST
                     /* The next quad starts at this quad's far edge. */
