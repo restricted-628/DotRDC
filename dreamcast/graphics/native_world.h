@@ -29,6 +29,13 @@ typedef struct {
     void (*release)(const void *frame);
     /* Reserve the mixed-sort, four-pass profile for this display lifetime. */
     bool tile_major;
+    /* Optional scene/media owner shutdown. Called on the scene thread
+     * after every frame lease is released and before pvr_shutdown.
+     * Stop admissions and return zero when all backing is retired.
+     * Return -EAGAIN to keep the PVR and owner alive for another pump.
+     * Other errors stop teardown with the surviving custody intact.
+     * It also runs when an installed owner has no recorded frames. */
+    int (*close)(void);
 } dotr_native_world_renderer_t;
 
 enum dotr_world_list {

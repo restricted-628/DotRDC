@@ -155,8 +155,34 @@ s32 lMain_InitModel2(void) {
 }
 
 /* Shuts the systems down. */
+#ifdef DOTR_DREAMCAST
+s32 Main_Term(void) {
+#else
 void Main_Term(void) {
+#endif
     s32 i;
+
+#ifdef DOTR_DREAMCAST
+    enum { TERM_READY, TERM_COMPLETE, TERM_DRAINING };
+    static s32 phase;
+
+    if (phase < 0 || phase == TERM_COMPLETE) {
+        return phase;
+    }
+    if (phase == TERM_READY) {
+        RhBase_SetVSyncCallback(NULL);
+        phase = TERM_DRAINING;
+    }
+    /* The native renderer returns only after its file, VMU and display
+     * owners retire. Keep CPU model and view backing through that drain. */
+    s32 status = RhBase_Term();
+    if (status <= 0) {
+        if (status < 0) {
+            phase = status;
+        }
+        return status;
+    }
+#endif
 
     SzView_Destroy(0);
     i = 0;
@@ -164,8 +190,14 @@ void Main_Term(void) {
         SzModel_Destroy(i);
         i += 1;
     } while (i < 0x54);
+#ifndef DOTR_DREAMCAST
     RhBase_Term();
+#endif
     SzPad_Term();
+#ifdef DOTR_DREAMCAST
+    phase = TERM_COMPLETE;
+    return 1;
+#endif
 }
 
 /* The main loop: one game frame per pass. */

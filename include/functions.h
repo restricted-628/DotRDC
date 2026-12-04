@@ -240,7 +240,14 @@ void Main_Draw(void);
 s32 Main_Init(void);
 void Main_Loop(void);
 void Main_LoopProc(void);
+#ifdef DOTR_DREAMCAST
+/* Call on the scene thread after closing admission and retiring effect owners.
+ * Zero asks the exit caller to service pending owners and retry without a
+ * game frame. One completes teardown. A negative result keeps exit closed. */
+s32 Main_Term(void);
+#else
 void Main_Term(void);
+#endif
 s32 Main_VSync(void);
 s32 Manage_AtkEfc(s32 nSide_1, s32 ID_1, s32 nSide_2, s32 ID_2, void *pDat);
 s32 Match_AtkEfcObj(s32 eOwner, s32 eObj, s32 nSide_1, s32 ID1, s32 nSide_2, s32 ID2);

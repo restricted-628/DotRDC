@@ -49,7 +49,10 @@ static const dotr_native_world_renderer_t *world_renderer;
 static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
 static int faulted, depth_known;
-enum { OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_PVR };
+enum {
+    OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_WORLD_OWNER, CLOSE_PVR,
+};
+static int world_close_error;
 static unsigned close_phase;
 static unsigned depth24;
 
@@ -640,6 +643,18 @@ int dotr_display_close(void) {
         release_world(&pending_world);
         release_world(&world_banks[0]);
         release_world(&world_banks[1]);
+        close_phase=CLOSE_WORLD_OWNER;
+    }
+    if(close_phase==CLOSE_WORLD_OWNER) {
+        if(world_close_error) return reject(world_close_error);
+        if(world_renderer && world_renderer->close) {
+            const int status = world_renderer->close();
+            if(status == -EAGAIN) return reject(EAGAIN);
+            if(status != 0) {
+                world_close_error = status < 0 ? -status : EIO;
+                return reject(world_close_error);
+            }
+        }
         close_phase=CLOSE_PVR;
     }
     /* The accepted SDK rejects a flush borrow before changing PVR state.
