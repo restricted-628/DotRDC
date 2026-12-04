@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C400_NATIVE_DRAW)
+#include "dreamcast/c400_draw.h"
+#define C400_NATIVE_DRAW 1
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C400_FTRV)
 #include "dreamcast/c400_ftrv.h"
 _Static_assert(sizeof(Vec4f) == 4 * sizeof(f32), "C400 float lanes");
@@ -79,7 +83,9 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     extern void func_00100E00(void *, s32, s32);
     extern void func_002075F0(void *, s32, s32);
     s32 ret;
+#ifndef C400_NATIVE_DRAW
     u8 *ot __attribute__((aligned(8)));
+#endif
     s32 i;
 #if !defined(DOTR_DREAMCAST) || !defined(DOTR_C400_FTRV)
     s32 j;
@@ -87,8 +93,10 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     s32 k;
     s32 a;
     s32 s;
+#ifndef C400_NATIVE_DRAW
     s32 x;
     s32 y;
+#endif
     f32 r;
     f32 f;
     f32 al;
@@ -99,17 +107,23 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     f32 m[4][4];
 #endif
     Vec4f off;
+#ifndef C400_NATIVE_DRAW
     Spr_c400_01E00080 pk __attribute__((aligned(8)));
+#endif
 
     ret = 0;
+#ifndef C400_NATIVE_DRAW
     ot = ExGetMyOT();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x2D50);
         g->flag = 0;
         g->t = 0;
+#ifndef C400_NATIVE_DRAW
         g->tex0 = (void *)func_00202BF0(8, 0x18);
         g->tex1 = (void *)func_00202BF0(8, 0x19);
         g->tex2 = (void *)func_00202BF0(8, 0x1A);
+#endif
         g->next = 0;
         for (i = 0; i < 6; i++) {
             g->slot[i].used = 0;
@@ -153,6 +167,7 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
         g->slot[a].xy[k][0] = (s32)(-490.0f + 980.0f * (f32)((func_0019A5C8() >> 23) % 256) / 256.0f);
         g->slot[a].xy[k][1] = (s32)(-490.0f + 980.0f * (f32)((func_0019A5C8() >> 23) % 256) / 256.0f);
     }
+#ifndef C400_NATIVE_DRAW
     ((Spr_c400_01E00080 *)(s32)&pk)->flags = 0x24;
     ((Spr_c400_01E00080 *)(s32)&pk)->size = 9;
     ((Spr_c400_01E00080 *)(s32)&pk)->regs = ((u64)4 << 32) | 0x24242421;
@@ -161,6 +176,7 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     func_00208700(&pk, g->tex1, 1);
     func_002086D0(&pk, func_00208D00(0));
     func_00208CB0(&pk, 0);
+#endif
     f = func_00100FF0((f32)g->flag, 160.0f, 64.0f);
     func_0020BBB0(m);
     func_00100E00(m, (g->t * 3) << 8, 2);
@@ -170,6 +186,7 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
             r = 0.4f + 0.7f * (f32)g->slot[i].t / 6.0f;
             for (k = 0; k < 128; k++) {
                 a = (u32)((f32)g->slot[i].col[k].a * al);
+#ifndef C400_NATIVE_DRAW
                 pk.c.r = g->slot[i].col[k].c;
                 pk.c.g = g->slot[i].col[k].c;
                 pk.c.b = g->slot[i].col[k].c;
@@ -186,6 +203,9 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
                 ((Uv_c400_01E00080 *)(s32)&pk.v[2].uv)->v = (y + 32) << 4;
                 ((Uv_c400_01E00080 *)(s32)&pk.v[3].uv)->u = (x + 32) << 4;
                 ((Uv_c400_01E00080 *)(s32)&pk.v[3].uv)->v = (y + 32) << 4;
+#else
+                s = (s32)(170.0f * (0.4f + 0.6f * (f32)g->slot[i].t / 6.0f) * g->slot[i].sc[k]);
+#endif
                 off.x = (f32)g->slot[i].xy[k][0] * r;
                 off.y = (f32)g->slot[i].xy[k][1] * r;
                 off.z = 0.0f;
@@ -214,6 +234,17 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
                     func_001878E0(&q[j], m, &q[j]);
                 }
 #endif
+#ifdef C400_NATIVE_DRAW
+                dotr_c400_quad_t quad;
+                quad.cell = g->slot[i].kind[k];
+                quad.brightness = g->slot[i].col[k].c;
+                quad.opacity = a;
+                for (unsigned corner = 0; corner < 4; ++corner) {
+                    quad.x[corner] = (s16)((s32)(((u32)(s32)q[corner].x + 0x800u) & 0xfffu) - 0x800);
+                    quad.y[corner] = (s16)((s32)(((u32)(s32)q[corner].y + 0x800u) & 0xfffu) - 0x800);
+                }
+                dotr_campaign_c400_append_quad(&quad);
+#else
                 x = (s32)q[0].x;
                 y = (s32)q[0].y;
                 pk.v[0].p.x = (x + 0x800) << 4;
@@ -239,6 +270,7 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
                 pk.v[3].p.z = 0xFFFFF7;
                 pk.v[3].p.f = 0;
                 func_002075F0(&pk, (s32)(ot), 0);
+#endif
             }
             g->slot[i].t++;
             if (g->slot[i].t > 6) {
