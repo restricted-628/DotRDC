@@ -2,6 +2,9 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/model_material.h"
+#include "dreamcast/model_motion.h"
+#include "dreamcast/model_pose.h"
 /* All recursive walks use the KOS thread stack, never the EE scratchpad
  * stack. Their explicit scratch operands still use the shared native pad. */
 #define RH_EE_DECL(...)
@@ -218,9 +221,18 @@ void *lRhModel_DrawNormalMethod(void *part, s32 noClip) {
     if (*(s32 *)(SCRATCHPAD_ADDR + 0xB0) & 4) {
         flags |= 0x20;
     } else if (noClip == 0) {
+#ifdef DOTR_DREAMCAST
+        _Alignas(16) f32 view_screen[16];
+        RhView_GetViewScreenMatrix(view_screen);
+        const s32 count = ((*(s32 *)(SCRATCHPAD_ADDR + 0xD8) - 0x10) >> 4) / 7;
+        if (count > 0)
+            dotr_model_project_palette(*(u8 **)(SCRATCHPAD_ADDR + 0xB4) + 0x10, count,
+                                         view_screen);
+#else
         RhView_GetViewScreenMatrix((void *)SCRATCHPAD_ADDR);
         lRhModel_ChangeL2VtoL2S(*(s32 *)(SCRATCHPAD_ADDR + 0xB4) + 0x10, 0x70000000,
                      ((*(s32 *)(SCRATCHPAD_ADDR + 0xD8) - 0x10) >> 4) / 7);
+#endif
     }
     if (*(void **)(SCRATCHPAD_ADDR + 0xB4) == (void *)(SCRATCHPAD_ADDR + 0xF0)) {
         RhMem_CopyMemory16(*(u8 **)(SCRATCHPAD_ADDR + 0xC4) + 0x10, (void *)(SCRATCHPAD_ADDR + 0x100),
@@ -771,8 +783,19 @@ s32 lRhModel_SetupMultiMotionRecursive(void *arg0, s32 depth, void *arg2) {
 }
 
 /* One node's position, rotation and scale from two motions blended. */
+#ifdef DOTR_DREAMCAST
+static void dotr_rhmodel_tracks(dotr_model_motion_tracks_t *out, const void *record);
+#endif
+
 s32 lRhModel_GetMultiMotionItem(void *src0, void *src1, s32 flags, f32 time0, f32 weight0, f32 time1, f32 weight1,
                   void *pos, void *rot, void *scl, f32 multiplier) {
+#ifdef DOTR_DREAMCAST
+    dotr_model_motion_tracks_t first, second;
+    dotr_rhmodel_tracks(&first, src0);
+    dotr_rhmodel_tracks(&second, src1);
+    return dotr_model_motion_blend(&first, time0, weight0, &second, time1, weight1,
+                                   flags, pos, rot, scl, multiplier);
+#else
     f32 *position = pos;
     s32 *rotation = rot;
     f32 *scale = scl;
@@ -792,6 +815,7 @@ s32 lRhModel_GetMultiMotionItem(void *src0, void *src1, s32 flags, f32 time0, f3
         scale[2] = ((f32 *)(SCRATCHPAD_ADDR + 0x30))[2] * weight0 + ((f32 *)(SCRATCHPAD_ADDR + 0x60))[2] * weight1;
     }
     return result;
+#endif
 }
 
 /* lRhModel_SetupPulseMotion's twin: fill the scratchpad header for a float-motion walk, then run
@@ -983,9 +1007,27 @@ typedef struct IntKey_00210CF0 {
     s32 value[3];
 } IntKey_00210CF0;
 
+#ifdef DOTR_DREAMCAST
+static void dotr_rhmodel_tracks(dotr_model_motion_tracks_t *out, const void *record) {
+    const int has_scale = (*(u16 *)(SCRATCHPAD_ADDR + 0xE0) & 4) != 0;
+    const void *const *tracks = record;
+    const u32 *counts = (const u32 *)((const u8 *)record + (has_scale ? 12 : 8));
+    out->position = (dotr_model_motion_track_t){tracks[0], tracks[0] ? counts[0] : 0};
+    out->rotation = (dotr_model_motion_track_t){tracks[1], tracks[1] ? counts[1] : 0};
+    out->scale = (dotr_model_motion_track_t){0};
+    if (has_scale && tracks[2])
+        out->scale = (dotr_model_motion_track_t){tracks[2], counts[2]};
+}
+#endif
+
 /* One node's position, rotation and scale from a key-framed motion at `time`, interpolated between keys. */
 s32 lRhModel_GetInterpolateMotionItem(void *src, f32 time, s32 flags, f32 *position,
                   void *rotation, void *scale, f32 multiplier) {
+#ifdef DOTR_DREAMCAST
+    dotr_model_motion_tracks_t tracks;
+    dotr_rhmodel_tracks(&tracks, src);
+    return dotr_model_motion_float(&tracks, time, flags, position, rotation, scale, multiplier);
+#else
     RH_EE_DECL(extern s32 RhGeom_RotationInterpolate(s32, s32, f32, f32);)
     IntKey_00210CF0 *rotationLeft;
     IntKey_00210CF0 *rotationRight;
@@ -1134,6 +1176,7 @@ s32 lRhModel_GetInterpolateMotionItem(void *src, f32 time, s32 flags, f32 *posit
         }
     }
     return flags;
+#endif
 }
 
 /* Fill the scratchpad header for a pulse-motion walk, then run lRhModel_SetupPulseMotionRecursive with the
@@ -1332,6 +1375,11 @@ typedef struct Tracks_002118F0 {
 /* One node's position, rotation and scale from a per-frame motion at frame `time`. */
 s32 lRhModel_GetPulseMotionItem(void *src, u32 time, s32 flags, f32 *position,
                   s32 *rotation, f32 *scale, f32 factor) {
+#ifdef DOTR_DREAMCAST
+    dotr_model_motion_tracks_t tracks;
+    dotr_rhmodel_tracks(&tracks, src);
+    return dotr_model_motion_pulse(&tracks, time, flags, position, rotation, scale, factor);
+#else
     RH_EE_DECL(extern s32 RhGeom_RotationInterpolate(s32, s32, f32, f32);)
     extern s32 Ta_Eff_Hand_Fusion();
     IntKey_002118F0 *rotation_next;
@@ -1482,6 +1530,7 @@ s32 lRhModel_GetPulseMotionItem(void *src, u32 time, s32 flags, f32 *position,
         }
     }
     return flags;
+#endif
 }
 
 /* Points a model's texture packets at its loaded textures (`bank` picks the set). */
@@ -1642,11 +1691,27 @@ typedef struct Flags_00212250 {
 
 /* Scales a model's material colours by its light intensity. */
 void lRhModel_SetMaterialIntensity(u8 *arg0, u8 *arg1, u8 *arg2, u8 *arg3, u8 *arg4) {
+#ifdef DOTR_DREAMCAST
+    const Flags_00212250 *flags = (const Flags_00212250 *)(arg4 + 4);
+    dotr_model_material_control_t control = {
+        .replace = flags->replace,
+        .add = flags->add,
+        .scale = flags->scale,
+        .diffuse_gain = *(f32 *)(arg4 + 0x30),
+        .ambient_gain = *(f32 *)(arg4 + 0x34),
+        .ceiling_gain = *(f32 *)(arg4 + 0x38),
+    };
+    __builtin_memcpy(control.color, arg4 + 0x3C, sizeof(control.color));
+#endif
+
     if (arg0 < arg1) {
     do {
         switch (*(u32 *)arg0 & 0xF0000000) {
         case 0x10000000:
             if ((*(s64 *)(arg0 + 0) == 0x10000003) && (*(s64 *)(arg0 + 8) == 0x6C03003C10000000ULL)) {
+#ifdef DOTR_DREAMCAST
+                dotr_model_adjust_material((void *)(arg0 + 0x10), &control);
+#else
                 if (((Flags_00212250 *)(arg4 + 4))->replace) {
                     *(f32 *)(arg0 + 0x10) = (f32) *(f32 *)(arg4 + 0x3C);
                     *(f32 *)(arg0 + 0x14) = (f32) *(f32 *)(arg4 + 0x40);
@@ -1746,6 +1811,7 @@ void lRhModel_SetMaterialIntensity(u8 *arg0, u8 *arg1, u8 *arg2, u8 *arg3, u8 *a
                     *(f32 *)(arg0 + 0x34) = (f32) (*(f32 *)(arg0 + 0x34) * *(f32 *)(arg4 + 0x38));
                     *(f32 *)(arg0 + 0x38) = (f32) (*(f32 *)(arg0 + 0x38) * *(f32 *)(arg4 + 0x38));
                 }
+#endif
             }
             arg0 = arg0 + *(u16 *)arg0 * 0x10 + 0x10;
             break;
@@ -1766,6 +1832,9 @@ void lRhModel_SetMaterialIntensity(u8 *arg0, u8 *arg1, u8 *arg2, u8 *arg3, u8 *a
             switch (*(u32 *)arg2 & 0xF0000000) {
             case 0x10000000:
                 if ((*(s64 *)(arg2 + 0) == 0x10000003) && (*(s64 *)(arg2 + 8) == 0x6C03003C10000000ULL)) {
+#ifdef DOTR_DREAMCAST
+                dotr_model_adjust_material((void *)(arg2 + 0x10), &control);
+#else
                     if (((Flags_00212250 *)(arg4 + 4))->replace) {
                         *(f32 *)(arg2 + 0x10) = (f32) *(f32 *)(arg4 + 0x3C);
                         *(f32 *)(arg2 + 0x14) = (f32) *(f32 *)(arg4 + 0x40);
@@ -1865,6 +1934,7 @@ void lRhModel_SetMaterialIntensity(u8 *arg0, u8 *arg1, u8 *arg2, u8 *arg3, u8 *a
                         *(f32 *)(arg2 + 0x34) = (f32) (*(f32 *)(arg2 + 0x34) * *(f32 *)(arg4 + 0x38));
                         *(f32 *)(arg2 + 0x38) = (f32) (*(f32 *)(arg2 + 0x38) * *(f32 *)(arg4 + 0x38));
                     }
+#endif
                 }
                 arg2 = arg2 + *(u16 *)arg2 * 0x10 + 0x10;
                 break;
@@ -1887,6 +1957,10 @@ void lRhModel_SetMaterialIntensity(u8 *arg0, u8 *arg1, u8 *arg2, u8 *arg3, u8 *a
 
 /* Turns `count` local-to-view matrices into local-to-screen ones. */
 void lRhModel_ChangeL2VtoL2S(s32 matrices, s32 viewScreen, s32 count) {
+#ifdef DOTR_DREAMCAST
+    if (count > 0)
+        dotr_model_project_palette((void *)matrices, count, (const float *)viewScreen);
+#else
     s32 i;
     s32 var_s1;
 
@@ -1899,6 +1973,7 @@ void lRhModel_ChangeL2VtoL2S(s32 matrices, s32 viewScreen, s32 count) {
             var_s1 += 0x70;
         } while (i < count);
     }
+#endif
 }
 
 /* Empties the table of booked node coordinates. */
