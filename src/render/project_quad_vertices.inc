@@ -1,5 +1,8 @@
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("Os", "fp-contract=off")))
+#endif
 s32 Ex3d_RotTransPersAuto(void *points, void *work, void *transform, void *packet, f32 *arg4) {
-    enum { sprite_tags = 0x42421 }; /* RGBAQ, UV, XYZ, UV, XYZ. */
+    enum { sprite_tags = 0x42421 }; /* RGBAQ, then UV/XYZ pairs. */
     f32 matrix[4][4];
     f32 *input = points;
     f32 *output = work;
@@ -21,6 +24,12 @@ s32 Ex3d_RotTransPersAuto(void *points, void *work, void *transform, void *packe
         input[3] = 1.0f;
         input[7] = 1.0f;
         count = 2;
+    } else if (length == 9 && flags == 0x424242421ULL) {
+        input[3] = 1.0f;
+        input[7] = 1.0f;
+        input[11] = 1.0f;
+        input[15] = 1.0f;
+        count = 4;
     } else {
         for (i = 0; i < length; i++, flags >>= 4) {
             if ((flags & 0xF) == 4) {
@@ -33,11 +42,16 @@ s32 Ex3d_RotTransPersAuto(void *points, void *work, void *transform, void *packe
     dotr_geom_transform_batch(work, transform, points, count);
 
     /* Read the tags again because transform scratch may overlap the packet.
-     * The sprite's two XYZ entries are at packet offsets 32 and 48. */
+     * These regular packets place the first XYZ at 32 with a 16-byte stride. */
     __builtin_memcpy(&flags, (u8 *)packet + 8, sizeof(flags));
     if (length == 5 && flags == sprite_tags) {
         length = 2;
         flags = 0x44;
+        vertex += 16;
+        stride = 16;
+    } else if (length == 9 && flags == 0x424242421ULL) {
+        length = 4;
+        flags = 0x4444;
         vertex += 16;
         stride = 16;
     }

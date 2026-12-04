@@ -154,6 +154,25 @@ typedef struct Packed_002058D0 {
     u64 fog : 8;
 } Packed_002058D0;
 
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
+
+#ifdef DOTR_DREAMCAST
+/* Regular RGBAQ/ST/XYZ and RGBAQ/XYZ groups. */
+static inline __attribute__((always_inline))
+s32 calcq_packet_vertices(u16 count, u64 types) {
+    if (count == 12 && types == 0x421421421421ULL)
+        return 4;
+    if (count == 9 && types == 0x421421421ULL)
+        return 3;
+    if (count == 8 && types == 0x41414141)
+        return 4;
+    return 0;
+}
+#endif
+
 /* Projects points with `matrix` into `packet` with their Q (perspective) values. */
 s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix, void *packet, f32 *average) {
     f32 local_matrix[16];
@@ -178,6 +197,16 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
         RhView_GetWorldScreenMatrix(local_matrix);
         matrix = local_matrix;
     }
+#ifdef DOTR_DREAMCAST
+    vertex_count = calcq_packet_vertices(count, types);
+    if (vertex_count) {
+        input[3] = 1.0f;
+        input[7] = 1.0f;
+        input[11] = 1.0f;
+        if (vertex_count == 4)
+            input[15] = 1.0f;
+    } else
+#endif
     for (i = 0; i < (u16)count; i++) {
         if ((types & 0xF) == 4) {
             input[3] = 1.0f;
@@ -201,7 +230,20 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
     RhGeom_PopMatrix();
 #endif
     types = *type_word;
+#ifdef DOTR_DREAMCAST
+    /* The tag word may have been overwritten by overlapping scratch. */
+    const s32 packed_count = calcq_packet_vertices(count, types);
+    s32 stride = 8;
+    if (packed_count) {
+        stride = count == 8 ? 16 : 24;
+        count = packed_count;
+        entry += stride - 8;
+        types = 0x4444;
+    }
+    for (i = 0; i < (u16)count; i++, entry += stride, types >>= 4) {
+#else
     for (i = 0; i < (u16)count; i++, entry += 8, types >>= 4) {
+#endif
         s32 kind = types & 0xF;
         switch (kind) {
         case 1:
@@ -214,6 +256,12 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
             f32 reciprocal = 1.0f / vertices[3];
             f32 x, y, z;
 
+#ifdef DOTR_DREAMCAST
+            if (stride == 24) {
+                attribute1 = (f32 *)(entry - 16);
+                attribute2 = (f32 *)(entry - 8);
+            }
+#endif
             if (scale_attributes && attribute1 != NULL && attribute2 != NULL) {
                 attribute1[1] = reciprocal;
                 attribute1 = NULL;
@@ -254,6 +302,10 @@ s32 Ex3d_RotTransPersAutoCalcQ(void *src MW_ALIGN(16), void *work, void *matrix,
     }
     return 1;
 }
+
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 /* The camera's look direction (view `view`). */
 f32 Ex3d_GetLookVector(void *out) {
