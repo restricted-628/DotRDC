@@ -17,15 +17,9 @@ RECORD_SHA = "4d968d751ff1cd0551e3520ff3b2f48ba47956422910361b894ab6e529f71e73"
 SOURCE_WIDTH, SOURCE_HEIGHT = 512, 384
 
 
-def cook(iso_path):
-    with iso_path.open("rb") as stream:
-        disc = Iso(stream)
-        elf = disc.read(*disc.find("SLUS_205.15"))
-        archive = disc.read(*disc.find("DATA/TEXETC.MRG"))
-    if digest(elf) != ELF or digest(archive) != ARCHIVE_SHA:
-        raise ValueError("unexpected NTSC-U card-back source")
-
-    read = image_reader(elf)
+def campaign_back_record(read, archive):
+    if digest(archive) != ARCHIVE_SHA:
+        raise ValueError("unexpected NTSC-U card-back archive")
     offsets = struct.unpack("<4I", read(0x293CC0, 16))
     if offsets != (0, 360448, 563200, 698368):
         raise ValueError("unexpected TEXETC group spans")
@@ -36,7 +30,18 @@ def cook(iso_path):
         raise ValueError("unexpected campaign category-9 ID 0 record")
     if struct.unpack_from("<4H", record, 80) != (19, 2, SOURCE_WIDTH, SOURCE_HEIGHT):
         raise ValueError("unexpected indexed source geometry")
+    return offsets[1], record
 
+
+def cook(iso_path):
+    with iso_path.open("rb") as stream:
+        disc = Iso(stream)
+        elf = disc.read(*disc.find("SLUS_205.15"))
+        archive = disc.read(*disc.find("DATA/TEXETC.MRG"))
+    if digest(elf) != ELF:
+        raise ValueError("unexpected NTSC-U card-back executable")
+    read = image_reader(elf)
+    offset, record = campaign_back_record(read, archive)
     palette = encode_palette(record)
     transparent = next(i for i, color in enumerate(palette) if color == 0)
     palette_data = struct.pack("<256I", *(pal32(word) for word in palette))
@@ -67,7 +72,7 @@ def cook(iso_path):
         "path": PATH, "bytes": len(package), "sha256": digest(package),
         "source_elf_sha256": ELF, "source_archive_sha256": ARCHIVE_SHA,
         "source": {"mode": 11, "set": 16, "category": 9, "id": 0,
-                   "offset": offsets[1], "size": len(record), "sha256": RECORD_SHA},
+                   "offset": offset, "size": len(record), "sha256": RECORD_SHA},
         "roles": roles, "ranges": ranges,
     }
 
