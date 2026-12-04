@@ -1,0 +1,56 @@
+#ifndef DOTR_DUEL_HAND_MEDIA_H
+#define DOTR_DUEL_HAND_MEDIA_H
+
+#include "duel_card_cache.h"
+#include "gallery_queue.h"
+#include "model_range.h"
+
+typedef struct {
+    dotr_duel_small_card_cache_t cache;
+    dotr_model_reader_t reader;
+    dotr_gallery_queue_t *pictures;
+    dotr_model_verify_t verify;
+    dotr_duel_hand_draw_t capture;
+    dotr_duel_hand_frame_t pending;
+    uint16_t picture_rows[DOTR_HAND_CARD_COUNT];
+    uint16_t palette[256];
+    uint8_t *scratch;
+    void *packets;
+    size_t capacity, written;
+    uint32_t medium, transfer, picture_ticket, back_generation;
+    int failure;
+    bool palette_ready, skin_ready, reading_picture, active, closing;
+} dotr_duel_hand_media_t;
+
+/* A stable scene-thread owner, with a borrowed native picture queue.
+ * Separate storage owns that queue and any direct device references. Only
+ * this capture may request into it until its pending row read retires.
+ * The caller supplies the positive medium epoch and an admitted VRAM budget. */
+int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
+                              uint32_t medium, dotr_gallery_queue_t *pictures,
+                              dotr_model_verify_t verify);
+
+/* Copy the one authored hand capture and each chosen picture row. The
+ * caller selects alternate art only when admitted by the game. The packet
+ * range stays private and writable until poll publishes it or discard
+ * completes. Existing packet bytes before used remain untouched. */
+int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
+                               const dotr_duel_hand_draw_t *capture,
+                               const uint16_t rows[DOTR_HAND_CARD_COUNT],
+                               uint32_t back_generation, void *packets, size_t capacity, size_t used);
+
+/* The normal SzFile pump runs between retries. The optional back views
+ * must be verified for this medium, match owner 0/1 and remain bound
+ * to the same back_generation from begin. Advance that generation when
+ * the category-9 selection changes within the same medium.
+ * Published textures belong to the bank until matching render COMPLETE.
+ * Any terminal poll result requires discard before the next begin. */
+int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
+                              const dotr_duel_card_skin_view_t backs[2],
+                              dotr_duel_hand_frame_t *out, size_t *written);
+int dotr_duel_hand_media_release(dotr_duel_hand_media_t *owner,
+                                 dotr_duel_hand_frame_t *bank);
+int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner);
+int dotr_duel_hand_media_close(dotr_duel_hand_media_t *owner);
+
+#endif

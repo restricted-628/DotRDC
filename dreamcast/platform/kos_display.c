@@ -216,6 +216,15 @@ int dotr_native_world_record(int mode) {
         return reject(EBUSY);
     if(!world_renderer)
         return reject(ENOTSUP);
+    if(world_renderer->prepare) {
+        int status;
+        while((status = world_renderer->prepare(mode)) == -EAGAIN) {
+            SzFile_DoRequestS();
+            thd_pass();
+        }
+        if(status != 0)
+            return reject(status < 0 ? -status : EIO);
+    }
     const void *frame = NULL;
     int status = world_renderer->capture(mode, &frame);
     if(status < 0)

@@ -29,7 +29,7 @@ def storage_order(width, height, direct=False):
     return order
 
 
-def twiddled_indices(record, width, height):
+def indexed_uploads(record, width, height):
     table, table_bytes = words(record, 0x10, 2)
     tex0, = struct.unpack_from('<Q', record, 0x30)
     tex_width = (tex0 >> 14) & 63
@@ -58,7 +58,13 @@ def twiddled_indices(record, width, height):
         pixels.extend(extent(record, packet + 96, size))
     if direct is None or len(pixels) != width * height:
         raise ValueError('upload does not cover the logical image')
+    return bytes(pixels), direct
+
+
+def twiddled_indices(record, width, height):
+    pixels, direct = indexed_uploads(record, width, height)
     return bytes(pixels[i] for i in storage_order(width, height, direct))
+
 
 
 def cook_surface(record, width, height, point_only):

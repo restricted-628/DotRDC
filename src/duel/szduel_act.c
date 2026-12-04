@@ -3,6 +3,9 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
+#include "dreamcast/duel_card_draw.h"
+#include "dreamcast/duel_unit_draw.h"
+#include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
 #define ACT_EE_DECL(...)
 #define ACT_WORD(p) ((s32)(p))
@@ -959,7 +962,13 @@ typedef struct {
 extern f32 D_002914D8;
 
 /* Draws the cards that were requested (cards shown flying or held up). */
+#ifdef DOTR_DREAMCAST
+static s32 draw_card_requests(s32 packet, dotr_duel_card_draw_t *cards, unsigned capacity,
+                              unsigned *card_count) {
+    unsigned used = 0;
+#else
 s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
+#endif
     Draw_001CDB00 draw;
     PackedColor_001CDB00 color;
     Entry_001CDB00 *entry;
@@ -990,17 +999,55 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                     draw.position.value.x += (f32)unit->x;
                     draw.position.value.z += (f32)unit->z;
                 }
-                packet = SzDuel_SetupCard2_Pipe(packet, (s32)(SzDuel_GetCardNode(&draw, 1) ? unit : NULL), &draw);
-                packet = RhBase_SetZBufferMode(packet, 1);
-                packet = SzDuel_DrawCard_Pipe(packet, (s32)&draw);
-                packet = RhBase_SetZBufferMode(packet, 0);
+#ifdef DOTR_DREAMCAST
+                if(cards) {
+                    const void *source = SzDuel_GetCardNode(&draw, 1) ? unit : NULL;
+                    dotr_duel_card_draw_t received;
+                    const int status = dotr_duel_capture_card_draw(source, &draw, &received);
+                    if(status < 0)
+                        return status;
+                    if(status) {
+                        if(used == capacity)
+                            return -ENOSPC;
+                        cards[used++] = received;
+                    }
+                } else {
+#endif
+                    packet = SzDuel_SetupCard2_Pipe(packet, (s32)(SzDuel_GetCardNode(&draw, 1) ? unit : NULL), &draw);
+                    packet = RhBase_SetZBufferMode(packet, 1);
+                    packet = SzDuel_DrawCard_Pipe(packet, (s32)&draw);
+                    packet = RhBase_SetZBufferMode(packet, 0);
+#ifdef DOTR_DREAMCAST
+                }
+#endif
             }
         }
         i++;
         entry++;
     } while (i < 32);
+#ifdef DOTR_DREAMCAST
+    if(card_count)
+        *card_count = used;
+#endif
     return packet;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
+    return draw_card_requests(packet, NULL, 0, NULL);
+}
+
+int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capacity,
+                                   unsigned *count) {
+    if(!cards || !count)
+        return -EINVAL;
+    if((u32)SzGame_GetMode(1) >= 2u || SzModel_GetDrawFlag(0) == 0) {
+        *count = 0;
+        return 0;
+    }
+    return draw_card_requests(0, cards, capacity, count);
+}
+#endif
 
 /* Clears the six card control records. */
 void SzDuel_InitCardControl(void) {
@@ -1171,7 +1218,11 @@ extern Render_001CE430 D_00291500;
 extern u16 D_00318116;
 
 /* Draws the monsters and cards on the board, lit by the field and turned to face their way. */
+#ifdef DOTR_DREAMCAST
+static s32 draw_units(s32 packet, dotr_duel_unit_draw_t draw, void *context) {
+#else
 s32 SzDuel_DrawUnit_Pipe(s32 packet) {
+#endif
     extern f32 SzModel_GetAnimFrame();
     ACT_EE_DECL(extern s32 SzGame_GetMode();)
     u32 mode;
@@ -1289,10 +1340,20 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
                     if (selected) {
                         SzModel_SetFilter(model, 1, tint);
                     }
+#ifdef DOTR_DREAMCAST
+                    int status = 0;
+                    if(draw)
+                        status = draw(context, model, pos, render.words, 0x80FFFFF6);
+                    else
+#endif
                     packet = SzModel_ExSort_Pipe(packet, model, (s32)pos, (s32)&render, 0, 0, 0x80FFFFF6);
                     if (selected) {
                         SzModel_SetFilter(model, 1, NULL);
                     }
+#ifdef DOTR_DREAMCAST
+                    if(status != 0)
+                        return status < 0 ? status : -EIO;
+#endif
                 }
             }
             column++;
@@ -1303,12 +1364,33 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
     do {
         extraModel = extra + 0x20;
         if (SzModel_IsModelDisp(extraModel)) {
+#ifdef DOTR_DREAMCAST
+            if(draw) {
+                const int status = draw(context, extraModel, NULL, NULL, 0x80FFFFF6);
+                if(status != 0)
+                    return status < 0 ? status : -EIO;
+            } else
+                packet = SzModel_ExSort_Pipe(packet, extraModel, 0, 0, 0, 0, 0x80FFFFF6);
+#else
             packet = SzModel_ExSort_Pipe(packet, extraModel, NULL, NULL, 0, 0, 0x80FFFFF6);
+#endif
         }
         extra++;
     } while (extra < 2);
     return packet;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 SzDuel_DrawUnit_Pipe(s32 packet) {
+    return draw_units(packet, NULL, NULL);
+}
+
+int dotr_duel_capture_units(dotr_duel_unit_draw_t draw, void *context) {
+    if(!draw)
+        return -EINVAL;
+    return draw_units(0, draw, context);
+}
+#endif
 
 typedef struct Vec4_001CEA50 {
     f32 x, y, z, w;

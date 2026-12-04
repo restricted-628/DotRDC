@@ -4,7 +4,10 @@
 #ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/card_popup.h"
+#include "dreamcast/duel_card_draw.h"
+#include <errno.h>
 #include "dreamcast/duel_player_panels.h"
+#include "dreamcast/duel_field_preview.h"
 /* Use the callee's SH-4 prototype, not EE register-class declarations. */
 #define WINDOW_EE(...)
 #define WINDOW_WORD(p) ((s32)(p))
@@ -151,7 +154,11 @@ s32 func_001D9F00(void *, s32);
 extern u16 D_00318118;
 
 /* Draws one card of the hand as the 3D card it is on screen. */
+#ifdef DOTR_DREAMCAST
+static s32 draw_hand_cards(s32 packet, CardNode_001AF180 *object, dotr_duel_hand_draw_t *capture) {
+#else
 s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
+#endif
     extern Palette_001AF180 sideColors[];
     u8 *state = duelState.b;
     s32 i;
@@ -207,10 +214,16 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                     }
                     if (actor->flags9F.bit2) {
                         func_001DA2B0(object, 1, object->x, object->y);
+#ifdef DOTR_DREAMCAST
+                        if (!capture)
+#endif
                         packet = func_001DBC40(packet, resource, object);
                     } else {
                         s32 result = func_001D9F00(object, 1);
                         resource = result ? resource : 0;
+#ifdef DOTR_DREAMCAST
+                        if (!capture)
+#endif
                         packet = func_001DBC40(packet, resource, object);
                         if (0 != id) {
                             if (state[0xD47] != 0) {
@@ -228,6 +241,15 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                             }
                         }
                     }
+#ifdef DOTR_DREAMCAST
+                    if (capture) {
+                        const int status = dotr_duel_capture_card_draw((const void *)resource, object,
+                                                                       &capture->cards[capture->count]);
+                        if (status < 0)
+                            return status;
+                        capture->count += status;
+                    } else
+#endif
                     packet = func_0020A0B0(func_001DBD30(func_0020A0B0(packet, 1), (s32)object), 0);
                 }
             }
@@ -236,6 +258,22 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
     } while (i >= 0);
     return packet;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
+    return draw_hand_cards(packet, object, NULL);
+}
+
+int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out) {
+    if (!out)
+        return -EINVAL;
+    out->count = 0;
+    const int status = draw_hand_cards(0, NULL, out);
+    if (status < 0)
+        out->count = 0;
+    return status;
+}
+#endif
 
 /* Draws the cursor over the hand card being picked, with its pick-order number. */
 s32 SzDuel_DrawHandCursor_Pipe(s32 packet) {
@@ -2013,6 +2051,52 @@ static inline void set_uv_001B3790(UV_001B3790 *p, s32 u, s32 v) {
     p->u = u;
     p->v = v;
 }
+
+#ifdef DOTR_DREAMCAST
+int dotr_duel_capture_field_preview(const dotr_duel_player_panels_t *hud,
+                                    dotr_duel_preview_record_t record, void *context) {
+    extern Params_001B3790 D_002912D0;
+    extern s32 RotY;
+    extern u8 sideColors_2[];
+    if (!hud || !record || hud->side > 1 || hud->slide >= 128 || hud->field_kind >= 10)
+        return -1;
+    const unsigned slot = 74 + hud->field_kind;
+    if (!SzModel_IsModelDisp(slot))
+        return 0;
+
+    View_001B3790 view;
+    RhView_GetCurView(&view);
+    if (!RhView_PushStack())
+        return 0;
+
+    view.targetZ = func_001A6C60(view.targetX * view.targetX + view.targetZ * view.targetZ);
+    view.targetX = 0.0f;
+    RhGeom_NormalizeVector(&view.targetX);
+    view.eyeX = -view.targetX * 100.0f;
+    view.eyeY = -view.targetY * 100.0f - 25.0f;
+    view.eyeZ = -view.targetZ * 100.0f;
+    view.roll = 0;
+    RhView_Modify(&view);
+
+    Vec_001B3790 intensity;
+    SzModel_GetIntensity(slot, &intensity.x);
+    Vec_001B3790 front = intensity;
+    front.z = 1.0f;
+    SzModel_SetIntensity(slot, &front.x);
+    const Source_001B3790 *ink = &((const Source_001B3790 *)sideColors_2)[hud->side];
+    const uint32_t background = 0xff000000u | ((u32)ink->r << 16) | ((u32)ink->g << 8) | ink->b;
+    const int rotation[3] = {D_002912D0.w[0], RotY, D_002912D0.w[2]};
+    const int status = record(slot, rotation, background, context);
+    SzModel_SetIntensity(slot, &intensity.x);
+
+    RhView_PopStack();
+    RhView_GetCurView(&view);
+    RhView_Modify(&view);
+    if (status >= 0)
+        RotY = (s32)((u32)RotY + 0x200u);
+    return status;
+}
+#endif
 
 /* Draws a small 3D board piece of `card` in a window, rendered into a texture. */
 s32 lSzDuel_DrawWindow_FieldPiece_Pipe(s32 start, s32 colorIndex, s32 card, s32 x, s32 y, f32 scale) {

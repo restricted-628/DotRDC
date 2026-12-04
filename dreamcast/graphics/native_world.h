@@ -36,6 +36,15 @@ typedef struct {
      * Other errors stop teardown with the surviving custody intact.
      * It also runs when an installed owner has no recorded frames. */
     int (*close)(void);
+    /* Optional preparation of the next private frame, before capture.
+     * The applied game view and one authored actor update belong to this
+     * frame. Retain the resulting snapshot across -EAGAIN. Display pumps
+     * SzFile and yields between retries without another game act, new view
+     * or capture call. Return zero after media and upload retirement, or a
+     * terminal negative errno. A retry must progress through the file pump
+     * or a device already submitted, independently of this frame's flip.
+     * No bank, fades or display ticket exists until capture succeeds. */
+    int (*prepare)(int mode);
 } dotr_native_world_renderer_t;
 
 enum dotr_world_list {

@@ -1,6 +1,10 @@
 /* The duel screen, part 7 of 12: hand actions, turns, card sessions, card nodes, card drawing and cursors. Starts where it does for the compiler (see README, How the files are split). */
 
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/duel_card_draw.h"
+#include <errno.h>
+#endif
 
 /* Fills side `side`'s hand at the start of its turn: lays out the cards it holds and, if `draw`, draws up to five
    (with the destiny draw). */
@@ -1715,6 +1719,20 @@ struct Draw_001DA7F0_s {
     u8 unused83b : 2;
 };
 
+#ifdef DOTR_DREAMCAST
+static enum dotr_duel_card_face card_face_route(const Card_001DA7F0 *card, s32 mode) {
+    if (!card)
+        return DOTR_CARD_BLANK;
+    const bool hidden = SzGame_GetMenuNum(0x1E) != 0 && mode == 1 &&
+                        lSzDuel_IsUnitHide((void *)card) != 0;
+    if (card->id >= 0x356 && card->owner <= 1)
+        return DOTR_CARD_BACK;
+    if (hidden)
+        return DOTR_CARD_CONCEALED;
+    return card->id >= 0x356 || card->id == 0x29F ? DOTR_CARD_BLANK : DOTR_CARD_FACE;
+}
+#endif
+
 /* Renders card `arg1` into its texture: frame, picture, name, attribute, level, attack and defence (or its back). */
 s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
 #ifndef DOTR_DREAMCAST
@@ -1817,6 +1835,13 @@ s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
         arg0 = (s32)RhBase_ClearRenderFrame((u8 *)arg0, 0);
         game->flags.card = arg2->large;
     }
+#ifdef DOTR_DREAMCAST
+    const enum dotr_duel_card_face face = card_face_route((const Card_001DA7F0 *)arg1, mode);
+    back = face == DOTR_CARD_BACK;
+    hide = face == DOTR_CARD_CONCEALED;
+    if (face == DOTR_CARD_BLANK)
+        cardId = -1;
+#else
     if (cardId >= 0x356) {
         if (((Card_001DA7F0 *)arg1)->owner <= 1) {
             back = 1;
@@ -1830,6 +1855,7 @@ s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
     if (SzGame_GetMenuNum(0x1E) != 0 && mode == 1 && arg1 != 0) {
         hide = lSzDuel_IsUnitHide((void *)arg1);
     }
+#endif
     if (back) {
         entry = &D_0028FF30[large][((Card_001DA7F0 *)arg1)->owner + 8];
         arg0 = lSzDuel_SetupCardTexture(arg0, 8);
@@ -2029,6 +2055,102 @@ typedef struct Data_001DBC40 {
     s16 count : 12;
     s16 unused : 4;
 } Data_001DBC40;
+
+#ifdef DOTR_DREAMCAST
+typedef struct {
+    f32 clip[4];
+    u64 xyz;
+    u8 rgba[4];
+    f32 weight, u, v;
+    u8 unused[8];
+} DotrCardProjectedNode;
+_Static_assert(sizeof(DotrCardProjectedNode) == 0x30, "authored projected vertex");
+
+static int capture_card_material(const Card_001DA7F0 *card, const Draw_001DA7F0 *draw,
+                                 dotr_duel_card_material_t *out) {
+    const enum dotr_duel_card_face face = card_face_route(card, SzGame_GetMode(1));
+    *out = (dotr_duel_card_material_t){
+        .face = face, .skin = 7, .large = draw->large != 0,
+        .picture = UINT16_MAX, .alternate_picture = UINT16_MAX, .name = UINT16_MAX,
+        .tint_mode = draw->blend, .tint = {draw->r, draw->g, draw->b, draw->a},
+    };
+    if (face == DOTR_CARD_BLANK)
+        return 0;
+    if (face == DOTR_CARD_CONCEALED || face == DOTR_CARD_BACK) {
+        out->skin = 8 + card->owner;
+        return 0;
+    }
+    const unsigned type = card->kind >> 5;
+    out->skin = type;
+    out->picture = card->id;
+    /* Both identities are recorded. The native texture owner selects the
+     * alternate only when that exact picture is resident. */
+    const int alternate = SzData_ExchSpecial(card->owner, card->id);
+    if (alternate >= 0 && alternate < 871)
+        out->alternate_picture = alternate;
+    out->name = SzDuel_GetMsgName(card->id);
+    out->attribute = SzDuel_Kind2Attr(type, card->attr);
+    const int level = SzDuel_GetUnitLevel2((void *)card, 0);
+    if (level < 0 || level > 12)
+        return -ERANGE;
+    out->level = level;
+    if (type == 0) {
+        if (SzDuel_GetUnitConstEffect2((void *)card, 0) != NULL)
+            out->skin = 6;
+        out->show_stats = 1;
+        const unsigned p1 = card->flags.alt ? card->atk1 : card->atk0;
+        const unsigned p2 = card->flags.alt ? card->def1 : card->def0;
+        const int addr = (s32)card;
+        int atk = Ta_GetParamOfs(addr, p1, p2, 1) + SzDuel_GetUnitAP2((void *)card, 0);
+        int def = Ta_GetParamOfs(addr, p1, p2, 0) + SzDuel_GetUnitDP2((void *)card, 0);
+        out->attack = atk < 0 ? 0 : atk > 9999 ? 9999 : atk;
+        out->defense = def < 0 ? 0 : def > 9999 ? 9999 : def;
+    }
+    return 0;
+}
+
+static unsigned card_rgba8(unsigned value) {
+    return value < 128 ? (value * 255u + 64u) >> 7 : 255;
+}
+
+int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+    if (!node || !out)
+        return -EINVAL;
+    const Data_001DBC40 *data = node;
+    const int count = data->count;
+    if (count < 3)
+        return count < 0 ? -EBADMSG : 0;
+    if (!data->packets || count > DOTR_CARD_CORNERS)
+        return -EBADMSG;
+    const DotrCardProjectedNode *vertices = (const void *)data->packets;
+    dotr_duel_card_draw_t next = {.count = (uint8_t)count};
+    const int status = capture_card_material(source, node, &next.material);
+    if (status < 0)
+        return status;
+
+    s32 center_x, center_y;
+    RhBase_GetScreenCenter(&center_x, &center_y);
+    for (int i = 0; i < count; ++i) {
+        const DotrCardProjectedNode *v = &vertices[i];
+        if (!(v->clip[3] > 0.0f) || !__builtin_isfinite(v->clip[3]) ||
+            !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
+            return -ERANGE;
+        const unsigned r = card_rgba8(data->update ? data->red : v->rgba[0]);
+        const unsigned g = card_rgba8(data->update ? data->green : v->rgba[1]);
+        const unsigned b = card_rgba8(data->update ? data->blue : v->rgba[2]);
+        const unsigned a = card_rgba8(data->update ? data->alpha : v->rgba[3]);
+        next.corners[i] = (dotr_duel_card_corner_t){
+            .x = (s16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
+            .y = (s16)(v->xyz >> 16) * (1.0f / 16.0f) - center_y + 240.0f,
+            .reciprocal_w = 1.0f / v->clip[3],
+            .u = v->u * 512.0f, .v = v->v * 512.0f,
+            .argb = a << 24 | r << 16 | g << 8 | b,
+        };
+    }
+    *out = next;
+    return 1;
+}
+#endif
 
 /* Renders card `card` as described by `draw` (SzDuel_SetupCard_Pipe). */
 s32 SzDuel_SetupCard2_Pipe(s32 packet, s32 card, void *draw) {

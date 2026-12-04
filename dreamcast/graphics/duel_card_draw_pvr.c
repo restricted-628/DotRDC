@@ -1,0 +1,83 @@
+#include "duel_card_draw_pvr.h"
+
+#include <errno.h>
+#include <string.h>
+
+int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                       bool large, pvr_list_t list, bool depth_write) {
+    if(!out || !canvas || !canvas->vram || (list != PVR_LIST_PT_POLY && list != PVR_LIST_TR_POLY))
+        return -EINVAL;
+    const unsigned width = large ? 256 : 128;
+    const unsigned height = large ? 512 : 256;
+    if(canvas->width != width || canvas->height != height ||
+       (canvas->format != PVR_TXR_SURFACE_ARGB1555 && canvas->format != PVR_TXR_SURFACE_ARGB4444))
+        return -ENOTSUP;
+
+    pvr_poly_cxt_t context;
+    pvr_poly_cxt_txr(&context, list, pvr_txr_surface_pvr_format(canvas), width, height,
+                     canvas->vram, PVR_FILTER_BILINEAR);
+    context.gen.culling = PVR_CULLING_NONE;
+    context.gen.fog_type = PVR_FOG_DISABLE;
+    context.txr.uv_clamp = PVR_UVCLAMP_UV;
+    context.txr.env = PVR_TXRENV_MODULATEALPHA;
+    context.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    context.depth.write = depth_write ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
+    const dotr_duel_card_binding_t next = {
+        .inv_width = 1.0f / width, .inv_height = 1.0f / height,
+        .content_width = large ? 256 : 120, .content_height = large ? 368 : 180,
+        .list = list,
+    };
+    *out = next;
+    pvr_poly_compile(&out->header, &context);
+    return 0;
+}
+
+static float clamp_card_uv(float input, float limit) {
+    if(input < 0.0f)
+        return 0.0f;
+    return input > limit ? limit : input;
+}
+
+int dotr_duel_card_append(const dotr_duel_card_draw_t *card,
+                          const dotr_duel_card_binding_t *binding,
+                          void *packets, size_t capacity, size_t *written) {
+    if(!card || !binding || !packets || !written || *written > capacity ||
+       (((uintptr_t)packets | *written) & 31u) ||
+       card->count > DOTR_CARD_CORNERS ||
+       binding->content_width != (card->material.large ? 256 : 120))
+        return -EINVAL;
+    if(card->count < 3)
+        return 0;
+    const size_t used = sizeof(binding->header) + card->count * sizeof(pvr_vertex_t);
+    if(used > capacity - *written)
+        return -ENOSPC;
+
+    _Alignas(32) pvr_vertex_t strip[DOTR_CARD_CORNERS];
+    unsigned next_left = 0;
+    unsigned next_right = card->count - 1;
+    for(unsigned i = 0; i < card->count; ++i) {
+        /* Convert the authored convex fan boundary to a single strip,
+         * alternating between its two edges after the leading pair. */
+        const unsigned index = (i && !(i & 1)) ? next_right-- : next_left++;
+        const dotr_duel_card_corner_t *v = &card->corners[index];
+        if(!(v->reciprocal_w > 0) || !__builtin_isfinite(v->reciprocal_w) ||
+           !__builtin_isfinite(v->x) || !__builtin_isfinite(v->y) ||
+           !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
+            return -ERANGE;
+        if(binding->list == PVR_LIST_PT_POLY && (v->argb >> 24) != 255)
+            return -ENOTSUP;
+        strip[i] = (pvr_vertex_t){
+            .flags = i + 1 == card->count ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = v->x, .y = v->y, .z = v->reciprocal_w,
+            .u = clamp_card_uv(v->u, binding->content_width) * binding->inv_width,
+            .v = clamp_card_uv(v->v, binding->content_height) * binding->inv_height,
+            .argb = v->argb,
+        };
+    }
+
+    uint8_t *out = (uint8_t *)packets + *written;
+    memcpy(out, &binding->header, sizeof(binding->header));
+    memcpy(out + sizeof(binding->header), strip, card->count * sizeof(*strip));
+    *written += used;
+    return 0;
+}
