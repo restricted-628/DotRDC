@@ -9,11 +9,12 @@ import sys
 GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
             "gallery_texture", "title_assets", "picture_draw", "model_texture_motion",
             "title_draw", "title_rose_mesh", "title_rose_light", "title_rose_layers",
-            "title_media", "title_room", "loading_draw", "loading_room")
+            "title_media", "title_room", "loading_draw", "loading_room",
+            "duel_window_assets", "duel_window_media", "duel_window_icon")
 STORAGE = ("card_frame_io", "card_text_io", "model_range", "vram_read",
            "gallery_queue", "gallery_window", "title_io", "starter_portraits",
            "gallery_details", "gallery_reincarnation", "gallery_texture_source",
-           "monster_viewer")
+           "monster_viewer", "duel_hud_io")
 MATH = ("model_draw_bounds", "model_palette", "model_point", "model_strip",
         "model_vertex", "practice_field_math", "practice_projection")
 

@@ -15,8 +15,8 @@ PAGE = 8192
 RECORDS = {6: 1038176, 7: 1105616}
 
 
-def source_word(data, record, x, y):
-    """Read one CSM1 color from the original page-sized transfer packets."""
+def source_index(data, record, x, y):
+    """Read one index from the original 256-wide, page-sized GS transfers."""
     page = (y // 64) * 2 + x // 128
     x, y = x % 128, y % 64
     block = (y & ~15) * 128 + (x & ~15) * 2
@@ -24,7 +24,12 @@ def source_word(data, record, x, y):
     swap = ((y + 2) >> 2 & 1) * 4
     byte = ((y >> 1) & 1) + ((x >> 2) & 2)
     offset = block + swizzled_y * 256 + ((x + swap) & 7) * 4 + byte
-    index = data[record + 1136 + page * (96 + PAGE) + 96 + offset]
+    return data[record + 1136 + page * (96 + PAGE) + 96 + offset]
+
+
+def source_word(data, record, x, y):
+    """Resolve a CSM1 color from its original index."""
+    index = source_index(data, record, x, y)
     csm1 = (index & ~24) | ((index & 8) << 1) | ((index & 16) >> 1)
     return struct.unpack_from("<H", data, record + 624 + 2*csm1)[0]
 
