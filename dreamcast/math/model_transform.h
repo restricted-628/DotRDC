@@ -7,16 +7,9 @@
 static shz_vec4_t project(const float matrix[4][4], shz_vec4_t v)
 {
 #if SHZ_BACKEND == SHZ_SH4
-    /* Joint palettes and method parameters guarantee float alignment.
-       The SH4ZAM matrix type requires eight-byte alignment. */
-    shz_mat4x4_t aligned;
-    const shz_mat4x4_t *transform;
-    if (((uintptr_t)matrix & (_Alignof(shz_mat4x4_t) - 1u)) == 0) {
-        transform = (const void *)matrix;
-    } else {
-        __builtin_memcpy(&aligned, matrix, sizeof(aligned));
-        transform = &aligned;
-    }
+    /* Native joint and method types guarantee the matrix alignment. */
+    _Static_assert(_Alignof(shz_mat4x4_t) == 8, "SH4ZAM matrix alignment");
+    const shz_mat4x4_t *transform = (const void *)matrix;
     return shz_mat4x4_transform_vec4(transform, v);
 #else
     shz_vec4_t c0, c1, c2, c3;

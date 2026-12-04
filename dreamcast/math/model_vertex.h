@@ -5,9 +5,10 @@
 #include <stddef.h>
 
 /* Column-major joint transforms. Prepare the RGB columns by applying
- * the selected directional-light matrix to the joint's normal basis. */
+ * the selected directional-light matrix to the joint's normal basis.
+ * Native palette producers allocate this type with its declared alignment. */
 typedef struct {
-    float position[4][4];
+    _Alignas(8) float position[4][4];
     float normal_rgb[3][3];
 } dotr_model_joint_t;
 
@@ -32,7 +33,7 @@ typedef struct {
     bool height_fog;
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
-    float view_to_screen[4][4];
+    _Alignas(8) float view_to_screen[4][4];
     float screen_to_world_y[4];
 } dotr_model_nonpoint_t;
 
@@ -61,7 +62,7 @@ typedef struct {
     bool clipped;
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
-    float view_to_screen[4][4];
+    _Alignas(8) float view_to_screen[4][4];
     dotr_model_point_light_t light;
 } dotr_model_point_t;
 

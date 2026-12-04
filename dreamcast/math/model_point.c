@@ -16,7 +16,10 @@ bool dotr_model_prepare_point_light(dotr_model_point_light_t *out,
 
     shz_vec4_t world = shz_vec4_init(world_position[0], world_position[1],
                                       world_position[2], world_position[3]);
-    shz_vec4_t view = project(world_to_view, world);
+    /* This once-per-light call also accepts a plain float matrix. */
+    shz_mat4x4_t camera;
+    __builtin_memcpy(&camera, world_to_view, sizeof(camera));
+    shz_vec4_t view = project((const float (*)[4])&camera, world);
     if (!__builtin_isfinite(view.x) || !__builtin_isfinite(view.y) ||
         !__builtin_isfinite(view.z))
         return false;
