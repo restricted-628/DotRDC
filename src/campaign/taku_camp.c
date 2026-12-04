@@ -4,6 +4,8 @@
 #include "campaign.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/campaign_draw.h"
+#include <errno.h>
 #define CAMP_EE(...)
 #define CAMP_WORD(p) ((s32)(p))
 #define CAMP_STORAGE(name) __asm__("_" #name)
@@ -1317,6 +1319,34 @@ typedef union {
 
 extern Rotation_0022A020 D_0029ABB0;
 
+#ifdef DOTR_DREAMCAST
+int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) {
+    if (!draw)
+        return -EINVAL;
+    Rotation_0022A020 rotation = D_0029ABB0;
+    rotation.axis[1] = campaignWork.stoneSpin;
+    for (unsigned slot = 34; slot <= 43; ++slot) {
+        const int *override = campaignWork.cameraMode == 1 ? rotation.axis : NULL;
+        const int status = draw(context, slot, override);
+        if (status != 0)
+            return status < 0 ? status : -EIO;
+    }
+    SzModel_SetDrawFlag(30, 0);
+    SzModel_SetDrawFlag(31, 0);
+    return 0;
+}
+
+static int legacy_stone_model(void *context, unsigned slot, const int rotation[3]) {
+    s32 *packet = context;
+    *packet = SzModel_Draw_Pipe(*packet, slot, 0, (s32)rotation, 0, 0, 0);
+    return 0;
+}
+
+s32 Taku_Camp_STONE(s32 packet) {
+    dotr_campaign_capture_stone(legacy_stone_model, &packet);
+    return packet;
+}
+#else
 /* Draws the stone in the middle of the campaign map, turning. (original: Taku_Camp_STON) */
 s32 Taku_Camp_STONE(s32 packet) {
     Rotation_0022A020 rotation;
@@ -1340,6 +1370,7 @@ s32 Taku_Camp_STONE(s32 packet) {
     }
     return packet;
 }
+#endif
 
 extern s16 CutSceneNumber;
 

@@ -55,6 +55,13 @@ int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity);
 
+/* The campaign owner has verified the authored node spheres against the
+ * admitted skeleton and holds them with the other model backing. */
+int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
+    const dotr_practice_model_asset_t *asset, const dotr_model_node_sphere_t *spheres,
+    size_t sphere_count, const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
+    const pvr_poly_hdr_t **materials, size_t strip_capacity);
+
 /* Bind verified weighted skin and an authored board pivot. The stage
  * working sample array is unused on this base-model path. */
 int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,

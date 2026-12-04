@@ -10,6 +10,9 @@ static int cloudPairStartError;
 #endif
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/campaign_draw.h"
+#include <errno.h>
+#include <stdbool.h>
 #define CAMP_EE(decl)
 #define CAMP_DATA(name) __asm__("_" #name)
 #define CAMP_PTR(value) ((void *)(value))
@@ -711,15 +714,44 @@ void TkCamp_Draw_After(void) {
     }
 }
 
+#ifdef DOTR_DREAMCAST
+static bool campaign_uses_stone(int scene, int event, int step) {
+    if (scene < 0x2710)
+        return false;
+    switch (event) {
+        case 0x2B98: return step >= 2;
+        case 0x2B9A: return step < 9;
+        case 0x2BAC: return step >= 2;
+        case 0x2F64: return step < 10;
+        case 0x2F76: return step > 1;
+        case 0x2AF8:
+        case 0x2BAE:
+        case 0x2BB0:
+        case 0x2EE0:
+        case 0x2F62:
+        case 0x2F78:
+        case 0x2F7A:
+        case 0x2F7C:
+            return true;
+        default:
+            return event < 0x2AF8;
+    }
+}
+#endif
+
 /* Draws the campaign map into the packet. */
 s32 TkCamp_Draw_Pipe(s32 packet) {
     extern s16 CutSceneNumber;
     extern s32 Taku_Camp_3D();
     CAMP_EE(extern s32 Taku_Camp_Clouds();)
     u8 *rec;
-    s32 v;
+    CAMP_EE(s32 v;)
 
     rec = (u8 *)&campaignState;
+#ifdef DOTR_DREAMCAST
+    packet = campaign_uses_stone(CutSceneNumber, *(s16 *)(rec + 0xC2), campaignWork.eventStep)
+        ? Taku_Camp_STONE(packet) : Taku_Camp_3D(packet);
+#else
     if (CutSceneNumber >= 0x2710) {
         v = *(s16 *)(rec + 0xC2);
         switch (v) {
@@ -779,6 +811,7 @@ s32 TkCamp_Draw_Pipe(s32 packet) {
     } else {
         packet = Taku_Camp_3D(packet);
     }
+#endif
     if (*(s16 *)(rec + 0xC2) >= 0x2710) {
         packet = CAMP_WORD(Taku_Camp_Clouds(CAMP_PTR(packet)));
     }
@@ -4540,13 +4573,17 @@ extern Packet_00226120 D_0029AB80;
 #pragma opt_dead_assignments reset
 
 /* Draws the clouds drifting over the campaign map. (original: Taku_Camp_Kumo) */
+#ifdef DOTR_DREAMCAST
+static bool campaign_cloud_quad(Packet_00226120 *out) {
+#else
 void *Taku_Camp_Clouds(void *packetIn) {
+#endif
     CAMP_EE(extern void *Taku_G4_Set();)
     s8 *context = &campaignState;
-    u8 *slot = &campaignCoord;
+    CAMP_EE(u8 *slot = &campaignCoord;)
     Packet_00226120 packet = D_0029AB80;
     s16 state;
-    s16 i;
+    CAMP_EE(s16 i;)
 
     if (CutSceneNumber == 0x2724 && campaignWork.eventStep < 6) {
         packet.depth = -10;
@@ -4644,12 +4681,56 @@ void *Taku_Camp_Clouds(void *packetIn) {
         } else {
             packet.a0 = packet.a1 = packet.a2 = packet.a3 =
                 (campaignWork.cloudCover << 7) >> 12;
+#ifdef DOTR_DREAMCAST
+            *out = packet;
+            return true;
+#else
             packetIn = CAMP_PTR(Taku_G4_Set(packetIn, &packet, 0, 0));
+#endif
         }
     }
 
+#ifdef DOTR_DREAMCAST
+    return false;
+#else
     Taku_Coord_Set(slot);
     for (i = 0; i < 16; i++) {
     }
     return packetIn;
+#endif
 }
+
+#ifdef DOTR_DREAMCAST
+void *Taku_Camp_Clouds(void *packetIn) {
+    Packet_00226120 packet;
+    if (campaign_cloud_quad(&packet))
+        packetIn = CAMP_PTR(Taku_G4_Set(packetIn, &packet, 0, 0));
+    Taku_Coord_Set(&campaignCoord);
+    return packetIn;
+}
+
+int dotr_campaign_capture_opening(dotr_campaign_stone_draw_t draw, void *context,
+                                 dotr_campaign_cloud_t *cloud) {
+    if (!draw || !cloud)
+        return -EINVAL;
+    if (campaignMoveDone != 0) {
+        *cloud = (dotr_campaign_cloud_t){0};
+        return 0;
+    }
+    const s16 event = D_00299E10_b.ticks;
+    if ((event != 0x2724 && event != 0x2738) ||
+        !campaign_uses_stone(CutSceneNumber, event, campaignWork.eventStep))
+        return -ENOTSUP;
+    const int status = dotr_campaign_capture_stone(draw, context);
+    if (status < 0)
+        return status;
+    *cloud = (dotr_campaign_cloud_t){0};
+    Packet_00226120 packet;
+    if (campaign_cloud_quad(&packet)) {
+        __builtin_memcpy(cloud->rgba, &packet.r0, sizeof(cloud->rgba));
+        cloud->depth = 0xFFFFF8 + packet.depth;
+    }
+    Taku_Coord_Set(&campaignCoord);
+    return 0;
+}
+#endif
