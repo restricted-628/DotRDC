@@ -11,6 +11,10 @@
 #include <fcntl.h>
 #include "dreamcast/scanout.h"
 
+#ifdef DOTR_VMU_LZ4
+#include <lz4.h>
+#endif
+
 #ifdef __sh__
 #include <kos/init.h>
 /* Load and execute the game's overlays in directly mapped P1 RAM. */
@@ -35,17 +39,81 @@ static maple_device_t *save_device(int port) {
     maple_device_t *d=maple_enum_dev(port,1);
     return d && (d->info.functions&MAPLE_FUNC_MEMCARD) ? d : NULL;
 }
+
+static unsigned vms_blocks(size_t payload_bytes) {
+    return (sizeof(vmu_hdr_t)+payload_bytes+VMUFS_BLOCK_SIZE-1)/VMUFS_BLOCK_SIZE;
+}
+
+#ifdef DOTR_VMU_LZ4
+enum { VMS_LZ4_HEADER = 8 };
+static const char vms_lz4_magic[]="DRL1";
+
+/* DRL1: four magic bytes, the little-endian inner DRS length, then
+ * one LZ4 Block. Only store it if the new VMS needs fewer blocks. */
+static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
+    size_t limit=(vms_blocks(*length)-1)*VMUFS_BLOCK_SIZE;
+    if(limit<=sizeof(vmu_hdr_t)+VMS_LZ4_HEADER) return NULL;
+    size_t capacity=limit-sizeof(vmu_hdr_t)-VMS_LZ4_HEADER;
+    uint8_t *packed=malloc(VMS_LZ4_HEADER+capacity);
+    if(!packed) return NULL;
+
+    size_t state_bytes=(size_t)LZ4_sizeofState();
+    void *state=aligned_alloc(8,(state_bytes+7)&~(size_t)7);
+    if(!state) {
+        free(packed);
+        return NULL;
+    }
+    int bytes=LZ4_compress_fast_extState(state,(const char *)payload,
+                    (char *)packed+VMS_LZ4_HEADER,(int)*length,(int)capacity,1);
+    free(state);
+    if(bytes<=0) {
+        free(packed);
+        return NULL;
+    }
+    memcpy(packed,vms_lz4_magic,4);
+    for(unsigned i=0;i<4;i++) packed[4+i]=(uint8_t)(*length>>(8*i));
+    *length=VMS_LZ4_HEADER+(size_t)bytes;
+    return packed;
+}
+#endif
+
+static uint8_t *prepare_vms_payload(const uint8_t *record,size_t *length) {
+    if(!*length) return NULL;
+    uint8_t *payload=malloc(*length);
+    if(!payload) return NULL;
+    if(dotr_save_encode(record,payload,*length)!=*length) {
+        free(payload);
+        return NULL;
+    }
+#ifdef DOTR_VMU_LZ4
+    uint8_t *packed=compress_vms_payload(payload,length);
+    if(packed) {
+        free(payload);
+        return packed;
+    }
+#endif
+    return payload;
+}
+
 unsigned dotr_vms_blocks(const uint8_t *record) {
-    size_t n=dotr_save_encode(record,NULL,0);
-    return n ? (sizeof(vmu_hdr_t)+n+511)/512 : 0;
+    size_t length=dotr_save_encode(record,NULL,0);
+    if(!length) return 0;
+#ifdef DOTR_VMU_LZ4
+    if(vms_blocks(length)>1) {
+        uint8_t *payload=prepare_vms_payload(record,&length);
+        if(!payload) return 0;
+        free(payload);
+    }
+#endif
+    return vms_blocks(length);
 }
 int dotr_vms_fits(int port,const uint8_t *record) {
-    unsigned blocks=dotr_vms_blocks(record);
     maple_device_t *d=save_device(port);
     vmufs_volume_info_t v;
-    if(!blocks || !d || vmufs_get_volume_info(d,&v)<0 ||
+    if(!d || vmufs_get_volume_info(d,&v)<0 ||
        (v.state!=VMUFS_VOLUME_READY && v.state!=VMUFS_VOLUME_DEGRADED)) return -1;
-    return v.validation.free_blocks>=blocks;
+    unsigned blocks=dotr_vms_blocks(record);
+    return blocks ? v.validation.free_blocks>=blocks : -1;
 }
 int dotr_vms_exists(int port) {
     maple_device_t *d=save_device(port);
@@ -55,6 +123,36 @@ int dotr_vms_exists(int port) {
     if(vmufs_get_file_info(d,save_name,&entry)==0) return 1;
     return errno==ENOENT ? 0 : -1;
 }
+
+static int decode_vms_payload(const uint8_t *payload,size_t length,
+                              uint8_t *scratch,const uint8_t *expected) {
+#ifdef DOTR_VMU_LZ4
+    uint8_t *unpacked=NULL;
+    if(length>=4 && !memcmp(payload,vms_lz4_magic,4)) {
+        if(length<=VMS_LZ4_HEADER || length>DOTR_SAVE_MAX) return 0;
+        uint32_t decoded_length=0;
+        for(unsigned i=0;i<4;i++) decoded_length|=(uint32_t)payload[4+i]<<(8*i);
+        if(decoded_length<5 || decoded_length>DOTR_SAVE_MAX) return 0;
+        unpacked=malloc(decoded_length);
+        if(!unpacked) return 0;
+        int n=LZ4_decompress_safe((const char *)payload+VMS_LZ4_HEADER,
+                    (char *)unpacked,(int)(length-VMS_LZ4_HEADER),(int)decoded_length);
+        if(n!=(int)decoded_length) {
+            free(unpacked);
+            return 0;
+        }
+        payload=unpacked;
+        length=decoded_length;
+    }
+#endif
+    int ok=expected ? dotr_save_matches(payload,length,expected)
+                    : dotr_save_decode(payload,length,scratch);
+#ifdef DOTR_VMU_LZ4
+    free(unpacked);
+#endif
+    return ok;
+}
+
 static int read_record(maple_device_t *d,uint8_t *scratch,const uint8_t *expected) {
     void *file=NULL;
     int bytes=0, ok=0;
@@ -62,8 +160,7 @@ static int read_record(maple_device_t *d,uint8_t *scratch,const uint8_t *expecte
     if(!d || (!scratch && !expected) || vmufs_read(d,save_name,&file,&bytes)<0) return 0;
     if(bytes>0 && vmu_pkg_parse(file,(size_t)bytes,&pkg)==0 &&
        !strcmp(pkg.app_id,save_id) && pkg.data_len>0)
-        ok=expected ? dotr_save_matches(pkg.data,(size_t)pkg.data_len,expected)
-                    : dotr_save_decode(pkg.data,(size_t)pkg.data_len,scratch);
+        ok=decode_vms_payload(pkg.data,(size_t)pkg.data_len,scratch,expected);
     free(file);
     return ok;
 }
@@ -94,7 +191,7 @@ int dotr_vms_write(int port,const uint8_t *record,const uint8_t *old) {
         if(!read_record(d,NULL,old)) return -1;
     }
     size_t len=dotr_save_encode(record,NULL,0);
-    uint8_t *payload=malloc(len);
+    uint8_t *payload=prepare_vms_payload(record,&len);
     if(!payload) return -1;
     vmu_pkg_t pkg={0};
     strcpy(pkg.app_id,save_id);
@@ -102,7 +199,7 @@ int dotr_vms_write(int port,const uint8_t *record,const uint8_t *old) {
     strcpy(pkg.desc_long,"Duelists of the Roses");
     pkg.data=payload; pkg.data_len=(int)len;
     int bytes=0;
-    int built=dotr_save_encode(record,payload,len)==len && vmu_pkg_build(&pkg,&save_file,&bytes)==0;
+    int built=vmu_pkg_build(&pkg,&save_file,&bytes)==0;
     free(payload);
     if(!built) return -1;
     save_req=vmufs_write_async(d,save_name,save_file,bytes,old?VMUFS_OVERWRITE:0,NULL,NULL);
