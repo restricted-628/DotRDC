@@ -456,6 +456,53 @@ extern Color_001AE5F0 D_00291108;
 extern Vector_001AE5F0 D_00291110;
 extern u16 D_00318116;
 
+#ifdef DOTR_DREAMCAST
+enum { FIELD_SIDE = 7, FIELD_CELLS = 49, FIELD_KINDS = 10 };
+
+typedef struct {
+    f32 position[4];
+    s16 height;
+    u8 kind, next;
+} FieldPlacement;
+
+static FieldPlacement field_placements[FIELD_CELLS];
+static u8 first_placement[FIELD_KINDS];
+static int field_placements_ready;
+
+/* Cache world placements only. Camera, lighting, filters and sampled surfaces
+ * belong to the draw. Field actions can write boardSquares directly. */
+static void prepare_field_placements(void) {
+    int regroup = !field_placements_ready;
+    for (int row = 0; row < FIELD_SIDE; ++row) {
+        for (int col = 0; col < FIELD_SIDE; ++col) {
+            const MapInfo *cell = &boardSquares[row][col];
+            FieldPlacement *p = &field_placements[row * FIELD_SIDE + col];
+            if (!field_placements_ready || p->height != cell->fieldRate) {
+                p->height = cell->fieldRate;
+                SzDuel_CalcUnitPos(col, row, cell->fieldRate, p->position);
+            }
+            if (p->kind != cell->field) {
+                p->kind = cell->field;
+                regroup = 1;
+            }
+        }
+    }
+    if (regroup) {
+        /* Prepend backwards so each kind replays in original row-major order. */
+        for (int kind = 0; kind < FIELD_KINDS; ++kind)
+            first_placement[kind] = FIELD_CELLS;
+        for (int i = FIELD_CELLS - 1; i >= 0; --i) {
+            FieldPlacement *p = &field_placements[i];
+            if (p->kind < FIELD_KINDS) {
+                p->next = first_placement[p->kind];
+                first_placement[p->kind] = i;
+            }
+        }
+    }
+    field_placements_ready = 1;
+}
+#endif
+
 /* Draws the duel board: its squares and their colours, the movable-square highlights and the box cursor. */
 s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     extern s32 SzDuel_DrawBoxCursor_Pipe();
@@ -621,14 +668,33 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     }
     {
         s32 id;
+#ifdef DOTR_DREAMCAST
+        int prepared = 0;
+#else
         u8 *tile;
         s32 row;
         s32 col;
+#endif
         s32 kind;
         kind = 0;
         do {
             id = kind + 0x4A;
             if (SzModel_IsModelDisp(id) != 0) {
+#ifdef DOTR_DREAMCAST
+                if (!prepared) {
+                    prepare_field_placements();
+                    prepared = 1;
+                }
+                for (unsigned i = first_placement[kind]; i < FIELD_CELLS; i = field_placements[i].next) {
+                    if (color && player[0x33D] == i % FIELD_SIDE && player[0x33E] == i / FIELD_SIDE)
+                        continue;
+                    const FieldPlacement *p = &field_placements[i];
+                    __builtin_memcpy(position, p->position, sizeof(position));
+                    if (p->height > 0)
+                        packet = SzDuel_DrawBoxCursor_Pipe(packet, position, NULL, 1);
+                    packet = SzModel_DrawWithOutCalc_Pipe(packet, id, (s32)position, 0, 0, 0, 0);
+                }
+#else
                 row = 0;
                 do {
                     col = 0;
@@ -647,6 +713,7 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
                     } while (col < 7);
                     row++;
                 } while (row < 7);
+#endif
             }
             kind++;
         } while (kind < 10);
