@@ -1,32 +1,47 @@
 s32 Ex3d_RotTransPersAuto(void *points, void *work, void *transform, void *packet, f32 *arg4) {
+    enum { sprite_tags = 0x42421 }; /* RGBAQ, UV, XYZ, UV, XYZ. */
     f32 matrix[4][4];
     f32 *input = points;
     f32 *output = work;
     u8 *vertex = (u8 *)packet + 0x10;
-    u64 tags, flags;
+    u64 flags;
     s32 count = 0;
     u16 length;
     f32 sum = 0.0f;
     s32 i;
+    s32 stride = 8;
 
     __builtin_memcpy(&length, packet, sizeof(length));
-    __builtin_memcpy(&tags, (u8 *)packet + 8, sizeof(tags));
-    flags = tags;
+    __builtin_memcpy(&flags, (u8 *)packet + 8, sizeof(flags));
     if (transform == 0) {
         RhView_GetWorldScreenMatrix(matrix);
         transform = matrix;
     }
-    for (i = 0; i < length; i++, flags >>= 4) {
-        if ((flags & 0xF) == 4) {
-            input[3] = 1.0f;
-            input += 4;
-            count++;
+    if (length == 5 && flags == sprite_tags) {
+        input[3] = 1.0f;
+        input[7] = 1.0f;
+        count = 2;
+    } else {
+        for (i = 0; i < length; i++, flags >>= 4) {
+            if ((flags & 0xF) == 4) {
+                input[3] = 1.0f;
+                input += 4;
+                count++;
+            }
         }
     }
     dotr_geom_transform_batch(work, transform, points, count);
 
+    /* Read the tags again because transform scratch may overlap the packet.
+     * The sprite's two XYZ entries are at packet offsets 32 and 48. */
     __builtin_memcpy(&flags, (u8 *)packet + 8, sizeof(flags));
-    for (i = 0; i < length; i++, vertex+=8, flags >>= 4) {
+    if (length == 5 && flags == sprite_tags) {
+        length = 2;
+        flags = 0x44;
+        vertex += 16;
+        stride = 16;
+    }
+    for (i = 0; i < length; i++, vertex += stride, flags >>= 4) {
         if ((flags & 0xF) == 4) {
             f32 reciprocal = 1.0f / output[3];
             output[0] *= reciprocal;
