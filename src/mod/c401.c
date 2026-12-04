@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
+#include "dreamcast/c401_ribbon_ftrv.h"
+#endif
 #ifdef DOTR_DCO_PILOT_MEMBER
 extern u8 *dotr_dco_c401_projection_state(void);
 #endif
@@ -92,14 +95,18 @@ typedef struct {
 
 static s32 func_01E00080_c401(s32 arg0, s32 code) {
     Ctx_c401_01E00080 *g = (Ctx_c401_01E00080 *)arg0;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     extern u8 D_0030FF00[];
+#endif
     extern void func_00195108(void *, s32);
     DOTR_PS2_IMPORT(extern void *func_00202BF0(s32, s32);)
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_001F9940(s32, s32, void *);)
     extern void func_00100E00(void *, s32, s32);
     extern void func_0020BC00(void *, void *);
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     extern s32 func_002058D0(void *, void *, void *, void *, f32 *);
+#endif
     s32 ret;
     u8 *ot;
     s32 i;
@@ -108,24 +115,38 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
     s32 n;
     s32 a;
     Vec4f *p;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     f32 z0;
+#endif
     f32 u0;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     f32 y0;
     f32 y1;
+#endif
     f32 u1;
     f32 al;
     f32 sc;
     f32 sw;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     f32 z1;
+#endif
     f32 w;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     f32 x0;
     f32 x1;
+#endif
     f32 f;
     f32 t0;
     f32 t1;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
+    _Alignas(8) f32 mt[4][4];
+#else
     f32 mt[4][4];
+#endif
     f32 mt2[4][4];
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C401_FTRV)
     Vec4f q[4];
+#endif
     Light_c401_01E00080 l;
     Tex_c401_01E00080 pk __attribute__((aligned(8)));
     Spr_c401_01E00080 sp __attribute__((aligned(8)));
@@ -269,11 +290,27 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
                 k = 0;
                 if (k < n) {
                     u1 = 0.25f + u0;
-#ifdef DOTR_DREAMCAST
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
+                    dotr_c401_ribbon_vertex_t ribbon[2 * (DOTR_C401_RIBBON_SEGMENTS + 1)];
+                    const s32 phase = i * 0x15B3 + j * 0x411A;
+                    w = g->slot[i].a[j] * sc;
+                    for (s32 edge = 0; edge <= n; ++edge) {
+                        const f32 x = sw * (g->slot[i].b[j] * func_0020B480((u16)((edge << 12) + phase)));
+                        const f32 z = g->slot[i].len * (f32)edge / 32.0f;
+                        ribbon[2 * edge] = (dotr_c401_ribbon_vertex_t){.position = {x, -w + height[edge], z, 1.0f}};
+                        ribbon[2 * edge + 1] = (dotr_c401_ribbon_vertex_t){.position = {x, w + height[edge], z, 1.0f}};
+                    }
+                    dotr_c401_project_ribbon(ribbon, 2 * (n + 1), mt);
+#elif defined(DOTR_DREAMCAST)
                     x0 = sw * (g->slot[i].b[j] * func_0020B480((u16)(i * 0x15B3 + j * 0x411A)));
 #endif
                     do {
-#ifdef DOTR_DREAMCAST
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
+                    const dotr_c401_ribbon_vertex_t *vertices = &ribbon[2 * k];
+                    if (!vertices[0].screen.z || !vertices[1].screen.z ||
+                        !vertices[2].screen.z || !vertices[3].screen.z)
+                        continue;
+#elif defined(DOTR_DREAMCAST)
                     y0 = height[k];
                     y1 = height[k + 1];
 #else
@@ -312,6 +349,19 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
                     pk.v[2].t = t1;
                     pk.v[3].s = u1;
                     pk.v[3].t = t1;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
+                    depth = 0.0f;
+                    for (unsigned v = 0; v < 4; ++v) {
+                        pk.v[v].c.q = vertices[v].screen.q;
+                        pk.v[v].s *= vertices[v].screen.q;
+                        pk.v[v].t *= vertices[v].screen.q;
+                        pk.v[v].p.x = vertices[v].screen.x;
+                        pk.v[v].p.y = vertices[v].screen.y;
+                        pk.v[v].p.z = vertices[v].screen.z;
+                        depth += vertices[v].screen.w;
+                    }
+                    func_002075F0(&pk, (s32)(ot), (u32)(depth / 4.0f));
+#else
                     z0 = g->slot[i].len * (f32)k / 32.0f;
                     z1 = g->slot[i].len * (f32)(k + 1) / 32.0f;
                     w = g->slot[i].a[j] * sc;
@@ -346,6 +396,7 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
 #ifdef DOTR_DREAMCAST
                     /* The next quad starts at this quad's far edge. */
                     x0 = x1;
+#endif
 #endif
                     } while (++k < n);
                 }

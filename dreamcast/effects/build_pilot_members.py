@@ -55,7 +55,8 @@ def member_gate(name, index, data=False):
     ])
 
 
-def compile_pair(build, sdk, out, cc, slot_base, slot_bytes, c400_ftrv_headers=None):
+def compile_pair(build, sdk, out, cc, slot_base, slot_bytes, c400_ftrv_headers=None,
+                 c401_ftrv_headers=None):
     run = lambda cmd: subprocess.check_call(list(map(str, cmd)), cwd=ROOT)
     ld = cc.with_name(cc.name.removesuffix("gcc") + "ld")
     tools = sdk / "utils/kos-overlay"
@@ -78,10 +79,11 @@ def compile_pair(build, sdk, out, cc, slot_base, slot_bytes, c400_ftrv_headers=N
     run([sys.executable, "-B", tools/"project.py", "layout", manifest, out/"layout"])
     tables = []
     inputs = {}
-    if c400_ftrv_headers is not None:
-        if not (c400_ftrv_headers / "sh4zam/shz_xmtrx.h").is_file():
-            raise ValueError("supply the accepted SH4ZAM include root for C400 FTRV")
-        for path in sorted(c400_ftrv_headers.rglob("*.h")):
+    ftrv_headers = {"c400": c400_ftrv_headers, "c401": c401_ftrv_headers}
+    for headers in set(ftrv_headers.values()) - {None}:
+        if not (headers / "sh4zam/shz_xmtrx.h").is_file():
+            raise ValueError("supply the accepted SH4ZAM include root for overlay FTRV")
+        for path in sorted(headers.rglob("*.h")):
             inputs[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     for name in PAIR:
         source = ROOT/f"src/mod/{name}.c"
@@ -98,13 +100,15 @@ def compile_pair(build, sdk, out, cc, slot_base, slot_bytes, c400_ftrv_headers=N
         body, entry, gate = (out/f"{name}.{part}.o" for part in ("body", "entry", "gate"))
         extra_math = []
         body_flags = flags
-        if name == "c400" and c400_ftrv_headers is not None:
-            body_flags = [*flags, "-DDOTR_C400_FTRV"]
-            helper = ROOT / "dreamcast/math/c400_ftrv.c"
-            for path in (helper, ROOT / "include/dreamcast/c400_ftrv.h"):
+        headers = ftrv_headers[name]
+        if headers is not None:
+            body_flags = [*flags, f"-DDOTR_{name.upper()}_FTRV"]
+            leaf = "c400_ftrv" if name == "c400" else "c401_ribbon_ftrv"
+            helper = ROOT / f"dreamcast/math/{leaf}.c"
+            for path in (helper, ROOT / f"include/dreamcast/{leaf}.h"):
                 inputs[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
-            compiled = out / "c400.ftrv.o"
-            run([cc, *flags, "-Os", "-ffp-contract=off", "-isystem", c400_ftrv_headers,
+            compiled = out / f"{name}.ftrv.o"
+            run([cc, *flags, "-Os", "-ffp-contract=off", "-isystem", headers,
                  "-c", helper, "-o", compiled])
             extra_math.append(compiled)
         run([cc,*body_flags,"-c",wrapper,"-o",body])
@@ -147,7 +151,10 @@ if __name__ == "__main__":
     parser.add_argument("--slot-bytes", type=lambda s:int(s,0), required=True)
     parser.add_argument("--c400-ftrv-headers", type=Path,
                         help="opt in to C400's local FTRV kernel with the accepted SH4ZAM include root")
+    parser.add_argument("--c401-ftrv-headers", type=Path,
+                        help="select C401's ribbon batching with the accepted SH4ZAM include root")
     a = parser.parse_args()
     compile_pair(a.build.resolve(), a.sdk.resolve(), a.output.resolve(),
                  a.cc.resolve(), a.slot_base, a.slot_bytes,
-                 a.c400_ftrv_headers.resolve() if a.c400_ftrv_headers else None)
+                 a.c400_ftrv_headers.resolve() if a.c400_ftrv_headers else None,
+                 a.c401_ftrv_headers.resolve() if a.c401_ftrv_headers else None)
