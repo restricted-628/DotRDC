@@ -226,6 +226,11 @@ s32 GWithin_LimitsI(s32 value, s32 low, s32 high) {
 
 extern f32 g_rand_f[4][32][3];
 
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
+
 /* Rotates a matrix around one axis. */
 static inline void rotate_00101080(void *matrix, s32 angle, s32 axis) {
     Config_00100E00 values;
@@ -237,10 +242,26 @@ static inline void rotate_00101080(void *matrix, s32 angle, s32 axis) {
     RhGeom_RotXYZMatrix((s32)matrix, words);
 }
 
+#ifdef DOTR_DREAMCAST
+static inline __attribute__((always_inline))
+f32 random_direction_lane(void) {
+    const u32 bank = ((u32)func_0019A5C8() >> 23) & 3u;
+    const u32 row = ((u32)func_0019A5C8() >> 23) & 31u;
+    const u32 lane = ((u32)func_0019A5C8() >> 23) % 3u;
+    const f32 sign = ((u32)func_0019A5C8() & (1u << 23)) ? 1.0f : -1.0f;
+    return sign * g_rand_f[bank][row][lane];
+}
+#endif
+
 /* A random direction of length `scale` into `vector`. */
 void GSet_RandVector(void *destination, f32 scale) {
     f32 *vector = destination;
     f32 matrix[16];
+#ifdef DOTR_DREAMCAST
+    vector[0] = random_direction_lane();
+    vector[1] = random_direction_lane();
+    vector[2] = random_direction_lane();
+#else
     f32 *value;
     f32 sign;
 
@@ -255,14 +276,25 @@ void GSet_RandVector(void *destination, f32 scale) {
     value = &g_rand_f[(func_0019A5C8() >> 23) % 4][(func_0019A5C8() >> 23) % 32][(func_0019A5C8() >> 23) % 3];
     sign = 2.0f * (f32)((func_0019A5C8() >> 23) % 2) - 1.0f;
     vector[2] = sign * *value;
+#endif
     vector[3] = 1.0f;
     sceVu0ScaleVector(vector, vector, scale);
     RhGeom_UnitMatrix(matrix);
+#ifdef DOTR_DREAMCAST
+    rotate_00101080(matrix, (s32)(((u32)func_0019A5C8() >> 23) << 8), 0);
+    rotate_00101080(matrix, (s32)(((u32)func_0019A5C8() >> 23) << 8), 1);
+    rotate_00101080(matrix, (s32)(((u32)func_0019A5C8() >> 23) << 8), 2);
+#else
     rotate_00101080(matrix, (((func_0019A5C8() >> 23) % 256) << 16) >> 8, 0);
     rotate_00101080(matrix, (((func_0019A5C8() >> 23) % 256) << 16) >> 8, 1);
     rotate_00101080(matrix, (((func_0019A5C8() >> 23) % 256) << 16) >> 8, 2);
+#endif
     sceVu0ApplyMatrix(vector, matrix, vector);
 }
+
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 typedef struct Point_00101430 {
     u16 x;
