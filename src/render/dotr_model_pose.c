@@ -114,4 +114,31 @@ void dotr_model_project_palette(void *records, size_t count, const float view_to
     for (size_t i = 0; i < count; ++i, record += 112)
         dotr_multiply(record, view_to_screen, record);
 }
+
+int dotr_model_pose_volume(const dotr_model_pose_t *pose, const dotr_model_pose_node_t *nodes,
+                           const dotr_model_node_sphere_t *bounds, size_t count,
+                           const dotr_model_volume_t *volume, float translation_factor)
+{
+    int flags = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (nodes[i].flags & 0x8000)
+            continue;
+        float transform[16], view_center[4];
+        __builtin_memcpy(transform, pose[i].position_basis, sizeof(transform));
+        const float *s = pose[i].cumulative_scale;
+        float largest = s[0];
+        if (largest < s[1])
+            largest = s[1];
+        if (largest < s[2])
+            largest = s[2];
+        const float radius = bounds[i].radius * (translation_factor * largest);
+        const float local[] = {bounds[i].center[0], bounds[i].center[1], bounds[i].center[2], 1.0f};
+        for (int c = 0; c < 3; ++c)
+            for (int r = 0; r < 4; ++r)
+                transform[4*c+r] *= s[c];
+        dotr_transform(transform, local, view_center);
+        flags |= dotr_model_volume_sphere(volume, view_center, radius);
+    }
+    return flags;
+}
 #endif

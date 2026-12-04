@@ -2,6 +2,11 @@
 
 #include "common.h"
 
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/model_volume.h"
+#include "dreamcast/practice_camera_state.h"
+#endif
+
 typedef struct Entry_0020DDB0 {
     u8 pad0[0xC0];
     u8 unkC0[0x90];
@@ -604,6 +609,31 @@ void RhView_GetViewScreenMatrix(void *dst) {
 #endif
 }
 
+#ifdef DOTR_DREAMCAST
+int dotr_rhview_capture_practice(dotr_practice_camera_state_t *out) {
+    s32 gs_x, gs_y;
+    f32 inverse[4][4];
+    if (!out || viewStackIndex != 0)
+        return 0;
+
+    const Entry_0020DDB0 *view = &viewStack[0];
+    RhView_GetWorldViewMatrix(out->world_to_view);
+    RhView_GetViewScreenMatrix(out->view_to_gs);
+    __builtin_memcpy(inverse, InvertView, sizeof(inverse));
+    for (int col = 0; col < 4; ++col)
+        out->view_to_world_y[col] = inverse[col][1];
+    RhBase_GetScreenCenter(&gs_x, &gs_y);
+    out->gs_origin_x = (f32)gs_x - view->width / 2.0f;
+    out->gs_origin_y = (f32)gs_y - view->height / 2.0f;
+    out->width = view->width;
+    out->height = view->height;
+    out->focal_distance = view->unk160;
+    out->near_z = view->unk16C;
+    out->far_z = view->farZ;
+    return 1;
+}
+#endif
+
 /* Sends the current view's matrices and clip values to VU1. */
 s32 RhView_SendViewParameters(s32 packet) {
     u8 matrix_storage[0x4F];
@@ -683,7 +713,20 @@ struct DotrViewEntry {
 };
 typedef char DotrViewEntryMustBe1a0[(sizeof(struct DotrViewEntry) == 0x1a0) ? 1 : -1];
 #ifdef DOTR_DREAMCAST
-static struct DotrViewVector pntDst;
+int dotr_rhview_model_volume(dotr_model_volume_t *out) {
+    if (!out || (u32)viewStackIndex >= 2)
+        return 0;
+    const struct DotrViewEntry *e = DOTR_VIEW_AT(struct DotrViewEntry,viewStackIndex);
+    out->near_depth = e->unknown_16c;
+    out->far_depth = e->unknown_170;
+    out->focal_distance = e->unknown_160;
+    out->width_over_aspect = e->unknown_164 * (1.0f / e->unknown_158);
+    out->height_over_aspect = e->unknown_168 * (1.0f / e->unknown_15c);
+    __builtin_memcpy(&out->guard_plane_squared, &e->unknown_188[0], sizeof(f32));
+    __builtin_memcpy(&out->width_plane_squared, &e->unknown_188[4], sizeof(f32));
+    __builtin_memcpy(&out->height_plane_squared, &e->unknown_188[8], sizeof(f32));
+    return 1;
+}
 #else
 extern struct DotrViewEntry D_0032A2A0_20ede0[];
 extern int D_0032A240_b[];
@@ -707,6 +750,15 @@ extern struct DotrViewVector pntDst;
 int RhView_CheckViewVolume(void *centre_v, float radius)
 {
     struct DotrViewVector * centre = centre_v;
+#ifdef DOTR_DREAMCAST
+    dotr_model_volume_t volume;
+    f32 view[4];
+    centre->unknown_w = 1.0f;
+    if (!dotr_rhview_model_volume(&volume))
+        return DOTR_MODEL_VOLUME_GUARD;
+    RhGeom_MulMatrixVector(view, NULL, centre);
+    return dotr_model_volume_sphere(&volume, view, radius);
+#else
     float sx;
     float rr;
     float z;
@@ -722,11 +774,7 @@ int RhView_CheckViewVolume(void *centre_v, float radius)
     float hx;
 
     flags = 0;
-#ifdef DOTR_DREAMCAST
-    e = DOTR_VIEW_AT(struct DotrViewEntry,viewStackIndex);
-#else
     e = &D_0032A2A0_20ede0[D_0032A240_b[0]];
-#endif
     centre->unknown_w = 1.0f;
     RhGeom_MulMatrixVector(&pntDst, 0, centre);
     z = pntDst.z;
@@ -763,5 +811,6 @@ int RhView_CheckViewVolume(void *centre_v, float radius)
     DOTR_VIEW_SIDE(hx - nx, nn, flags |= 2, flags | 2)
     DOTR_VIEW_SIDE(hx + nx, nn, flags |= 2, flags | 2)
     return flags | 1;
+#endif
 }
 #undef DOTR_VIEW_SIDE

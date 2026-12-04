@@ -147,6 +147,16 @@ void *RhModel_Draw(void *packet, void *model) {
     } else {
         *(s32 *)(SCRATCHPAD_ADDR + 0xB0) = RhView_CheckViewVolume((void *)(SCRATCHPAD_ADDR + 0x20), transform->vector.values.w);
         temp_v1 = *(s32 *)(SCRATCHPAD_ADDR + 0xB0);
+#ifdef DOTR_DREAMCAST
+        const int has_alpha = (temp_v1 & DOTR_MODEL_VOLUME_VISIBLE) &&
+            !(temp_v1 & DOTR_MODEL_VOLUME_GUARD) &&
+            *(s32 *)(*(u8 **)(SCRATCHPAD_ADDR + 0xDC) + 0x1C) > 0;
+        const dotr_model_route_t route = dotr_model_volume_route(temp_v1, has_alpha, var_s1);
+        if (route == DOTR_MODEL_NORMAL)
+            packet = lRhModel_DrawNormalMethod(model, var_s1);
+        else if (route == DOTR_MODEL_FAST)
+            packet = lRhModel_DrawFastMethod(model);
+#else
         if (temp_v1 & 1) {
             if ((temp_v1 & 4) || (*(s32 *)(*(u8 **)(SCRATCHPAD_ADDR + 0xDC) + 0x1C) > 0) || (var_s1 != 0)) {
                 packet = lRhModel_DrawNormalMethod(model, var_s1);
@@ -154,6 +164,7 @@ void *RhModel_Draw(void *packet, void *model) {
                 packet = lRhModel_DrawFastMethod(model);
             }
         }
+#endif
     }
     RhGeom_PopMatrix();
     if ((obj->flags4.bit1 == 0) || (obj->flags5.bit2 == 0)) {

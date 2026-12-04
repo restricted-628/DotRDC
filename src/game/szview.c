@@ -2,6 +2,7 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/practice_light_state.h"
 #include "dreamcast/title_rose.h"
 #endif
 
@@ -606,6 +607,69 @@ typedef struct {
     u16 maskA;         /* 0x8AC */
     u16 maskB;         /* 0x8AE */
 } Object_001F8B50;
+
+#ifdef DOTR_DREAMCAST
+int dotr_szview_capture_practice_light(dotr_practice_light_state_t *out, int set,
+                                       float fog_gain, int model_fog) {
+    const u8 *state = (const u8 *)views[0];
+    if (!out || !state || set < 0 || set >= 10)
+        return 0;
+
+    const Object_001F8B50 *fog = (const Object_001F8B50 *)state;
+    const u16 straight_mask = *(const u16 *)(state + 0x8A8);
+    const u16 point_mask = *(const u16 *)(state + 0x8AA);
+    const unsigned match = 1u << set;
+    const int straight_set = (straight_mask & match) ? set : 9;
+    const int point_set = ((point_mask & match) && (set == 9 || !(fog->maskB & match))) ? set : 9;
+    const int depth_set = (fog->maskA & match) ? set : 9;
+    const int height_set = (fog->maskB & match) ? set : 9;
+    const int color_set = (depth_set == 9 && height_set == 9) ? 9 : set;
+    const int depth_enabled = (fog->maskA & (1u << depth_set)) != 0;
+    const int height_enabled = (fog->maskB & (1u << height_set)) != 0;
+    dotr_practice_light_state_t result = {
+        .requested_set = set,
+        .directional_set = straight_set,
+        .point_set = point_set,
+        .depth_set = depth_set,
+        .height_set = height_set,
+        .color_set = color_set,
+        .directional_active = (straight_mask & (1u << straight_set)) != 0,
+        .depth_fog = model_fog && depth_enabled,
+        .height_fog = model_fog && height_enabled,
+    };
+
+    if (result.directional_active) {
+        const u8 *straight = state + 0x60 + straight_set * 0x90;
+        for (int light = 0; light < 3; ++light, straight += 0x30) {
+            __builtin_memcpy(result.directional_rgb[light], straight + 4, 12);
+            __builtin_memcpy(result.directional_world[light], straight + 0x20, 12);
+        }
+    }
+    /* RhModel_Draw additionally checks the model sphere against the light. */
+    result.point_candidate = !result.height_fog && (point_mask & match) &&
+                             (point_mask & (1u << point_set));
+    if (result.point_candidate) {
+        const u8 *point = state + 0x600 + point_set * 0x30;
+        __builtin_memcpy(result.point_rgb, point + 4, 12);
+        __builtin_memcpy(result.point_world, point + 0x10, 16);
+        __builtin_memcpy(result.point_range, point + 0x20, 12);
+    }
+
+    if (result.depth_fog || result.height_fog) {
+        const f32 color_scale = fog_gain * 128.0f;
+        if (!(color_scale >= 0.0f && color_scale < 4294967296.0f))
+            return 0;
+        const u32 gain = (u32)color_scale & 0xFF;
+        __builtin_memcpy(result.depth_range, fog->posA[depth_set], 8);
+        __builtin_memcpy(result.height_range, fog->posB[height_set], 8);
+        for (int ch = 0; ch < 3; ++ch)
+            result.fog_rgba[ch] = (fog->color[color_set].c[ch] * gain) >> 7;
+        result.fog_rgba[3] = fog->color[color_set].c[3];
+    }
+    *out = result;
+    return 1;
+}
+#endif
 
 /* Sends the fog of setting set `set` of view `view` for depth `depth`. */
 void *SzView_SetFog_Pipe(void *packet, s32 view, s32 set, f32 depth) {
