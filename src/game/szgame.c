@@ -989,8 +989,8 @@ typedef struct {
 extern Tail_001A87C0 CurrentInputMenu;
 
 #ifdef DOTR_DREAMCAST
-static int first_practice_requested;
-static int first_practice_init;
+static int native_practice_requested;
+static int native_practice_init;
 #endif
 
 /* Fades out and switches to game mode `mode`, replacing the current one; `param` is passed to the new mode. */
@@ -998,7 +998,7 @@ void SzGame_Goto(s32 mode, s32 param) {
     State_001A87C0 *state = (State_001A87C0 *)&gameState;
 
 #ifdef DOTR_DREAMCAST
-    first_practice_requested = 0;
+    native_practice_requested = 0;
 #endif
     SzFade_Entry(0, 1, 1, 0, 60, 0);
     CurrentInputMenu.a = -2;
@@ -1030,7 +1030,7 @@ void SzGame_Push(s32 mode, s32 param) {
 
     if ((modeIndex + 1) < 8) {
 #ifdef DOTR_DREAMCAST
-        first_practice_requested = 0;
+        native_practice_requested = 0;
 #endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->field_21F = -2;
@@ -1059,7 +1059,7 @@ void SzGame_Pop(void) {
 
     if ((modeIndex - 1) >= 0) {
 #ifdef DOTR_DREAMCAST
-        first_practice_requested = 0;
+        native_practice_requested = 0;
 #endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->state = -2;
@@ -1072,14 +1072,14 @@ void SzGame_Pop(void) {
 }
 
 #ifdef DOTR_DREAMCAST
-void dotr_game_first_practice_transition(int replace_mode) {
+void dotr_game_practice_transition(int replace_mode) {
     if (replace_mode)
         SzGame_Goto(1, 0);
     else if (modeIndex + 1 < 8)
         SzGame_Push(1, 0);
     else
         return;
-    first_practice_requested = 1;
+    native_practice_requested = 1;
 }
 #endif
 
@@ -1143,19 +1143,27 @@ void SzGame_SetMode(int mode, int depthChange)
     int flag = 1;
     unsigned int prior = state->bytes_1f9[state->field_222];
 #ifdef DOTR_DREAMCAST
+    const int practice_from = SzGame_GetMode(1);
+    const int native_practice = native_practice_requested && mode == 1 &&
+        (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active()));
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-    const int previous_mode = SzGame_GetMode(1);
-    if(dotr_practice_mode_active() ||
-       (first_practice_requested && previous_mode == 11 && mode == 1)) {
-        int (*transition)(void) = dotr_practice_mode_active() ?
-            dotr_first_practice_leave : dotr_first_practice_enter;
+    if(dotr_practice_mode_active()) {
         int ready;
-        while((ready = transition()) == -EAGAIN) {
+        while((ready = dotr_first_practice_leave()) == -EAGAIN) {
             SzFile_DoRequestS();
             thd_pass();
         }
         if(ready < 0)
             dotr_native_unsupported("practice transition custody");
+    }
+    if(native_practice) {
+        int ready;
+        while((ready = dotr_first_practice_enter()) == -EAGAIN) {
+            SzFile_DoRequestS();
+            thd_pass();
+        }
+        if(ready < 0)
+            dotr_native_unsupported("practice scene selection");
     }
 #endif
     if (dotr_practice_mode_active())
@@ -1163,8 +1171,7 @@ void SzGame_SetMode(int mode, int depthChange)
 #endif
     state->field_21e = state->bytes_1f1[state->field_222];
 #ifdef DOTR_DREAMCAST
-    const int first_practice = first_practice_requested && mode == 1 && state->field_21e == 11;
-    first_practice_requested = 0;
+    native_practice_requested = 0;
 #endif
     state->field_222 += depthChange;
     state->bytes_1f1[state->field_222] = mode;
@@ -1175,14 +1182,14 @@ void SzGame_SetMode(int mode, int depthChange)
         flag = 0;
     SzGame_ComInit();
 #ifdef DOTR_DREAMCAST
-    first_practice_init = first_practice;
+    native_practice_init = native_practice;
 #endif
     if (prior == 0 || depthChange >= 0)
         SzGame_ModeInit(state->field_21f);
     else
         flag = 0;
 #ifdef DOTR_DREAMCAST
-    first_practice_init = 0;
+    native_practice_init = 0;
 #endif
     switch (mode) {
     case -3:
@@ -1331,7 +1338,7 @@ void SzGame_ModeInit(int index)
         func_002009E0_b(12, 0);
 #ifdef DOTR_DREAMCAST
         SzDuel_SetupDuel(1, state->menu_nums[1],
-            index == 1 && first_practice_init ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
+            index == 1 && native_practice_init ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
 #else
         func_001DDD80_b(1, state->menu_nums[1]);
 #endif

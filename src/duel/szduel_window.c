@@ -4094,11 +4094,17 @@ int dotr_first_practice_after(dotr_practice_after_t *frame) {
         const unsigned type = state[0xCB2 + slot];
         if(type == 0x18)
             continue;
-        if(type != 0xF || slot != 3)
+        if(slot == 2 && type == 0x17) {
+            captured.hand_visible = 1;
+            captured.hand_angle = *(const u16 *)(state + 0xCAA + 2 * slot);
+            captured.hand_x = *(const s16 *)(state + 0xC9A + 4 * slot);
+            captured.hand_y = *(const s16 *)(state + 0xC9C + 4 * slot);
+            continue;
+        }
+        if(slot != 3 || (type != 0xF && type != 0x13))
             return -ENOTSUP;
         captured.message = *(const u16 *)(state + 0xCAA + 2 * slot);
-        if(captured.message < 0x9dc || captured.message > 0x9df)
-            return -ENOTSUP;
+        captured.dialog = type == 0xF ? DOTR_PRACTICE_TUTORIAL : DOTR_PRACTICE_CARD_NAME;
         captured.x = *(const s16 *)(state + 0xC9A + 4 * slot);
         captured.y = *(const s16 *)(state + 0xC9C + 4 * slot);
         captured.brightness = SzDuel_WindowIntensity(1);

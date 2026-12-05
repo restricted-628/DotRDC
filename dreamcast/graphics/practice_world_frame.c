@@ -40,8 +40,12 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
        sources->card_scratch->bank || frame->cards.media)
         return -EBUSY;
 
+    int status = dotr_practice_actor_game_service(sources->medium);
+    if(status < 0 && status != -EAGAIN)
+        return status;
+
     dotr_practice_scene_frame_t scene;
-    int status = dotr_practice_scene_acquire(sources->scene, sources->medium, &scene);
+    status = dotr_practice_scene_acquire(sources->scene, sources->medium, &scene);
     if(status < 0)
         return status;
     frame->scene = sources->scene;
@@ -72,11 +76,11 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     status = dotr_practice_stage_frame_capture_after(&frame->stage, &scene, &view, sources->model_scratch);
     if(status < 0)
         return refuse(frame, status);
-    dotr_practice_actor_slot_t *actors[DOTR_PRACTICE_ACTOR_BANK_SLOTS] = {
-        dotr_practice_actor_game_draw_slot(30), dotr_practice_actor_game_draw_slot(31),
-    };
-    dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
-    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_BANK_SLOTS; ++i) {
+    dotr_practice_actor_slot_t *actors[DOTR_PRACTICE_ACTOR_COUNT];
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
+        actors[i] = dotr_practice_actor_game_draw_slot(dotr_practice_actor_slots[i]);
+    dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS];
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_TINTS; ++i) {
         coverage[i] = (dotr_field_packet_buffer_t){
             buffers->actor_coverage[i].packets, buffers->actor_coverage[i].capacity, 0,
         };
@@ -91,8 +95,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     frame->actor_offset = field->bytes;
     for(unsigned i = 0; i < frame->actors.count; ++i) {
         dotr_practice_tint_t *tint = &frame->actor_tint[i];
-        const unsigned actor = frame->actors.order[i];
-        status = dotr_practice_tint_prepare_actor(tint, &frame->actors.layer[actor],
+        status = dotr_practice_tint_prepare_actor(tint, &frame->actors.layer[i],
                                                   buffers->tint.packets, buffers->tint.capacity);
         if(status < 0)
             return refuse(frame, status);
@@ -206,7 +209,7 @@ int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool cl
     status = dotr_practice_stage_frame_retire(&frame->stage, close);
     if(status < 0)
         return status;
-    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_BANK_SLOTS; ++i) {
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_TINTS; ++i) {
         status = dotr_practice_tint_retire(&frame->actor_tint[i], close);
         if(status < 0)
             return status;

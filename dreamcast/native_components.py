@@ -44,7 +44,7 @@ PRACTICE_GRAPHICS = (
     "practice_selection_tint", "practice_slot_inputs", "practice_stage_frame", "practice_stage_walls",
     "practice_world", "practice_world_frame",
 )
-PRACTICE_INPUTS_SHA256 = "75ebd9b0a51643978fc96b3d2e9fe013283f25c63a8cfbf60dd8c5f5097ad2a9"
+PRACTICE_INPUTS_SHA256 = "250f541a8ddc6f607555a47c6f2dde333c43ae1dd2878077f3cb3a82df122b29"
 
 
 def selected_inputs(bundle, dest, digest, expected_hash, profile):

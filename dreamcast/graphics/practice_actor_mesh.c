@@ -68,7 +68,7 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
 
     mesh->asset = (dotr_practice_model_asset_t){
         .geometry = &mesh->geometry, .skin = spans[DOTR_ACTOR_SKIN], .materials = spans[DOTR_ACTOR_MATERIAL],
-        .skeleton = skeleton, .root = mesh->packed.spheres, .slot = view->plan->slot, .node_count = nodes,
+        .skeleton = skeleton, .root = mesh->packed.spheres, .slot = view->slot, .node_count = nodes,
         .translation_factor = factor, .textures = view->textures,
     };
     memcpy(mesh->asset.motion, view->motion, sizeof(mesh->asset.motion));

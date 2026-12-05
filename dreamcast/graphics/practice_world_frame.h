@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
     dotr_practice_frame_buffer_t lists[DOTR_WORLD_LIST_COUNT];
     dotr_practice_frame_buffer_t tint, preview_opaque, preview_cutout;
-    dotr_practice_frame_buffer_t actor_coverage[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
+    dotr_practice_frame_buffer_t actor_coverage[DOTR_PRACTICE_ACTOR_TINTS];
 } dotr_practice_frame_buffers_t;
 
 /* Snapshot and append the selected effect producers while its game
@@ -43,7 +43,7 @@ typedef struct {
     dotr_practice_stage_frame_t stage;
     dotr_practice_hud_frame_t hud;
     dotr_practice_actor_frame_t actors;
-    dotr_practice_tint_t actor_tint[DOTR_PRACTICE_ACTOR_BANK_SLOTS];
+    dotr_practice_tint_t actor_tint[DOTR_PRACTICE_ACTOR_TINTS];
     size_t actor_offset;
     unsigned next_actor_tint;
     dotr_practice_card_bank_t cards;

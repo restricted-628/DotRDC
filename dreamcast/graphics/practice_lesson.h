@@ -5,12 +5,12 @@
 #include "retained_field.h"
 #include "dreamcast/practice_entry.h"
 
-enum { DOTR_LESSON_PAGES = 4 };
-
 typedef struct {
-    pvr_txr_surface_t surfaces[DOTR_LESSON_PAGES];
-    pvr_poly_hdr_t pages[DOTR_LESSON_PAGES], solid, invert, add;
+    pvr_txr_surface_t glyphs;
+    pvr_sprite_hdr_t text;
+    pvr_poly_hdr_t solid, invert, add;
     dotr_duel_icon_materials_t windows;
+    int16_t hand_subpixel[8][2];
 } dotr_practice_lesson_t;
 
 int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_window_view_t *windows);

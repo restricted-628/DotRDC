@@ -107,7 +107,7 @@ static int scene_after(dotr_field_packet_buffer_t *ui) {
     int status = dotr_first_practice_after(&frame);
     if(status == 0)
         status = append_fade(ui, frame.fade);
-    if(status == 0 && frame.message)
+    if(status == 0 && (frame.hand_visible || frame.dialog != DOTR_PRACTICE_NO_DIALOG))
         status = dotr_practice_lesson_append(&room.lesson, &frame, ui);
     return status;
 }

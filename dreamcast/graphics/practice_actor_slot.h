@@ -8,6 +8,7 @@ enum { DOTR_ACTOR_SLOT_WARM = 1, DOTR_ACTOR_FRAME_LEASES = 3 };
 
 typedef struct {
     const dotr_practice_actor_plan_t *plan;
+    unsigned slot;
     dotr_practice_span_t body[DOTR_ACTOR_BODY_MEMBERS];
     dotr_practice_motion_asset_t motion[DOTR_ACTOR_MOTIONS];
     pvr_chunk_texture_table_view_t textures, animated_textures;

@@ -10,7 +10,7 @@ extern int SzModel_GetPauseFlag(int slot);
 extern int SzModel_GetStoneFlag(int slot);
 extern int func_001A23B0(float value);
 
-enum { FIRST_BOARD_ACTOR = 30, FORCED_DEPTH = 0xfffff6 };
+enum { FORCED_DEPTH = 0xfffff6 };
 
 typedef struct {
     dotr_practice_actor_frame_t *frame;
@@ -18,6 +18,7 @@ typedef struct {
     dotr_practice_model_work_t *work;
     const uint8_t *scene_fog;
     dotr_field_packet_buffer_t opaque, cutout;
+    const dotr_field_packet_buffer_t *coverage;
     uint32_t medium;
 } actor_capture_t;
 
@@ -31,13 +32,12 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
                          const int rotation[3], uint32_t flags) {
     actor_capture_t *capture = context;
     dotr_practice_actor_frame_t *frame = capture->frame;
-    const unsigned i = slot - FIRST_BOARD_ACTOR;
-    if(i >= DOTR_PRACTICE_ACTOR_BANK_SLOTS || flags != (0x80000000u | FORCED_DEPTH))
+    const unsigned i = dotr_practice_actor_index(slot);
+    if(i == DOTR_PRACTICE_ACTOR_COUNT || flags != (0x80000000u | FORCED_DEPTH))
         return -ENOTSUP;
     if(frame->visited & (1u << i))
         return -EALREADY;
     frame->visited |= 1u << i;
-    frame->order[frame->count++] = i;
 
     const dotr_practice_actor_view_t *assets;
     dotr_practice_actor_slot_t *owner = frame->owner[i];
@@ -46,15 +46,15 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     int result = dotr_practice_actor_slot_acquire(owner, capture->medium, &assets, &frame->lease[i]);
     if(result < 0)
         return result;
-    if(assets->plan->slot != slot)
+    if(assets->slot != slot)
         return -ESTALE;
     const dotr_practice_actor_mesh_t *mesh = dotr_practice_actor_slot_mesh(owner, frame->lease[i]);
     const dotr_practice_model_draw_t *draw = dotr_practice_actor_mesh_draw(mesh);
     if(!draw)
         return -ENODATA;
 
-    dotr_practice_actor_layer_t *layer = &frame->layer[i];
-    if(!dotr_szmodel_capture_unit_filter(slot, &layer->filter))
+    dotr_duel_unit_filter_t filter;
+    if(!dotr_szmodel_capture_unit_filter(slot, &filter))
         return -ENODATA;
 
     dotr_practice_model_state_t model;
@@ -79,9 +79,15 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;
-    if(filtered(&layer->filter)) {
+    if(filtered(&filter)) {
         if(draw->has_cutout)
             return -ENOTSUP;
+        if(frame->count == DOTR_PRACTICE_ACTOR_TINTS)
+            return -ENOSPC;
+        const unsigned index = frame->count++;
+        dotr_practice_actor_layer_t *layer = &frame->layer[index];
+        layer->coverage = capture->coverage[index];
+        layer->filter = filter;
         layer->depth = flags & 0x7fffffffu;
         memcpy(layer->fog_rgba, light->fog_rgba, sizeof(layer->fog_rgba));
         return dotr_practice_opaque_append_split(&model, capture->view, position, rotation,
@@ -97,7 +103,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
 
 static bool buffers_disjoint(const dotr_field_packet_buffer_t *opaque,
                              const dotr_field_packet_buffer_t *cutout,
-                             const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_BANK_SLOTS]) {
+                             const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]) {
     const dotr_field_packet_buffer_t *all[] = {opaque, cutout, &coverage[0], &coverage[1]};
     for(unsigned i = 0; i < sizeof(all) / sizeof(*all); ++i) {
         const dotr_field_packet_buffer_t *buffer = all[i];
@@ -115,22 +121,20 @@ static bool buffers_disjoint(const dotr_field_packet_buffer_t *opaque,
 }
 
 int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
-    dotr_practice_actor_slot_t *const actors[DOTR_PRACTICE_ACTOR_BANK_SLOTS],
+    dotr_practice_actor_slot_t *const actors[DOTR_PRACTICE_ACTOR_COUNT],
     uint32_t medium, const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,
     const uint8_t scene_fog[4], dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout,
-    const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_BANK_SLOTS]) {
+    const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]) {
     if(!frame || !actors || !medium || !view || !work || !scene_fog || !opaque || !cutout || !coverage ||
        !buffers_disjoint(opaque, cutout, coverage))
         return -EINVAL;
-    if(frame->captured || frame->lease[0] || frame->lease[1])
+    if(frame->captured)
         return -EBUSY;
-    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_BANK_SLOTS; ++i) {
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
         frame->owner[i] = actors[i];
-        frame->layer[i].coverage = coverage[i];
-    }
     actor_capture_t capture = {
         .frame = frame, .view = view, .work = work, .scene_fog = scene_fog,
-        .opaque = *opaque, .cutout = *cutout, .medium = medium,
+        .opaque = *opaque, .cutout = *cutout, .coverage = coverage, .medium = medium,
     };
     frame->captured = true;
     const int result = dotr_duel_capture_units(capture_unit, &capture);
@@ -144,7 +148,7 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
 int dotr_practice_actor_frame_retire(dotr_practice_actor_frame_t *frame) {
     if(!frame)
         return -EINVAL;
-    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_BANK_SLOTS; ++i) {
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i) {
         if(!frame->lease[i])
             continue;
         const int result = dotr_practice_actor_slot_release(frame->owner[i], frame->lease[i]);

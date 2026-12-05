@@ -2582,7 +2582,7 @@ void Taku_Camp_Go_Practice_Duel(s32 param) {
     s32 deck0;
     s32 deck1;
 #ifdef DOTR_DREAMCAST
-    const int first_practice = practiceDuelFlag == 0;
+    const int native_practice = practiceDuelFlag >= 0 && practiceDuelFlag <= 2;
 #endif
 
     switch (practiceDuelFlag) {
@@ -2626,8 +2626,8 @@ void Taku_Camp_Go_Practice_Duel(s32 param) {
         }
     }
 #ifdef DOTR_DREAMCAST
-    if (first_practice) {
-        dotr_game_first_practice_transition(param != 0);
+    if (native_practice) {
+        dotr_game_practice_transition(param != 0);
         return;
     }
 #endif

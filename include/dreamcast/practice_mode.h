@@ -22,6 +22,6 @@ int dotr_practice_mode_install(const dotr_practice_mode_t *owner);
 int dotr_practice_mode_active(void);
 int dotr_practice_mode_poll(void);
 int dotr_practice_mode_close(void);
-void dotr_game_first_practice_transition(int replace_mode);
+void dotr_game_practice_transition(int replace_mode);
 
 #endif

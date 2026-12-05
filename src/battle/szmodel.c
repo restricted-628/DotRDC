@@ -1081,10 +1081,10 @@ void dotr_szmodel_opening_retire(void) {
 int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
                                         const dotr_model_node_sphere_t *root,
                                         const uint32_t frame_counts[8]) {
-    if ((slot != 30 && slot != 31) || !modelSlots[slot])
+    if (!dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
         return 0;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
-    if (obj->kind != 5 || obj->id != xax || obj->base || !frame_counts[0])
+    if ((obj->kind != 4 && obj->kind != 5) || obj->id != xax || obj->base || !frame_counts[0])
         return 0;
     if (!lSzModel_Clean(slot) || !dotr_szmodel_publish_retained_bounds(slot, root) ||
         !dotr_szmodel_set_retained_motion(slot, frame_counts))
@@ -1098,7 +1098,7 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
 }
 
 void dotr_szmodel_retire_practice_actor(int slot) {
-    if ((slot != 30 && slot != 31) || !modelSlots[slot])
+    if (!dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
         return;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
     obj->index = -1;

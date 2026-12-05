@@ -2,23 +2,25 @@
 #include "practice_actor_mesh.h"
 
 #include <errno.h>
+#include <stdlib.h>
 
-enum { FIRST_ACTOR = 30, ACTOR_COUNT = 2 };
-static const unsigned selected_xax[ACTOR_COUNT] = {34, 0};
-static const unsigned selected_physical[ACTOR_COUNT] = {60, 0};
+const int dotr_practice_actor_slots[DOTR_PRACTICE_ACTOR_COUNT] = {
+    30, 31, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+};
+typedef struct actor_admission {
+    dotr_practice_actor_slot_t assets;
+    struct actor_admission *next;
+} actor_admission_t;
+
 static struct {
-    dotr_practice_actor_slot_t actor[ACTOR_COUNT];
+    actor_admission_t *active[DOTR_PRACTICE_ACTOR_COUNT], *retiring;
     pvr_poly_cxt_t base;
     dotr_model_verify_t verify;
     uint32_t medium;
-    unsigned claimed, ready;
+    unsigned ready;
     int failure;
     bool closing;
 } board;
-
-static bool valid_slot(int slot) {
-    return slot >= FIRST_ACTOR && slot < FIRST_ACTOR + ACTOR_COUNT;
-}
 
 int dotr_practice_actor_game_begin(uint32_t medium, dotr_model_verify_t verify, const pvr_poly_cxt_t *base) {
     if(!medium || !verify || !base)
@@ -32,34 +34,39 @@ int dotr_practice_actor_game_begin(uint32_t medium, dotr_model_verify_t verify, 
 }
 
 int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
-    if(!board.medium || !valid_slot(slot) || kind != 5)
-        return -ENOENT;
-    const unsigned i = slot - FIRST_ACTOR;
-    if(xax != (int)selected_xax[i] || physical != (int)selected_physical[i])
+    const unsigned i = dotr_practice_actor_index(slot);
+    if(!board.medium || i == DOTR_PRACTICE_ACTOR_COUNT || kind != (i < DOTR_PRACTICE_LEADER_COUNT ? 5 : 4))
         return -ENOENT;
     if(board.failure)
         return board.failure;
     if(board.closing)
         return -EBUSY;
     const unsigned bit = 1u << i;
-    if(board.claimed & bit)
+    if(board.active[i])
         return (board.ready & bit) ? DOTR_ACTOR_SLOT_WARM : 0;
 
-    board.claimed |= bit;
-    const int result = dotr_practice_actor_slot_begin(&board.actor[i], slot, kind, xax, physical,
-                                                        board.medium, board.verify);
-    if(result < 0)
+    actor_admission_t *entry = malloc(sizeof(*entry));
+    if(!entry)
+        return board.failure = -ENOMEM;
+    *entry = (actor_admission_t){0};
+    const int result = dotr_practice_actor_slot_begin(&entry->assets, slot, kind, xax, physical,
+                                                     board.medium, board.verify);
+    if(result < 0) {
+        free(entry);
         return board.failure = result == -ENOENT ? -ENODATA : result;
+    }
+    board.active[i] = entry;
     return 0;
 }
 
 bool dotr_practice_actor_game_owns(int slot) {
-    return valid_slot(slot) && (board.claimed & (1u << (slot - FIRST_ACTOR)));
+    const unsigned i = dotr_practice_actor_index(slot);
+    return i < DOTR_PRACTICE_ACTOR_COUNT && board.active[i];
 }
 
 bool dotr_practice_actor_game_loading(int slot) {
     return !board.closing && !board.failure && dotr_practice_actor_game_owns(slot) &&
-           !(board.ready & (1u << (slot - FIRST_ACTOR)));
+           !(board.ready & (1u << dotr_practice_actor_index(slot)));
 }
 
 int dotr_practice_actor_game_status(int slot) {
@@ -68,11 +75,11 @@ int dotr_practice_actor_game_status(int slot) {
     if(board.failure)
         return board.failure;
     return dotr_practice_actor_game_loading(slot) ? -EAGAIN :
-           !board.closing && (board.ready & (1u << (slot - FIRST_ACTOR))) ? 0 : -EBUSY;
+           !board.closing && (board.ready & (1u << dotr_practice_actor_index(slot))) ? 0 : -EBUSY;
 }
 
 static int prepare_actor(unsigned i, uint32_t medium) {
-    dotr_practice_actor_slot_t *actor = &board.actor[i];
+    dotr_practice_actor_slot_t *actor = &board.active[i]->assets;
     const int prepared = dotr_practice_actor_slot_prepare_mesh(actor, medium, &board.base);
     if(prepared < 0)
         return prepared;
@@ -85,13 +92,13 @@ static int prepare_actor(unsigned i, uint32_t medium) {
     uint32_t frame_counts[DOTR_ACTOR_MOTIONS];
     for(unsigned clip = 0; clip < DOTR_ACTOR_MOTIONS; ++clip)
         frame_counts[clip] = view->motion[clip].frames;
-    const bool published = draw && dotr_szmodel_publish_practice_actor(FIRST_ACTOR + i,
+    const bool published = draw && dotr_szmodel_publish_practice_actor(dotr_practice_actor_slots[i],
                                       view->plan->xax, draw->asset->root, frame_counts);
     const int released = dotr_practice_actor_slot_release(actor, lease);
     return released < 0 ? released : published ? 0 : -EIO;
 }
 
-int dotr_practice_actor_game_poll(uint32_t medium) {
+static int advance(uint32_t medium, unsigned first, unsigned end, bool required) {
     if(!board.medium || board.closing)
         return -ENOENT;
     if(board.failure)
@@ -99,13 +106,16 @@ int dotr_practice_actor_game_poll(uint32_t medium) {
     if(medium != board.medium)
         return board.failure = -ESTALE;
 
-    /* Service selected slots in source order on the single named queue. */
-    for(unsigned i = 0; i < ACTOR_COUNT; ++i) {
+    /* Only one named request may be active. An unfinished read keeps its turn. */
+    for(unsigned i = first; i < end; ++i) {
         const unsigned bit = 1u << i;
         if(board.ready & bit)
             continue;
-        if(!(board.claimed & bit))
-            return -EAGAIN;
+        if(!board.active[i]) {
+            if(required)
+                return -EAGAIN;
+            continue;
+        }
         const int result = prepare_actor(i, medium);
         if(result < 0)
             return result == -EAGAIN ? result : (board.failure = result);
@@ -114,38 +124,77 @@ int dotr_practice_actor_game_poll(uint32_t medium) {
     return 0;
 }
 
+int dotr_practice_actor_game_poll(uint32_t medium) {
+    return advance(medium, 0, DOTR_PRACTICE_LEADER_COUNT, true);
+}
+
+static int collect_retiring(void) {
+    for(actor_admission_t **pending = &board.retiring; *pending;) {
+        actor_admission_t *entry = *pending;
+        const int result = dotr_practice_actor_slot_close(&entry->assets);
+        if(result == -EAGAIN) {
+            pending = &entry->next;
+            continue;
+        }
+        if(result < 0)
+            return board.failure = result;
+        *pending = entry->next;
+        free(entry);
+    }
+    return board.retiring ? -EAGAIN : 0;
+}
+
+int dotr_practice_actor_game_service(uint32_t medium) {
+    const int result = collect_retiring();
+    /* The new booking owns a small descriptor. Wait for old texture and
+     * mesh loans before staging it so the replacement fits the same pool. */
+    if(result < 0)
+        return result;
+    return advance(medium, DOTR_PRACTICE_LEADER_COUNT, DOTR_PRACTICE_ACTOR_COUNT, false);
+}
+
 dotr_practice_actor_slot_t *dotr_practice_actor_game_draw_slot(int slot) {
-    if(!valid_slot(slot) || board.closing || board.failure)
+    const unsigned i = dotr_practice_actor_index(slot);
+    if(i == DOTR_PRACTICE_ACTOR_COUNT || board.closing || board.failure)
         return NULL;
-    const unsigned i = slot - FIRST_ACTOR;
-    return (board.ready & (1u << i)) ? &board.actor[i] : NULL;
+    return (board.ready & (1u << i)) ? &board.active[i]->assets : NULL;
 }
 
 int dotr_practice_actor_game_release(int slot) {
     if(!dotr_practice_actor_game_owns(slot))
         return 0;
 
-    const unsigned i = slot - FIRST_ACTOR;
+    const unsigned i = dotr_practice_actor_index(slot);
     const unsigned bit = 1u << i;
     if(board.ready & bit) {
         dotr_szmodel_retire_practice_actor(slot);
         board.ready &= ~bit;
     }
-    const int result = dotr_practice_actor_slot_close(&board.actor[i]);
-    if(result == 0)
-        board.claimed &= ~bit;
-    else if(result != -EAGAIN)
-        board.failure = result;
-    return result;
+    actor_admission_t *entry = board.active[i];
+    board.active[i] = NULL;
+
+    /* SzDuel_AddUnit2 can book this slot immediately. Existing replay banks
+     * still carry a stable pointer to the old assets and their own leases. */
+    const int result = dotr_practice_actor_slot_close(&entry->assets);
+    if(result == 0) {
+        free(entry);
+        return 0;
+    }
+    entry->next = board.retiring;
+    board.retiring = entry;
+    return result == -EAGAIN ? 0 : (board.failure = result);
 }
 
 int dotr_practice_actor_game_close(void) {
     board.closing = true;
-    for(unsigned i = 0; i < ACTOR_COUNT; ++i) {
-        const int result = dotr_practice_actor_game_release(FIRST_ACTOR + i);
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i) {
+        const int result = dotr_practice_actor_game_release(dotr_practice_actor_slots[i]);
         if(result < 0)
             return result;
     }
+    const int drained = collect_retiring();
+    if(drained < 0)
+        return drained;
     board.medium = 0;
     board.verify = NULL;
     board.failure = 0;
