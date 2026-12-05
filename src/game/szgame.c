@@ -817,14 +817,18 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
     for (i = 0; i < 10; i++) {
         SzModel_Preset(i + 0x14, -1, SzModel_GetModelNo(i + 0x14));
     }
-    RhBase_FlipBuffer();
 #ifdef DOTR_DREAMCAST
-    /* The movie draws through the already-open scanout. Neither side of
-       this handoff resets the PVR or invalidates the game's VRAM. */
+    /* Mode entry can request the movie before Main_Draw. Wait for the
+       field without trying to commit an unrecorded native frame. */
+    if (dotr_native_display_active())
+        dotr_native_game_wait();
+    else
+        RhBase_FlipBuffer();
     result = dotr_movie_play((const char *)path, arg1, arg2, use_indexed_decoder);
     movie_error = errno;
     sceGsSyncV(0);
 #else
+    RhBase_FlipBuffer();
     RhBase_ResetGsEnv(1);
     result = movie_play((s32)path, arg1, arg2);
     sceGsSyncV(0);

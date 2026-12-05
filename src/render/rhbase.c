@@ -390,11 +390,15 @@ static void dotr_wait_game_field(State_002099D0 *s) {
     if(s->beforeDisplay) s->beforeDisplay();
 }
 
-int dotr_native_game_flip(void) {
-    State_002099D0 *s=(void *)screenState;
+void dotr_native_game_wait(void) {
     RhFile_VSyncProcess();
     RhMemCard_Act();
-    dotr_wait_game_field(s);
+    dotr_wait_game_field((void *)screenState);
+}
+
+int dotr_native_game_flip(void) {
+    State_002099D0 *s=(void *)screenState;
+    dotr_native_game_wait();
     if(dotr_native_flip((unsigned)s->frame & 1)<0)
         dotr_native_unsupported("flip or pending fade");
     s->frame++;
