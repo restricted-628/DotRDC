@@ -35,7 +35,7 @@ case "${1:-}" in
   scene) impl='src/effect_lib/objlib.c src/render/ex3d.c'; test_flags=-DEx3d_RotTransPersAuto=dotr_test_project; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
   scene-projection) impl='src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/sdk/lgcc.c'; test_flags=-DDOTR_C051_REAL_GEOMETRY; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
   scene-packets) impl='src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/render/exprim.c src/system/sztext.c src/sdk/lgcc.c'; test_flags='-DDOTR_C051_REAL_GEOMETRY -DDOTR_C051_REAL_PACKETS'; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
-  sine-table) impl=src/effect_lib/objlib.c; test=effect_sine_table; stop=dotr_sine_result; cases=8 ;;
+  sine-table) impl='src/effect_lib/objlib.c src/sdk/lgcc.c'; test=effect_sine_table; stop=dotr_sine_result; cases=32 ;;
   *) echo "unknown SH-4 fixture: ${1:-<missing>}" >&2; exit 2 ;;
 esac
 cc=$(command -v "${2:-sh-elf-gcc}")

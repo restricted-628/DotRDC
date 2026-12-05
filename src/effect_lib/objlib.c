@@ -927,7 +927,41 @@ void CARD_X_Z_IN_(f32 *outX, f32 *outZ, void *card, void *point) {
 
 /* Fills a sine table for 0..90 degrees. */
 #ifdef DOTR_DREAMCAST
+#if defined(__sh__)
+/* Exact binary32 results of the original degree loop in round-to-nearest. */
+static const f32 effect_sine_by_degree[91] = {
+    0.0f, 0x1.1df0b2p-6f, 0x1.1de58cp-5f, 0x1.acbc76p-5f, 0x1.1db8f6p-4f,
+    0x1.64fd6cp-4f, 0x1.ac260ap-4f, 0x1.f32d46p-4f, 0x1.1d06cap-3f, 0x1.4060b8p-3f,
+    0x1.63a1aap-3f, 0x1.86c6e0p-3f, 0x1.a9cd9cp-3f, 0x1.ccb324p-3f, 0x1.ef74c2p-3f,
+    0x1.0907dcp-2f, 0x1.1a40aep-2f, 0x1.2b637ep-2f, 0x1.3c6ef4p-2f, 0x1.4d61bcp-2f,
+    0x1.5e3a88p-2f, 0x1.6ef802p-2f, 0x1.7f98e0p-2f, 0x1.901bd2p-2f, 0x1.a07f92p-2f,
+    0x1.b0c2d8p-2f, 0x1.c0e460p-2f, 0x1.d0e2e4p-2f, 0x1.e0bd2ap-2f, 0x1.f071eep-2f,
+    0x1.000000p-1f, 0x1.07b314p-1f, 0x1.0f5194p-1f, 0x1.16daeep-1f, 0x1.1e4e8ap-1f,
+    0x1.25abd2p-1f, 0x1.2cf230p-1f, 0x1.34211ap-1f, 0x1.3b37fcp-1f, 0x1.423648p-1f,
+    0x1.491b76p-1f, 0x1.4fe6f8p-1f, 0x1.56984ap-1f, 0x1.5d2ee2p-1f, 0x1.63aa44p-1f,
+    0x1.6a09e8p-1f, 0x1.704d4ep-1f, 0x1.7673fep-1f, 0x1.7c7d7cp-1f, 0x1.82694cp-1f,
+    0x1.8836fcp-1f, 0x1.8de614p-1f, 0x1.937626p-1f, 0x1.98e6c2p-1f, 0x1.9e377ap-1f,
+    0x1.a367e6p-1f, 0x1.a8779ep-1f, 0x1.ad663ap-1f, 0x1.b2335cp-1f, 0x1.b6dea2p-1f,
+    0x1.bb67b0p-1f, 0x1.bfce28p-1f, 0x1.c411b6p-1f, 0x1.c83202p-1f, 0x1.cc2ebcp-1f,
+    0x1.d00794p-1f, 0x1.d3bc3cp-1f, 0x1.d74c6ap-1f, 0x1.dab7d8p-1f, 0x1.ddfe40p-1f,
+    0x1.e11f66p-1f, 0x1.e41b02p-1f, 0x1.e6f0e2p-1f, 0x1.e9a0c8p-1f, 0x1.ec2a80p-1f,
+    0x1.ee8dd6p-1f, 0x1.f0ca9ap-1f, 0x1.f2e0a2p-1f, 0x1.f4cfc4p-1f, 0x1.f697d6p-1f,
+    0x1.f838bap-1f, 0x1.f9b24ap-1f, 0x1.fb046ap-1f, 0x1.fc2f02p-1f, 0x1.fd31fap-1f,
+    0x1.fe0d3cp-1f, 0x1.fec0b8p-1f, 0x1.ff4c5ep-1f, 0x1.ffb028p-1f, 0x1.ffec0ap-1f,
+    0x1.000000p+0f,
+};
+#endif
+
 void dotr_init_sine_storage(void *storage) {
+#if defined(__sh__)
+    /* KOS starts in round-to-nearest. Keep the arithmetic path when the
+       caller selects a different rounding mode or enables FP exceptions. */
+    const unsigned rounding_and_enables = 0x00000f83u;
+    if (!(__builtin_sh_get_fpscr() & rounding_and_enables)) {
+        __builtin_memcpy(storage, effect_sine_by_degree, sizeof(effect_sine_by_degree));
+        return;
+    }
+#endif
     u8 *dst = storage;
     for (s16 i = 0; i < 91; ++i) {
         f32 value = func_001A6A88((3.1415927f * (f32)i) / 180.0f);
