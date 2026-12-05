@@ -214,7 +214,8 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             raise ValueError('KOS revision differs from object build')
         music = (report.get('adx_bgm') or {}).get('archives',{})
         movie = report.get('sfd_movie') or {}
-        for f,h in (music | movie.get('archives',{}) | movie.get('headers',{})).items():
+        native_libraries = (report.get('native_scene') or {}).get('archives', {})
+        for f,h in (music | movie.get('archives',{}) | movie.get('headers',{}) | native_libraries).items():
             if hashlib.sha256(Path(f).read_bytes()).hexdigest()!=h:
                 raise ValueError(f'audio archive changed: {f}')
         rest = sorted((set(rows) | set(extras)) - set(selected))
@@ -244,7 +245,8 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             status = subprocess.run([kos_cc,'-Wl,--gc-sections',*('-Wl,'+wrap for wrap in media_wraps),
                 '-Wl,-Map,'+str(out/'game.map'),'-o',image,
                 *(f"-Wl,-u,{name}" for name in shared_roots),
-                *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),'-lm','-Wl,--end-group'],
+                *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),
+                *native_libraries,'-lm','-Wl,--end-group'],
                 cwd=ROOT,env=link_env,stdout=log,stderr=subprocess.STDOUT).returncode
         if split and status == 0:
             symbols = run([tool('nm'),'-g','--defined-only',image])

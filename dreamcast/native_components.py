@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from effects import practice_profile
 
 
 GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
@@ -68,7 +69,8 @@ def selected_inputs(bundle, dest, digest, expected_hash, profile):
 
 
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
-          original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None):
+          original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None,
+          practice_effect_assets=None, retail_elf=None):
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -205,6 +207,19 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             disc[name] = sha256
         generated.extend(practice_headers)
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
+    native_archives = {}
+    if practice_effect_assets is not None:
+        if first_practice is None or retail_elf is None:
+            raise ValueError("Practice effect assets require the selected Practice bundle and ELF")
+        sh4der = practice_profile.select(practice_effect_assets, sdk)
+        native_archives[str(sh4der)] = practice_profile.SH4DER_SHA256
+        generated.extend(practice_profile.lesson_header(root, dest, retail_elf))
+        for name, sha256 in practice_profile.ASSETS.items():
+            if name in disc and disc[name] != sha256:
+                raise ValueError(f"Practice effects conflict with selected disc file: {name}")
+            disc[name] = sha256
+        generated.append(Path("dreamcast/effects/practice_profile.py"))
+        sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in practice_profile.GRAPHICS)
     overlay = sdk / "addons/libkosoverlay"
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
@@ -226,6 +241,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if path.stem in PRACTICE_GRAPHICS:
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
+        if practice_effect_assets is not None and path.stem in (*PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
+            select.extend(practice_profile.RESIDENT_FLAGS)
+            if path.stem in practice_profile.GRAPHICS:
+                select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
         if path.stem in OPENING_GRAPHICS:
             select.extend(("-DDOTR_DREAMCAST_CAMPAIGN_OPENING", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
@@ -235,6 +254,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 vmu_file_picker=vmu_picker,
                 campaign_opening=OPENING_INPUTS_SHA256 if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,
+                practice_effects=practice_profile.NAME if practice_effect_assets is not None else None,
+                archives=native_archives,
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,

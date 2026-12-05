@@ -26,24 +26,38 @@ and layout, not gameplay rendering, DMA retirement or physical timing.
 
 ## Practice clash capture
 
-`DOTR_DREAMCAST_PRACTICE_CLASH` is an unselected integration profile.
-Mode 1 preflights all active and ending slots and accepts only matched
+Select the private effect assets with `compile_c.py --practice-effect-assets
+<asset-root>` in addition to the existing opening and first-Practice
+bundles. The asset root contains the eight verified `UI/*.PVR` files from
+`effects/practice_profile.py`. The compiler authenticates the assets
+and SH4DER archive, registers the packet writers, and regenerates the
+lesson pages from the supplied retail ELF. The guarded board remains
+the default without this option.
+
+Run `dreamcast/effects/build_practice_members.py` with the selected compile,
+current 762-member source audit and rooted baseline objects. It rebuilds
+the six typed Practice bodies and the two native opening bodies. Pass
+its `members.json` to the shared-window address probe, then fixed-link and
+package from its `audited/` directory. The linker refuses untyped
+Practice members and an unmatched final package ledger. The probe is
+not bootable.
+
+`DOTR_DREAMCAST_PRACTICE_CLASH` enables the scoped capture. Mode 1
+preflights all active and ending slots and accepts only matched
 group-0 C604/C605 images, with at most one drawable body per frame.
 With `DOTR_DREAMCAST_PRACTICE_C513` it can instead admit up to two verified
 C513 slots in authored slot order, with no clash slots in the same frame.
 `DOTR_DREAMCAST_PRACTICE_C500` and `DOTR_DREAMCAST_PRACTICE_C557` each
-admit one verified member of that card, exclusively. C612 stays refused:
-the game can request it for multiple units, and the current packet budget
-only qualifies one body.
+admit one verified member of that card, exclusively. The selected C612
+route admits up to two verified slots and borrows unused opaque packet
+storage; the combined field still counts against the existing capacity.
 Campaign mode 11 retains its separate C400/C401 admission.
 `dreamcast/tests/practice_effect_capture.c` exercises the real manager
 with controlled scheduler and device boundaries.
 
-Before selecting the profile, compile the retained C604/C605 packet writers
-and rebuild the resident and fixed packages together with their typed
-member imports. Stage the matched private effect textures and validate the
-authored traversal. Other conditional effects and mixed cohorts are
-deliberately unqualified.
+Keep mixed effect cohorts and unsupported member IDs refused. The
+selected build and package checks do not establish the authored
+walkthrough or the separate starter return and packed slot-30 handoff.
 
 ## C606–C608 game entries
 

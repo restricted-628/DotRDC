@@ -45,6 +45,8 @@ def run():
                         help="select the native campaign opening with the verified private bundle")
     parser.add_argument("--first-practice-assets", type=Path,
                         help="select the authored first Practice Duel owner's private asset bundle")
+    parser.add_argument("--practice-effect-assets", type=Path,
+                        help="select the typed Practice effects and checked supplemental asset directory")
     parser.add_argument("--vmu-file-picker", action="store_true",
                         help="validate ordinary Save/Load with the private VMU text pack; not a stock selection")
     parser.add_argument("--compare-direct-card-atlas", action="store_true",
@@ -78,6 +80,8 @@ def run():
         parser.error("--shared-overlay-window requires --stock-overlay-pilot and --sectl-afs")
     if args.first_practice_assets and not args.campaign_opening_assets:
         parser.error("--first-practice-assets requires the native opening profile")
+    if args.practice_effect_assets and not args.first_practice_assets:
+        parser.error("--practice-effect-assets requires --first-practice-assets")
     if args.campaign_opening_assets and not args.shared_overlay_window:
         parser.error("--campaign-opening-assets requires the full shared overlay window")
     if args.sectl_afs and not args.kos_base:
@@ -184,7 +188,8 @@ def run():
             ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
             args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc,
             vmu_picker=args.vmu_file_picker, campaign_opening=args.campaign_opening_assets,
-            first_practice=args.first_practice_assets)
+            first_practice=args.first_practice_assets, practice_effect_assets=args.practice_effect_assets,
+            retail_elf=args.effect_elf)
         if args.sectl_afs:
             from effects.sectl_afs import emit as emit_sectl
             generated_sectl = dest / "sectl_afs.generated.h"
@@ -277,6 +282,9 @@ def run():
             flags.append("-DDOTR_DREAMCAST_FIRST_PRACTICE")
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
+        if args.practice_effect_assets and path.as_posix() in ("src/core/main.c", "src/battle/szeffect.c"):
+            from effects.practice_profile import RESIDENT_FLAGS
+            flags.extend(RESIDENT_FLAGS)
         if args.vmu_file_picker and path.as_posix() in (
                 "src/game/szgame.c", "src/campaign/taku_camp_act.c", "src/core/main.c"):
             flags.append("-DDOTR_DC_VMU_FILE_PICKER")

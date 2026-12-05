@@ -1,0 +1,87 @@
+"""Verified inputs and typed overlay contract for the optional Practice build."""
+
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+
+
+NAME = "practice-effects-v1"
+RESIDENT_FLAGS = (
+    "-DDOTR_DREAMCAST_PRACTICE_CLASH",
+    *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "612")),
+)
+GRAPHICS = (
+    "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
+    "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
+    "practice_c612",
+)
+MEMBER_FLAGS = {
+    "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
+    "c513": ("",),
+    "c557": ("",),
+    "c604": ("CARDS", "NUMERAL", "SPARKS", "GLOW"),
+    "c605": ("CARDS", "FLAKES"),
+    "c612": ("",),
+}
+DRAW_IMPORTS = {
+    "c500": {"flash", "strip_quad", "tail_face", "particle"},
+    "c513": {"quad"},
+    "c557": {"draw"},
+    "c604": {"card", "numeral", "spark", "glow", "slash"},
+    "c605": {"card", "flake", "flame"},
+    "c612": {"sprite"},
+}
+ASSETS = {
+    "UI/DUELFX.PVR": "d1e3ddb6ca8f0eee4d438afc867eaed539ed3a753315e85c5aed789de479a46d",
+    "UI/DUELNUM.PVR": "607f83eea9670612375362bdb0df443be06c13261094851867bbb7b6f25f4dad",
+    "UI/DUELSPRK.PVR": "2e38693ca4585ad9b583067beb4a8721583cb3099781b013005ea0fcfb21417e",
+    "UI/DUELGLOW.PVR": "84e26eb0bc03560a0fcab8c282562e69ca0c53abcdc90e6eba5345ef9688dae8",
+    "UI/DUELCRS.PVR": "8f75a151ba0cf75c075f780fcfd23b9e72b4dd38058406bdfbf3656adfe9213f",
+    "UI/DUELBOLT.PVR": "188adcbb9fcaa01992605701254543d5dc24aedf43979a5f42ecbe21a3ab0e94",
+    "UI/DUELHIT.PVR": "699a36981913db733758c1fb83d3436fad251623b3b991c0aa6b8c115df17f3e",
+    "UI/DUELPT2.PVR": "f6ffff0139b5afb9b84206eab09be157178919e19fbeaa3bac54acce2377dc0a",
+}
+LESSON_PAGES_SHA256 = "955b20c9ec9d25af1bf030ceeb44eafb3622e1c632c39b5e92322c32920384bb"
+SH4DER_SHA256 = "492d916afdcb4ac6abf3871f53f125bd3677dfecedfe2c854fac04787e72dca5"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def select(bundle, sdk):
+    bundle = bundle.resolve(strict=True)
+    for name, expected in ASSETS.items():
+        path = bundle / name
+        if not path.is_file() or digest(path) != expected:
+            raise ValueError(f"Practice effect asset missing or changed: {name}")
+    sh4der = (sdk / "addons/lib/dreamcast/libsh4der.a").resolve(strict=True)
+    if digest(sh4der) != SH4DER_SHA256:
+        raise ValueError("Practice effects need the checked SH4DER archive")
+    return sh4der
+
+
+def lesson_header(root, dest, retail_elf):
+    cooker = Path("dreamcast/graphics/tools/cook_practice_entry_messages.py")
+    header = dest / "practice_lesson_pages.inc"
+    subprocess.run([sys.executable, "-B", cooker, retail_elf.resolve(strict=True), header],
+                   cwd=root, check=True)
+    if digest(header) != LESSON_PAGES_SHA256:
+        raise ValueError("Practice effect lesson pages differ from the reviewed catalogue")
+    return cooker, header
+
+
+def member_flags(member):
+    prefix = f"-DDOTR_{member.upper()}_NATIVE"
+    return [prefix + (f"_{variant}" if variant else "") for variant in MEMBER_FLAGS[member]]
+
+
+def validate_imports(rows):
+    selected = {row["member"]: {item["name"] for item in row["imports"]} for row in rows}
+    for member, leaves in DRAW_IMPORTS.items():
+        required = {f"_dotr_practice_{member}_{leaf}" for leaf in leaves}
+        if member in {"c604", "c605"}:
+            required.add("_dotr_duel_effect_card_session")
+        if not required <= selected.get(member, set()):
+            raise ValueError(f"Practice effect needs the typed fixed member: {member}")

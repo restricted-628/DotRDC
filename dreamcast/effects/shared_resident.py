@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from .shared_window_layout import WINDOW, emit, validate
+from . import practice_profile
 
 
 OPENING_DRAW_IMPORTS = {
@@ -71,6 +72,10 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     audit_digest = digest(imports_file)
     if opening:
         validate_opening_imports(import_rows)
+    if report["native_scene"].get("practice_effects"):
+        if report["native_scene"]["practice_effects"] != practice_profile.NAME:
+            raise ValueError("unknown Practice effect profile")
+        practice_profile.validate_imports(import_rows)
     roots = sorted({item["name"] for row in import_rows for item in row["imports"]})
     if not roots or any(not re.fullmatch(r"_[A-Za-z0-9_]+", name) for name in roots):
         raise ValueError("unsupported native overlay import spelling")
