@@ -111,7 +111,7 @@ int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner) {
     return 0;
 }
 
-int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner) {
+static int enable_effects(dotr_duel_window_media_t *owner, bool with_atlas) {
     const unsigned end = DOTR_DUEL_FX_PALETTE_FIRST + DOTR_DUEL_FX_PALETTE_COUNT;
     if(!owner || !owner->with_panels || owner->assets.bank + 1 >= DOTR_DUEL_FX_PALETTE_BANK ||
        (owner->with_bases && owner->base_bank == DOTR_DUEL_FX_PALETTE_BANK) ||
@@ -120,7 +120,16 @@ int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner) {
     if(owner->closing || owner->transfer || owner->chunk || owner->with_effects)
         return -EBUSY;
     owner->with_effects = true;
+    owner->with_clash_atlas = with_atlas;
     return 0;
+}
+
+int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner) {
+    return enable_effects(owner, true);
+}
+
+int dotr_duel_window_media_enable_compact_effects(dotr_duel_window_media_t *owner) {
+    return enable_effects(owner, false);
 }
 
 int dotr_duel_window_media_enable_curse(dotr_duel_window_media_t *owner) {
@@ -179,8 +188,15 @@ static unsigned effects_first_chunk(const dotr_duel_window_media_t *owner) {
     return banner_font_chunk(owner) + owner->with_banner_font;
 }
 
+static unsigned effect_member(const dotr_duel_window_media_t *owner) {
+    const unsigned ordinal = owner->chunk - effects_first_chunk(owner);
+    if(owner->with_clash_atlas)
+        return ordinal;
+    return ordinal ? DOTR_DUEL_FX_DEFEAT : DOTR_DUEL_FX_PALETTE;
+}
+
 static unsigned curse_first_chunk(const dotr_duel_window_media_t *owner) {
-    return effects_first_chunk(owner) + DOTR_DUEL_FX_RANGE_COUNT;
+    return effects_first_chunk(owner) + (owner->with_clash_atlas ? DOTR_DUEL_FX_RANGE_COUNT : 2);
 }
 
 static unsigned numeral_first_chunk(const dotr_duel_window_media_t *owner) {
@@ -234,7 +250,7 @@ static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t veri
                                 DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
     }
     if(owner->with_effects && owner->chunk >= effects_first_chunk(owner)) {
-        unsigned member = owner->chunk - effects_first_chunk(owner);
+        const unsigned member = effect_member(owner);
         return dotr_model_begin(&owner->reader, dotr_duel_fx_path, DOTR_DUEL_FX_FILE_BYTES,
                                 &dotr_duel_fx_ranges[member], owner->staging,
                                 DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
@@ -358,7 +374,7 @@ static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size
                                     32, 64, PVR_TXR_SURFACE_PAL8BPP, data, bytes);
     }
     if(owner->with_effects && owner->chunk >= effects_first_chunk(owner))
-        return consume_effect(owner, owner->chunk - effects_first_chunk(owner), data, bytes);
+        return consume_effect(owner, effect_member(owner), data, bytes);
     if(owner->with_banner_font && owner->chunk == banner_font_chunk(owner)) {
         int status = upload_panel_surface(&owner->banner_font, DOTR_DUEL_BANNER_FONT_WIDTH,
                                           DOTR_DUEL_BANNER_FONT_HEIGHT, PVR_TXR_SURFACE_PAL4BPP, data, bytes);
@@ -636,7 +652,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_panels = false;
         owner->with_bases = false;
         owner->with_banner_font = false;
-        owner->with_effects = false;
+        owner->with_effects = owner->with_clash_atlas = false;
         owner->with_curse = false;
         owner->with_numerals = false;
         owner->with_sparks = false;

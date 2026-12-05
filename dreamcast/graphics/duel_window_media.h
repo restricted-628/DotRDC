@@ -37,7 +37,7 @@ typedef struct {
     int failure;
     bool closing, cancel_requested, reader_leased;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
-    bool with_effects, with_curse, with_numerals, with_sparks, with_glow;
+    bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
     bool slash_palette_active, terrain_palette_active;
     unsigned digit_bank, button_bank, base_bank;
     pvr_filter_mode_t base_filter;
@@ -86,6 +86,9 @@ int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner);
 /* Select staged DUELFX before the first poll. Its two surfaces and palette
  * share the same named reader, staging allocation and render frame loan. */
 int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner);
+/* For draws using the clamped glow views. Admit only the shared palette
+ * and defeat image from DUELFX; the full clash atlas stays unallocated. */
+int dotr_duel_window_media_enable_compact_effects(dotr_duel_window_media_t *owner);
 /* Select DUELCRS after DUELFX and before polling. Both files share the
  * same window frame generation, including the palette entries they use. */
 int dotr_duel_window_media_enable_curse(dotr_duel_window_media_t *owner);

@@ -341,7 +341,7 @@ static int prepare_windows_and_cards(void) {
             status = dotr_duel_window_media_enable_banner_font(&room.windows);
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
         if(status == 0)
-            status = dotr_duel_window_media_enable_effects(&room.windows);
+            status = dotr_duel_window_media_enable_compact_effects(&room.windows);
         if(status == 0)
             status = dotr_duel_window_media_enable_numerals(&room.windows);
         if(status == 0)
