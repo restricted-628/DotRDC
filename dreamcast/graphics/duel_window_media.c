@@ -636,12 +636,15 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
         return -EINVAL;
     if((palette->slash || palette->terrain_tint) && (!owner->with_glow || !owner->panel_palettes_active))
         return -ENOTSUP;
-    if((palette->slash && (palette->curse || palette->terrain_tint || palette->bolt_tint)) ||
-       (palette->bolt_tint && (!owner->with_bolts || !owner->panel_palettes_active || palette->terrain_tint)))
+    if((palette->slash && (palette->curse || palette->terrain_tint || palette->bolt_tint || palette->crush_tint)) ||
+       (palette->bolt_tint && (!owner->with_bolts || !owner->panel_palettes_active || palette->terrain_tint)) ||
+       (palette->crush_tint && (!owner->with_hit || !owner->with_sparks || !owner->panel_palettes_active ||
+                              palette->terrain_tint || palette->bolt_tint || palette->curse)))
         return -ENOTSUP;
     const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
     if(owner->terrain_palette_active != palette->terrain_tint ||
-       owner->bolt_palette_active != palette->bolt_tint) {
+       owner->bolt_palette_active != palette->bolt_tint ||
+       owner->crush_palette_active != palette->crush_tint) {
         /* The selected manager keeps terrain, clash and curse in separate
          * cohorts. Switch the retained frame's shared tint after retirement. */
         const unsigned start = base + DOTR_DUEL_SPARK_PALETTE_FIRST;
@@ -650,12 +653,15 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
             status = write_effect_tint(owner, start, 0x60, 0xd0, 0x70);
         else if(palette->bolt_tint)
             status = write_effect_tint(owner, start, 0xa0, 0xa0, 0x60);
+        else if(palette->crush_tint)
+            status = write_effect_tint(owner, start, 0x90, 0x70, 0x40);
         else if(pvr_set_pal_entries(start, owner->spark_palette, DOTR_DUEL_SPARK_COLORS) < 0)
             status = errno ? -errno : -EIO;
         if(status < 0)
             return status;
         owner->terrain_palette_active = palette->terrain_tint;
         owner->bolt_palette_active = palette->bolt_tint;
+        owner->crush_palette_active = palette->crush_tint;
     }
     const unsigned start = base + SLASH_FIRST;
     if(palette->slash) {
@@ -717,7 +723,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_curse = false;
         owner->with_numerals = false;
         owner->with_sparks = false;
-        owner->with_hit = owner->with_bolts = owner->bolt_palette_active = false;
+        owner->with_hit = owner->with_bolts = owner->bolt_palette_active = owner->crush_palette_active = false;
         owner->with_glow = owner->slash_palette_active = owner->terrain_palette_active = false;
         owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;

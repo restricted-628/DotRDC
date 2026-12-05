@@ -1,4 +1,17 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
+#include "dreamcast/c612_draw.h"
+
+static unsigned project_crush(dotr_c612_sprite_t *draw, unsigned corner, void *p, void *view) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    u64 xyz;
+    if (!func_00205440(p, view, &xyz, &draw->w[corner]))
+        return 0;
+    draw->x[corner] = (u16)xyz;
+    draw->y[corner] = (u16)(xyz >> 16);
+    return 1;
+}
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -101,6 +114,45 @@ typedef struct {
 } Cam_b001_01E00A30;
 
 static s32 func_01E00120_c612(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
+    (void)obj;
+    if (e->flags != 0x81083 || e->w != 32 || e->h != 32 || e->count != 8 ||
+        e->color.g != (e->color.r == 64 ? 32 : 64) ||
+        (e->color.r == 64 ? e->color.b != 96 : (e->color.r != 128 || e->color.b != 128)) ||
+        e->color.a != 32) {
+        dotr_practice_c612_sprite(DOTR_C612_FLAME_DARK, NULL);
+        return 0;
+    }
+    const enum dotr_c612_kind kind = e->color.r == 64 ? DOTR_C612_FLAME_DARK : DOTR_C612_FLAME_LIGHT;
+    Pkt_b001_01E00A30 uv = {0};
+    for (unsigned i = 0; i < 8; ++i) {
+        Pt_b001_01E00A30 *p = &e->pts[i];
+        func_001036A0(&p->x, vel);
+        func_00105260(&uv, e, i);
+        if (p->life < 0)
+            continue;
+        if (e->u < 128 || e->u > 224 || (e->u & 31) || (e->v != 192 && e->v != 224)) {
+            dotr_practice_c612_sprite(kind, NULL);
+            return 0;
+        }
+        dotr_c612_sprite_t draw = {
+            .gain = 32, .cell = (e->u - 128) / 32 + 4 * ((e->v - 192) / 32),
+        };
+        unsigned visible = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b001_01E00A30 corner = {
+                j & 1 ? p->x + e->size : p->x - e->size,
+                j & 2 ? p->y - e->size : p->y + e->size,
+                p->z, 0,
+            };
+            visible |= project_crush(&draw, j, &corner, cam->view) << j;
+        }
+        if (visible == 15)
+            dotr_practice_c612_sprite(kind, &draw);
+    }
+    e->cur = e->angle;
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -257,6 +309,7 @@ static s32 func_01E00120_c612(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape b025:01E016F0, 509 insns, 17 copies: draws a cloud of sprite quads whose offsets follow a wave table: per point,
@@ -313,6 +366,40 @@ typedef struct {
 } Cam_b025_01E016F0;
 
 static s32 func_01E00CB0_c612(s32 obj, Wave_b025_01E016F0 *w, Cam_b025_01E016F0 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
+    (void)obj;
+    if (w->frame > 0 && w->bB) {
+        if (w->flags != 0x20000000 || w->count != 256 || w->u != 176 || w->v != 64 ||
+            w->w != 32 || w->h != 32 || w->bA != 0x90 || w->b9 != 0x70 || w->b8 != 0x40 ||
+            w->bB > 128 || (w->bB & 15)) {
+            dotr_practice_c612_sprite(DOTR_C612_WAVE, NULL);
+            return 0;
+        }
+        for (unsigned i = 0; i < 256; ++i) {
+            const u8 k = w->phase + i;
+            const f32 amp = w->amp * (0.1f * func_00195070(w->tab[i]));
+            const f32 x = w->frame * (amp * w->tab[k]);
+            const f32 y = w->frame * (amp * w->tab[(u8)(k + 1)]);
+            dotr_c612_sprite_t draw = {.gain = w->bB};
+            unsigned visible = 0;
+            for (unsigned j = 0; j < 4; ++j) {
+                Vec4f p = {
+                    j & 1 ? x + w->size : x - w->size,
+                    j & 2 ? y - w->size : y + w->size,
+                    0, 0,
+                };
+                visible |= project_crush(&draw, j, &p, cam->view) << j;
+            }
+            if (visible == 15) {
+                const f32 *depth = draw.w;
+                draw.order = func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f);
+                dotr_practice_c612_sprite(DOTR_C612_WAVE, &draw);
+            }
+        }
+    }
+    w->frame++;
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00195070(s32);
@@ -412,6 +499,7 @@ static s32 func_01E00CB0_c612(s32 obj, Wave_b025_01E016F0 *w, Cam_b025_01E016F0 
     }
     w->frame++;
     return 0;
+#endif
 }
 
 /* shape c612:01E014B0 (c612), 336 insns, 1 copy: the c612 module main (c545:01E00CB0 family): on start clears the
@@ -507,7 +595,11 @@ static s32 func_01E014B0_c612(s32 arg0, s32 code) {
     s32 ot;
     s32 i;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x560);
         g->flags = 0;
@@ -516,7 +608,11 @@ static s32 func_01E014B0_c612(s32 arg0, s32 code) {
         g->ch = func_001F5380();
         func_00103890(g);
         func_00103890(g->cam2);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
+        tex = 0;
+#else
         func_00103260(&tex, 0xF);
+#endif
         g->e0.texture = tex;
         g->e0.flags = 0x81083;
         g->e0.cx = 0.0f;

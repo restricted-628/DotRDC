@@ -7,6 +7,9 @@
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "practice_c604_numeral.h"
 #include "practice_c605_flakes.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+#include "practice_c612.h"
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
 #include "practice_c557.h"
 #endif
@@ -30,7 +33,12 @@ enum {
     GALLERY_SURFACES = 18, FIELD_SURFACES = 14,
     FIRST_WINDOW_PALETTE = 0, LEADER_PALETTE = 2, DIGIT_PALETTE = 48, BUTTON_PALETTE = 49,
     OPAQUE_BYTES = 768 * 1024, CUTOUT_BYTES = 32 * 1024,
-    ORDERED_BYTES = 64 * 1024, SORTED_BYTES = 112 * 1024, UI_BYTES = 32 * 1024,
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    ORDERED_BYTES = 80 * 1024,
+#else
+    ORDERED_BYTES = 64 * 1024,
+#endif
+    SORTED_BYTES = 112 * 1024, UI_BYTES = 32 * 1024,
     TINT_BYTES = 256 * 1024, PREVIEW_OP_BYTES = 96 * 1024, PREVIEW_PT_BYTES = 32 * 1024,
     ACTOR_COVERAGE_BYTES = 256 * 1024,
     /* Overlays sample ordinary 32-byte TA vertices. Leave the remainder of
@@ -60,6 +68,9 @@ static struct {
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     uint32_t clash_generation;
     pvr_poly_hdr_t numeral, glow[DOTR_C604_QUAD_COUNT];
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    dotr_practice_c612_materials_t crush;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
     dotr_practice_c557_materials_t leader_hit;
 #endif
@@ -109,6 +120,9 @@ typedef struct {
     union {
         dotr_practice_c604_numeral_t c604;
         dotr_practice_c605_flakes_t c605;
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+        dotr_practice_c612_t c612;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
         dotr_practice_c557_t c557;
 #endif
@@ -147,6 +161,10 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
     if(!status)
         status = dotr_practice_c557_bind(&room.leader_hit, media->hit);
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    if(!status)
+        status = dotr_practice_c612_bind(&room.crush, media->sparks, media->hit);
 #endif
     if(!status)
         room.clash_generation = media->windows.generation;
@@ -188,6 +206,17 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
     if(card == 557) {
         status = dotr_practice_c557_begin(&frame->capture.c557, &room.leader_hit,
+                                         frame->span, frame->x, frame->y);
+        if(status == 0) {
+            frame->active_card = frame->single_card = card;
+            frame->slot = slot;
+        }
+        return status;
+    }
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    if(card == 612) {
+        status = dotr_practice_c612_begin(&frame->capture.c612, &room.crush,
                                          frame->span, frame->x, frame->y);
         if(status == 0) {
             frame->active_card = frame->single_card = card;
@@ -250,6 +279,14 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
     if(card == 557)
         return dotr_practice_c557_finish(&frame->capture.c557, invoke_status);
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    if(card == 612) {
+        const int status = dotr_practice_c612_finish(&frame->capture.c612, invoke_status);
+        if(status == 0)
+            frame->palette->crush_tint = frame->capture.c612.waves != 0;
+        return status;
+    }
 #endif
     return card == 604 ? dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status) :
                          dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
@@ -413,7 +450,7 @@ static int prepare_windows_and_cards(void) {
             status = dotr_duel_window_media_enable_sparks(&room.windows);
         if(status == 0)
             status = dotr_duel_window_media_enable_glow(&room.windows);
-#ifdef DOTR_DREAMCAST_PRACTICE_C557
+#if defined(DOTR_DREAMCAST_PRACTICE_C557) || defined(DOTR_DREAMCAST_PRACTICE_C612)
         if(status == 0)
             status = dotr_duel_window_media_enable_hit(&room.windows);
 #endif

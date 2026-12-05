@@ -25,7 +25,7 @@ enum {
  * sampled effect per frame, including when a retained bank is replayed. */
 typedef struct {
     uint8_t rgb[3];
-    bool slash, curse, terrain_tint, bolt_tint;
+    bool slash, curse, terrain_tint, bolt_tint, crush_tint;
 } dotr_duel_effect_palette_t;
 
 typedef struct {
@@ -38,7 +38,7 @@ typedef struct {
     bool closing, cancel_requested, reader_leased;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
     bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
-    bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active;
+    bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active, crush_palette_active;
     unsigned digit_bank, button_bank, base_bank;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;

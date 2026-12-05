@@ -23,8 +23,8 @@ def cook(source, output):
     # table range from 0x94 through 0x12F. The sole option remap within
     # those ranges is 0x9F7 -> 3054. Card names use 0x140 + card ID.
     # The abbreviated battle and leader-hit actions open plain windows
-    # with direct message IDs for terrain, curse and the leader effect.
-    effect_messages = (260, 264, 270)
+    # with direct message IDs for terrain, curse, leader hit and crush.
+    effect_messages = (260, 264, 270, 276)
     messages = [*range(0x9DC, 0xB0C), 3054, 0x140, 0x17C, 0x17A, 0x2B0, 0x15D,
                 *effect_messages]
     recipes = [recipe(read, message) for message in messages]
