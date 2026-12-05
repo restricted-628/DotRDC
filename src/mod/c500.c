@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH)
+#include "dreamcast/c500_draw.h"
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -141,6 +144,10 @@ static inline void b000_01E00400_tag(Pk_b000_01E00400 *p, s32 size, s32 flags, u
 }
 
 static s32 func_01E00270_c500(s32 arg0, Src_b000_01E00400 *c) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH)
+    (void)arg0;
+    dotr_practice_c500_flash(c->r, c->g, c->b, c->a);
+#else
     Pk_b000_01E00400 pk;
 
     b000_01E00400_tag((Pk_b000_01E00400 *)(u32)&pk, 5, 4, 0x44441);
@@ -167,6 +174,7 @@ static s32 func_01E00270_c500(s32 arg0, Src_b000_01E00400 *c) {
     pk.v[3].z = 0xFFFFFF;
     pk.v[3].fog = 0;
     func_002075F0((void *)&pk, arg0, 0);
+#endif
     return 0;
 }
 
@@ -249,6 +257,10 @@ static s32 func_01E003D0_c500(Src_c500_01E003D0 *o, Bb_c500_01E003D0 *out, s32 i
    quad i uses points 2i, 4, 2i+1, 5 offset by the strip position, rotated by the object's angle when flag 0x1E
    is set; colour from the module helper c500:01E00080. */
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_STRIP)
+#include "dreamcast/c500_strip.h"
+#endif
+
 typedef struct {
     u8 r, g, b, a;
     f32 q;
@@ -294,6 +306,49 @@ DOTR_PS2_IMPORT(extern void c500_01E00080(void *, void *);)
 
 static s32 func_01E00630_c500(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 *s, Cam_c500_01E00630 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_STRIP)
+    (void)ot;
+    if (o->flags != 1 || o->w != 32 || o->h != 64 || (s->flags & 0xf00000) ||
+        o->color[0] != 128 || o->color[1] != 128 || o->color[2] != 128 || o->color[3] != 128) {
+        dotr_practice_c500_strip_quad(NULL);
+        return 0;
+    }
+
+    /* LkAssignUVST advances the cell clock but cannot affect the six
+     * source points. Reuse the two shared edge projections. */
+    static const u8 indices[2][4] = {{0, 4, 1, 5}, {2, 4, 3, 5}};
+    dotr_c500_strip_corner_t projected[6];
+    unsigned visible = 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        Vec4f position = {s->pos.x + s->pts[i].x, s->pos.y + s->pts[i].y, s->pos.z, 1.0f};
+        projected[i].gs_z = 0;
+        if (func_00205440(&position, cam->view, &projected[i], &projected[i].raw_w))
+            visible |= 1u << i;
+    }
+    Pkt_c500_01E00630 uv_scratch;
+    uv_scratch.count = 0x34;
+    for (unsigned i = 0; i < 2; ++i) {
+        /* Run the same fixed-UV clock even when this half is clipped. */
+        func_00104DC0(&uv_scratch, o);
+        const unsigned mask = 0x30u | (3u << (2 * i));
+        if (o->v != 0 || (o->u != 64 && o->u != 96)) {
+            dotr_practice_c500_strip_quad(NULL);
+            continue;
+        }
+        if ((visible & mask) == mask) {
+            dotr_c500_strip_quad_t quad;
+            quad.cell = (o->u - 64) / 32;
+            for (unsigned j = 0; j < 4; ++j)
+                quad.corners[j] = projected[indices[i][j]];
+            const float average = (quad.corners[0].raw_w + quad.corners[1].raw_w +
+                                   quad.corners[2].raw_w + quad.corners[3].raw_w) / 4.0f;
+            quad.order = (u32)func_001A23B0(average);
+            if (quad.order > 4094)
+                quad.order = 4094;
+            dotr_practice_c500_strip_quad(&quad);
+        }
+    }
+#else
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00104540(void *, void *, s32);
     extern void func_00104DC0(void *, void *);
@@ -399,6 +454,7 @@ static s32 func_01E00630_c500(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
         }
         s->flags &= 0xFF0FFFFF;
     }
+#endif
     return 0;
 }
 
