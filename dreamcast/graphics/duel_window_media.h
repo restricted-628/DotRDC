@@ -38,14 +38,14 @@ typedef struct {
     bool closing, cancel_requested, reader_leased;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
     bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
-    bool with_bolts, slash_palette_active, terrain_palette_active, bolt_palette_active;
+    bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active;
     unsigned digit_bank, button_bank, base_bank;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;
     pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller;
     pvr_txr_surface_t effects[DOTR_DUEL_FX_SURFACE_COUNT];
     pvr_txr_surface_t curse[DOTR_DUEL_CURSE_FRAMES];
-    pvr_txr_surface_t numerals, sparks, glow[DOTR_DUEL_GLOW_COUNT], bolts;
+    pvr_txr_surface_t numerals, sparks, glow[DOTR_DUEL_GLOW_COUNT], bolts, hit;
     uint32_t digit_palette[16], base_palette[256];
     uint32_t effect_palette[DOTR_DUEL_FX_COLORS];
     uint32_t curse_palette[DOTR_DUEL_CURSE_COLORS];
@@ -62,7 +62,7 @@ typedef struct {
     const pvr_txr_surface_t *effects;
     /* The two locally clamped C500 cells in authored animation order. */
     const pvr_txr_surface_t *curse;
-    const pvr_txr_surface_t *numerals, *sparks, *glow, *bolts;
+    const pvr_txr_surface_t *numerals, *sparks, *glow, *bolts, *hit;
 } dotr_duel_panel_frame_t;
 
 /* Begin and tick on the SzFile owner thread outside SzFile_DoRequestS.
@@ -98,6 +98,8 @@ int dotr_duel_window_media_enable_sparks(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_enable_glow(dotr_duel_window_media_t *owner);
 /* Select the clamped C500 particle atlas after DUELCRS and DUELGLOW. */
 int dotr_duel_window_media_enable_bolts(dotr_duel_window_media_t *owner);
+/* Select the common leader-hit and crush/status flame atlas. */
+int dotr_duel_window_media_enable_hit(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_poll(dotr_duel_window_media_t *owner, uint32_t medium,
                                 dotr_model_verify_t verify);
 int dotr_duel_window_media_acquire(dotr_duel_window_media_t *owner, uint32_t medium,

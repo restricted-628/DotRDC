@@ -1,4 +1,23 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
+#include "dreamcast/c557_draw.h"
+
+static unsigned project_leader_hit(dotr_c557_draw_t *draw, unsigned at, void *source, void *view) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    u64 xyz;
+    if (!func_00205440(source, view, &xyz, &draw->w[at]))
+        return 0;
+    draw->x[at] = (u16)xyz;
+    draw->y[at] = (u16)(xyz >> 16);
+    return 1;
+}
+
+static void submit_leader_hit_quad(enum dotr_c557_kind kind, dotr_c557_draw_t *draw) {
+    const f32 *w = draw->w;
+    draw->order = func_001A23B0((w[0] + w[1] + w[2] + w[3]) / 4.0f);
+    dotr_practice_c557_draw(kind, draw);
+}
+#endif
 
 /* shape b000:01E00080, 31 insns, 12 copies: colour the two vertices of a line packet; mode 0 = colour on the
    first vertex (second black), else on the second (first black); alpha and q = 1.0 on both */
@@ -153,6 +172,45 @@ typedef struct {
 } Cam_b001_01E00A30;
 
 static s32 func_01E001A0_c557(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
+    (void)obj;
+    const unsigned flags = e->flags;
+    if ((flags != 0x481u && flags != 0x81u) || e->w != 16 || e->h != 16 ||
+        e->count != 8) {
+        dotr_practice_c557_draw(DOTR_C557_FLAME_ADD, NULL);
+        return 0;
+    }
+    const enum dotr_c557_kind kind = flags & 0x400u ? DOTR_C557_FLAME_SUB : DOTR_C557_FLAME_ADD;
+    Pkt_b001_01E00A30 uv = {0};
+    for (unsigned i = 0; i < 8; ++i) {
+        Pt_b001_01E00A30 *p = &e->pts[i];
+        func_001036A0(&p->x, vel);
+        func_00105260(&uv, e, i);
+        if (p->life < 0)
+            continue;
+        if (e->u != 240 || e->v < 0 || e->v > 112 || (e->v & 15)) {
+            dotr_practice_c557_draw(kind, NULL);
+            return 0;
+        }
+        dotr_c557_draw_t draw = {
+            .r = e->color.r, .g = e->color.g, .b = e->color.b,
+            .gain = e->color.a, .cell = e->v / 16,
+        };
+        unsigned visible = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b001_01E00A30 point = {
+                j & 1 ? p->x + e->size : p->x - e->size,
+                j & 2 ? p->y - e->size : p->y + e->size,
+                p->z, 0,
+            };
+            visible |= project_leader_hit(&draw, j, &point, cam->view) << j;
+        }
+        if (visible == 15)
+            submit_leader_hit_quad(kind, &draw);
+    }
+    e->cur = e->angle;
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -309,6 +367,7 @@ static s32 func_01E001A0_c557(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape b013:01E010C0, 376 insns, 42 copies: 60-point spark sprite draw (sibling of b001:01E03860).
@@ -380,6 +439,33 @@ typedef struct {
 extern void c557_01E00100(Pkt_b013_01E010C0 *p, Src_b013_01E010C0 *s);
 
 static s32 func_01E00D30_c557(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C0 *cam, s32 mode) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
+    (void)obj;
+    if ((u32)sp->flags != 0x80000001u || sp->uv.i.u != 176 || sp->uv.i.v != 96 ||
+        sp->uv.i.w != 32 || sp->uv.i.h != 32) {
+        dotr_practice_c557_draw(DOTR_C557_SPARK, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 60; ++i) {
+        Pt_b013_01E010C0 *p = &sp->pts[i];
+        func_00103620(p, mode);
+        dotr_c557_draw_t draw = {
+            .r = sp->color.r, .g = sp->color.g, .b = sp->color.b, .gain = sp->color.a,
+        };
+        unsigned visible = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b013_01E010C0 point = {
+                j & 1 ? p->x + sp->r : p->x - sp->r,
+                j & 2 ? p->y - sp->r : p->y + sp->r,
+                p->z, 0,
+            };
+            visible |= project_leader_hit(&draw, j, &point, cam->view) << j;
+        }
+        if (visible == 15)
+            submit_leader_hit_quad(DOTR_C557_SPARK, &draw);
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_00103620(void *, s32);)
@@ -458,6 +544,7 @@ static s32 func_01E00D30_c557(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         sp->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 /* shape b000:01E04EC0, 148 insns, 12 copies: seed n points with random positions: flag 0x1D set and v < 0:
@@ -533,6 +620,39 @@ typedef struct LPk_b000_01E05110 {
 } LPk_b000_01E05110;
 
 static s32 func_01E01560_c557(s32 obj, Obj_b000_01E05110 *o, Cam_b000_01E05110 *cam, f32 v) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
+    (void)obj;
+    if (o->flags != 0x10000001 || o->count != 64 || v != -3.0f) {
+        dotr_practice_c557_draw(DOTR_C557_RAIN, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 64; ++i) {
+        Vec4f a = {o->pts[i].x, o->pts[i].y, o->pts[i].z, 0};
+        Vec4f b = a;
+        dotr_c557_draw_t draw = {
+            .r = o->color.r, .g = o->color.g, .b = o->color.b, .gain = o->color.a,
+        };
+        const unsigned first = project_leader_hit(&draw, 0, &a, cam->view);
+        func_0020D070(&a);
+        b.x += a.x * o->len;
+        b.y += a.y * o->len;
+        b.z += a.z * o->len;
+        const unsigned second = project_leader_hit(&draw, 1, &b, cam->view);
+        o->pts[i].x -= a.x * v;
+        o->pts[i].y -= a.y * v;
+        o->pts[i].z -= a.z * v;
+        if (o->pts[i].y <= 0.0f) {
+            o->pts[i].x = 0.1f * (func_0019A5C8() % 480 - 240);
+            o->pts[i].z = 0.1f * (func_0019A5C8() % 480 - 240);
+            o->pts[i].y = 0.1f * (func_0019A5C8() % 240);
+        }
+        if (first && second) {
+            draw.order = func_001A23B0((draw.w[0] + draw.w[1]) / 2.0f);
+            dotr_practice_c557_draw(DOTR_C557_RAIN, &draw);
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_0020D070(f32 *vec);)
@@ -598,6 +718,7 @@ static s32 func_01E01560_c557(s32 obj, Obj_b000_01E05110 *o, Cam_b000_01E05110 *
         o->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 /* shape c557:01E01AC0 (c557), 483 insns, 1 copy: the c557 module main: on start clears the 0x11D0 scene (timer 50),
@@ -697,7 +818,11 @@ static s32 func_01E01AC0_c557(s32 arg0, s32 code) {
     s32 j;
     f32 v;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x11D0);
         g->z = 0;
@@ -715,7 +840,11 @@ static s32 func_01E01AC0_c557(s32 arg0, s32 code) {
         g->rain.color.a = 0x80;
         v = 20.0f;
         func_01E01310_c557((Obj_b000_01E04EC0 *)&g->rain, 64, v);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
+        tex = 0;
+#else
         func_00103260(&tex, 0xF);
+#endif
         g->e0.texture = tex;
         g->e0.flags = 0x481;
         g->e0.cx = 0.0f;
@@ -852,4 +981,8 @@ static s32 func_01E01AC0_c557(s32 arg0, s32 code) {
     return 0;
 }
 
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C557_NATIVE)
+/* The retail module keeps a trailing duplicate epilogue after the
+ * entry's return. The callback interval at this symbol is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/c557", func_01E02280_c557);
+#endif
