@@ -32,4 +32,14 @@ int dotr_campaign_dialogue_release(dotr_campaign_dialogue_media_t *owner, uint32
 /* Retry -EAGAIN with all backing live until outstanding reads and leases retire. */
 int dotr_campaign_dialogue_close(dotr_campaign_dialogue_media_t *owner);
 
+typedef struct {
+    unsigned width, height, text_width, text_height;
+} dotr_campaign_label_shape_t;
+
+/* Choice captions use the same authored palette as dialogue. A caller
+ * owns the staged buffer and the long-lived surface for each caption. */
+int dotr_campaign_label_shape(unsigned message, dotr_campaign_label_shape_t *shape);
+int dotr_campaign_label_begin(dotr_model_reader_t *reader, unsigned message, void *scratch,
+                               size_t capacity, dotr_model_verify_t verify, uint32_t *generation);
+
 #endif

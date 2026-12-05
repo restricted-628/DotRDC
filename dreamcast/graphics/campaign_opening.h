@@ -7,6 +7,7 @@ enum { DOTR_CAMPAIGN_STONE_FIRST = 34, DOTR_CAMPAIGN_STONE_COUNT = 8 };
 
 typedef struct {
     dotr_field_packet_buffer_t opaque, cutout, ordered;
+    float gs_origin_x, gs_origin_y;
     uint8_t fog_rgba[4];
     bool has_fog;
 } dotr_campaign_opening_frame_t;

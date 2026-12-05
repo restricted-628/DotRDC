@@ -4202,7 +4202,8 @@ static void opening_text_quad(dotr_campaign_dialogue_frame_t *frame, int x, int 
         quad->opacity[i] = col[i][3];
 }
 
-static s32 campaign_text_show(s32 p, dotr_campaign_dialogue_frame_t *native) {
+static s32 campaign_text_show(s32 p, dotr_campaign_dialogue_frame_t *native,
+                               unsigned native_width, unsigned native_height) {
 #else
 s32 Taku_Camp_TEXT_SHOW(s32 p) {
 #endif
@@ -4676,8 +4677,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
             if (native) {
                 /* The default text rectangle contributes the GS origin. */
                 unsigned width, height;
-                native->message = w->talkMessage;
-                int status = dotr_campaign_dialogue_measure(native->message, &width, &height);
+                int status = dotr_campaign_dialogue_capture_page(native, w->talkMessage, &width, &height);
                 if (status < 0)
                     return status;
                 opening_text_quad(native, 0x59, 0x150, 0, height, col);
@@ -4699,13 +4699,8 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
 
 #ifdef DOTR_DREAMCAST
             if (native) {
-                unsigned width, height;
-                native->message = w->talkMessage;
-                int status = dotr_campaign_dialogue_measure(native->message, &width, &height);
-                if (status < 0)
-                    return status;
-                box2.w = width;
-                box2.h = height;
+                box2.w = native_width;
+                box2.h = native_height;
                 info = NULL;
             } else {
 #endif
@@ -5052,7 +5047,26 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
 
 #ifdef DOTR_DREAMCAST
 s32 Taku_Camp_TEXT_SHOW(s32 p) {
-    return campaign_text_show(p, NULL);
+    return campaign_text_show(p, NULL, 0, 0);
+}
+
+static bool native_dialogue_event(s16 event, int speaker) {
+    switch (event) {
+    case 0x2724:
+        return speaker == 1;
+    case 0x2738:
+    case 0x2739:
+    case 0x2742:
+    case 0x274c:
+    case 0x2756:
+    case 0x2757:
+        return speaker == 2;
+    case 0x2760:
+    case 0x276a:
+        return speaker == 2 || speaker == 3;
+    default:
+        return false;
+    }
 }
 
 int dotr_campaign_dialogue_capture(dotr_campaign_dialogue_frame_t *out) {
@@ -5060,21 +5074,21 @@ int dotr_campaign_dialogue_capture(dotr_campaign_dialogue_frame_t *out) {
         return -EINVAL;
     const s16 event = *(s16 *)((u8 *)&campaignState + 0xC2);
     const CampaignWork *w = &campaignWork;
-    if ((event != 0x2724 && event != 0x2738) || w->unk5483 ||
-        (w->talkStep && w->talkSpeaker != (event == 0x2724 ? 1 : 2)))
+    const int speaker = w->talkStep ? w->talkSpeaker : (event == 0x2724 ? 1 : 2);
+    if (w->unk5483 || !native_dialogue_event(event, speaker))
         return -ENOTSUP;
     if (w->unk006E != 0 && w->windowOpen == 0 && w->unk5374 == 0 && w->unk0004 == 0 &&
         w->unk0072 == 0 && w->cursorOnIcon == 0 && w->unk5481 != 0 &&
         w->routesIdle != 0 && w->placesReached == 0 && SzEffect_IsUse2(-1, -1) == 0)
         return -ENOTSUP;
+    dotr_campaign_dialogue_frame_t frame = {0};
+    unsigned width = 0, height = 0;
     if (w->talkStep) {
-        unsigned width, height;
-        const int status = dotr_campaign_dialogue_measure(w->talkMessage, &width, &height);
+        const int status = dotr_campaign_dialogue_capture_page(&frame, w->talkMessage, &width, &height);
         if (status < 0)
             return status;
     }
-    dotr_campaign_dialogue_frame_t frame = {0};
-    const int status = campaign_text_show(0, &frame);
+    const int status = campaign_text_show(0, &frame, width, height);
     if (status == 0)
         *out = frame;
     return status;

@@ -3,6 +3,9 @@
 
 #include "dreamcast/campaign_window.h"
 #include "dreamcast/campaign_name.h"
+#include "dreamcast/campaign_speaker.h"
+#include "dreamcast/campaign_choice.h"
+#include "campaign_dialogue_media.h"
 #include "duel_window_icon.h"
 #include "retained_field.h"
 
@@ -24,5 +27,27 @@ int dotr_campaign_window_append(const dotr_campaign_window_materials_t *material
 int dotr_campaign_name_append(const dotr_campaign_window_materials_t *windows,
                               const pvr_poly_hdr_t *font, const pvr_poly_hdr_t *tiles,
                               const dotr_campaign_name_frame_t *frame, dotr_field_packet_buffer_t *ordered);
+
+typedef struct {
+    pvr_poly_hdr_t header[DOTR_CHOICE_LABELS], start;
+    dotr_campaign_label_shape_t shape[DOTR_CHOICE_LABELS];
+    unsigned event;
+} dotr_campaign_choice_materials_t;
+
+int dotr_campaign_choice_bind(dotr_campaign_choice_materials_t *out, unsigned event,
+                              const pvr_txr_surface_t *const captions[DOTR_CHOICE_LABELS], unsigned pal4_bank,
+                              const pvr_txr_surface_t *start, unsigned start_bank);
+int dotr_campaign_choice_append(const dotr_campaign_window_materials_t *windows,
+                                const dotr_campaign_choice_materials_t *captions,
+                                const dotr_campaign_choice_frame_t *frame, dotr_field_packet_buffer_t *ordered);
+
+typedef struct {
+    pvr_poly_hdr_t header;
+    uint16_t width, height, text_width, text_height;
+} dotr_campaign_speaker_label_t;
+
+int dotr_campaign_speaker_append(const dotr_campaign_window_materials_t *windows,
+    const dotr_campaign_speaker_label_t labels[2], const dotr_campaign_speaker_window_t speakers[2],
+    dotr_field_packet_buffer_t *ordered);
 
 #endif

@@ -13,7 +13,8 @@ static const dotr_model_extent_t tile_ranges[] = {
 int dotr_campaign_name_media_begin(dotr_campaign_name_media_t *owner, uint32_t medium,
                                    unsigned font_bank, unsigned tile_bank, void *scratch) {
     if (!owner || !medium || !scratch || (uintptr_t)scratch & 31u ||
-        font_bank >= 64 || tile_bank >= 4 || font_bank / 16 == tile_bank)
+        font_bank >= 64 || tile_bank >= 4 ||
+        (font_bank / 16 == tile_bank && font_bank % 16 < 13))
         return -EINVAL;
     if (owner->medium)
         return -EBUSY;
@@ -144,8 +145,11 @@ int dotr_campaign_name_media_activate(dotr_campaign_name_media_t *owner, uint32_
         return -EINVAL;
     if (owner->active)
         return 0;
-    if (pvr_set_pal_entries(owner->font_bank * 16, owner->font_palette, 16) < 0 ||
-        pvr_set_pal_entries(owner->tile_bank * 256, owner->tile_palette, 256) < 0)
+    /* NAMETILE reads the digest-pinned 0..200 index set. Leave 208..255
+     * free for the font, dialogue and Start when they share this bank. */
+    const unsigned count = owner->font_bank / 16 == owner->tile_bank ? 208 : 256;
+    if (pvr_set_pal_entries(owner->tile_bank * 256, owner->tile_palette, count) < 0 ||
+        pvr_set_pal_entries(owner->font_bank * 16, owner->font_palette, 16) < 0)
         return -EIO;
     owner->active = true;
     return 0;

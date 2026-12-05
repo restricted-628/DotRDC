@@ -78,6 +78,8 @@ int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     status = dotr_campaign_cloud_append(&cloud, &capture.frame.ordered);
     if(status < 0)
         return status;
+    capture.frame.gs_origin_x = capture.view.view.gs_origin_x;
+    capture.frame.gs_origin_y = capture.view.view.gs_origin_y;
     *frame = capture.frame;
     return 0;
 }

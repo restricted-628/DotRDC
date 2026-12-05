@@ -1,0 +1,427 @@
+#include "campaign_opening_world.h"
+
+#include "campaign_cinema_bars.h"
+#include "campaign_choice_media.h"
+#include "campaign_opening_effects.h"
+#include "campaign_name_media.h"
+#include "duel_window_media.h"
+#include "dreamcast/campaign_effect_draw.h"
+#include "dreamcast/campaign_opening_after.h"
+#include "sha256.h"
+
+#include <dc/cdrom.h>
+#include <errno.h>
+#include <malloc.h>
+#include <string.h>
+#include <stdlib.h>
+
+enum {
+    OPENING_BANKS = 3,
+    STONE_BANK = 0, FIRST_WINDOW_BANK = 1, RIBBON_BANK = 3,
+    DIALOGUE_BANK = 63, NAME_BANK = 62, START_BANK = 61,
+    OPAQUE_BYTES = 768 * 1024, CUTOUT_BYTES = 32,
+    FIELD_BYTES = 192 * 1024, UI_BYTES = 64 * 1024,
+    PACKET_BYTES = OPAQUE_BYTES + CUTOUT_BYTES + FIELD_BYTES + UI_BYTES,
+    /* One vertex area spans every pass. The page beyond the packet caps
+     * holds the fade geometry, TA list markers and background records. */
+    VERTEX_BUFFER_BYTES = (PACKET_BYTES + 4095) & ~4095,
+    MAX_FACE_PARTS = 64,
+};
+#include "campaign_opening_palettes.inc"
+
+typedef struct {
+    const uint8_t *pixels;
+    uint16_t width, height, text_width, text_height;
+} speaker_plan_t;
+#include "campaign_speaker_names.generated.h"
+
+typedef struct {
+    uint32_t medium, name, choice, dialogue, windows;
+    dotr_campaign_opening_view_t assets;
+    dotr_campaign_opening_frame_t base;
+    dotr_campaign_opening_after_t after;
+    dotr_campaign_face_part_t faces[MAX_FACE_PARTS];
+    size_t face_count;
+    const dotr_campaign_choice_materials_t *choices;
+    dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
+    unsigned effects;
+    uint8_t *packets;
+    bool held;
+} opening_frame_t;
+
+typedef struct {
+    dotr_campaign_stone_entry_t stone;
+    dotr_duel_window_media_t windows;
+    dotr_campaign_window_materials_t window_materials;
+    dotr_campaign_name_media_t name;
+    dotr_campaign_dialogue_media_t dialogue;
+    dotr_campaign_choice_media_t choice;
+    pvr_txr_surface_t speaker_surfaces[2];
+    dotr_campaign_speaker_label_t speaker_labels[2];
+    dotr_practice_model_work_t work;
+    void *model_scratch;
+    opening_frame_t frames[OPENING_BANKS];
+    opening_frame_t *pending;
+    unsigned preparation;
+    uint32_t observed;
+    int listener, failure;
+    bool listener_live;
+    _Alignas(32) uint8_t staging[DOTR_MODEL_READ_BYTES];
+} opening_world_t;
+static opening_world_t world;
+
+static int verify(const void *data, size_t bytes, const uint8_t expected[32]) {
+    ovl_sha256_t state;
+    uint8_t result[32];
+    ovl_sha256_init(&state);
+    ovl_sha256_update(&state, data, bytes);
+    ovl_sha256_final(&state, result);
+    return !memcmp(result, expected, sizeof(result));
+}
+
+static void media_changed(const cdrom_media_event_t *event, void *context) {
+    opening_world_t *owner = context;
+    __atomic_store_n(&owner->observed, event->current.sequence, __ATOMIC_RELEASE);
+}
+
+static uint32_t current_medium(void *context) {
+    opening_world_t *owner = context;
+    /* The listener initially reports zero before the first media change. */
+    return __atomic_load_n(&owner->observed, __ATOMIC_ACQUIRE) + 1;
+}
+
+static int prepare_speakers(opening_world_t *owner) {
+    for(unsigned i = 0; i < 2; ++i) {
+        const speaker_plan_t *plan = &speaker_plan[i];
+        pvr_txr_surface_t *surface = &owner->speaker_surfaces[i];
+        if(pvr_txr_surface_alloc(surface, plan->width, plan->height, PVR_TXR_SURFACE_PAL4BPP,
+                                  PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+            return errno ? -errno : -EIO;
+        if(pvr_txr_surface_upload(surface, plan->pixels, plan->width * plan->height / 2,
+                                  PVR_TXR_TRANSFER_CPU) < 0)
+            return errno ? -errno : -EIO;
+        dotr_campaign_speaker_label_t *label = &owner->speaker_labels[i];
+        *label = (dotr_campaign_speaker_label_t){
+            .width = plan->width, .height = plan->height,
+            .text_width = plan->text_width, .text_height = plan->text_height,
+        };
+        pvr_poly_cxt_t cxt;
+        pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(DIALOGUE_BANK),
+                        plan->width, plan->height, surface->vram, PVR_FILTER_NONE);
+        cxt.gen.culling = PVR_CULLING_NONE;
+        cxt.gen.fog_type = PVR_FOG_DISABLE;
+        cxt.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+        cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+        cxt.txr.env = PVR_TXRENV_MODULATEALPHA;
+        cxt.txr.uv_clamp = PVR_UVCLAMP_UV;
+        pvr_poly_compile(&label->header, &cxt);
+    }
+    return 0;
+}
+
+/* The original phase-3 gate pumps these asset owners in series. Stone
+ * staging has already retired before either name media or choice borrows it. */
+static int prepare_ui(void *context, uint32_t medium) {
+    opening_world_t *owner = context;
+    int status;
+    for(;;) {
+        switch(owner->preparation) {
+        case 0: status = dotr_duel_window_media_begin(&owner->windows, medium, FIRST_WINDOW_BANK); break;
+        case 1: status = dotr_duel_window_media_poll(&owner->windows, medium, verify); break;
+        case 2: status = dotr_campaign_name_media_begin(&owner->name, medium, NAME_BANK,
+                                                       RIBBON_BANK, owner->staging); break;
+        case 3: status = dotr_campaign_name_media_poll(&owner->name, medium, verify); break;
+        case 4: status = dotr_campaign_choice_media_begin(&owner->choice, 0x2742, medium,
+                    DIALOGUE_BANK, START_BANK, owner->staging, sizeof(owner->staging)); break;
+        case 5: status = dotr_campaign_choice_media_poll(&owner->choice, medium, verify); break;
+        case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, DIALOGUE_BANK,
+                    owner->staging, sizeof(owner->staging), verify); break;
+        case 7: status = prepare_speakers(owner); break;
+        default: return 0;
+        }
+        if(status)
+            return status;
+        ++owner->preparation;
+    }
+}
+
+static int model_work(opening_world_t *owner, const dotr_campaign_stone_scene_view_t *view) {
+    if(owner->model_scratch)
+        return 0;
+    size_t vertices = 0, nodes = 0, joints = 0, materials = 0, samples = 0;
+    for(unsigned i = 0; i < DOTR_CAMPAIGN_STONE_COUNT; ++i) {
+        const dotr_practice_model_draw_t *model = view->models[i];
+        if(!model || !model->asset)
+            return -ENODATA;
+        const size_t count = model->mesh.projected_count;
+        const size_t material_count = model->asset->materials.bytes / sizeof(dotr_model_material_record_t);
+        if(count > vertices) vertices = count;
+        if(!model->packed && count > samples) samples = count;
+        if(model->asset->node_count > nodes) nodes = model->asset->node_count;
+        if(model->joint_count > joints) joints = model->joint_count;
+        if(material_count > materials) materials = material_count;
+    }
+    size_t counts[] = {
+        samples * sizeof(retained_sample_t), materials * sizeof(dotr_model_material_t),
+        2 * nodes * sizeof(dotr_model_motion_tracks_t), nodes * sizeof(dotr_model_pose_t),
+        joints * sizeof(dotr_model_point_joint_t), vertices * sizeof(dotr_model_vertex_t),
+        vertices * sizeof(bool),
+    };
+    size_t offsets[sizeof(counts) / sizeof(counts[0])], bytes = 0;
+    for(unsigned i = 0; i < sizeof(counts) / sizeof(counts[0]); ++i) {
+        offsets[i] = bytes;
+        bytes += (counts[i] + 31) & ~(size_t)31;
+    }
+    uint8_t *scratch = memalign(32, bytes);
+    if(!scratch)
+        return -ENOMEM;
+    owner->work = (dotr_practice_model_work_t){
+        .samples = (void *)(scratch + offsets[0]), .sample_capacity = samples,
+        .materials = (void *)(scratch + offsets[1]), .material_capacity = materials,
+        .tracks = (void *)(scratch + offsets[2]), .track_capacity = 2 * nodes,
+        .project = {
+            .pose = (void *)(scratch + offsets[3]), .pose_capacity = nodes,
+            .joint_storage = scratch + offsets[4], .joint_bytes = counts[4],
+            .vertices = (void *)(scratch + offsets[5]), .accepted = (void *)(scratch + offsets[6]),
+            .vertex_capacity = vertices,
+        },
+    };
+    owner->model_scratch = scratch;
+    return 0;
+}
+
+static bool accepts(int mode) {
+    return mode == 11 && world.stone.requested && !world.stone.closing;
+}
+
+static int face_ready(void *context, unsigned resource) {
+    const dotr_campaign_opening_view_t *assets = context;
+    return resource >= 1 && resource <= 2 && assets->faces[resource-1].resource == resource ? 0 : -ENOTSUP;
+}
+
+static void release(const void *handle) {
+    opening_frame_t *frame = (opening_frame_t *)handle;
+    if(frame->choice) (void)dotr_campaign_choice_media_release(&world.choice, frame->choice);
+    if(frame->name) (void)dotr_campaign_name_media_release(&world.name, frame->name);
+    if(frame->dialogue) (void)dotr_campaign_dialogue_release(&world.dialogue, frame->dialogue);
+    if(frame->windows) (void)dotr_duel_windows_release(&world.windows.assets, frame->windows);
+    if(frame->assets.stone.lease) (void)dotr_campaign_stone_entry_release(&world.stone, frame->assets.stone.lease);
+    frame->held = false;
+}
+
+static int first_capture(opening_frame_t *frame) {
+    int status = dotr_campaign_effects_check();
+    if(status < 0)
+        return status;
+    uint8_t *packets = frame->packets;
+    if(!packets) {
+        packets = memalign(32, PACKET_BYTES);
+        if(!packets)
+            return -ENOMEM;
+    }
+    *frame = (opening_frame_t){
+        .medium = current_medium(&world), .packets = packets, .held = true,
+        .base = {
+            .opaque = {packets, OPAQUE_BYTES, 0},
+            .cutout = {packets + OPAQUE_BYTES, CUTOUT_BYTES, 0},
+            .ordered = {packets + OPAQUE_BYTES + CUTOUT_BYTES, FIELD_BYTES, 0},
+        },
+    };
+    status = dotr_campaign_stone_entry_acquire(&world.stone, frame->medium, &frame->assets);
+    if(status == 0) status = model_work(&world, &frame->assets.stone);
+    if(status == 0) status = dotr_campaign_opening_capture(&frame->base, frame->assets.stone.models, &world.work);
+    if(status == 0) status = dotr_campaign_opening_effects(&frame->assets,
+        frame->base.gs_origin_x, frame->base.gs_origin_y, &frame->base.ordered, &frame->effects);
+    if(status == 0) status = dotr_game_opening_after(&frame->after);
+    if(status == 0 && frame->after.draw_faces)
+        status = dotr_campaign_face_capture(frame->faces, MAX_FACE_PARTS, &frame->face_count,
+                                            face_ready, &frame->assets);
+    return status;
+}
+
+static bool uses_windows(const dotr_campaign_opening_after_t *after) {
+    return after->name.visible || after->choice.visible || after->continue_icon.width ||
+           after->speakers[0].visible || after->speakers[1].visible;
+}
+
+static int finish_capture(opening_frame_t *frame) {
+    const dotr_campaign_opening_after_t *after = &frame->after;
+    if(frame->medium != current_medium(&world))
+        return -ESTALE;
+    if((frame->effects & DOTR_OPENING_SAMPLES_RIBBON) && (after->name.visible || after->choice.visible))
+        return -ENOTSUP;
+    int status = dotr_campaign_dialogue_acquire(&world.dialogue, frame->medium, &after->dialogue, &frame->dialogue);
+    if(status < 0)
+        return status;
+    if(uses_windows(after)) {
+        dotr_duel_window_view_t view;
+        status = dotr_duel_window_media_acquire(&world.windows, frame->medium, &view);
+        if(status < 0)
+            return status;
+        frame->windows = view.generation;
+        if(!world.window_materials.icons.images[0].cmd) {
+            status = dotr_campaign_window_bind(&world.window_materials, &view);
+            if(status < 0)
+                return status;
+        }
+    }
+    uint8_t *packets = frame->packets + OPAQUE_BYTES + CUTOUT_BYTES + FIELD_BYTES;
+    dotr_field_packet_buffer_t ui = {packets, UI_BYTES, 0};
+    if(after->name.visible) {
+        status = dotr_campaign_name_media_acquire(&world.name, frame->medium, &frame->name);
+        if(status == 0)
+            status = dotr_campaign_name_append(&world.window_materials, &world.name.font_header,
+                                                &world.name.tile_header, &after->name, &ui);
+    }
+    if(status == 0 && after->choice.visible) {
+        status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
+        if(status == 0)
+            status = dotr_campaign_choice_append(&world.window_materials, frame->choices, &after->choice, &ui);
+    }
+    if(status == 0)
+        status = dotr_campaign_cinema_append_captured(after->bars, &ui);
+    if(status == 0 && frame->dialogue)
+        status = dotr_campaign_dialogue_append(&world.dialogue, frame->dialogue, &after->dialogue, &ui);
+    if(status == 0 && (after->speakers[0].visible || after->speakers[1].visible))
+        status = dotr_campaign_speaker_append(&world.window_materials, world.speaker_labels, after->speakers, &ui);
+    if(status == 0 && after->continue_icon.width) {
+        unsigned previous = 0;
+        status = dotr_duel_window_icon_append(&world.window_materials.icons, &after->continue_icon,
+                                               ui.packets, ui.capacity, &ui.bytes, &previous);
+    }
+    if(status == 0 && frame->face_count)
+        status = dotr_campaign_face_append(frame->faces, frame->face_count, frame->assets.faces, &ui);
+    if(status < 0)
+        return status;
+    frame->spans[DOTR_WORLD_OPAQUE] = (dotr_world_span_t){frame->base.opaque.packets, frame->base.opaque.bytes};
+    frame->spans[DOTR_WORLD_CUTOUT] = (dotr_world_span_t){frame->base.cutout.packets, frame->base.cutout.bytes};
+    frame->spans[DOTR_WORLD_ORDERED_FIELD] = (dotr_world_span_t){frame->base.ordered.packets, frame->base.ordered.bytes};
+    frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){ui.packets, ui.bytes};
+    return 0;
+}
+
+static int prepare(int mode) {
+    if(world.failure)
+        return world.failure;
+    if(!accepts(mode))
+        return -ENOTSUP;
+    if(!world.pending) {
+        opening_frame_t *frame = NULL;
+        for(unsigned i = 0; i < OPENING_BANKS; ++i)
+            if(!world.frames[i].held) {
+                frame = &world.frames[i];
+                break;
+            }
+        if(!frame)
+            return -EBUSY;
+        int status = first_capture(frame);
+        if(status < 0) {
+            if(frame->held) release(frame);
+            return world.failure = status == -EAGAIN ? -EPROTO : status;
+        }
+        world.pending = frame;
+    }
+    int status = finish_capture(world.pending);
+    if(status < 0 && status != -EAGAIN) {
+        release(world.pending);
+        world.pending = NULL;
+        world.failure = status;
+    }
+    return status;
+}
+
+static int capture(int mode, const void **frame) {
+    if(!frame || !accepts(mode) || !world.pending)
+        return -EINVAL;
+    *frame = world.pending;
+    world.pending = NULL;
+    return 0;
+}
+
+static int submit(const void *handle, const dotr_fade_color_t *fades, size_t fade_count,
+                  pvr_render_ticket_t *ticket) {
+    const opening_frame_t *frame = handle;
+    if(!frame || !frame->held || frame->medium != current_medium(&world))
+        return -ESTALE;
+    int status = dotr_campaign_stone_scene_activate(&world.stone.scene, frame->assets.stone.lease);
+    if(status == 0 && (frame->effects & DOTR_OPENING_SAMPLES_SPARKS))
+        status = pvr_set_pal_entries(OPENING_SPARK_FIRST, frame->assets.sparks->palette + OPENING_SPARK_FIRST,
+                                      OPENING_SPARK_COUNT) < 0 ? -EIO : 0;
+    if(status == 0 && (frame->effects & DOTR_OPENING_SAMPLES_RIBBON)) {
+        status = pvr_set_pal_entries(RIBBON_BANK * 256, frame->assets.ribbon->palette,
+                                      OPENING_RIBBON_COUNT) < 0 ? -EIO : 0;
+        world.name.active = false;
+        world.choice.start_active = false;
+    }
+    if(status == 0 && frame->windows)
+        status = dotr_duel_windows_activate(&world.windows.assets, frame->windows);
+    if(status == 0 && frame->name)
+        status = dotr_campaign_name_media_activate(&world.name, frame->name);
+    if(status == 0 && frame->choice)
+        status = dotr_campaign_choice_media_activate(&world.choice, frame->choice);
+    if(status == 0 && (frame->after.speakers[0].visible || frame->after.speakers[1].visible || frame->choice))
+        status = pvr_set_pal_entries(DIALOGUE_BANK * 16, speaker_palette, 16) < 0 ? -EIO : 0;
+    if(status == 0 && frame->dialogue)
+        status = dotr_campaign_dialogue_activate(&world.dialogue, frame->dialogue);
+    if(status < 0)
+        return status;
+    if(frame->base.has_fog)
+        pvr_fog_vertex_color(frame->base.fog_rgba[0] / 255.0f,
+                             frame->base.fog_rgba[1] / 255.0f, frame->base.fog_rgba[2] / 255.0f);
+    return dotr_native_world_submit_spans(frame->spans, fades, fade_count, ticket);
+}
+
+static int close_world(void) {
+    if(world.pending) {
+        release(world.pending);
+        world.pending = NULL;
+    }
+    int status = dotr_campaign_dialogue_close(&world.dialogue);
+    if(status == 0 && world.choice.medium) status = dotr_campaign_choice_media_close(&world.choice);
+    if(status == 0 && world.name.medium) status = dotr_campaign_name_media_close(&world.name);
+    if(status == 0 && world.windows.medium) status = dotr_duel_window_media_close(&world.windows);
+    if(status == 0 && world.stone.requested) status = dotr_campaign_stone_entry_close(&world.stone);
+    if(status < 0)
+        return status;
+    if(world.listener_live && cdrom_media_event_handler_remove(world.listener) < 0)
+        return errno ? -errno : -EIO;
+    for(unsigned i = 0; i < 2; ++i)
+        pvr_txr_surface_release(&world.speaker_surfaces[i]);
+    for(unsigned i = 0; i < OPENING_BANKS; ++i)
+        free(world.frames[i].packets);
+    free(world.model_scratch);
+    memset(&world, 0, sizeof(world));
+    (void)dotr_campaign_opening_mode_install(NULL);
+    return 0;
+}
+
+int dotr_campaign_opening_world_install(void) {
+    static const dotr_native_world_renderer_t renderer = {
+        .accepts = accepts, .prepare = prepare, .capture = capture,
+        .submit = submit, .release = release, .close = close_world, .tile_major = true,
+        .vertex_buffer_bytes = VERTEX_BUFFER_BYTES,
+    };
+    static const dotr_campaign_stone_mode_t opening = {
+        .entry = &world.stone, .medium = current_medium, .context = &world,
+        .scratch = world.staging, .capacity = sizeof(world.staging),
+        .palette = STONE_BANK, .spark_palette = STONE_BANK, .ribbon_palette = RIBBON_BANK,
+        .verify = verify, .prepare_ui = prepare_ui,
+    };
+    int status = dotr_campaign_opening_mode_install(&opening);
+    if(status < 0)
+        return status;
+    world.listener = cdrom_media_event_handler_add(media_changed, &world);
+    if(world.listener < 0) {
+        status = errno ? -errno : -EIO;
+        (void)dotr_campaign_opening_mode_install(NULL);
+        return status;
+    }
+    world.listener_live = true;
+    if(dotr_native_world_install(&renderer) == 0)
+        return 0;
+    status = errno ? -errno : -EIO;
+    if(cdrom_media_event_handler_remove(world.listener) == 0)
+        world.listener_live = false;
+    (void)dotr_campaign_opening_mode_install(NULL);
+    return status;
+}

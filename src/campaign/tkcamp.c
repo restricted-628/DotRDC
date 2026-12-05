@@ -3,6 +3,7 @@
 #include "common.h"
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
 #include "dreamcast/campaign_opening_mode.h"
+#include "dreamcast/campaign_opening_after.h"
 #include "dreamcast/native_scene.h"
 #endif
 #include "campaign.h"
@@ -17,6 +18,7 @@ static int cloudPairStartError;
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_name.h"
 #include "dreamcast/campaign_name_chrome.h"
+#include "dreamcast/campaign_choice.h"
 #include <errno.h>
 #include <stdbool.h>
 #define CAMP_EE(decl)
@@ -748,6 +750,42 @@ static bool campaign_uses_stone(int scene, int event, int step) {
         default:
             return event < 0x2AF8;
     }
+}
+#endif
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
+    if(campaignMoveDone != 0)
+        return 0;
+    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    switch(event) {
+    case 0x2724:
+    case 0x2738:
+    case 0x2739:
+    case 0x2742:
+        break;
+    default:
+        return -ENOTSUP;
+    }
+    /* The campaign map, reward and large event-picture routes use
+     * separate owners. Their live windows cannot enter this opening. */
+    if(campaignWork.windowOpen || campaignWork.unk5472 || campaignWork.eventPictureState ||
+       campaignWork.terrainWindowOn || campaignWork.terrainWindowOpen || campaignWork.unk018C)
+        return -ENOTSUP;
+    out->active = true;
+    campaignWork.unk5436 = event != 0x2724 || campaignWork.talkPage >= 3;
+    int status = 0;
+    if(event == 0x2738)
+        status = dotr_campaign_name_capture(&out->name);
+    else if(event == 0x2742)
+        status = dotr_campaign_choice_capture(&out->choice);
+    else if(campaignWork.eventWindowState)
+        return -ENOTSUP;
+    return status;
+}
+
+void dotr_campaign_opening_windows_finish(void) {
+    campaignWork.unk5481 = 0;
 }
 #endif
 
@@ -3528,7 +3566,7 @@ extern s8 D_0030F0B0[];
 #pragma opt_dead_assignments off
 
 #ifdef DOTR_DREAMCAST
-static void campaign_name_open_tick(CampaignWork *state) {
+static void campaign_simple_window_tick(CampaignWork *state) {
     if (state->eventWindowState == 1) {
         state->eventWindowOpen += 6;
         if (state->eventWindowOpen >= 100) {
@@ -3592,7 +3630,7 @@ int dotr_campaign_name_capture(dotr_campaign_name_frame_t *out) {
             return -EBADMSG;
         frame.letters[i] = letter;
     }
-    campaign_name_open_tick(state);
+    campaign_simple_window_tick(state);
     frame.content_open = state->eventWindowOpen;
     frame.blink_alpha = campaign_name_blink_tick(state);
     *out = frame;
@@ -3830,7 +3868,7 @@ s32 Taku_Camp_Event_Name(s32 packet) {
     image.w = 0x300;
     image.h = (state->eventWindowOpen * 404) / 100 + 16;
 #ifdef DOTR_DREAMCAST
-    campaign_name_open_tick(state);
+    campaign_simple_window_tick(state);
 #else
     if (state->eventWindowState == 1) {
         state->eventWindowOpen += 6;
@@ -4379,6 +4417,99 @@ extern char D_0030F0D4[];
 extern char D_0030F0E8[];
 #pragma opt_dead_assignments off
 
+#ifdef DOTR_DREAMCAST
+static bool campaign_is_choice(unsigned event) {
+    return event == 0x2742 || event == 0x276a;
+}
+
+int dotr_campaign_choice_label_ids(unsigned event, uint16_t ids[DOTR_CHOICE_LABELS]) {
+    if (!ids || !campaign_is_choice(event))
+        return -EINVAL;
+    ids[DOTR_CHOICE_CONFIRM] = 0xa7;
+    ids[DOTR_CHOICE_TOP] = event == 0x2742 ? 0xfd : 0x100;
+    ids[DOTR_CHOICE_BOTTOM] = ids[DOTR_CHOICE_TOP] + 1;
+    return 0;
+}
+
+int dotr_campaign_choice_capture(dotr_campaign_choice_frame_t *frame) {
+    extern s16 CutSceneNumber;
+    if (!frame)
+        return -EINVAL;
+    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    if (!campaign_is_choice(event) || CutSceneNumber == 0x2738)
+        return -ENOTSUP;
+    CampaignWork *state = &campaignWork;
+    const dotr_campaign_choice_frame_t next = {
+        .event = event, .progress = state->eventWindowOpen, .selected = state->eventWindowChoice,
+        .visible = state->eventWindowState != 0, .ready = state->eventWindowState == 2,
+    };
+    if (state->eventWindowState < 0 || state->eventWindowState > 4 ||
+        next.progress > 100 || (next.ready && next.selected > 1))
+        return -EBADMSG;
+    if (next.visible)
+        campaign_simple_window_tick(state);
+    *frame = next;
+    return 0;
+}
+
+static int emit_choice_art(const dotr_campaign_ui_sink_t *sink, const Sprite_00224E40 *object,
+                           int x, int y) {
+    Sprite_00223600 sprite;
+    _Static_assert(sizeof(sprite) == sizeof(*object), "campaign UI object layout");
+    __builtin_memcpy(&sprite, object, sizeof(sprite));
+    return emit_name_art(sink, &sprite, x, y, true, -1);
+}
+
+int dotr_campaign_choice_emit(const dotr_campaign_choice_sink_t *sink,
+                              const dotr_campaign_choice_frame_t *frame) {
+    if (!sink || !sink->ui.emit || !sink->start || !sink->label || !frame ||
+        !campaign_is_choice(frame->event) || frame->progress > 100 ||
+        (frame->ready && frame->selected > 1))
+        return -EINVAL;
+    if (!frame->visible)
+        return 0;
+    const int opened = frame->progress, right = 640 - opened * 640 / 100;
+    int status = emit_name_box(&sink->ui, 2, 91, 147, 16 + 442 * opened / 100,
+                               16 + 138 * opened / 100, 2, 64);
+    if (status < 0)
+        return status;
+    status = emit_name_box(&sink->ui, 9, 410 + right, 259, 130, 34, 3, 64);
+    if (status < 0)
+        return status;
+    status = sink->start(sink->ui.user, 437 + right, 268);
+    if (status < 0)
+        return status;
+    status = sink->label(sink->ui.user, DOTR_CHOICE_CONFIRM, 470 + right, 265, 128);
+    if (status < 0 || !frame->ready)
+        return status;
+
+    const bool side = frame->event == 0x276a;
+    if (side) {
+        for (unsigned i = 0; i < 2; ++i) {
+            Sprite_00224E40 rose = roseSprites[i];
+            rose.x0 = 144; rose.x1 = 176;
+            rose.y0 = i == 0 ? 224 : 176;
+            rose.y1 = rose.y0 + 32;
+            status = emit_choice_art(&sink->ui, &rose, 0, 0);
+            if (status < 0)
+                return status;
+        }
+    }
+
+    const int x = side ? 176 : 151;
+    status = emit_name_box(&sink->ui, 8, x - right, frame->selected ? 224 : 176,
+                           side ? 320 : 328, 33, 3, 64);
+    if (status < 0)
+        return status;
+    status = sink->label(sink->ui.user, DOTR_CHOICE_TOP, x + 8 - right, 180,
+                         frame->selected == 0 ? 128 : 64);
+    if (status < 0)
+        return status;
+    return sink->label(sink->ui.user, DOTR_CHOICE_BOTTOM, x + 8 + right, 228,
+                       frame->selected == 1 ? 128 : 64);
+}
+#endif
+
 /* Draws the campaign event window: the event's text, the opponent, the rewards and the duel choice. (original: Taku_Camp_Ivent_Window) */
 s32 Taku_Camp_Event_Window(s32 arg0) {
     s16 ny;
@@ -4758,6 +4889,11 @@ s32 Taku_Camp_Event_Window(s32 arg0) {
                 break;
             }
         }
+#ifdef DOTR_DREAMCAST
+        if (campaign_is_choice(*(u16 *)(ctx + 0xc2))) {
+            campaign_simple_window_tick(&campaignWork);
+        } else {
+#endif
         if (campaignWork.eventWindowState == 1) {
             campaignWork.eventWindowOpen += 6;
             if (campaignWork.eventWindowOpen >= 100) {
@@ -4789,6 +4925,9 @@ s32 Taku_Camp_Event_Window(s32 arg0) {
             }
             break;
         }
+#ifdef DOTR_DREAMCAST
+        }
+#endif
     }
     return arg0;
 }
@@ -4952,7 +5091,7 @@ int dotr_campaign_capture_opening(dotr_campaign_stone_draw_t draw, void *context
         return 0;
     }
     const s16 event = D_00299E10_b.ticks;
-    if ((event != 0x2724 && event != 0x2738) ||
+    if ((event != 0x2724 && event != 0x2738 && event != 0x2739 && event != 0x2742) ||
         !campaign_uses_stone(CutSceneNumber, event, campaignWork.eventStep))
         return -ENOTSUP;
     const int status = dotr_campaign_capture_stone(draw, context);

@@ -327,7 +327,13 @@ void Main_Draw(void) {
     int active = loading_mode ? loading_mode : (vmu_mode ? vmu_mode : world_mode);
     if (!active)
         active = title_mode ? dotr_game_title_snapshot(&title) : dotr_game_boot_dialogs(&popups);
-    if(active < 0 || (!vmu_mode && (SzGame_InqAutoBlur() || SzEffect_IsUse2(-1,-1))))
+#ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
+    const bool opening_capture = mode == 11 && world_mode;
+#else
+    const bool opening_capture = false;
+#endif
+    if(active < 0 || (!vmu_mode && (SzGame_InqAutoBlur() ||
+                                    (SzEffect_IsUse2(-1,-1) && !opening_capture))))
         dotr_native_unsupported("mode, effect or blur");
     if(title_mode && active && !vmu_mode && (dotr_game_card_popups(&popups)<0 || popups.count))
         dotr_native_unsupported("title dialog overlay");

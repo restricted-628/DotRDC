@@ -2,6 +2,11 @@
 
 #include "common.h"
 #include "campaign.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/campaign_cinema.h"
+#include "dreamcast/campaign_speaker.h"
+#include <errno.h>
+#endif
 
 /* Starts the duel of the chosen campaign place. */
 void Taku_Camp_Set_Go_Duel(void) {
@@ -62,6 +67,114 @@ extern DotrDareWord func_001FE660_b(DotrDareWord cursor, int index, int x, int y
                                           void (*function)(void));
 #endif
 
+#ifdef DOTR_DREAMCAST
+static void update_speaker_face(unsigned slot, int x, int y) {
+    CampaignFace *request = &campaignWork.duelistFace[slot];
+    const int state = campaignWork.duelistState[slot];
+    if (state == 100) {
+        ShFace_Close((u8 *)request);
+        campaignWork.duelistState[slot] = 0;
+        return;
+    }
+    if (state != 1 && state != 2 && state != 10)
+        return;
+    if (state == 1)
+        request->id = 255;
+    const int resource = campaignWork.duelistName[slot] - 195;
+    const int look = slot ? campaignWork.duelist1Look : campaignWork.duelist0Look;
+    request->no = resource;
+    request->kind = D_002999CC[resource][look];
+    request->mode = state == 10 ? 3 : 1;
+    request->x = campaignEnemyWindow[3].x + x;
+    request->y = campaignEnemyWindow[3].y + y;
+    ShFace_Request(request);
+    campaignWork.duelistState[slot] = 2;
+}
+
+int dotr_campaign_speaker_capture(dotr_campaign_speaker_window_t out[2]) {
+    if (!out)
+        return -EINVAL;
+
+    dotr_campaign_speaker_window_t next[2] = {0};
+    if (campaignWork.unk53B4 || campaignWork.unk53B5) {
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            const int slide = campaignWork.duelistSlide[slot];
+            if (!slide)
+                continue;
+            const unsigned side_style = campaignWork.duelistSide[slot];
+            const unsigned message = campaignWork.duelistName[slot];
+            const unsigned look = slot ? campaignWork.duelist1Look : campaignWork.duelist0Look;
+            const int state = campaignWork.duelistState[slot];
+            if ((unsigned)slide > 1024 || side_style > 1 || look > 3)
+                return -EBADMSG;
+            if (message != 196 && message != 197)
+                return -ENOTSUP;
+            const unsigned id = campaignWork.duelistFace[slot].id;
+            if ((state == 100 && id >= 8) ||
+                ((state == 2 || state == 10) && id >= 8 && id != 255))
+                return -EBADMSG;
+            const int x = (slide * 640 >> 10) - 640;
+            const int y = (slide * 256 >> 10) - 256;
+            next[slot] = (dotr_campaign_speaker_window_t){
+                .message = message, .slide_x = slot ? -x : x, .slide_y = slot ? -y : y,
+                .side_style = side_style, .visible = true,
+            };
+        }
+    }
+    if (next[0].visible)
+        update_speaker_face(0, 0, next[0].slide_y);
+    if (next[1].visible)
+        update_speaker_face(1, -480, next[1].slide_y + 320);
+
+    out[0] = next[0];
+    out[1] = next[1];
+    return 0;
+}
+
+static int speaker_window(const dotr_campaign_ui_sink_t *sink, unsigned window, unsigned style,
+                           int dx, int dy, unsigned alpha, unsigned depth) {
+    const struct DotrDareWindow *source = &campaignEnemyWindow[window];
+    const dotr_campaign_window_rect_t rect = {
+        source->x, source->y, source->w, source->h, (uint8_t)source->unknown_08[0],
+    };
+    return dotr_campaign_window_emit_depth(sink, &rect, style, dx, dy, alpha, depth);
+}
+
+int dotr_campaign_speaker_emit(const dotr_campaign_speaker_sink_t *sink,
+                              const dotr_campaign_speaker_window_t speakers[2]) {
+    if(!sink || !sink->ui.emit || !sink->name || !speakers)
+        return -EINVAL;
+    for(unsigned slot = 0; slot < 2; ++slot) {
+        const dotr_campaign_speaker_window_t *s = &speakers[slot];
+        if(!s->visible)
+            continue;
+        if(s->side_style > 1 || (s->message != 196 && s->message != 197))
+            return -ENOTSUP;
+        const int label_x = s->slide_x + (slot ? 144 : 0), label_y = slot ? 304 : 0;
+        const int frame_x = slot ? -480 : 0, frame_y = s->slide_y + (slot ? 320 : 0);
+        const int details_y = s->slide_y + (slot ? 184 : 0);
+        int status = dotr_campaign_ui_object(&sink->ui, &roseSprites2[s->side_style],
+                                             label_x, label_y);
+        if(status == 0)
+            status = speaker_window(&sink->ui, 0, s->side_style, label_x, label_y, 128, 0);
+        if(status == 0)
+            status = speaker_window(&sink->ui, 3, s->side_style, frame_x, frame_y, 0, 1);
+        for(unsigned i = 0; status == 0 && i < 2; ++i)
+            status = dotr_campaign_ui_ft4(&sink->ui, &campaignEnemyWindowItems[2 + slot*2 + i],
+                                          frame_x, details_y, slot != 0);
+        if(status == 0)
+            status = dotr_campaign_ui_ft4(&sink->ui, &campaignEnemyWindowItems[s->side_style],
+                                          frame_x, s->slide_y + (slot ? 176 : 0), false);
+        if(status == 0)
+            status = sink->name(sink->ui.user, s->message, s->slide_x + (slot ? 197 : 53),
+                                 slot ? 325 : 21);
+        if(status < 0)
+            return status;
+    }
+    return 0;
+}
+#endif
+
 /* Draws the speaker's name (dare: who) of a campaign text. (original: Taku_Camp_BUN_DARE) */
 int Taku_Camp_TEXT_WHO(int cursor)
 {
@@ -76,7 +189,9 @@ int Taku_Camp_TEXT_WHO(int cursor)
         short x;
         short y;
         signed char n;
+#ifndef DOTR_DREAMCAST
         int no;
+#endif
         short w;
         struct DotrDareInfo *info;
 
@@ -86,6 +201,9 @@ int Taku_Camp_TEXT_WHO(int cursor)
         n = campaignWork.duelistSide[0];
         cursor = func_00217BD0_b(cursor, &roseSprites2[n], x + xx, 0);
         cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[0], n, 0, x + xx, 0, 0, 128, 128);
+#ifdef DOTR_DREAMCAST
+        update_speaker_face(0, xx, y + yy);
+#else
         no = campaignWork.duelistName[0] - 195;
         switch (campaignWork.duelistState[0]) {
         case 1:
@@ -114,6 +232,7 @@ int Taku_Camp_TEXT_WHO(int cursor)
             campaignWork.duelistState[0] = 0;
             break;
         }
+#endif
         cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[3], n, 0, xx, (unsigned short)(y + yy), 1, 128, 0);
         cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[2], xx, y + yy, 0);
         cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[3], xx, y + yy, 0);
@@ -132,7 +251,9 @@ int Taku_Camp_TEXT_WHO(int cursor)
         short x;
         short y;
         signed char n;
+#ifndef DOTR_DREAMCAST
         int no;
+#endif
         short w;
         struct DotrDareInfo *info;
 
@@ -144,6 +265,9 @@ int Taku_Camp_TEXT_WHO(int cursor)
         cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[0], n, 0, x + 144, 304, 0, 128, 128);
         xx = -480;
         yy = 320;
+#ifdef DOTR_DREAMCAST
+        update_speaker_face(1, xx, y + yy);
+#else
         no = campaignWork.duelistName[1] - 195;
         switch (campaignWork.duelistState[1]) {
         case 1:
@@ -172,6 +296,7 @@ int Taku_Camp_TEXT_WHO(int cursor)
             campaignWork.duelistState[1] = 0;
             break;
         }
+#endif
         cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[3], n, 0, xx, (unsigned short)(y + yy), 1, 128, 0);
         cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[4], xx, y + 184, 2);
         cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[5], xx, y + 184, 2);
@@ -248,7 +373,11 @@ extern struct DotrSinemaQuad cinemaBlackBars[2]; /* original: tex_sinema_brack *
 #define DOTR_SINEMA_C2 (b->cinemaCut[2] * 116 / 116)
 
 /* Draws a campaign cut-scene picture with fade `fade`. (original: Taku_Camp_SINEMA_CUT) */
+#ifdef DOTR_DREAMCAST
+static int campaign_cinema_cut(int cursor, unsigned short fade, dotr_campaign_cinema_bar_t bars[2])
+#else
 int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
+#endif
 {
     CampaignWork *b = &campaignWork;
     struct DotrSinemaQuad q = D_0029AEC0;
@@ -375,6 +504,14 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                     q.col[j] = 0;
                 }
             }
+#ifdef DOTR_DREAMCAST
+            if (bars) {
+                for (j = 0; j < 8; j++)
+                    bars[i].xy[j] = q.w[j];
+                bars[i].depth = q.z;
+                continue;
+            }
+#endif
             q.flag = 0;
             cursor = func_00218970_b(cursor, (struct DotrTikeiItem *)&q, 0, 0);
         }
@@ -418,6 +555,15 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
     }
     return cursor;
 }
+#ifdef DOTR_DREAMCAST
+int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade) {
+    return campaign_cinema_cut(cursor, fade, NULL);
+}
+
+void dotr_campaign_cinema_capture(dotr_campaign_cinema_bar_t bars[2]) {
+    campaign_cinema_cut(0, 0, bars);
+}
+#endif
 #undef DOTR_SINEMA_C0
 #undef DOTR_SINEMA_C1
 #undef DOTR_SINEMA_C2

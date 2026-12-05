@@ -1,6 +1,7 @@
 #ifndef DOTR_CAMPAIGN_WINDOW_H
 #define DOTR_CAMPAIGN_WINDOW_H
 
+#include <stdbool.h>
 #include <stdint.h>
 enum { DOTR_CAMPAIGN_UI_SOLID = 0xff };
 
@@ -29,5 +30,14 @@ typedef struct {
  * Native callers use source atlas slots 0 and 1, assigned in Taku_Camp_2D. */
 int dotr_campaign_window_emit(const dotr_campaign_ui_sink_t *sink, const dotr_campaign_window_rect_t *rect,
                               unsigned style, int x, int y, unsigned alpha);
+
+/* Opening speaker chrome uses these original object/FT4 table records
+ * and the same window writer with its authored depth offset. */
+int dotr_campaign_window_emit_depth(const dotr_campaign_ui_sink_t *sink,
+    const dotr_campaign_window_rect_t *rect, unsigned style, int x, int y,
+    unsigned alpha, unsigned depth);
+int dotr_campaign_ui_object(const dotr_campaign_ui_sink_t *sink, const void *object, int dx, int dy);
+int dotr_campaign_ui_ft4(const dotr_campaign_ui_sink_t *sink, const void *object,
+                         int dx, int dy, bool flip_v);
 
 #endif

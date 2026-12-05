@@ -40,11 +40,8 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         binding.source.center_offset = pivot;
         samples = model->sample_count;
     } else {
-        size_t spheres = asset->node_count;
         binding.spheres = authored_spheres;
         if(!binding.spheres)
-            binding.spheres = dotr_practice_field_nodes(asset->slot, &spheres);
-        if(!binding.spheres || spheres != asset->node_count)
             return -EINVAL;
         binding.joint_count = exported_joints(asset);
         samples = asset->skin.bytes / sizeof(dotr_meadow_vertex_t);
@@ -90,11 +87,19 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
     return 0;
 }
 
+static const dotr_model_node_sphere_t *field_spheres(const dotr_practice_model_asset_t *asset) {
+    if(!asset)
+        return NULL;
+    size_t count;
+    const dotr_model_node_sphere_t *spheres = dotr_practice_field_nodes(asset->slot, &count);
+    return spheres && count == asset->node_count ? spheres : NULL;
+}
+
 int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const dotr_practice_model_asset_t *asset,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity) {
-    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, NULL);
+    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset));
 }
 
 int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
@@ -126,7 +131,7 @@ int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
         return -EINVAL;
     pvr_poly_cxt_t context = *base;
     context.depth.write = PVR_DEPTHWRITE_DISABLE;
-    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, NULL);
+    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset));
 }
 
 int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {

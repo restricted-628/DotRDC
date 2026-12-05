@@ -4,12 +4,15 @@
 #include "campaign_stone_scene.h"
 #include "campaign_sparks.h"
 #include "campaign_ribbon.h"
+#include "campaign_face_draw.h"
 #include "dreamcast/campaign_opening_mode.h"
 
 typedef struct {
     dotr_model_reader_t reader;
     dotr_campaign_sparks_t sparks;
     dotr_campaign_ribbon_t ribbon;
+    pvr_txr_surface_t faces[2];
+    dotr_campaign_face_binding_t face_bindings[2];
     void *scratch;
     dotr_model_verify_t verify;
     uint32_t generation;
@@ -34,6 +37,7 @@ typedef struct dotr_campaign_stone_mode {
     size_t capacity;
     unsigned palette, spark_palette, ribbon_palette;
     dotr_model_verify_t verify;
+    int (*prepare_ui)(void *context, uint32_t medium);
 } dotr_campaign_stone_mode_t;
 
 /* Called instead of the raw group read at TkCamp_Init(0). Claim one
@@ -47,6 +51,7 @@ typedef struct {
     dotr_campaign_stone_scene_view_t stone;
     const dotr_campaign_sparks_t *sparks;
     const dotr_campaign_ribbon_t *ribbon;
+    const dotr_campaign_face_binding_t *faces;
 } dotr_campaign_opening_view_t;
 
 /* One lease for the complete opening sample set. The display holds it

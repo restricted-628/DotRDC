@@ -3,6 +3,8 @@
 #include "common.h"
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
 #include "dreamcast/campaign_opening_mode.h"
+#include "dreamcast/campaign_opening_after.h"
+#include "dreamcast/campaign_continue_prompt.h"
 #endif
 #ifdef DOTR_DREAMCAST
 #include <errno.h>
@@ -1579,6 +1581,30 @@ void SzGame_ModeDrawAfter(void) {
         }
     }
 }
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
+    u8 *data = (u8 *)&gameState;
+    if(!out || SzGame_GetMode(1) != 11)
+        return -EINVAL;
+    *out = (dotr_campaign_opening_after_t){0};
+    if(CurrentMode.state >= 3 || data[0x228])
+        return 0;
+    out->draw_faces = true;
+    int status = dotr_campaign_opening_windows(out);
+    if(status < 0 || !out->active)
+        return status;
+    dotr_campaign_cinema_capture(out->bars);
+    status = dotr_campaign_dialogue_capture(&out->dialogue);
+    if(status == 0)
+        status = dotr_campaign_speaker_capture(out->speakers);
+    if(status == 0)
+        status = dotr_campaign_continue_capture(&out->continue_icon);
+    if(status == 0)
+        dotr_campaign_opening_windows_finish();
+    return status;
+}
+#endif
 
 typedef int DotrDrawWord;
 #ifdef DOTR_DREAMCAST

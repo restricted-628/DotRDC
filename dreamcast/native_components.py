@@ -1,5 +1,6 @@
 """Build the admitted native components without putting private packs in Git."""
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,8 +21,42 @@ MATH = ("model_draw_bounds", "model_palette", "model_point", "model_strip",
         "model_vertex", "practice_field_math", "practice_projection")
 
 
+OPENING_GRAPHICS = (
+    "campaign_choice_media", "campaign_cinema_bars", "campaign_cloud",
+    "campaign_dialogue_media", "campaign_face_draw", "campaign_name_font",
+    "campaign_name_media", "campaign_name_tiles", "campaign_opening",
+    "campaign_opening_bounds", "campaign_opening_effects", "campaign_opening_world",
+    "campaign_ribbon", "campaign_sparks", "campaign_stone_entry",
+    "campaign_stone_scene", "campaign_stone_textures", "campaign_window_draw",
+    "practice_actor_binding", "practice_assets", "practice_model_draw",
+    "retained_field", "retained_model_draw",
+)
+
+OPENING_INPUTS_SHA256 = "30f84de935303a00fb60642cf2014444df33a605dc7c7de6dcaf7c4db01a0229"
+
+
+def opening_inputs(bundle, dest, digest):
+    manifest = bundle / "inputs.json"
+    if digest(manifest) != OPENING_INPUTS_SHA256:
+        raise ValueError("campaign opening inputs do not match the selected manifest")
+    expected = json.loads(manifest.read_text())
+    admitted_manifest = dest / "campaign_opening_inputs.json"
+    shutil.copyfile(manifest, admitted_manifest)
+    generated = [admitted_manifest]
+    for name, sha256 in expected["headers"].items():
+        source = bundle / "headers" / name
+        if digest(source) != sha256:
+            raise ValueError(f"campaign opening header changed: {name}")
+        shutil.copyfile(source, dest / name)
+        generated.append(dest / name)
+    for name, sha256 in expected["files"].items():
+        if digest(bundle / "files" / name) != sha256:
+            raise ValueError(f"campaign opening disc file changed: {name}")
+    return expected["files"], generated
+
+
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
-          original_disc, *, vmu_picker=False):
+          original_disc, *, vmu_picker=False, campaign_opening=None):
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -132,6 +167,15 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         "UI/TITLE.PVR": digest(title),
         "UI/LOADING.PVR": digest(loading),
     })
+    if campaign_opening is not None:
+        opening_disc, opening_headers = opening_inputs(campaign_opening.resolve(strict=True), dest, digest)
+        for name, sha256 in opening_disc.items():
+            if name in disc and disc[name] != sha256:
+                raise ValueError(f"campaign opening conflicts with selected disc file: {name}")
+            disc[name] = sha256
+        generated.extend(opening_headers)
+        sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in OPENING_GRAPHICS)
+        sources.extend(Path(f"dreamcast/math/{stem}.c") for stem in ("c400_ftrv", "c401_ribbon_ftrv"))
     overlay = sdk / "addons/libkosoverlay"
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
@@ -148,10 +192,14 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.parts[:2] == ("dreamcast", "math"):
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
+        if path.stem in OPENING_GRAPHICS:
+            select.extend(("-DDOTR_DREAMCAST_CAMPAIGN_OPENING", "-ffp-contract=off",
+                           "-isystem", str(sh4zam_headers.resolve())))
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
     return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",
                 vmu_file_picker=vmu_picker,
+                campaign_opening=OPENING_INPUTS_SHA256 if campaign_opening is not None else None,
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,

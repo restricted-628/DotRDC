@@ -1512,16 +1512,70 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
     return campaign_window_set(p, rect_arg, style, mode, dx, dy, depth, unused, alpha, NULL);
 }
 
-int dotr_campaign_window_emit(const dotr_campaign_ui_sink_t *sink, const dotr_campaign_window_rect_t *rect,
-                              unsigned style, int x, int y, unsigned alpha) {
-    if (!sink || !sink->emit || !rect || alpha > 128 ||
+int dotr_campaign_window_emit_depth(const dotr_campaign_ui_sink_t *sink,
+    const dotr_campaign_window_rect_t *rect, unsigned style, int x, int y,
+    unsigned alpha, unsigned depth) {
+    if (!sink || !sink->emit || !rect || alpha > 128 || depth > 7 ||
         x < -2048 || x > 2048 || y < -2048 || y > 2048)
         return -EINVAL;
     /* Kind 4 uses a different four-corner UV record. */
     if (rect->kind < 0 || rect->kind == 4 || rect->kind > 10 || style > 5)
         return -ENOTSUP;
     Rect_002195E0 source = {rect->x0, rect->y0, rect->x1, rect->y1, rect->kind};
-    return campaign_window_set(0, &source, style, 0, x, y, 0, 128, alpha, sink);
+    return campaign_window_set(0, &source, style, 0, x, y, depth, 128, alpha, sink);
+}
+
+int dotr_campaign_window_emit(const dotr_campaign_ui_sink_t *sink, const dotr_campaign_window_rect_t *rect,
+                              unsigned style, int x, int y, unsigned alpha) {
+    return dotr_campaign_window_emit_depth(sink, rect, style, x, y, alpha, 0);
+}
+
+int dotr_campaign_ui_object(const dotr_campaign_ui_sink_t *sink, const void *object, int dx, int dy) {
+    Sprite_00217BD0 sprite = {0};
+    __builtin_memcpy(&sprite, object, __builtin_offsetof(Sprite_00217BD0, index) + sizeof(sprite.index));
+    const Entry_00217BD0 *texture = &((const Entry_00217BD0 *)campaignSprites)[sprite.index];
+    if(texture->field10 > 1)
+        return -ENOTSUP;
+    dotr_campaign_ui_quad_t quad = {.texture = texture->field10, .depth = 0xfffff8 + sprite.field22};
+    for(unsigned i = 0; i < 4; ++i) {
+        bool right = i & 1, bottom = i & 2;
+        quad.corners[i] = (dotr_campaign_ui_corner_t){
+            .x = (right ? sprite.x1 : sprite.x0) + dx,
+            .y = (bottom ? sprite.y1 : sprite.y0) + dy,
+            .u = 16 * (texture->x + (right ? texture->width : 0)) + 8,
+            .v = 16 * (texture->y + (bottom ? texture->height : 0)) + 8,
+            .r = sprite.r, .g = sprite.g, .b = sprite.b, .a = sprite.a,
+        };
+    }
+    return sink->emit(sink->user, &quad);
+}
+
+int dotr_campaign_ui_ft4(const dotr_campaign_ui_sink_t *sink, const void *object,
+                         int dx, int dy, bool flip_v) {
+    Sprite_00218020 sprite = {0};
+    __builtin_memcpy(&sprite, object, __builtin_offsetof(Sprite_00218020, texture) + sizeof(sprite.texture));
+    const Texture_00218020 *texture = &((const Texture_00218020 *)campaignSprites)[sprite.texture];
+    if(texture->texture > 1)
+        return -ENOTSUP;
+    const s16 xy[] = {sprite.x0, sprite.y0, sprite.x1, sprite.y1,
+                      sprite.x2, sprite.y2, sprite.x3, sprite.y3};
+    const s16 uv[] = {texture->u0, texture->v0, texture->u1, texture->v1,
+                      texture->u2, texture->v2, texture->u3, texture->v3};
+    dotr_campaign_ui_quad_t quad = {
+        .texture = texture->texture, .depth = 0xfffff8 + sprite.depth,
+    };
+    /* Opposite-vertical screen corners in the lower plaque are reflected
+     * by its source geometry. Normalize row order for the window writer. */
+    const unsigned row_swap = sprite.y2 < sprite.y0 ? 2 : 0;
+    for(unsigned i = 0; i < 4; ++i) {
+        const unsigned j = i ^ row_swap;
+        quad.corners[i] = (dotr_campaign_ui_corner_t){
+            .x = xy[2*j] + dx, .y = xy[2*j+1] + dy,
+            .u = 16 * uv[2*j] + 8, .v = 16 * (uv[2*j+1] - flip_v) + 8,
+            .r = sprite.r, .g = sprite.g, .b = sprite.b, .a = sprite.a,
+        };
+    }
+    return sink->emit(sink->user, &quad);
 }
 #endif
 

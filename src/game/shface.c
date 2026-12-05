@@ -2,6 +2,11 @@
 
 #include "common.h"
 
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/campaign_face.h"
+#include <errno.h>
+#endif
+
 typedef struct Request_00245BE0 {
     u8 slot;
     u8 a;
@@ -205,9 +210,30 @@ typedef struct {
     u8 frame[16];
 } State_002460F0;
 
+#ifdef DOTR_DREAMCAST
+typedef struct {
+    dotr_campaign_face_part_t *next;
+    unsigned parts;
+} native_face_t;
+
+static void face_part(native_face_t *native, Slot_00245BE0 *face,
+                      const u16 rect[4], int dx, int dy) {
+    if(!native) {
+        ShFace_Prim(face, (void *)rect, dx, dy);
+        return;
+    }
+    *native->next++ = (dotr_campaign_face_part_t){
+        .u0 = rect[1], .v0 = rect[0], .u1 = rect[3], .v1 = rect[2],
+        .x = (s16)(face->d + dx), .y = (s16)(face->e + dy), .resource = face->a,
+    };
+}
+#endif
+
 /* Draws one face: its parts for the current frame of its animation. */
+#ifdef DOTR_DREAMCAST
+static void draw_face(void *face, native_face_t *native) {
+#else
 void ShFace_DrawOne(void *face) {
-#ifndef DOTR_DREAMCAST
     extern void ShAnime_GetFixInfo(u8, u8, u8, void *);
     extern void ShAnime_GetPartsRect(u8, u8, void *);
     extern void ShFace_Prim(void *, void *, u16, u16);
@@ -215,6 +241,9 @@ void ShFace_DrawOne(void *face) {
     u8 header[8];
     Buffer_002460F0 entry;
     Frame_002460F0 frame;
+#ifdef DOTR_DREAMCAST
+    _Alignas(u16)
+#endif
     u8 image[8];
     State_002460F0 *state = (State_002460F0 *)face;
     s32 randomSum;
@@ -228,6 +257,11 @@ void ShFace_DrawOne(void *face) {
 
     randomSmall = (func_0019A5C8() >> 4) & 7;
     if (face != NULL) {
+#ifdef DOTR_DREAMCAST
+        if(native)
+            header[0] = native->parts;
+        else
+#endif
         ShAnime_GetPatInfo(state->resource, state->object, header);
         slot = 0;
         for (part = 0; part < header[0]; part++) {
@@ -250,7 +284,11 @@ void ShFace_DrawOne(void *face) {
                 if (data->length != 0) {
                     ShAnime_GetAnmDat(state->resource, state->object, (u8)part, state->frame[slot], &frame);
                     ShAnime_GetPartsRect(state->resource, (u8)frame.image, image);
+#ifdef DOTR_DREAMCAST
+                    face_part(native, face, (const u16 *)image, frame.x, frame.y);
+#else
                     ShFace_Prim(face, image, frame.x, frame.y);
+#endif
                     if (state->delay[slot] == 0) {
                         switch (data->mode) {
                         case 0:
@@ -272,12 +310,57 @@ void ShFace_DrawOne(void *face) {
                 slot++;
             } else {
                 ShAnime_GetPartsRect(state->resource, (u8)entry.record.mode, image);
+#ifdef DOTR_DREAMCAST
+                face_part(native, face, (const u16 *)image, entry.record.length, entry.record.value);
+#else
                 ShFace_Prim(face, image, entry.record.length, entry.record.value);
+#endif
             }
         }
     }
     }
 }
+
+#ifdef DOTR_DREAMCAST
+void ShFace_DrawOne(void *face) {
+    draw_face(face, NULL);
+}
+
+int dotr_campaign_face_capture(dotr_campaign_face_part_t *parts, size_t capacity,
+    size_t *count, dotr_campaign_face_ready_t ready, void *context) {
+    if(!parts || !count || !ready)
+        return -EINVAL;
+    if(gSh_FaceMode != 0)
+        return -ENOTSUP;
+
+    u8 part_counts[8] = {0};
+    size_t total = 0;
+    for(unsigned slot = 0; slot < 8; ++slot) {
+        const Slot_00245BE0 *face = &faceSlots[slot];
+        if(!face->value)
+            continue;
+        const int status = ready(context, face->a);
+        if(status != 0)
+            return status < 0 ? status : -EIO;
+        u8 header[8];
+        ShAnime_GetPatInfo(face->a, face->b, header);
+        part_counts[slot] = header[0];
+        total += header[0];
+    }
+    if(total > capacity)
+        return -ENOSPC;
+
+    native_face_t capture = {.next = parts};
+    for(unsigned slot = 0; slot < 8; ++slot) {
+        if(faceSlots[slot].value) {
+            capture.parts = part_counts[slot];
+            draw_face(&faceSlots[slot], &capture);
+        }
+    }
+    *count = capture.next - parts;
+    return 0;
+}
+#endif
 
 typedef struct {
     s32 value;

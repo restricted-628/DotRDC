@@ -45,6 +45,9 @@ typedef struct {
      * or a device already submitted, independently of this frame's flip.
      * No bank, fades or display ticket exists until capture succeeds. */
     int (*prepare)(int mode);
+    /* Full-scene TA vertex allocation per device bank, including pass and
+     * list overhead. Zero retains the selected SDK's default. */
+    int vertex_buffer_bytes;
 } dotr_native_world_renderer_t;
 
 enum dotr_world_list {

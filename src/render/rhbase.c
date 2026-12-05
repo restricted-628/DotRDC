@@ -4,6 +4,9 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/scanout.h"
 #include "dreamcast/native_scene.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
+#include "../../dreamcast/graphics/campaign_opening_world.h"
+#endif
 #endif
 
 typedef struct Flags_00209510 {
@@ -1388,6 +1391,12 @@ int dotr_native_game_open(void) {
         dotr_boot_disc_failure();
         return 0;
     }
+#ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
+    if(dotr_campaign_opening_world_install()<0) {
+        RhFile_Term();
+        return 0;
+    }
+#endif
     if(dotr_native_display_open()<0) {
         if(dotr_native_display_active()) { term_phase=TERM_DISPLAY_ONLY; term_failure=0; }
         RhFile_Term();

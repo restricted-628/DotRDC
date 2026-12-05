@@ -66,7 +66,7 @@ static int reject(int e) { errno=e; return -1; }
 
 enum { WORLD_PASSES = 4 };
 
-static int open_tile_major(void) {
+static int open_tile_major(int vertex_buffer_bytes) {
     static const pvr_pass_config_t passes[WORLD_PASSES] = {
         {.opb_sizes = {PVR_BINSIZE_16, 0, 0, 0, PVR_BINSIZE_16}},
         {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}, .autosort_disabled = true},
@@ -78,7 +78,10 @@ static int open_tile_major(void) {
         PVR_PASS_DEPTH_PRESERVE, PVR_PASS_DEPTH_PRESERVE
     };
     const pvr_multipass_options_t options = {.depth = depth, .overflow = PVR_PASS_OVERFLOW_LARGEST};
-    return pvr_init_multipass_ex(&pvr_default_params, passes, WORLD_PASSES, &options);
+    pvr_init_params_t params = pvr_default_params;
+    if(vertex_buffer_bytes > params.vertex_buf_size)
+        params.vertex_buf_size = vertex_buffer_bytes;
+    return pvr_init_multipass_ex(&params, passes, WORLD_PASSES, &options);
 }
 
 void dotr_pvr_prepare_ordered(void) {
@@ -97,7 +100,7 @@ int dotr_pvr_enter_ordered_pass(void) {
 static int open_device(bool tile_major) {
     if(!vid_mode || vid_mode->width!=W || vid_mode->height!=480 || vid_mode->pm!=PM_RGB565)
         return reject(ENOTSUP);
-    int status = tile_major ? open_tile_major() : pvr_init_defaults();
+    int status = tile_major ? open_tile_major(world_renderer->vertex_buffer_bytes) : pvr_init_defaults();
     if(status < 0)
         return -1;
     tile_major_active = tile_major;

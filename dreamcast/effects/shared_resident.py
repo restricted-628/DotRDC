@@ -10,6 +10,26 @@ import sys
 from .shared_window_layout import WINDOW, emit, validate
 
 
+OPENING_DRAW_IMPORTS = {
+    "c400": {"_dotr_campaign_c400_append_quad", "_dotr_c400_transform_quad"},
+    "c401": {"_dotr_campaign_c401_flash", "_dotr_campaign_c401_ribbon", "_dotr_c401_project_ribbon"},
+}
+LEGACY_DRAW_IMPORTS = {
+    "_ExSortPrim", "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp",
+    "_ExGetAlphaVal", "_ExGetMyOT",
+}
+
+
+def validate_opening_imports(rows):
+    for row in rows:
+        required = OPENING_DRAW_IMPORTS.get(row["member"])
+        if required is None:
+            continue
+        actual = {item["name"] for item in row["imports"]}
+        if not required <= actual or actual & LEGACY_DRAW_IMPORTS:
+            raise ValueError("campaign opening needs the native draw body for " + row["member"])
+
+
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
@@ -47,6 +67,10 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     names = {row["member"] for row in import_rows}
     if len(import_rows) != 762 or names != {row["name"] for row in project["members"]}:
         raise ValueError("direct imports do not cover the exact 762-member project")
+    opening = report["native_scene"].get("campaign_opening")
+    audit_digest = digest(imports_file)
+    if opening:
+        validate_opening_imports(import_rows)
     roots = sorted({item["name"] for row in import_rows for item in row["imports"]})
     if not roots or any(not re.fullmatch(r"_[A-Za-z0-9_]+", name) for name in roots):
         raise ValueError("unsupported native overlay import spelling")
@@ -57,7 +81,8 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
                 not project["resident_link_checked"] or
                 project["resident_link"]["resident_sha256"] != binding["resident_sha256"] or
                 set(roots) != set(binding["symbol_bindings"]) or
-                binding["build_report_sha256"] != digest(build / "report.json")):
+                binding["build_report_sha256"] != digest(build / "report.json") or
+                (opening and binding["import_audit_sha256"] != audit_digest)):
             raise ValueError("fixed package set was not produced by a probe of this resident build")
 
     selected = [
@@ -100,7 +125,7 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     env["KOS_LDFLAGS"] = env["KOS_LDFLAGS"].replace(old, "-T" + str(output))
     return dict(objects=objects, roots=roots, project=project,
                 project_sha256=digest(project_file), build_report_sha256=digest(build / "report.json"),
-                import_audit_sha256=digest(imports_file),
+                import_audit_sha256=audit_digest,
                 sources={str(f): digest(f) for f in selected})
 
 

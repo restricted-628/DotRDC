@@ -17,6 +17,7 @@ from pack_data_afs import align, pack
 TABLE, WORDS, GLYPHS = 0x2D19D0, 0x2D49D4, 0x2F8DEC
 MESSAGES = range(0x7ED, 0x804)
 PATH = "UI/CAMDIAL.AFS"
+PLAYER_NAME, PLAYER_NAME_WITH_INITIAL = 0x8000, 0x8001
 
 
 def sha(data):
@@ -33,7 +34,7 @@ def offset(read, message):
     return struct.unpack("<I", read(TABLE + message * 4, 4))[0]
 
 
-def recipe(read, message):
+def recipe(read, message, *, keep_player_name=False):
     used = set()
 
     def word(index):
@@ -54,6 +55,13 @@ def recipe(read, message):
             target = word(index + 1) & 0x3fff
             cursor = offset(read, target) + (code >> 6)
             remaining = code & 63
+            if keep_player_name and target == 2:
+                relative = cursor - offset(read, 2)
+                token = {(2, 12): PLAYER_NAME, (0, 14): PLAYER_NAME_WITH_INITIAL}.get((relative, remaining))
+                if token is None:
+                    raise ValueError(f"unexpected player-name slice in {message:#x}")
+                lines[-1].append((token, 0))
+                return 2
             while remaining:
                 size = trace(cursor, depth + 1)
                 if word(cursor + size - 1) & 0x8000:

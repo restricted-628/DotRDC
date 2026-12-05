@@ -40,6 +40,8 @@ static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
         corner[3].x <= corner[0].x || corner[3].y <= corner[0].y)
         return 0;
     const bool solid = quad->texture == DOTR_CAMPAIGN_UI_SOLID;
+    if(!solid && quad->texture > 1)
+        return -ENOTSUP;
     const pvr_poly_hdr_t *header = solid ? &writer->materials->solid :
                                   &writer->materials->icons.images[1 - quad->texture];
     const size_t header_bytes = writer->last == quad->texture ? 0 : sizeof(*header);
@@ -125,5 +127,149 @@ int dotr_campaign_name_append(const dotr_campaign_window_materials_t *windows,
         status = dotr_name_font_append_entered(font, frame, &next);
     if (status == 0)
         ordered->bytes = next.bytes;
+    return status;
+}
+
+static void choice_bind_p4(pvr_poly_hdr_t *header, const pvr_txr_surface_t *surface, unsigned pal4_bank) {
+    pvr_poly_cxt_t cxt;
+    pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY,
+                    pvr_txr_surface_pvr_format(surface) | PVR_TXRFMT_4BPP_PAL(pal4_bank),
+                    surface->width, surface->height, surface->vram, PVR_FILTER_NONE);
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.gen.fog_type = PVR_FOG_DISABLE;
+    cxt.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+    cxt.txr.env = PVR_TXRENV_MODULATEALPHA;
+    cxt.txr.uv_clamp = PVR_UVCLAMP_UV;
+    pvr_poly_compile(header, &cxt);
+}
+
+int dotr_campaign_choice_bind(dotr_campaign_choice_materials_t *out, unsigned event,
+                              const pvr_txr_surface_t *const captions[DOTR_CHOICE_LABELS], unsigned pal4_bank,
+                              const pvr_txr_surface_t *start, unsigned start_bank) {
+    uint16_t ids[DOTR_CHOICE_LABELS];
+    if (!out || !captions || pal4_bank >= 64 || start_bank >= 64 || start_bank == pal4_bank ||
+        !start || !start->vram || start->width != 32 || start->height != 32 ||
+        start->format != PVR_TXR_SURFACE_PAL4BPP || dotr_campaign_choice_label_ids(event, ids) < 0)
+        return -EINVAL;
+    dotr_campaign_choice_materials_t next = {.event = event};
+    for (unsigned i = 0; i < DOTR_CHOICE_LABELS; ++i) {
+        const pvr_txr_surface_t *surface = captions[i];
+        const int status = dotr_campaign_label_shape(ids[i], &next.shape[i]);
+        if (status < 0)
+            return status;
+        if (!surface || !surface->vram || surface->width != next.shape[i].width ||
+            surface->height != next.shape[i].height || surface->format != PVR_TXR_SURFACE_PAL4BPP)
+            return -EBADMSG;
+        choice_bind_p4(&next.header[i], surface, pal4_bank);
+    }
+    choice_bind_p4(&next.start, start, start_bank);
+    *out = next;
+    return 0;
+}
+
+typedef struct {
+    window_writer_t window;
+    const dotr_campaign_choice_materials_t *text;
+} choice_writer_t;
+
+static int choice_quad(void *user, const dotr_campaign_ui_quad_t *quad) {
+    choice_writer_t *writer = user;
+    return emit(&writer->window, quad);
+}
+
+static int choice_tile(choice_writer_t *writer, const pvr_poly_hdr_t *header,
+                       const dotr_campaign_label_shape_t *shape, int x, int y, unsigned brightness) {
+    const int right = x + (int)shape->text_width, bottom = y + (int)shape->text_height;
+    if (x >= 640 || right <= 0 || y >= 448 || bottom <= 0)
+        return 0;
+    dotr_field_packet_buffer_t *ordered = &writer->window.buffer;
+    _Alignas(32) pvr_vertex_t vertices[4];
+    const size_t header_bytes = sizeof(pvr_poly_hdr_t);
+    const size_t bytes = header_bytes + sizeof(vertices);
+    if (bytes > ordered->capacity - ordered->bytes)
+        return -ENOSPC;
+    const uint32_t argb = 0xff000000u | weight(brightness) * 0x010101u;
+    for (unsigned j = 0; j < 4; ++j) {
+        const bool far_x = j & 1, far_y = j & 2;
+        vertices[j] = (pvr_vertex_t){
+            .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = far_x ? right : x, .y = (far_y ? bottom : y) + 16,
+            .z = 0xfffff9 * 0x1p-24f,
+            .u = far_x ? (float)shape->text_width / shape->width : 0,
+            .v = far_y ? (float)shape->text_height / shape->height : 0,
+            .argb = argb,
+        };
+    }
+    unsigned char *out = (unsigned char *)ordered->packets + ordered->bytes;
+    memcpy(out, header, header_bytes);
+    memcpy(out + header_bytes, vertices, sizeof(vertices));
+    ordered->bytes += bytes;
+    writer->window.last = UINT32_MAX;
+    return 0;
+}
+
+static int choice_start(void *user, int x, int y) {
+    choice_writer_t *writer = user;
+    const dotr_campaign_label_shape_t shape = {32, 32, 19, 18};
+    return choice_tile(writer, &writer->text->start, &shape, x, y, 128);
+}
+
+static int choice_label(void *user, unsigned label, int x, int y, unsigned brightness) {
+    choice_writer_t *writer = user;
+    return choice_tile(writer, &writer->text->header[label], &writer->text->shape[label], x, y, brightness);
+}
+
+int dotr_campaign_choice_append(const dotr_campaign_window_materials_t *windows,
+                                const dotr_campaign_choice_materials_t *captions,
+                                const dotr_campaign_choice_frame_t *frame, dotr_field_packet_buffer_t *ordered) {
+    if (!windows || !captions || !frame || captions->event != frame->event ||
+        !ordered || !ordered->packets || ordered->bytes > ordered->capacity ||
+        (((uintptr_t)ordered->packets | ordered->bytes) & 31u))
+        return -EINVAL;
+    choice_writer_t writer = {{windows, *ordered, UINT32_MAX}, captions};
+    const dotr_campaign_choice_sink_t sink = {{choice_quad, &writer}, choice_start, choice_label};
+    const int status = dotr_campaign_choice_emit(&sink, frame);
+    if (status == 0)
+        ordered->bytes = writer.window.buffer.bytes;
+    return status;
+}
+
+typedef struct {
+    window_writer_t window;
+    const dotr_campaign_speaker_label_t *labels;
+} speaker_writer_t;
+
+static int speaker_quad(void *context, const dotr_campaign_ui_quad_t *quad) {
+    speaker_writer_t *writer = context;
+    return emit(&writer->window, quad);
+}
+
+static int speaker_name(void *context, unsigned message, int x, int y) {
+    speaker_writer_t *writer = context;
+    if(message < 196 || message > 197)
+        return -ENOTSUP;
+    const dotr_campaign_speaker_label_t *label = &writer->labels[message - 196];
+    const dotr_campaign_label_shape_t shape = {
+        label->width, label->height, label->text_width, label->text_height,
+    };
+    choice_writer_t text = {.window = writer->window};
+    const int status = choice_tile(&text, &label->header, &shape, x, y, 128);
+    if(status == 0)
+        writer->window = text.window;
+    return status;
+}
+
+int dotr_campaign_speaker_append(const dotr_campaign_window_materials_t *windows,
+    const dotr_campaign_speaker_label_t labels[2], const dotr_campaign_speaker_window_t speakers[2],
+    dotr_field_packet_buffer_t *ordered) {
+    if(!windows || !labels || !speakers || !ordered || !ordered->packets ||
+       ordered->bytes > ordered->capacity || ((uintptr_t)ordered->packets | ordered->bytes) & 31u)
+        return -EINVAL;
+    speaker_writer_t writer = {{windows, *ordered, UINT32_MAX}, labels};
+    const dotr_campaign_speaker_sink_t sink = {{speaker_quad, &writer}, speaker_name};
+    const int status = dotr_campaign_speaker_emit(&sink, speakers);
+    if(status == 0)
+        ordered->bytes = writer.window.buffer.bytes;
     return status;
 }

@@ -41,6 +41,8 @@ def run():
     parser.add_argument("--native-assets", nargs=3, type=Path,
                         metavar=("CARD_TEXT_DIR", "FRAME_ATLAS", "TITLE_CHUNKS"),
                         help="explicit approved private asset inputs for the native scene objects")
+    parser.add_argument("--campaign-opening-assets", type=Path,
+                        help="select the native campaign opening with the verified private bundle")
     parser.add_argument("--vmu-file-picker", action="store_true",
                         help="validate ordinary Save/Load with the private VMU text pack; not a stock selection")
     parser.add_argument("--compare-direct-card-atlas", action="store_true",
@@ -70,6 +72,8 @@ def run():
         parser.error("--stock-overlay-pilot requires --sections, --kos-base and --effect-modules")
     if args.shared_overlay_window and not (args.stock_overlay_pilot and args.sectl_afs):
         parser.error("--shared-overlay-window requires --stock-overlay-pilot and --sectl-afs")
+    if args.campaign_opening_assets and not args.shared_overlay_window:
+        parser.error("--campaign-opening-assets requires the full shared overlay window")
     if args.sectl_afs and not args.kos_base:
         parser.error("--sectl-afs requires the Dreamcast --kos-base file queue")
     if args.vmu_file_picker and not (args.kos_base and args.native_assets):
@@ -167,7 +171,7 @@ def run():
         native_scene, native_sources = build_native_components(
             ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
             args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc,
-            vmu_picker=args.vmu_file_picker)
+            vmu_picker=args.vmu_file_picker, campaign_opening=args.campaign_opening_assets)
         if args.sectl_afs:
             from effects.sectl_afs import emit as emit_sectl
             generated_sectl = dest / "sectl_afs.generated.h"
@@ -241,6 +245,10 @@ def run():
         if args.shared_overlay_window and path.as_posix() in (
                 "src/battle/szeffect.c", "src/core/main.c"):
             flags.extend(("-DDOTR_DCO_SHARED_WINDOW", "-Idreamcast/effects"))
+        if args.campaign_opening_assets and path.as_posix() in (
+                "src/core/main.c", "src/game/szgame.c", "src/render/rhbase.c",
+                "src/campaign/tkcamp.c"):
+            flags.append("-DDOTR_DREAMCAST_CAMPAIGN_OPENING")
         if args.vmu_file_picker and path.as_posix() in (
                 "src/game/szgame.c", "src/campaign/taku_camp_act.c", "src/core/main.c"):
             flags.append("-DDOTR_DC_VMU_FILE_PICKER")
