@@ -8,6 +8,8 @@
 int dotr_pilot_has_member(unsigned group, unsigned card);
 int dotr_pilot_is_owned(unsigned slot);
 int dotr_pilot_is_closing(unsigned slot);
+/* Read-only: exact card and generation of the SDK image currently on loan. */
+int dotr_pilot_matches(unsigned slot, unsigned card);
 int dotr_pilot_begin(unsigned slot, unsigned card, void *work);
 int dotr_pilot_invoke(unsigned slot, int32_t mode, int32_t *result);
 int dotr_pilot_publish(unsigned slot, void (*done)(int),

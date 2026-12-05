@@ -12,6 +12,7 @@ extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_entry.h"
 #ifdef DOTR_DCO_STOCK_PILOT
+#include "dreamcast/campaign_effect_draw.h"
 #include "stock_scheduler.h"
 #include <errno.h>
 #endif
@@ -623,8 +624,34 @@ static inline void restart_001F40D0(s32 model, s32 loop) {
     SzModel_SetAnimSpeed(model, 1.0f);
 }
 
+#ifdef DOTR_DCO_STOCK_PILOT
+static int check_campaign_slot(const Entry_001F40D0 *entry, unsigned slot) {
+    if (entry->kind != 1 && entry->kind != 2)
+        return 0;
+    if (entry->source != 0 || (entry->target != 400 && entry->target != 401))
+        return -ENOTSUP;
+    return dotr_pilot_matches(slot, entry->target) ? 0 : -ESTALE;
+}
+
+int dotr_campaign_effects_check(void) {
+    EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
+    if (SzGame_GetMode(1) != 11)
+        return -ENOTSUP;
+    const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
+    for (unsigned i = 0; i < 24; ++i) {
+        const int status = check_campaign_slot(&entry[i], i);
+        if (status)
+            return status;
+    }
+    return 0;
+}
+
+static int draw_effect_group(s32 group, const dotr_campaign_effect_capture_t *capture) {
+    int capture_status = 0;
+#else
 /* Runs and draws the effects of draw group `group`. */
 void SzEffect_Draw(s32 group) {
+#endif
     EE_STATE_DECL(extern State_001F40D0 effectState_2;)
     EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
     EE_STATE_DECL(extern Table_001F40D0 effectKindTable_2[];)
@@ -667,6 +694,12 @@ void SzEffect_Draw(s32 group) {
     SzGame_GetMode(1);
     RhGeom_PushMatrix(0);
     for (i = 0, base = SLOT_WORK_ADDR; i < 24; i++, entry++, base += 0x8000) {
+#ifdef DOTR_DCO_STOCK_PILOT
+        if (capture_status)
+            break;
+        if (capture && (capture_status = check_campaign_slot(entry, i)) != 0)
+            break;
+#endif
         if (group >= 0 && entry->source != group) {
             continue;
         }
@@ -684,10 +717,23 @@ void SzEffect_Draw(s32 group) {
         }
 #ifdef DOTR_DCO_STOCK_PILOT
         if (dotr_pilot_is_closing(i)) continue;
+        const unsigned card = entry->target;
+        if (capture) {
+            capture_status = capture->before(capture->context, i, card);
+            if (capture_status)
+                break;
+        }
         SzEffect_SetTarget(entry->model);
         SzEffect_SetFrom(entry->motion);
         int32_t play_result;
         int status = dotr_pilot_invoke(i, flags, &play_result);
+        if (capture) {
+            capture_status = capture->after(capture->context, i, card, status);
+            if (status) {
+                capture_status = status;
+                break;
+            }
+        }
         if (status) dotr_pilot_fault(entry->source, entry->target, status);
         if (dotr_pilot_is_closing(i)) continue;
         entry->result = result = play_result;
@@ -835,8 +881,31 @@ void SzEffect_Draw(s32 group) {
     RhGeom_PopMatrix();
 #ifdef DOTR_DCO_STOCK_PILOT
     dotr_pilot_service_closes();
+    return capture_status;
 #endif
 }
+
+#ifdef DOTR_DCO_STOCK_PILOT
+/* The old draw caller is unchanged. Native mode 11 opts in explicitly. */
+void SzEffect_Draw(s32 group) {
+    (void)draw_effect_group(group, NULL);
+}
+
+int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture) {
+    static int drawing;
+    if (!capture || !capture->before || !capture->after)
+        return -EINVAL;
+    if (drawing)
+        return -EBUSY;
+    const int status = dotr_campaign_effects_check();
+    if (status)
+        return status;
+    drawing = 1;
+    const int result = draw_effect_group(0, capture);
+    drawing = 0;
+    return result;
+}
+#endif
 
 /* Starts effect `card` of `kind` from unit `from` on unit `target` (no callback). */
 s32 SzEffect_Entry(s32 kind, s32 card, s32 mode, s32 from, s32 target) {
