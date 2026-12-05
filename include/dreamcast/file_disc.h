@@ -39,5 +39,15 @@ int dotr_file_cancel_exact(uint32_t ticket);
 typedef void (*dotr_file_owned_complete_t)(void *request, int ok);
 int dotr_file_read_exact_owned(const char *path, unsigned bytes, int owner,
                                dotr_file_owned_complete_t complete, int argument);
+#ifdef DOTR_SECTL_AFS
+/* Queue a checked named-sector range without occupying the singleton
+ * exact-reader ticket. The ordinary queue owns a 32-byte aligned allocation
+ * until successful completion transfers it to the legacy callback. On
+ * failure the callback must not free that allocation. The returned request
+ * remains the callback identity up to its ordinary retirement. */
+void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
+                                 unsigned offset, unsigned bytes, int owner,
+                                 dotr_file_owned_complete_t complete, int argument);
+#endif
 unsigned dotr_disc_time_us(void);
 #endif

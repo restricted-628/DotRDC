@@ -11,6 +11,9 @@
 #define DOTR_FILE_EXACT_NAME (-1)
 #define FILE_ENV(key) dotr_disc_env((const char *)(key))
 static int file_initialized, dotr_file_servicing;
+#ifdef DOTR_SECTL_AFS
+static u32 checked_name_size[256]; /* same physical index as the legacy queue */
+#endif
 int dotr_file_can_wait(void) { return file_initialized && !dotr_file_servicing; }
 static _Alignas(32) u8 file_state[0x66a0];
 #define FILE_VIEW(type, name, offset) static type *const view_##name = (type *)(file_state + (offset))
@@ -63,6 +66,9 @@ void SzFile_Init(void) {
 #ifdef DOTR_DREAMCAST
     if (file_initialized && (dotr_file_servicing || SzFile_InqRequest(-1))) return;
     file_initialized = 1;
+#ifdef DOTR_SECTL_AFS
+    __builtin_memset(checked_name_size, 0, sizeof(checked_name_size));
+#endif
 #endif
     state = &FILE_AT(fileQueue);
     large = FILE_BASE(ReadRequestQueueArray);
@@ -118,9 +124,31 @@ s32 SzFile_ReadRequestParam(s32 owner, s32 type, s32 path, s32 address, s32 size
     if (lSzFile_SetReadRequestParam(request, owner, type, (void *)path, address, size, offset, length, callback, callbackArg) == 0) {
         return 0;
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+    checked_name_size[request - queue->requests] = 0;
+#endif
     queue->count++;
     return (s32)request;
 }
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
+                                 unsigned offset, unsigned bytes, int owner,
+                                 dotr_file_owned_complete_t complete, int argument) {
+    /* Queuing is nonblocking and may occur from a preceding read callback. */
+    if (!file_initialized || !path || !*path || !complete || !bytes ||
+        ((file_bytes | offset | bytes) & 2047u) || file_bytes > 0x3ffffff0u ||
+        offset >= file_bytes || bytes > file_bytes - offset)
+        return NULL;
+    Queue_001FECB0 *queue = (void *)file_state;
+    Request_001FECB0 *request = (void *)SzFile_ReadRequestParam(
+        owner, DOTR_FILE_EXACT_NAME, (s32)path, 0, bytes, offset, bytes,
+        (s32)complete, argument);
+    if (request)
+        checked_name_size[request - queue->requests] = file_bytes;
+    return request;
+}
+#endif
 
 extern char *discFileMap[]; /* original: mapFile */
 extern s64 D_00293098[];
@@ -668,6 +696,9 @@ void lSzFile_TermRequest(s32 index, s32 ok) {
 
     state = &FILE_AT(fileQueue_2);
     entry = &FILE_AT(fileQueue_2).entries[index];
+#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+    checked_name_size[index] = 0;
+#endif
     if (entry->callback != NULL) {
         entry->callback(entry, ok);
     }

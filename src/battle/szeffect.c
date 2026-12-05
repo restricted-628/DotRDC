@@ -11,6 +11,11 @@ typedef struct Table_001F3700 {
 extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_entry.h"
+#ifdef DOTR_SECTL_AFS
+#include "dreamcast/file_disc.h"
+#include "sha256.h"
+#include "sectl_afs.generated.h"
+#endif
 #ifdef DOTR_DCO_STOCK_PILOT
 #include "dreamcast/campaign_effect_draw.h"
 #include "stock_scheduler.h"
@@ -30,6 +35,27 @@ static u8 bCachePos;
 /* SzFile queues before it executes. A clear invalidates the publication,
  * not the queued write. Don't lend its destination to a new request. */
 static struct { void *request; u8 discarded; } reads[32];
+#ifdef DOTR_SECTL_AFS
+static void *queue_sectl(unsigned card, unsigned slot) {
+    if (card >= SECTL_CARDS)
+        return NULL;
+    return dotr_file_queue_named_range(sectl_name, SECTL_FILE_BYTES,
+        (unsigned)sectl_sector[card] * SECTL_RECORD_BYTES, SECTL_RECORD_BYTES,
+        0xC00, lSzEffect_LoadSECtlCB, slot);
+}
+
+static int verify_sectl(unsigned card, const void *buffer, unsigned offset, unsigned bytes) {
+    if (card >= SECTL_CARDS || !buffer || bytes != SECTL_RECORD_BYTES ||
+        offset != (unsigned)sectl_sector[card] * SECTL_RECORD_BYTES)
+        return 0;
+    ovl_sha256_t hash;
+    unsigned char actual[32];
+    ovl_sha256_init(&hash);
+    ovl_sha256_update(&hash, buffer, bytes);
+    ovl_sha256_final(&hash, actual);
+    return __builtin_memcmp(actual, sectl_digest[sectl_digest_id[card]], sizeof(actual)) == 0;
+}
+#endif
 static void *work_for_slot(s32 group,s32 slot) {
     return group==1 ? dotr_campaign_work : dotr_slot_work+(u32)slot*0x8000;
 }
@@ -271,6 +297,14 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
         }
 #endif
         entry->state = 1;
+#ifdef DOTR_SECTL_AFS
+        reads[index].discarded = 0;
+        reads[index].request = queue_sectl(card, index);
+        if (!reads[index].request) {
+            entry->state = 0;
+            return 0;
+        }
+#else
         extern u8 D_002CFBCF[];
         func_0019B648(path, (const char *)D_002CFBCF, SzFile_GetEnv((s32)D_002CFBC6));
         reads[index].discarded = 0;
@@ -278,6 +312,7 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
             0xC00, 0, (s32)path, 0, 0x800, card << 11, 0x800,
             (s32)lSzEffect_LoadSECtlCB, index);
         if (!reads[index].request) entry->state = 3;
+#endif
 #else
 #ifdef DOTR_DREAMCAST
         destination = (s32)module_blocks[index];
@@ -401,6 +436,11 @@ void lSzEffect_LoadOverlayCB(void *request, s32 ok) {
     }
     entry->h2 = (s16)obj->value;
     if (entry->sub == 0) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+        reads[obj->f1C].request = queue_sectl(entry->big, obj->f1C);
+        if (!reads[obj->f1C].request)
+            entry->state = 0;
+#else
         size = entry->big << 11;
 #ifdef DOTR_DREAMCAST
         func_0019B648((char *)sp50, (const char *)D_002CFBCF, SzFile_GetEnv((s32)D_002CFBC6));
@@ -415,6 +455,7 @@ void lSzEffect_LoadOverlayCB(void *request, s32 ok) {
         if (request == NULL) {
             entry->state = 3;
         }
+#endif
     } else {
         entry->state = 3;
     }
@@ -428,7 +469,12 @@ typedef struct Entry_001F3E40 {
 } Entry_001F3E40;
 
 typedef struct Input_001F3E40 {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+    u8 pad00[0x0C];
+    u32 offset, length;
+#else
     u8 pad00[0x14];
+#endif
     s32 value;
     u8 pad18[4];
     s32 index;
@@ -450,6 +496,19 @@ void lSzEffect_LoadSECtlCB(void *request, s32 ok) {
 #endif
     Entry_001F3E40 *entry = &MODULES_AS(Entry_001F3E40)[input->index];
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+    /* This is the original cue-record key, not a DCo@ member number.
+       SzFile frees failed requests; only a successful read transfers a buffer. */
+    const Entry_001F3910 *key = &MODULES_AS(Entry_001F3910)[input->index];
+    if (!ok || key->kind != 0 || entry->state != 1 ||
+        !verify_sectl(key->card, (const void *)input->value, input->offset & 0x7fffffffu,
+                     input->length & 0x7fffffffu)) {
+        if (ok && input->value) SzMem_Free(input->value);
+        entry->value = 0;
+        entry->state = 0;
+        return;
+    }
+#endif
     if (entry->state == 1) {
         entry->state = 3;
     }

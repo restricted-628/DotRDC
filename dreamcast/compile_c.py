@@ -31,6 +31,8 @@ def run():
                         help="split game functions and data for a reachability or executable link")
     parser.add_argument("--stock-overlay-pilot", action="store_true",
                         help="experimental non-playable C400/C401 split build; never retain module bodies in the resident")
+    parser.add_argument("--sectl-afs", type=Path,
+                        help="select the verified private SECTL.AFS instead of the legacy cue archive")
     parser.add_argument("--kos-base", type=Path, help="compile the live KOS disc backend against this checkout")
     parser.add_argument("--sh4zam-headers", type=Path,
                         help="include root of the pinned SH4ZAM used by the native math providers")
@@ -60,6 +62,8 @@ def run():
     args = parser.parse_args()
     if args.stock_overlay_pilot and not (args.sections and args.kos_base and args.effect_modules):
         parser.error("--stock-overlay-pilot requires --sections, --kos-base and --effect-modules")
+    if args.sectl_afs and not args.kos_base:
+        parser.error("--sectl-afs requires the Dreamcast --kos-base file queue")
     if args.checked_bgm_restart and not (args.adx_bgm and args.sfd_port):
         parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
@@ -137,10 +141,17 @@ def run():
     imported = emit(ROOT, dest / "dotr_resident_aliases.generated.h")
     native_scene = None
     native_sources = []
+    sectl = None
     if args.kos_base:
         native_scene, native_sources = build_native_components(
             ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
             args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc)
+        if args.sectl_afs:
+            from effects.sectl_afs import emit as emit_sectl
+            generated_sectl = dest / "sectl_afs.generated.h"
+            sectl = emit_sectl(args.sectl_afs, generated_sectl)
+            native_scene["disc_asset_sha256"][sectl["path"]] = sectl["sha256"]
+            native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl))
         for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
                             *(["-DDOTR_DC_FLYCAST_BANK_REUSE"] if args.flycast_bank_reuse and
@@ -201,6 +212,9 @@ def run():
         if args.stock_overlay_pilot and path.as_posix() in (
                 "src/battle/szeffect.c", "src/campaign/tkcamp.c"):
             flags.extend(("-DDOTR_DCO_STOCK_PILOT", "-Idreamcast/effects"))
+        if sectl and path.as_posix() in ("src/battle/szeffect.c", "src/system/szfile.c"):
+            flags.extend(("-DDOTR_SECTL_AFS", "-I" + str(dest),
+                          "-I" + str(args.kos_base / "addons/libkosoverlay")))
         if args.kos_base and path.parts[1]=="sound":
             flags.extend(("-DDOTR_DC_SFX_BANKS","-DDOTR_DC_SFX_VOICES"))
         if path.as_posix() in ("src/battle/szmodel.c", "src/battle/szbattle.c",
@@ -305,6 +319,7 @@ def run():
                   disc_map_sha256=hashlib.sha256((dest/"disc_map.c").read_bytes()).hexdigest()
                                   if entries is not None else None,
                   stock_overlay_pilot=args.stock_overlay_pilot,
+                  sectl_afs=sectl,
                   ps2_vu_excluded=[p.as_posix() for p in excluded_ps2_vu],
                   module_tables=module_tables, totals=totals, units=rows)
     (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")

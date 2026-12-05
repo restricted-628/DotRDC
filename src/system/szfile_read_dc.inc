@@ -123,6 +123,10 @@ s32 lSzFile_DoRequestMain(s32 index) {
     size = dotr_disc_size(disc_op.fd);
     if (size < 0 || e->offset.value < 0) goto finish;
     if (exact && (unsigned)size != exact_read.file_bytes) goto finish;
+#ifdef DOTR_SECTL_AFS
+    const int checked_name = checked_name_size[index] != 0;
+    if (checked_name && (extent || (unsigned)size != checked_name_size[index])) goto finish;
+#endif
     if (extent && ((unsigned)size + 2047u)/2048u != extent/2048u) goto finish;
     known_size = e->size.value;
     capacity = known_size < 0 ? (unsigned)size : (unsigned)known_size;
@@ -138,7 +142,11 @@ s32 lSzFile_DoRequestMain(s32 index) {
     if (!e->buffer && capacity) {
         extern void *memalign(unsigned alignment, unsigned bytes);
         unsigned alloc = (capacity + 15u) & ~15u;
+#ifdef DOTR_SECTL_AFS
+        e->buffer = exact || checked_name ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);
+#else
         e->buffer = exact ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);
+#endif
         if (!e->buffer) goto finish;
         e->offset.flag = 1;
         if (e->length.value < 0 && !extent && known_size < 0)
