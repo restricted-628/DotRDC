@@ -1,6 +1,9 @@
 /* Game modes (the state machine above everything), the title screen, the debug menu, memory-card jobs (SzGame_*). */
 
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+#include "dreamcast/campaign_opening_mode.h"
+#endif
 #ifdef DOTR_DREAMCAST
 #include <errno.h>
 #include "dreamcast/scanout.h"
@@ -1976,6 +1979,15 @@ void SzGame_ModeAct(void) {
         if (SzFile_InqRequestEx() != 0) {
             return;
         }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        if (event == 11) {
+            const int stone_status = dotr_campaign_opening_mode_poll();
+            if (stone_status == -EAGAIN)
+                return;
+            if (stone_status < 0)
+                dotr_native_unsupported("opening stone readiness");
+        }
+#endif
         if (state->field190 != 0) {
             SzGame_ReqBGM(event, 1);
         }

@@ -1,6 +1,10 @@
 /* Campaign map: start-up, drawing, the enemy models, clouds (TkCamp_*, Taku_*). */
 
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+#include "dreamcast/campaign_opening_mode.h"
+#include "dreamcast/native_scene.h"
+#endif
 #include "campaign.h"
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DC_FLYCAST_CLOUD_SFX)
@@ -152,6 +156,12 @@ void TkCamp_Init(int mode)
     switch (mode) {
     case 0:
         func_00195108_b(board, 332);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        const int stone_status = dotr_campaign_opening_mode_begin();
+        if (stone_status < 0)
+            dotr_native_unsupported("opening stone request");
+        if (!stone_status)
+#endif
         SzModel_LoadMerge(3, 4, 0);
         SzText_LoadMerge(10, 0);
         DOTR_CAMP_ENTRY_MODULES();

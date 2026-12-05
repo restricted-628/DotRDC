@@ -5,6 +5,7 @@
 #include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/model_draw_inputs.h"
+#include "dreamcast/campaign_opening_slots.h"
 #include "dreamcast/model_placement.h"
 #include "dreamcast/model_motion_state.h"
 #include "model_pack_dc.h"
@@ -298,7 +299,12 @@ static void title_state_complete(void *request, int ok);
 #endif
 
 /* Loads model group `group` set `set` (stage, leaders, monsters...) from the merged model file into its slots. */
+#ifdef DOTR_DREAMCAST
+static s32 load_model_merge(s32 group, s32 set, s32 force,
+                            int (*native_begin)(void *), void *context) {
+#else
 s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
+#endif
     s32 *start;
     s32 value;
     s32 id;
@@ -505,6 +511,10 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
             i++;
         }
 #ifdef DOTR_DREAMCAST
+        /* The native owner is polled by the mode gate, so these newly
+         * booked slots stay hidden rather than occupying a SzFile busy bit. */
+        if (native_begin)
+            return native_begin(context);
         if (title_state) {
             int status = length == DOTR_TITLE_STATE_BYTES
                 ? dotr_file_read_exact_owned(DOTR_TITLE_STATE_FILE, length, group,
@@ -531,6 +541,20 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     }
     return 1;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
+    return load_model_merge(group, set, force, NULL, NULL);
+}
+
+int dotr_szmodel_opening_request(int (*begin)(void *), void *context) {
+    if (!begin)
+        return -EINVAL;
+    /* The selected profile replaces the backing for these slots, including
+     * when a previous owner left the same booked model numbers. */
+    return load_model_merge(3, 4, 1, begin, context);
+}
+#endif
 
 struct DotrMergeRecord {
     char unknown_00[0x14];
@@ -925,6 +949,66 @@ int dotr_szmodel_publish_retained_bounds(int slot, const dotr_model_node_sphere_
         return 0;
     dotr_szmodel_set_load_bounds(obj, root->center, root->radius);
     return 1;
+}
+
+enum { OPENING_STONE_FIRST = 34, OPENING_EVENT_SLOTS = 40 };
+static unsigned opening_stones;
+static const s16 opening_ids[DOTR_OPENING_STONE_SLOTS] = {400,401,402,404,405,407,408,409};
+
+int dotr_szmodel_opening_publish(const dotr_model_node_sphere_t *const roots[DOTR_OPENING_STONE_SLOTS],
+                                 uint32_t motion_frames) {
+    if (!roots || motion_frames != 501)
+        return -EINVAL;
+    if (opening_stones)
+        return -EBUSY;
+    for (unsigned i = 0; i < OPENING_EVENT_SLOTS; i++) {
+        const int slot = OPENING_STONE_FIRST + i;
+        const struct DotrModelLoadObject *obj = (const void *)modelSlots[slot];
+        const bool live = i < DOTR_OPENING_STONE_SLOTS;
+        if (!obj || obj->base || obj->loading || obj->index >= 0 || obj->kind != 7 ||
+            obj->id != (live ? opening_ids[i] : 999))
+            return -ESTALE;
+        if (live && (!roots[i] || !(roots[i]->radius > 0.0f)))
+            return -EBADMSG;
+    }
+    for (unsigned i = 0; i < DOTR_OPENING_STONE_SLOTS; i++) {
+        const int slot = OPENING_STONE_FIRST + i;
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        lSzModel_Clean(slot);
+        dotr_szmodel_set_load_bounds(obj, roots[i]->center, roots[i]->radius);
+        obj->node = NULL;
+        obj->desc = NULL;
+        obj->level = i == 3 ? 2 : 1;
+        for (unsigned clip = 0; clip < 8; clip++)
+            modelSlots[slot]->vals[clip] = 1;
+        if (i == 3) {
+            const uint32_t clips[8] = {motion_frames};
+            dotr_szmodel_set_retained_motion(slot, clips);
+        } else {
+            dotr_szmodel_set_retained_motion(slot, NULL);
+        }
+        obj->index = slot;
+        opening_stones |= 1u << i;
+    }
+    for (unsigned i = 0; i < OPENING_EVENT_SLOTS; i++)
+        ((Flags_001E7F70 *)((u8 *)modelSlots[OPENING_STONE_FIRST + i] + 0x20C))->pending = 0;
+    return 0;
+}
+
+static void retire_opening_stone(int slot) {
+    const unsigned i = (unsigned)slot - OPENING_STONE_FIRST;
+    if (i >= DOTR_OPENING_STONE_SLOTS || !(opening_stones & (1u << i)))
+        return;
+    struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+    if (obj)
+        obj->index = -1;
+    dotr_szmodel_set_retained_motion(slot, NULL);
+    opening_stones &= ~(1u << i);
+}
+
+void dotr_szmodel_opening_retire(void) {
+    for (unsigned i = 0; i < DOTR_OPENING_STONE_SLOTS; i++)
+        retire_opening_stone(OPENING_STONE_FIRST + i);
 }
 
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
@@ -4921,6 +5005,7 @@ s32 lSzModel_FreeModel(s32 index) {
 #ifdef DOTR_DREAMCAST
     /* A queued first read has a live callback but no bound data yet. */
     if (busy_001F08D0(obj)) return 0;
+    retire_opening_stone(index);
 #endif
     if (data == NULL) {
         return 1;
