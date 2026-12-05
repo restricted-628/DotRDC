@@ -11,6 +11,7 @@
 #include "duel_hit_range.h"
 
 _Static_assert(DOTR_DUEL_SPARK_COLORS == DOTR_DUEL_SPARK_PALETTE_COUNT, "spark palette span");
+#include "duel_later_portraits.h"
 #include "duel_guide_assets.inc"
 #include "duel_guide_extent.inc"
 #include "duel_base_ranges.inc"
@@ -73,13 +74,24 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
        button_bank / 16 == first_bank + 1 ||
        digit_bank / 16 == first_bank || digit_bank / 16 == first_bank + 1)
         return -EINVAL;
-    if(memcmp(portrait_rows, practice_portrait_rows, sizeof(practice_portrait_rows)))
-        return -ENOENT;
+    const dotr_model_extent_t *later = NULL;
+    if(memcmp(portrait_rows, practice_portrait_rows, sizeof(practice_portrait_rows))) {
+        for(unsigned i = 0; i < sizeof(dotr_duel_later_portraits) / sizeof(*dotr_duel_later_portraits); ++i) {
+            if(!memcmp(portrait_rows, dotr_duel_later_portraits[i].rows, sizeof(practice_portrait_rows))) {
+                later = &dotr_duel_later_portraits[i].extent;
+                break;
+            }
+        }
+        if(!later)
+            return -ENOENT;
+    }
     int status = dotr_duel_window_media_begin(owner, medium, first_bank);
     if(!status) {
         owner->with_panels = true;
         owner->digit_bank = digit_bank;
         owner->button_bank = button_bank;
+        memcpy(owner->portrait_rows, portrait_rows, sizeof(owner->portrait_rows));
+        owner->later_portraits = later;
     }
     return status;
 }
@@ -307,6 +319,10 @@ static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t veri
         return dotr_model_begin(&owner->reader, duel_guide_path, DUEL_GUIDE_BYTES,
                                 &duel_guide_extent, owner->staging,
                                 DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+    if(member == DOTR_DUEL_PANEL_PORTRAITS && owner->later_portraits)
+        return dotr_model_begin(&owner->reader, dotr_duel_later_portrait_path, DOTR_DUEL_LATER_PORTRAIT_BYTES,
+                                owner->later_portraits, owner->staging,
+                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
     return dotr_model_begin(&owner->reader, dotr_duel_panel_path, DOTR_DUEL_PANEL_FILE_BYTES,
                             &dotr_duel_panel_ranges[member], owner->staging,
                             DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
@@ -520,7 +536,7 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
         return status;
     if(!owner->panel_materials_ready) {
         status = dotr_duel_panel_bind(&owner->panel_materials, &next.windows, &owner->digits,
-                                      owner->digit_bank, &owner->portraits, practice_portrait_rows,
+                                      owner->digit_bank, &owner->portraits, owner->portrait_rows,
                                       &owner->guide, owner->button_bank);
         if(!status && owner->with_bases)
             status = dotr_duel_leader_bind(&owner->base_material, owner->bases.vram,

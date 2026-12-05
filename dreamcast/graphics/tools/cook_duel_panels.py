@@ -1,4 +1,4 @@
-"""Cook the first practice panels' original large digits and mini portraits."""
+"""Cook the practice panels' original large digits and mini portraits."""
 import argparse
 import json
 from pathlib import Path
@@ -11,10 +11,14 @@ from monster_inventory import digest, image_reader
 
 PATH = "/cd/UI/DUELPNL.PVR"
 PORTRAIT_ROWS = (60, 0)
-PORTRAIT_HASHES = (
-    "240d9b41bf87782ad647970268e3faa4e29a896f949a7304b8737e1724c319ac",
-    "1a9d5572eae36cfcae676bfde5abd5ec64e2b757e7e8645faa65386e5f2649cf",
-)
+LATER_PORTRAIT_PAIRS = ((58, 0), (60, 21))
+PORTRAIT_HASHES = {
+    60: "240d9b41bf87782ad647970268e3faa4e29a896f949a7304b8737e1724c319ac",
+    0: "1a9d5572eae36cfcae676bfde5abd5ec64e2b757e7e8645faa65386e5f2649cf",
+    21: "8df8cfa3e097dabadbe6f5cd0b109e95c1701f797ff0d3408bee38490e19850f",
+    58: "3627e5b9b6e401bc69ed488c998ef0c9e24096620cb152cd5418426184b3d23d",
+}
+PICMINI_SHA256 = "9524d421606bbb1ae3758d148938def8403b35576c026317a25267b4146177ca"
 
 
 def read_digit_codes(read):
@@ -96,14 +100,11 @@ def encode_digits(read):
     return surface, palette, codes
 
 
-def encode_portraits(disc):
-    offset, length = disc.find("DATA/PICMINI.MRG")
-    if max(PORTRAIT_ROWS) * 4096 + 4096 > length:
-        raise ValueError("retail portrait archive omits an enrolled row")
+def encode_portraits(read_row, rows):
     surface = bytearray(128 * 32 * 2)
-    for slot, (row, identity) in enumerate(zip(PORTRAIT_ROWS, PORTRAIT_HASHES)):
-        record = disc.read(offset + row * 2, 4096)
-        if (digest(record) != identity or record[:4] != b"RH2\0" or
+    for slot, row in enumerate(rows):
+        record = read_row(row)
+        if (digest(record) != PORTRAIT_HASHES[row] or record[:4] != b"RH2\0" or
                 struct.unpack_from("<4H", record, 80) != (19, 2, 40, 32) or
                 struct.unpack_from("<I", record, 32)[0] != 800 or
                 struct.unpack_from("<2I", record, 848) != (40, 32)):
@@ -127,7 +128,10 @@ def cook(path):
         if digest(elf) != ELF:
             raise ValueError("unexpected NTSC-U player-panel source")
         digits, palette, codes = encode_digits(image_reader(elf))
-        portraits = encode_portraits(disc)
+        offset, length = disc.find("DATA/PICMINI.MRG")
+        if (max(PORTRAIT_ROWS) + 1) * 4096 > length:
+            raise ValueError("retail portrait archive omits an enrolled row")
+        portraits = encode_portraits(lambda row: disc.read(offset + row * 2, 4096), PORTRAIT_ROWS)
     native_palette = struct.pack("<16I", *palette).ljust(2048, b"\0")
     payload = native_palette + digits + portraits
     spans = []
@@ -138,23 +142,41 @@ def cook(path):
                           sha256=digest(payload[start:start + size])))
     manifest = dict(schema="dotrdc-duel-panels-v1", path=PATH, source_elf_sha256=ELF,
                     portrait_archive="DATA/PICMINI.MRG", portrait_rows=PORTRAIT_ROWS,
-                    portrait_sha256=PORTRAIT_HASHES, digit_message=0x15, glyph_codes=codes,
+                    portrait_sha256=[PORTRAIT_HASHES[row] for row in PORTRAIT_ROWS], digit_message=0x15, glyph_codes=codes,
                     package_bytes=len(payload), sha256=digest(payload), ranges=spans)
     return payload, manifest
 
 
+def cook_later_portraits(path):
+    archive = path.read_bytes()
+    if digest(archive) != PICMINI_SHA256:
+        raise ValueError("unexpected NTSC-U DATA/PICMINI.MRG")
+    payload = bytearray()
+    ranges = []
+    for rows in LATER_PORTRAIT_PAIRS:
+        surface = encode_portraits(lambda row: archive[row * 4096:(row + 1) * 4096], rows)
+        ranges.append(dict(kind="ARGB1555", width=128, height=32, rows=rows,
+                           source_sha256=[PORTRAIT_HASHES[row] for row in rows],
+                           offset=len(payload), bytes=len(surface), sha256=digest(surface)))
+        payload.extend(surface)
+    return payload, dict(schema="dotrdc-duel-panel-portraits-v1", path="/cd/UI/DUELPT2.PVR",
+                         source="DATA/PICMINI.MRG", source_sha256=PICMINI_SHA256,
+                         package_bytes=len(payload), sha256=digest(payload), ranges=ranges)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("iso", type=Path)
+    parser.add_argument("source", type=Path, help="NTSC-U ISO, or extracted PICMINI.MRG with --later-portraits")
+    parser.add_argument("--later-portraits", action="store_true", help="cook the Lesson 2 and 3 pairs")
     parser.add_argument("new_directory", type=Path)
     args = parser.parse_args()
     if args.new_directory.exists():
         parser.error("output directory already exists")
-    payload, manifest = cook(args.iso)
+    payload, manifest = (cook_later_portraits if args.later_portraits else cook)(args.source)
     with tempfile.TemporaryDirectory(dir=args.new_directory.parent) as tmp:
         root = Path(tmp) / "duel-panels"
         root.mkdir()
-        (root / "DUELPNL.PVR").write_bytes(payload)
+        (root / Path(manifest["path"]).name).write_bytes(payload)
         (root / "ranges.json").write_text(json.dumps(manifest, indent=2) + "\n")
         root.rename(args.new_directory)
 

@@ -439,7 +439,6 @@ static int begin(const int leaders[2]) {
 }
 
 static int prepare_windows_and_cards(void) {
-    static const int16_t portrait_rows[2] = {60, 0};
     if(!room.gallery) {
         room.gallery = aligned_alloc(32, sizeof(*room.gallery));
         if(!room.gallery)
@@ -452,6 +451,8 @@ static int prepare_windows_and_cards(void) {
             return status;
     }
     if(!room.windows.medium) {
+        int16_t portrait_rows[2];
+        dotr_duel_player_panel_portraits(portrait_rows);
         int status = dotr_duel_window_media_begin_practice(&room.windows, room.medium, FIRST_WINDOW_PALETTE,
                                                            DIGIT_PALETTE, BUTTON_PALETTE, portrait_rows);
         if(status == 0)

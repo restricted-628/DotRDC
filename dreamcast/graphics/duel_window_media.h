@@ -40,6 +40,8 @@ typedef struct {
     bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
     bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active, crush_palette_active;
     unsigned digit_bank, button_bank, base_bank;
+    int16_t portrait_rows[2];
+    const dotr_model_extent_t *later_portraits;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;
     pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller;
@@ -69,7 +71,7 @@ typedef struct {
  * The caller passes one admitted medium token and a digest verifier.
  * The ready result publishes the complete texture pair atomically. */
 int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t medium, unsigned first_bank);
-/* The first practice owner claims the exact original portrait rows before
+/* The practice owner claims the exact original portrait rows before
  * starting I/O. Both window and panel media share one reader and scratch.
  * An unenrolled pair is refused before allocating or opening either file. */
 int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint32_t medium,
