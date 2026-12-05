@@ -20,7 +20,8 @@ MATH = ("model_draw_bounds", "model_palette", "model_point", "model_strip",
         "model_vertex", "practice_field_math", "practice_projection")
 
 
-def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers, original_disc):
+def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
+          original_disc, *, vmu_picker=False):
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -33,7 +34,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         raise ValueError("title descriptors do not match the approved chunk manifest")
     shutil.copyfile(title_chunks, dest / "title_chunks.h")
     subprocess.run([sys.executable, "-B", cooker, card_dir, dest / "card_assets.generated.h",
-                    "--frame-atlas", atlas], cwd=root, check=True)
+                    "--frame-atlas", atlas, *(["--vmu-text"] if vmu_picker else [])],
+                   cwd=root, check=True)
 
     sources = [Path(f"dreamcast/{folder}/{stem}.c") for folder, names in
                (("graphics", GRAPHICS), ("storage", STORAGE), ("math", MATH))
@@ -95,6 +97,14 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                       Path("dreamcast/graphics/assets/vmu.png"),
                       Path("dreamcast/graphics/assets/maple-controller.png"),
                       dest / "save_vmu.generated.h", dest / "hud_controller.generated.h"))
+    if vmu_picker:
+        picker_cooker = Path("dreamcast/graphics/tools/cook_vmu_picker_font.py")
+        subprocess.run([sys.executable, "-B", picker_cooker, original_disc.resolve(strict=True),
+                        dest], cwd=root, check=True)
+        generated.extend((picker_cooker, dest / "vmu_picker_font.inc",
+                          dest / "vmu_picker_pixels.generated.h"))
+        sources.extend(Path("dreamcast/graphics") / (name + ".c")
+                       for name in ("vmu_picker_draw", "vmu_picker_layout"))
     for name, sha in (
         ("duel_banner_font.inc", "6efa78a3c5a2e8d7ef23172c13f9f68c12515d5e9d53417523a1ad38ccbe428a"),
         ("duel_banner_layout.inc", "15bae794035d4551dbfa7fe2bd9b4e683139a149bce45c22ed144e6cf9b45e0f"),
@@ -134,11 +144,14 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_DIRECT_CARD_ATLAS=1"] if direct and path.stem == "boot_card_room" else []
+        if vmu_picker and path.stem == "boot_card_room":
+            select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.parts[:2] == ("dreamcast", "math"):
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
     return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",
+                vmu_file_picker=vmu_picker,
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,

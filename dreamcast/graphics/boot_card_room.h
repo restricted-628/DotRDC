@@ -4,9 +4,10 @@
 #include <dc/pvr.h>
 #include "dreamcast/card_popup.h"
 #include "dreamcast/native_scene.h"
+#include "dreamcast/save_presentation.h"
 
 typedef struct {
-    dotr_card_popups_t popups;
+    dotr_vmu_layer_t layer;
     unsigned tick, fade_count;
     dotr_fade_color_t fades[2];
 } dotr_boot_layer_t;

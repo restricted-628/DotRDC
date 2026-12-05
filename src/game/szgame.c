@@ -14,9 +14,16 @@
 #include "dreamcast/duel_player_panels.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
+#include "dreamcast/save_presentation.h"
+#include "dreamcast/vmu_save_menu.h"
+#include "dreamcast/vmu_load_menu.h"
+#include "../../dreamcast/graphics/vmu_picker_layout.h"
 
 static s32 lSzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2, bool use_indexed_decoder);
 static void lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder);
+#ifdef DOTR_DC_VMU_FILE_PICKER
+static bool load_pending;
+#endif
 #endif
 
 typedef struct Flags2C_001A6C80 {
@@ -2452,7 +2459,10 @@ void SzGame_InitMemCardProc(s32 job) {
 
     switch (job) {
     case 0:
-        TkMc_Load_Main(1);
+#ifdef DOTR_DC_VMU_FILE_PICKER
+        if(!load_pending)
+#endif
+            TkMc_Load_Main(1);
         ((Flags2E_001AAFA0 *)(data + 0x22E))->value = 2;
         break;
     case 1: {
@@ -2514,6 +2524,326 @@ typedef struct Flags2E_001AB1D0 {
 #define RESULT (*(s32 *)(data + 0x210))
 #define CODE (*(u16 *)(data + 0x21C))
 
+#ifdef DOTR_DC_VMU_FILE_PICKER
+enum {
+    VMU_A = 0x40, VMU_B = 0x20,
+    VMU_UP = 0x1000, VMU_DOWN = 0x4000,
+    VMU_LEFT = 0x8000, VMU_RIGHT = 0x2000
+};
+
+static union {
+    struct dotr_vmu_save_output save;
+    struct dotr_vmu_load_output load;
+} vmu_menu;
+static unsigned vmu_sequence, vmu_focus, vmu_popup_kind;
+static bool save_active, save_show, load_active;
+static bool vmu_presented, vmu_presented_sent;
+
+static void vmu_menu_new_sequence(void) {
+    if(++vmu_sequence == 0)
+        ++vmu_sequence;
+    vmu_presented = vmu_presented_sent = false;
+}
+
+static void vmu_menu_move(unsigned count, unsigned back, unsigned next) {
+    if(!count) {
+        vmu_focus = 0;
+        return;
+    }
+    if(vmu_focus >= count)
+        vmu_focus = count - 1;
+    unsigned previous = vmu_focus;
+    if(SzPad_Check(0, 0, back))
+        vmu_focus = (vmu_focus + count - 1) % count;
+    else if(SzPad_Check(0, 0, next))
+        vmu_focus = (vmu_focus + 1) % count;
+    if(previous != vmu_focus)
+        SzSound_PlaySE(0, 3);
+}
+
+static dotr_vmu_picker_key_t vmu_select(const struct dotr_vmu_picker_view *view,
+                                         bool choose_card, bool accept) {
+    if(choose_card) {
+        vmu_menu_move(view->card_count, VMU_LEFT, VMU_RIGHT);
+        return accept && view->card_count ? view->cards[vmu_focus].key : 0;
+    }
+    vmu_menu_move(DOTR_VMU_PICKER_SAVE_SLOTS, VMU_UP, VMU_DOWN);
+    return accept ? dotr_vmu_picker_slot_key(view, vmu_focus) : 0;
+}
+
+static s32 save_menu_act(s8 *data, bool begin) {
+    enum dotr_vmu_save_stage previous = begin ? DOTR_VMU_SAVE_CLOSED : vmu_menu.save.stage;
+    struct dotr_vmu_save_input input = {0};
+    if(begin) {
+        vmu_menu_new_sequence();
+        vmu_focus = 0;
+        save_active = true;
+        input.action = DOTR_VMU_SAVE_BEGIN;
+    } else {
+        bool accept = SzPad_Check(0, 0, VMU_A) != 0;
+        bool back = SzPad_Check(0, 0, VMU_B) != 0;
+        const struct dotr_vmu_picker_view *view = &vmu_menu.save.view;
+        switch(previous) {
+        case DOTR_VMU_SAVE_PICK_CARD:
+            input.key = vmu_select(view, true, accept);
+            if(input.key)
+                input.action = DOTR_VMU_SAVE_SELECT_CARD;
+            break;
+        case DOTR_VMU_SAVE_PICK_FILE:
+            input.key = vmu_select(view, false, accept);
+            if(input.key)
+                input.action = DOTR_VMU_SAVE_SELECT_FILE;
+            break;
+        case DOTR_VMU_SAVE_OVERWRITE:
+            if(SzPad_Check(0, 0, VMU_LEFT | VMU_RIGHT)) {
+                unsigned yes = SzPad_Check(0, 0, VMU_LEFT) != 0;
+                if(F2E->bit3 != yes)
+                    SzSound_PlaySE(0, 3);
+                F2E->bit3 = yes;
+            } else if(accept) {
+                input.action = F2E->bit3 ? DOTR_VMU_SAVE_OVERWRITE_YES : DOTR_VMU_SAVE_BACK;
+            }
+            break;
+        case DOTR_VMU_SAVE_NO_VMU:
+        case DOTR_VMU_SAVE_NO_SPACE:
+        case DOTR_VMU_SAVE_COMPLETE:
+        case DOTR_VMU_SAVE_FAILED:
+            if(accept || back)
+                input.action = DOTR_VMU_SAVE_ACKNOWLEDGE;
+            break;
+        case DOTR_VMU_SAVE_SAVING:
+            if(vmu_presented && !vmu_presented_sent) {
+                input.action = DOTR_VMU_SAVE_PRESENTED;
+                vmu_presented_sent = true;
+            }
+            break;
+        default:
+            break;
+        }
+        if(back && (previous == DOTR_VMU_SAVE_PICK_CARD ||
+                    previous == DOTR_VMU_SAVE_PICK_FILE ||
+                    previous == DOTR_VMU_SAVE_CHECKING ||
+                    previous == DOTR_VMU_SAVE_OVERWRITE))
+            input.action = DOTR_VMU_SAVE_BACK;
+        input.revision = view->revision;
+        if(input.action == DOTR_VMU_SAVE_BACK)
+            SzSound_PlaySE(0, 5);
+        else if(input.action != DOTR_VMU_SAVE_POLL && input.action != DOTR_VMU_SAVE_PRESENTED)
+            SzSound_PlaySE(0, 4);
+    }
+
+    dotr_vmu_save_menu_frame(&input, &vmu_menu.save);
+    if(vmu_menu.save.stage != previous) {
+        if(vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_CARD ||
+           (vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_FILE &&
+            previous != DOTR_VMU_SAVE_OVERWRITE && previous != DOTR_VMU_SAVE_CHECKING))
+            vmu_focus = 0;
+        if(vmu_menu.save.stage == DOTR_VMU_SAVE_OVERWRITE)
+            F2E->bit3 = 0;
+    }
+    F2E->value = 2;
+    CODE = 0;
+    RESULT = -1;
+    s32 kind = 6;
+    switch(vmu_menu.save.stage) {
+    case DOTR_VMU_SAVE_PICK_CARD:
+    case DOTR_VMU_SAVE_PICK_FILE:
+        break;
+    case DOTR_VMU_SAVE_CHECKING:
+        kind = 5;
+        RESULT = 0x9B2;
+        break;
+    case DOTR_VMU_SAVE_OVERWRITE:
+        kind = 7;
+        RESULT = 0x9D9 | (F2E->bit3 ? 0x8000 : 0);
+        break;
+    case DOTR_VMU_SAVE_SAVING:
+        kind = 5;
+        RESULT = 0x9D4;
+        break;
+    case DOTR_VMU_SAVE_NO_VMU: RESULT = 0x9B5; break;
+    case DOTR_VMU_SAVE_NO_SPACE: RESULT = 0x9BA; break;
+    case DOTR_VMU_SAVE_COMPLETE:
+        RESULT = 0x9D7;
+        CODE = 0x100;
+        break;
+    case DOTR_VMU_SAVE_FAILED: RESULT = 0x9D8; break;
+    case DOTR_VMU_SAVE_CLOSED:
+        save_active = save_show = false;
+        F2E->value = 0;
+        SzDuel_CloseMsgPopup();
+        if(previous == DOTR_VMU_SAVE_COMPLETE)
+            CODE = 0x100;
+        return previous == DOTR_VMU_SAVE_COMPLETE ? 1 : 2;
+    }
+    if(RESULT < 0)
+        SzDuel_CloseMsgPopup();
+    else {
+        vmu_popup_kind = kind + 15;
+        SzDuel_OpenMsgPopup(kind, 0, 0, RESULT);
+    }
+    return 0;
+}
+
+static s32 load_menu_act(s8 *data) {
+    enum dotr_vmu_load_stage previous = load_pending ? DOTR_VMU_LOAD_CLOSED : vmu_menu.load.stage;
+    struct dotr_vmu_load_input input = {0};
+    if(load_pending) {
+        load_pending = false;
+        load_active = true;
+        vmu_menu_new_sequence();
+        vmu_focus = 0;
+        input.action = DOTR_VMU_LOAD_BEGIN;
+    } else {
+        bool accept = SzPad_Check(0, 0, VMU_A) != 0;
+        bool back = SzPad_Check(0, 0, VMU_B) != 0;
+        const struct dotr_vmu_picker_view *view = &vmu_menu.load.view;
+        switch(previous) {
+        case DOTR_VMU_LOAD_PICK_CARD:
+        case DOTR_VMU_LOAD_PICK_FILE: {
+            bool choose_card = previous == DOTR_VMU_LOAD_PICK_CARD;
+            input.key = vmu_select(view, choose_card, accept);
+            if(input.key) {
+                input.action = choose_card ? DOTR_VMU_LOAD_SELECT_CARD : DOTR_VMU_LOAD_SELECT_FILE;
+                input.revision = view->revision;
+            }
+            if(back)
+                input.action = DOTR_VMU_LOAD_BACK;
+            break;
+        }
+        case DOTR_VMU_LOAD_CHECKING:
+            if(back)
+                input.action = DOTR_VMU_LOAD_BACK;
+            break;
+        case DOTR_VMU_LOAD_LOADING:
+            if(vmu_presented && !vmu_presented_sent) {
+                input.action = DOTR_VMU_LOAD_PRESENTED;
+                vmu_presented_sent = true;
+            } else if(back && !vmu_presented_sent) {
+                input.action = DOTR_VMU_LOAD_BACK;
+            }
+            break;
+        case DOTR_VMU_LOAD_NO_VMU:
+        case DOTR_VMU_LOAD_COMPLETE:
+        case DOTR_VMU_LOAD_FAILED:
+            if(accept || back)
+                input.action = DOTR_VMU_LOAD_ACKNOWLEDGE;
+            break;
+        case DOTR_VMU_LOAD_CLOSED:
+            break;
+        }
+        if(input.action == DOTR_VMU_LOAD_BACK)
+            SzSound_PlaySE(0, 5);
+        else if(input.action != DOTR_VMU_LOAD_POLL && input.action != DOTR_VMU_LOAD_PRESENTED)
+            SzSound_PlaySE(0, 4);
+    }
+
+    dotr_vmu_load_menu_frame(&input, &vmu_menu.load);
+    if(vmu_menu.load.stage != previous) {
+        if(vmu_menu.load.stage == DOTR_VMU_LOAD_LOADING)
+            vmu_menu_new_sequence();
+        if(vmu_menu.load.stage == DOTR_VMU_LOAD_PICK_CARD ||
+           vmu_menu.load.stage == DOTR_VMU_LOAD_PICK_FILE)
+            vmu_focus = 0;
+    }
+    F2E->value = 2;
+    CODE = 0;
+    RESULT = -1;
+    s32 kind = 6;
+    switch(vmu_menu.load.stage) {
+    case DOTR_VMU_LOAD_PICK_CARD:
+    case DOTR_VMU_LOAD_PICK_FILE:
+        break;
+    case DOTR_VMU_LOAD_CHECKING:
+        kind = 5;
+        RESULT = 0x9B2;
+        break;
+    case DOTR_VMU_LOAD_LOADING:
+        kind = 5;
+        RESULT = 0x9C3;
+        break;
+    case DOTR_VMU_LOAD_NO_VMU: RESULT = 0x9B5; break;
+    case DOTR_VMU_LOAD_COMPLETE: RESULT = 0x9C6; break;
+    case DOTR_VMU_LOAD_FAILED: RESULT = 0x9C7; break;
+    case DOTR_VMU_LOAD_CLOSED:
+        load_active = false;
+        F2E->value = 0;
+        SzDuel_CloseMsgPopup();
+        if(previous == DOTR_VMU_LOAD_COMPLETE) {
+            CODE = 0x100;
+            return 1;
+        }
+        return 2;
+    }
+    if(RESULT < 0)
+        SzDuel_CloseMsgPopup();
+    else {
+        vmu_popup_kind = kind + 15;
+        SzDuel_OpenMsgPopup(kind, 0, 0, RESULT);
+    }
+    return 0;
+}
+
+static void vmu_layer_picker(dotr_vmu_layer_t *layer,
+                             const struct dotr_vmu_picker_view *view, bool choose_card) {
+    layer->pick = true;
+    layer->picker = *view;
+    layer->focus = vmu_focus;
+    if(choose_card) {
+        layer->focus = -1;
+        layer->picker.row_count = 0;
+        layer->picker.selected_card = vmu_focus < view->card_count ?
+            vmu_focus : DOTR_VMU_PICKER_NO_CARD;
+    }
+}
+
+int dotr_game_vmu_layer(dotr_vmu_layer_t *layer) {
+    if(!layer)
+        return -EINVAL;
+    if(!save_show && !load_active)
+        return 0;
+    *layer = (dotr_vmu_layer_t){0};
+    layer->sequence = vmu_sequence;
+    layer->progress = (save_active && vmu_menu.save.stage == DOTR_VMU_SAVE_SAVING) ||
+                      (load_active && vmu_menu.load.stage == DOTR_VMU_LOAD_LOADING);
+    if(save_active && (vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_CARD ||
+                       vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_FILE)) {
+        vmu_layer_picker(layer, &vmu_menu.save.view, vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_CARD);
+        return 1;
+    }
+    if(load_active && (vmu_menu.load.stage == DOTR_VMU_LOAD_PICK_CARD ||
+                       vmu_menu.load.stage == DOTR_VMU_LOAD_PICK_FILE)) {
+        vmu_layer_picker(layer, &vmu_menu.load.view, vmu_menu.load.stage == DOTR_VMU_LOAD_PICK_CARD);
+        return 1;
+    }
+    s8 *data = (s8 *)&gameState;
+    if(RESULT < 0)
+        return 0;
+    layer->popups.count = 1;
+    layer->popups.selection = (RESULT & 0x8000) != 0;
+    layer->popups.dialogs[0] = (dotr_card_popup_t){
+        .message = RESULT & 0x7fff, .kind = vmu_popup_kind, .slot = 3,
+    };
+    return 1;
+}
+
+void dotr_game_vmu_presented(unsigned sequence) {
+    if(vmu_sequence == sequence &&
+       ((save_active && vmu_menu.save.stage == DOTR_VMU_SAVE_SAVING) ||
+        (load_active && vmu_menu.load.stage == DOTR_VMU_LOAD_LOADING)))
+        vmu_presented = true;
+}
+#elif defined(DOTR_DREAMCAST)
+/* Keep the existing display callback ABI without activating the picker. */
+int dotr_game_vmu_layer(dotr_vmu_layer_t *layer) {
+    return layer ? 0 : -EINVAL;
+}
+
+void dotr_game_vmu_presented(unsigned sequence) {
+    (void)sequence;
+}
+#endif
+
 /* Runs one frame of the memory-card job: shows its messages and asks the player. Returns < 0 when it is done. */
 s32 SzGame_ActMemCardProc(void) {
     s8 *data = (s8 *)&gameState;
@@ -2524,6 +2854,13 @@ s32 SzGame_ActMemCardProc(void) {
     s32 old;
     s32 mode;
 
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    if(save_active)
+        return save_menu_act(data, false);
+    save_show = false;
+    if(load_pending || load_active)
+        return load_menu_act(data);
+#endif
     if (((&debugMenupage)[1] & 7)) {
         cmd = 5;
         cancel = 0;
@@ -2583,6 +2920,10 @@ s32 SzGame_ActMemCardProc(void) {
                 }
                 res = 2;
                 RESULT = 0x9C9;
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                save_show = true;
+                vmu_popup_kind = 22;
+#endif
                 if (SzPad_Check(0, 0, 0xA000) != 0) {
                     old = F2E->bit3;
                     if (SzPad_Check(0, 0, 0x8000) != 0) {
@@ -2593,20 +2934,34 @@ s32 SzGame_ActMemCardProc(void) {
                     if (F2E->bit3 != old) {
                         SzSound_PlaySE(0, 3);
                     }
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                } else if (SzPad_Check(0, 0, VMU_A) != 0) {
+#else
                 } else if (SzPad_Check(0, 0, 0xC0) != 0) {
+#endif
                     SzSound_PlaySE(0, 4);
                     if (F2E->bit3) {
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                        return save_menu_act(data, true);
+#else
                         TkMc_Save_Main(1);
                         F2E->value = 2;
+#endif
                     } else {
                         F2E->value = 0;
                         RESULT = -1;
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                        save_show = false;
+#endif
                         cancel = 1;
                     }
                 } else if (SzPad_Check(0, 0, 0x20) != 0) {
                     SzSound_PlaySE(0, 5);
                     F2E->value = 0;
                     RESULT = -1;
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                    save_show = false;
+#endif
                     cancel = 1;
                 }
                 break;
@@ -3216,6 +3571,9 @@ void lSzGame_ActTitle(void)
                 SzData_SetOption(0, 2, 1);
                 break;
             case 1:
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                load_pending = true;
+#endif
                 SzGame_InitMemCardProc(0);
                 break;
             case 2:

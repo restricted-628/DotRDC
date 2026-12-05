@@ -3,6 +3,8 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/save.h"
+#include "dreamcast/vmu_load_menu.h"
+#include "dreamcast/vmu_save_menu.h"
 #endif
 
 /* These five read/write sites use only the EE data-writeback operation.
@@ -1297,6 +1299,61 @@ typedef struct Tail_0023DE90 {
 #ifdef DOTR_DREAMCAST
 _Static_assert(sizeof(Buffer_0023DE90) == DOTR_SAVE_BYTES, "save layout");
 
+static int dc_capture_picker_save(u8 *record) {
+    extern Header_0023DE90 saveFileHeader;
+    extern u8 dc_campaign_save[0x14c] __asm__("_campaignState");
+    Buffer_0023DE90 *work=(void *)record;
+    const void *profile=SzData_GetData(0);
+    if(!profile) return 0;
+    work->header=saveFileHeader;
+    /* TakuCard_init writes this header byte on the ordinary save route. */
+    record[0]=1;
+    __builtin_memcpy(work->pairs,profile,sizeof(work->pairs));
+    __builtin_memcpy(work->table,dc_campaign_save,sizeof(work->table));
+    LkCheckData((u16 *)work);
+    return 1;
+}
+
+static int dc_verify_picker_record(u8 *record) {
+    return LkCheckData((u16 *)record);
+}
+
+void dotr_vmu_save_menu_frame(const struct dotr_vmu_save_input *input,
+                              struct dotr_vmu_save_output *output) {
+    if(input && input->action==DOTR_VMU_SAVE_BEGIN && !dotr_vms_writing())
+        dc_loaded_pair=0; /* The ordinary job owns these two work records. */
+    dotr_vmu_save_step(input,output,dotr_slot_work,dotr_slot_work+DOTR_SAVE_BYTES,
+                       dc_capture_picker_save,dc_verify_picker_record);
+}
+
+static void dc_restore_campaign_save(const Buffer_0023DE90 *input,void *profile,s32 side) {
+    extern Header_0023DE90 saveFileHeader;
+    extern u8 dc_campaign_save[0x14c] __asm__("_campaignState");
+    __builtin_memcpy(profile,input->pairs,sizeof(input->pairs));
+    saveFileHeader=input->header;
+    __builtin_memcpy(dc_campaign_save,input->table,sizeof(input->table));
+    TakuLoad_Name_Set(side);
+}
+
+static int dc_publish_picker_load(const u8 *record) {
+    extern s32 *memCardTrunkData;
+    extern void *WhiteSaveData;
+    void *profile=SzData_GetData(0);
+    if(!profile) return 0;
+    memCardTrunkData=profile;
+    WhiteSaveData=SzData_GetData(1);
+    dc_restore_campaign_save((const Buffer_0023DE90 *)record,profile,0);
+    return 1;
+}
+
+void dotr_vmu_load_menu_frame(const struct dotr_vmu_load_input *input,
+                             struct dotr_vmu_load_output *output) {
+    if(input && input->action==DOTR_VMU_LOAD_BEGIN && !dotr_vms_writing())
+        dc_loaded_pair=0; /* Loading borrows the ordinary scratch record. */
+    dotr_vmu_load_step(input,output,dotr_slot_work,dc_verify_picker_record,
+                      dc_publish_picker_load);
+}
+
 /* The first two aligned game work records are temporary. Neither slot is
  * live game data. Keep the exact confirmed record separate from the new one. */
 static s32 dc_file_step(State_0023C170 *s, int check, int load) {
@@ -1322,10 +1379,7 @@ static s32 dc_file_step(State_0023C170 *s, int check, int load) {
         if (!dotr_vms_load(s->field08, (u8 *)input) || !LkCheckData((u16 *)input))
             goto fail;
         if (!load) { dc_replace = 1; s->field30 = 13; return 1; }
-        __builtin_memcpy(memCardTrunkData, input->pairs, sizeof(input->pairs));
-        saveFileHeader = input->header;
-        __builtin_memcpy(dc_campaign_save, input->table, sizeof(input->table));
-        TakuLoad_Name_Set(s->field0C);
+        dc_restore_campaign_save(input,memCardTrunkData,s->field0C);
         s->field30 = 0;
         return 0x100;
     }

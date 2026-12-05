@@ -1039,7 +1039,11 @@ void TkCamp_Act(void) {
                     case 0:
                         if (SzPad_Check(0, 0, 0x40) != 0) {
                             SzSound_PlaySE(0, 4);
+#ifdef DOTR_DC_VMU_FILE_PICKER
+                            SzGame_InitMemCardProc(2); /* Confirm, then select a VMU file. */
+#else
                             SzGame_InitMemCardProc(1);
+#endif
                             campaignWork.helpOpen = 1;
                             goto end_TkCamp_Act;
                         }

@@ -158,9 +158,10 @@ void dotr_native_unsupported(const char *operation) {
     __builtin_unreachable();
 }
 
-int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick) {
+static int record_card_layer(const dotr_vmu_layer_t *layer, unsigned tick) {
+    const dotr_card_popups_t *popups = &layer->popups;
     if(!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
-    if(!popups || popups->count > 4 || recording || pending_color) return reject(EINVAL);
+    if(popups->count > 4 || recording || pending_color) return reject(EINVAL);
     bool saving = false;
     for(unsigned i = 0; i < popups->count; ++i)
         saving |= dotr_card_popup_is_saving(&popups->dialogs[i]) != 0;
@@ -169,10 +170,29 @@ int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick) {
     boot_save_active = saving;
     boot_save_last = tick;
     pending_boot = (dotr_boot_layer_t){
-        .popups = *popups, .tick = saving ? tick - boot_save_start : 0
+        .layer = *layer, .tick = saving ? tick - boot_save_start : 0
     };
     recording = FRAME_BOOT;
     return 0;
+}
+
+int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick) {
+    if(!popups)
+        return reject(EINVAL);
+    const dotr_vmu_layer_t layer = {.popups = *popups};
+    return record_card_layer(&layer, tick);
+}
+
+int dotr_native_vmu_record(const dotr_vmu_layer_t *layer, unsigned tick) {
+    if(!layer || (!layer->pick && !layer->popups.count))
+        return reject(EINVAL);
+    return record_card_layer(layer, tick);
+}
+
+static void card_bank_displayed(unsigned bank) {
+    const dotr_vmu_layer_t *layer = &boot_banks[bank].layer;
+    if(layer->progress)
+        dotr_game_vmu_presented(layer->sequence);
 }
 
 int dotr_native_title_release_legacy(void) {
@@ -289,7 +309,7 @@ int dotr_native_fade(const dotr_fade_color_t *color) {
         pending_title.fades[pending_title.fade_count++]=*color;
         return 0;
     }
-    if(recording==FRAME_BOOT && pending_boot.popups.count) {
+    if(recording==FRAME_BOOT && (pending_boot.layer.popups.count || pending_boot.layer.pick)) {
         if(!color || color->opacity > 128 || pending_boot.fade_count == 2) return reject(ENOTSUP);
         pending_boot.fades[pending_boot.fade_count++] = *color;
         return 0;
@@ -580,7 +600,11 @@ int dotr_native_present(unsigned bank) {
             case FRAME_TITLE: status = dotr_title_room_retire(); break;
             case FRAME_LOADING: status = dotr_loading_room_retire(); break;
             case FRAME_WORLD: status = 0; break;
-            default: status = dotr_boot_card_retire(); break;
+            default:
+                if(bank_kind[waiting_bank] == FRAME_BOOT)
+                    card_bank_displayed(waiting_bank);
+                status = dotr_boot_card_retire();
+                break;
         }
         if(status < 0) return reject(-status);
         int same = bank == (unsigned)waiting_bank;
@@ -638,7 +662,8 @@ int dotr_native_present(unsigned bank) {
         }
         return 0;
     }
-    if(bank_kind[bank]==FRAME_BOOT && boot_banks[bank].popups.count) {
+    if(bank_kind[bank]==FRAME_BOOT &&
+       (boot_banks[bank].layer.popups.count || boot_banks[bank].layer.pick)) {
         pvr_render_ticket_t ticket = {0};
         int status = dotr_boot_card_present(&boot_banks[bank], &ticket);
         if(ticket.id) last = ticket;
@@ -647,8 +672,14 @@ int dotr_native_present(unsigned bank) {
             else if(dotr_boot_card_retire() < 0) faulted=1;
             return reject(-status);
         }
+        card_bank_displayed(bank);
         return 0;
     }
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    int status = dotr_boot_card_close();
+    if(status < 0)
+        return reject(-status);
+#endif
     return draw_scanout(&solid_header,native_color[bank]);
 }
 

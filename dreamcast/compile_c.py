@@ -41,6 +41,8 @@ def run():
     parser.add_argument("--native-assets", nargs=3, type=Path,
                         metavar=("CARD_TEXT_DIR", "FRAME_ATLAS", "TITLE_CHUNKS"),
                         help="explicit approved private asset inputs for the native scene objects")
+    parser.add_argument("--vmu-file-picker", action="store_true",
+                        help="validate ordinary Save/Load with the private VMU text pack; not a stock selection")
     parser.add_argument("--compare-direct-card-atlas", action="store_true",
                         help="select explicit direct GD→VRAM atlas comparison instead of staged")
     parser.add_argument("--rose-assets", nargs=2, type=Path, metavar=("MANIFEST", "TROSES_BIN"),
@@ -70,6 +72,8 @@ def run():
         parser.error("--shared-overlay-window requires --stock-overlay-pilot and --sectl-afs")
     if args.sectl_afs and not args.kos_base:
         parser.error("--sectl-afs requires the Dreamcast --kos-base file queue")
+    if args.vmu_file_picker and not (args.kos_base and args.native_assets):
+        parser.error("--vmu-file-picker requires --kos-base and --native-assets with the VMU text pack")
     if args.checked_bgm_restart and not (args.adx_bgm and args.sfd_port):
         parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
@@ -162,7 +166,8 @@ def run():
     if args.kos_base:
         native_scene, native_sources = build_native_components(
             ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
-            args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc)
+            args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc,
+            vmu_picker=args.vmu_file_picker)
         if args.sectl_afs:
             from effects.sectl_afs import emit as emit_sectl
             generated_sectl = dest / "sectl_afs.generated.h"
@@ -171,6 +176,8 @@ def run():
             native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl))
         for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
+                            *(["-DDOTR_DC_VMU_FILE_PICKER"]
+                              if args.vmu_file_picker and backend == "kos_display" else []),
                             *((monster_flags or ["-DDOTR_DC_FLYCAST_BANK_REUSE"])
                               if args.flycast_bank_reuse and backend in ("kos_sfx","kos_voice") else []),
                             *(["-I"+str(args.kos_base/"kernel/arch/dreamcast/sound/arm")]
@@ -234,6 +241,9 @@ def run():
         if args.shared_overlay_window and path.as_posix() in (
                 "src/battle/szeffect.c", "src/core/main.c"):
             flags.extend(("-DDOTR_DCO_SHARED_WINDOW", "-Idreamcast/effects"))
+        if args.vmu_file_picker and path.as_posix() in (
+                "src/game/szgame.c", "src/campaign/taku_camp_act.c", "src/core/main.c"):
+            flags.append("-DDOTR_DC_VMU_FILE_PICKER")
         if sectl and path.as_posix() in ("src/battle/szeffect.c", "src/system/szfile.c"):
             flags.extend(("-DDOTR_SECTL_AFS", "-I" + str(dest),
                           "-I" + str(args.kos_base / "addons/libkosoverlay")))

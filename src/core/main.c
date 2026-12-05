@@ -4,6 +4,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/scanout.h"
 #include "dreamcast/native_scene.h"
+#include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/file_disc.h"
@@ -315,18 +316,25 @@ void Main_Draw(void) {
     int title_mode = mode == 10;
     dotr_loading_layer_t loading;
     int loading_mode = dotr_game_cold_loading(&loading);
-    int world_mode = !loading_mode && !title_mode && mode != 36 && dotr_native_world_accepts(mode);
-    int active = loading_mode ? loading_mode : world_mode;
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    dotr_vmu_layer_t vmu;
+    int vmu_mode = loading_mode ? 0 : dotr_game_vmu_layer(&vmu);
+#else
+    const int vmu_mode = 0;
+#endif
+    int world_mode = !loading_mode && !vmu_mode && !title_mode && mode != 36 &&
+        dotr_native_world_accepts(mode);
+    int active = loading_mode ? loading_mode : (vmu_mode ? vmu_mode : world_mode);
     if (!active)
         active = title_mode ? dotr_game_title_snapshot(&title) : dotr_game_boot_dialogs(&popups);
-    if(active < 0 || SzGame_InqAutoBlur() || SzEffect_IsUse2(-1,-1))
+    if(active < 0 || (!vmu_mode && (SzGame_InqAutoBlur() || SzEffect_IsUse2(-1,-1))))
         dotr_native_unsupported("mode, effect or blur");
-    if(title_mode && active && (dotr_game_card_popups(&popups)<0 || popups.count))
+    if(title_mode && active && !vmu_mode && (dotr_game_card_popups(&popups)<0 || popups.count))
         dotr_native_unsupported("title dialog overlay");
     for(int slot=0;slot<84;slot++) {
         /* Title initialization enables the forty event slots. The title
          * producer explicitly draws 34 and 35 when the menu is visible. */
-        if(!title_mode && !world_mode && SzModel_GetDrawFlag(slot))
+        if(!title_mode && !world_mode && !vmu_mode && SzModel_GetDrawFlag(slot))
             dotr_native_unsupported("model");
         SzModel_SetMaxOT(slot,0);
     }
@@ -339,6 +347,11 @@ void Main_Draw(void) {
     if (loading_mode) {
         if (dotr_native_loading_record(&loading) < 0)
             dotr_native_unsupported("loading bank");
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    } else if (vmu_mode) {
+        if(dotr_native_vmu_record(&vmu, SzGame_GetFrameCount()) < 0)
+            dotr_native_unsupported("VMU menu bank");
+#endif
     } else if (world_mode) {
         if (view_status <= 0 || dotr_native_world_record(mode) < 0)
             dotr_native_unsupported("native world frame");
