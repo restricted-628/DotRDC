@@ -154,11 +154,20 @@ int dotr_sound_cloud_pair(void) {
         errno=EAGAIN;
         return 0;
     }
+#ifdef DOTR_DC_AUDIO_PHASE_TRACE
+    int result=dotr_sfx_cloud_start();
+    if(result)
+        dotr_audio_phase_sample(result>0 ? DOTR_AUDIO_CLOUD_ADMITTED : DOTR_AUDIO_CLOUD_FAILED,
+                                -1, 0);
+    return result;
+#else
     return dotr_sfx_cloud_start();
+#endif
 }
 #endif
 
 int dotr_sound_movie_enter(void) {
+    dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_REQUEST, -1, 0);
 #if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
     if(movie_sound_held || dotr_sfx_device_busy() || sound_groups_pending()) {
         errno=EBUSY;
@@ -200,6 +209,7 @@ int dotr_sound_movie_enter(void) {
         SzSound_Term();
     }
 #endif
+    dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_ADMITTED, -1, 0);
     return 0;
 }
 
@@ -218,6 +228,7 @@ void dotr_sound_movie_leave(void) {
     }
 #endif
     movie_sound_held=0;
+    dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_LEFT, -1, 0);
 }
 #endif
 

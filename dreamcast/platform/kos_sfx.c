@@ -6,6 +6,53 @@
 #include <string.h>
 #include "dreamcast/sfx_bank.h"
 #include "dreamcast/sfx_device.h"
+#include "dreamcast/sound_transition.h"
+#ifdef DOTR_DC_AUDIO_PHASE_TRACE
+#include <errno.h>
+#include <malloc.h>
+
+struct audio_phase_sample {
+    enum dotr_audio_phase event;
+    int slot;
+    unsigned staging, heap_arena, heap_occupied, heap_lifetime_peak;
+    int wave_error;
+    unsigned wave_pool_base, wave_pool_size, wave_allocated;
+    unsigned wave_blocks, wave_largest_free;
+};
+
+enum { AUDIO_PHASE_CAPACITY = 64 };
+static volatile struct {
+    unsigned used, dropped;
+    struct audio_phase_sample samples[AUDIO_PHASE_CAPACITY];
+} dotr_audio_phase_trace;
+
+void dotr_audio_phase_sample(enum dotr_audio_phase event, int slot, unsigned staging) {
+    unsigned at = dotr_audio_phase_trace.used;
+    if(at >= AUDIO_PHASE_CAPACITY) {
+        ++dotr_audio_phase_trace.dropped;
+        return;
+    }
+
+    int saved = errno;
+    struct mallinfo heap = mallinfo();
+    snd_mem_status_t wave = {0};
+    errno = 0;
+    int result = snd_mem_get_status(&wave);
+    int wave_error = result < 0 ? (errno ? errno : EIO) :
+                     (wave.initialized ? 0 : ENODEV);
+    errno = saved;
+
+    dotr_audio_phase_trace.samples[at] = (struct audio_phase_sample) {
+        .event = event, .slot = slot, .staging = staging,
+        .heap_arena = heap.arena, .heap_occupied = heap.uordblks,
+        .heap_lifetime_peak = heap.usmblks, .wave_error = wave_error,
+        .wave_pool_base = wave.pool_base, .wave_pool_size = wave.pool_size,
+        .wave_allocated = wave.allocated_bytes, .wave_blocks = wave.allocated_blocks,
+        .wave_largest_free = wave.largest_free,
+    };
+    dotr_audio_phase_trace.used = at + 1;
+}
+#endif
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
 #if !defined(DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE) || !defined(DOTR_DC_FLYCAST_MONSTER_SFX) ||     defined(DOTR_DC_FLYCAST_MONSTER_M168)
 #error Select the pooled worker with the source cache and without the fixed monster profile.
@@ -183,6 +230,7 @@ static int begin_read(unsigned slot,int group,unsigned member) {
     transfer.bank.group=group;
     transfer.bank.member=member;
     transfer.active=1;
+    dotr_audio_phase_sample(DOTR_AUDIO_BANK_READ, slot, transfer.read.bytes);
     return 1;
 }
 
@@ -258,6 +306,7 @@ static int upload(void) {
     }
     if(spu_memload_async(b->base,r->storage+start,transfer.bytes,
                          SPU_TRANSFER_DMA,5000,NULL,NULL,&transfer.dma)<0) return 0;
+    dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA, transfer.slot, r->bytes);
 #ifdef DOTR_DC_FLYCAST_BANK_REUSE
     /* Once admitted, even a failed DMA can overwrite this view. */
     if(b->base==old->base) discard(old);
@@ -350,6 +399,8 @@ int dotr_sfx_device_poll(void) {
         slots[transfer.slot]=transfer.bank;
     } else discard(&transfer.bank);
     dotr_sfx_read_drop(&transfer.read);
+    dotr_audio_phase_sample(ok ? DOTR_AUDIO_BANK_PUBLISHED : DOTR_AUDIO_BANK_FAILED,
+                            transfer.slot, 0);
     memset(&transfer,0,sizeof transfer);
     return ok ? 1 : -1;
 }

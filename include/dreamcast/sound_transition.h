@@ -10,4 +10,24 @@ int dotr_sound_stream_init(void);
 int dotr_sound_movie_enter(void);
 void dotr_sound_movie_leave(void);
 
+enum dotr_audio_phase {
+    DOTR_AUDIO_BANK_READ = 1,
+    DOTR_AUDIO_BANK_DMA,
+    DOTR_AUDIO_BANK_PUBLISHED,
+    DOTR_AUDIO_BANK_FAILED,
+    DOTR_AUDIO_MOVIE_REQUEST,
+    DOTR_AUDIO_MOVIE_ADMITTED,
+    DOTR_AUDIO_MOVIE_LEFT,
+    DOTR_AUDIO_CLOUD_ADMITTED,
+    DOTR_AUDIO_CLOUD_FAILED,
+};
+
+#ifdef DOTR_DC_AUDIO_PHASE_TRACE
+/* Game thread, outside device locks. Use slot -1 for a non-bank event.
+ * staging is the number of live bytes in the bank's read buffer. */
+void dotr_audio_phase_sample(enum dotr_audio_phase event, int slot, unsigned staging);
+#else
+#define dotr_audio_phase_sample(event, slot, staging) ((void)0)
+#endif
+
 #endif
