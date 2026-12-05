@@ -11,6 +11,8 @@ static int cloudPairStartError;
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
+#include "dreamcast/campaign_name.h"
+#include "dreamcast/campaign_name_chrome.h"
 #include <errno.h>
 #include <stdbool.h>
 #define CAMP_EE(decl)
@@ -3515,6 +3517,216 @@ extern s8 D_0030F0B0[];
 #pragma conditional_move off
 #pragma opt_dead_assignments off
 
+#ifdef DOTR_DREAMCAST
+static void campaign_name_open_tick(CampaignWork *state) {
+    if (state->eventWindowState == 1) {
+        state->eventWindowOpen += 6;
+        if (state->eventWindowOpen >= 100) {
+            state->eventWindowOpen = 100;
+            state->eventWindowState = 2;
+        }
+    }
+    if (state->eventWindowState == 3) {
+        state->eventWindowOpen -= 6;
+        if (state->eventWindowOpen < 0) {
+            state->eventWindowOpen = 0;
+            state->eventWindowState = 4;
+        }
+    }
+}
+
+static u8 campaign_name_blink_tick(CampaignWork *state) {
+    const int blink = state->nameBlink;
+    const unsigned next = (u8)(blink + 16);
+    state->nameBlink = next < 128 ? (int)next : (int)next - 256;
+    return blink < 0 ? -blink : blink;
+}
+
+static bool campaign_name_letter_valid(dotr_name_letter_t letter) {
+    return letter.table < DOTR_NAME_TABLES && letter.column < DOTR_NAME_COLUMNS &&
+           letter.row < DOTR_NAME_ROWS;
+}
+
+int dotr_campaign_name_capture(dotr_campaign_name_frame_t *out) {
+    extern s16 CutSceneNumber;
+    if (!out)
+        return -EINVAL;
+    CampaignWork *state = &campaignWork;
+    if (CutSceneNumber != 0x2738 || state->eventWindowState == 0) {
+        *out = (dotr_campaign_name_frame_t){0};
+        return 0;
+    }
+
+    dotr_campaign_name_frame_t frame = {
+        .flying = {state->nameTable, state->namePickedColumn, state->namePickedRow},
+        .length = state->nameLength, .flight = state->nameTypingT,
+        .column = state->nameColumn, .row = state->nameRow, .table = state->nameTable,
+        .background_open = state->eventWindowOpen,
+        .table_slide = state->nameTableSlide, .visible = true,
+        .turning = state->nameTableTurn != 0, .typing = state->nameTyping == 1,
+    };
+    if (state->eventWindowState < 0 || state->eventWindowState > 4 ||
+        frame.length > DOTR_NAME_LIMIT || frame.background_open > 100 ||
+        !campaign_name_letter_valid((dotr_name_letter_t){frame.table, frame.column, frame.row}) ||
+        (frame.turning && (frame.table_slide < -100 || frame.table_slide > 100)) ||
+        (frame.typing && (!campaign_name_letter_valid(frame.flying) ||
+                          frame.flight > 100 || frame.length == DOTR_NAME_LIMIT)))
+        return -EBADMSG;
+
+    /* The source draws all twelve slots, including the authored blanks. */
+    for (unsigned i = 0; i < DOTR_NAME_LIMIT; ++i) {
+        const dotr_name_letter_t letter = {
+            state->nameLetterTable[i], state->nameLetterColumn[i], state->nameLetterRow[i],
+        };
+        if (!campaign_name_letter_valid(letter))
+            return -EBADMSG;
+        frame.letters[i] = letter;
+    }
+    campaign_name_open_tick(state);
+    frame.content_open = state->eventWindowOpen;
+    frame.blink_alpha = campaign_name_blink_tick(state);
+    *out = frame;
+    return 0;
+}
+
+typedef struct {
+    uint8_t window_slot, pad;
+    uint16_t u0, v0, u1, v1;
+} name_title_glyph_t;
+
+typedef struct {
+    int16_t uv[8];
+    uint16_t texture, pad;
+} name_atlas_quad_t;
+
+static int emit_name_box(const dotr_campaign_ui_sink_t *sink, unsigned kind, int x, int y,
+                         int width, int height, unsigned style, unsigned alpha) {
+    const dotr_campaign_window_rect_t rect = {0, 0, width, height, kind};
+    return dotr_campaign_window_emit(sink, &rect, style, x, y, alpha);
+}
+
+static int emit_name_title(const dotr_campaign_ui_sink_t *sink, int x) {
+    extern name_title_glyph_t windowFontGlyphs[];
+    extern u8 windowFontSizes[];
+    for (unsigned i = 0; i < 10; ++i) {
+        const unsigned c = (u8)D_0030F0B0[i];
+        if (c == ' ') {
+            x += windowFontSizes[4] / 2;
+            continue;
+        }
+        if (c < 'A' || c > 'Z')
+            return -EBADMSG;
+        const name_title_glyph_t *glyph = &windowFontGlyphs[74 + c - 'A'];
+        if (glyph->window_slot != 6 && glyph->window_slot != 7)
+            return -EBADMSG;
+        const int width = glyph->u1 - glyph->u0, height = glyph->v1 - glyph->v0;
+        dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8, .texture = 7 - glyph->window_slot};
+        for (unsigned j = 0; j < 4; ++j) {
+            quad.corners[j] = (dotr_campaign_ui_corner_t){
+                .x = x + (j & 1 ? width : 0), .y = 35 + (j & 2 ? height : 0),
+                .u = (j & 1 ? glyph->u1 : glyph->u0) * 16 + 8,
+                .v = (j & 2 ? glyph->v1 : glyph->v0) * 16 + 8,
+                .r = 128, .g = 128, .b = 128, .a = 128,
+            };
+        }
+        const int result = sink->emit(sink->user, &quad);
+        if (result < 0)
+            return result;
+        x += width;
+    }
+    return 0;
+}
+
+static int emit_name_art(const dotr_campaign_ui_sink_t *sink, const Sprite_00223600 *sprite,
+                         int x, int y, bool sprite_rect, int alpha) {
+    extern name_atlas_quad_t name_atlas[] CAMP_DATA(campaignSprites);
+    int16_t xy[8];
+    uint8_t colors[16];
+    uint16_t key;
+    __builtin_memcpy(xy, sprite, sizeof(xy));
+    __builtin_memcpy(colors, &sprite->r, sizeof(colors));
+    __builtin_memcpy(&key, sprite->pad20 + 4, sizeof(key));
+    dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8, .texture = DOTR_CAMPAIGN_UI_SOLID};
+    if (alpha < 0) {
+        if (key >= 256 || name_atlas[key].texture > 1)
+            return -EBADMSG;
+        quad.texture = name_atlas[key].texture;
+    }
+    const name_atlas_quad_t *atlas = alpha < 0 ? &name_atlas[key] : NULL;
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned ix = 2 * (i & 1), iy = i & 2;
+        dotr_campaign_ui_corner_t c = {
+            .x = x + xy[sprite_rect ? ix : i * 2],
+            .y = y + xy[(sprite_rect ? iy : i * 2) + 1],
+            .r = colors[0], .g = colors[1], .b = colors[2], .a = colors[3],
+        };
+        if (alpha >= 0) {
+            c.r = colors[4 * i];
+            c.g = colors[4 * i + 1];
+            c.b = colors[4 * i + 2];
+            c.a = alpha;
+        } else {
+            c.u = (sprite_rect ? atlas->uv[0] + (i & 1 ? atlas->uv[2] : 0) : atlas->uv[i * 2]) * 16 + 8;
+            c.v = (sprite_rect ? atlas->uv[1] + (i & 2 ? atlas->uv[3] : 0) : atlas->uv[i * 2 + 1]) * 16 + 8;
+        }
+        quad.corners[i] = c;
+    }
+    return sink->emit(sink->user, &quad);
+}
+
+int dotr_campaign_name_emit_chrome(const dotr_campaign_ui_sink_t *sink,
+                                   const dotr_campaign_name_frame_t *frame,
+                                   dotr_name_chrome_t phase) {
+    if (!sink || !sink->emit || !frame || frame->content_open > 100 || frame->background_open > 100)
+        return -EINVAL;
+    if (!frame->visible)
+        return 0;
+    const int left = 640 - frame->content_open * 640 / 100;
+    int status;
+    switch (phase) {
+    case DOTR_NAME_CHROME_TITLE:
+        status = emit_name_box(sink, 2, -64, 16, 768, frame->background_open * 404 / 100 + 16, 2, 64);
+        if (status < 0)
+            return status;
+        status = emit_name_box(sink, 2, left + 28, 28, 236, 32, 5, 128);
+        return status < 0 ? status : emit_name_title(sink, left + 71);
+    case DOTR_NAME_CHROME_ENTRY: {
+        const int x = 176 - left;
+        status = emit_name_box(sink, 0, x, 88, 288, 40, 2, 64);
+        if (status < 0)
+            return status;
+        const int xs[] = {x + 96, x - 12, x + 288};
+        for (unsigned i = 0; i < 3; ++i) {
+            status = emit_name_art(sink, &D_0029A960.item[i], xs[i], i ? 92 : 74, false, -1);
+            if (status < 0)
+                return status;
+        }
+        if (frame->length < DOTR_NAME_LIMIT)
+            return emit_name_art(sink, &D_0029A9E0, 185 - left + frame->length * 22,
+                                 94, false, frame->blink_alpha);
+        return 0;
+    }
+    case DOTR_NAME_CHROME_LEGEND:
+        status = emit_name_box(sink, 9, left + 48, 383, 540, 34, 3, 64);
+        if (status < 0)
+            return status;
+        for (unsigned i = 0; i < 6; ++i) {
+            if (i == 3 || i == 4)
+                continue;
+            status = emit_name_art(sink, &D_0029A840.item[i], left, 0, true, -1);
+            if (status < 0)
+                return status;
+        }
+        return 0;
+    case DOTR_NAME_CHROME_SELECTION:
+        return emit_name_box(sink, 10, left + 76 + frame->column * 32,
+                             144 + frame->row * 36, 36, 36, 3, 0);
+    }
+    return -EINVAL;
+}
+
+#endif
+
 /* Draws the campaign event window's title: the place's name, the opponent's name and portrait. (original: Taku_Camp_Ivent_Name) */
 s32 Taku_Camp_Event_Name(s32 packet) {
     extern s32 SzDuel_DrawWindow_Font_Pipe();
@@ -3607,6 +3819,9 @@ s32 Taku_Camp_Event_Name(s32 packet) {
     image.page = 2;
     image.w = 0x300;
     image.h = (state->eventWindowOpen * 404) / 100 + 16;
+#ifdef DOTR_DREAMCAST
+    campaign_name_open_tick(state);
+#else
     if (state->eventWindowState == 1) {
         state->eventWindowOpen += 6;
         if (state->eventWindowOpen >= 100) {
@@ -3621,6 +3836,7 @@ s32 Taku_Camp_Event_Name(s32 packet) {
             state->eventWindowState = 4;
         }
     }
+#endif
     packet = Taku_Window_Set(packet, &image, 2, 0, 0xFFC0, 16, 0, 128, 64);
     if (0 < state->eventWindowState) {
         slide = (state->eventWindowOpen * 640) / 100;
@@ -3662,6 +3878,13 @@ s32 Taku_Camp_Event_Name(s32 packet) {
             sprite++;
         }
         x = right + (state->nameLength * 22 + 185);
+#ifdef DOTR_DREAMCAST
+        y = campaign_name_blink_tick(state);
+        cursor.alpha3 = y;
+        cursor.alpha2 = y;
+        cursor.alpha1 = y;
+        cursor.a = y;
+#else
         if (0 <= state->nameBlink) {
             y = (s8)state->nameBlink;
         } else {
@@ -3672,6 +3895,7 @@ s32 Taku_Camp_Event_Name(s32 packet) {
         cursor.alpha1 = y;
         cursor.a = y;
         state->nameBlink += 16;
+#endif
         if (state->nameLength < 12) {
             packet = Taku_G4_Set(CAMP_PTR(packet), &cursor, x, 94);
         }

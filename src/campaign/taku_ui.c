@@ -3,6 +3,8 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/campaign_window.h"
+#include <errno.h>
 #define func_00217D70 Taku_Prim_Set_SP1
 #define func_00218020 Taku_FT4_Set
 #define func_00218C10(p,...) Taku_Prim_Set_G4((void *)(p),__VA_ARGS__)
@@ -803,14 +805,46 @@ typedef struct {
 extern Tex_002195E0 campaignSprites_2[]; /* original: tex_uv_data */
 extern u16 windowTextureTable[][0x100]; /* original: window_tex_no */
 
+#ifdef DOTR_DREAMCAST
+#define WINDOW_SINK_ARG(last) last, const dotr_campaign_ui_sink_t *sink
+#define WINDOW_PART(p, fn, part, x, y) do { \
+    (p) = fn(p, part, x, y, sink); \
+    if (sink && (p) < 0) return (p); \
+} while (0)
+
+static int emit_window_sprite(const dotr_campaign_ui_sink_t *sink, const Prim_002195E0 *part,
+                              const Tex_002195E0 *tex, s16 x, s16 y, s16 v) {
+    if (tex->texture > 1 || tex->u < 0 || v < 0 ||
+        tex->u + tex->width > 256 || v + tex->height > 256)
+        return -ENOTSUP;
+    dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8 + part->depth, .texture = tex->texture};
+    for (unsigned i = 0; i < 4; ++i) {
+        quad.corners[i] = (dotr_campaign_ui_corner_t){
+            .x = x + (i & 1 ? part->x1 : part->x0), .y = y + (i & 2 ? part->y1 : part->y0),
+            .u = (tex->u + (i & 1 ? tex->width : 0)) * 16 + 8,
+            .v = (v + (i & 2 ? tex->height : 0)) * 16 + 8,
+            .r = part->data[0], .g = part->data[1], .b = part->data[2], .a = part->data[3],
+        };
+    }
+    return sink->emit(sink->user, &quad);
+}
+#else
+#define WINDOW_SINK_ARG(last) last
+#define WINDOW_PART(p, fn, part, x, y) p = fn(p, part, x, y)
+#endif
+
 /* Draws one window piece. */
-static inline s32 sprite_002195E0(s32 p, Prim_002195E0 *s, s16 dx, s16 dy) {
+static inline s32 sprite_002195E0(s32 p, Prim_002195E0 *s, s16 dx, WINDOW_SINK_ARG(s16 dy)) {
 #ifndef DOTR_DREAMCAST
     extern s32 func_00217D70(s32, s16, s16, s16, s16, s16, s16, s16, s16,
                                u8, u8, u8, u8, u8, u16, u8, s16);
 #endif
     Tex_002195E0 *e = &campaignSprites_2[s->index];
 
+#ifdef DOTR_DREAMCAST
+    if (sink)
+        return emit_window_sprite(sink, s, e, dx, dy, e->v);
+#endif
     return func_00217D70(p, (s16)(s->x0 + dx), (s16)(s->y0 + dy),
                          (s16)(s->x1 + dx), (s16)(s->y1 + dy),
                          e->u, e->v, e->width, e->height,
@@ -819,13 +853,17 @@ static inline s32 sprite_002195E0(s32 p, Prim_002195E0 *s, s16 dx, s16 dy) {
 }
 
 /* Draws one window piece mirrored. */
-static inline s32 flipped_002195E0(s32 p, Prim_002195E0 *s, s16 dx, s16 dy) {
+static inline s32 flipped_002195E0(s32 p, Prim_002195E0 *s, s16 dx, WINDOW_SINK_ARG(s16 dy)) {
 #ifndef DOTR_DREAMCAST
     extern s32 func_00217D70(s32, s16, s16, s16, s16, s16, s16, s16, s16,
                                u8, u8, u8, u8, u8, u16, u8, s16);
 #endif
     Tex_002195E0 *e = &campaignSprites_2[s->index];
 
+#ifdef DOTR_DREAMCAST
+    if (sink)
+        return emit_window_sprite(sink, s, e, dx, dy, e->v - 1);
+#endif
     return func_00217D70(p, (s16)(s->x0 + dx), (s16)(s->y0 + dy),
                          (s16)(s->x1 + dx), (s16)(s->y1 + dy),
                          e->u, e->v - 1, e->width, e->height,
@@ -834,13 +872,28 @@ static inline s32 flipped_002195E0(s32 p, Prim_002195E0 *s, s16 dx, s16 dy) {
 }
 
 /* Draws one window quad. */
-static inline s32 quad_002195E0(s32 p, Prim_002195E0 *q, s16 x, s16 y) {
+static inline s32 quad_002195E0(s32 p, Prim_002195E0 *q, s16 x, WINDOW_SINK_ARG(s16 y)) {
 #ifndef DOTR_DREAMCAST
     extern s32 func_00218C10(s32, s16, s16, s16, s16, s16, s16, s16, s16,
                                u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u16,
                                s16);
 #endif
 
+#ifdef DOTR_DREAMCAST
+    if (sink) {
+        dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8 + q->depth, .texture = DOTR_CAMPAIGN_UI_SOLID};
+        const int16_t xs[] = {q->x0, q->x1, q->x2, q->x3};
+        const int16_t ys[] = {q->y0, q->y1, q->y2, q->y3};
+        for (unsigned i = 0; i < 4; ++i) {
+            const u8 *color = q->data + 4 * i;
+            quad.corners[i] = (dotr_campaign_ui_corner_t){
+                .x = xs[i] + x, .y = ys[i] + y,
+                .r = color[0], .g = color[1], .b = color[2], .a = color[3],
+            };
+        }
+        return sink->emit(sink->user, &quad);
+    }
+#endif
     return func_00218C10(p,
         q->x0 + x, q->y0 + y,
         q->x1 + x, q->y1 + y,
@@ -854,8 +907,13 @@ static inline s32 quad_002195E0(s32 p, Prim_002195E0 *q, s16 x, s16 y) {
 }
 
 /* Draws a campaign window frame for rectangle `rect_arg` in `style`, moved by (dx, dy), at `depth`, with `alpha`. */
+#ifdef DOTR_DREAMCAST
+static s32 campaign_window_set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, u16 depth,
+                               s32 unused, WINDOW_SINK_ARG(s16 alpha)) {
+#else
 s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, u16 depth,
                     s32 unused, s16 alpha) {
+#endif
     Rect_002195E0 *rect = rect_arg;
     s32 k;
     s16 w;
@@ -944,7 +1002,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
             q.data[16] = mode;
             q.flag = 1;
             q.depth = depth;
-            p = quad_002195E0(p, &q, dx, dy);
+            WINDOW_PART(p, quad_002195E0, &q, dx, dy);
         } else if (style != 3) {
             hr = r >> 1;
             hg = g >> 1;
@@ -988,7 +1046,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.data[16] = mode;
                 q.flag = 1;
                 q.depth = depth;
-                p = quad_002195E0(p, &q, dx, dy);
+                WINDOW_PART(p, quad_002195E0, &q, dx, dy);
             }
         }
         for (i = 0; i < 8; i++) {
@@ -1060,7 +1118,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
             q.y0 = y0;
             q.x1 = x1;
             q.y1 = y1;
-            p = sprite_002195E0(p, &q, dx, dy);
+            WINDOW_PART(p, sprite_002195E0, &q, dx, dy);
         }
         break;
     case 3:
@@ -1098,7 +1156,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
             q.y0 = y0;
             q.x1 = x1;
             q.y1 = y1;
-            p = sprite_002195E0(p, &q, dx, dy);
+            WINDOW_PART(p, sprite_002195E0, &q, dx, dy);
         }
         break;
     case 4:
@@ -1128,7 +1186,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
         q.data[16] = 1;
         q.flag = 1;
         q.depth = depth;
-        p = quad_002195E0(p, &q, dx, dy);
+        WINDOW_PART(p, quad_002195E0, &q, dx, dy);
         for (i = 0; i < 4; i++) {
             q.index = windowTextureTable[rect->kind][i];
             q.data[0] = 0x80;
@@ -1162,7 +1220,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.y0 = y0;
                 q.x1 = x1;
                 q.y1 = y1;
-                p = sprite_002195E0(p, &q, dx, dy);
+                WINDOW_PART(p, sprite_002195E0, &q, dx, dy);
             } else {
                 x0 = (rect->x0 + rect->x1) >> 1;
                 y0 = (rect->y0 + rect->y1) >> 1;
@@ -1203,7 +1261,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
             q.data[16] = mode;
             q.flag = 1;
             q.depth = depth;
-            p = quad_002195E0(p, &q, dx, dy);
+            WINDOW_PART(p, quad_002195E0, &q, dx, dy);
         }
         for (i = 0; i < 16; i++) {
             q.data[i] = 0x80;
@@ -1259,7 +1317,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.y0 = y1;
                 q.x1 = x1;
                 q.y1 = y0;
-                p = flipped_002195E0(p, &q, dx, dy);
+                WINDOW_PART(p, flipped_002195E0, &q, dx, dy);
             } else {
                 if (i <= 1) {
                     if (i == 0) {
@@ -1307,7 +1365,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.y0 = y0;
                 q.x1 = x1;
                 q.y1 = y1;
-                p = sprite_002195E0(p, &q, dx, dy);
+                WINDOW_PART(p, sprite_002195E0, &q, dx, dy);
             }
         }
         break;
@@ -1336,7 +1394,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
             q.data[16] = mode;
             q.flag = 1;
             q.depth = depth;
-            p = quad_002195E0(p, &q, dx, dy);
+            WINDOW_PART(p, quad_002195E0, &q, dx, dy);
         }
         for (i = 0; i < 16; i++) {
             q.data[i] = 0x80;
@@ -1392,7 +1450,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.y0 = y1;
                 q.x1 = x1;
                 q.y1 = y0;
-                p = flipped_002195E0(p, &q, dx, dy);
+                WINDOW_PART(p, flipped_002195E0, &q, dx, dy);
             } else {
                 if (i <= 1) {
                     if (i == 0) {
@@ -1440,13 +1498,36 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.y0 = y0;
                 q.x1 = x1;
                 q.y1 = y1;
-                p = sprite_002195E0(p, &q, dx, dy);
+                WINDOW_PART(p, sprite_002195E0, &q, dx, dy);
             }
         }
         break;
     }
     return p;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, u16 depth,
+                    s32 unused, s16 alpha) {
+    return campaign_window_set(p, rect_arg, style, mode, dx, dy, depth, unused, alpha, NULL);
+}
+
+int dotr_campaign_window_emit(const dotr_campaign_ui_sink_t *sink, const dotr_campaign_window_rect_t *rect,
+                              unsigned style, int x, int y, unsigned alpha) {
+    if (!sink || !sink->emit || !rect || alpha > 128 ||
+        x < -2048 || x > 2048 || y < -2048 || y > 2048)
+        return -EINVAL;
+    /* Kind 4 uses a different four-corner UV record. */
+    if (rect->kind < 0 || rect->kind == 4 || rect->kind > 10 || style > 5)
+        return -ENOTSUP;
+    Rect_002195E0 source = {rect->x0, rect->y0, rect->x1, rect->y1, rect->kind};
+    return campaign_window_set(0, &source, style, 0, x, y, 0, 128, alpha, sink);
+}
+#endif
+
+#undef WINDOW_PART
+#undef WINDOW_SINK_ARG
+
 
 /* Sets a campaign coordinate record to scale 1, no rotation, no move. */
 void Taku_Coord_Init(void *coord) {

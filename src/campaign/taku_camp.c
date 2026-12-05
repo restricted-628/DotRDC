@@ -5,6 +5,8 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
+#include "dreamcast/campaign_dialogue.h"
+#include "dreamcast/campaign_continue_prompt.h"
 #include <errno.h>
 #define CAMP_EE(...)
 #define CAMP_WORD(p) ((s32)(p))
@@ -3387,7 +3389,14 @@ typedef struct State_0022F1C0 {
 extern State_0022F1C0 D_0029ABC0;
 
 /* Draws the "press a button" (botan mati) prompt. (original: Taku_Camp_BOTAN_MATI) */
+#ifdef DOTR_DREAMCAST
+static int campaign_continue_icon(dotr_duel_window_icon_t *out, const State_0022F1C0 *sprite,
+                                  s16 x, s16 y);
+static s32 campaign_button_wait(s32 packet, s32 arg1, s16 arg2, s16 arg3,
+                                 dotr_duel_window_icon_t *native) {
+#else
 s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
+#endif
     CAMP_EE(extern s32 Taku_Obj_Set(s32, void *, s16, s16);)
     s8 *slide = &campaignState;
     State_0022F1C0 local;
@@ -3432,11 +3441,34 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
         flag = 0;
     }
     if ((campaignWork.talkStep == 4 || campaignWork.eventPictureState == 2) && flag != 0) {
+#ifdef DOTR_DREAMCAST
+        if (native) {
+            const int status = campaign_continue_icon(native, &local, arg2, arg3);
+            if (status < 0)
+                return status;
+        } else
+#endif
         packet = Taku_Obj_Set(packet, &local, arg2, arg3);
         *(u8 *)&campaignWork.unk53B2 += 1;
     }
     return packet;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
+    return campaign_button_wait(packet, arg1, arg2, arg3, NULL);
+}
+
+int dotr_campaign_continue_capture(dotr_duel_window_icon_t *out) {
+    if (!out || (unsigned)campaignWork.talkSpeaker > 3u)
+        return -EINVAL;
+    dotr_duel_window_icon_t icon = {0};
+    const int status = campaign_button_wait(0, 0, 0, 0, &icon);
+    if (status == 0)
+        *out = icon;
+    return status;
+}
+#endif
 
 /* Camp event screen overlays: fade frames, bars, lamps and page pieces for the current camp event. */
 
@@ -3465,6 +3497,36 @@ typedef struct TakuPair_0022F3C0 {
 } TakuPair_0022F3C0;
 
 extern TakuTex_0022F3C0 campaignSprites[]; /* original: tex_uv_data */
+
+#ifdef DOTR_DREAMCAST
+static int campaign_continue_icon(dotr_duel_window_icon_t *out, const State_0022F1C0 *sprite,
+                                  s16 x, s16 y) {
+    const s16 *texture = campaignSprites[sprite->field_24].f;
+    const u8 *color = (const u8 *)&sprite->halves[8];
+    const int width = (s16)sprite->halves[2] - (s16)sprite->halves[0];
+    const int height = (s16)sprite->halves[3] - (s16)sprite->halves[1];
+    const int depth = 0xFFFFF8 + (s16)sprite->halves[17];
+
+    /* Atlas index 1 aliases window_TextureAddr_UIElements, source slot 6.
+     * The source object has neutral grayscale modulation and full alpha. */
+    if (texture[8] != 1 || width != 16 || height != 16 ||
+        texture[0] < 0 || texture[0] > 240 || texture[1] < 0 || texture[1] > 240 ||
+        texture[2] != width || texture[3] != height ||
+        color[0] != 128 || color[1] != 128 || color[2] != 128 || color[3] != 128 ||
+        depth < 0 || depth > 0xFFFFFF)
+        return -EBADMSG;
+
+    *out = (dotr_duel_window_icon_t){
+        .x = x + (s16)sprite->halves[0], .y = y + (s16)sprite->halves[1],
+        .width = width, .height = height,
+        .u0 = texture[0] * 16 + 8, .v0 = texture[1] * 16 + 8,
+        .u1 = (texture[0] + width) * 16 + 8, .v1 = (texture[1] + height) * 16 + 8,
+        .depth = depth, .slot = 6, .intensity = color[0], .opacity = color[3],
+    };
+    return 0;
+}
+#endif
+
 extern TakuObj_0022F3C0 D_0029ABF0;
 extern TakuObj4_0022F3C0 D_0029AC20;
 extern TakuObj4_0022F3C0 D_0029ACC0;
@@ -4126,7 +4188,24 @@ extern BunG4 D_00298AF6 __attribute__((aligned(2)));
 extern BunWin D_00297B72 __attribute__((aligned(2)));
 
 /* Draws (hyouji) the campaign text window: the speaker's face and the text line by line. (original: Taku_Camp_BUN_HYOUJI) */
+#ifdef DOTR_DREAMCAST
+static void opening_text_quad(dotr_campaign_dialogue_frame_t *frame, int x, int y,
+                              unsigned first_row, unsigned rows, const u8 col[4][4]) {
+    if (!(col[0][3] | col[1][3] | col[2][3] | col[3][3]))
+        return;
+    dotr_campaign_dialogue_quad_t *quad = &frame->quads[frame->count++];
+    quad->x = x;
+    quad->y = y;
+    quad->first_row = first_row;
+    quad->rows = rows;
+    for (unsigned i = 0; i < 4; i++)
+        quad->opacity[i] = col[i][3];
+}
+
+static s32 campaign_text_show(s32 p, dotr_campaign_dialogue_frame_t *native) {
+#else
 s32 Taku_Camp_TEXT_SHOW(s32 p) {
+#endif
     s16 flagB;
     s16 i;
     CampaignWork *w;
@@ -4593,10 +4672,24 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 col[i][0] = col[i][1] = col[i][2] = 0x80;
                 col[i][3] = w->unk5380[0][i];
             }
+#ifdef DOTR_DREAMCAST
+            if (native) {
+                /* The default text rectangle contributes the GS origin. */
+                unsigned width, height;
+                native->message = w->talkMessage;
+                int status = dotr_campaign_dialogue_measure(native->message, &width, &height);
+                if (status < 0)
+                    return status;
+                opening_text_quad(native, 0x59, 0x150, 0, height, col);
+            } else {
+#endif
             p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
             p = RhText_SetTextureFlush(p);
             p = func_001FE7D0_b(p, 1, 0x59, 0x150, col, SzMsg_DrawRectG_Pipe);
             SzMsg_Free(1);
+#ifdef DOTR_DREAMCAST
+            }
+#endif
         } else {
             s32 y;
             BunInfo *info;
@@ -4604,10 +4697,25 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
             s32 x;
             s32 ty;
 
+#ifdef DOTR_DREAMCAST
+            if (native) {
+                unsigned width, height;
+                native->message = w->talkMessage;
+                int status = dotr_campaign_dialogue_measure(native->message, &width, &height);
+                if (status < 0)
+                    return status;
+                box2.w = width;
+                box2.h = height;
+                info = NULL;
+            } else {
+#endif
             p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
             p = RhText_SetTextureFlush(p);
             info = SzMsg_GetInfo(1);
             box2 = info->box;
+#ifdef DOTR_DREAMCAST
+            }
+#endif
             rect.v[2] = box2.w;
             count = box2.h / 22;
             if (count > 3) {
@@ -4859,16 +4967,33 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 for (j = 0; j < 4; j++) {
                     col[j][3] = w->unk5380[i + 1][j];
                 }
+#ifdef DOTR_DREAMCAST
+                if (native) {
+                    /* The uploaded page starts at row zero in its native texture. */
+                    opening_text_quad(native, x + rect.v[0] - 1728, ty + yy + rect.v[1] - 1824,
+                                      i * 22, 22, col);
+                } else {
+#endif
                 info->box.y = box2.y + i * 0x16;
                 info->box.h = 0x16;
                 if (w->unk5483 == 0) {
                     p = SzMsg_DrawRectG_Pipe(p, 1, x, ty + yy, &rect, col[0]);
                 }
+#ifdef DOTR_DREAMCAST
+                }
+#endif
                 y = (s16)(y + 0x16);
             }
+#ifdef DOTR_DREAMCAST
+            if (!native)
+#endif
             SzMsg_Free(1);
         }
     }
+#ifdef DOTR_DREAMCAST
+    if (native)
+        return 0;
+#endif
     if (w->unk006E != 0 && w->windowOpen == 0 && w->unk5374 == 0 && w->unk0004 == 0 &&
         w->unk0072 == 0 && w->cursorOnIcon == 0 && w->unk5481 != 0 && SzEffect_IsUse2(-1, -1) == 0 &&
         w->routesIdle != 0 && w->placesReached == 0) {
@@ -4924,3 +5049,34 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
     }
     return p;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 Taku_Camp_TEXT_SHOW(s32 p) {
+    return campaign_text_show(p, NULL);
+}
+
+int dotr_campaign_dialogue_capture(dotr_campaign_dialogue_frame_t *out) {
+    if (!out)
+        return -EINVAL;
+    const s16 event = *(s16 *)((u8 *)&campaignState + 0xC2);
+    const CampaignWork *w = &campaignWork;
+    if ((event != 0x2724 && event != 0x2738) || w->unk5483 ||
+        (w->talkStep && w->talkSpeaker != (event == 0x2724 ? 1 : 2)))
+        return -ENOTSUP;
+    if (w->unk006E != 0 && w->windowOpen == 0 && w->unk5374 == 0 && w->unk0004 == 0 &&
+        w->unk0072 == 0 && w->cursorOnIcon == 0 && w->unk5481 != 0 &&
+        w->routesIdle != 0 && w->placesReached == 0 && SzEffect_IsUse2(-1, -1) == 0)
+        return -ENOTSUP;
+    if (w->talkStep) {
+        unsigned width, height;
+        const int status = dotr_campaign_dialogue_measure(w->talkMessage, &width, &height);
+        if (status < 0)
+            return status;
+    }
+    dotr_campaign_dialogue_frame_t frame = {0};
+    const int status = campaign_text_show(0, &frame);
+    if (status == 0)
+        *out = frame;
+    return status;
+}
+#endif
