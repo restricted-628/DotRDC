@@ -89,9 +89,14 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     banner_inputs = dest / "duel_banner"
     subprocess.run([sys.executable, "-B", banner_cooker, original_disc.resolve(strict=True),
                     banner_inputs], cwd=root, check=True)
-    generated.append(banner_cooker)
+    maple_cooker = Path("dreamcast/graphics/tools/cook_maple_textures.py")
+    subprocess.run([sys.executable, "-B", maple_cooker, dest], cwd=root, check=True)
+    generated.extend((banner_cooker, maple_cooker, Path("dreamcast/graphics/tools/maple_art.py"),
+                      Path("dreamcast/graphics/assets/vmu.png"),
+                      Path("dreamcast/graphics/assets/maple-controller.png"),
+                      dest / "save_vmu.generated.h", dest / "hud_controller.generated.h"))
     for name, sha in (
-        ("duel_banner_font.inc", "1fe22a329afea95d7fcf5eaa63805940657eb68e95d2c6a17dc454c130711571"),
+        ("duel_banner_font.inc", "6efa78a3c5a2e8d7ef23172c13f9f68c12515d5e9d53417523a1ad38ccbe428a"),
         ("duel_banner_layout.inc", "15bae794035d4551dbfa7fe2bd9b4e683139a149bce45c22ed144e6cf9b45e0f"),
     ):
         source = banner_inputs / name

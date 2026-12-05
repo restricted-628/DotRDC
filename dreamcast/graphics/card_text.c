@@ -118,6 +118,7 @@ static dotr_card_window_t card_window(const dotr_card_popup_t *popup,
                                       const dotr_card_text_asset_t *asset) {
     int width = asset->width + 24;
     int height = asset->height + (popup->kind == 20 ? 24 : popup->kind == 21 ? 52 : 60);
+    if(dotr_card_popup_is_saving(popup)) height += 40;
     return (dotr_card_window_t) {
         320 + (popup->kind == 22 ? 0 : popup->dx), 224 + popup->dy - height/2,
         popup->kind == 22 && width < 346 ? 346 : width, height
@@ -189,7 +190,7 @@ int dotr_card_text_draw(const dotr_card_text_scene_t *scene, const dotr_card_pop
 }
 
 static int card_composite(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
-                          unsigned tick, unsigned selection, dotr_card_commands_t *commands) {
+                          unsigned selection, dotr_card_commands_t *commands) {
     if(!scene || !popup || selection > 1 || popup->slot >= 4 ||
        popup->kind < 20 || popup->kind > 22) return -EINVAL;
     if(scene->state != ISSUING) return -EBUSY;
@@ -203,13 +204,16 @@ static int card_composite(const dotr_card_text_scene_t *scene, const dotr_card_p
     int result = dotr_card_frame_before(&scene->frame, &window, commands);
     if(!result) result = card_message(scene, popup, commands);
     if(!result) result = dotr_card_frame_after(&scene->frame, &window, popup->kind,
-                                               tick, selection, commands);
+                                               selection, commands);
     return result;
 }
 
 int dotr_card_popup_draw(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
                          unsigned tick, unsigned selection) {
-    return card_composite(scene, popup, tick, selection, NULL);
+    int result = card_composite(scene, popup, selection, NULL);
+    if(result || !dotr_card_popup_is_saving(popup)) return result;
+    dotr_card_window_t window = card_window(popup, scene->slots[popup->slot].asset);
+    return dotr_card_frame_saving(&scene->frame, &window, tick, NULL);
 }
 
 int dotr_card_popup_replay(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
@@ -219,25 +223,35 @@ int dotr_card_popup_replay(const dotr_card_text_scene_t *scene, const dotr_card_
     const dotr_card_text_slot_t *slot = &scene->slots[popup->slot];
     if(!slot->asset || slot->asset->message != popup->message) return -ESTALE;
     if(!scene->frame.atlas.vram) return -ENOENT;
-    unsigned phase = popup->kind == 21 ? (tick / 5) % 3 : 0;
     unsigned selected = popup->kind == 22 ? selection : 0;
     if(retained->asset != slot->asset || retained->text_address != slot->surface.vram ||
        retained->atlas_address != scene->frame.atlas.vram || retained->bank != scene->bank ||
-       retained->phase != phase || retained->selection != selected ||
+       retained->selection != selected ||
        memcmp(popup, &retained->popup, sizeof(*popup))) {
         retained->asset = NULL;
         retained->commands.bytes = 0;
-        int result = card_composite(scene, popup, tick, selection, &retained->commands);
+        int result = card_composite(scene, popup, selection, &retained->commands);
         if(result < 0) return result;
         retained->asset = slot->asset;
         retained->text_address = slot->surface.vram;
         retained->atlas_address = scene->frame.atlas.vram;
         retained->bank = scene->bank;
         retained->popup = *popup;
-        retained->phase = phase;
         retained->selection = selected;
     }
-    if(retained->commands.bytes && pvr_prim(retained->commands.data, retained->commands.bytes) < 0)
+    size_t bytes = retained->commands.bytes;
+    if(dotr_card_popup_is_saving(popup)) {
+        size_t header_offset = retained->commands.header_offset;
+        dotr_card_window_t window = card_window(popup, slot->asset);
+        int status = dotr_card_frame_saving(&scene->frame, &window, tick, &retained->commands);
+        size_t total = retained->commands.bytes;
+        /* Keep the static window cached. Overwrite the animation tail next frame. */
+        retained->commands.bytes = bytes;
+        retained->commands.header_offset = header_offset;
+        if(status < 0) return status;
+        bytes = total;
+    }
+    if(bytes && pvr_prim(retained->commands.data, bytes) < 0)
         return pvr_error();
     return 0;
 }
@@ -271,6 +285,7 @@ int dotr_card_text_close(dotr_card_text_scene_t *scene) {
         }
     }
     dotr_card_frame_unload(scene);
+    pvr_txr_surface_release(&scene->frame.vmu);
     scene->state = CLOSED;
     return 0;
 }

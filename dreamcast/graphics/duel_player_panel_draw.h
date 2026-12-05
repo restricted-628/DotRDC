@@ -21,7 +21,7 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,
                           const pvr_txr_surface_t *guide, unsigned button_bank);
 
 int dotr_duel_banner_font_bind(dotr_duel_panel_materials_t *materials,
-                              const pvr_txr_surface_t *font, unsigned digit_bank, unsigned button_bank);
+                              const pvr_txr_surface_t *font, unsigned digit_bank, const pvr_txr_surface_t *controller);
 
 /* Append one banner's text at its authored positions after the frame and
  * backing plates. The input contains only the caller's visible values. */

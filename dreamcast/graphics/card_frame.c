@@ -1,4 +1,5 @@
 #include "card_frame.h"
+#include "save_vmu.generated.h"
 #include <errno.h>
 #include <dc/sq.h>
 
@@ -53,6 +54,28 @@ void dotr_card_frame_compile(dotr_card_frame_t *frame) {
     c.txr.env = PVR_TXRENV_MODULATEALPHA;
     compile_header(&frame->corner, &c, true);
     compile_header(&frame->overlay, &c, false);
+}
+
+int dotr_card_frame_load_vmu(dotr_card_frame_t *frame) {
+    if(frame->vmu.vram) return 0;
+    if(pvr_txr_surface_alloc(&frame->vmu, 32, 32, PVR_TXR_SURFACE_ARGB1555,
+                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return errno ? -errno : -EIO;
+    int result = dotr_card_surface_upload(&frame->vmu, dotr_save_vmu_pixels,
+                                          sizeof(dotr_save_vmu_pixels));
+    if(result < 0) {
+        pvr_txr_surface_release(&frame->vmu);
+        return result;
+    }
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB1555, 32, 32,
+                     frame->vmu.vram, PVR_FILTER_NONE);
+    c.blend.src = PVR_BLEND_SRCALPHA;
+    c.blend.dst = PVR_BLEND_INVSRCALPHA;
+    c.txr.uv_clamp = PVR_UVCLAMP_UV;
+    c.txr.env = PVR_TXRENV_MODULATEALPHA;
+    compile_header(&frame->vmu_header, &c, false);
+    return 0;
 }
 
 typedef struct { int x, y, w, h; } rectangle_t;
@@ -121,12 +144,65 @@ int dotr_card_frame_before(const dotr_card_frame_t *frame, const dotr_card_windo
     return 0;
 }
 
+int dotr_card_frame_saving(const dotr_card_frame_t *frame, const dotr_card_window_t *window,
+                           unsigned tick, dotr_card_commands_t *commands) {
+    if(!frame->vmu.vram) return -ENOENT;
+    /* Half of the turn is enough. The second half negates both components. */
+    static const float basis[15][2] = {
+        { +1.00000000f, +0.00000000f },
+        { +0.97814760f, +0.20791169f },
+        { +0.91354546f, +0.40673664f },
+        { +0.80901699f, +0.58778525f },
+        { +0.66913061f, +0.74314483f },
+        { +0.50000000f, +0.86602540f },
+        { +0.30901699f, +0.95105652f },
+        { +0.10452846f, +0.99452190f },
+        { -0.10452846f, +0.99452190f },
+        { -0.30901699f, +0.95105652f },
+        { -0.50000000f, +0.86602540f },
+        { -0.66913061f, +0.74314483f },
+        { -0.80901699f, +0.58778525f },
+        { -0.91354546f, +0.40673664f },
+        { -0.97814760f, +0.20791169f },
+    };
+    /* The intro stages use centered crops of the same spiral. */
+    static const struct { unsigned x, y, size; } stages[] = {
+        {42,30,6}, {0,32,8}, {32,30,10}, {32,16,14}, {48,0,16}
+    };
+    unsigned stage = tick < 12 ? tick / 3 : 4;
+    unsigned pose = tick < 12 ? 0 : (tick - 12) % 30;
+    float size = stages[stage].size;
+    float u = stages[stage].x, v = stages[stage].y;
+    float half = size * (pose < 15 ? 0.625f : -0.625f);
+    float c = basis[pose % 15][0] * half, s = basis[pose % 15][1] * half;
+    float center_x = window->center - 13;
+    float center_y = window->top + window->height - 22 + 16;
+    _Alignas(32) pvr_vertex_t vertices[4];
+    for(unsigned i = 0; i < 4; ++i) {
+        float x = i & 1 ? c : -c, y = i & 2 ? c : -c;
+        float dx = i & 2 ? s : -s, dy = i & 1 ? s : -s;
+        vertices[i] = (pvr_vertex_t) {
+            .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = center_x + x + dx, .y = center_y + y - dy,
+            .z = 0xffffff * 0x1p-24f,
+            .u = (u + (i & 1 ? size : 0)) / 64, .v = (v + (i & 2 ? size : 0)) / 64,
+            .argb = 0xffffffff
+        };
+    }
+    int result = dotr_card_emit(commands, &frame->overlay, vertices);
+    if(result) return result;
+
+    const rectangle_t dst = {window->center-4, window->top + window->height-38, 32, 32};
+    const region_t uv = {0, 0, 64, 64};
+    return quad(commands, &frame->vmu_header, dst, uv, 0xffffffff);
+}
+
 int dotr_card_frame_after(const dotr_card_frame_t *frame, const dotr_card_window_t *window,
-                          unsigned kind, unsigned tick, unsigned selection, dotr_card_commands_t *commands) {
+                          unsigned kind, unsigned selection, dotr_card_commands_t *commands) {
     if(kind == 21) {
-        static const region_t frames[] = {{32,0,16,16}, {48,0,16,16}, {32,16,16,16}};
-        rectangle_t dst = {window->center-8, window->top+window->height-28, 16, 16};
-        return quad(commands, &frame->overlay, dst, frames[(tick / 5) % 3], 0xffffffff);
+        const region_t maple_a = {32,0,16,16};
+        const rectangle_t dst = {window->center-8, window->top+window->height-28, 16, 16};
+        return quad(commands, &frame->overlay, dst, maple_a, 0xffffffff);
     }
     if(kind == 22) {
         static const region_t glyphs[] = {

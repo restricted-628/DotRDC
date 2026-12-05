@@ -44,7 +44,7 @@ def header(directory, frame_atlas=None):
              offset, size, size, digest_words))
     lines.append("};")
     if frame_atlas:
-        digest = "d65c85aafa784aaf62650174e9096cb9915970db30b462806e56d9bde0b00224"
+        digest = "c427bf8bfc068385d5a402f16559165a4eb7f6ea27ff035879a48eb09444993f"
         checked(frame_atlas, digest)
     return "\n".join(lines + [""])
 

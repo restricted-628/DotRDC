@@ -123,8 +123,9 @@ _Static_assert((unsigned)DOTR_DUEL_BANNER_FONT_WIDTH == DUEL_FONT_WIDTH &&
                (unsigned)DOTR_DUEL_BANNER_FONT_BYTES == DUEL_FONT_BYTES, "banner font asset dimensions");
 
 int dotr_duel_banner_font_bind(dotr_duel_panel_materials_t *materials,
-                              const pvr_txr_surface_t *font, unsigned digit_bank, unsigned button_bank) {
-    if(!materials || !font || !font->vram || digit_bank > 63 || button_bank > 63 || digit_bank == button_bank ||
+                              const pvr_txr_surface_t *font, unsigned digit_bank, const pvr_txr_surface_t *controller) {
+    if(!materials || !font || !font->vram || digit_bank > 63 || !controller || !controller->vram ||
+       controller->format != PVR_TXR_SURFACE_ARGB1555 || controller->width != 32 || controller->height != 32 ||
        font->format != PVR_TXR_SURFACE_PAL4BPP || font->width != DUEL_FONT_WIDTH ||
        font->height != DUEL_FONT_HEIGHT)
         return -EINVAL;
@@ -136,7 +137,10 @@ int dotr_duel_banner_font_bind(dotr_duel_panel_materials_t *materials,
     context.txr.env = PVR_TXRENV_REPLACE;
     context.txr.uv_clamp = PVR_UVCLAMP_UV;
     pvr_poly_compile(&materials->banner_font, &context);
-    context.txr.format = pvr_txr_surface_pvr_format(font) | PVR_TXRFMT_4BPP_PAL(button_bank);
+    pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(controller),
+                     32, 32, controller->vram, PVR_FILTER_NONE);
+    set_overlay_context(&context);
+    context.txr.uv_clamp = PVR_UVCLAMP_UV;
     context.txr.env = PVR_TXRENV_MODULATEALPHA;
     pvr_poly_compile(&materials->controller, &context);
     materials->banner_font_bound = true;
@@ -708,18 +712,15 @@ static int emit_turn_counter(panel_writer_t *writer, int slide, int turn_remaini
 }
 
 static int emit_controller(panel_writer_t *writer, const dotr_duel_window_detail_t *detail) {
-    const float half_x = DUEL_CONTROLLER_WIDTH / 2, half_y = DUEL_CONTROLLER_HEIGHT / 2;
+    const float half_x = 16, half_y = 16;
     const float x[] = {-half_x, half_x, half_x, -half_x};
     const float y[] = {-half_y, -half_y, half_y, half_y};
-    const float u = DUEL_CONTROLLER_U, v = DUEL_CONTROLLER_V;
-    const float du = DUEL_CONTROLLER_WIDTH, dv = DUEL_CONTROLLER_HEIGHT;
     help_corner_t corners[4];
     for(unsigned i = 0; i < 4; ++i) {
         const int dx = (int)(16 * (x[i] * detail->controller_cos - y[i] * detail->controller_sin));
         const int dy = (int)(16 * (x[i] * detail->controller_sin + y[i] * detail->controller_cos));
         corners[i] = (help_corner_t){319.5f + dx * 0x1p-4f, detail->controller_y - 0.5f + dy * 0x1p-4f,
-                                      (u + (i == 1 || i == 2 ? du : 0)) / DUEL_FONT_WIDTH,
-                                      (v + (i >= 2 ? dv : 0)) / DUEL_FONT_HEIGHT};
+                                      (i == 1 || i == 2) ? 1 : 0, i >= 2 ? 1 : 0};
     }
     const unsigned alpha = (detail->controller_alpha * 255u + 64u) >> 7;
     return emit_help_polygon(writer, &writer->materials->controller, corners, alpha << 24 | 0xffffffu);

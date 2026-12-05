@@ -16,7 +16,7 @@ static int atlas_check(const void *destination) {
         for(unsigned bit = 0; bit < 32; ++bit)
             crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
     }
-    return (~crc == 0x9f88f571u) ? 0 : -EBADMSG;
+    return (~crc == 0xd1b3876eu) ? 0 : -EBADMSG;
 }
 
 static int finish_transfer(const dotr_card_frame_transfer_t *transfer, uint32_t medium,

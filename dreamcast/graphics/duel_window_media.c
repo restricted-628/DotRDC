@@ -1,5 +1,6 @@
 #include "duel_window_media.h"
 #include "duel_banner_font_asset.h"
+#include "hud_controller.generated.h"
 #include "duel_panel_ranges.h"
 #include "duel_guide_assets.inc"
 #include "duel_guide_extent.inc"
@@ -152,9 +153,13 @@ static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const
 }
 
 static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
-    if(owner->with_banner_font && owner->chunk == banner_font_chunk(owner))
-        return upload_panel_surface(&owner->banner_font, DOTR_DUEL_BANNER_FONT_WIDTH,
-                                    DOTR_DUEL_BANNER_FONT_HEIGHT, PVR_TXR_SURFACE_PAL4BPP, data, bytes);
+    if(owner->with_banner_font && owner->chunk == banner_font_chunk(owner)) {
+        int status = upload_panel_surface(&owner->banner_font, DOTR_DUEL_BANNER_FONT_WIDTH,
+                                          DOTR_DUEL_BANNER_FONT_HEIGHT, PVR_TXR_SURFACE_PAL4BPP, data, bytes);
+        return status ? status : upload_panel_surface(&owner->controller, 32, 32,
+                                            PVR_TXR_SURFACE_ARGB1555, dotr_hud_controller_pixels,
+                                            sizeof(dotr_hud_controller_pixels));
+    }
     if(owner->chunk == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_PALETTE) {
         if(bytes != sizeof(owner->base_palette))
             return -EBADMSG;
@@ -252,7 +257,7 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
                                          owner->base_bank, owner->base_filter, owner->base_clamp);
         if(!status && owner->with_banner_font)
             status = dotr_duel_banner_font_bind(&owner->panel_materials, &owner->banner_font,
-                                                owner->digit_bank, owner->button_bank);
+                                               owner->digit_bank, &owner->controller);
         if(status < 0) {
             dotr_duel_windows_release(&owner->assets, next.windows.generation);
             return status;
@@ -337,6 +342,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         pvr_txr_surface_release(&owner->guide);
         pvr_txr_surface_release(&owner->bases);
         pvr_txr_surface_release(&owner->banner_font);
+        pvr_txr_surface_release(&owner->controller);
         owner->with_panels = false;
         owner->with_bases = false;
         owner->with_banner_font = false;

@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include "dreamcast/scanout.h"
 
+#include "dreamcast/card_popup.h"
 #include "dreamcast/native_scene.h"
 #include "../graphics/screen_quad.h"
 #include "../graphics/boot_card_room.h"
@@ -39,6 +40,8 @@ static int native_active, recording, waiting_bank = -1;
 enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING, FRAME_WORLD };
 static unsigned bank_kind[2];
 static dotr_boot_layer_t pending_boot, boot_banks[2];
+static unsigned boot_save_start, boot_save_last;
+static bool boot_save_active;
 static dotr_title_layer_t pending_title, title_banks[2];
 static dotr_loading_frame_t pending_loading, loading_banks[2];
 typedef struct {
@@ -142,6 +145,7 @@ int dotr_native_display_open(void) {
     waiting_bank=-1;
     memset(bank_kind,0,sizeof(bank_kind));
     memset(boot_banks,0,sizeof(boot_banks));
+    boot_save_active = false;
     native_active=1;
     return 0;
 }
@@ -157,7 +161,16 @@ void dotr_native_unsupported(const char *operation) {
 int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick) {
     if(!native_active || faulted || close_phase!=OPEN) return reject(ENODEV);
     if(!popups || popups->count > 4 || recording || pending_color) return reject(EINVAL);
-    pending_boot = (dotr_boot_layer_t){.popups = *popups, .tick = tick};
+    bool saving = false;
+    for(unsigned i = 0; i < popups->count; ++i)
+        saving |= dotr_card_popup_is_saving(&popups->dialogs[i]) != 0;
+    if(saving && (!boot_save_active || tick - boot_save_last > 1))
+        boot_save_start = tick;
+    boot_save_active = saving;
+    boot_save_last = tick;
+    pending_boot = (dotr_boot_layer_t){
+        .popups = *popups, .tick = saving ? tick - boot_save_start : 0
+    };
     recording = FRAME_BOOT;
     return 0;
 }
@@ -650,6 +663,7 @@ int dotr_native_flip(unsigned visible_bank) {
     unsigned next=visible_bank^1;
     release_world(&world_banks[next]);
     bank_kind[next]=recording;
+    if(recording != FRAME_BOOT) boot_save_active = false;
     if(recording == FRAME_WORLD) {
         world_banks[next] = pending_world;
         pending_world = (world_frame_t){0};

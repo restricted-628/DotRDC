@@ -69,7 +69,7 @@ int dotr_card_frame_unload(dotr_card_text_scene_t *scene);
 /* Load the verified CARDFRME.PVR bytes once at scene entry. */
 int dotr_card_frame_upload(dotr_card_text_scene_t *scene, const void *source, size_t bytes);
 /* Submit one complete window in an ordered translucent list with RGB-only
- * destination use. The caller supplies the original frame count and selection. */
+ * destination use. The caller supplies the current Yes/No selection. */
 int dotr_card_popup_draw(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
                          unsigned tick, unsigned selection);
 typedef struct {
@@ -77,7 +77,7 @@ typedef struct {
     dotr_card_popup_t popup;
     const dotr_card_text_asset_t *asset;
     pvr_ptr_t text_address, atlas_address;
-    unsigned bank, phase, selection;
+    unsigned bank, selection;
 } dotr_card_retained_t;
 
 /* Cache one layer across frames. Zero-initialize, and discard on device

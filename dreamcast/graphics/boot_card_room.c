@@ -133,6 +133,10 @@ static int prepare(const dotr_card_popups_t *popups) {
     /* Only cache commands for real occupied source slots. Stable commands
      * survive CPU staging reuse and repeated presentations of the same bank. */
     for(unsigned i = 0; i < popups->count; ++i) {
+        if(dotr_card_popup_is_saving(&popups->dialogs[i])) {
+            status = dotr_card_frame_load_vmu(&room->scene.frame);
+            if(status < 0) return status;
+        }
         unsigned slot = popups->dialogs[i].slot;
         if(slot >= 4) return -EINVAL;
         if(!room->cache[slot]) {

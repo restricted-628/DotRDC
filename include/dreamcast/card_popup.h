@@ -9,6 +9,11 @@ typedef struct {
     uint8_t kind, slot;
 } dotr_card_popup_t;
 
+/* The ordinary save's pending status maps to these two message IDs. */
+static inline int dotr_card_popup_is_saving(const dotr_card_popup_t *popup) {
+    return popup->kind == 20 && (popup->message == 0x9d4 || popup->message == 0x9d5);
+}
+
 typedef struct {
     dotr_card_popup_t dialogs[4];
     unsigned count, selection;

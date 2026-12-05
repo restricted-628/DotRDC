@@ -18,7 +18,7 @@ typedef struct {
     unsigned digit_bank, button_bank, base_bank;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;
-    pvr_txr_surface_t digits, portraits, guide, bases, banner_font;
+    pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller;
     uint32_t digit_palette[16], base_palette[256];
     dotr_duel_panel_materials_t panel_materials;
     dotr_duel_leader_material_t base_material;
