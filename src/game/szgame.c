@@ -834,7 +834,12 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
     sceGsSyncV(0);
     RhBase_ResetGsEnv(0);
 #endif
-    SzGame_ClearGsMem(10, 0, 0, 0, 0x400, 0x400);
+#ifdef DOTR_DREAMCAST
+    /* The movie owner has retired its scanout. Native scenes clear their
+       own targets when presented. */
+    if (!dotr_native_display_active())
+#endif
+        SzGame_ClearGsMem(10, 0, 0, 0, 0x400, 0x400);
 #ifdef DOTR_DREAMCAST
     dotr_sound_movie_leave();
     if (result < 0) {
