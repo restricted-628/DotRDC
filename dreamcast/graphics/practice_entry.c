@@ -4,6 +4,11 @@
 #include "dreamcast/practice_entry.h"
 #include "dreamcast/practice_mode.h"
 #include "sha256.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+#include "practice_c604_numeral.h"
+#include "practice_c605_flakes.h"
+#include "dreamcast/campaign_effect_draw.h"
+#endif
 
 #include <dc/cdrom.h>
 #include <errno.h>
@@ -43,6 +48,11 @@ static struct {
     uint32_t observed, medium;
     bool listener_live, started;
     pvr_poly_hdr_t invert, fade;
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    uint32_t clash_generation;
+    pvr_poly_hdr_t numeral, glow[DOTR_C604_QUAD_COUNT];
+    dotr_practice_c605_materials_t defeat;
+#endif
 } room;
 
 extern int SzEffect_IsUse2(int group, int card);
@@ -65,14 +75,114 @@ static uint32_t medium(void) {
     return __atomic_load_n(&room.observed, __ATOMIC_ACQUIRE) + 1;
 }
 
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+extern int RhBase_GetScreenCenter(int *x, int *y);
+
+typedef struct {
+    dotr_field_packet_buffer_t *span;
+    dotr_duel_effect_cards_t *cards;
+    dotr_duel_effect_palette_t *palette;
+    float x, y;
+    unsigned active_card;
+    union {
+        dotr_practice_c604_numeral_t c604;
+        dotr_practice_c605_flakes_t c605;
+    } capture;
+} clash_frame_t;
+
+static int bind_clash(const dotr_duel_panel_frame_t *media) {
+    if(!media->windows.generation || !media->effects || !media->numerals || !media->sparks || !media->glow)
+        return -ENODATA;
+    if(room.clash_generation == media->windows.generation)
+        return 0;
+    const pvr_txr_surface_t *surfaces[DOTR_C604_QUAD_COUNT] = {
+        [DOTR_C604_QUAD_SPARK] = media->sparks,
+        [DOTR_C604_QUAD_RADIAL1] = media->sparks,
+        [DOTR_C604_QUAD_ROTATED] = &media->glow[DOTR_DUEL_GLOW_ROTATED],
+        [DOTR_C604_QUAD_RING] = &media->glow[DOTR_DUEL_GLOW_RING],
+        [DOTR_C604_QUAD_RADIAL0] = &media->glow[DOTR_DUEL_GLOW_RADIAL],
+        [DOTR_C604_QUAD_SLASH] = &media->glow[DOTR_DUEL_GLOW_SLASH],
+    };
+    int status = dotr_practice_c604_numeral_bind(&room.numeral, media->numerals);
+    for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i)
+        status = dotr_practice_c604_glow_bind(&room.glow[i], i, surfaces[i]);
+    if(!status)
+        status = dotr_practice_c605_flakes_bind(&room.defeat, &media->effects[DOTR_DUEL_FX_SURFACE_DEFEAT]);
+    if(!status)
+        room.clash_generation = media->windows.generation;
+    return status;
+}
+
+static int clash_before(void *context, unsigned slot, unsigned card) {
+    (void)slot;
+    clash_frame_t *frame = context;
+    if(frame->active_card || (card != 604 && card != 605))
+        return -ENOTSUP;
+    int status;
+    if(card == 604) {
+        dotr_practice_c604_numeral_t *out = &frame->capture.c604;
+        status = dotr_practice_c604_numeral_begin(out, &room.numeral, frame->span, frame->x, frame->y);
+        if(status < 0)
+            return status;
+        for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i)
+            status = dotr_practice_c604_attach_glow(out, i, &room.glow[i]);
+        if(!status)
+            status = dotr_practice_c604_capture_cards(out, frame->cards);
+        if(!status)
+            status = dotr_practice_c604_attach_slash_palette(out, frame->palette);
+        if(status < 0)
+            return dotr_practice_c604_numeral_finish(out, status);
+    } else {
+        dotr_practice_c605_flakes_t *out = &frame->capture.c605;
+        status = dotr_practice_c605_flakes_begin(out, &room.defeat, frame->span, frame->x, frame->y);
+        if(status < 0)
+            return status;
+        status = dotr_practice_c605_capture_cards(out, frame->cards);
+        if(status < 0)
+            return dotr_practice_c605_flakes_finish(out, status);
+    }
+    frame->active_card = card;
+    return 0;
+}
+
+static int clash_after(void *context, unsigned slot, unsigned card, int invoke_status) {
+    (void)slot;
+    clash_frame_t *frame = context;
+    if(frame->active_card != card)
+        return -ESTALE;
+    frame->active_card = 0;
+    return card == 604 ? dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status) :
+                         dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
+}
+#endif
+
 static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene,
                          const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,
                          dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
-                         const uint8_t fog[4], dotr_duel_effect_cards_t *anchors) {
-    (void)context; (void)scene; (void)view; (void)work; (void)spans; (void)fog; (void)anchors;
-    /* First-practice tutorial controllers bypass the ordinary C620 effect
-     * spawn. Unexpected live effect slots still refuse native capture. */
+                         const uint8_t fog[4], dotr_duel_effect_cards_t *anchors,
+                         dotr_duel_effect_palette_t *palette,
+                         const dotr_duel_panel_frame_t *media) {
+    (void)context; (void)scene; (void)view; (void)work; (void)fog;
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    if(!SzEffect_IsUse2(-1, -1))
+        return 0;
+    const int status = bind_clash(media);
+    if(status < 0)
+        return status;
+    int center_x, center_y;
+    RhBase_GetScreenCenter(&center_x, &center_y);
+    clash_frame_t frame = {
+        .span = &spans[DOTR_WORLD_ORDERED_FIELD], .cards = anchors, .palette = palette,
+        .x = center_x - 320, .y = center_y - 240,
+    };
+    const dotr_campaign_effect_capture_t capture = {
+        .before = clash_before, .after = clash_after, .context = &frame,
+    };
+    return dotr_practice_effects_draw(&capture);
+#else
+    (void)spans; (void)anchors; (void)palette; (void)media;
     return SzEffect_IsUse2(-1, -1) ? -ENOTSUP : 0;
+#endif
 }
 
 static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade) {
@@ -183,6 +293,16 @@ static int prepare_windows_and_cards(void) {
                                                         PVR_FILTER_BILINEAR, PVR_UVCLAMP_UV);
         if(status == 0)
             status = dotr_duel_window_media_enable_banner_font(&room.windows);
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+        if(status == 0)
+            status = dotr_duel_window_media_enable_effects(&room.windows);
+        if(status == 0)
+            status = dotr_duel_window_media_enable_numerals(&room.windows);
+        if(status == 0)
+            status = dotr_duel_window_media_enable_sparks(&room.windows);
+        if(status == 0)
+            status = dotr_duel_window_media_enable_glow(&room.windows);
+#endif
         if(status < 0)
             return status;
     }

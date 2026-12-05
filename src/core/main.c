@@ -332,10 +332,15 @@ void Main_Draw(void) {
 #else
     const bool opening_capture = false;
 #endif
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    const bool practice_capture = mode == 1 && world_mode;
+#else
+    const bool practice_capture = false;
+#endif
     /* The installed mode-1 producer snapshots this level in its frame bank. */
     const bool practice_blur = mode == 1 && world_mode;
     if(active < 0 || (!vmu_mode && ((SzGame_InqAutoBlur() && !practice_blur) ||
-                                    (SzEffect_IsUse2(-1,-1) && !opening_capture))))
+                                    (SzEffect_IsUse2(-1,-1) && !opening_capture && !practice_capture))))
         dotr_native_unsupported("mode, effect or blur");
     if(title_mode && active && !vmu_mode && (dotr_game_card_popups(&popups)<0 || popups.count))
         dotr_native_unsupported("title dialog overlay");

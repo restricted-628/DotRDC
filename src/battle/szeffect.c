@@ -698,29 +698,45 @@ static inline void restart_001F40D0(s32 model, s32 loop) {
 }
 
 #ifdef DOTR_DCO_STOCK_PILOT
-static int check_campaign_slot(const Entry_001F40D0 *entry, unsigned slot) {
+enum effect_capture_route { CAPTURE_CAMPAIGN, CAPTURE_PRACTICE };
+
+static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
+                              enum effect_capture_route route) {
     if (entry->kind != 1 && entry->kind != 2)
         return 0;
-    if (entry->source != 0 || (entry->target != 400 && entry->target != 401))
+    const unsigned first = route == CAPTURE_CAMPAIGN ? 400 : 604;
+    if (entry->source != 0 || (entry->target != first && entry->target != first + 1))
         return -ENOTSUP;
     return dotr_pilot_matches(slot, entry->target) ? 0 : -ESTALE;
 }
 
-int dotr_campaign_effects_check(void) {
+static int check_effect_capture(enum effect_capture_route route) {
     EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
-    if (SzGame_GetMode(1) != 11)
+    if (SzGame_GetMode(1) != (route == CAPTURE_CAMPAIGN ? 11 : 1))
         return -ENOTSUP;
     const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
+    unsigned drawable = 0;
     for (unsigned i = 0; i < 24; ++i) {
-        const int status = check_campaign_slot(&entry[i], i);
+        const int status = check_capture_slot(&entry[i], i, route);
         if (status)
             return status;
+        /* This profile only covers the sequential clash/defeat route.
+         * Ending slots may still be held. Multiple drawable bodies would
+         * need a combined order and palette contract before admission. */
+        if (route == CAPTURE_PRACTICE && entry[i].kind == 1 && ++drawable > 1)
+            return -ENOTSUP;
     }
     return 0;
 }
 
-static int draw_effect_group(s32 group, const dotr_campaign_effect_capture_t *capture) {
+int dotr_campaign_effects_check(void) {
+    return check_effect_capture(CAPTURE_CAMPAIGN);
+}
+
+static int draw_effect_group(s32 group, const dotr_campaign_effect_capture_t *capture,
+                             enum effect_capture_route route) {
     int capture_status = 0;
+    int practice_invoked = 0;
 #else
 /* Runs and draws the effects of draw group `group`. */
 void SzEffect_Draw(s32 group) {
@@ -766,6 +782,13 @@ void SzEffect_Draw(s32 group) {
 #endif
 #ifdef DOTR_DCO_STOCK_PILOT
     dotr_pilot_service_closes();
+    if (capture && route == CAPTURE_PRACTICE &&
+        (capture_status = check_effect_capture(route)) != 0) {
+#ifdef DOTR_DCO_SHARED_WINDOW
+        dotr_shared_effect_draw_scope(0);
+#endif
+        return capture_status;
+    }
 #endif
     SzGame_GetMode(1);
     RhGeom_PushMatrix(0);
@@ -773,7 +796,7 @@ void SzEffect_Draw(s32 group) {
 #ifdef DOTR_DCO_STOCK_PILOT
         if (capture_status)
             break;
-        if (capture && (capture_status = check_campaign_slot(entry, i)) != 0)
+        if (capture && (capture_status = check_capture_slot(entry, i, route)) != 0)
             break;
 #endif
         if (group >= 0 && entry->source != group) {
@@ -795,9 +818,14 @@ void SzEffect_Draw(s32 group) {
         if (dotr_pilot_is_closing(i)) continue;
         const unsigned card = entry->target;
         if (capture) {
+            if (route == CAPTURE_PRACTICE && practice_invoked) {
+                capture_status = -ENOTSUP;
+                break;
+            }
             capture_status = capture->before(capture->context, i, card);
             if (capture_status)
                 break;
+            practice_invoked = route == CAPTURE_PRACTICE;
         }
         SzEffect_SetTarget(entry->model);
         SzEffect_SetFrom(entry->motion);
@@ -965,25 +993,36 @@ void SzEffect_Draw(s32 group) {
 }
 
 #ifdef DOTR_DCO_STOCK_PILOT
-/* The old draw caller is unchanged. Native mode 11 opts in explicitly. */
+/* The old draw caller does not participate in native capture. */
 void SzEffect_Draw(s32 group) {
-    (void)draw_effect_group(group, NULL);
+    (void)draw_effect_group(group, NULL, CAPTURE_CAMPAIGN);
 }
 
-int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture) {
+static int capture_effect_group(enum effect_capture_route route,
+                                const dotr_campaign_effect_capture_t *capture) {
     static int drawing;
     if (!capture || !capture->before || !capture->after)
         return -EINVAL;
     if (drawing)
         return -EBUSY;
-    const int status = dotr_campaign_effects_check();
+    const int status = check_effect_capture(route);
     if (status)
         return status;
     drawing = 1;
-    const int result = draw_effect_group(0, capture);
+    const int result = draw_effect_group(0, capture, route);
     drawing = 0;
     return result;
 }
+
+int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture) {
+    return capture_effect_group(CAPTURE_CAMPAIGN, capture);
+}
+
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+int dotr_practice_effects_draw(const dotr_campaign_effect_capture_t *capture) {
+    return capture_effect_group(CAPTURE_PRACTICE, capture);
+}
+#endif
 #endif
 
 /* Starts effect `card` of `kind` from unit `from` on unit `target` (no callback). */

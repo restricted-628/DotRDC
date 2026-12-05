@@ -1,8 +1,8 @@
 #ifndef DOTR_CAMPAIGN_EFFECT_DRAW_H
 #define DOTR_CAMPAIGN_EFFECT_DRAW_H
 
-/* The native mode-11 renderer is the only caller. It must have selected
- * the matching native C400/C401 packages and hold their sample assets.
+/* Native renderers must select the matching typed fixed-member packages
+ * and hold their sampled assets.
  * Callbacks record packets only; they must not change the effect registry.
  * before failure opens no capture. A successful before is always paired
  * with after, even if the overlay thunk fails. The renderer discards the
@@ -17,5 +17,11 @@ typedef struct {
 int dotr_campaign_effects_check(void);
 /* Advance the normal group-0 draw once, in the original slot order. */
 int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture);
+
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+/* Mode 1 admits only C604/C605, with at most one drawable slot per frame.
+ * The profile must be linked and packaged with the typed draw gates. */
+int dotr_practice_effects_draw(const dotr_campaign_effect_capture_t *capture);
+#endif
 
 #endif

@@ -114,8 +114,10 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
         spans[i].bytes = frame->stage.spans[i].bytes;
     dotr_duel_effect_cards_t *anchors = &sources->card_scratch->anchors;
     anchors->count = 0;
+    frame->effect_palette = (dotr_duel_effect_palette_t){0};
     status = sources->effects(sources->effect_context, &scene, &view, sources->model_scratch,
-                             frame->stage.spans, frame->stage.fog_rgba, anchors);
+                             frame->stage.spans, frame->stage.fog_rgba, anchors,
+                             &frame->effect_palette, &frame->hud.media);
     if(status != 0)
         return refuse(frame, status);
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i) {
@@ -195,6 +197,8 @@ int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
     if(!frame || !frame->ready || frame->retiring || !ticket || fade_count > 2 || (fade_count && !fades))
         return -EINVAL;
     int status = dotr_practice_hud_frame_activate(&frame->hud);
+    if(!status)
+        status = dotr_duel_window_media_activate_effect_palette(frame->hud.windows, &frame->effect_palette);
     if(status < 0)
         return status;
     const uint8_t *fog = frame->stage.fog_rgba;

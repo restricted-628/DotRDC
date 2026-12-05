@@ -25,7 +25,9 @@ typedef int (*dotr_practice_frame_effects_t)(void *context,
                                           const dotr_practice_draw_view_t *view,
                                           dotr_practice_model_work_t *work,
                                           dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
-                                          const uint8_t fog_rgba[4], dotr_duel_effect_cards_t *anchors);
+                                          const uint8_t fog_rgba[4], dotr_duel_effect_cards_t *anchors,
+                                          dotr_duel_effect_palette_t *palette,
+                                          const dotr_duel_panel_frame_t *media);
 
 typedef struct {
     dotr_practice_scene_owner_t *scene;
@@ -42,6 +44,7 @@ typedef struct {
 typedef struct {
     dotr_practice_stage_frame_t stage;
     dotr_practice_hud_frame_t hud;
+    dotr_duel_effect_palette_t effect_palette;
     dotr_practice_actor_frame_t actors;
     dotr_practice_tint_t actor_tint[DOTR_PRACTICE_ACTOR_TINTS];
     size_t actor_offset;

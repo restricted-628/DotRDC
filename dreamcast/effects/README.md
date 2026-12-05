@@ -24,6 +24,21 @@ All members use the same 56 KiB execution reservation; their logical work
 and verified package loans are separate. A successful link verifies imports
 and layout, not gameplay rendering, DMA retirement or physical timing.
 
+## Practice clash capture
+
+`DOTR_DREAMCAST_PRACTICE_CLASH` is an unselected integration profile.
+Mode 1 preflights all active and ending slots and accepts only matched
+group-0 C604/C605 images, with at most one drawable body per frame.
+Campaign mode 11 retains its separate C400/C401 admission.
+`dreamcast/tests/practice_effect_capture.c` exercises the real manager
+with controlled scheduler and device boundaries.
+
+Before selecting the profile, compile the retained C604/C605 packet writers
+and rebuild the resident and fixed packages together with their typed
+member imports. Stage the matched private effect textures and validate the
+authored traversal. Conditional effects and simultaneous drawable slots
+are deliberately unqualified.
+
 ## C606–C608 game entries
 
 For native effects using `SCRATCHPAD_ADDR`, the resident `ex3d.c` already

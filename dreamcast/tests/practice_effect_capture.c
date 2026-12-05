@@ -1,0 +1,155 @@
+/* Focused SH-4 simulator control: use the real manager and drive its
+ * scheduler, geometry and display boundaries without a disc. */
+#define DOTR_DCO_STOCK_PILOT
+#define DOTR_DCO_SHARED_WINDOW
+#define DOTR_DREAMCAST_PRACTICE_CLASH
+#include "../../src/battle/szeffect.c"
+
+volatile unsigned checks, failures;
+static unsigned mode, stale, depth, pushes, pops, invoked, before, after;
+static unsigned added_on_close, closed, phase, expected_slot, expected_card;
+static int play_status, play_result, before_status, after_status;
+#define CHECK(x) do { ++checks; if (!(x)) ++failures; } while (0)
+
+static Entry_001F40D0 *slot(unsigned i) { return SLOTS_AS(Entry_001F40D0) + i; }
+static void book(unsigned i, unsigned card, unsigned kind) {
+    *slot(i) = (Entry_001F40D0){ .kind = kind, .target = card, .model = 23, .motion = 39 };
+}
+
+static int begin(void *, unsigned, unsigned);
+static int finish(void *, unsigned, unsigned, int);
+static _Noreturn __attribute__((noipa)) void done(void) { for (;;) { } }
+static const dotr_campaign_effect_capture_t capture = { begin, finish, NULL };
+
+static int begin(void *context, unsigned i, unsigned card) {
+    (void)context;
+    ++before;
+    CHECK(depth == 1 && phase == 0 && i == expected_slot && card == expected_card);
+    CHECK((mode == 1 ? dotr_practice_effects_draw(&capture) : dotr_campaign_effects_draw(&capture)) == -EBUSY);
+    if (!before_status)
+        phase = 1;
+    return before_status;
+}
+static int finish(void *context, unsigned i, unsigned card, int status) {
+    (void)context;
+    ++after;
+    CHECK(depth == 1 && phase == 2 && i == expected_slot && card == expected_card);
+    CHECK(status == play_status);
+    phase = 0;
+    return after_status;
+}
+
+s64 SzGame_GetMode(s32 which) { CHECK(which == 1); return mode; }
+void RhGeom_PushMatrix(s32 n) { CHECK(n == 0 && depth == 1); ++pushes; }
+void RhGeom_PopMatrix(void) { CHECK(depth == 1); ++pops; }
+void dotr_shared_effect_draw_scope(int entering) {
+    depth += entering ? 1u : -1u;
+    CHECK(depth == (unsigned)entering);
+}
+void dotr_pilot_service_closes(void) {
+    if (added_on_close) {
+        book(3, added_on_close, 1);
+        added_on_close = 0;
+    }
+}
+int dotr_pilot_matches(unsigned i, unsigned card) {
+    return i != stale && card == slot(i)->target;
+}
+int dotr_pilot_is_owned(unsigned i) { return slot(i)->kind != 0; }
+int dotr_pilot_is_closing(unsigned i) { (void)i; return 0; }
+int dotr_pilot_invoke(unsigned i, int32_t flags, int32_t *out) {
+    CHECK(phase == 1 && i == expected_slot);
+    CHECK(flags == (slot(i)->noLoad ? -2 : slot(i)->reload ? -3 : -1));
+    CHECK(SzEffect_GetTarget() == 23 && SzEffect_GetFrom() == 39);
+    *out = play_result;
+    ++invoked;
+    phase = 2;
+    return play_status;
+}
+int dotr_pilot_close(unsigned i, int completion) {
+    CHECK(i == expected_slot && completion == 1 && !slot(i)->kind);
+    ++closed;
+    return 0;
+}
+_Noreturn void dotr_pilot_fault(int group, int card, int status) {
+    (void)group; (void)card; (void)status;
+    CHECK(0);
+    done();
+}
+
+#define UNUSED_CALL(name, ret, args) ret name args { CHECK(0); return 0; }
+UNUSED_CALL(SzModel_GetAnim, s8, (s32 i))
+UNUSED_CALL(SzModel_GetAnimDir, s64, (s32 i))
+UNUSED_CALL(SzModel_GetAnimParam, s8, (s32 i, s32 n))
+UNUSED_CALL(SzModel_GetAnimFrame, f32, (s32 i))
+UNUSED_CALL(SzModel_GetAnimFrameMax, s32, (s32 i, s32 n))
+UNUSED_CALL(SzModel_SetAnimSpeed, s32, (s32 i, f32 n))
+UNUSED_CALL(SzModel_SetAnimIntrReverse, s32, (s32 i))
+UNUSED_CALL(SzModel_SetAnimIntrParam, s32, (s32 i, s32 n, s32 k))
+UNUSED_CALL(SzModel_SetAnimIntr, s32, (s32 i, s32 n))
+UNUSED_CALL(SzModel_SetStoneFlag, s32, (s32 i, s64 n))
+UNUSED_CALL(SzModel_SetMotionDelay, s32, (s32 i, s8 n))
+UNUSED_CALL(SzModel_SetAnimFrame, s32, (s32 i, f32 n))
+UNUSED_CALL(SzView_FreeRequest, s32, (s32 a, s32 b))
+UNUSED_CALL(SzView_ReqCamera, s32, (s32 a, s32 b, s32 c, s32 d, s32 e, void *p))
+UNUSED_CALL(SzDuel_GetUnitModelID, s32, (s32 side, s32 unit))
+UNUSED_CALL(SzDuel_GetUnit, s32, (s32 side, s32 unit))
+UNUSED_CALL(SzBattle_InqEntry, s32, (s32 index))
+UNUSED_CALL(SzDuel_GetPlayMotion, s32, (s32 a, s32 b, s32 c, s32 d, s32 e, s32 f, s32 g))
+UNUSED_CALL(func_0019A5C8, s32, (void))
+
+int main(void) {
+    stale = 24;
+    mode = 1;
+    CHECK(dotr_practice_effects_draw(NULL) == -EINVAL);
+    CHECK(dotr_campaign_effects_draw(&capture) == -ENOTSUP);
+    book(0, 604, 1);
+    book(23, 513, 1);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    book(23, 605, 1);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    book(23, 605, 2);
+    stale = 23;
+    CHECK(dotr_practice_effects_draw(&capture) == -ESTALE);
+    stale = 24;
+    slot(23)->source = 1;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    slot(23)->source = 0;
+    CHECK(!before && !after && !invoked && !pushes && !pops && !depth && !slot(0)->time);
+    added_on_close = 513;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    CHECK(!before && !invoked && !pushes && !depth);
+    book(3, 0, 0);
+    expected_slot = 0;
+    expected_card = 604;
+    before_status = -ENOSPC;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOSPC);
+    CHECK(before == 1 && !after && !invoked && !slot(0)->time);
+    before_status = 0;
+    play_status = -EIO;
+    CHECK(dotr_practice_effects_draw(&capture) == -EIO);
+    CHECK(before == 2 && after == 1 && invoked == 1 && !slot(0)->time);
+    play_status = 0;
+    after_status = -ENOSPC;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOSPC && slot(0)->time == 1);
+    after_status = 0;
+    play_result = 8;
+    slot(0)->noLoad = 1;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && slot(0)->kind == 2 && slot(0)->time == 2);
+    book(23, 605, 1);
+    expected_slot = 23;
+    expected_card = 605;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && !slot(23)->kind && closed == 1);
+    book(0, 0, 0);
+    mode = 11;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    book(17, 604, 1);
+    CHECK(dotr_campaign_effects_draw(&capture) == -ENOTSUP);
+    book(17, 400, 1);
+    expected_slot = 17;
+    expected_card = 400;
+    CHECK(dotr_campaign_effects_draw(&capture) == 0 && closed == 2);
+    CHECK(before == 6 && after == 5 && invoked == 5 && pushes == pops && !depth && !phase);
+    done();
+    return 0;
+}
