@@ -7,6 +7,9 @@
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "practice_c604_numeral.h"
 #include "practice_c605_flakes.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+#include "practice_c513.h"
+#endif
 #include "dreamcast/campaign_effect_draw.h"
 #endif
 
@@ -51,6 +54,9 @@ static struct {
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     uint32_t clash_generation;
     pvr_poly_hdr_t numeral, glow[DOTR_C604_QUAD_COUNT];
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    pvr_poly_hdr_t terrain_spark;
+#endif
     dotr_practice_c605_materials_t defeat;
 #endif
 } room;
@@ -84,6 +90,10 @@ typedef struct {
     dotr_duel_effect_palette_t *palette;
     float x, y;
     unsigned active_card;
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    unsigned slot, terrain_invocations;
+    dotr_practice_c513_t terrain;
+#endif
     union {
         dotr_practice_c604_numeral_t c604;
         dotr_practice_c605_flakes_t c605;
@@ -106,6 +116,10 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
     int status = dotr_practice_c604_numeral_bind(&room.numeral, media->numerals);
     for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i)
         status = dotr_practice_c604_glow_bind(&room.glow[i], i, surfaces[i]);
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    if(!status)
+        status = dotr_practice_glow_depth_spark_bind(&room.terrain_spark, media->sparks);
+#endif
     if(!status)
         status = dotr_practice_c605_flakes_bind(&room.defeat, &media->effects[DOTR_DUEL_FX_SURFACE_DEFEAT]);
     if(!status)
@@ -116,6 +130,21 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
 static int clash_before(void *context, unsigned slot, unsigned card) {
     (void)slot;
     clash_frame_t *frame = context;
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    if(card == 513) {
+        if(frame->active_card || frame->terrain_invocations == 2)
+            return -ENOTSUP;
+        const int status = dotr_practice_c513_open(&frame->terrain);
+        if(status < 0)
+            return status;
+        ++frame->terrain_invocations;
+        frame->slot = slot;
+        frame->active_card = card;
+        return 0;
+    }
+    if(frame->terrain_invocations)
+        return -ENOTSUP;
+#endif
     if(frame->active_card || (card != 604 && card != 605))
         return -ENOTSUP;
     int status;
@@ -150,6 +179,12 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     clash_frame_t *frame = context;
     if(frame->active_card != card)
         return -ESTALE;
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    if(card == 513) {
+        frame->active_card = 0;
+        return dotr_practice_c513_close(&frame->terrain, slot == frame->slot ? invoke_status : -ESTALE);
+    }
+#endif
     frame->active_card = 0;
     return card == 604 ? dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status) :
                          dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
@@ -178,7 +213,18 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
     const dotr_campaign_effect_capture_t capture = {
         .before = clash_before, .after = clash_after, .context = &frame,
     };
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    dotr_practice_c513_begin(&frame.terrain, frame.span, frame.x, frame.y);
+    int draw = dotr_practice_effects_draw(&capture);
+    if(draw == 0 && frame.terrain_invocations) {
+        draw = dotr_practice_c513_finish(&frame.terrain, room.glow, &room.terrain_spark);
+        if(draw == 0 && frame.terrain.count)
+            palette->terrain_tint = true;
+    }
+    return draw;
+#else
     return dotr_practice_effects_draw(&capture);
+#endif
 #else
     (void)spans; (void)anchors; (void)palette; (void)media;
     return SzEffect_IsUse2(-1, -1) ? -ENOTSUP : 0;

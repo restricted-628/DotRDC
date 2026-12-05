@@ -1,4 +1,26 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
+#include "dreamcast/c513_draw.h"
+
+typedef struct {
+    u16 x, y;
+    f32 w;
+} c513_corner_t;
+
+static unsigned project_c513(void *point, void *view, c513_corner_t *corner) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    u64 xyz;
+    f32 w;
+    if (!func_00205440(point, view, &xyz, &w))
+        return 0;
+    *corner = (c513_corner_t){(u16)xyz, (u16)(xyz >> 16), w};
+    return 1;
+}
+
+static unsigned c513_tint(u8 r, u8 g, u8 b, u8 gain) {
+    return r == 0x60 && g == 0xd0 && b == 0x70 && gain <= 128;
+}
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -196,6 +218,43 @@ static inline void b013_01E004E0_tag(Pk_b013_01E004E0 *p, s32 size, s32 flags, u
 }
 
 static s32 func_01E00460_c513(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
+    (void)id;
+    if (m->tex != 0x80001 || m->w != 32 || m->h != 32 || o->type != 1 ||
+        (o->flags & 0xf00000u) || !c513_tint(m->col.r, m->col.g, m->col.b, m->col.a)) {
+        dotr_practice_c513_quad(DOTR_C513_RADIAL0, NULL);
+        return 0;
+    }
+    Pk_b013_01E004E0 uv = {0};
+    func_00104DC0(&uv, m);
+    if (m->x != 176 || (m->y != 32 && m->y != 64)) {
+        dotr_practice_c513_quad(DOTR_C513_RADIAL0, NULL);
+        return 0;
+    }
+    const enum dotr_c513_material material = m->y == 32 ? DOTR_C513_RADIAL0 : DOTR_C513_RADIAL1;
+    c513_corner_t corners[9] = {0};
+    unsigned mask = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        Vec4f point = {o->c.x + o->v[i].x, o->c.y + o->v[i].y, o->c.z + o->v[i].z, 0};
+        mask |= project_c513(&point, cam->view, &corners[i]) << i;
+    }
+    mask |= project_c513(&o->c, cam->view, &corners[8]) << 8;
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned order[] = {2 * i + 1, i < 2 ? 2 : 6, i == 1 || i == 2 ? 4 : 0, 8};
+        dotr_c513_quad_t quad = {.gain = m->col.a};
+        unsigned visible = 1;
+        for (unsigned j = 0; j < 4; ++j) {
+            const unsigned at = order[j];
+            quad.x[j] = corners[at].x;
+            quad.y[j] = corners[at].y;
+            quad.view_w[j] = corners[at].w;
+            visible &= mask >> at;
+        }
+        if (visible)
+            dotr_practice_c513_quad(material, &quad);
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     s32 i;
     f32 z[4];
@@ -351,6 +410,7 @@ static s32 func_01E00460_c513(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         }
     }
     return 0;
+#endif
 }
 
 /* shape b013:01E010C0, 376 insns, 42 copies: 60-point spark sprite draw (sibling of b001:01E03860).
@@ -422,6 +482,41 @@ typedef struct {
 extern void c513_01E00080(Pkt_b013_01E010C0 *p, Src_b013_01E010C0 *s);
 
 static s32 func_01E01040_c513(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C0 *cam, s32 mode) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
+    (void)obj;
+    if (sp->flags != 1 || sp->uv.i.u != 176 || sp->uv.i.v != 64 ||
+        sp->uv.i.w != 32 || sp->uv.i.h != 32 ||
+        !c513_tint(sp->color.r, sp->color.g, sp->color.b, sp->color.a)) {
+        dotr_practice_c513_quad(DOTR_C513_SPARK, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 60; ++i) {
+        Pt_b013_01E010C0 *point = &sp->pts[i];
+        func_001036A0(point, mode);
+        dotr_c513_quad_t quad = {.gain = sp->color.a};
+        unsigned visible = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b013_01E010C0 p = {
+                j & 1 ? point->x + sp->r : point->x - sp->r,
+                j & 2 ? point->y - sp->r : point->y + sp->r,
+                point->z, 0,
+            };
+            c513_corner_t corner;
+            if (project_c513(&p, cam->view, &corner)) {
+                quad.x[j] = corner.x;
+                quad.y[j] = corner.y;
+                quad.view_w[j] = corner.w;
+                visible |= 1u << j;
+            }
+        }
+        if (visible == 15) {
+            const f32 *w = quad.view_w;
+            quad.order_key = func_001A23B0((w[0] + w[1] + w[2] + w[3]) / 4.0f);
+            dotr_practice_c513_quad(DOTR_C513_SPARK, &quad);
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_00103620(void *, s32);)
@@ -500,6 +595,7 @@ static s32 func_01E01040_c513(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         sp->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 typedef struct {
@@ -648,6 +744,37 @@ static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
 }
 
 static s32 func_01E018E0_c513(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E03860 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
+    (void)obj;
+    if (ring->flags != 0x20080000 || ring->u != 142 || ring->v != 0 ||
+        ring->w != 32 || ring->h != 64 ||
+        !c513_tint(ring->color.r, ring->color.g, ring->color.b, ring->color.a)) {
+        dotr_practice_c513_quad(DOTR_C513_RING, NULL);
+        return 0;
+    }
+    struct { c513_corner_t p[2]; unsigned visible; } pairs[30];
+    for (unsigned i = 0; i < 30; ++i) {
+        Vec_b001_01E03860 *inner = i ? &ring->in[i - 1] : &ring->p0;
+        Vec_b001_01E03860 *outer = i ? &ring->out[i - 1] : &ring->p1;
+        const unsigned a = project_c513(inner, cam->view, &pairs[i].p[0]);
+        const unsigned b = project_c513(outer, cam->view, &pairs[i].p[1]);
+        pairs[i].visible = a & b;
+    }
+    for (unsigned i = 0; i < 30; ++i) {
+        const unsigned next = i == 29 ? 0 : i + 1;
+        if (pairs[i].visible && pairs[next].visible) {
+            const c513_corner_t *a = pairs[i].p, *b = pairs[next].p;
+            const dotr_c513_quad_t quad = {
+                .x = {a[0].x, a[1].x, b[0].x, b[1].x},
+                .y = {a[0].y, a[1].y, b[0].y, b[1].y},
+                .view_w = {a[0].w, a[1].w, b[0].w, b[1].w},
+                .gain = ring->color.a,
+            };
+            dotr_practice_c513_quad(DOTR_C513_RING, &quad);
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00104540(void *, void *, s32);
@@ -719,6 +846,7 @@ static s32 func_01E018E0_c513(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
         ring->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 typedef struct V4_b000_01E032C0 {
@@ -838,6 +966,35 @@ typedef struct {
 } Cam_b000_01E03420;
 
 static s32 func_01E01F30_c513(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
+    (void)obj;
+    if (spr->flags != 0x80001 || spr->rect.i.u != 142 || spr->rect.i.v != 0 ||
+        spr->rect.i.w != 34 || spr->rect.i.h != 64 ||
+        !c513_tint(spr->color.r, spr->color.g, spr->color.b, spr->color.a)) {
+        dotr_practice_c513_quad(DOTR_C513_ROTATED, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 64; ++i) {
+        f32 matrix[16];
+        func_0020C630(matrix, &spr->rot[i]);
+        dotr_c513_quad_t quad = {.gain = spr->color.a};
+        unsigned visible = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b000_01E03420 point;
+            c513_corner_t corner;
+            func_0020CDD0(&point, matrix, &spr->p[j]);
+            if (project_c513(&point, cam->view, &corner)) {
+                quad.x[j] = corner.x;
+                quad.y[j] = corner.y;
+                quad.view_w[j] = corner.w;
+                visible |= 1u << j;
+            }
+        }
+        if (visible == 15)
+            dotr_practice_c513_quad(DOTR_C513_ROTATED, &quad);
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     s32 n[1];
@@ -916,6 +1073,7 @@ static s32 func_01E01F30_c513(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420
         spr->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 /* shape c513:01E02540 (c513), 476 insns, 1 copy */
@@ -1050,7 +1208,11 @@ static s32 func_01E02540_c513(s32 arg0, s32 code) {
         if (g->code == 1) {
             func_001F5970(g->model, 1);
         }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
+        tex = 0;
+#else
         func_00103260(&tex, 0xF);
+#endif
         g->spark.texture = tex;
         g->spark.size = 1.5f;
         for (i = 0; i < 60; i++) {

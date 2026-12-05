@@ -700,43 +700,71 @@ static inline void restart_001F40D0(s32 model, s32 loop) {
 #ifdef DOTR_DCO_STOCK_PILOT
 enum effect_capture_route { CAPTURE_CAMPAIGN, CAPTURE_PRACTICE };
 
+struct practice_capture_plan {
+    u32 drawable;
+    u32 defeat;
+    unsigned terrain;
+};
+
 static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
                               enum effect_capture_route route) {
     if (entry->kind != 1 && entry->kind != 2)
         return 0;
     const unsigned first = route == CAPTURE_CAMPAIGN ? 400 : 604;
-    if (entry->source != 0 || (entry->target != first && entry->target != first + 1))
+    int supported = entry->target == first || entry->target == first + 1;
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    supported |= route == CAPTURE_PRACTICE && entry->target == 513;
+#endif
+    if (entry->source != 0 || !supported)
         return -ENOTSUP;
     return dotr_pilot_matches(slot, entry->target) ? 0 : -ESTALE;
 }
 
-static int check_effect_capture(enum effect_capture_route route) {
+static int check_effect_capture(enum effect_capture_route route, struct practice_capture_plan *plan) {
     EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
     if (SzGame_GetMode(1) != (route == CAPTURE_CAMPAIGN ? 11 : 1))
         return -ENOTSUP;
     const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
-    unsigned drawable = 0;
+    unsigned clash = 0, terrain = 0, drawable = 0;
     for (unsigned i = 0; i < 24; ++i) {
         const int status = check_capture_slot(&entry[i], i, route);
         if (status)
             return status;
-        /* This profile only covers the sequential clash/defeat route.
-         * Ending slots may still be held. Multiple drawable bodies would
-         * need a combined order and palette contract before admission. */
-        if (route == CAPTURE_PRACTICE && entry[i].kind == 1 && ++drawable > 1)
-            return -ENOTSUP;
+        if (route != CAPTURE_PRACTICE || (entry[i].kind != 1 && entry[i].kind != 2))
+            continue;
+        /* Terrain has its own ordered batch and palette. It may hold two
+         * slots but must not share the frame with clash, even while ending. */
+        if (entry[i].target == 513) {
+            if (clash || ++terrain > 2)
+                return -ENOTSUP;
+        } else {
+            if (terrain)
+                return -ENOTSUP;
+            ++clash;
+        }
+        if (entry[i].kind == 1) {
+            if (++drawable > (terrain ? 2u : 1u))
+                return -ENOTSUP;
+            if (plan) {
+                plan->drawable |= 1u << i;
+                if (entry[i].target == 605)
+                    plan->defeat |= 1u << i;
+            }
+        }
     }
+    if (plan)
+        plan->terrain = terrain;
     return 0;
 }
 
 int dotr_campaign_effects_check(void) {
-    return check_effect_capture(CAPTURE_CAMPAIGN);
+    return check_effect_capture(CAPTURE_CAMPAIGN, NULL);
 }
 
 static int draw_effect_group(s32 group, const dotr_campaign_effect_capture_t *capture,
                              enum effect_capture_route route) {
     int capture_status = 0;
-    int practice_invoked = 0;
+    struct practice_capture_plan practice = {0};
 #else
 /* Runs and draws the effects of draw group `group`. */
 void SzEffect_Draw(s32 group) {
@@ -783,7 +811,7 @@ void SzEffect_Draw(s32 group) {
 #ifdef DOTR_DCO_STOCK_PILOT
     dotr_pilot_service_closes();
     if (capture && route == CAPTURE_PRACTICE &&
-        (capture_status = check_effect_capture(route)) != 0) {
+        (capture_status = check_effect_capture(route, &practice)) != 0) {
 #ifdef DOTR_DCO_SHARED_WINDOW
         dotr_shared_effect_draw_scope(0);
 #endif
@@ -818,14 +846,19 @@ void SzEffect_Draw(s32 group) {
         if (dotr_pilot_is_closing(i)) continue;
         const unsigned card = entry->target;
         if (capture) {
-            if (route == CAPTURE_PRACTICE && practice_invoked) {
-                capture_status = -ENOTSUP;
-                break;
+            if (route == CAPTURE_PRACTICE) {
+                const u32 bit = 1u << i;
+                const unsigned selected = practice.terrain ? 513u : (practice.defeat & bit) ? 605u : 604u;
+                /* A close/invoke callback must not let a new body bypass
+                 * the full-set admission and the selected frame batch. */
+                if (!(practice.drawable & bit) || card != selected) {
+                    capture_status = -ENOTSUP;
+                    break;
+                }
             }
             capture_status = capture->before(capture->context, i, card);
             if (capture_status)
                 break;
-            practice_invoked = route == CAPTURE_PRACTICE;
         }
         SzEffect_SetTarget(entry->model);
         SzEffect_SetFrom(entry->motion);
@@ -1005,7 +1038,7 @@ static int capture_effect_group(enum effect_capture_route route,
         return -EINVAL;
     if (drawing)
         return -EBUSY;
-    const int status = check_effect_capture(route);
+    const int status = check_effect_capture(route, NULL);
     if (status)
         return status;
     drawing = 1;

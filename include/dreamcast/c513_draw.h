@@ -1,0 +1,25 @@
+#ifndef DOTR_C513_DRAW_H
+#define DOTR_C513_DRAW_H
+
+#include <stdint.h>
+
+enum dotr_c513_material {
+    DOTR_C513_SPARK,
+    DOTR_C513_RING,
+    DOTR_C513_RADIAL0,
+    DOTR_C513_RADIAL1,
+    DOTR_C513_ROTATED,
+};
+
+typedef struct {
+    uint16_t x[4], y[4];
+    float view_w[4];
+    uint32_t order_key;
+    uint8_t gain;
+} dotr_c513_quad_t;
+
+/* Emits one accepted quad, in source TL/TR/BL/BR order. Ring corners
+ * use the source's inner/outer pair order. NULL refuses the draw. */
+void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_quad_t *quad);
+
+#endif

@@ -3,11 +3,15 @@
 #define DOTR_DCO_STOCK_PILOT
 #define DOTR_DCO_SHARED_WINDOW
 #define DOTR_DREAMCAST_PRACTICE_CLASH
+#ifndef DOTR_TEST_CLASH_ONLY
+#define DOTR_DREAMCAST_PRACTICE_C513
+#endif
 #include "../../src/battle/szeffect.c"
 
 volatile unsigned checks, failures;
 static unsigned mode, stale, depth, pushes, pops, invoked, before, after;
 static unsigned added_on_close, closed, phase, expected_slot, expected_card;
+static unsigned next_terrain_slot = 24, added_on_invoke;
 static int play_status, play_result, before_status, after_status;
 #define CHECK(x) do { ++checks; if (!(x)) ++failures; } while (0)
 
@@ -36,6 +40,10 @@ static int finish(void *context, unsigned i, unsigned card, int status) {
     CHECK(depth == 1 && phase == 2 && i == expected_slot && card == expected_card);
     CHECK(status == play_status);
     phase = 0;
+    if (card == 513 && next_terrain_slot < 24) {
+        expected_slot = next_terrain_slot;
+        next_terrain_slot = 24;
+    }
     return after_status;
 }
 
@@ -64,6 +72,10 @@ int dotr_pilot_invoke(unsigned i, int32_t flags, int32_t *out) {
     *out = play_result;
     ++invoked;
     phase = 2;
+    if (added_on_invoke) {
+        book(20, added_on_invoke, 1);
+        added_on_invoke = 0;
+    }
     return play_status;
 }
 int dotr_pilot_close(unsigned i, int completion) {
@@ -150,6 +162,38 @@ int main(void) {
     expected_card = 400;
     CHECK(dotr_campaign_effects_draw(&capture) == 0 && closed == 2);
     CHECK(before == 6 && after == 5 && invoked == 5 && pushes == pops && !depth && !phase);
+
+    book(4, 513, 1);
+    book(21, 513, 1);
+    CHECK(dotr_campaign_effects_draw(&capture) == -ENOTSUP);
+    mode = 1;
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+    book(22, 513, 2);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    book(22, 604, 2);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP);
+    book(22, 0, 0);
+    stale = 21;
+    CHECK(dotr_practice_effects_draw(&capture) == -ESTALE && invoked == 5);
+    stale = 24;
+    added_on_close = 605;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
+    CHECK(!depth && !slot(4)->time && !slot(21)->time);
+    book(3, 0, 0);
+    expected_slot = 4;
+    expected_card = 513;
+    next_terrain_slot = 21;
+    play_result = 0;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == 7);
+    CHECK(slot(4)->time == 1 && slot(21)->time == 1 && next_terrain_slot == 24);
+    expected_slot = 4;
+    added_on_invoke = 604;
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
+    CHECK(slot(4)->time == 2 && slot(21)->time == 1 && !slot(20)->time);
+#else
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
+#endif
+    CHECK(pushes == pops && !depth && !phase);
     done();
     return 0;
 }

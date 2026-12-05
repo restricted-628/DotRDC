@@ -19,8 +19,9 @@ int dotr_campaign_effects_check(void);
 int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture);
 
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
-/* Mode 1 admits only C604/C605, with at most one drawable slot per frame.
- * The profile must be linked and packaged with the typed draw gates. */
+/* Mode 1 admits one drawable C604/C605 slot, or up to two C513 slots
+ * with DOTR_DREAMCAST_PRACTICE_C513, never mixed. The profile must be
+ * linked and packaged with the typed draw gates. */
 int dotr_practice_effects_draw(const dotr_campaign_effect_capture_t *capture);
 #endif
 

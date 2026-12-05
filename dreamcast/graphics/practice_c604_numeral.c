@@ -116,8 +116,8 @@ static const glow_layout_t layout[DOTR_C604_QUAD_COUNT] = {
     [DOTR_C604_QUAD_SLASH] = {64, 64, 1, true, false, 0.5f, 0.5f, 33.5f, 63.5f},
 };
 
-int dotr_practice_c604_glow_bind(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind kind,
-                                 const pvr_txr_surface_t *surface) {
+static int bind_glow(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind kind,
+                     const pvr_txr_surface_t *surface, bool scene_depth) {
     if(!out || !surface || (unsigned)kind >= DOTR_C604_QUAD_COUNT)
         return -EINVAL;
     const glow_layout_t *view = &layout[kind];
@@ -132,7 +132,7 @@ int dotr_practice_c604_glow_bind(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind k
                     view->point ? PVR_FILTER_NONE : PVR_FILTER_BILINEAR);
     c.gen.culling = PVR_CULLING_NONE;
     c.gen.fog_type = PVR_FOG_DISABLE;
-    c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    c.depth.comparison = scene_depth ? PVR_DEPTHCMP_GEQUAL : PVR_DEPTHCMP_ALWAYS;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     c.blend.src = PVR_BLEND_SRCALPHA;
     c.blend.dst = PVR_BLEND_ONE;
@@ -140,6 +140,15 @@ int dotr_practice_c604_glow_bind(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind k
     c.txr.uv_clamp = PVR_UVCLAMP_UV;
     pvr_poly_compile(out, &c);
     return 0;
+}
+
+int dotr_practice_c604_glow_bind(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind kind,
+                                 const pvr_txr_surface_t *surface) {
+    return bind_glow(out, kind, surface, false);
+}
+
+int dotr_practice_glow_depth_spark_bind(pvr_poly_hdr_t *out, const pvr_txr_surface_t *surface) {
+    return bind_glow(out, DOTR_C604_QUAD_SPARK, surface, true);
 }
 
 int dotr_practice_c604_spark_bind(pvr_poly_hdr_t *out, const pvr_txr_surface_t *surface) {
@@ -195,15 +204,22 @@ void dotr_practice_c604_glow(enum dotr_c604_glow_kind kind, const dotr_c604_spar
     capture->quad_next -= stride;
     ++capture->quads[slot];
     pvr_vertex_t *vertices = (void *)capture->quad_next;
+    dotr_practice_glow_vertices(vertices, kind, quad, NULL, capture->origin_x, capture->origin_y);
+}
+
+void dotr_practice_glow_vertices(pvr_vertex_t vertices[4], enum dotr_c604_glow_kind kind,
+                                  const dotr_c604_spark_t *quad, const float view_w[4],
+                                  float origin_x, float origin_y) {
+    const glow_layout_t *view = &layout[kind];
     const unsigned gain = (quad->gain * 255 + 64) >> 7;
     for(unsigned j = 0; j < 4; ++j) {
         const bool right = j & (view->flip_v ? 2 : 1);
         const bool bottom = view->flip_v ? !(j & 1) : !!(j & 2);
         vertices[j] = (pvr_vertex_t){
             .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = quad->x[j] * 0x1p-4f - capture->origin_x,
-            .y = quad->y[j] * 0x1p-4f - capture->origin_y,
-            .z = 0xffffff * 0x1p-24f,
+            .x = quad->x[j] * 0x1p-4f - origin_x,
+            .y = quad->y[j] * 0x1p-4f - origin_y,
+            .z = view_w ? 1.0f / view_w[j] : 0xffffff * 0x1p-24f,
             .u = (right ? view->u1 : view->u0) / view->width,
             .v = (bottom ? view->v1 : view->v0) / view->height,
             .argb = gain << 24 | 0xffffff,

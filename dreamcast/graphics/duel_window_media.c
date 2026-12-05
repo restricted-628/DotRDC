@@ -549,24 +549,44 @@ static unsigned tint_channel(unsigned texel, unsigned color) {
     return value > 255 ? 255 : value;
 }
 
+static int write_effect_tint(const dotr_duel_window_media_t *owner, unsigned start,
+                             unsigned r, unsigned g, unsigned b) {
+    uint32_t entries[SLASH_COUNT];
+    for(unsigned i = 0; i < SLASH_COUNT; ++i) {
+        const uint32_t src = owner->effect_palette[2 + i];
+        const unsigned red = tint_channel((src >> 16) & 255, r);
+        const unsigned green = tint_channel((src >> 8) & 255, g);
+        const unsigned blue = tint_channel(src & 255, b);
+        entries[i] = (src & 0xff000000) | red << 16 | green << 8 | blue;
+    }
+    return pvr_set_pal_entries(start, entries, SLASH_COUNT) < 0 ? (errno ? -errno : -EIO) : 0;
+}
+
 int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *owner,
                                                     const dotr_duel_effect_palette_t *palette) {
     if(!owner || !palette)
         return -EINVAL;
-    if(palette->slash && (!owner->with_glow || !owner->panel_palettes_active || palette->curse))
+    if((palette->slash || palette->terrain_tint) && (!owner->with_glow || !owner->panel_palettes_active))
         return -ENOTSUP;
-    const unsigned start = DOTR_DUEL_FX_PALETTE_BANK * 256 + SLASH_FIRST;
+    if(palette->slash && (palette->curse || palette->terrain_tint))
+        return -ENOTSUP;
+    const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
+    if(owner->terrain_palette_active != palette->terrain_tint) {
+        /* C513 finishes before the clash. Both use the same indexed views,
+         * with different RGB multipliers on the original palette. */
+        const unsigned start = base + DOTR_DUEL_SPARK_PALETTE_FIRST;
+        const int status = palette->terrain_tint ? write_effect_tint(owner, start, 0x60, 0xd0, 0x70) :
+            (pvr_set_pal_entries(start, owner->spark_palette, DOTR_DUEL_SPARK_COLORS) < 0 ?
+                (errno ? -errno : -EIO) : 0);
+        if(status < 0)
+            return status;
+        owner->terrain_palette_active = palette->terrain_tint;
+    }
+    const unsigned start = base + SLASH_FIRST;
     if(palette->slash) {
-        uint32_t entries[SLASH_COUNT];
-        for(unsigned i = 0; i < SLASH_COUNT; ++i) {
-            const uint32_t src = owner->effect_palette[2 + i];
-            const unsigned red = tint_channel((src >> 16) & 255, palette->rgb[0]);
-            const unsigned green = tint_channel((src >> 8) & 255, palette->rgb[1]);
-            const unsigned blue = tint_channel(src & 255, palette->rgb[2]);
-            entries[i] = (src & 0xff000000) | red << 16 | green << 8 | blue;
-        }
-        if(pvr_set_pal_entries(start, entries, SLASH_COUNT) < 0)
-            return errno ? -errno : -EIO;
+        const int status = write_effect_tint(owner, start, palette->rgb[0], palette->rgb[1], palette->rgb[2]);
+        if(status < 0)
+            return status;
     } else if(owner->slash_palette_active && owner->with_curse &&
               pvr_set_pal_entries(start, owner->curse_palette, SLASH_COUNT) < 0) {
         return errno ? -errno : -EIO;
@@ -620,7 +640,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_curse = false;
         owner->with_numerals = false;
         owner->with_sparks = false;
-        owner->with_glow = owner->slash_palette_active = false;
+        owner->with_glow = owner->slash_palette_active = owner->terrain_palette_active = false;
         owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;
         owner->generation = 0;

@@ -35,8 +35,12 @@ int dotr_practice_c604_capture_cards(dotr_practice_c604_numeral_t *capture,
 int dotr_practice_c604_spark_bind(pvr_poly_hdr_t *out, const pvr_txr_surface_t *surface);
 int dotr_practice_c604_capture_sparks(dotr_practice_c604_numeral_t *capture,
                                       const pvr_poly_hdr_t *material);
+void dotr_practice_glow_vertices(pvr_vertex_t vertices[4], enum dotr_c604_glow_kind kind,
+                                  const dotr_c604_spark_t *quad, const float view_w[4],
+                                  float origin_x, float origin_y);
 int dotr_practice_c604_glow_bind(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind kind,
                                  const pvr_txr_surface_t *surface);
+int dotr_practice_glow_depth_spark_bind(pvr_poly_hdr_t *out, const pvr_txr_surface_t *surface);
 int dotr_practice_c604_attach_glow(dotr_practice_c604_numeral_t *capture,
                                   enum dotr_c604_glow_kind kind, const pvr_poly_hdr_t *material);
 int dotr_practice_c604_attach_slash_palette(dotr_practice_c604_numeral_t *capture,
