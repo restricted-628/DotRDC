@@ -13,7 +13,10 @@ typedef struct {
 } starter_stats_asset_t;
 #include "campaign_starter_stats.generated.h"
 
-enum { STARTER_DIGITS, STARTER_GUIDANCE, STARTER_FIRST_NAME };
+enum {
+    STARTER_DIGITS, STARTER_GUIDANCE, STARTER_FIRST_NAME,
+    ALLEGIANCE_TOP = STARTER_FIRST_NAME + DOTR_STARTER_CARDS, ALLEGIANCE_BOTTOM,
+};
 
 
 static const dotr_model_extent_t *portrait_extent(unsigned row) {
@@ -69,11 +72,13 @@ static int prepare_label(dotr_campaign_starter_media_t *owner, void *staging, si
                          unsigned palette, dotr_model_verify_t verify) {
     const unsigned slot = owner->next_label;
     dotr_campaign_starter_tile_t *label = &owner->labels[slot];
-    const bool guidance = slot == STARTER_GUIDANCE;
-    const unsigned row = slot == STARTER_DIGITS ? UINT16_MAX :
-                         guidance ? UINT16_MAX : owner->offer.rows[slot - STARTER_FIRST_NAME];
+    static const uint16_t messages[DOTR_STARTER_LABELS] = {
+        [STARTER_GUIDANCE] = 0xff, [ALLEGIANCE_TOP] = 0x100, [ALLEGIANCE_BOTTOM] = 0x101,
+    };
+    const unsigned message = messages[slot];
     const starter_stats_asset_t *asset = NULL;
-    if(!guidance) {
+    if(!message) {
+        const unsigned row = slot == STARTER_DIGITS ? UINT16_MAX : owner->offer.rows[slot - STARTER_FIRST_NAME];
         for(size_t i = 0; i < sizeof(starter_stats_assets) / sizeof(*starter_stats_assets); ++i) {
             if(starter_stats_assets[i].row == row) {
                 asset = &starter_stats_assets[i];
@@ -85,13 +90,13 @@ static int prepare_label(dotr_campaign_starter_media_t *owner, void *staging, si
         label->shape = (dotr_campaign_label_shape_t){asset->width, asset->height,
                                                    asset->text_width, asset->text_height};
     } else {
-        const int status = dotr_campaign_label_shape(0xff, &label->shape);
+        const int status = dotr_campaign_label_shape(message, &label->shape);
         if(status < 0)
             return status;
     }
     if(!owner->transfer) {
-        const int status = guidance ?
-            dotr_campaign_label_begin(&owner->reader, 0xff, staging, capacity, verify, &owner->transfer) :
+        const int status = message ?
+            dotr_campaign_label_begin(&owner->reader, message, staging, capacity, verify, &owner->transfer) :
             dotr_model_begin(&owner->reader, "UI/CAMSTAT.AFS", STARTER_STATS_FILE_BYTES,
                              &asset->extent, staging, capacity, verify, &owner->transfer);
         if(status < 0)
@@ -138,6 +143,21 @@ int dotr_campaign_starter_stats_materials(const dotr_campaign_starter_media_t *o
         .leader = owner->labels[STARTER_FIRST_NAME + frame->slot],
         .leader_row = frame->row,
     };
+    return 0;
+}
+
+int dotr_campaign_allegiance_materials(const dotr_campaign_starter_media_t *owner,
+    const dotr_campaign_choice_materials_t *common, dotr_campaign_choice_materials_t *out) {
+    if(!owner || !common || !out)
+        return -EINVAL;
+    if(owner->next_label != DOTR_STARTER_LABELS || common->event != 0x2742)
+        return -ESTALE;
+    *out = *common;
+    out->event = 0x276a;
+    out->header[DOTR_CHOICE_TOP] = owner->labels[ALLEGIANCE_TOP].header;
+    out->shape[DOTR_CHOICE_TOP] = owner->labels[ALLEGIANCE_TOP].shape;
+    out->header[DOTR_CHOICE_BOTTOM] = owner->labels[ALLEGIANCE_BOTTOM].header;
+    out->shape[DOTR_CHOICE_BOTTOM] = owner->labels[ALLEGIANCE_BOTTOM].shape;
     return 0;
 }
 

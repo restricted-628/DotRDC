@@ -300,8 +300,16 @@ static int finish_capture(opening_frame_t *frame) {
     }
     if(status == 0 && after->choice.visible) {
         status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
+        const dotr_campaign_choice_materials_t *choices = frame->choices;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+        dotr_campaign_choice_materials_t allegiance;
+        if(status == 0 && after->choice.event == 0x276a) {
+            status = dotr_campaign_allegiance_materials(&world.starter, choices, &allegiance);
+            choices = &allegiance;
+        }
+#endif
         if(status == 0)
-            status = dotr_campaign_choice_append(&world.window_materials, frame->choices, &after->choice, &ui);
+            status = dotr_campaign_choice_append(&world.window_materials, choices, &after->choice, &ui);
     }
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     if(status == 0 && after->starter_stats.visible) {

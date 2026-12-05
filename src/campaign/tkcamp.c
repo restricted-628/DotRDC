@@ -754,11 +754,8 @@ static bool campaign_uses_stone(int scene, int event, int step) {
 }
 #endif
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
-    if(campaignMoveDone != 0)
-        return 0;
-    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+#ifdef DOTR_DREAMCAST
+static bool campaign_opening_event(unsigned event) {
     switch(event) {
     case 0x2724:
     case 0x2738:
@@ -767,11 +764,24 @@ int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     case 0x274c:
     case 0x2756:
+    case 0x2757:
+    case 0x2760:
+    case 0x276a:
 #endif
-        break;
+        return true;
     default:
-        return -ENOTSUP;
+        return false;
     }
+}
+#endif
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
+    if(campaignMoveDone != 0)
+        return 0;
+    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    if(!campaign_opening_event(event))
+        return -ENOTSUP;
     /* The campaign map, reward and large event-picture routes use
      * separate owners. Their live windows cannot enter this opening. */
     if(campaignWork.windowOpen || campaignWork.unk5472 || campaignWork.eventPictureState ||
@@ -787,6 +797,11 @@ int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     else if(event == 0x2756)
         status = dotr_campaign_starter_stats_capture(&out->starter_stats);
+    else if(event == 0x276a)
+        status = dotr_campaign_choice_capture(&out->choice);
+    else if((event == 0x2757 || event == 0x2760) &&
+            campaignWork.eventWindowState == 4 && campaignWork.eventWindowOpen == 0)
+        return 0;
 #endif
     else if(campaignWork.eventWindowState)
         return -ENOTSUP;
@@ -5282,12 +5297,7 @@ int dotr_campaign_capture_opening(dotr_campaign_stone_draw_t draw, void *context
         return 0;
     }
     const s16 event = D_00299E10_b.ticks;
-    if ((event != 0x2724 && event != 0x2738 && event != 0x2739 && event != 0x2742
-#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
-         && event != 0x274c && event != 0x2756
-#endif
-         ) ||
-        !campaign_uses_stone(CutSceneNumber, event, campaignWork.eventStep))
+    if (!campaign_opening_event(event) || !campaign_uses_stone(CutSceneNumber, event, campaignWork.eventStep))
         return -ENOTSUP;
     const int status = dotr_campaign_capture_stone(draw, context);
     if (status < 0)

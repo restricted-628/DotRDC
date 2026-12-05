@@ -5,7 +5,7 @@
 #include "campaign_window_draw.h"
 #include "duel_field_card_media.h"
 
-enum { DOTR_STARTER_LABELS = 2 + DOTR_STARTER_CARDS };
+enum { DOTR_STARTER_LABELS = 2 + DOTR_STARTER_CARDS + 2 };
 
 typedef struct {
     dotr_duel_field_card_media_t cards;
@@ -30,6 +30,11 @@ int dotr_campaign_starter_media_prepare(dotr_campaign_starter_media_t *owner,
 int dotr_campaign_starter_stats_materials(const dotr_campaign_starter_media_t *owner,
     const dotr_campaign_choice_materials_t *choice, const dotr_campaign_starter_stats_t *frame,
     dotr_campaign_starter_stats_materials_t *out);
+
+/* Borrow the same Start/Confirm binding. The two side labels stay
+ * resident with the full offer until the opening owner's final release. */
+int dotr_campaign_allegiance_materials(const dotr_campaign_starter_media_t *owner,
+    const dotr_campaign_choice_materials_t *common, dotr_campaign_choice_materials_t *out);
 
 /* Call only after retiring every world frame that sampled the offer. */
 int dotr_campaign_starter_media_close(dotr_campaign_starter_media_t *owner);
