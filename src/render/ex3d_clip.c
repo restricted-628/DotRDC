@@ -8,15 +8,49 @@ typedef struct Vec4_00205E70 {
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/matrix_math.h"
-
-/* Both retail edge temporaries are initialized from four zero words. */
-static const Vec4_00205E70 D_00293D60 = {0}, D_00293D70 = {0};
 #else
 extern Vec4_00205E70 D_00293D60;
 extern Vec4_00205E70 D_00293D70;
 #endif
 
 /* The normal of the surface through `count` points into `normal`. */
+#ifdef DOTR_DREAMCAST
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("Os", "fp-contract=off")))
+#endif
+s32 Ex3d_GetSurfaceNormal(s32 count, void *arg1, f32 *normal) {
+    normal[0] = 0.0f;
+    normal[1] = 0.0f;
+    normal[2] = 0.0f;
+    normal[3] = 0.0f;
+    if (count < 3)
+        return 0;
+
+    const Vec4_00205E70 *points = arg1;
+    const Vec4_00205E70 *end = points + count;
+    const Vec4_00205E70 *p0 = points;
+    const Vec4_00205E70 *p1 = points + 1;
+    const Vec4_00205E70 *p2 = points + 2;
+    for (s32 i = 0; i < count; ++i) {
+        /* Snapshot both edges before writing normal. Its output may alias
+         * the point array and the next iteration reads the updated points. */
+        const f32 ax = p1->x - p0->x, ay = p1->y - p0->y, az = p1->z - p0->z;
+        const f32 bx = p2->x - p1->x, by = p2->y - p1->y, bz = p2->z - p1->z;
+        normal[0] += ay * bz - az * by;
+        normal[1] += az * bx - ax * bz;
+        normal[2] += ax * by - ay * bx;
+        p0 = p1;
+        p1 = p2;
+        if (++p2 == end)
+            p2 = points;
+    }
+    normal[0] /= (f32)count;
+    normal[1] /= (f32)count;
+    normal[2] /= (f32)count;
+    RhGeom_NormalizeVector(normal);
+    return 1;
+}
+#else
 s32 Ex3d_GetSurfaceNormal(s32 count, void *arg1, f32 *normal) {
     Vec4_00205E70 *points = arg1;
     s32 i;
@@ -57,6 +91,8 @@ s32 Ex3d_GetSurfaceNormal(s32 count, void *arg1, f32 *normal) {
     RhGeom_NormalizeVector(normal);
     return 1;
 }
+
+#endif
 
 typedef struct Vec4_00206030 {
     f32 x, y, z, w;

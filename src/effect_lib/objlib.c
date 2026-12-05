@@ -1286,14 +1286,71 @@ union DotrMatrixAngles {
     int i[4];
 };
 #ifdef DOTR_DREAMCAST
-/* The EE call sites sign-extend each angle halfword before the JAL. */
-#define S_108950(a) SIN_COS_INRAD(unit, (s16)(a), 0)
-#define C_108950(a) SIN_COS_INRAD(unit, (s16)(a), 1)
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
+
+typedef struct {
+    f32 sine, cosine;
+} DotrPaintRotation;
+
+static DotrPaintRotation dotr_paint_rotation(s32 table, s16 angle) {
+    s32 degrees = angle;
+    if (degrees < 0 || degrees >= 360) {
+        degrees %= 360;
+        if (degrees < 0)
+            degrees += 360;
+    }
+
+    if (degrees < 90)
+        return (DotrPaintRotation){dotr_read_sine(table, degrees), dotr_read_sine(table, 90 - degrees)};
+    if (degrees < 180)
+        return (DotrPaintRotation){dotr_read_sine(table, 180 - degrees), -dotr_read_sine(table, degrees - 90)};
+    if (degrees < 270)
+        return (DotrPaintRotation){-dotr_read_sine(table, degrees - 180), -dotr_read_sine(table, 270 - degrees)};
+    return (DotrPaintRotation){-dotr_read_sine(table, 360 - degrees), dotr_read_sine(table, degrees - 270)};
+}
+
+/* The angle is a signed EE halfword. Access only the selected word. */
+static inline s16 dotr_paint_angle(const void *angles, s32 axis) {
+    s32 angle;
+    const s32 lane = axis == 2 ? 2 : 1 - axis;
+    __builtin_memcpy(&angle, (const u8 *)angles + lane * sizeof(angle), sizeof(angle));
+    return (s16)angle;
+}
+
+/* Only XYZ is defined by the rotation. Leave the caller's fourth lane alone. */
+static void dotr_paint_rotate_row(struct DotrPaintVector *row, s32 axis, DotrPaintRotation rotation) {
+    const f32 c = rotation.cosine, s = rotation.sine;
+    if (axis == 0) {
+        const f32 x = row->x, z = row->z;
+        row->x = x * c + z * -s;
+        row->z = x * s + z * c;
+    } else if (axis == 1) {
+        const f32 y = row->y, z = row->z;
+        row->y = y * c + z * s;
+        row->z = y * -s + z * c;
+    } else {
+        const f32 x = row->x, y = row->y;
+        row->x = x * c + y * s;
+        row->y = x * -s + y * c;
+    }
+}
+
+int MATRIX_XYZ_ININ33(void *row_v, void *v_v, int axis, int unit) {
+    if ((u32)axis < 3u)
+        dotr_paint_rotate_row(row_v, axis, dotr_paint_rotation(unit, dotr_paint_angle(v_v, axis)));
+    return 0;
+}
+
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 #else
 extern float func_00108030_b(int unit, short angle, int cosine);
 #define S_108950(a) func_00108030_b(unit, (a), 0)
 #define C_108950(a) func_00108030_b(unit, (a), 1)
-#endif
 
 /* Transforms one vector by the rotation of `axis`. */
 int MATRIX_XYZ_ININ33(void *row_v, void *v_v, int axis, int unit)
@@ -1328,6 +1385,7 @@ int MATRIX_XYZ_ININ33(void *row_v, void *v_v, int axis, int unit)
 }
 #undef S_108950
 #undef C_108950
+#endif
 
 typedef struct Vec4_00108BE0 {
     f32 x, y, z, w;
@@ -1527,6 +1585,29 @@ typedef struct Vec4_00109100 {
 } Vec4_00109100;
 
 /* Transforms a matrix's four rows by the rotation of `axis`. */
+#ifdef DOTR_DREAMCAST
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("Os", "fp-contract=off")))
+#endif
+s32 MATRIX_XYZ_ININ_4(u8 *matrix, void *vec, s32 axis, s32 unit) {
+    if ((u32)axis >= 3u)
+        return 0;
+
+    const s16 angle = dotr_paint_angle(vec, axis);
+    /* A table inside the output span observes each previous row's writes. */
+    const u32 row_address = (u32)matrix, table_address = (u32)unit;
+    const int separate = row_address >= table_address
+        ? row_address - table_address >= 91 * sizeof(f32)
+        : table_address - row_address >= 4 * sizeof(struct DotrPaintVector);
+    DotrPaintRotation rotation = dotr_paint_rotation(unit, angle);
+    for (s32 i = 0; i < 4; ++i) {
+        if (i && !separate)
+            rotation = dotr_paint_rotation(unit, angle);
+        dotr_paint_rotate_row((void *)(matrix + i * sizeof(struct DotrPaintVector)), axis, rotation);
+    }
+    return 0;
+}
+#else
 s32 MATRIX_XYZ_ININ_4(u8 *matrix, void *vec, s32 axis, s32 unit) {
     Vec4_00109100 v = *(Vec4_00109100 *)vec;
 
@@ -1536,6 +1617,8 @@ s32 MATRIX_XYZ_ININ_4(u8 *matrix, void *vec, s32 axis, s32 unit) {
     MATRIX_XYZ_ININ33(matrix + 0x30, &v, axis, unit);
     return 0;
 }
+
+#endif
 
 /* Sets up a two-colour line primitive from colours `c0` and `c1`. */
 s32 PAINT__2G_SET_IN(void *prim, void *c0, void *c1) {

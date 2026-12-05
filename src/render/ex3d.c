@@ -345,6 +345,50 @@ void Ex3d_GetPointOnScreen(void *out, f32 fparg0, f32 fparg1) {
     RhGeom_MulMatrixVector(vector, matrix, vector);
 }
 
+#if defined(DOTR_DREAMCAST)
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
+
+static f32 sample_projection_row(const f32 matrix[4][4], const f32 vector[4], int row) {
+    f32 value = matrix[0][row] * vector[0] + matrix[1][row] * vector[1];
+    value = value + matrix[2][row] * vector[2];
+    return value + matrix[3][row] * vector[3];
+}
+
+static inline __attribute__((always_inline)) void sample_view_point(void *point, f32 bias, f32 vector[4], f32 projection[4][4]) {
+    f32 world_view[4][4];
+    RhView_GetWorldViewMatrix(world_view);
+    RhView_GetViewScreenMatrix(projection);
+    ((f32 *)point)[3] = 1.0f;
+    RhGeom_MulMatrixVector(vector, world_view, point);
+    vector[2] -= bias;
+}
+
+s32 Ex3d_GetSampleZ(void *point, f32 bias) {
+    f32 vector[4], projection[4][4];
+    sample_view_point(point, bias, vector, projection);
+    const f32 w = sample_projection_row(projection, vector, 3);
+    if (w <= 0.0f)
+        return 0xFFFFF6;
+
+    const f32 z = sample_projection_row(projection, vector, 2);
+    if (z <= 0.0f)
+        return 0;
+    return func_001A23B0(z / w);
+}
+
+f32 Ex3d_GetSampleW(void *point, f32 bias) {
+    f32 vector[4], projection[4][4];
+    sample_view_point(point, bias, vector, projection);
+    return sample_projection_row(projection, vector, 3);
+}
+
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+#else
 /* The GS depth of point `point` (moved by `bias`). */
 s32 Ex3d_GetSampleZ(void *point, f32 bias) {
     f32 vector[4];
@@ -380,3 +424,4 @@ f32 Ex3d_GetSampleW(void *point, f32 bias) {
     RhGeom_MulMatrixVector(vector, matrix2, vector);
     return vector[3];
 }
+#endif
