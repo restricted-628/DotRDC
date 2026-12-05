@@ -96,7 +96,19 @@ void SzSound_Term(void) {
         if(!SD_iStopAutoDMA()) return; /* keep ownership on failed stop */
 #endif
 #ifdef DOTR_DC_SFX_BANKS
-        if(!dotr_sfx_device_clear()) return;
+#ifdef DOTR_DC_SFX_RING_WORKER
+        if(dotr_sfx_quiesce()<0) return;
+        if(dotr_stage_hold_prefill(1)<0) {
+            dotr_stage_hold_prefill(0);
+            return;
+        }
+#endif
+        if(!dotr_sfx_device_clear()) {
+#ifdef DOTR_DC_SFX_RING_WORKER
+            dotr_stage_hold_prefill(0);
+#endif
+            return;
+        }
 #endif
         SD_Term();
         state->flags.active = 0;
@@ -156,12 +168,24 @@ int dotr_sound_movie_enter(void) {
     if(dotr_sfx_cloud_quiesce()<0) return -1;
 #endif
     if(dotr_sfx_quiesce()<0) return -1;
+#ifdef DOTR_DC_SFX_RING_WORKER
+    if(dotr_stage_hold_prefill(1)<0) {
+        int error=errno;
+        dotr_stage_hold_prefill(0);
+        errno=error;
+        return -1;
+    }
+#endif
 #ifdef DOTR_DC_ADX_BGM
     if(soundOutRelated.active) {
         /* Only the checked BGM owner may retire its callbacks and source. */
         errno=0;
         if(!SD_iStopAutoDMA()) {
-            if(!errno) errno=EIO;
+            int error=errno ? errno : EIO;
+#ifdef DOTR_DC_SFX_RING_WORKER
+            dotr_stage_hold_prefill(0);
+#endif
+            errno=error;
             return -1;
         }
     }
@@ -181,6 +205,9 @@ int dotr_sound_movie_enter(void) {
 
 void dotr_sound_movie_leave(void) {
 #if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
+#ifdef DOTR_DC_SFX_RING_WORKER
+    if(movie_sound_held) dotr_stage_hold_prefill(0);
+#endif
 #ifdef DOTR_DC_ADX_BGM
     dotr_bgm_suspend(0);
 #endif

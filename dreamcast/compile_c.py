@@ -52,6 +52,8 @@ def run():
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--flycast-bank-reuse",action="store_true",
                         help="enable same-owner monster SFB reload on the qualified Flycast mixer")
+    parser.add_argument("--flycast-monster-pool",action="store_true",
+                        help="enable checked full-length monster and stage-7 SYSTEM0 cues on the qualified Flycast mixer")
     parser.add_argument("--flycast-cloud-sfx",action="store_true",
                         help="enable the checked cloud-pair provider on the qualified Flycast mixer")
     parser.add_argument("--original-disc", type=Path, help="original cooked US ISO for the retail LBA namespace")
@@ -69,6 +71,15 @@ def run():
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
     if args.flycast_cloud_sfx:
         compile_flags.append("-DDOTR_DC_FLYCAST_CLOUD_SFX")
+    monster_flags = []
+    if args.flycast_monster_pool:
+        if not (args.kos_base and args.flycast_bank_reuse):
+            parser.error("--flycast-monster-pool requires --kos-base and --flycast-bank-reuse")
+        monster_flags = ["-DDOTR_DC_FLYCAST_BANK_REUSE",
+                         "-DDOTR_DC_FLYCAST_MONSTER_SFX",
+                         "-DDOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE",
+                         "-DDOTR_DC_FLYCAST_MONSTER_POOL"]
+        compile_flags.extend(monster_flags)
     cc = shutil.which(args.cc)
     if not cc or args.jobs < 1:
         parser.error("supply an SH-4 GCC and a positive job count")
@@ -154,8 +165,10 @@ def run():
             native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl))
         for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
-                            *(["-DDOTR_DC_FLYCAST_BANK_REUSE"] if args.flycast_bank_reuse and
-                              backend in ("kos_sfx","kos_voice") else []),
+                            *((monster_flags or ["-DDOTR_DC_FLYCAST_BANK_REUSE"])
+                              if args.flycast_bank_reuse and backend in ("kos_sfx","kos_voice") else []),
+                            *(["-I"+str(args.kos_base/"kernel/arch/dreamcast/sound/arm")]
+                              if args.flycast_monster_pool and backend=="kos_sfx" else []),
                             *(["-DDOTR_DC_FLYCAST_CLOUD_SFX",
                                "-I"+str(args.kos_base/"kernel/arch/dreamcast/sound")]
                               if args.flycast_cloud_sfx and backend=="kos_sfx" else []),
@@ -295,6 +308,10 @@ def run():
         inputs.append(ROOT/"dreamcast/platform/kos_voice.c")
         if args.flycast_cloud_sfx:
             inputs.append(ROOT/"dreamcast/platform/kos_sfx_cloud.inc")
+        if args.flycast_monster_pool:
+            inputs.extend(ROOT/"dreamcast/platform"/name for name in (
+                "kos_sfx_long_sources.inc", "kos_sfx_ring_rate.h",
+                "kos_sfx_stage.h", "kos_sfx_stage.inc"))
         inputs.extend([ROOT / "dreamcast/platform/kos_disc.c", ROOT / "dreamcast/platform/kos_hsync.c", ROOT / "dreamcast/platform/kos_display.c", ROOT / "dreamcast/platform/kos_boot_services.c"])
     report = dict(head=subprocess.check_output(["git","rev-parse","HEAD"], cwd=ROOT,
                   text=True).strip(), compiler=subprocess.check_output([cc,"--version"],
@@ -309,6 +326,7 @@ def run():
                   kos_sfx="kos_sfx.o" if args.kos_base else None,
                   kos_voice="kos_voice.o" if args.kos_base else None,
                   flycast_bank_reuse=args.flycast_bank_reuse,
+                  flycast_monster_pool=args.flycast_monster_pool,
                   flycast_cloud_sfx=args.flycast_cloud_sfx,
                   kos_display="kos_display.o" if args.kos_base else None,
                   native_scene=native_scene,

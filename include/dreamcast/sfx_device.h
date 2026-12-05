@@ -2,6 +2,12 @@
 #define DOTR_SFX_DEVICE_H
 #include <stdint.h>
 
+#if defined(DOTR_DC_FLYCAST_STAGE_SFX) || defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#define DOTR_DC_SFX_RING_WORKER
+/* Suspend off-voice DMA before handing sound ownership to a movie. */
+int dotr_stage_hold_prefill(int hold);
+#endif
+
 /* Owned by the game service thread. One incoming bank, four published
  * slots. group is the gameplay ID, member is the resolved archive index. */
 int dotr_sfx_device_begin(unsigned slot,int group,unsigned member);
@@ -12,9 +18,18 @@ int dotr_sfx_device_reselect(unsigned slot,int group,unsigned member);
 /* 0: still owned (including unconfirmed retirement), 1: published, -1: failed. */
 int dotr_sfx_device_poll(void);
 int dotr_sfx_device_ready(unsigned slot,int group);
+#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+/* Physical member of the captured source, or zero if unavailable. */
+int dotr_sfx_device_monster_source(unsigned slot,int group);
+/* Poll/request retirement of long voices from this bank only. */
+int dotr_sfx_retire_monster(unsigned slot);
+#endif
 struct dotr_device_sample {
     uint32_t address, frames, loop_start;
     uint8_t policy[6];
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    uint16_t sample_id;
+#endif
 };
 /* Obtaining a playable ARAM address pins the generation. Neither key-off
  * admission nor elapsed time proves last read. Until a checked voice owner
