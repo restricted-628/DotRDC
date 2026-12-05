@@ -58,6 +58,8 @@ def run():
                         help="use the native music backend with these explicit SH-4 addon inputs")
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
+    parser.add_argument("--shared-media-executor", action="store_true",
+                        help="use one game-owned executor with the checked media bundle")
     parser.add_argument("--flycast-bank-reuse",action="store_true",
                         help="enable same-owner monster SFB reload on the qualified Flycast mixer")
     parser.add_argument("--flycast-monster-pool",action="store_true",
@@ -84,6 +86,9 @@ def run():
         parser.error("--vmu-file-picker requires --kos-base and --native-assets with the VMU text pack")
     if args.checked_bgm_restart and not (args.adx_bgm and args.sfd_port):
         parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
+    if args.shared_media_executor and not (args.kos_base and args.checked_bgm_restart):
+        parser.error("--shared-media-executor requires --kos-base and --checked-bgm-restart")
+    media_workers = ("media_executor", "adx_buffered_input", "kos_movie_workers") if args.shared_media_executor else ()
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
     if args.flycast_cloud_sfx:
         compile_flags.append("-DDOTR_DC_FLYCAST_CLOUD_SFX")
@@ -145,7 +150,10 @@ def run():
         if digest(support/"libkallisti.a")!=digest(args.kos_base/"lib/dreamcast/libkallisti.a"):
             parser.error("movie kernel must match the selected KOS build")
         if args.checked_bgm_restart:
-            for name in ("adx_stream.h","adx_player.h","adx_compat_service.h"):
+            checked_headers = ["adx_stream.h", "adx_player.h", "adx_compat_service.h"]
+            if args.shared_media_executor:
+                checked_headers.append("adx_borrowed_producer.h")
+            for name in checked_headers:
                 bundled=stage/"include/kosdec"/name
                 selected=adx/"include/kosdec"/name
                 if not bundled.is_file() or not selected.is_file() or digest(bundled)!=digest(selected):
@@ -183,7 +191,10 @@ def run():
             sectl = emit_sectl(args.sectl_afs, generated_sectl)
             native_scene["disc_asset_sha256"][sectl["path"]] = sectl["sha256"]
             native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl))
-        for backend in ("kos_disc","kos_hsync","kos_display","kos_boot_services","kos_pad","kos_sfx","kos_voice")+(("kos_bgm",) if music else ())+(("kos_movie",) if movie else ()):
+        backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
+        backends += (("kos_bgm",) if music else ()) + (("kos_movie",) if movie else ()) + media_workers
+        for backend in backends:
+            media_backend = backend in (*media_workers, "kos_bgm", "kos_movie")
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
                             *(["-DDOTR_DC_VMU_FILE_PICKER"]
                               if args.vmu_file_picker and backend == "kos_display" else []),
@@ -198,7 +209,10 @@ def run():
                                "-ffreestanding","-fdata-sections","-fno-strict-aliasing","-Isrc",
                                "-D_arch_sub_pristine","-D__DREAMCAST__"]
                               if args.checked_bgm_restart and backend=="kos_bgm" else []),
-                            *(["-I"+str(stage/"include")] if movie and backend in ("kos_bgm","kos_movie") else
+                            *(["-DDOTR_DC_SHARED_MEDIA_EXECUTOR", "-Iinclude/dreamcast",
+                               "-matomic-model=soft-gusa", "-D_arch_sub_pristine", "-D__DREAMCAST__"]
+                              if args.shared_media_executor and media_backend else []),
+                            *(["-I"+str(stage/"include")] if movie and media_backend else
                               ["-I"+str(adx/"include"),"-I"+str(acx/"include")] if backend=="kos_bgm" else []),
                             "-Iinclude", "-I"+str(args.kos_base/"include"), "-I"+str(args.kos_base/"addons/include"),
                             "-I"+str(args.kos_base/"kernel/arch/dreamcast/include"), "-D_arch_dreamcast",
@@ -240,6 +254,11 @@ def run():
         obj = dest / path.with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         flags = compile_flags.copy()
+        if args.shared_media_executor and path.as_posix() == "src/core/main.c":
+            flags.extend(("-DDOTR_DC_SHARED_MEDIA_EXECUTOR", "-Iinclude/dreamcast",
+                          "-I"+str(args.kos_base/"include"), "-I"+str(args.kos_base/"addons/include"),
+                          "-I"+str(args.kos_base/"kernel/arch/dreamcast/include"),
+                          "-D_arch_dreamcast", "-D_arch_sub_pristine", "-D__DREAMCAST__"))
         if path.as_posix() in (
                 "src/sdk/dreamcast/vu0_vectors.c", "src/render/dotr_model_alpha.c"):
             if sh4zam_headers is not None:
@@ -337,6 +356,7 @@ def run():
         print("Callable overlay objects:", sum(row["state"] == "object" and
               (row["entry"] or "").startswith("dotr_play_") for row in rows), flush=True)
     if args.kos_base:
+        inputs.extend(ROOT/"dreamcast/platform"/(worker+".c") for worker in media_workers)
         if movie: inputs.append(ROOT/"dreamcast/platform/kos_movie.c")
         if music: inputs.append(ROOT/"dreamcast/platform/kos_bgm.c")
         inputs.append(ROOT/"dreamcast/platform/kos_pad.c")
@@ -359,6 +379,8 @@ def run():
                   resident_data="resident_data.o" if args.effect_elf else None,
                   kos_boot_services="kos_boot_services.o" if args.kos_base else None,
                   kos_pad="kos_pad.o" if args.kos_base else None, adx_bgm=music,sfd_movie=movie,
+                  shared_media_executor={worker+".o": hashlib.sha256(
+                      (dest/(worker+".o")).read_bytes()).hexdigest() for worker in media_workers},
                   kos_sfx="kos_sfx.o" if args.kos_base else None,
                   kos_voice="kos_voice.o" if args.kos_base else None,
                   flycast_bank_reuse=args.flycast_bank_reuse,

@@ -78,6 +78,18 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
               'kos_display','kos_boot_services','kos_pad','kos_disc','kos_sfx','kos_voice') if report.get(k)]
     extras += [b/report[k]['object'] for k in ('adx_bgm','sfd_movie','module_tables') if report.get(k)]
     extras.extend(b/obj for obj in (report.get("native_scene") or {}).get("objects", []))
+    media_workers = report.get("shared_media_executor") or {}
+    media_wraps = []
+    if media_workers:
+        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o", "kos_movie_workers.o"}
+                or not (report.get("adx_bgm") or {}).get("checked_restart") or not report.get("sfd_movie")):
+            raise ValueError("shared executor requires the checked game media objects")
+        for name, digest in media_workers.items():
+            obj = b/name
+            if hashlib.sha256(obj.read_bytes()).hexdigest() != digest:
+                raise ValueError(f"shared media object changed: {name}")
+            extras.append(obj)
+        media_wraps = ["--wrap=sfd_mpeg_pull_chunk", "--wrap=kosdec_sfd_audio_read"]
     if (b/'entries/inventory.json').exists():
         from effect_catalog import emit
         emit(b/'entries/inventory.json', out/'catalog.c', metadata_only=split)
@@ -179,7 +191,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         batch = sorted(needed)
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             selected.update(zip(batch,pool.map(prepare,batch)))
-        run([tool('ld'),'-EL','-r','--gc-sections','-u',target,'-o',linked,*selected.values()])
+        run([tool('ld'),'-EL','-r','--gc-sections',*media_wraps,'-u',target,'-o',linked,*selected.values()])
         # nm -u still includes imports belonging only to discarded code.
         undefined = {l.split()[-1] for l in run([tool('nm'),'-u',linked]).splitlines()}
         missing = collections.defaultdict(set)
@@ -195,8 +207,8 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     print(f'{len(selected)} objects; {len(missing)} referenced unresolved imports before libraries')
     if kos_cc:
         # Link original sections (not the diagnostic relocatable) with KOS crt
-        # and the genuine game main. No test entry, wrap or unresolved-symbol
-        # suppression. Include objects that KOS startup might reference itself.
+        # and the genuine game main. Only the checked opt-in media profile
+        # redirects the two qualified CPU decode calls.
         kos = Path(os.environ['KOS_BASE'])
         if run(['git','-C',kos,'rev-parse','HEAD']).strip() != report['kos_head']:
             raise ValueError('KOS revision differs from object build')
@@ -229,7 +241,8 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         run([tool('ar'),'rcs',fallback,*rest])
         image = out/("overlay-link-probe.elf" if shared and not shared_bindings else "game.elf")
         with (out/'game-link.log').open('w') as log:
-            status = subprocess.run([kos_cc,'-Wl,--gc-sections','-Wl,-Map,'+str(out/'game.map'),'-o',image,
+            status = subprocess.run([kos_cc,'-Wl,--gc-sections',*('-Wl,'+wrap for wrap in media_wraps),
+                '-Wl,-Map,'+str(out/'game.map'),'-o',image,
                 *(f"-Wl,-u,{name}" for name in shared_roots),
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),'-lm','-Wl,--end-group'],
                 cwd=ROOT,env=link_env,stdout=log,stderr=subprocess.STDOUT).returncode

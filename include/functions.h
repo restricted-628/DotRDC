@@ -245,6 +245,14 @@ void Main_LoopProc(void);
  * Zero asks the exit caller to service pending owners and retry without a
  * game frame. One completes teardown. A negative result keeps exit closed. */
 s32 Main_Term(void);
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+struct dotr_media_executor;
+struct dotr_media_stack;
+/* Game thread, after Main_Init succeeds. Media adapters borrow this handle.
+ * Stop new binds and drain media device owners before Main_Term; successful
+ * join releases the handle and the caller's service stack borrows. */
+struct dotr_media_executor *dotr_main_media_start(const struct dotr_media_stack *stacks);
+#endif
 #else
 void Main_Term(void);
 #endif

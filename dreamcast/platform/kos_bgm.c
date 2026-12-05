@@ -13,6 +13,16 @@
 #include <stdio.h>
 #include <string.h>
 #include "dreamcast/bgm.h"
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#ifndef DOTR_DC_BGM_CHECKED_RESTART
+#error The borrowed BGM producer requires checked ordinary restart
+#endif
+#include "dreamcast/bgm_workers.h"
+#include "adx_buffered_input.h"
+#include <kos/thread.h>
+#include <arch/arch.h>
+#include <kosdec/adx_borrowed_producer.h>
+#endif
 
 enum { CAP=32768, SOUND=16384, CACHE=32768 };
 static struct {
@@ -35,6 +45,80 @@ static struct {
     _Alignas(32) unsigned char cache[CACHE], stack[16384];
     _Alignas(32) int16_t pcm[2*CAP], scratch[SOUND/2+1];
 } music; /* The PCM/cache/stack storage belongs in BSS, not on disc. */
+
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+static struct {
+    struct dotr_media_executor *executor;
+    struct dotr_adx_input input;
+    uint32_t generation;
+    uint8_t window[4096];
+} borrowed;
+
+struct dotr_media_stack dotr_bgm_media_stack(void) {
+    return (struct dotr_media_stack){music.stack,sizeof music.stack};
+}
+
+int dotr_bgm_set_media_executor(struct dotr_media_executor *executor) {
+    if(music.bound || borrowed.generation) {
+        errno=EBUSY;
+        return -1;
+    }
+    borrowed.executor=executor;
+    return 0;
+}
+
+static int produce_bgm(fiber_service_t *self, void *context) {
+    (void)self;
+    return kosdec_adx_compat_player_produce_borrowed(context);
+}
+
+static int retire_bgm_worker(void) {
+    if(!borrowed.generation)
+        return 0;
+    if(dotr_media_cancel(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation)<0)
+        return -1;
+    const uint64_t deadline=timer_ms_gettime64()+2000;
+    for(;;) {
+        int idle=dotr_media_idle(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation);
+        if(idle<0)
+            return -1;
+        if(idle)
+            break;
+        if(timer_ms_gettime64()>=deadline) {
+            errno=ETIMEDOUT;
+            return -1;
+        }
+        thd_pass();
+    }
+    borrowed.generation=0;
+    borrowed.input=(struct dotr_adx_input){0};
+    return 0;
+}
+
+static int step_bgm_worker(void) {
+    /* The reader runs only while the worker owns its slice. The old slice
+       has been collected before this game-thread file-cache refill. */
+    if(dotr_adx_input_refill(&borrowed.input,borrowed.generation)<0 ||
+       dotr_media_request(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation)<0)
+        return -1;
+    const uint64_t deadline=timer_ms_gettime64()+2000;
+    int status;
+    while(dotr_media_take(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation,&status)<0) {
+        if(errno!=EAGAIN)
+            return -1;
+        if(timer_ms_gettime64()>=deadline) {
+            errno=ETIMEDOUT;
+            return -1;
+        }
+        thd_pass();
+    }
+    if(status==KOSDEC_ADX_BAD_ARGUMENT) {
+        errno=EPROTO;
+        return -1;
+    }
+    return 0;
+}
+#endif
 
 static void remember_error(int error) {
     if(!music.status.error)
@@ -157,6 +241,10 @@ static int checked_prepare(const struct kosdec_adx_player_config *config) {
     music.service_bound=true;
     if(kosdec_adx_compat_player_enable_stereo_transpose(&music.player)<0 ||
        kosdec_adx_player_set_wait_start(&music.player,true)<0) return -1;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(kosdec_adx_compat_player_use_borrowed_producer(&music.player)<0)
+        return -1;
+#endif
     return kosdec_adx_player_start(&music.player);
 }
 #endif
@@ -164,6 +252,9 @@ static int prepare(int id,const int *row) {
     char path[32]; uint8_t header[64]; size_t used;
     struct kosdec_adx_info info;
     if(music.bound) { errno=EBUSY; return -1; }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(!borrowed.executor) { errno=ENXIO; return -1; }
+#endif
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     if(music.checked_faulted) { errno=ENOTSUP; return -1; }
 #else
@@ -191,7 +282,18 @@ static int prepare(int id,const int *row) {
        info.total_frames!=prefix+(unsigned)row[0]/4 || info.loop.present!=(row[3]!=0) ||
        (row[3] && (info.loop.start_frame!=prefix+row[2] || info.loop.end_frame!=prefix+row[3])))
         goto invalid;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(dotr_media_bind(borrowed.executor,DOTR_MEDIA_ADX,produce_bgm,&music.player,
+                       &borrowed.generation)<0)
+        goto close_fd;
+    if(dotr_adx_input_init(&borrowed.input,borrowed.generation,music.member.bytes,
+                           borrowed.window,sizeof borrowed.window,read_member,&music.member)<0)
+        goto close_fd;
+    kosdec_adx_stream_init(&music.stream,dotr_adx_input_read,&borrowed.input,
+                           music.member.bytes,info.loop.present);
+#else
     kosdec_adx_stream_init(&music.stream,read_member,&music.member,music.member.bytes,info.loop.present);
+#endif
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     if(kosdec_adx_stream_set_initial_trim(&music.stream,prefix)!=KOSDEC_ADX_DONE) goto invalid;
 #else
@@ -238,7 +340,12 @@ invalid:
     errno=EINVAL;
 close_fd: {
         int error=errno ? errno : EIO;
-        fs_close(music.fd); music.fd=FILEHND_INVALID; music.valid=0; errno=error;
+    #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    /* A failed prepare has not requested work on the worker. */
+    if(retire_bgm_worker()<0)
+        arch_panic("DotR: failed cue admission still owns an ADX worker");
+#endif
+    fs_close(music.fd); music.fd=FILEHND_INVALID; music.valid=0; errno=error;
         return -1;
     }
 }
@@ -274,6 +381,10 @@ void dotr_bgm_watch(int *w) {
         w[0x79]=2;
     }
     if(!music.bound || music.status.stopped) return;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(step_bgm_worker()<0)
+        goto error;
+#endif
     if((w[0x7f]&2) && !music.requested) {
         music.status.output_volume=-1; /* stage actual START config */
         int volume=apply_volume(32767);
@@ -329,6 +440,12 @@ error:
 int dotr_bgm_stop(void) {
     if(!music.bound) return 0;
     music.stop_pending=true;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(retire_bgm_worker()<0) {
+        remember_error(errno);
+        return -1;
+    }
+#endif
     int stop_error=0;
     if(kosdec_adx_player_stop(&music.player,2000)<0)
         stop_error=errno ? errno : EIO;

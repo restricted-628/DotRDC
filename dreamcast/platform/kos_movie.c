@@ -13,6 +13,10 @@
 #include <errno.h>
 #include <string.h>
 #include "dreamcast/pad.h"
+#include "dreamcast/sound_transition.h"
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "dreamcast/movie_workers.h"
+#endif
 
 extern int dotr_display_movie(const uint8_t *,const uint8_t *,const uint8_t *,unsigned,unsigned);
 extern int dotr_display_movie_ready(void);
@@ -167,6 +171,10 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     void *video_spool=NULL;
     bool small_opening=false;
     bool frame_posted=false;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(dotr_movie_workers_begin(audio!=0)<0)
+        return -1;
+#endif
 #ifdef KOSDEC_DOTR_OPENING
     small_opening=!strcmp(file,"/cd/MOVIE/OPMV_US.SFD");
 #endif
@@ -206,7 +214,7 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     if(!kosdec_sfd_playback_workspace_init(&area,&config,NULL,&parts)) {error=EINVAL; goto end;}
     created=1;
     if(!kosdec_sfd_playback_set_audio_enabled(parts.playback,audio!=0)) {error=EINVAL; goto end;}
-    if(audio && snd_stream_init_ex(2,16384)<0) {error=errno ? errno : EIO; goto end;}
+    if(audio && dotr_sound_stream_init()<0) {error=errno ? errno : EIO; goto end;}
     if((error=kosdec_sfd_system_init(&fields))) goto end;
     hook=1;
     if(kosdec_sfd_player_start_file(parts.title.player,file)!=KOSDEC_SFD_PLAYER_OK) {
@@ -219,6 +227,9 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
         error=EINVAL;
         goto end;
     }
+#endif
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    dotr_movie_workers_enable_video(parts.title.player);
 #endif
     while(!kosdec_sfd_playback_finished(parts.playback)) {
         if((error=kosdec_sfd_system_service_playback(&fields,parts.playback))) break;
@@ -250,6 +261,10 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
         else {error=EIO; break;}
     }
 end:
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(dotr_movie_workers_finish()<0)
+        arch_panic("DotR: movie decoder workers did not retire");
+#endif
     /* Never return to a caller that can restart sound, or free a workspace,
        while a device or field callback can still refer to it. */
     if(created && kosdec_sfd_playback_destroy(&parts,2000))

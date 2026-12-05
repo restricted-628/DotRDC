@@ -11,6 +11,54 @@
 #ifdef DOTR_DCO_SHARED_WINDOW
 #include "shared_effect_window.h"
 #endif
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "media_executor.h"
+#include "dreamcast/bgm.h"
+#include "dreamcast/bgm_workers.h"
+#include "dreamcast/movie_workers.h"
+#include <stdbool.h>
+#include <errno.h>
+
+static struct dotr_media_executor *game_media;
+static bool game_media_closing;
+
+struct dotr_media_executor *dotr_main_media_start(const struct dotr_media_stack *stacks) {
+    if (game_media || game_media_closing) {
+        errno = EBUSY;
+        return NULL;
+    }
+    game_media = dotr_media_executor_create(stacks);
+    return game_media;
+}
+
+static int dotr_start_game_media(void) {
+    static _Alignas(32) uint8_t movie_stack[32768];
+    const struct dotr_media_stack stacks[DOTR_MEDIA_SERVICES] = {
+        [DOTR_MEDIA_SFD] = {movie_stack, sizeof(movie_stack)},
+        [DOTR_MEDIA_ADX] = dotr_bgm_media_stack()
+    };
+    struct dotr_media_executor *executor = dotr_main_media_start(stacks);
+    if (!executor || dotr_movie_set_media_executor(executor) < 0 ||
+        dotr_bgm_set_media_executor(executor) < 0) {
+        return -(errno ? errno : EIO);
+    }
+    return 0;
+}
+
+static int dotr_drain_game_media(void) {
+    /* The active movie owns its generations until its normal device
+       retirement. Leave its borrowed handle available while busy. */
+    if (dotr_movie_set_media_executor(NULL) < 0)
+        goto pending;
+    if (dotr_bgm_stop() < 0 || dotr_bgm_set_media_executor(NULL) < 0)
+        goto pending;
+    return 1;
+pending:
+    if (errno == EBUSY || errno == EAGAIN || errno == ETIMEDOUT)
+        return 0;
+    return -(errno ? errno : EIO);
+}
+#endif
 #endif
 
 #ifdef DOTR_DREAMCAST
@@ -51,9 +99,16 @@ s32 main(void) {
         return 0;
 #endif
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DC_SHARED_MEDIA_EXECUTOR)
+    const int media_error = dotr_start_game_media();
+    if (media_error == 0)
+        Main_Loop();
+    return dotr_media_finish_game(media_error, Main_Term);
+#else
     Main_Loop();
     Main_Term();
     return 0;
+#endif
 }
 
 /* Starts the hardware and every system: memory, files, pads, sound, renderer, models, text, the game. */
@@ -176,7 +231,30 @@ void Main_Term(void) {
     if (phase == TERM_READY) {
         RhBase_SetVSyncCallback(NULL);
         phase = TERM_DRAINING;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        game_media_closing = true;
+#endif
     }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if (game_media) {
+        const int drained = dotr_drain_game_media();
+        if (drained <= 0) {
+            if (drained < 0)
+                phase = drained;
+            return drained;
+        }
+        /* The pinned carrier join can fail without setting errno. */
+        errno = 0;
+        if (dotr_media_executor_destroy(game_media) < 0) {
+            if (errno == EBUSY) {
+                return 0;
+            }
+            phase = errno ? -errno : -EIO;
+            return phase;
+        }
+        game_media = NULL;
+    }
+#endif
     /* The native renderer returns only after its file, VMU and display
      * owners retire. Keep CPU model and view backing through that drain. */
     s32 status = RhBase_Term();
