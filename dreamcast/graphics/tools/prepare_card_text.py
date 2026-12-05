@@ -1,4 +1,4 @@
-"""Emit private native metadata for the retail NTSC-U card dialog surfaces."""
+"""Emit private native metadata for the Dreamcast card dialog surfaces."""
 import argparse
 import hashlib
 import json
@@ -12,11 +12,15 @@ def checked(path, digest):
     return data
 
 
-def header(directory, frame_atlas=None):
-    rows = json.loads(checked(directory / "ranges.json",
-        "f4b86806e9128332a762ac1d1b775eb44284914390cf1f123a20ae44af608917"))
-    package = checked(directory / "CARDTEXT.PVR",
-        "9511c06a8ef6ad99bc21fc9e06520f123dec975624c412e95de20463f338d611")
+def header(directory, frame_atlas=None, *, vmu_text=False):
+    ranges_sha, package_sha = (
+        ("1a6bf141cf60a25fa178aec1f157de09979f4127221294064a1bdb570b79f016",
+         "b5731314a051806931a4a155c5476aaf9029786bc4b9ff525d549d64b22ab4d8")
+        if vmu_text else
+        ("f4b86806e9128332a762ac1d1b775eb44284914390cf1f123a20ae44af608917",
+         "9511c06a8ef6ad99bc21fc9e06520f123dec975624c412e95de20463f338d611"))
+    rows = json.loads(checked(directory / "ranges.json", ranges_sha))
+    package = checked(directory / "CARDTEXT.PVR", package_sha)
     palettes = checked(directory / "palettes.bin",
         "83a63edd370580327412234ebf17e9772b5601257431bb0e2978e3929d8cdfcf")
     words = []
@@ -54,5 +58,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--frame-atlas", type=Path)
+    parser.add_argument("--vmu-text", action="store_true",
+                        help="require the verified ordinary Save/Load text pack")
     args = parser.parse_args()
-    args.output.write_text(header(args.directory, args.frame_atlas))
+    args.output.write_text(header(args.directory, args.frame_atlas, vmu_text=args.vmu_text))
