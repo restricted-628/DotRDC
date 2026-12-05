@@ -54,6 +54,18 @@ typedef struct {
     Slot_c404_01E00080 slot[64];
 } Ctx_c404_01E00080;
 
+#ifdef DOTR_DREAMCAST_MODULE
+/* Exact authored alpha for slot ages 0 through 64. Spawn sets age zero
+ * and the slot is retired before an age above 64 reaches this draw. */
+static const u8 c404_fade_alpha[65] = {
+    0, 6, 12, 18, 24, 31, 37, 43, 48, 54, 60, 65, 71, 76, 81, 85,
+    90, 94, 98, 102, 106, 109, 112, 115, 118, 120, 122, 124, 125, 126, 127, 127,
+    128,
+    127, 127, 126, 125, 124, 122, 120, 118, 115, 112, 109, 106, 102, 98, 94, 90,
+    85, 81, 76, 71, 65, 60, 54, 48, 43, 37, 31, 24, 18, 12, 6, 0,
+};
+#endif
+
 static s32 func_01E00080_c404(s32 arg0, s32 code) {
     extern void func_00195108(void *, s32);
     DOTR_PS2_IMPORT(extern void *func_00202BF0(s32, s32);)
@@ -146,7 +158,11 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
             v[1].w = 1.0f;
             func_001878E0(&v[0], m3, &v[0]);
             func_001878E0(&v[1], m3, &v[1]);
+#ifdef DOTR_DREAMCAST_MODULE
+            al = c404_fade_alpha[g->slot[i].t];
+#else
             al = (u32)(128.0f * func_0020B550((g->slot[i].t << 15) >> 6));
+#endif
             pk.r = 0x9E;
             pk.g = 0x8A;
             pk.b = 0x50;
