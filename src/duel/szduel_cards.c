@@ -2157,9 +2157,10 @@ static int capture_card_draw(const void *source, const void *node, dotr_duel_car
         const unsigned g = card_rgba8(update ? data->green : v->rgba[1]);
         const unsigned b = card_rgba8(update ? data->blue : v->rgba[2]);
         const unsigned a = card_rgba8(update ? data->alpha : v->rgba[3]);
+        /* GS screen X/Y are unsigned 12.4 fields. */
         next.corners[i] = (dotr_duel_card_corner_t){
-            .x = (s16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
-            .y = (s16)(v->xyz >> 16) * (1.0f / 16.0f) - center_y + 240.0f,
+            .x = (u16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
+            .y = (u16)(v->xyz >> 16) * (1.0f / 16.0f) - center_y + 240.0f,
             .reciprocal_w = 1.0f / v->clip[3],
             .u = v->u * 512.0f, .v = v->v * 512.0f,
             .argb = a << 24 | r << 16 | g << 8 | b,
@@ -2175,6 +2176,30 @@ int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_
 
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
     return capture_card_draw(source, node, out, false);
+}
+
+int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dotr_duel_card_draw_t *out) {
+    if (!source || !out || alpha > 128)
+        return -EINVAL;
+    _Alignas(16) u8 draw[0x90] = {0};
+    _Alignas(16) DotrCardProjectedNode projected[4];
+    Object_001DA2B0 *object = (void *)draw;
+    Data_001DBC40 *node = (void *)draw;
+    SzDuel_ClearDrawCard(draw);
+    draw[0x81] &= ~0x40u; /* The authored join cards clear colored. */
+    node->alpha = alpha;
+    object->vertices = projected;
+    SzDuel_GetCardNodeOnScreen(draw, 0, x, 0.0f);
+    if (node->count != 4)
+        return -EBADMSG;
+    const int status = dotr_duel_capture_card_draw(source, draw, out);
+    if (status > 0) {
+        out->mode = DOTR_CARD_EFFECT_DRAW;
+        /* The preprojected screen card uses SzDuel_SetCardDefPrioZ. */
+        for (unsigned i = 0; i < out->count; ++i)
+            out->corners[i].reciprocal_w = 0xfffffe * 0x1p-24f;
+    }
+    return status;
 }
 
 int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_card_draw_t *out) {

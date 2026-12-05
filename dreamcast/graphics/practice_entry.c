@@ -360,11 +360,18 @@ static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade) {
     return 0;
 }
 
-static int scene_after(dotr_field_packet_buffer_t *ui) {
+static int scene_after(dotr_field_packet_buffer_t *ui, const dotr_field_packet_buffer_t *join) {
     dotr_practice_after_t frame;
     int status = dotr_first_practice_after(&frame);
     if(status == 0)
         status = append_fade(ui, frame.fade);
+    if(status == 0 && join->capacity) {
+        /* The authored after layer is fade, joining cards, then dialog.
+         * The join lives in its reserved tail until the fade is written. */
+        ui->capacity += join->capacity;
+        memmove((uint8_t *)ui->packets + ui->bytes, join->packets, join->bytes);
+        ui->bytes += join->bytes;
+    }
     if(status == 0 && (frame.hand_visible || frame.dialog != DOTR_PRACTICE_NO_DIALOG))
         status = dotr_practice_lesson_append(&room.lesson, &frame, ui);
     return status;

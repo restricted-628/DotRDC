@@ -7,7 +7,7 @@
 extern int64_t SzGame_GetMode(int which);
 extern int SzModel_GetDrawFlag(int slot);
 
-enum { CARD_ANCHORS, CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_DONE };
+enum { CARD_ANCHORS, CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_JOIN, CARD_DONE };
 
 static int select_rows(dotr_gallery_cache_t *gallery, bool field, const dotr_duel_card_draw_t *draws,
                         unsigned count, uint16_t *rows) {
@@ -93,14 +93,37 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
     frame->capacity = capacity;
     frame->next_request = frame->pending_count = 0;
     frame->failure = 0;
+    frame->join_count = 0;
+    frame->join_output = NULL;
     bank->media = media;
     frame->bank = bank;
     return 0;
 }
 
-static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card_draw_t *cards,
-                          const uint16_t *rows, unsigned count,
-                          const dotr_duel_card_skin_view_t backs[2]) {
+int dotr_practice_cards_capture_join(dotr_practice_card_frame_t *frame, dotr_field_packet_buffer_t *join) {
+    if(!frame || !frame->bank || !join || !join->packets || join->bytes ||
+       join->capacity < DOTR_PRACTICE_JOIN_BYTES || ((uintptr_t)join->packets & 31u))
+        return -EINVAL;
+    if(frame->join_output || frame->pending_count)
+        return -EBUSY;
+    const int count = dotr_duel_capture_join_cards(frame->join);
+    if(count <= 0)
+        return count;
+    dotr_duel_hand_media_t *media = frame->bank->media;
+    const int status = select_rows(media->pictures->cache, media->field.open,
+                                 frame->join, count, frame->join_rows);
+    if(status < 0)
+        return status;
+    frame->join_count = count;
+    frame->join_output = join;
+    if(frame->phase == CARD_DONE)
+        frame->phase = CARD_JOIN;
+    return count;
+}
+
+static int prepare_to(dotr_practice_card_frame_t *frame, const dotr_duel_card_draw_t *cards,
+                       const uint16_t *rows, unsigned count, const dotr_duel_card_skin_view_t backs[2],
+                       void *packets, size_t capacity, size_t *used) {
     dotr_practice_card_bank_t *bank = frame->bank;
     if(!count)
         return 0;
@@ -112,18 +135,24 @@ static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card
         memcpy(batch.cards, cards, count * sizeof(*cards));
         memcpy(padded_rows, rows, count * sizeof(*rows));
         const int status = dotr_duel_hand_media_begin(bank->media, &batch, padded_rows,
-                                   frame->back_generation, frame->packets, frame->capacity, frame->used);
+                                   frame->back_generation, packets, capacity, *used);
         if(status < 0)
             return status;
         frame->pending_count = count;
     }
     const int status = dotr_duel_hand_media_poll(bank->media, frame->medium, backs,
-                                               &bank->batches[bank->count], &frame->used);
+                                               &bank->batches[bank->count], used);
     if(!status) {
         ++bank->count;
         frame->pending_count = 0;
     }
     return status;
+}
+
+static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card_draw_t *cards,
+                          const uint16_t *rows, unsigned count,
+                          const dotr_duel_card_skin_view_t backs[2]) {
+    return prepare_to(frame, cards, rows, count, backs, frame->packets, frame->capacity, &frame->used);
 }
 
 static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_card_skin_view_t backs[2]) {
@@ -187,12 +216,21 @@ int dotr_practice_cards_prepare(dotr_practice_card_frame_t *frame, uint32_t medi
     if(!status && frame->phase == CARD_HAND) {
         status = prepare_batch(frame, frame->hand.cards, frame->hand_rows, frame->hand.count, backs);
         if(!status)
+            frame->phase = frame->join_count ? CARD_JOIN : CARD_DONE;
+    }
+    if(!status && frame->phase == CARD_JOIN) {
+        dotr_field_packet_buffer_t *join = frame->join_output;
+        status = prepare_to(frame, frame->join, frame->join_rows, frame->join_count, backs,
+                            join->packets, join->capacity, &join->bytes);
+        if(!status)
             frame->phase = CARD_DONE;
     }
     if(status < 0)
         return status == -EAGAIN ? status : (frame->failure = status);
     *written = frame->used;
     frame->bank = NULL;
+    frame->join_output = NULL;
+    frame->join_count = 0;
     return 0;
 }
 

@@ -4081,8 +4081,34 @@ s32 SzDuel_DrawJoinCard_Pipe(s32 packet) {
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #include "dreamcast/practice_entry.h"
-int dotr_first_practice_after(dotr_practice_after_t *frame) {
+#include "dreamcast/c605_card.h"
+#include "dreamcast/duel_card_draw.h"
+#include "dreamcast/duel_player_panels.h"
+
+int dotr_duel_capture_join_cards(dotr_duel_card_draw_t cards[2]) {
     extern s32 CurrentlySelectedUnit;
+    if(!cards)
+        return -EINVAL;
+    if(!dotr_duel_player_panels_mode_draw() || !CurrentlySelectedUnit)
+        return 0;
+    const u8 *state = duelState.b;
+    const s32 left = *(const s32 *)(state + 0x6C8);
+    const s32 right = *(const s32 *)(state + 0x6CC);
+    const unsigned alpha = state[0xD3B];
+    if(!right || !alpha)
+        return 0;
+    if(!left)
+        return -EBADMSG;
+
+    dotr_duel_effect_card_session();
+    const int l = dotr_duel_capture_join_card((const void *)left, -150.0f, alpha, &cards[0]);
+    if(l <= 0)
+        return l < 0 ? l : -EBADMSG;
+    const int r = dotr_duel_capture_join_card((const void *)right, 150.0f, alpha, &cards[1]);
+    return r > 0 ? 2 : (r < 0 ? r : -EBADMSG);
+}
+
+int dotr_first_practice_after(dotr_practice_after_t *frame) {
     const u8 *state = duelState.b;
     if(!frame)
         return -EINVAL;
@@ -4109,8 +4135,6 @@ int dotr_first_practice_after(dotr_practice_after_t *frame) {
         captured.y = *(const s16 *)(state + 0xC9C + 4 * slot);
         captured.brightness = SzDuel_WindowIntensity(1);
     }
-    if(CurrentlySelectedUnit && *(const s32 *)(state + 0x6CC) && state[0xD3B])
-        return -ENOTSUP;
     *frame = captured;
     return 0;
 }
