@@ -5,6 +5,7 @@
 #include "dreamcast/campaign_name.h"
 #include "dreamcast/campaign_speaker.h"
 #include "dreamcast/campaign_choice.h"
+#include "dreamcast/campaign_starter_stats.h"
 #include "campaign_dialogue_media.h"
 #include "duel_window_icon.h"
 #include "retained_field.h"
@@ -40,6 +41,24 @@ int dotr_campaign_choice_bind(dotr_campaign_choice_materials_t *out, unsigned ev
 int dotr_campaign_choice_append(const dotr_campaign_window_materials_t *windows,
                                 const dotr_campaign_choice_materials_t *captions,
                                 const dotr_campaign_choice_frame_t *frame, dotr_field_packet_buffer_t *ordered);
+
+typedef struct {
+    pvr_poly_hdr_t header;
+    dotr_campaign_label_shape_t shape;
+} dotr_campaign_starter_tile_t;
+
+typedef struct {
+    dotr_campaign_starter_tile_t caption[DOTR_STARTER_LEADER];
+    dotr_campaign_starter_tile_t start, digits, leader;
+    unsigned leader_row;
+} dotr_campaign_starter_stats_materials_t;
+
+/* The digit sheet starts at the authored glyph-grid origin. Keep the
+ * selected surfaces and palettes borrowed through the final render. */
+int dotr_campaign_starter_stats_append(const dotr_campaign_window_materials_t *windows,
+    const dotr_campaign_starter_stats_materials_t *text,
+    const dotr_campaign_starter_stats_t *frame, dotr_field_packet_buffer_t *ordered);
+
 
 typedef struct {
     pvr_poly_hdr_t header;

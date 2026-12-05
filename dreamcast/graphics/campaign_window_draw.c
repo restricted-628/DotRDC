@@ -178,12 +178,16 @@ static int choice_quad(void *user, const dotr_campaign_ui_quad_t *quad) {
     return emit(&writer->window, quad);
 }
 
-static int choice_tile(choice_writer_t *writer, const pvr_poly_hdr_t *header,
-                       const dotr_campaign_label_shape_t *shape, int x, int y, unsigned brightness) {
-    const int right = x + (int)shape->text_width, bottom = y + (int)shape->text_height;
+static int window_tile(window_writer_t *writer, const pvr_poly_hdr_t *header,
+                       const dotr_campaign_label_shape_t *shape, unsigned u, unsigned v,
+                       int x, int y, unsigned dst_width, unsigned brightness) {
+    if (!shape->text_width || !shape->text_height || u > shape->width || v > shape->height ||
+        shape->text_width > shape->width - u || shape->text_height > shape->height - v)
+        return -EBADMSG;
+    const int right = x + (int)dst_width, bottom = y + (int)shape->text_height;
     if (x >= 640 || right <= 0 || y >= 448 || bottom <= 0)
         return 0;
-    dotr_field_packet_buffer_t *ordered = &writer->window.buffer;
+    dotr_field_packet_buffer_t *ordered = &writer->buffer;
     _Alignas(32) pvr_vertex_t vertices[4];
     const size_t header_bytes = sizeof(pvr_poly_hdr_t);
     const size_t bytes = header_bytes + sizeof(vertices);
@@ -196,8 +200,8 @@ static int choice_tile(choice_writer_t *writer, const pvr_poly_hdr_t *header,
             .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = far_x ? right : x, .y = (far_y ? bottom : y) + 16,
             .z = 0xfffff9 * 0x1p-24f,
-            .u = far_x ? (float)shape->text_width / shape->width : 0,
-            .v = far_y ? (float)shape->text_height / shape->height : 0,
+            .u = (float)(u + (far_x ? shape->text_width : 0)) / shape->width,
+            .v = (float)(v + (far_y ? shape->text_height : 0)) / shape->height,
             .argb = argb,
         };
     }
@@ -205,19 +209,21 @@ static int choice_tile(choice_writer_t *writer, const pvr_poly_hdr_t *header,
     memcpy(out, header, header_bytes);
     memcpy(out + header_bytes, vertices, sizeof(vertices));
     ordered->bytes += bytes;
-    writer->window.last = UINT32_MAX;
+    writer->last = UINT32_MAX;
     return 0;
 }
 
 static int choice_start(void *user, int x, int y) {
     choice_writer_t *writer = user;
     const dotr_campaign_label_shape_t shape = {32, 32, 19, 18};
-    return choice_tile(writer, &writer->text->start, &shape, x, y, 128);
+    return window_tile(&writer->window, &writer->text->start, &shape, 0, 0, x, y, shape.text_width, 128);
 }
 
 static int choice_label(void *user, unsigned label, int x, int y, unsigned brightness) {
     choice_writer_t *writer = user;
-    return choice_tile(writer, &writer->text->header[label], &writer->text->shape[label], x, y, brightness);
+    const dotr_campaign_label_shape_t *shape = &writer->text->shape[label];
+    return window_tile(&writer->window, &writer->text->header[label], shape, 0, 0, x, y,
+                       shape->text_width, brightness);
 }
 
 int dotr_campaign_choice_append(const dotr_campaign_window_materials_t *windows,
@@ -253,11 +259,8 @@ static int speaker_name(void *context, unsigned message, int x, int y) {
     const dotr_campaign_label_shape_t shape = {
         label->width, label->height, label->text_width, label->text_height,
     };
-    choice_writer_t text = {.window = writer->window};
-    const int status = choice_tile(&text, &label->header, &shape, x, y, 128);
-    if(status == 0)
-        writer->window = text.window;
-    return status;
+    return window_tile(&writer->window, &label->header, &shape, 0, 0, x, y,
+                       shape.text_width, 128);
 }
 
 int dotr_campaign_speaker_append(const dotr_campaign_window_materials_t *windows,
@@ -270,6 +273,59 @@ int dotr_campaign_speaker_append(const dotr_campaign_window_materials_t *windows
     const dotr_campaign_speaker_sink_t sink = {{speaker_quad, &writer}, speaker_name};
     const int status = dotr_campaign_speaker_emit(&sink, speakers);
     if(status == 0)
+        ordered->bytes = writer.window.buffer.bytes;
+    return status;
+}
+
+typedef struct {
+    window_writer_t window;
+    const dotr_campaign_starter_stats_materials_t *materials;
+} starter_writer_t;
+
+static int starter_quad(void *user, const dotr_campaign_ui_quad_t *quad) {
+    starter_writer_t *writer = user;
+    return emit(&writer->window, quad);
+}
+
+static int starter_start(void *user, int x, int y) {
+    starter_writer_t *writer = user;
+    const dotr_campaign_starter_tile_t *tile = &writer->materials->start;
+    return window_tile(&writer->window, &tile->header, &tile->shape, 0, 0,
+                       x, y, tile->shape.text_width, 128);
+}
+
+static int starter_text(void *user, dotr_campaign_starter_text_t role, unsigned row, int x, int y) {
+    starter_writer_t *writer = user;
+    const bool leader = role == DOTR_STARTER_LEADER;
+    const dotr_campaign_starter_tile_t *tile = leader ? &writer->materials->leader
+                                                     : &writer->materials->caption[role];
+    if (leader && row != writer->materials->leader_row)
+        return -ESTALE;
+    const unsigned width = leader && tile->shape.text_width > 169 ? 170 : tile->shape.text_width;
+    return window_tile(&writer->window, &tile->header, &tile->shape, 0, 0, x, y, width, 128);
+}
+
+static int starter_digit(void *user, unsigned column, unsigned row, int x, int y) {
+    starter_writer_t *writer = user;
+    const dotr_campaign_starter_tile_t *tile = &writer->materials->digits;
+    const dotr_campaign_label_shape_t shape = {tile->shape.width, tile->shape.height, 22, 22};
+    return window_tile(&writer->window, &tile->header, &shape, column * 22, row * 22, x, y, 22, 128);
+}
+
+int dotr_campaign_starter_stats_append(const dotr_campaign_window_materials_t *windows,
+    const dotr_campaign_starter_stats_materials_t *text,
+    const dotr_campaign_starter_stats_t *frame, dotr_field_packet_buffer_t *ordered) {
+    if (!windows || !text || !frame || !ordered || !ordered->packets ||
+        ordered->bytes > ordered->capacity || (((uintptr_t)ordered->packets | ordered->bytes) & 31u))
+        return -EINVAL;
+    if (frame->visible && text->leader_row != frame->row)
+        return -ESTALE;
+    starter_writer_t writer = {{windows, *ordered, UINT32_MAX}, text};
+    const dotr_campaign_starter_stats_sink_t sink = {
+        {starter_quad, &writer}, starter_start, starter_text, starter_digit
+    };
+    const int status = dotr_campaign_starter_stats_emit(&sink, frame);
+    if (status == 0)
         ordered->bytes = writer.window.buffer.bytes;
     return status;
 }

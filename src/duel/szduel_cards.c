@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
+#include "dreamcast/campaign_starter.h"
 #include "dreamcast/c605_card.h"
 #include "dreamcast/duel_leader_base.h"
 #include <errno.h>
@@ -2174,6 +2175,28 @@ int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_
 
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
     return capture_card_draw(source, node, out, false);
+}
+
+int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_card_draw_t *out) {
+    if (!out || row >= 871)
+        return -EINVAL;
+    _Alignas(16) s32 input[24], draw[36] = {0};
+    _Alignas(16) DotrCardProjectedNode projected[4];
+    Object_001DA2B0 *node = (void *)draw;
+    SzDuel_ClearDrawCard(draw);
+    /* Exact scale words from Taku_DECK_CARD_DISP. Its zero parameter
+     * disables clipping, and the cleared node selects the large card. */
+    const uint32_t scale_words[2] = {0x3ef00000, 0x3efa6f4e};
+    float scale[2];
+    __builtin_memcpy(scale, scale_words, sizeof(scale));
+    SzDuel_InitCardInfo(input, row);
+    node->vertices = projected;
+    node->field82.count = SzDuel_GetCardNodeUnitOnScreen(node->field80.bytes.flags.flag4,
+                                                       x, y, projected, scale);
+    if (node->field82.count != 4)
+        return -EBADMSG;
+    Ex3d_NodeV2S(NULL, node->field82.count, projected);
+    return dotr_duel_capture_card_draw(input, draw, out);
 }
 #endif
 

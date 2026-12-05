@@ -6,6 +6,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_dialogue.h"
+#include "dreamcast/campaign_starter.h"
 #include "dreamcast/campaign_continue_prompt.h"
 #include <errno.h>
 #define CAMP_EE(...)
@@ -1377,7 +1378,56 @@ s32 Taku_Camp_STONE(s32 packet) {
 extern s16 CutSceneNumber;
 
 /* Draws the campaign's deck-card display. */
+#ifdef DOTR_DREAMCAST
+static void starter_slide_tick(CampaignWork *state, CampaignWork *progress, s16 index) {
+    if (state->eventWindowState < 2) {
+        state->deckShowDone = 0;
+    }
+    if (state->eventWindowState == 2 && state->deckShowPhase == 0) {
+        progress->deckCardSlide[0] += 18;
+        if (0 < progress->deckCardSlide[0] &&
+            state->deckShowSound[index] == 0) {
+            SzSound_PlaySE(0, 9);
+            state->deckShowSound[index] = 1;
+        }
+        if (progress->deckCardSlide[0] >= 100) {
+            state->deckShowDone = index;
+            progress->deckCardSlide[0] = 100;
+            if (index == 2) {
+                state->deckShowPhase = 1;
+            }
+        }
+    } else if (state->eventWindowState == 2) {
+        progress->deckCardSlide[0] = 100;
+    } else if (state->eventWindowState >= 3) {
+        if (index == 2) {
+            if (state->deckShowPhase == 3) {
+                progress->deckCardSlide[0] -= 6;
+                if (progress->deckCardSlide[0] <= 0) {
+                    progress->deckCardSlide[0] = 0;
+                    if (state->deckShowPhase < 4) {
+                        state->deckShowPhase = 4;
+                    }
+                }
+            } else {
+                progress->deckCardSlide[0] = 100;
+            }
+        } else {
+            progress->deckCardSlide[0] += 6;
+            if (progress->deckCardSlide[0] >= 400) {
+                progress->deckCardSlide[0] = 400;
+                if (state->deckShowPhase < 3) {
+                    state->deckShowPhase = 3;
+                }
+            }
+        }
+    }
+}
+static s32 campaign_starter_draw(s32 packetIn, dotr_campaign_starter_frame_t *native,
+                                 const dotr_campaign_starter_offer_t *offer) {
+#else
 s32 Taku_DECK_CARD_DISP(s32 packetIn) {
+#endif
     s32 texture[24];
     s32 draw[36];
     CampaignWork *progress; /* walks 2 bytes per card, so progress->deckCardSlide[0] is deckCardSlide[i] */
@@ -1397,10 +1447,16 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
         *(s16 *)(context + 0xC2) < 0x2761 &&
         state->deckShowPhase < 4) {
 #ifdef DOTR_DREAMCAST
-        /* a0 still contains the incoming cursor at the retail 0x22a1a4 JAL. */
-        packet = SzDuel_StartCardSession_Pipe(packetIn);
+        packet = packetIn;
+        if (!native) {
+            /* a0 still contains the incoming cursor at the retail 0x22a1a4 JAL. */
+            packet = SzDuel_StartCardSession_Pipe(packetIn);
+        }
 #else
         packet = SzDuel_StartCardSession_Pipe();
+#endif
+#ifdef DOTR_DREAMCAST
+        if (!native) {
 #endif
         SzDuel_SetCardDefPrioZ(0xFFFFF8);
         SzDuel_ClearDrawCard(draw);
@@ -1408,6 +1464,9 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
         draw[13] = 0x3EFA6F4E;
         draw[14] = 0x3F800000;
         draw[15] = 0;
+#ifdef DOTR_DREAMCAST
+        }
+#endif
         i = 0;
         progress = state;
         for (; (index = i) < 3; i++) {
@@ -1456,6 +1515,18 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                     break;
                 }
             }
+#ifdef DOTR_DREAMCAST
+            if (native) {
+                id = offer->rows[slot];
+                const float x = -10.0f + offset + (progress->deckCardSlide[0] * 640 / 100 - 640);
+                const int status = dotr_duel_capture_starter_card(id, x, 10.0f, &native->draws[index]);
+                if (status <= 0)
+                    return status < 0 ? status : -EBADMSG;
+                native->rows[index] = id;
+                native->slots[index] = slot;
+                native->decks[index] = offer->decks[slot];
+            } else {
+#endif
             id = *(s16 *)&state->deckChoiceCards[slot];
             SzDuel_GetCardNodeOnScreen(draw, 0,
                          -10.0f + (f32)offset +
@@ -1463,6 +1534,10 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                          10.0f);
             SzDuel_InitCardInfo(texture, id);
             packet = SzDuel_DrawCard_Pipe(SzDuel_SetupCard2_Pipe(packet, (s32)texture, draw), (s32)draw);
+#ifdef DOTR_DREAMCAST
+                starter_slide_tick(state, progress, index);
+            }
+#else
             if (state->eventWindowState < 2) {
                 state->deckShowDone = 0;
             }
@@ -1505,12 +1580,70 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                     }
                 }
             }
+#endif
             progress = (CampaignWork *)((u8 *)progress + 2);
         }
+#ifdef DOTR_DREAMCAST
+        if (native) {
+            for (s16 slot_index = 0; slot_index < DOTR_STARTER_CARDS; ++slot_index) {
+                CampaignWork *card_progress = (void *)((u8 *)state + 2 * slot_index);
+                starter_slide_tick(state, card_progress, slot_index);
+            }
+            native->count = DOTR_STARTER_CARDS;
+            return 0;
+        }
+#endif
         packetIn = SzDuel_FinishCardSessionX_Pipe(packet);
     }
     return packetIn;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 Taku_DECK_CARD_DISP(s32 packetIn) {
+    return campaign_starter_draw(packetIn, NULL, NULL);
+}
+
+int dotr_campaign_starter_offer(dotr_campaign_starter_offer_t *out) {
+    if (!out)
+        return -EINVAL;
+    const u16 event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    if (event != 0x274c && event != 0x2756 && event != 0x2757 && event != 0x2760)
+        return -ENOTSUP;
+    for (unsigned i = 0; i < DOTR_STARTER_CARDS; ++i) {
+        out->rows[i] = campaignWork.deckChoiceCards[i];
+        out->decks[i] = campaignWork.deckChoices[i];
+    }
+    return 0;
+}
+
+int dotr_campaign_starter_capture(dotr_campaign_starter_frame_t *out) {
+    if (!out)
+        return -EINVAL;
+    const u16 event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    if (event != 0x2756 && event != 0x2757 && event != 0x2760)
+        return -ENOTSUP;
+    const CampaignWork *state = &campaignWork;
+    dotr_campaign_starter_frame_t frame = {0};
+    if (CutSceneNumber < 0x2756 || state->deckShowPhase >= 4) {
+        *out = frame;
+        return 0;
+    }
+    if ((u8)state->eventWindowChoice >= DOTR_STARTER_CARDS || (u8)state->deckChoiceTurn > 2 ||
+        (u8)state->deckChoiceSlide > 100 || state->deckShowPhase < 0 ||
+        (u8)state->deckShowDone >= DOTR_STARTER_CARDS)
+        return -EBADMSG;
+    frame.highlighted = state->deckShowPhase != 0 ? state->eventWindowChoice :
+                        state->deckShowDone ? state->deckShowDone : 2;
+    dotr_campaign_starter_offer_t offer;
+    int status = dotr_campaign_starter_offer(&offer);
+    if (status == 0)
+        status = campaign_starter_draw(0, &frame, &offer);
+    if (status == 0)
+        *out = frame;
+    return status;
+}
+#endif
+
 
 typedef struct Item_0022A710 {
     f32 x, y, z;

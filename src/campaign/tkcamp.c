@@ -19,6 +19,7 @@ static int cloudPairStartError;
 #include "dreamcast/campaign_name.h"
 #include "dreamcast/campaign_name_chrome.h"
 #include "dreamcast/campaign_choice.h"
+#include "dreamcast/campaign_starter_stats.h"
 #include <errno.h>
 #include <stdbool.h>
 #define CAMP_EE(decl)
@@ -4418,6 +4419,51 @@ extern char D_0030F0E8[];
 #pragma opt_dead_assignments off
 
 #ifdef DOTR_DREAMCAST
+static void campaign_starter_window_tick(CampaignWork *state) {
+    if (state->eventWindowState != 3 || state->deckShowPhase >= 3)
+        campaign_simple_window_tick(state);
+}
+
+int dotr_campaign_starter_stats_capture(dotr_campaign_starter_stats_t *out) {
+    if (!out)
+        return -EINVAL;
+    if (*(u16 *)((u8 *)&campaignState + 0xc2) != 0x2756 || CutSceneNumber == 0x2738)
+        return -ENOTSUP;
+    CampaignWork *state = &campaignWork;
+    if (state->eventWindowState == 0) {
+        *out = (dotr_campaign_starter_stats_t){0};
+        return 0;
+    }
+
+    const unsigned slot = state->deckShowPhase == 0
+        ? (state->deckShowDone == 0 ? 2 : state->deckShowDone)
+        : state->eventWindowChoice;
+    if (slot >= 3 || (unsigned)state->eventWindowOpen > 100 ||
+        (unsigned)state->eventWindowState > 4 || (unsigned)state->deckChoiceTurn > 2)
+        return -EBADMSG;
+
+    const unsigned deck = state->deckChoices[slot];
+    const unsigned row = state->deckChoiceCards[slot];
+    if (deck >= DOTR_STARTER_DECKS || row >= 871)
+        return -EBADMSG;
+    const Code_00224E40 *code = &campaignDeckChoices_2[deck];
+    if ((code->value & 0x3ff) != row)
+        return -EBADMSG;
+
+    dotr_campaign_starter_stats_t next = {
+        .row = row, .score = code->number, .slot = slot, .deck = deck,
+        .progress = state->eventWindowOpen, .turn = state->deckChoiceTurn,
+        .visible = true,
+    };
+    for (unsigned i = 0; i < DOTR_STARTER_STAT_ICONS; ++i) {
+        next.attributes[i] = (code->digits >> (3 * i)) & 7u;
+        next.types[i] = (code->types >> (5 * i)) & 31u;
+    }
+    campaign_starter_window_tick(state);
+    *out = next;
+    return 0;
+}
+
 static bool campaign_is_choice(unsigned event) {
     return event == 0x2742 || event == 0x276a;
 }
@@ -4508,6 +4554,141 @@ int dotr_campaign_choice_emit(const dotr_campaign_choice_sink_t *sink,
     return sink->label(sink->ui.user, DOTR_CHOICE_BOTTOM, x + 8 + right, 228,
                        frame->selected == 1 ? 128 : 64);
 }
+static int emit_starter_art(const dotr_campaign_ui_sink_t *sink,
+                            const Sprite_00224E40 *sprite, int x, int y,
+                            unsigned width, bool mirror) {
+    extern name_atlas_quad_t name_atlas[] CAMP_DATA(campaignSprites);
+    const name_atlas_quad_t *atlas = &name_atlas[sprite->index];
+    if (atlas->texture > 1)
+        return -EBADMSG;
+    const bool arrow = sprite == &D_0029AB50;
+    const int16_t pos_x[4] = {sprite->x0, sprite->x1, sprite->x2, sprite->x3};
+    const int16_t pos_y[4] = {sprite->y0, sprite->y1, sprite->y2, sprite->y3};
+    dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8, .texture = atlas->texture};
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned corner = mirror ? i ^ 1u : i;
+        const bool right = i & 1, bottom = i & 2;
+        quad.corners[i] = (dotr_campaign_ui_corner_t){
+            .x = x + (arrow ? pos_x[i] : sprite->x0 + (right ? width : 0)),
+            .y = y + (arrow ? pos_y[i] : bottom ? sprite->y1 : sprite->y0),
+            .u = (arrow ? atlas->uv[2 * corner] - mirror
+                        : atlas->uv[0] + (right ? width : 0)) * 16 + 8,
+            .v = (arrow ? atlas->uv[2 * corner + 1]
+                        : atlas->uv[1] + (bottom ? atlas->uv[3] : 0)) * 16 + 8,
+            .r = sprite->data[0], .g = sprite->data[1],
+            .b = sprite->data[2], .a = sprite->data[3],
+        };
+    }
+    return sink->emit(sink->user, &quad);
+}
+
+int dotr_campaign_starter_stats_emit(const dotr_campaign_starter_stats_sink_t *sink,
+                                    const dotr_campaign_starter_stats_t *frame) {
+    static const uint8_t attributes[6] = {0x8a, 0x8f, 0x8c, 0x8d, 0x8b, 0x8e};
+    static const uint8_t types[21] = {
+        0x4e, 0x58, 0x5d, 0x4f, 0x53, 0x55, 0x56, 0x57, 0x51, 0x52, 0x59,
+        0x54, 0x5a, 0x5b, 0x5c, 0x50, 0x5e, 0x5f, 0x60, 0x61, 0x65,
+    };
+    if (!sink || !sink->ui.emit || !sink->start || !sink->text || !sink->digit || !frame ||
+        frame->progress > 100 || frame->turn > 2 || frame->row >= 871 || frame->score > 999)
+        return -EINVAL;
+    if (!frame->visible)
+        return 0;
+
+    const int progress = frame->progress, right = 640 - progress * 640 / 100;
+    const int left = -right;
+    void *user = sink->ui.user;
+    int status = emit_name_box(&sink->ui, 2, 27, 171, 16 + 570 * progress / 100,
+                               16 + 122 * progress / 100, 2, 64);
+    if (status < 0)
+        return status;
+    status = emit_name_box(&sink->ui, 9, 474 + right, 267, 130, 34, 3, 64);
+    if (status < 0)
+        return status;
+    status = sink->start(user, 501 + right, 276);
+    if (status < 0)
+        return status;
+    status = sink->text(user, DOTR_STARTER_CONFIRM, 0, 534 + right, 273);
+    if (status < 0)
+        return status;
+    status = emit_name_box(&sink->ui, 1, left + 10, 139, 240, 32, 2, 64);
+    if (status < 0)
+        return status;
+
+    const int label_x[] = {left + 16, left + 46, left + 82, right + 418, right + 418};
+    const int label_y[] = {145, 230, 245, 181, 221};
+    for (unsigned i = 0; i < sizeof(label_x) / sizeof(label_x[0]); ++i) {
+        status = sink->text(user, DOTR_STARTER_GUIDANCE + i, 0, label_x[i], label_y[i]);
+        if (status < 0)
+            return status;
+    }
+
+    const unsigned whole = frame->score / 100, remainder = frame->score % 100;
+    for (unsigned i = 0; i < whole; ++i) {
+        status = emit_choice_art(&sink->ui, &D_0029AA50.s[0], left + 16 * i, 0);
+        if (status < 0)
+            return status;
+    }
+    const unsigned fraction = remainder * 16 / 100;
+    if (fraction) {
+        status = emit_starter_art(&sink->ui, &D_0029AA50.s[1], left + 16 * whole, 0,
+                                  fraction, false);
+        if (status < 0)
+            return status;
+    }
+
+    const unsigned digits[4] = {whole, 10, remainder / 10, remainder % 10};
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned d = digits[i];
+        const unsigned column = d == 0 ? 4 : d < 6 ? d - 1 : d < 10 ? d - 6 : 2;
+        const unsigned row = d > 0 && d < 6 ? 0 : d < 10 ? 1 : 4;
+        status = sink->digit(user, column, row, left + 160 + 16 * i, 272);
+        if (status < 0)
+            return status;
+    }
+
+    Sprite_00224E40 icon = D_0029AAA0;
+    for (unsigned i = 0; i < DOTR_STARTER_STAT_ICONS; ++i) {
+        const unsigned attribute = frame->attributes[i];
+        if (attribute == 0 || attribute > sizeof(attributes))
+            continue;
+        icon.index = attributes[attribute - 1];
+        status = emit_choice_art(&sink->ui, &icon, right + 520 - 32 * i, 196);
+        if (status < 0)
+            return status;
+    }
+    for (unsigned i = 0; i < DOTR_STARTER_STAT_ICONS; ++i) {
+        const unsigned type = frame->types[i];
+        if (type == 0 || type > sizeof(types))
+            continue;
+        icon.index = types[type - 1];
+        status = emit_choice_art(&sink->ui, &icon, right + 520 - 32 * i, 235);
+        if (status < 0)
+            return status;
+    }
+    if (frame->turn != 2) {
+        status = emit_starter_art(&sink->ui, &D_0029AB50, 224 + (frame->turn ? 0 : left),
+                                  241, 0, false);
+        if (status < 0)
+            return status;
+    }
+    if (frame->turn != 1) {
+        status = emit_starter_art(&sink->ui, &D_0029AB50, 372 + (frame->turn ? 0 : right),
+                                  241, 0, true);
+        if (status < 0)
+            return status;
+    }
+    status = emit_name_box(&sink->ui, 9, left + 34, 178, 213, 34, 1, 64);
+    if (status < 0)
+        return status;
+    Sprite_00224E40 leader = D_0029AB20;
+    leader.index = icon.index;
+    status = emit_choice_art(&sink->ui, &leader, left + 39, 183);
+    if (status < 0)
+        return status;
+    return sink->text(user, DOTR_STARTER_LEADER, frame->row, left + 69, 183);
+}
+
 #endif
 
 /* Draws the campaign event window: the event's text, the opponent, the rewards and the duel choice. (original: Taku_Camp_Ivent_Window) */
@@ -4892,6 +5073,8 @@ s32 Taku_Camp_Event_Window(s32 arg0) {
 #ifdef DOTR_DREAMCAST
         if (campaign_is_choice(*(u16 *)(ctx + 0xc2))) {
             campaign_simple_window_tick(&campaignWork);
+        } else if (*(u16 *)(ctx + 0xc2) == 0x2756) {
+            campaign_starter_window_tick(&campaignWork);
         } else {
 #endif
         if (campaignWork.eventWindowState == 1) {
