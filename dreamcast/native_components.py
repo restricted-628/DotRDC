@@ -35,28 +35,40 @@ OPENING_GRAPHICS = (
 OPENING_INPUTS_SHA256 = "30f84de935303a00fb60642cf2014444df33a605dc7c7de6dcaf7c4db01a0229"
 
 
-def opening_inputs(bundle, dest, digest):
+PRACTICE_GRAPHICS = (
+    "duel_card_cache", "duel_card_canvas", "duel_card_draw_pvr", "duel_field_card_media",
+    "duel_hand_media", "duel_large_card_canvas", "duel_large_card_io", "duel_large_card_upload",
+    "field_model_bounds", "practice_actor_frame", "practice_actor_game", "practice_actor_mesh",
+    "practice_actor_slot", "practice_card_frame", "practice_entry", "practice_field_marks",
+    "practice_field_preview", "practice_hud_frame", "practice_lesson", "practice_opaque_stage", "practice_scene_owner",
+    "practice_selection_tint", "practice_slot_inputs", "practice_stage_frame", "practice_stage_walls",
+    "practice_world", "practice_world_frame",
+)
+PRACTICE_INPUTS_SHA256 = "75ebd9b0a51643978fc96b3d2e9fe013283f25c63a8cfbf60dd8c5f5097ad2a9"
+
+
+def selected_inputs(bundle, dest, digest, expected_hash, profile):
     manifest = bundle / "inputs.json"
-    if digest(manifest) != OPENING_INPUTS_SHA256:
-        raise ValueError("campaign opening inputs do not match the selected manifest")
+    if digest(manifest) != expected_hash:
+        raise ValueError(f"{profile} inputs do not match the selected manifest")
     expected = json.loads(manifest.read_text())
-    admitted_manifest = dest / "campaign_opening_inputs.json"
+    admitted_manifest = dest / f"{profile}_inputs.json"
     shutil.copyfile(manifest, admitted_manifest)
     generated = [admitted_manifest]
     for name, sha256 in expected["headers"].items():
         source = bundle / "headers" / name
         if digest(source) != sha256:
-            raise ValueError(f"campaign opening header changed: {name}")
+            raise ValueError(f"{profile} header changed: {name}")
         shutil.copyfile(source, dest / name)
         generated.append(dest / name)
     for name, sha256 in expected["files"].items():
         if digest(bundle / "files" / name) != sha256:
-            raise ValueError(f"campaign opening disc file changed: {name}")
+            raise ValueError(f"{profile} disc file changed: {name}")
     return expected["files"], generated
 
 
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
-          original_disc, *, vmu_picker=False, campaign_opening=None):
+          original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None):
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -168,7 +180,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         "UI/LOADING.PVR": digest(loading),
     })
     if campaign_opening is not None:
-        opening_disc, opening_headers = opening_inputs(campaign_opening.resolve(strict=True), dest, digest)
+        opening_disc, opening_headers = selected_inputs(campaign_opening.resolve(strict=True), dest,
+            digest, OPENING_INPUTS_SHA256, "campaign_opening")
         for name, sha256 in opening_disc.items():
             if name in disc and disc[name] != sha256:
                 raise ValueError(f"campaign opening conflicts with selected disc file: {name}")
@@ -176,6 +189,15 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.extend(opening_headers)
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in OPENING_GRAPHICS)
         sources.extend(Path(f"dreamcast/math/{stem}.c") for stem in ("c400_ftrv", "c401_ribbon_ftrv"))
+    if first_practice is not None:
+        practice_disc, practice_headers = selected_inputs(first_practice.resolve(strict=True), dest,
+            digest, PRACTICE_INPUTS_SHA256, "first_practice")
+        for name, sha256 in practice_disc.items():
+            if name in disc and disc[name] != sha256:
+                raise ValueError(f"first practice conflicts with selected disc file: {name}")
+            disc[name] = sha256
+        generated.extend(practice_headers)
+        sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
     overlay = sdk / "addons/libkosoverlay"
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
@@ -192,6 +214,9 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.parts[:2] == ("dreamcast", "math"):
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
+        if path.stem in PRACTICE_GRAPHICS:
+            select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
+                           "-isystem", str(sh4zam_headers.resolve())))
         if path.stem in OPENING_GRAPHICS:
             select.extend(("-DDOTR_DREAMCAST_CAMPAIGN_OPENING", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
@@ -200,6 +225,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",
                 vmu_file_picker=vmu_picker,
                 campaign_opening=OPENING_INPUTS_SHA256 if campaign_opening is not None else None,
+                first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,

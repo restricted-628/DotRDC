@@ -122,6 +122,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     frame->pending_cards = sources->card_scratch;
     const dotr_practice_frame_buffer_t *ui = &buffers->lists[DOTR_WORLD_ORDERED_UI];
     frame->ui = (dotr_field_packet_buffer_t){ui->packets, ui->capacity, 0};
+    frame->after = sources->after;
     frame->captured = true;
     return 0;
 }
@@ -166,6 +167,8 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
     if(status < 0)
         return status == -EAGAIN ? status : refuse(frame, status);
     status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
+    if(status == 0 && frame->after)
+        status = frame->after(&frame->ui);
     if(status < 0)
         return refuse(frame, status);
     frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){frame->ui.packets, frame->ui.bytes};

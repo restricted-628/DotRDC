@@ -13,6 +13,11 @@
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/native_scene.h"
+#include "dreamcast/practice_mode.h"
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+#include "dreamcast/practice_entry.h"
+extern void thd_pass(void);
+#endif
 #include "dreamcast/duel_player_panels.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
@@ -983,10 +988,18 @@ typedef struct {
 
 extern Tail_001A87C0 CurrentInputMenu;
 
+#ifdef DOTR_DREAMCAST
+static int first_practice_requested;
+static int first_practice_init;
+#endif
+
 /* Fades out and switches to game mode `mode`, replacing the current one; `param` is passed to the new mode. */
 void SzGame_Goto(s32 mode, s32 param) {
     State_001A87C0 *state = (State_001A87C0 *)&gameState;
 
+#ifdef DOTR_DREAMCAST
+    first_practice_requested = 0;
+#endif
     SzFade_Entry(0, 1, 1, 0, 60, 0);
     CurrentInputMenu.a = -2;
     CurrentInputMenu.b = mode;
@@ -1016,6 +1029,9 @@ void SzGame_Push(s32 mode, s32 param) {
     s8 *entry;
 
     if ((modeIndex + 1) < 8) {
+#ifdef DOTR_DREAMCAST
+        first_practice_requested = 0;
+#endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->field_21F = -2;
         state->field_220 = mode;
@@ -1042,6 +1058,9 @@ void SzGame_Pop(void) {
     State_001A8920 *state = (State_001A8920 *)&gameState;
 
     if ((modeIndex - 1) >= 0) {
+#ifdef DOTR_DREAMCAST
+        first_practice_requested = 0;
+#endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->state = -2;
         state->selected = state->entries[state->index];
@@ -1051,6 +1070,18 @@ void SzGame_Pop(void) {
         }
     }
 }
+
+#ifdef DOTR_DREAMCAST
+void dotr_game_first_practice_transition(int replace_mode) {
+    if (replace_mode)
+        SzGame_Goto(1, 0);
+    else if (modeIndex + 1 < 8)
+        SzGame_Push(1, 0);
+    else
+        return;
+    first_practice_requested = 1;
+}
+#endif
 
 struct DotrMovieOperationsStatePrefix {
     unsigned char unknown_000[8];
@@ -1111,7 +1142,30 @@ void SzGame_SetMode(int mode, int depthChange)
     struct DotrMovieOperationsStatePrefix *state = &D_00317250_b;
     int flag = 1;
     unsigned int prior = state->bytes_1f9[state->field_222];
+#ifdef DOTR_DREAMCAST
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    const int previous_mode = SzGame_GetMode(1);
+    if(dotr_practice_mode_active() ||
+       (first_practice_requested && previous_mode == 11 && mode == 1)) {
+        int (*transition)(void) = dotr_practice_mode_active() ?
+            dotr_first_practice_leave : dotr_first_practice_enter;
+        int ready;
+        while((ready = transition()) == -EAGAIN) {
+            SzFile_DoRequestS();
+            thd_pass();
+        }
+        if(ready < 0)
+            dotr_native_unsupported("practice transition custody");
+    }
+#endif
+    if (dotr_practice_mode_active())
+        dotr_native_unsupported("practice slots still owned");
+#endif
     state->field_21e = state->bytes_1f1[state->field_222];
+#ifdef DOTR_DREAMCAST
+    const int first_practice = first_practice_requested && mode == 1 && state->field_21e == 11;
+    first_practice_requested = 0;
+#endif
     state->field_222 += depthChange;
     state->bytes_1f1[state->field_222] = mode;
     state->field_21f = mode;
@@ -1120,10 +1174,16 @@ void SzGame_SetMode(int mode, int depthChange)
     else
         flag = 0;
     SzGame_ComInit();
+#ifdef DOTR_DREAMCAST
+    first_practice_init = first_practice;
+#endif
     if (prior == 0 || depthChange >= 0)
         SzGame_ModeInit(state->field_21f);
     else
         flag = 0;
+#ifdef DOTR_DREAMCAST
+    first_practice_init = 0;
+#endif
     switch (mode) {
     case -3:
     case -2:
@@ -1269,7 +1329,12 @@ void SzGame_ModeInit(int index)
         SzData_SetRoseFlag(state->menu_nums[2]);
         func_002009E0_b(11, 0);
         func_002009E0_b(12, 0);
+#ifdef DOTR_DREAMCAST
+        SzDuel_SetupDuel(1, state->menu_nums[1],
+            index == 1 && first_practice_init ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
+#else
         func_001DDD80_b(1, state->menu_nums[1]);
+#endif
         SzDuel_SetPlayer(0, state->menu_nums[3] % 1000);
         SzDuel_SetPlayer(1, state->menu_nums[4] % 1000);
         SzDuel_Init(state->menu_nums[1], state->menu_nums[2], is_one);
@@ -1723,7 +1788,14 @@ int dotr_game_loading_snapshot(dotr_loading_layer_t *layer,bool texture6) {
 
 int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     const struct DotrModeLastView *view = &D_00317250_1a98b0;
-    if (SzGame_GetMode(1) != 11 || SzGame_GetMode(-1) != 10 ||
+    const int current = SzGame_GetMode(1), previous = SzGame_GetMode(-1);
+    const bool practice =
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+        current == 1 && previous == 11 && dotr_practice_mode_active();
+#else
+        false;
+#endif
+    if (((current != 11 || previous != 10) && !practice) ||
         !view->enabled || (view->mode < 3 && !view->busy))
         return 0;
     /* Both the original category-3 LoadRequest and GetReadyItem test
@@ -2012,6 +2084,15 @@ void SzGame_ModeAct(void) {
         if (SzFile_InqRequestEx() != 0) {
             return;
         }
+#ifdef DOTR_DREAMCAST
+        if (event == 1) {
+            const int status = dotr_practice_mode_poll();
+            if (status == -EAGAIN)
+                return;
+            if (status < 0)
+                dotr_native_unsupported("practice model readiness");
+        }
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         if (event == 11) {
             const int stone_status = dotr_campaign_opening_mode_poll();

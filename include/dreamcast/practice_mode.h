@@ -1,0 +1,27 @@
+#ifndef DOTR_PRACTICE_MODE_H
+#define DOTR_PRACTICE_MODE_H
+
+enum { DOTR_SETUP_FIRST_PRACTICE = 1 };
+
+typedef struct {
+    /* Zero claims this leader pair. -ENOENT declines before taking custody.
+     * The owner starts its reads in the readiness tick after slot booking. */
+    int (*begin)(const int leaders[2]);
+    /* Zero requires publication by both the field and board actor owners.
+     * -EAGAIN keeps the authored loading state pending. */
+    int (*poll)(void);
+    /* Stop new captures and wait for all file, view and render users of the
+     * outgoing scene. Return -EAGAIN while custody remains. The caller must
+     * drain the mode before another SetupDuel can reuse its slots. */
+    int (*close)(void);
+} dotr_practice_mode_t;
+
+/* The installed descriptor stays valid until detached after mode close.
+ * A build without the matching kind-5 actor hooks returns -ENOTSUP. */
+int dotr_practice_mode_install(const dotr_practice_mode_t *owner);
+int dotr_practice_mode_active(void);
+int dotr_practice_mode_poll(void);
+int dotr_practice_mode_close(void);
+void dotr_game_first_practice_transition(int replace_mode);
+
+#endif

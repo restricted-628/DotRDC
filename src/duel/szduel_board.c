@@ -1,6 +1,12 @@
 /* The duel screen, part 8 of 12: the board squares, card records, unit requests, duel and map set-up. */
 
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include <errno.h>
+#include "dreamcast/native_scene.h"
+#include "dreamcast/practice_mode.h"
+#include "dreamcast/practice_model_groups.h"
+#endif
 
 /* Clears a board square's record. */
 void SzDuel_InitMapInfo(void *cell) {
@@ -568,16 +574,100 @@ static inline u8 *lookup_001DDD80(s32 index) {
     return gSzDuel_CardConstInfo + index * 0x14;
 }
 
+#ifdef DOTR_DREAMCAST
+static const dotr_practice_mode_t *practice_owner;
+static int practice_active;
+static int practice_closing;
+
+int dotr_practice_mode_install(const dotr_practice_mode_t *owner) {
+    if (practice_active)
+        return -EBUSY;
+    if (owner && (!owner->begin || !owner->poll || !owner->close))
+        return -EINVAL;
+    if (owner && !dotr_szmodel_practice_actor_hooks())
+        return -ENOTSUP;
+    practice_owner = owner;
+    return 0;
+}
+
+int dotr_practice_mode_active(void) {
+    return practice_active;
+}
+
+int dotr_practice_mode_poll(void) {
+    if (!practice_active)
+        return 0;
+    if (practice_closing)
+        return -EAGAIN;
+    const int status = practice_owner->poll();
+    return status <= 0 ? status : -EIO;
+}
+
+int dotr_practice_mode_close(void) {
+    if (!practice_active)
+        return 0;
+    practice_closing = 1;
+    const int status = practice_owner->close();
+    if (status != 0)
+        return status < 0 ? status : -EIO;
+    dotr_szmodel_retire_practice_groups();
+    practice_active = 0;
+    practice_closing = 0;
+    return 0;
+}
+
+static int duel_leader_model(int side) {
+    s32 leader = SzData_GetLeader(side, SzData_GetCurrentDeck(side));
+    if (leader == 0x29F)
+        leader = 0x3E7;
+    const u8 *info = lookup_001DDD80(leader);
+    return info ? (*info & 0x1F) + side * 0x64 : -1;
+}
+
+static int practice_claim(void) {
+    const int models[2] = {duel_leader_model(0), duel_leader_model(1)};
+    if (models[0] < 0 || models[1] < 0)
+        return -ENOENT;
+    const int status = practice_owner->begin(models);
+    if (status != 0)
+        return status < 0 ? status : -EIO;
+    practice_active = 1;
+    return dotr_szmodel_prepare_practice_groups(models);
+}
+#endif
+
 /* Loads what a duel needs: the effects module, both leaders' models and the map's models. */
 void SzDuel_SetupDuel(s32 arg0, s32 arg1, s32 arg2, void *arg3) {
+#ifndef DOTR_DREAMCAST
     s32 leader;
     s32 side;
     s32 modelBase;
     u8 *info;
+#endif
 
+#ifdef DOTR_DREAMCAST
+    if (practice_active)
+        dotr_native_unsupported("practice slots still owned");
+#endif
     SzEffect_LoadModule(0, 0x26C, 0, arg3);
+#ifdef DOTR_DREAMCAST
+    if (practice_owner && arg2 == DOTR_SETUP_FIRST_PRACTICE && arg0 == 1 && arg1 == 0) {
+        const int status = practice_claim();
+        if (status == 0)
+            return;
+        if (status != -ENOENT || practice_active)
+            dotr_native_unsupported("practice model request");
+    }
+#endif
     SzModel_LoadMerge(6, 0, 0);
     SzModel_LoadMerge(0, 0, 0);
+#ifdef DOTR_DREAMCAST
+    for (int side = 0; side < 2; ++side) {
+        const int model = duel_leader_model(side);
+        if (model >= 0)
+            SzModel_Load(side + 5, -1, model, 1);
+    }
+#else
     side = 0;
     modelBase = 0;
     do {
@@ -592,6 +682,7 @@ void SzDuel_SetupDuel(s32 arg0, s32 arg1, s32 arg2, void *arg3) {
         side += 1;
         modelBase += 0x64;
     } while (side < 2);
+#endif
 }
 
 extern u8 gSzDuel_MapData[][7][7];

@@ -12,14 +12,17 @@ typedef struct {
     const dotr_duel_card_skin_view_t *backs;
     dotr_practice_world_frame_t *pending;
     unsigned live;
+    void *published[DOTR_PRACTICE_WORLD_BANKS];
+    int (*finish_close)(void);
     int failure;
-    bool armed;
+    bool armed, copy_packets;
 } dotr_practice_world_t;
 
 /* Install a zero-initialized, stable owner before opening the native
  * display, so the required four-pass layout is chosen at PVR init. This
  * does not claim mode 1 until real setup admits all its draw families. */
 int dotr_practice_world_install(dotr_practice_world_t *owner);
+int dotr_practice_world_select(dotr_practice_world_t *owner, int (*finish_close)(void));
 
 /* The mode setup owns the selected route and the scoped assets. Arm
  * only when those owners are ready and actors/effects cover the route.
@@ -28,5 +31,11 @@ int dotr_practice_world_install(dotr_practice_world_t *owner);
 int dotr_practice_world_arm(dotr_practice_world_t *owner, const dotr_practice_frame_sources_t *sources,
                             const dotr_practice_frame_buffers_t buffers[DOTR_PRACTICE_WORLD_BANKS],
                             const dotr_duel_card_skin_view_t backs[2]);
+
+/* Record and finish offscreen work in one scratch arena. Each bank owns
+ * only the packet bytes actually emitted when its capture is published. */
+int dotr_practice_world_arm_shared(dotr_practice_world_t *owner,
+                                   const dotr_practice_frame_sources_t *sources,
+                                   const dotr_practice_frame_buffers_t *scratch);
 
 #endif

@@ -4,6 +4,7 @@
 #include "campaign.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/practice_mode.h"
 #define CAMP_PTR(p) ((void *)(p))
 #define CAMP_WORD(p) ((s32)(p))
 #else
@@ -2580,6 +2581,9 @@ void Taku_Camp_Go_Practice_Duel(s32 param) {
     s32 opponent;
     s32 deck0;
     s32 deck1;
+#ifdef DOTR_DREAMCAST
+    const int first_practice = practiceDuelFlag == 0;
+#endif
 
     switch (practiceDuelFlag) {
     case 0:
@@ -2621,6 +2625,12 @@ void Taku_Camp_Go_Practice_Duel(s32 param) {
             practiceDuelEnd = 1;
         }
     }
+#ifdef DOTR_DREAMCAST
+    if (first_practice) {
+        dotr_game_first_practice_transition(param != 0);
+        return;
+    }
+#endif
     if (param != 0) {
         SzGame_Goto(1, 0);
     } else {

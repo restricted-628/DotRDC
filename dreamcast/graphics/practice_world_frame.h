@@ -36,6 +36,7 @@ typedef struct {
     dotr_practice_frame_effects_t effects;
     void *effect_context;
     uint32_t medium, back_generation;
+    int (*after)(dotr_field_packet_buffer_t *ui);
 } dotr_practice_frame_sources_t;
 
 typedef struct {
@@ -48,6 +49,7 @@ typedef struct {
     dotr_practice_card_bank_t cards;
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
     dotr_field_packet_buffer_t ui;
+    int (*after)(dotr_field_packet_buffer_t *ui);
     dotr_practice_scene_owner_t *scene;
     dotr_practice_card_frame_t *pending_cards;
     uint32_t generation, medium;

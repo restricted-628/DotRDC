@@ -2,6 +2,7 @@
 #include "practice_actor_game.h"
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 static dotr_practice_world_t *installed;
@@ -45,6 +46,28 @@ static int capture(int mode, const void **out) {
     if(!frame || !frame->ready)
         return -EBUSY;
     const unsigned bank = frame - owner->frames;
+    if(owner->copy_packets) {
+        size_t bytes = 0;
+        for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+            if(frame->spans[i].bytes > SIZE_MAX - bytes)
+                return -EOVERFLOW;
+            bytes += frame->spans[i].bytes;
+        }
+        if(bytes) {
+            unsigned char *storage = aligned_alloc(32, bytes);
+            if(!storage)
+                return -ENOMEM;
+            owner->published[bank] = storage;
+            for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+                dotr_world_span_t *span = &frame->spans[i];
+                if(!span->bytes)
+                    continue;
+                memcpy(storage, span->packets, span->bytes);
+                span->packets = storage;
+                storage += span->bytes;
+            }
+        }
+    }
     owner->live |= 1u << bank;
     owner->pending = NULL;
     *out = frame;
@@ -76,8 +99,12 @@ static void release(const void *frame) {
     }
     owner->live &= ~(1u << bank);
     const int status = dotr_practice_world_frame_retire(&owner->frames[bank], false);
-    if(status < 0)
+    if(status < 0) {
         owner->failure = status == -EAGAIN ? -EBUSY : status;
+        return;
+    }
+    free(owner->published[bank]);
+    owner->published[bank] = NULL;
 }
 
 static int close_world(void) {
@@ -89,6 +116,8 @@ static int close_world(void) {
         const int status = dotr_practice_world_frame_retire(&owner->frames[bank], true);
         if(status < 0)
             return status;
+        free(owner->published[bank]);
+        owner->published[bank] = NULL;
     }
     owner->pending = NULL;
     int status;
@@ -117,14 +146,16 @@ static int close_world(void) {
     owner->sources = (dotr_practice_frame_sources_t){0};
     owner->backs = NULL;
     owner->failure = 0;
-    return 0;
+    owner->copy_packets = false;
+    return owner->finish_close ? owner->finish_close() : 0;
 }
 
+static const dotr_native_world_renderer_t renderer = {
+    .accepts = accepts, .prepare = prepare, .capture = capture, .submit = submit, .release = release,
+    .tile_major = true, .close = close_world,
+};
+
 int dotr_practice_world_install(dotr_practice_world_t *owner) {
-    static const dotr_native_world_renderer_t renderer = {
-        .accepts = accepts, .prepare = prepare, .capture = capture, .submit = submit, .release = release,
-        .tile_major = true, .close = close_world,
-    };
     if(!owner)
         return -EINVAL;
     if(installed && installed != owner && (installed->armed || installed->live ||
@@ -136,13 +167,29 @@ int dotr_practice_world_install(dotr_practice_world_t *owner) {
     return 0;
 }
 
+int dotr_practice_world_select(dotr_practice_world_t *owner, int (*finish_close)(void)) {
+    if(!owner || (installed && installed != owner && (installed->armed || installed->live ||
+                                                      installed->pending || installed->sources.scene)))
+        return -EBUSY;
+    const int status = dotr_native_world_switch(&renderer);
+    if(status)
+        return status;
+    installed = owner;
+    owner->finish_close = finish_close;
+    return 0;
+}
+
+static bool ready_sources(const dotr_practice_world_t *owner, const dotr_practice_frame_sources_t *sources) {
+    return owner && owner == installed && sources && sources->scene && sources->windows &&
+           sources->cards && sources->card_scratch && sources->model_scratch && sources->effects &&
+           sources->medium && sources->cards->medium == sources->medium &&
+           sources->windows->medium == sources->medium && sources->cards->field.open;
+}
+
 int dotr_practice_world_arm(dotr_practice_world_t *owner, const dotr_practice_frame_sources_t *sources,
                             const dotr_practice_frame_buffers_t buffers[DOTR_PRACTICE_WORLD_BANKS],
                             const dotr_duel_card_skin_view_t backs[2]) {
-    if(!owner || owner != installed || !sources || !buffers || !sources->scene || !sources->windows ||
-       !sources->cards || !sources->card_scratch || !sources->model_scratch || !sources->effects ||
-       !sources->medium || sources->cards->medium != sources->medium ||
-       sources->windows->medium != sources->medium || !sources->cards->field.open)
+    if(!ready_sources(owner, sources) || !buffers)
         return -EINVAL;
     if(owner->armed || owner->live || owner->pending || owner->sources.scene)
         return -EBUSY;
@@ -177,5 +224,19 @@ int dotr_practice_world_arm(dotr_practice_world_t *owner, const dotr_practice_fr
     memmove(owner->buffers, buffers, sizeof(owner->buffers));
     owner->backs = backs;
     owner->armed = true;
+    return 0;
+}
+
+int dotr_practice_world_arm_shared(dotr_practice_world_t *owner,
+                                   const dotr_practice_frame_sources_t *sources,
+                                   const dotr_practice_frame_buffers_t *scratch) {
+    if(!ready_sources(owner, sources) || !scratch)
+        return -EINVAL;
+    if(owner->armed || owner->live || owner->pending || owner->sources.scene)
+        return -EBUSY;
+    owner->sources = *sources;
+    for(unsigned i = 0; i < DOTR_PRACTICE_WORLD_BANKS; ++i)
+        owner->buffers[i] = *scratch;
+    owner->copy_packets = owner->armed = true;
     return 0;
 }

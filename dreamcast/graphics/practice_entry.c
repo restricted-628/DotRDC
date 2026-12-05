@@ -1,0 +1,308 @@
+#include "practice_world.h"
+#include "practice_actor_game.h"
+#include "practice_lesson.h"
+#include "dreamcast/practice_entry.h"
+#include "dreamcast/practice_mode.h"
+#include "sha256.h"
+
+#include <dc/cdrom.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "practice_gallery_crc.inc"
+
+enum {
+    GALLERY_SURFACES = 18, FIELD_SURFACES = 14,
+    FIRST_WINDOW_PALETTE = 0, LEADER_PALETTE = 2, DIGIT_PALETTE = 48, BUTTON_PALETTE = 49,
+    OPAQUE_BYTES = 768 * 1024, CUTOUT_BYTES = 32 * 1024,
+    ORDERED_BYTES = 64 * 1024, SORTED_BYTES = 112 * 1024, UI_BYTES = 32 * 1024,
+    TINT_BYTES = 256 * 1024, PREVIEW_OP_BYTES = 96 * 1024, PREVIEW_PT_BYTES = 32 * 1024,
+    ACTOR_COVERAGE_BYTES = 256 * 1024,
+    /* Overlays sample ordinary 32-byte TA vertices. Leave the remainder of
+     * the opening's 1,052,672-byte TA layout for scene/list overhead. */
+    WORLD_BYTES = OPAQUE_BYTES + CUTOUT_BYTES + ORDERED_BYTES + SORTED_BYTES + UI_BYTES,
+    MAX_MODEL_VERTICES = 7040, MAX_MODEL_NODES = 132, MAX_MODEL_JOINTS = 132,
+    MAX_MODEL_MATERIALS = 256,
+};
+
+_Static_assert(WORLD_BYTES + 4096 <= 1052672, "practice must fit the shared TA profile");
+
+static struct {
+    dotr_practice_world_t world;
+    dotr_practice_scene_owner_t scene;
+    dotr_duel_window_media_t windows;
+    dotr_duel_hand_media_t cards;
+    dotr_practice_card_frame_t card_work;
+    dotr_practice_model_work_t model_work;
+    dotr_practice_lesson_t lesson;
+    dotr_gallery_cache_t *gallery;
+    dotr_gallery_queue_t pictures;
+    void *packets, *math;
+    int listener, failure;
+    uint32_t observed, medium;
+    bool listener_live, started;
+    pvr_poly_hdr_t invert, fade;
+} room;
+
+extern int SzEffect_IsUse2(int group, int card);
+
+static int verify(const void *data, size_t bytes, const uint8_t expected[32]) {
+    ovl_sha256_t hash;
+    uint8_t actual[32];
+    ovl_sha256_init(&hash);
+    ovl_sha256_update(&hash, data, bytes);
+    ovl_sha256_final(&hash, actual);
+    return !memcmp(actual, expected, sizeof(actual));
+}
+
+static void media_changed(const cdrom_media_event_t *event, void *context) {
+    (void)context;
+    __atomic_store_n(&room.observed, event->current.sequence, __ATOMIC_RELEASE);
+}
+
+static uint32_t medium(void) {
+    return __atomic_load_n(&room.observed, __ATOMIC_ACQUIRE) + 1;
+}
+
+static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene,
+                         const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,
+                         dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
+                         const uint8_t fog[4]) {
+    (void)context; (void)scene; (void)view; (void)work; (void)spans; (void)fog;
+    /* First-practice tutorial controllers bypass the ordinary C620 effect
+     * spawn. Unexpected live effect slots still refuse native capture. */
+    return SzEffect_IsUse2(-1, -1) ? -ENOTSUP : 0;
+}
+
+static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade) {
+    if(!fade)
+        return 0;
+    /* GS ALPHA 0x42 subtracts the scaled white source. PowerVR
+     * implements the same saturated order as the board marks. */
+    const size_t stride = sizeof(pvr_poly_hdr_t) + 4 * sizeof(pvr_vertex_t);
+    if(ui->capacity - ui->bytes < 3 * stride)
+        return -ENOSPC;
+    uint8_t *next = (uint8_t *)ui->packets + ui->bytes;
+    const unsigned gain = (fade * 255 + 64) >> 7;
+    const pvr_poly_hdr_t *headers[] = {&room.invert, &room.fade, &room.invert};
+    for(unsigned draw = 0; draw < 3; ++draw) {
+        memcpy(next, headers[draw], sizeof(*headers[draw]));
+        pvr_vertex_t *vertices = (void *)(next + sizeof(*headers[draw]));
+        const uint32_t color = draw == 1 ? 0xff000000 | gain * 0x010101 : 0xffffffff;
+        for(unsigned i = 0; i < 4; ++i)
+            vertices[i] = (pvr_vertex_t){
+                .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+                .x = i & 1 ? 640.0f : 0.0f,
+                .y = i & 2 ? 464.0f : 16.0f, .z = 0xfffffd * 0x1p-24f, .argb = color,
+            };
+        next += stride;
+    }
+    ui->bytes += 3 * stride;
+    return 0;
+}
+
+static int scene_after(dotr_field_packet_buffer_t *ui) {
+    dotr_practice_after_t frame;
+    int status = dotr_first_practice_after(&frame);
+    if(status == 0)
+        status = append_fade(ui, frame.fade);
+    if(status == 0 && frame.message)
+        status = dotr_practice_lesson_append(&room.lesson, &frame, ui);
+    return status;
+}
+
+static int finish_close(void) {
+    int status = dotr_practice_actor_game_close();
+    if(status == 0 && room.cards.medium)
+        status = dotr_duel_hand_media_close(&room.cards);
+    if(status == 0 && room.windows.medium)
+        status = dotr_duel_window_media_close(&room.windows);
+    if(status == 0 && room.scene.assets.state)
+        status = dotr_practice_scene_close(&room.scene);
+    if(status == 0 && room.gallery && room.gallery->initialized) {
+        status = dotr_gallery_close(room.gallery);
+        if(status == -EBUSY)
+            status = -EAGAIN;
+    }
+    if(status < 0)
+        return status;
+    if(room.listener_live && cdrom_media_event_handler_remove(room.listener) < 0)
+        return errno ? -errno : -EIO;
+    dotr_practice_lesson_close(&room.lesson);
+    free(room.gallery);
+    free(room.packets);
+    free(room.math);
+    memset(&room, 0, sizeof(room));
+    return 0;
+}
+
+static int begin(const int leaders[2]) {
+    if(!leaders || leaders[0] != 1 || leaders[1] != 100)
+        return -ENOENT;
+    if(room.started || room.listener_live)
+        return -EBUSY;
+    room.listener = cdrom_media_event_handler_add(media_changed, NULL);
+    if(room.listener < 0)
+        return errno ? -errno : -EIO;
+    room.listener_live = true;
+    room.medium = medium();
+    int status = dotr_practice_scene_begin(&room.scene, room.medium, verify, leaders);
+    if(status < 0)
+        return status;
+    pvr_poly_cxt_t base;
+    pvr_poly_cxt_col(&base, PVR_LIST_OP_POLY);
+    base.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    base.gen.fog_type = PVR_FOG_VERTEX;
+    base.gen.specular = true;
+    base.txr.env = PVR_TXRENV_MODULATE;
+    status = dotr_practice_actor_game_begin(room.medium, verify, &base);
+    if(status == 0)
+        room.started = true;
+    return status;
+}
+
+static int prepare_windows_and_cards(void) {
+    static const int16_t portrait_rows[2] = {60, 0};
+    if(!room.gallery) {
+        room.gallery = aligned_alloc(32, sizeof(*room.gallery));
+        if(!room.gallery)
+            return -ENOMEM;
+        memset(room.gallery, 0, sizeof(*room.gallery));
+        room.pictures.cache = room.gallery;
+        const int status = dotr_gallery_init_native_queued(room.gallery, DOTR_GALLERY_FILE_BYTES,
+                                                          gallery_native_crc32, DOTR_GALLERY_ROWS);
+        if(status < 0)
+            return status;
+    }
+    if(!room.windows.medium) {
+        int status = dotr_duel_window_media_begin_practice(&room.windows, room.medium, FIRST_WINDOW_PALETTE,
+                                                           DIGIT_PALETTE, BUTTON_PALETTE, portrait_rows);
+        if(status == 0)
+            status = dotr_duel_window_media_enable_bases(&room.windows, LEADER_PALETTE,
+                                                        PVR_FILTER_BILINEAR, PVR_UVCLAMP_UV);
+        if(status == 0)
+            status = dotr_duel_window_media_enable_banner_font(&room.windows);
+        if(status < 0)
+            return status;
+    }
+    int status = dotr_duel_window_media_poll(&room.windows, room.medium, verify);
+    if(status < 0)
+        return status;
+    if(!room.cards.medium) {
+        status = dotr_duel_hand_media_open(&room.cards, GALLERY_SURFACES, room.medium, &room.pictures, verify);
+        if(status == 0)
+            status = dotr_duel_hand_media_enable_campaign_backs(&room.cards);
+        if(status == 0)
+            status = dotr_duel_hand_media_enable_field(&room.cards, FIELD_SURFACES);
+    }
+    return status;
+}
+
+static int arm(void) {
+    dotr_duel_window_view_t windows;
+    int status = dotr_duel_window_media_acquire(&room.windows, room.medium, &windows);
+    if(status < 0)
+        return status;
+    status = dotr_practice_lesson_open(&room.lesson, &windows);
+    const int released = dotr_duel_windows_release(&room.windows.assets, windows.generation);
+    if(status < 0 || released < 0)
+        return status < 0 ? status : released;
+    const size_t math_sizes[] = {
+        MAX_MODEL_VERTICES * sizeof(retained_sample_t),
+        MAX_MODEL_MATERIALS * sizeof(dotr_model_material_t),
+        2 * MAX_MODEL_NODES * sizeof(dotr_model_motion_tracks_t),
+        MAX_MODEL_NODES * sizeof(dotr_model_pose_t),
+        MAX_MODEL_JOINTS * sizeof(dotr_model_point_joint_t),
+        MAX_MODEL_VERTICES * sizeof(dotr_model_vertex_t),
+        MAX_MODEL_VERTICES * sizeof(bool),
+    };
+    size_t offsets[sizeof(math_sizes) / sizeof(*math_sizes)], bytes = 0;
+    for(unsigned i = 0; i < sizeof(math_sizes) / sizeof(*math_sizes); ++i) {
+        offsets[i] = bytes;
+        bytes += (math_sizes[i] + 31) & ~(size_t)31;
+    }
+    room.math = aligned_alloc(32, bytes);
+    room.packets = aligned_alloc(32, WORLD_BYTES + TINT_BYTES + PREVIEW_OP_BYTES +
+                                       PREVIEW_PT_BYTES + 2 * ACTOR_COVERAGE_BYTES);
+    if(!room.math || !room.packets)
+        return -ENOMEM;
+
+    uint8_t *math = room.math;
+    room.model_work = (dotr_practice_model_work_t){
+        .samples = (void *)(math + offsets[0]), .sample_capacity = MAX_MODEL_VERTICES,
+        .materials = (void *)(math + offsets[1]), .material_capacity = MAX_MODEL_MATERIALS,
+        .tracks = (void *)(math + offsets[2]), .track_capacity = 2 * MAX_MODEL_NODES,
+        .project = {
+            .pose = (void *)(math + offsets[3]), .pose_capacity = MAX_MODEL_NODES,
+            .joint_storage = math + offsets[4], .joint_bytes = math_sizes[4],
+            .vertices = (void *)(math + offsets[5]), .accepted = (void *)(math + offsets[6]),
+            .vertex_capacity = MAX_MODEL_VERTICES,
+        },
+    };
+    dotr_practice_frame_buffers_t scratch;
+    dotr_practice_frame_buffer_t *ranges[] = {
+        &scratch.lists[0], &scratch.lists[1], &scratch.lists[2], &scratch.lists[3], &scratch.lists[4],
+        &scratch.tint, &scratch.preview_opaque, &scratch.preview_cutout,
+        &scratch.actor_coverage[0], &scratch.actor_coverage[1],
+    };
+    const size_t sizes[] = { OPAQUE_BYTES, CUTOUT_BYTES, ORDERED_BYTES, SORTED_BYTES, UI_BYTES,
+        TINT_BYTES, PREVIEW_OP_BYTES, PREVIEW_PT_BYTES, ACTOR_COVERAGE_BYTES, ACTOR_COVERAGE_BYTES };
+    uint8_t *next = room.packets;
+    for(unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
+        *ranges[i] = (dotr_practice_frame_buffer_t){next, sizes[i]};
+        next += sizes[i];
+    }
+
+    pvr_poly_cxt_t base;
+    pvr_poly_cxt_col(&base, PVR_LIST_TR_POLY);
+    base.gen.culling = PVR_CULLING_NONE;
+    base.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    base.depth.write = PVR_DEPTHWRITE_DISABLE;
+    base.blend.src = PVR_BLEND_ONE;
+    base.blend.dst = PVR_BLEND_ONE;
+    pvr_poly_compile(&room.fade, &base);
+    base.blend.src = PVR_BLEND_INVDESTCOLOR;
+    base.blend.dst = PVR_BLEND_ZERO;
+    pvr_poly_compile(&room.invert, &base);
+
+    const dotr_practice_frame_sources_t sources = {
+        .scene = &room.scene, .windows = &room.windows, .cards = &room.cards,
+        .card_scratch = &room.card_work, .model_scratch = &room.model_work, .effects = scene_effects,
+        .after = scene_after, .medium = room.medium, .back_generation = 1,
+    };
+    return dotr_practice_world_arm_shared(&room.world, &sources, &scratch);
+}
+
+static int poll(void) {
+    if(room.failure)
+        return room.failure;
+    if(room.world.armed)
+        return medium() == room.medium ? 0 : -ESTALE;
+    if(!room.started || medium() != room.medium)
+        return -ESTALE;
+    int status = dotr_practice_scene_poll(&room.scene, room.medium);
+    if(status == 0)
+        status = dotr_practice_actor_game_poll(room.medium);
+    if(status == 0)
+        status = prepare_windows_and_cards();
+    if(status == 0)
+        status = arm();
+    return status < 0 && status != -EAGAIN ? (room.failure = status) : status;
+}
+
+static int close_mode(void) {
+    return dotr_native_world_switch(NULL);
+}
+
+int dotr_first_practice_enter(void) {
+    static const dotr_practice_mode_t mode = {.begin = begin, .poll = poll, .close = close_mode};
+    const int status = dotr_practice_world_select(&room.world, finish_close);
+    if(status)
+        return status;
+    return dotr_practice_mode_install(&mode);
+}
+
+int dotr_first_practice_leave(void) {
+    return dotr_practice_mode_close();
+}

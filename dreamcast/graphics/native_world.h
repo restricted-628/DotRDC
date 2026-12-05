@@ -81,4 +81,9 @@ int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket);
  * descriptor and all callbacks must remain valid until uninstalled. */
 int dotr_native_world_install(const dotr_native_world_renderer_t *renderer);
 
+/* At an authored black transition, retire the outgoing display ticket and
+ * discard its replay banks before closing the owner. Retry -EAGAIN while the
+ * outgoing owner drains. The PVR and its fixed layout stay live. */
+int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer);
+
 #endif

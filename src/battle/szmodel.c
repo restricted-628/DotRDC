@@ -8,6 +8,7 @@
 #include "dreamcast/campaign_opening_slots.h"
 #include "dreamcast/model_placement.h"
 #include "dreamcast/model_motion_state.h"
+#include "dreamcast/practice_model_groups.h"
 #include "model_pack_dc.h"
 #include "dreamcast/title_rose.h"
 #include "dotr_resident_aliases.generated.h"
@@ -553,6 +554,71 @@ int dotr_szmodel_opening_request(int (*begin)(void *), void *context) {
     /* The selected profile replaces the backing for these slots, including
      * when a previous owner left the same booked model numbers. */
     return load_model_merge(3, 4, 1, begin, context);
+}
+
+static int reserve_practice_merge(void *context) {
+    (void)context;
+    return 0;
+}
+
+static const unsigned practice_merge_groups[] = {6, 0};
+
+int dotr_szmodel_practice_actor_hooks(void) {
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int dotr_szmodel_prepare_practice_groups(const int leaders[2]) {
+    extern Table_001E7F70 D_00292C40, D_00292C70;
+    if (!leaders || (unsigned)leaders[0] > 32767u || (unsigned)leaders[1] > 32767u)
+        return -EINVAL;
+
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned group = practice_merge_groups[i];
+        const unsigned start = D_00292C70.values[group];
+        const unsigned count = D_00292C40.values[group];
+        if (start >= 84 || !count || count > 84 - start || !modelSlots[5 + i])
+            return -EINVAL;
+        for (unsigned slot = start; slot < start + count; ++slot)
+            if (!modelSlots[slot])
+                return -EINVAL;
+    }
+
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned group = practice_merge_groups[i];
+        const unsigned start = D_00292C70.values[group];
+        const unsigned count = D_00292C40.values[group];
+        const int status = load_model_merge(group, 0, 1, reserve_practice_merge, NULL);
+        if (status != 0)
+            return status < 0 ? status : -EIO;
+        /* Preset books slots for lMain_LoadModel. Only the admitted native
+         * owner may fill these particular bookings. */
+        for (unsigned slot = start; slot < start + count; ++slot)
+            ((Flags_001E7E70 *)&modelSlots[slot]->lv[0x2C])->pending = 0;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned slot = 5 + i;
+        if (!SzModel_Preset(slot, -1, leaders[i]))
+            return -EIO;
+        ((Flags_001E7E70 *)&modelSlots[slot]->lv[0x2C])->pending = 0;
+    }
+    return 0;
+}
+
+void dotr_szmodel_retire_practice_groups(void) {
+    extern Table_001E7F70 D_00292C40, D_00292C70;
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned group = practice_merge_groups[i];
+        const unsigned start = D_00292C70.values[group];
+        const unsigned count = D_00292C40.values[group];
+        if (start < 84 && count <= 84 - start)
+            for (unsigned slot = start; slot < start + count; ++slot)
+                SzModel_Preset(slot, -1, 999);
+        SzModel_Preset(5 + i, -1, 999);
+    }
 }
 #endif
 

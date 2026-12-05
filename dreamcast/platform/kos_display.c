@@ -59,6 +59,8 @@ enum {
     OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_WORLD_OWNER, CLOSE_PVR,
 };
 static int world_close_error;
+static bool world_switching;
+static int world_vertex_buffer_bytes;
 static unsigned close_phase;
 static unsigned depth24;
 
@@ -81,7 +83,10 @@ static int open_tile_major(int vertex_buffer_bytes) {
     pvr_init_params_t params = pvr_default_params;
     if(vertex_buffer_bytes > params.vertex_buf_size)
         params.vertex_buf_size = vertex_buffer_bytes;
-    return pvr_init_multipass_ex(&params, passes, WORLD_PASSES, &options);
+    const int status = pvr_init_multipass_ex(&params, passes, WORLD_PASSES, &options);
+    if(status == 0)
+        world_vertex_buffer_bytes = params.vertex_buf_size;
+    return status;
 }
 
 void dotr_pvr_prepare_ordered(void) {
@@ -256,7 +261,7 @@ int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket) {
 }
 
 int dotr_native_world_accepts(int mode) {
-    return world_renderer && world_renderer->accepts(mode);
+    return !world_switching && world_renderer && world_renderer->accepts(mode);
 }
 
 int dotr_native_world_record(int mode) {
@@ -264,7 +269,7 @@ int dotr_native_world_record(int mode) {
         return reject(ENODEV);
     if(recording || pending_color)
         return reject(EBUSY);
-    if(!world_renderer)
+    if(!dotr_native_world_accepts(mode))
         return reject(ENOTSUP);
     if(world_renderer->prepare) {
         int status;
@@ -291,6 +296,42 @@ static void release_world(world_frame_t *frame) {
         world_renderer->release(frame->frame);
         *frame = (world_frame_t){0};
     }
+}
+
+int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer) {
+    if(!native_active || faulted || close_phase != OPEN)
+        return -ENODEV;
+    if(recording || pending_color || pending_world.frame)
+        return -EBUSY;
+    if(renderer && (!renderer->accepts || !renderer->capture || !renderer->submit ||
+                    !renderer->release || renderer->tile_major != tile_major_active ||
+                    renderer->vertex_buffer_bytes > world_vertex_buffer_bytes))
+        return -ENOTSUP;
+
+    if(!world_switching) {
+        if(renderer == world_renderer)
+            return 0;
+        if(last.id && pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_COMPLETE, 5000) < 0)
+            return errno ? -errno : -EIO;
+        world_switching = true;
+        for(unsigned bank = 0; bank < 2; ++bank) {
+            if(bank_kind[bank] != FRAME_WORLD)
+                continue;
+            if(waiting_bank == (int)bank)
+                waiting_bank = -1;
+            release_world(&world_banks[bank]);
+            bank_kind[bank] = FRAME_EMPTY;
+            native_color[bank] = 0xff000000;
+        }
+    }
+    if(world_renderer && world_renderer->close) {
+        const int status = world_renderer->close();
+        if(status)
+            return status < 0 ? status : -EIO;
+    }
+    world_renderer = renderer;
+    world_switching = false;
+    return 0;
 }
 
 int dotr_native_fade(const dotr_fade_color_t *color) {

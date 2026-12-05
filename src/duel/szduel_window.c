@@ -4078,3 +4078,34 @@ s32 SzDuel_DrawJoinCard_Pipe(s32 packet) {
     packet = SzDuel_DrawCard_Pipe(SzDuel_SetupCard2_Pipe(packet, *(s32 *)(state + 0x6CC), &draw), (s32)&draw);
     return SzDuel_FinishCardSession_Pipe(packet);
 }
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+#include "dreamcast/practice_entry.h"
+int dotr_first_practice_after(dotr_practice_after_t *frame) {
+    extern s32 CurrentlySelectedUnit;
+    const u8 *state = duelState.b;
+    if(!frame)
+        return -EINVAL;
+    const unsigned fade = state[0xD3A];
+    if(fade > 128)
+        return -EBADMSG;
+    dotr_practice_after_t captured = {.fade = fade};
+    for(unsigned slot = 0; slot < 4; ++slot) {
+        const unsigned type = state[0xCB2 + slot];
+        if(type == 0x18)
+            continue;
+        if(type != 0xF || slot != 3)
+            return -ENOTSUP;
+        captured.message = *(const u16 *)(state + 0xCAA + 2 * slot);
+        if(captured.message < 0x9dc || captured.message > 0x9df)
+            return -ENOTSUP;
+        captured.x = *(const s16 *)(state + 0xC9A + 4 * slot);
+        captured.y = *(const s16 *)(state + 0xC9C + 4 * slot);
+        captured.brightness = SzDuel_WindowIntensity(1);
+    }
+    if(CurrentlySelectedUnit && *(const s32 *)(state + 0x6CC) && state[0xD3B])
+        return -ENOTSUP;
+    *frame = captured;
+    return 0;
+}
+#endif
