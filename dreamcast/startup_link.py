@@ -52,11 +52,15 @@ def shortest_paths(symbols, relocs, root, missing):
     return paths
 
 
-def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=None):
+def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=None,
+          shared=None, shared_imports=None, shared_bindings=None):
     b = build.resolve()
     report = json.loads((b / 'report.json').read_text())
-    if bool(report.get("stock_overlay_pilot")) != bool(pilot):
-        raise ValueError("use --stock-pilot only with a matching --stock-overlay-pilot compile")
+    split = bool(pilot or shared)
+    if bool(report.get("stock_overlay_pilot")) != split:
+        raise ValueError("overlay projects require a matching --stock-overlay-pilot compile")
+    if bool(report.get("shared_overlay_window")) != bool(shared):
+        raise ValueError("the shared resident must match --shared-overlay-window, not the old pilot")
     out = Path(tempfile.mkdtemp(prefix='startup-', dir=b))
     print(out, flush=True)
     run = lambda cmd: subprocess.check_output(cmd, cwd=ROOT, text=True)
@@ -67,7 +71,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         if hashlib.sha256((ROOT/f).read_bytes()).hexdigest() != h:
             raise ValueError(f'build inputs changed: {f}')
     rows = {b/Path(u['source']).with_suffix('.o'): u for u in report['units'] if u['state'] == 'object'}
-    if pilot:
+    if split:
         rows = {path: unit for path, unit in rows.items()
                 if not Path(unit["source"]).is_relative_to("src/mod")}
     extras = [b/report[k] for k in ('disc_map','screen_data','resident_data','kos_hsync',
@@ -76,11 +80,12 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     extras.extend(b/obj for obj in (report.get("native_scene") or {}).get("objects", []))
     if (b/'entries/inventory.json').exists():
         from effect_catalog import emit
-        emit(b/'entries/inventory.json', out/'catalog.c', metadata_only=bool(pilot))
+        emit(b/'entries/inventory.json', out/'catalog.c', metadata_only=split)
         run([cc,*report['flags'],'-DDOTR_DREAMCAST_GAME','-ffunction-sections','-fdata-sections',
              '-c',out/'catalog.c','-o',out/'catalog.o'])
         extras.append(out/'catalog.o')
     link_env = os.environ.copy()
+    shared_roots = []
     if pilot:
         sdk = Path(os.environ["KOS_BASE"]).resolve(strict=True)
         pilot = pilot.resolve(strict=True)
@@ -134,6 +139,12 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             linker_script_sha256=sha(link_script),
             sources={str(f):sha(ROOT/f) for f in map(Path, sources)}
         ),indent=2)+"\n")
+    if shared:
+        import effects.shared_resident as window
+        shared_plan = window.prepare(ROOT, b, report, out, cc, shared, shared_imports,
+                                     shared_bindings, overlay_sdk, link_env)
+        extras.extend(shared_plan["objects"])
+        shared_roots = shared_plan["roots"]
     providers = {}
     for line in run([tool('nm'),'-A','-g','--defined-only',*rows,*extras]).splitlines():
         source, typ, name = line.rsplit(maxsplit=2)
@@ -216,14 +227,18 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         # them. Their original sections may be coarser than selected ones.
         fallback = out/'remaining.a'
         run([tool('ar'),'rcs',fallback,*rest])
+        image = out/("overlay-link-probe.elf" if shared and not shared_bindings else "game.elf")
         with (out/'game-link.log').open('w') as log:
-            status = subprocess.run([kos_cc,'-Wl,--gc-sections','-Wl,-Map,'+str(out/'game.map'),'-o',out/'game.elf',
+            status = subprocess.run([kos_cc,'-Wl,--gc-sections','-Wl,-Map,'+str(out/'game.map'),'-o',image,
+                *(f"-Wl,-u,{name}" for name in shared_roots),
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),'-lm','-Wl,--end-group'],
                 cwd=ROOT,env=link_env,stdout=log,stderr=subprocess.STDOUT).returncode
-        if pilot and status == 0:
-            symbols = run([tool('nm'),'-g','--defined-only',out/'game.elf'])
+        if split and status == 0:
+            symbols = run([tool('nm'),'-g','--defined-only',image])
             if re.search(r"(?m)\b_dotr_play_[bcm][0-9]{3}$",symbols):
                 raise ValueError("resident leaked a module body")
+        if shared and status == 0:
+            window.finish(shared_plan, image, out, tool("nm"), overlay_sdk, shared_bindings)
         print(f'KOS executable link exit {status}: {out}/game-link.log')
         return status
     return 0
@@ -238,12 +253,21 @@ if __name__ == '__main__':
     p.add_argument('--stop-iface',type=Path,help='explicit snd_iface.o from tests/build_bgm_stop_control.sh')
     p.add_argument('--stock-pilot',type=Path,help='sealed incomplete C400/C401 pilot artifact directory')
     p.add_argument('--overlay-sdk',type=Path,help='reviewed isolated SDK range-loader checkout')
+    p.add_argument('--shared-overlay', type=Path, help='complete shared-window package and AFS directory')
+    p.add_argument('--shared-imports', type=Path, help='authenticated all-member direct import audit JSON')
+    p.add_argument('--shared-bindings', type=Path, help='fixed-link bindings; omit for nonbootable address probe')
     a = p.parse_args()
     if a.kos_cc and a.entry != 'main':
         p.error('--kos-cc requires --entry main')
     if a.stop_iface and not a.kos_cc:
         p.error('--stop-iface requires --kos-cc')
-    if bool(a.stock_pilot) != bool(a.overlay_sdk) or (a.stock_pilot and not a.kos_cc):
-        p.error('--stock-pilot requires --overlay-sdk and --kos-cc')
+    if a.stock_pilot and a.shared_overlay:
+        p.error("select the two-member pilot or the full shared window, never both")
+    if bool(a.stock_pilot or a.shared_overlay) != bool(a.overlay_sdk) or (
+            (a.stock_pilot or a.shared_overlay) and not a.kos_cc):
+        p.error("an overlay project requires --overlay-sdk and --kos-cc")
+    if bool(a.shared_overlay) != bool(a.shared_imports) or (a.shared_bindings and not a.shared_overlay):
+        p.error("--shared-overlay requires --shared-imports and optionally --shared-bindings")
     raise SystemExit(trace(a.build,shutil.which(a.cc) or p.error('need SH-4 GCC'),a.entry,a.kos_cc,
-                           a.stop_iface,a.stock_pilot,a.overlay_sdk))
+                           a.stop_iface,a.stock_pilot,a.overlay_sdk,a.shared_overlay,
+                           a.shared_imports,a.shared_bindings))

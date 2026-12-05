@@ -1,0 +1,151 @@
+"""Two-pass link for the full DotRDC shared execution window."""
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from .shared_window_layout import WINDOW, emit, validate
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, sdk, env):
+    shared = shared.resolve(strict=True)
+    sdk = sdk.resolve(strict=True)
+    run = lambda cmd: subprocess.check_output(cmd, cwd=root, text=True)
+    if run(["git", "-C", sdk, "rev-parse", "HEAD"]).strip() != report["kos_head"]:
+        raise ValueError("shared window loader must use the resident's SDK pin")
+    sdk_overlay = sdk / "addons/libkosoverlay"
+    if digest(sdk_overlay / "package.c") != "d108e14139fcddc475f8b4c67b7daf6b88a4cea47a4cd400e813f473bbdfb870":
+        raise ValueError("unreviewed SDK package admission source")
+
+    package, afs = shared / "package", shared / "afs"
+    project_file = package / "project.json"
+    project = json.loads(project_file.read_bytes())
+    base = validate(project)
+    receipt = json.loads((afs / "overlays-afs.json").read_bytes())
+    if (not receipt["complete"] or receipt["missing_members"] or
+            digest(project_file) != receipt["project_sha256"]):
+        raise ValueError("shared-window AFS did not come from the selected complete project")
+    archives = {"BMODULE.AFS": 683, "CMODULE.AFS": 78, "MMODULE.AFS": 1}
+    for archive in receipt["archives"]:
+        name = Path(archive["path"]).name
+        file = afs / "DATA" / name
+        if (archive["path"] != "/cd/DATA/" + name or
+                len(archive["members"]) != archives.pop(name, -1) or
+                file.stat().st_size != archive["bytes"] or digest(file) != archive["sha256"]):
+            raise ValueError("wrong exact overlay archive: " + name)
+    if archives:
+        raise ValueError("missing shared-window archive")
+
+    import_rows = json.loads(imports_file.read_bytes())
+    names = {row["member"] for row in import_rows}
+    if len(import_rows) != 762 or names != {row["name"] for row in project["members"]}:
+        raise ValueError("direct imports do not cover the exact 762-member project")
+    roots = sorted({item["name"] for row in import_rows for item in row["imports"]})
+    if not roots or any(not re.fullmatch(r"_[A-Za-z0-9_]+", name) for name in roots):
+        raise ValueError("unsupported native overlay import spelling")
+
+    if bindings_file:
+        binding = json.loads(bindings_file.read_bytes())
+        if ((base, WINDOW) != (binding["window"], binding["window_bytes"]) or
+                not project["resident_link_checked"] or
+                project["resident_link"]["resident_sha256"] != binding["resident_sha256"] or
+                set(roots) != set(binding["symbol_bindings"]) or
+                binding["build_report_sha256"] != digest(build / "report.json")):
+            raise ValueError("fixed package set was not produced by a probe of this resident build")
+
+    selected = [
+        root / "dreamcast/effects/resident_effect_owner.c",
+        root / "dreamcast/effects/shared_effect_window.c",
+        root / "dreamcast/effects/stock_scheduler.c",
+        sdk_overlay / "package.c",
+        package / "dco_project.c",
+        afs / "dotr_overlay_afs.generated.c",
+    ]
+    if "dotr_native_sha256.o" not in report["native_scene"]["objects"]:
+        raise ValueError("shared window requires the selected native SHA provider")
+    # Same object/section shapes in probe and production. Only the constant
+    # table bytes can change when canonical member identities are regenerated.
+    flags = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O2",
+             "-ffunction-sections", "-fdata-sections", "-D_arch_dreamcast",
+             "-DDOTR_DCO_STOCK_PILOT", "-DDOTR_DCO_SHARED_WINDOW",
+             *("-I" + str(p) for p in (root / "include", package, afs, sdk / "include",
+                                      sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
+                                      sdk_overlay))]
+    objects = []
+    for source in selected:
+        obj = out / (source.stem + ".o")
+        run([cc, *flags, "-c", source, "-o", obj])
+        objects.append(obj)
+
+    original = sdk / "utils/ldscripts/shlelf.xc"
+    old = "-T" + str(original)
+    if env.get("KOS_LD_SCRIPT") != old or env["KOS_LDFLAGS"].split().count(old) != 1:
+        raise ValueError("wrong selected KOS linker script")
+    marker = "  _end = .; PROVIDE (end = .);"
+    script = original.read_text()
+    if script.count(marker) != 1:
+        raise ValueError("cannot install the shared reservation before the resident heap")
+    reservation = emit(base)
+    if not bindings_file:
+        reservation = reservation.replace(f"0x{base:08x}", "ALIGN(4096)", 1)
+    output = out / "shared-resident.ld"
+    output.write_text(script.replace(marker, reservation + marker))
+    env["KOS_LDFLAGS"] = env["KOS_LDFLAGS"].replace(old, "-T" + str(output))
+    return dict(objects=objects, roots=roots, project=project,
+                project_sha256=digest(project_file), build_report_sha256=digest(build / "report.json"),
+                import_audit_sha256=digest(imports_file),
+                sources={str(f): digest(f) for f in selected})
+
+
+def finish(plan, image, out, nm, sdk, bindings_file):
+    sys.path.insert(0, str(sdk.resolve() / "utils/kos-overlay"))
+    from project import resident_check
+
+    if subprocess.check_output([nm, "-u", image], text=True).strip():
+        raise ValueError("shared-window resident has undefined symbols")
+    values = {}
+    for line in subprocess.check_output([nm, "-g", "-P", "--defined-only", image],
+                                        text=True).splitlines():
+        name, kind, address, *_ = line.split()
+        values.setdefault(name, []).append((kind, int(address, 16)))
+
+    def defined(name):
+        rows = values.get(name, [])
+        if len(rows) != 1:
+            raise ValueError("missing or non-unique resident symbol " + name)
+        kind, addr = rows[0]
+        return dict(kind=kind, address=addr)
+
+    base = defined("_dotr_shared_exec_start")["address"]
+    if (defined("_dotr_shared_exec_end")["address"] != base + WINDOW or
+            defined("_dotr_shared_effect_call")["kind"] != "T"):
+        raise ValueError("wrong shared execution boundary")
+    slots = [dict(plan["project"]["slots"][0], base=base)]
+    resident_check(dict(slots=slots), image.read_bytes(), 0x8d000000, 0x20000, "_end")
+    roots = {name: defined(name) for name in plan["roots"]}
+    if any(row["kind"].upper() not in {"T", "B", "D", "R", "S", "G", "V", "W"} or
+           not 0x8c010000 <= row["address"] < base for row in roots.values()):
+        raise ValueError("an imported provider escapes the resident allocation")
+    linked = dict(resident_sha256=digest(image), window=base, window_bytes=WINDOW,
+                  symbol_bindings=roots, retained_roots=len(roots),
+                  build_report_sha256=plan["build_report_sha256"],
+                  import_audit_sha256=plan["import_audit_sha256"])
+    (out / "bindings.json").write_text(json.dumps(linked, indent=2) + "\n")
+    verified = False
+    if bindings_file:
+        binding = json.loads(bindings_file.read_bytes())
+        if binding["window"] != base or binding["symbol_bindings"] != roots:
+            raise ValueError("providers shifted on final link; reissue packages before staging")
+        verified = True
+    receipt = dict(**linked, project_sha256=plan["project_sha256"],
+                   sources=plan["sources"], matched_packages=verified)
+    (out / "shared-overlay-link.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    print(f"{len(roots)} resolved import anchors and 56 KiB at 0x{base:08x}; "
+          + ("same-link packages verified" if verified else "address probe only; do not boot"))

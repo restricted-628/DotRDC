@@ -1,4 +1,30 @@
-# C606–C608 game entries
+# Dreamcast effect overlays
+
+## Full shared-window link
+
+This is a separate build profile from the two-member C400/C401 pilot. It needs
+the audited 683 B, 78 C and one M member objects and direct imports, the
+matching KOS overlay SDK, and private original-disc inputs. The resident
+contains providers and catalogue metadata, not the member bodies.
+
+1. Compile with `--stock-overlay-pilot --shared-overlay-window --sectl-afs
+   <cue-manifest>` in addition to the selected Dreamcast SDK and asset inputs.
+2. Run `dreamcast/startup_link.py` with `--entry main --kos-cc`,
+   `--overlay-sdk`, `--shared-imports` and `--shared-overlay`. Supply the
+   audited direct-import JSON and a complete seed package/AFS directory.
+   Without `--shared-bindings`, the output is an address probe
+   (`overlay-link-probe.elf`), not a bootable resident.
+3. Fixed-link all 762 members using the probe's `bindings.json`. Repack the
+   members and author BMODULE.AFS, CMODULE.AFS and MMODULE.AFS at the original
+   ordinals. Supply that new package/AFS directory and the probe JSON as
+   `--shared-bindings` to the same startup link. Do not stage a resident unless
+   `shared-overlay-link.json` records `matched_packages: true`.
+
+All members use the same 56 KiB execution reservation; their logical work
+and verified package loans are separate. A successful link verifies imports
+and layout, not gameplay rendering, DMA retirement or physical timing.
+
+## C606–C608 game entries
 
 For native effects using `SCRATCHPAD_ADDR`, the resident `ex3d.c` already
 provides the 16 KiB aligned CPU workspace; don't allocate another per
