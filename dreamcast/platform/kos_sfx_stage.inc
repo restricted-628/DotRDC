@@ -851,7 +851,7 @@ static int stage_init_worker(void) {
         sem_init(&stage_dma_done,0);
         sem_init(&stage_wake,0);
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        for(unsigned i=0;i<LONG_SOURCE_SIDES;i++) {
+        for(unsigned i=0;i<LONG_SOURCE_CARD_SIDE;i++) {
             stage_side_aram[i]=snd_mem_malloc(long_source_aram_bytes(i));
             if(!stage_side_aram[i]) goto fail;
         }
@@ -885,6 +885,11 @@ static int stage_pool_configure(unsigned side,const struct long_source_plan *pla
                                 uint32_t generation) {
     if(plan->count && stage_init_worker()<0) return -1;
     if(!stage_worker_started) return 0;
+    /* The card rings are needed only after the CARD00 sound group loads. */
+    if(side==LONG_SOURCE_CARD_SIDE && plan->count && !stage_side_aram[side]) {
+        stage_side_aram[side]=snd_mem_malloc(long_source_aram_bytes(side));
+        if(!stage_side_aram[side]) return stage_fail(ENOMEM);
+    }
     unsigned first=side*LONG_SOURCE_RINGS_PER_SIDE;
     irq_mask_t irq=irq_disable();
     for(unsigned i=0;i<LONG_SOURCE_RINGS_PER_SIDE;i++) {

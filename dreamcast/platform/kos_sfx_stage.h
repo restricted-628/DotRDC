@@ -43,6 +43,7 @@ int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member);
  * run the common voice selection and validated the authored bank.
  * On refusal return -1 and preserve any existing worker ownership. */
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+enum { DOTR_CARD_LONG_CUE = 87, DOTR_CARD_LONG_FRAMES = 75320 };
 int dotr_stage_submit_pool(unsigned voice,unsigned slot,int group,unsigned cue,
                            const snd_channel_config_t *config,unsigned old_slot,
                            const struct dotr_stage_receipt *predecessor,unsigned *frames);

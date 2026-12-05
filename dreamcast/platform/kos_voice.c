@@ -446,7 +446,8 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
     const bool system_pair=bank==0 && group==0 && (cue==0x22 || cue==0x24) &&
                            second==cue+1 && !volume && !once;
     const bool monster_cue=bank>=2 && second==cue;
-    if((system_pair || monster_cue) && !c.loop_enabled && a.frames>65534) {
+    const bool card_cue=bank==1 && group==0 && cue==DOTR_CARD_LONG_CUE && second==cue;
+    if((system_pair || monster_cue || card_cue) && !c.loop_enabled && a.frames>65534) {
 #elif defined(DOTR_DC_FLYCAST_MONSTER_SFX)
     unsigned ring_frames=0;
     if(bank>=2 && second==cue && !volume && a.loop_start==UINT32_MAX) {

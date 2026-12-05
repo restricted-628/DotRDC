@@ -159,6 +159,9 @@ int dotr_sfx_device_monster_source(unsigned slot,int group) {
 
 int dotr_sfx_device_sample(unsigned slot,int group,unsigned cue,struct dotr_device_sample *out) {
     if(!out || !dotr_sfx_device_ready(slot,group) || cue>=slots[slot].count) return 0;
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    if(!slots[slot].cues[cue].address) return 0; /* CPU source only. */
+#endif
     *out=slots[slot].cues[cue];
     slots[slot].lent=1;
 #ifdef DOTR_DC_FLYCAST_BANK_REUSE
@@ -273,6 +276,17 @@ static int upload(void) {
     /* bank_open checked every table entry and its exact aligned range. */
     unsigned start=(32+8*r->bank.cues+16*r->bank.samples+31)&~31u;
     transfer.bytes=r->bytes-start;
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    if(side==LONG_SOURCE_CARD_SIDE && transfer.source_plan.count) {
+        const struct long_source_entry *long_cue=&transfer.source_plan.entry[0];
+        unsigned offset=(unsigned)(long_cue->adpcm-r->storage);
+        /* The finite cue occupies the last aligned sample. Keep its
+         * Yamaha bytes in the CPU cache instead of uploading them twice. */
+        if(offset<=start || ((offset+long_cue->frames/2+31)&~31u)!=r->bytes)
+            return 0;
+        transfer.bytes=offset-start;
+    }
+#endif
     b->count=r->bank.cues;
     b->cues=calloc(b->count,sizeof *b->cues);
     if(!b->cues) return 0;
@@ -296,7 +310,14 @@ static int upload(void) {
     for(unsigned i=0;i<b->count;i++) {
         struct dotr_sfx_cue c;
         if(!dotr_sfx_bank_cue(&r->bank,i,&c)) return 0;
-        b->cues[i].address=b->base+(unsigned)(c.adpcm-(r->storage+start));
+        unsigned offset=(unsigned)(c.adpcm-(r->storage+start));
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+        if(offset>=transfer.bytes) {
+            if(side!=LONG_SOURCE_CARD_SIDE || i!=DOTR_CARD_LONG_CUE ||
+               c.sample!=transfer.source_plan.entry[0].sample) return 0;
+        } else
+#endif
+            b->cues[i].address=b->base+offset;
         b->cues[i].frames=c.frames;
         b->cues[i].loop_start=c.loop_start;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL

@@ -12,14 +12,19 @@ enum {
     LONG_SOURCE_SAMPLES = 2,
     LONG_SOURCE_BYTES = 106806,
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-    LONG_SOURCE_SIDES = 3,
+    LONG_SOURCE_SIDES = 4,
     LONG_SOURCE_SYSTEM_SIDE = 2,
+    LONG_SOURCE_CARD_SIDE = 3,
+    LONG_SOURCE_STORAGE_SIDES = LONG_SOURCE_CARD_SIDE,
+    LONG_SOURCE_CARD_BYTES = DOTR_CARD_LONG_FRAMES/2,
+    LONG_SOURCE_CARD_ARAM = 2*2*8192,
     LONG_SOURCE_SYSTEM_ARAM = 6*2*8192,
     LONG_SOURCE_RINGS_PER_SIDE = 10,
     LONG_SOURCE_RINGS = LONG_SOURCE_SIDES*LONG_SOURCE_RINGS_PER_SIDE,
     LONG_SOURCE_ARAM_PER_SIDE = 212992,
 #else
     LONG_SOURCE_SIDES = 2,
+    LONG_SOURCE_STORAGE_SIDES = LONG_SOURCE_SIDES,
     LONG_SOURCE_RINGS = 6,
 #endif
     LONG_SOURCE_LAST_NATIVE_FRAME = 65534
@@ -43,7 +48,6 @@ struct long_source_plan {
 };
 
 struct long_source_side {
-    uint8_t storage[LONG_SOURCE_BYTES];
     struct long_source_plan bank;
     uint32_t generation, serial;
     uint32_t owners[LONG_SOURCE_RINGS];
@@ -61,11 +65,16 @@ struct long_source_lease {
 #endif
 
 static struct long_source_side long_sources[LONG_SOURCE_SIDES];
+static uint8_t long_source_storage[LONG_SOURCE_STORAGE_SIDES][LONG_SOURCE_BYTES];
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+static uint8_t long_source_card_storage[LONG_SOURCE_CARD_BYTES];
+#endif
 
 static int long_source_side_for_slot(unsigned slot) {
     if(slot==2 || slot==3) return slot-2;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     if(slot==0) return LONG_SOURCE_SYSTEM_SIDE;
+    if(slot==1) return LONG_SOURCE_CARD_SIDE;
 #endif
     return -1;
 }
@@ -73,39 +82,47 @@ static int long_source_side_for_slot(unsigned slot) {
 static unsigned long_source_slot_for_side(unsigned side) {
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     if(side==LONG_SOURCE_SYSTEM_SIDE) return 0;
+    if(side==LONG_SOURCE_CARD_SIDE) return 1;
 #endif
     return side+2;
 }
 
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
 static unsigned long_source_aram_bytes(unsigned side) {
-    return side==LONG_SOURCE_SYSTEM_SIDE ? LONG_SOURCE_SYSTEM_ARAM : LONG_SOURCE_ARAM_PER_SIDE;
+    if(side==LONG_SOURCE_SYSTEM_SIDE) return LONG_SOURCE_SYSTEM_ARAM;
+    if(side==LONG_SOURCE_CARD_SIDE) return LONG_SOURCE_CARD_ARAM;
+    return LONG_SOURCE_ARAM_PER_SIDE;
 }
 #endif
 
 /* The SFB must already have passed dotr_sfx_bank_open. Keep its read
  * storage live until publication copies the planned ranges. */
 static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
-                            bool system_bank,struct long_source_plan *out) {
+                            bool fixed_bank,struct long_source_plan *out) {
     if(!bank || !bank->image || !out || side>=LONG_SOURCE_SIDES) return EINVAL;
     struct long_source_plan plan={0};
     unsigned count=bank->cues;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     const bool system=side==LONG_SOURCE_SYSTEM_SIDE;
-    if(system) count=system_bank ? 2 : 0;
+    const bool card=side==LONG_SOURCE_CARD_SIDE;
+    if(system) count=fixed_bank ? 2 : 0;
+    if(card) count=fixed_bank ? 1 : 0;
 #else
-    (void)system_bank;
+    (void)fixed_bank;
 #endif
     for(unsigned i=0;i<count;i++) {
         unsigned cue=i;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
         if(system) cue=0x22+2*i;
+        if(card) cue=DOTR_CARD_LONG_CUE;
 #endif
         struct dotr_sfx_cue sample;
         if(!dotr_sfx_bank_cue(bank,cue,&sample)) return EINVAL;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
         if(system && (cue+1>=bank->cues || sample.frames!=(i ? 87640u : 87920u) ||
                       sample.policy[3]!=0x20)) return EINVAL;
+        if(card && (sample.frames!=DOTR_CARD_LONG_FRAMES || sample.policy[3]!=0x10))
+            return EINVAL;
 #endif
         if(sample.frames<=LONG_SOURCE_LAST_NATIVE_FRAME) continue;
         if(sample.loop_start!=UINT32_MAX) return ENOTSUP;
@@ -113,7 +130,7 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
         unsigned copies=sample.policy[3]>>4;
         if(!copies || (sample.policy[3]&15)) return ENOTSUP;
         uint32_t hz=(dotr_voice_pitch(sample.policy[5],sample.policy[4]&127)*48000u+2048u)/4096u;
-        if(system && hz!=11016) return EINVAL;
+        if((system || card) && hz!=11016) return EINVAL;
         struct dotr_sfx_ring_rate rate;
         if(!dotr_sfx_ring_rate_plan(hz,STAGE_REPLACEMENT_MS,&rate)) return ENOTSUP;
         unsigned key=0;
@@ -198,11 +215,19 @@ static int long_source_install(unsigned side,const struct long_source_plan *plan
     if(!idle) return EBUSY;
     if(bank->generation==UINT32_MAX) return EOVERFLOW;
     struct long_source_plan copy=*plan;
+    uint8_t *storage;
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    if(side==LONG_SOURCE_CARD_SIDE) {
+        if(size>sizeof long_source_card_storage) return ENOSPC;
+        storage=long_source_card_storage;
+    } else
+#endif
+        storage=long_source_storage[side];
     unsigned offset=0;
     for(unsigned i=0;i<copy.count;i++) {
         size_t bytes=copy.entry[i].frames/2u;
-        memcpy(bank->storage+offset,plan->entry[i].adpcm,bytes);
-        copy.entry[i].adpcm=bank->storage+offset;
+        memcpy(storage+offset,plan->entry[i].adpcm,bytes);
+        copy.entry[i].adpcm=storage+offset;
         offset+=bytes;
     }
     irq=irq_disable();
