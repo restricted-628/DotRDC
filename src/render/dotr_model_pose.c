@@ -119,10 +119,19 @@ int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_nod
 void dotr_model_pose_position(const dotr_model_pose_t *pose, float *position)
 {
     const float *s = pose->cumulative_scale;
-    const float diagonal[4][4] = {
-        {s[0], 0, 0, 0}, {0, s[1], 0, 0}, {0, 0, s[2], 0}, {0, 0, 0, 1}
-    };
-    dotr_multiply(position, pose->position_basis, diagonal);
+    /* Keep the ordered zero terms from the general matrix product.
+     * Stage all results so position can overlap the input pose. */
+    const float *m = pose->position_basis;
+    float result[16];
+    for (int r = 0; r < 4; ++r) {
+        const float a = m[r], b = m[4+r], c = m[8+r], d = m[12+r];
+        const float az = a * 0.0f, bz = b * 0.0f, cz = c * 0.0f, dz = d * 0.0f;
+        result[r] = ((a * s[0] + bz) + cz) + dz;
+        result[4+r] = ((az + b * s[1]) + cz) + dz;
+        result[8+r] = ((az + bz) + c * s[2]) + dz;
+        result[12+r] = ((az + bz) + cz) + d;
+    }
+    __builtin_memcpy(position, result, sizeof(result));
 }
 
 void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
