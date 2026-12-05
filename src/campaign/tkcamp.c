@@ -117,6 +117,16 @@ extern int func_001F93F0_b(int a, int b, int c, int d);
         board->seen[i] = 0; \
     }
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+static void load_opening_stones(void) {
+    const int status = dotr_campaign_opening_mode_begin();
+    if (status < 0)
+        dotr_native_unsupported("opening stone request");
+    if (!status)
+        SzModel_LoadMerge(3, 4, 0);
+}
+#endif
+
 /* Starts the campaign map (`mode` says from where): loads its models, places the castles, the leaders and the
    camera. */
 void TkCamp_Init(int mode)
@@ -160,12 +170,10 @@ void TkCamp_Init(int mode)
     case 0:
         func_00195108_b(board, 332);
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-        const int stone_status = dotr_campaign_opening_mode_begin();
-        if (stone_status < 0)
-            dotr_native_unsupported("opening stone request");
-        if (!stone_status)
-#endif
+        load_opening_stones();
+#else
         SzModel_LoadMerge(3, 4, 0);
+#endif
         SzText_LoadMerge(10, 0);
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
@@ -229,7 +237,12 @@ void TkCamp_Init(int mode)
         flag = 0;
         if (practiceDuelEnd != 0) {
             practiceDuelEnd = 0;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && \
+    defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+            load_opening_stones();
+#else
             SzModel_LoadMerge(3, 4, 0);
+#endif
             SzText_LoadMerge(10, 0);
             if (board->done0 != 0) {
                 board->side = 1;

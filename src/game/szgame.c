@@ -16,6 +16,9 @@
 #include "dreamcast/practice_mode.h"
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #include "dreamcast/practice_entry.h"
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+#include "../../dreamcast/graphics/campaign_opening_world.h"
+#endif
 extern void thd_pass(void);
 #endif
 #include "dreamcast/duel_player_panels.h"
@@ -1147,6 +1150,10 @@ void SzGame_SetMode(int mode, int depthChange)
     const int native_practice = native_practice_requested && mode == 1 &&
         (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active()));
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+    const int practice_return = practice_from == 1 && mode == 11 && depthChange == -1 &&
+        prior == 0 && practiceDuelEnd && dotr_practice_mode_active();
+#endif
     if(dotr_practice_mode_active()) {
         int ready;
         while((ready = dotr_first_practice_leave()) == -EAGAIN) {
@@ -1181,6 +1188,18 @@ void SzGame_SetMode(int mode, int depthChange)
     else
         flag = 0;
     SzGame_ComInit();
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE) && \
+    defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+    if (practice_return) {
+        int ready;
+        while ((ready = dotr_campaign_opening_world_resume()) == -EAGAIN) {
+            SzFile_DoRequestS();
+            thd_pass();
+        }
+        if (ready < 0)
+            dotr_native_unsupported("practice return scene");
+    }
+#endif
 #ifdef DOTR_DREAMCAST
     native_practice_init = native_practice;
 #endif
