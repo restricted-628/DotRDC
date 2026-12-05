@@ -5,6 +5,8 @@
 #define DOTR_DREAMCAST_PRACTICE_CLASH
 #ifndef DOTR_TEST_CLASH_ONLY
 #define DOTR_DREAMCAST_PRACTICE_C513
+#define DOTR_DREAMCAST_PRACTICE_C500
+#define DOTR_DREAMCAST_PRACTICE_C557
 #endif
 #include "../../src/battle/szeffect.c"
 
@@ -190,7 +192,33 @@ int main(void) {
     added_on_invoke = 604;
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
     CHECK(slot(4)->time == 2 && slot(21)->time == 1 && !slot(20)->time);
+    book(4, 0, 0);
+    book(20, 0, 0);
+    book(21, 0, 0);
+    book(10, 500, 1);
+    book(19, 500, 2);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
+    book(19, 557, 2);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
+    book(19, 0, 0);
+    expected_slot = 10;
+    expected_card = 500;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == 9 && slot(10)->time == 1);
+    book(10, 557, 1);
+    stale = 10;
+    CHECK(dotr_practice_effects_draw(&capture) == -ESTALE && invoked == 9);
+    stale = 24;
+    expected_card = 557;
+    play_result = 8;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == 10 && closed == 3);
+    book(10, 612, 1);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 10);
 #else
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
+    book(4, 500, 1);
+    book(21, 0, 0);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
+    book(4, 557, 1);
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
 #endif
     CHECK(pushes == pops && !depth && !phase);

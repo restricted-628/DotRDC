@@ -703,18 +703,34 @@ enum effect_capture_route { CAPTURE_CAMPAIGN, CAPTURE_PRACTICE };
 struct practice_capture_plan {
     u32 drawable;
     u32 defeat;
-    unsigned terrain;
+    unsigned family;
 };
+
+static unsigned practice_capture_family(unsigned card) {
+    switch (card) {
+        case 604:
+        case 605: return 604;
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
+        case 513: return 513;
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C500
+        case 500: return 500;
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C557
+        case 557: return 557;
+#endif
+        /* The rule can book multiple C612s; the current bank cannot. */
+        default: return 0;
+    }
+}
 
 static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
                               enum effect_capture_route route) {
     if (entry->kind != 1 && entry->kind != 2)
         return 0;
-    const unsigned first = route == CAPTURE_CAMPAIGN ? 400 : 604;
-    int supported = entry->target == first || entry->target == first + 1;
-#ifdef DOTR_DREAMCAST_PRACTICE_C513
-    supported |= route == CAPTURE_PRACTICE && entry->target == 513;
-#endif
+    const int supported = route == CAPTURE_CAMPAIGN
+        ? (entry->target == 400 || entry->target == 401)
+        : practice_capture_family(entry->target) != 0;
     if (entry->source != 0 || !supported)
         return -ENOTSUP;
     return dotr_pilot_matches(slot, entry->target) ? 0 : -ESTALE;
@@ -725,25 +741,24 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
     if (SzGame_GetMode(1) != (route == CAPTURE_CAMPAIGN ? 11 : 1))
         return -ENOTSUP;
     const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
-    unsigned clash = 0, terrain = 0, drawable = 0;
+    unsigned family = 0, members = 0, drawable = 0;
     for (unsigned i = 0; i < 24; ++i) {
         const int status = check_capture_slot(&entry[i], i, route);
         if (status)
             return status;
         if (route != CAPTURE_PRACTICE || (entry[i].kind != 1 && entry[i].kind != 2))
             continue;
-        /* Terrain has its own ordered batch and palette. It may hold two
-         * slots but must not share the frame with clash, even while ending. */
-        if (entry[i].target == 513) {
-            if (clash || ++terrain > 2)
-                return -ENOTSUP;
-        } else {
-            if (terrain)
-                return -ENOTSUP;
-            ++clash;
-        }
+        /* Each family owns its ordering and palette. Never combine them,
+         * even when one slot is ending. Clash may hold ending slots;
+         * terrain holds at most two slots; the other families are solo. */
+        const unsigned member = practice_capture_family(entry[i].target);
+        if (family && member != family)
+            return -ENOTSUP;
+        family = member;
+        if (++members > (family == 513 ? 2u : family == 604 ? 24u : 1u))
+            return -ENOTSUP;
         if (entry[i].kind == 1) {
-            if (++drawable > (terrain ? 2u : 1u))
+            if (++drawable > (family == 513 ? 2u : 1u))
                 return -ENOTSUP;
             if (plan) {
                 plan->drawable |= 1u << i;
@@ -753,7 +768,7 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
         }
     }
     if (plan)
-        plan->terrain = terrain;
+        plan->family = family;
     return 0;
 }
 
@@ -848,7 +863,7 @@ void SzEffect_Draw(s32 group) {
         if (capture) {
             if (route == CAPTURE_PRACTICE) {
                 const u32 bit = 1u << i;
-                const unsigned selected = practice.terrain ? 513u : (practice.defeat & bit) ? 605u : 604u;
+                const unsigned selected = practice.defeat & bit ? 605u : practice.family;
                 /* A close/invoke callback must not let a new body bypass
                  * the full-set admission and the selected frame batch. */
                 if (!(practice.drawable & bit) || card != selected) {

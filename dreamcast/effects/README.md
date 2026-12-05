@@ -31,6 +31,10 @@ Mode 1 preflights all active and ending slots and accepts only matched
 group-0 C604/C605 images, with at most one drawable body per frame.
 With `DOTR_DREAMCAST_PRACTICE_C513` it can instead admit up to two verified
 C513 slots in authored slot order, with no clash slots in the same frame.
+`DOTR_DREAMCAST_PRACTICE_C500` and `DOTR_DREAMCAST_PRACTICE_C557` each
+admit one verified member of that card, exclusively. C612 stays refused:
+the game can request it for multiple units, and the current packet budget
+only qualifies one body.
 Campaign mode 11 retains its separate C400/C401 admission.
 `dreamcast/tests/practice_effect_capture.c` exercises the real manager
 with controlled scheduler and device boundaries.
