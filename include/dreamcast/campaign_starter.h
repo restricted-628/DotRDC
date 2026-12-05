@@ -26,6 +26,7 @@ int dotr_campaign_starter_offer(dotr_campaign_starter_offer_t *out);
 /* Capture before the three visual slide ticks. Keep this frame until all
  * portrait transfers and its retained packet bank retire. */
 int dotr_campaign_starter_capture(dotr_campaign_starter_frame_t *out);
+int dotr_duel_capture_starter_material(unsigned row, dotr_duel_card_material_t *out);
 int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_card_draw_t *out);
 
 #endif

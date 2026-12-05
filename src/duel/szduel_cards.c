@@ -2221,7 +2221,21 @@ int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_car
     if (node->field82.count != 4)
         return -EBADMSG;
     Ex3d_NodeV2S(NULL, node->field82.count, projected);
-    return dotr_duel_capture_card_draw(input, draw, out);
+    const int status = dotr_duel_capture_card_draw(input, draw, out);
+    if(status > 0) {
+        for(unsigned i = 0; i < out->count; ++i)
+            out->corners[i].reciprocal_w = (0xfffff8u + 1u) * 0x1p-24f;
+    }
+    return status;
+}
+
+int dotr_duel_capture_starter_material(unsigned row, dotr_duel_card_material_t *out) {
+    if (!out || row >= 871)
+        return -EINVAL;
+    _Alignas(16) s32 input[24], draw[36] = {0};
+    SzDuel_ClearDrawCard(draw);
+    SzDuel_InitCardInfo(input, row);
+    return dotr_duel_capture_card_material(input, draw, out);
 }
 #endif
 

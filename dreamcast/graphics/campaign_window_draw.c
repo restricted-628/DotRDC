@@ -33,10 +33,10 @@ static unsigned weight(unsigned value) {
     return (value * 255u + 64u) >> 7;
 }
 
-static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
+static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float offset_x) {
     window_writer_t *writer = user;
     const dotr_campaign_ui_corner_t *corner = quad->corners;
-    if (corner[3].x <= 0 || corner[0].x >= 640 || corner[3].y <= 0 || corner[0].y >= 448 ||
+    if (corner[3].x + offset_x <= 0 || corner[0].x + offset_x >= 640 || corner[3].y <= 0 || corner[0].y >= 448 ||
         corner[3].x <= corner[0].x || corner[3].y <= corner[0].y)
         return 0;
     const bool solid = quad->texture == DOTR_CAMPAIGN_UI_SOLID;
@@ -58,7 +58,7 @@ static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
                              0xffffffu;
         vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = c.x, .y = c.y + 16, .z = (quad->depth + 1) * 0x1p-24f,
+            .x = c.x + offset_x, .y = c.y + 16, .z = (quad->depth + 1) * 0x1p-24f,
             .u = c.u * 0x1p-12f, .v = c.v * 0x1p-12f,
             .argb = weight(c.a) << 24 | rgb,
         };
@@ -70,6 +70,10 @@ static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
     buffer->bytes += bytes;
     writer->last = quad->texture;
     return 0;
+}
+
+static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
+    return emit_offset(user, quad, 0.0f);
 }
 
 int dotr_campaign_window_append(const dotr_campaign_window_materials_t *materials,
@@ -130,7 +134,7 @@ int dotr_campaign_name_append(const dotr_campaign_window_materials_t *windows,
     return status;
 }
 
-static void choice_bind_p4(pvr_poly_hdr_t *header, const pvr_txr_surface_t *surface, unsigned pal4_bank) {
+void dotr_campaign_label_bind(pvr_poly_hdr_t *header, const pvr_txr_surface_t *surface, unsigned pal4_bank) {
     pvr_poly_cxt_t cxt;
     pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY,
                     pvr_txr_surface_pvr_format(surface) | PVR_TXRFMT_4BPP_PAL(pal4_bank),
@@ -161,9 +165,9 @@ int dotr_campaign_choice_bind(dotr_campaign_choice_materials_t *out, unsigned ev
         if (!surface || !surface->vram || surface->width != next.shape[i].width ||
             surface->height != next.shape[i].height || surface->format != PVR_TXR_SURFACE_PAL4BPP)
             return -EBADMSG;
-        choice_bind_p4(&next.header[i], surface, pal4_bank);
+        dotr_campaign_label_bind(&next.header[i], surface, pal4_bank);
     }
-    choice_bind_p4(&next.start, start, start_bank);
+    dotr_campaign_label_bind(&next.start, start, start_bank);
     *out = next;
     return 0;
 }
@@ -294,8 +298,46 @@ static int starter_start(void *user, int x, int y) {
                        x, y, tile->shape.text_width, 128);
 }
 
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+typedef struct {
+    int16_t offset_x;
+    uint16_t slot, left, top, right, bottom;
+} starter_caption_glyph_t;
+typedef struct {
+    const starter_caption_glyph_t *glyphs;
+    size_t count;
+} starter_caption_t;
+#include "campaign_starter_captions.generated.h"
+
+static int starter_window_caption(starter_writer_t *writer, unsigned index, int x, int y) {
+    const starter_caption_t *caption = &starter_captions[index];
+    for(size_t i = 0; i < caption->count; ++i) {
+        const starter_caption_glyph_t *glyph = &caption->glyphs[i];
+        const int width = glyph->right - glyph->left, height = glyph->bottom - glyph->top;
+        dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8, .texture = 7 - glyph->slot};
+        for(unsigned j = 0; j < 4; ++j) {
+            const bool far_x = j & 1, far_y = j & 2;
+            quad.corners[j] = (dotr_campaign_ui_corner_t){
+                .x = x + (far_x ? width : 0), .y = y + (far_y ? height : 0),
+                .u = (far_x ? glyph->right : glyph->left) * 16 + 8,
+                .v = (far_y ? glyph->bottom : glyph->top) * 16 + 8,
+                .r = 128, .g = 128, .b = 128, .a = 128,
+            };
+        }
+        const int status = emit_offset(&writer->window, &quad, glyph->offset_x * 0x1p-4f);
+        if(status < 0)
+            return status;
+    }
+    return 0;
+}
+#endif
+
 static int starter_text(void *user, dotr_campaign_starter_text_t role, unsigned row, int x, int y) {
     starter_writer_t *writer = user;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    if(role >= DOTR_STARTER_AVERAGE && role <= DOTR_STARTER_RACES)
+        return starter_window_caption(writer, role - DOTR_STARTER_AVERAGE, x, y);
+#endif
     const bool leader = role == DOTR_STARTER_LEADER;
     const dotr_campaign_starter_tile_t *tile = leader ? &writer->materials->leader
                                                      : &writer->materials->caption[role];

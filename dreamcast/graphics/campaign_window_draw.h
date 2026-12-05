@@ -35,6 +35,8 @@ typedef struct {
     unsigned event;
 } dotr_campaign_choice_materials_t;
 
+void dotr_campaign_label_bind(pvr_poly_hdr_t *header, const pvr_txr_surface_t *surface,
+                              unsigned pal4_bank);
 int dotr_campaign_choice_bind(dotr_campaign_choice_materials_t *out, unsigned event,
                               const pvr_txr_surface_t *const captions[DOTR_CHOICE_LABELS], unsigned pal4_bank,
                               const pvr_txr_surface_t *start, unsigned start_bank);
@@ -48,7 +50,11 @@ typedef struct {
 } dotr_campaign_starter_tile_t;
 
 typedef struct {
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    dotr_campaign_starter_tile_t caption[DOTR_STARTER_AVERAGE];
+#else
     dotr_campaign_starter_tile_t caption[DOTR_STARTER_LEADER];
+#endif
     dotr_campaign_starter_tile_t start, digits, leader;
     unsigned leader_row;
 } dotr_campaign_starter_stats_materials_t;

@@ -4,6 +4,9 @@
 #include "campaign_choice_media.h"
 #include "campaign_opening_effects.h"
 #include "campaign_name_media.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+#include "campaign_starter_media.h"
+#endif
 #include "duel_window_media.h"
 #include "dreamcast/campaign_effect_draw.h"
 #include "dreamcast/campaign_opening_after.h"
@@ -40,6 +43,9 @@ typedef struct {
     dotr_campaign_opening_view_t assets;
     dotr_campaign_opening_frame_t base;
     dotr_campaign_opening_after_t after;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    dotr_campaign_starter_frame_t starter;
+#endif
     dotr_campaign_face_part_t faces[MAX_FACE_PARTS];
     size_t face_count;
     const dotr_campaign_choice_materials_t *choices;
@@ -56,6 +62,9 @@ typedef struct {
     dotr_campaign_name_media_t name;
     dotr_campaign_dialogue_media_t dialogue;
     dotr_campaign_choice_media_t choice;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    dotr_campaign_starter_media_t starter;
+#endif
     pvr_txr_surface_t speaker_surfaces[2];
     dotr_campaign_speaker_label_t speaker_labels[2];
     dotr_practice_model_work_t work;
@@ -233,6 +242,13 @@ static int first_capture(opening_frame_t *frame) {
     if(status == 0) status = dotr_campaign_opening_effects(&frame->assets,
         frame->base.gs_origin_x, frame->base.gs_origin_y, &frame->base.ordered, &frame->effects);
     if(status == 0) status = dotr_game_opening_after(&frame->after);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    if(status == 0 && frame->after.active) {
+        status = dotr_campaign_starter_capture(&frame->starter);
+        if(status == -ENOTSUP)
+            status = 0;
+    }
+#endif
     if(status == 0 && frame->after.draw_faces)
         status = dotr_campaign_face_capture(frame->faces, MAX_FACE_PARTS, &frame->face_count,
                                             face_ready, &frame->assets);
@@ -240,7 +256,11 @@ static int first_capture(opening_frame_t *frame) {
 }
 
 static bool uses_windows(const dotr_campaign_opening_after_t *after) {
-    return after->name.visible || after->choice.visible || after->continue_icon.width ||
+    return after->name.visible || after->choice.visible ||
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+           after->starter_stats.visible ||
+#endif
+           after->continue_icon.width ||
            after->speakers[0].visible || after->speakers[1].visible;
 }
 
@@ -248,7 +268,12 @@ static int finish_capture(opening_frame_t *frame) {
     const dotr_campaign_opening_after_t *after = &frame->after;
     if(frame->medium != current_medium(&world))
         return -ESTALE;
-    if((frame->effects & DOTR_OPENING_SAMPLES_RIBBON) && (after->name.visible || after->choice.visible))
+    if((frame->effects & DOTR_OPENING_SAMPLES_RIBBON) &&
+       (after->name.visible || after->choice.visible
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+        || after->starter_stats.visible
+#endif
+        ))
         return -ENOTSUP;
     int status = dotr_campaign_dialogue_acquire(&world.dialogue, frame->medium, &after->dialogue, &frame->dialogue);
     if(status < 0)
@@ -278,6 +303,16 @@ static int finish_capture(opening_frame_t *frame) {
         if(status == 0)
             status = dotr_campaign_choice_append(&world.window_materials, frame->choices, &after->choice, &ui);
     }
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    if(status == 0 && after->starter_stats.visible) {
+        dotr_campaign_starter_stats_materials_t stats;
+        status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
+        if(status == 0)
+            status = dotr_campaign_starter_stats_materials(&world.starter, frame->choices, &after->starter_stats, &stats);
+        if(status == 0)
+            status = dotr_campaign_starter_stats_append(&world.window_materials, &stats, &after->starter_stats, &ui);
+    }
+#endif
     if(status == 0)
         status = dotr_campaign_cinema_append_captured(after->bars, &ui);
     if(status == 0 && frame->dialogue)
@@ -289,6 +324,10 @@ static int finish_capture(opening_frame_t *frame) {
         status = dotr_duel_window_icon_append(&world.window_materials.icons, &after->continue_icon,
                                                ui.packets, ui.capacity, &ui.bytes, &previous);
     }
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    if(status == 0 && frame->starter.count)
+        status = dotr_campaign_starter_append(&frame->starter, world.starter.bindings, &ui);
+#endif
     if(status == 0 && frame->face_count)
         status = dotr_campaign_face_append(frame->faces, frame->face_count, frame->assets.faces, &ui);
     if(status < 0)
@@ -314,7 +353,19 @@ static int prepare(int mode) {
             }
         if(!frame)
             return -EBUSY;
-        int status = first_capture(frame);
+        int status;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+        dotr_campaign_starter_offer_t offer;
+        status = dotr_campaign_starter_offer(&offer);
+        if(status == 0)
+            status = dotr_campaign_starter_media_prepare(&world.starter, &offer, current_medium(&world),
+                                                         world.staging, sizeof(world.staging), DIALOGUE_BANK, verify);
+        else if(status == -ENOTSUP)
+            status = 0;
+        if(status < 0)
+            return status == -EAGAIN ? status : (world.failure = status);
+#endif
+        status = first_capture(frame);
         if(status < 0) {
             if(frame->held) release(frame);
             return world.failure = status == -EAGAIN ? -EPROTO : status;
@@ -376,7 +427,11 @@ static int close_world(void) {
         release(world.pending);
         world.pending = NULL;
     }
-    int status = dotr_campaign_dialogue_close(&world.dialogue);
+    int status = 0;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    status = dotr_campaign_starter_media_close(&world.starter);
+#endif
+    if(status == 0) status = dotr_campaign_dialogue_close(&world.dialogue);
     if(status == 0 && world.choice.medium) status = dotr_campaign_choice_media_close(&world.choice);
     if(status == 0 && world.name.medium) status = dotr_campaign_name_media_close(&world.name);
     if(status == 0 && world.windows.medium) status = dotr_duel_window_media_close(&world.windows);
@@ -395,7 +450,7 @@ static int close_world(void) {
     return 0;
 }
 
-int dotr_campaign_opening_world_install(void) {
+static int install(bool returning) {
     static const dotr_native_world_renderer_t renderer = {
         .accepts = accepts, .prepare = prepare, .capture = capture,
         .submit = submit, .release = release, .close = close_world, .tile_major = true,
@@ -407,21 +462,35 @@ int dotr_campaign_opening_world_install(void) {
         .palette = STONE_BANK, .spark_palette = STONE_BANK, .ribbon_palette = RIBBON_BANK,
         .verify = verify, .prepare_ui = prepare_ui,
     };
-    int status = dotr_campaign_opening_mode_install(&opening);
-    if(status < 0)
-        return status;
-    world.listener = cdrom_media_event_handler_add(media_changed, &world);
-    if(world.listener < 0) {
-        status = errno ? -errno : -EIO;
-        (void)dotr_campaign_opening_mode_install(NULL);
-        return status;
+    if(!world.listener_live) {
+        const int status = dotr_campaign_opening_mode_install(&opening);
+        if(status < 0)
+            return status;
+        world.listener = cdrom_media_event_handler_add(media_changed, &world);
+        if(world.listener < 0) {
+            const int error = errno ? -errno : -EIO;
+            (void)dotr_campaign_opening_mode_install(NULL);
+            return error;
+        }
+        world.listener_live = true;
     }
-    world.listener_live = true;
-    if(dotr_native_world_install(&renderer) == 0)
-        return 0;
-    status = errno ? -errno : -EIO;
-    if(cdrom_media_event_handler_remove(world.listener) == 0)
-        world.listener_live = false;
+    const int status = returning ? dotr_native_world_switch(&renderer) :
+        (dotr_native_world_install(&renderer) < 0 ? (errno ? -errno : -EIO) : 0);
+    if(status == 0 || (returning && status == -EAGAIN))
+        return status;
+    if(cdrom_media_event_handler_remove(world.listener) < 0)
+        return errno ? -errno : -EIO;
+    world.listener_live = false;
     (void)dotr_campaign_opening_mode_install(NULL);
     return status;
 }
+
+int dotr_campaign_opening_world_install(void) {
+    return install(false);
+}
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+int dotr_campaign_opening_world_resume(void) {
+    return install(true);
+}
+#endif

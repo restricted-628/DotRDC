@@ -764,6 +764,10 @@ int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
     case 0x2738:
     case 0x2739:
     case 0x2742:
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    case 0x274c:
+    case 0x2756:
+#endif
         break;
     default:
         return -ENOTSUP;
@@ -780,6 +784,10 @@ int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out) {
         status = dotr_campaign_name_capture(&out->name);
     else if(event == 0x2742)
         status = dotr_campaign_choice_capture(&out->choice);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    else if(event == 0x2756)
+        status = dotr_campaign_starter_stats_capture(&out->starter_stats);
+#endif
     else if(campaignWork.eventWindowState)
         return -ENOTSUP;
     return status;
@@ -5274,7 +5282,11 @@ int dotr_campaign_capture_opening(dotr_campaign_stone_draw_t draw, void *context
         return 0;
     }
     const s16 event = D_00299E10_b.ticks;
-    if ((event != 0x2724 && event != 0x2738 && event != 0x2739 && event != 0x2742) ||
+    if ((event != 0x2724 && event != 0x2738 && event != 0x2739 && event != 0x2742
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+         && event != 0x274c && event != 0x2756
+#endif
+         ) ||
         !campaign_uses_stone(CutSceneNumber, event, campaignWork.eventStep))
         return -ENOTSUP;
     const int status = dotr_campaign_capture_stone(draw, context);
