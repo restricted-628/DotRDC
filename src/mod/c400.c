@@ -3,7 +3,10 @@
 #include "dreamcast/c400_draw.h"
 #define C400_NATIVE_DRAW 1
 #endif
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C400_FTRV)
+#if defined(C400_NATIVE_DRAW) && defined(DOTR_C400_DIRECT_XY)
+#define C400_DIRECT_XY 1
+#endif
+#if defined(DOTR_DREAMCAST) && (defined(DOTR_C400_FTRV) || defined(C400_DIRECT_XY))
 #include "dreamcast/c400_ftrv.h"
 _Static_assert(sizeof(Vec4f) == 4 * sizeof(f32), "C400 float lanes");
 #endif
@@ -87,7 +90,7 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     u8 *ot __attribute__((aligned(8)));
 #endif
     s32 i;
-#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C400_FTRV)
+#if !defined(C400_DIRECT_XY) && (!defined(DOTR_DREAMCAST) || !defined(DOTR_C400_FTRV))
     s32 j;
 #endif
     s32 k;
@@ -100,13 +103,17 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     f32 r;
     f32 f;
     f32 al;
+#ifndef C400_DIRECT_XY
     Vec4f q[4];
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C400_FTRV)
     _Alignas(8) f32 m[4][4];
 #else
     f32 m[4][4];
 #endif
+#ifndef C400_DIRECT_XY
     Vec4f off;
+#endif
 #ifndef C400_NATIVE_DRAW
     Spr_c400_01E00080 pk __attribute__((aligned(8)));
 #endif
@@ -206,6 +213,16 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
 #else
                 s = (s32)(170.0f * (0.4f + 0.6f * (f32)g->slot[i].t / 6.0f) * g->slot[i].sc[k]);
 #endif
+#ifdef C400_DIRECT_XY
+                dotr_c400_quad_t quad;
+                dotr_c400_pack_xy(&quad, m, (f32)s,
+                                  (f32)g->slot[i].xy[k][0] * r,
+                                  (f32)g->slot[i].xy[k][1] * r);
+                quad.cell = g->slot[i].kind[k];
+                quad.brightness = g->slot[i].col[k].c;
+                quad.opacity = a;
+                dotr_campaign_c400_append_quad(&quad);
+#else
                 off.x = (f32)g->slot[i].xy[k][0] * r;
                 off.y = (f32)g->slot[i].xy[k][1] * r;
                 off.z = 0.0f;
@@ -270,6 +287,7 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
                 pk.v[3].p.z = 0xFFFFF7;
                 pk.v[3].p.f = 0;
                 func_002075F0(&pk, (s32)(ot), 0);
+#endif
 #endif
             }
             g->slot[i].t++;

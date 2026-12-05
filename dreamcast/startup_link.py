@@ -53,7 +53,8 @@ def shortest_paths(symbols, relocs, root, missing):
 
 
 def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=None,
-          shared=None, shared_imports=None, shared_bindings=None):
+          shared=None, shared_imports=None, shared_bindings=None, *,
+          compare_c400_direct_xy=False):
     b = build.resolve()
     report = json.loads((b / 'report.json').read_text())
     split = bool(pilot or shared)
@@ -61,6 +62,10 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         raise ValueError("overlay projects require a matching --stock-overlay-pilot compile")
     if bool(report.get("shared_overlay_window")) != bool(shared):
         raise ValueError("the shared resident must match --shared-overlay-window, not the old pilot")
+    scene = report.get("native_scene") or {}
+    if compare_c400_direct_xy and not (shared and scene.get("campaign_opening") and
+                                       scene.get("practice_effects")):
+        raise ValueError("C400 direct XY comparison requires the selected opening and Practice shared window")
     out = Path(tempfile.mkdtemp(prefix='startup-', dir=b))
     print(out, flush=True)
     run = lambda cmd: subprocess.check_output(cmd, cwd=ROOT, text=True)
@@ -154,7 +159,8 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     if shared:
         import effects.shared_resident as window
         shared_plan = window.prepare(ROOT, b, report, out, cc, shared, shared_imports,
-                                     shared_bindings, overlay_sdk, link_env)
+                                     shared_bindings, overlay_sdk, link_env,
+                                     compare_c400_direct_xy=compare_c400_direct_xy)
         extras.extend(shared_plan["objects"])
         shared_roots = shared_plan["roots"]
     providers = {}
@@ -271,6 +277,8 @@ if __name__ == '__main__':
     p.add_argument('--shared-overlay', type=Path, help='complete shared-window package and AFS directory')
     p.add_argument('--shared-imports', type=Path, help='authenticated all-member direct import audit JSON')
     p.add_argument('--shared-bindings', type=Path, help='fixed-link bindings; omit for nonbootable address probe')
+    p.add_argument('--compare-c400-direct-xy', action='store_true',
+                   help='require the direct-XY opening C400 member in this comparison link')
     a = p.parse_args()
     if a.kos_cc and a.entry != 'main':
         p.error('--kos-cc requires --entry main')
@@ -285,4 +293,5 @@ if __name__ == '__main__':
         p.error("--shared-overlay requires --shared-imports and optionally --shared-bindings")
     raise SystemExit(trace(a.build,shutil.which(a.cc) or p.error('need SH-4 GCC'),a.entry,a.kos_cc,
                            a.stop_iface,a.stock_pilot,a.overlay_sdk,a.shared_overlay,
-                           a.shared_imports,a.shared_bindings))
+                           a.shared_imports,a.shared_bindings,
+                           compare_c400_direct_xy=a.compare_c400_direct_xy))

@@ -32,6 +32,8 @@ def build(args):
         raise ValueError("compile the selected Practice effect profile first")
     if not report.get("shared_overlay_window"):
         raise ValueError("Practice effects need the full shared overlay window")
+    if args.compare_c400_direct_xy and not report["native_scene"].get("campaign_opening"):
+        raise ValueError("C400 direct XY comparison requires the selected campaign opening")
     cc = shutil.which(args.cc)
     if not cc or not cc.endswith("gcc"):
         raise ValueError("use the selected SH-4 GCC")
@@ -52,6 +54,8 @@ def build(args):
     objects = out / "audited"
     objects.mkdir(parents=True)
     selected_flags = OPENING_FLAGS | {card: profile.member_flags(card) for card in profile.MEMBER_FLAGS}
+    if args.compare_c400_direct_xy:
+        selected_flags["c400"] = [*selected_flags["c400"], "-DDOTR_C400_DIRECT_XY"]
     results = []
     for row in rows:
         card, entry = row["member"], row["entry"]
@@ -97,4 +101,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--audit-sha256", required=True)
     parser.add_argument("--cc", default="sh-elf-gcc")
+    parser.add_argument("--compare-c400-direct-xy", action="store_true",
+                        help="root the opening C400 direct-XY comparison member")
     build(parser.parse_args())

@@ -12,16 +12,19 @@ from . import practice_profile
 
 
 OPENING_DRAW_IMPORTS = {
-    "c400": {"_dotr_campaign_c400_append_quad", "_dotr_c400_transform_quad"},
+    "c400": {"_dotr_campaign_c400_append_quad"},
     "c401": {"_dotr_campaign_c401_flash", "_dotr_campaign_c401_ribbon", "_dotr_c401_project_ribbon"},
 }
+C400_FTRV = "_dotr_c400_transform_quad"
+C400_DIRECT_XY = "_dotr_c400_pack_xy"
 LEGACY_DRAW_IMPORTS = {
     "_ExSortPrim", "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp",
     "_ExGetAlphaVal", "_ExGetMyOT",
 }
 
 
-def validate_opening_imports(rows):
+def validate_opening_imports(rows, *, compare_c400_direct_xy=False):
+    c400_math = C400_DIRECT_XY if compare_c400_direct_xy else C400_FTRV
     for row in rows:
         required = OPENING_DRAW_IMPORTS.get(row["member"])
         if required is None:
@@ -29,13 +32,16 @@ def validate_opening_imports(rows):
         actual = {item["name"] for item in row["imports"]}
         if not required <= actual or actual & LEGACY_DRAW_IMPORTS:
             raise ValueError("campaign opening needs the native draw body for " + row["member"])
+        if row["member"] == "c400" and actual & {C400_FTRV, C400_DIRECT_XY} != {c400_math}:
+            raise ValueError("campaign C400 member must import exactly " + c400_math)
 
 
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, sdk, env):
+def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, sdk, env,
+            *, compare_c400_direct_xy=False):
     shared = shared.resolve(strict=True)
     sdk = sdk.resolve(strict=True)
     run = lambda cmd: subprocess.check_output(cmd, cwd=root, text=True)
@@ -71,7 +77,7 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     opening = report["native_scene"].get("campaign_opening")
     audit_digest = digest(imports_file)
     if opening:
-        validate_opening_imports(import_rows)
+        validate_opening_imports(import_rows, compare_c400_direct_xy=compare_c400_direct_xy)
     if report["native_scene"].get("practice_effects"):
         if report["native_scene"]["practice_effects"] != practice_profile.NAME:
             raise ValueError("unknown Practice effect profile")
