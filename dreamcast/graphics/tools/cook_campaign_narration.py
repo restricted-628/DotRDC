@@ -19,6 +19,10 @@ PLATES = (
     (18, 4139856, 134128, 512, 0x2010000625320000),
     (21, 4442208, 67440, 256, 0x2010000621310000),
 )
+DEPARTURE_PANELS = (
+    (17, 4072416, 67440, 256, 0x2010000621310000),
+    (18, 4139856, 134128, 512, 0x2010000625320000),
+)
 
 
 def decode_image(record, width):
@@ -47,12 +51,12 @@ def decode_image(record, width):
     return image
 
 
-def cook(source):
+def cook(source, departure=False):
     if digest(source) != SOURCE_SHA256:
         raise ValueError('unexpected TEXEVE archive')
     package = bytearray()
     plates = []
-    for source_id, offset, length, width, tex0 in PLATES:
+    for source_id, offset, length, width, tex0 in (DEPARTURE_PANELS if departure else PLATES):
         record = extent(source, offset, length)
         runtime_tex0, _, tex1 = struct.unpack_from('<3Q', record, 0x30)
         if (runtime_tex0, tex1) != (tex0, 0x60):
@@ -77,12 +81,13 @@ def cook(source):
         plates.append(dict(source_id=source_id, source_offset=offset, source_bytes=length,
                            source_sha256=digest(record), source_width=width,
                            height=HEIGHT, surfaces=surfaces))
-    return package, dict(path='/cd/' + DISC_PATH, bytes=len(package), sha256=digest(package),
+    path = 'UI/CAMDEPT.PVR' if departure else DISC_PATH
+    return package, dict(path='/cd/' + path, bytes=len(package), sha256=digest(package),
                          source_sha256=SOURCE_SHA256, format='twiddled-argb1555',
                          filter='point', plates=plates)
 
 
-def ranges_header(info):
+def ranges_header(info, departure=False):
     surfaces = []
     reads = []
     for plate, row in enumerate(info['plates']):
@@ -93,21 +98,25 @@ def ranges_header(info):
                 sha = ', '.join(f'0x{byte:02x}' for byte in bytes.fromhex(band['sha256']))
                 reads.append(f'    {{{{{band["offset"]}, {band["bytes"]}, {band["bytes"]}, '
                              f'{{{sha}}}}}, {band["destination_offset"]}, {index}}},')
-    return '\n'.join([f'enum {{ NARRATION_PACKAGE_BYTES = {info["bytes"]} }};',
-                      'static const narration_surface_plan_t surfaces[] = {', *surfaces, '};',
-                      'static const narration_read_plan_t reads[] = {', *reads, '};', ''])
+    prefix = 'departure_' if departure else ''
+    constant = 'DEPARTURE_PACKAGE_BYTES' if departure else 'NARRATION_PACKAGE_BYTES'
+    return '\n'.join([f'enum {{ {constant} = {info["bytes"]} }};',
+                      f'static const narration_surface_plan_t {prefix}surfaces[] = {{', *surfaces, '};',
+                      f'static const narration_read_plan_t {prefix}reads[] = {{', *reads, '};', ''])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('texeve', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--departure', action='store_true')
     args = parser.parse_args()
-    package, info = cook(args.texeve.read_bytes())
+    package, info = cook(args.texeve.read_bytes(), args.departure)
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / Path(DISC_PATH).name).write_bytes(package)
-    (args.output / 'narration-ranges.json').write_text(json.dumps(info, indent=2) + '\n')
-    (args.output / 'campaign_narration_ranges.inc').write_text(ranges_header(info))
+    name = 'departure' if args.departure else 'narration'
+    (args.output / Path(info['path']).name).write_bytes(package)
+    (args.output / f'{name}-ranges.json').write_text(json.dumps(info, indent=2) + '\n')
+    (args.output / f'campaign_{name}_ranges.inc').write_text(ranges_header(info, args.departure))
     print(f'{info["sha256"]}  {info["path"]} ({info["bytes"]} bytes)')
 
 

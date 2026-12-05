@@ -5,6 +5,9 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/practice_mode.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+#include "dreamcast/campaign_opening_mode.h"
+#endif
 #define CAMP_PTR(p) ((void *)(p))
 #define CAMP_WORD(p) ((s32)(p))
 #else
@@ -1760,6 +1763,11 @@ block_314:
                     campaignWork.leaderCard = SzData_GetLeader(0, currentDeck);
                     SzModel_SetPos(0x1E, &spE0);
                     SzModel_SetRot(0x1E, &spF0);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+                    /* The starter choice still installs the real deck. Slot
+                     * 30 is first drawn by the map after the demo endpoint. */
+                    if (!dotr_campaign_opening_mode_selected())
+#endif
                     SzModel_Load(0x1E, -1, SzDuel_New2Xax(leader), 1);
                 }
                 campaignWork.deckShowPhase = 5;

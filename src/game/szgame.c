@@ -1704,6 +1704,9 @@ int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
     if(status < 0 || !out->active)
         return status;
     dotr_campaign_narration_capture(&out->narration);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    dotr_campaign_departure_panels_capture(out);
+#endif
     dotr_campaign_cinema_capture(out->bars);
     status = dotr_campaign_dialogue_capture(&out->dialogue);
     if(status == 0)

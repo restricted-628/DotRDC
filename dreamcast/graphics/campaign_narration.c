@@ -12,13 +12,35 @@ typedef struct { dotr_model_extent_t extent; uint32_t offset; uint8_t surface; }
 #define COUNT(array) (sizeof(array) / sizeof(*(array)))
 _Static_assert(COUNT(surfaces) == DOTR_NARRATION_SURFACES, "narration surface count");
 
+typedef struct {
+    const char *path;
+    size_t bytes;
+    const narration_surface_plan_t *surfaces;
+    const narration_read_plan_t *reads;
+    unsigned surface_count, read_count;
+} media_plan_t;
+
+static const media_plan_t narration = {
+    "UI/CAMNARR.PVR", NARRATION_PACKAGE_BYTES, surfaces, reads, COUNT(surfaces), COUNT(reads),
+};
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+#include "campaign_departure_ranges.inc"
+_Static_assert(COUNT(departure_surfaces) == 2, "departure panel count");
+static const media_plan_t departure = {
+    "UI/CAMDEPT.PVR", DEPARTURE_PACKAGE_BYTES, departure_surfaces, departure_reads,
+    COUNT(departure_surfaces), COUNT(departure_reads),
+};
+#endif
+
 static int device_error(void) { return errno ? -errno : -EIO; }
 
-static int upload(dotr_campaign_narration_t *owner, const narration_read_plan_t *read,
+static int upload(dotr_campaign_narration_t *owner, const media_plan_t *plan,
+                  const narration_read_plan_t *read,
                   const void *data, size_t bytes) {
     pvr_txr_surface_t *surface = &owner->surfaces[read->surface];
     if(!read->offset) {
-        const unsigned width = surfaces[read->surface].width;
+        const unsigned width = plan->surfaces[read->surface].width;
         if(pvr_txr_surface_alloc(surface, width, HEIGHT, PVR_TXR_SURFACE_ARGB1555,
                                  PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return device_error();
@@ -27,12 +49,12 @@ static int upload(dotr_campaign_narration_t *owner, const narration_read_plan_t 
                                        PVR_TXR_TRANSFER_CPU) < 0 ? device_error() : 0;
 }
 
-static void bind(dotr_campaign_narration_t *owner) {
-    for(unsigned i = 0; i < COUNT(surfaces); ++i) {
+static void bind(dotr_campaign_narration_t *owner, const media_plan_t *plan) {
+    for(unsigned i = 0; i < plan->surface_count; ++i) {
         const pvr_txr_surface_t *surface = &owner->surfaces[i];
         pvr_poly_cxt_t context;
         pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(surface),
-                         surfaces[i].width, HEIGHT, surface->vram, PVR_FILTER_NONE);
+                         plan->surfaces[i].width, HEIGHT, surface->vram, PVR_FILTER_NONE);
         context.gen.culling = PVR_CULLING_NONE;
         context.gen.alpha = PVR_ALPHA_ENABLE;
         context.gen.fog_type = PVR_FOG_DISABLE;
@@ -47,10 +69,11 @@ static void bind(dotr_campaign_narration_t *owner) {
     }
 }
 
-static int read_band(dotr_campaign_narration_t *owner, const narration_read_plan_t *read,
+static int read_band(dotr_campaign_narration_t *owner, const media_plan_t *plan,
+                     const narration_read_plan_t *read,
                      void *scratch, dotr_model_verify_t verify) {
     if(!owner->generation) {
-        const int status = dotr_model_begin(&owner->reader, "UI/CAMNARR.PVR", NARRATION_PACKAGE_BYTES,
+        const int status = dotr_model_begin(&owner->reader, plan->path, plan->bytes,
             &read->extent, scratch, DOTR_MODEL_READ_BYTES, verify, &owner->generation);
         if(status < 0)
             return status;
@@ -64,7 +87,7 @@ static int read_band(dotr_campaign_narration_t *owner, const narration_read_plan
     if(status < 0)
         return status;
     owner->acquired = true;
-    status = upload(owner, read, data, bytes);
+    status = upload(owner, plan, read, data, bytes);
     const int released = dotr_model_release(&owner->reader, owner->generation);
     if(released < 0)
         return released == -EAGAIN ? -EIO : released;
@@ -73,24 +96,36 @@ static int read_band(dotr_campaign_narration_t *owner, const narration_read_plan
     return status == -EAGAIN ? -EIO : status;
 }
 
-int dotr_campaign_narration_poll(dotr_campaign_narration_t *owner, uint32_t medium,
-                                 void *scratch, dotr_model_verify_t verify) {
+static int poll(dotr_campaign_narration_t *owner, const media_plan_t *plan, uint32_t medium,
+                void *scratch, dotr_model_verify_t verify) {
     if(!owner || !medium || !scratch || ((uintptr_t)scratch & 31u) || !verify)
         return -EINVAL;
     if(!owner->medium)
         owner->medium = medium;
     if(owner->medium != medium)
         return -ESTALE;
-    if(owner->failure || owner->next_read == COUNT(reads))
+    if(owner->failure || owner->next_read == plan->read_count)
         return owner->failure;
-    const int status = read_band(owner, &reads[owner->next_read], scratch, verify);
+    const int status = read_band(owner, plan, &plan->reads[owner->next_read], scratch, verify);
     if(status < 0)
         return status == -EAGAIN ? status : (owner->failure = status);
-    if(++owner->next_read < COUNT(reads))
+    if(++owner->next_read < plan->read_count)
         return -EAGAIN;
-    bind(owner);
+    bind(owner, plan);
     return 0;
 }
+
+int dotr_campaign_narration_poll(dotr_campaign_narration_t *owner, uint32_t medium,
+                                 void *scratch, dotr_model_verify_t verify) {
+    return poll(owner, &narration, medium, scratch, verify);
+}
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32_t medium,
+                                        void *scratch, dotr_model_verify_t verify) {
+    return poll(owner, &departure, medium, scratch, verify);
+}
+#endif
 
 int dotr_campaign_narration_close(dotr_campaign_narration_t *owner) {
     if(owner->generation) {
@@ -129,6 +164,18 @@ static narration_position_t position(unsigned plate, int tick) {
     }
 }
 
+static int append_quad(const pvr_poly_hdr_t *header, const pvr_vertex_t vertices[4],
+                       dotr_field_packet_buffer_t *ui) {
+    const size_t length = sizeof(*header) + 4 * sizeof(*vertices);
+    if(length > ui->capacity - ui->bytes)
+        return -ENOSPC;
+    uint8_t *packets = (uint8_t *)ui->packets + ui->bytes;
+    memcpy(packets, header, sizeof(*header));
+    memcpy(packets + sizeof(*header), vertices, 4 * sizeof(*vertices));
+    ui->bytes += length;
+    return 0;
+}
+
 static int append_band(const dotr_campaign_narration_t *owner, unsigned surface,
                        unsigned band, int tick, dotr_field_packet_buffer_t *ui) {
     const narration_surface_plan_t *plan = &surfaces[surface];
@@ -149,9 +196,6 @@ static int append_band(const dotr_campaign_narration_t *owner, unsigned surface,
         return 0;
 
     _Alignas(32) pvr_vertex_t vertices[4];
-    const size_t length = sizeof(pvr_poly_hdr_t) + sizeof(vertices);
-    if(length > ui->capacity - ui->bytes)
-        return -ENOSPC;
     const unsigned opacity = (alpha * 255 + 64) / 128;
     for(unsigned i = 0; i < 4; ++i) {
         const bool right = i & 1, bottom = i & 2;
@@ -165,12 +209,45 @@ static int append_band(const dotr_campaign_narration_t *owner, unsigned surface,
             .argb = (a << 24) | 0x00ffffff,
         };
     }
-    uint8_t *packets = (uint8_t *)ui->packets + ui->bytes;
-    memcpy(packets, &owner->headers[surface], sizeof(pvr_poly_hdr_t));
-    memcpy(packets + sizeof(pvr_poly_hdr_t), vertices, sizeof(vertices));
-    ui->bytes += length;
-    return 0;
+    return append_quad(&owner->headers[surface], vertices, ui);
 }
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+int dotr_campaign_departure_panels_append(const dotr_campaign_narration_t *owner, uint32_t medium,
+                                          const dotr_campaign_opening_after_t *after,
+                                          dotr_field_packet_buffer_t *ui) {
+    if(!after->draw_portraits || !after->portrait_zoom)
+        return 0;
+    if(owner->medium != medium || owner->next_read != departure.read_count)
+        return -ENODATA;
+    if(!ui->packets || ui->bytes > ui->capacity || (((uintptr_t)ui->packets | ui->bytes) & 31u))
+        return -EINVAL;
+
+    /* At positive zoom only the left picture intersects the viewport.
+     * At negative zoom only the right picture can enter. */
+    const bool right = after->portrait_zoom < 0;
+    const unsigned width = departure.surfaces[right].width;
+    const int x = right ? 640 + 576 * after->portrait_zoom / 100
+                        : -256 + 448 * after->portrait_zoom / 100;
+    const unsigned alpha = right ? 128 : after->left_portrait_alpha;
+    if(!alpha)
+        return 0;
+    const unsigned opacity = (alpha * 255 + 64) / 128;
+    _Alignas(32) pvr_vertex_t vertices[4];
+    for(unsigned i = 0; i < 4; ++i) {
+        vertices[i] = (pvr_vertex_t) {
+            .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = (i & 1) ? x + (int)width : x,
+            .y = (i & 2) ? 116 + HEIGHT : 116,
+            .z = 0xfffff8 * 0x1p-24f,
+            .u = ((i & 1 ? width : 0) + 0.5f) / width,
+            .v = ((i & 2 ? HEIGHT : 0) + 0.5f) / HEIGHT,
+            .argb = (opacity << 24) | 0x00ffffff,
+        };
+    }
+    return append_quad(&owner->headers[right], vertices, ui);
+}
+#endif
 
 int dotr_campaign_narration_append(const dotr_campaign_narration_t *owner, uint32_t medium,
                                    const dotr_campaign_narration_frame_t *frame,

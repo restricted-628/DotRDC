@@ -66,6 +66,7 @@ typedef struct {
     dotr_campaign_choice_media_t choice;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     dotr_campaign_starter_media_t starter;
+    dotr_campaign_narration_t departure_panels;
 #endif
     pvr_txr_surface_t speaker_surfaces[2];
     dotr_campaign_speaker_label_t speaker_labels[2];
@@ -303,7 +304,10 @@ static int finish_capture(opening_frame_t *frame) {
     }
     uint8_t *packets = frame->packets + OPAQUE_BYTES + CUTOUT_BYTES + FIELD_BYTES;
     dotr_field_packet_buffer_t ui = {packets, UI_BYTES, 0};
-    if(after->name.visible) {
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    status = dotr_campaign_departure_panels_append(&world.departure_panels, frame->medium, after, &ui);
+#endif
+    if(status == 0 && after->name.visible) {
         status = dotr_campaign_name_media_acquire(&world.name, frame->medium, &frame->name);
         if(status == 0)
             status = dotr_campaign_name_append(&world.window_materials, &world.name.font_header,
@@ -397,6 +401,12 @@ static int prepare(int mode) {
             status = 0;
         if(status < 0)
             return status == -EAGAIN ? status : (world.failure = status);
+        if(dotr_campaign_departure_panels_event()) {
+            status = dotr_campaign_departure_panels_poll(&world.departure_panels, current_medium(&world),
+                                                         world.staging, verify);
+            if(status < 0)
+                return status == -EAGAIN ? status : (world.failure = status);
+        }
 #endif
         status = first_capture(frame);
         if(status < 0) {
@@ -463,6 +473,7 @@ static int close_world(void) {
     int status = 0;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     status = dotr_campaign_starter_media_close(&world.starter);
+    if(status == 0) status = dotr_campaign_narration_close(&world.departure_panels);
 #endif
     if(status == 0) status = dotr_campaign_narration_close(&world.narration);
     if(status == 0) status = dotr_campaign_dialogue_close(&world.dialogue);

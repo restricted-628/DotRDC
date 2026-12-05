@@ -15,6 +15,9 @@ typedef struct {
     dotr_campaign_choice_frame_t choice;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     dotr_campaign_starter_stats_t starter_stats;
+    int16_t portrait_zoom;
+    uint8_t left_portrait_alpha;
+    bool draw_portraits;
 #endif
     dotr_campaign_cinema_bar_t bars[2];
     dotr_campaign_narration_frame_t narration;
@@ -31,5 +34,10 @@ int dotr_game_opening_after(dotr_campaign_opening_after_t *out);
 /* Campaign-local window gate and pre-cinema portion of Taku_Camp_2D. */
 int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out);
 void dotr_campaign_opening_windows_finish(void);
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+bool dotr_campaign_departure_panels_event(void);
+void dotr_campaign_departure_panels_capture(dotr_campaign_opening_after_t *out);
+#endif
 
 #endif

@@ -791,6 +791,8 @@ static bool campaign_opening_event(unsigned event) {
     case 0x2757:
     case 0x2760:
     case 0x276a:
+    case 0x2af8:
+    case 0x2ee0:
 #endif
         return true;
     default:
@@ -1605,6 +1607,12 @@ dflt_3:
             break;
         case 3:                                     /* switch 11 */
             if (campaignWork.cloudState == 0x17) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+                /* The standalone tutorial ends on the authored full-black
+                 * departure frame, before the interactive map loads. */
+                if (dotr_campaign_opening_mode_selected())
+                    goto end_0021E330;
+#endif
                 func_00233F50(3);
                 campaignWork.zoomMove = 0;
                 campaignWork.zoom = 0;
@@ -2908,6 +2916,10 @@ block_534:
             break;
         case 3:                                     /* switch 29 */
             if (campaignWork.cloudState == 0x17) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+                if (dotr_campaign_opening_mode_selected())
+                    goto end_0021E330;
+#endif
                 func_00233F50(3);
                 campaignWork.zoomMove = 0;
                 campaignWork.zoom = 0;

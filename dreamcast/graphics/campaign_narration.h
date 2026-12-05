@@ -28,4 +28,13 @@ int dotr_campaign_narration_append(const dotr_campaign_narration_t *owner, uint3
 /* Caller holds all source surfaces until every referencing bank retires. */
 int dotr_campaign_narration_close(dotr_campaign_narration_t *owner);
 
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+#include "dreamcast/campaign_opening_after.h"
+int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32_t medium,
+                                        void *scratch, dotr_model_verify_t verify);
+int dotr_campaign_departure_panels_append(const dotr_campaign_narration_t *owner, uint32_t medium,
+                                          const dotr_campaign_opening_after_t *after,
+                                          dotr_field_packet_buffer_t *ui);
+#endif
+
 #endif

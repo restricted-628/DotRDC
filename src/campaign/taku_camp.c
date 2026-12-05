@@ -7,6 +7,9 @@
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_dialogue.h"
 #include "dreamcast/campaign_narration.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+#include "dreamcast/campaign_opening_after.h"
+#endif
 #include "dreamcast/campaign_starter.h"
 #include "dreamcast/campaign_continue_prompt.h"
 #include <errno.h>
@@ -5198,10 +5201,47 @@ static bool native_dialogue_event(s16 event, int speaker) {
     case 0x2760:
     case 0x276a:
         return speaker == 2 || speaker == 3;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    case 0x2af8:
+    case 0x2ee0:
+        return speaker == 2 || speaker == 3;
+#endif
     default:
         return false;
     }
 }
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+bool dotr_campaign_departure_panels_event(void) {
+    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    return event == 0x2760 || event == 0x276a || event == 0x2af8 || event == 0x2ee0;
+}
+
+void dotr_campaign_departure_panels_capture(dotr_campaign_opening_after_t *out) {
+    CampaignWork *w = &campaignWork;
+    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    if(!dotr_campaign_departure_panels_event())
+        return;
+
+    out->draw_portraits = w->unk5436 != 0;
+    out->portrait_zoom = w->eventPictureZoom;
+    out->left_portrait_alpha = 128;
+    /* Taku_Camp_Event_Picture samples the alpha before advancing this
+     * draw clock. The York dialogue waits for the resulting state 5. */
+    if(event == 0x2ee0) {
+        if(w->unk546E == 1) {
+            out->left_portrait_alpha = 128 - w->unk5470 * 128 / 100;
+            w->unk5470 += 2;
+            if(w->unk5470 >= 100) {
+                w->unk5470 = 0;
+                w->unk546E = 5;
+            }
+        } else if(w->unk546E == 5) {
+            out->left_portrait_alpha = 0;
+        }
+    }
+}
+#endif
 
 void dotr_campaign_narration_capture(dotr_campaign_narration_frame_t *out) {
     const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);

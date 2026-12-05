@@ -18,6 +18,7 @@ LAST = 0x866
 LABELS = (0xA7, 0xFD, 0xFE, 0xFF, 0x100, 0x101)
 PATH = "UI/POSTDIAL.AFS"
 LIVE = (0x805, 0x80D, 0x81B, 0x820, 0x855, 0x85E)
+DEPARTURE = (*range(0x867, 0x86C), *range(0x91E, 0x935))
 
 
 def emit(rows, live, package_bytes, output):
@@ -64,7 +65,7 @@ def encode_recipe(rows):
     return plan
 
 
-def cook(executable, output):
+def cook(executable, output, departure=False):
     raw = executable.read_bytes()
     if sha(raw) != ELF:
         raise ValueError("unexpected campaign executable")
@@ -74,7 +75,8 @@ def cook(executable, output):
     live = {}
     with tempfile.TemporaryDirectory(prefix="dotr-postdial-") as work:
         rows = []
-        for message in (*LABELS, *range(FIRST, LAST + 1)):
+        messages = (*LABELS, *range(FIRST, LAST + 1), *(DEPARTURE if departure else ()))
+        for message in messages:
             parts = recipe(read, message, keep_player_name=True)
             if any(code in (PLAYER_NAME, PLAYER_NAME_WITH_INITIAL) for line in parts for code, _ in line):
                 live[message] = encode_recipe(parts)
@@ -103,6 +105,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--departure", action="store_true")
     args = parser.parse_args()
-    receipt = cook(args.executable, args.output)
+    receipt = cook(args.executable, args.output, args.departure)
     print(receipt["sha256"], receipt["bytes"], len(receipt["members"]), len(receipt["live_messages"]))
