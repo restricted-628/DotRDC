@@ -13,7 +13,20 @@ enum {
     DOTR_DUEL_FX_COLORS = 33,
     DOTR_DUEL_CURSE_FRAMES = 2,
     DOTR_DUEL_CURSE_COLORS = 127,
+    DOTR_DUEL_SPARK_COLORS = 31,
+    DOTR_DUEL_GLOW_ROTATED = 0,
+    DOTR_DUEL_GLOW_RING,
+    DOTR_DUEL_GLOW_RADIAL,
+    DOTR_DUEL_GLOW_SLASH,
+    DOTR_DUEL_GLOW_COUNT,
 };
+
+/* 81–111 is shared with the later curse action. Record the actual
+ * sampled effect per frame, including when a retained bank is replayed. */
+typedef struct {
+    uint8_t rgb[3];
+    bool slash, curse;
+} dotr_duel_effect_palette_t;
 
 typedef struct {
     dotr_duel_window_assets_t assets;
@@ -24,18 +37,18 @@ typedef struct {
     int failure;
     bool closing, cancel_requested, reader_leased;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
-    bool with_effects, with_curse, with_numerals;
+    bool with_effects, with_curse, with_numerals, with_sparks, with_glow, slash_palette_active;
     unsigned digit_bank, button_bank, base_bank;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;
     pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller;
     pvr_txr_surface_t effects[DOTR_DUEL_FX_SURFACE_COUNT];
     pvr_txr_surface_t curse[DOTR_DUEL_CURSE_FRAMES];
-    pvr_txr_surface_t numerals;
+    pvr_txr_surface_t numerals, sparks, glow[DOTR_DUEL_GLOW_COUNT];
     uint32_t digit_palette[16], base_palette[256];
     uint32_t effect_palette[DOTR_DUEL_FX_COLORS];
     uint32_t curse_palette[DOTR_DUEL_CURSE_COLORS];
-    uint32_t numeral_palette[16];
+    uint32_t numeral_palette[16], spark_palette[DOTR_DUEL_SPARK_COLORS];
     dotr_duel_panel_materials_t panel_materials;
     dotr_duel_leader_material_t base_material;
 } dotr_duel_window_media_t;
@@ -48,7 +61,7 @@ typedef struct {
     const pvr_txr_surface_t *effects;
     /* The two locally clamped C500 cells in authored animation order. */
     const pvr_txr_surface_t *curse;
-    const pvr_txr_surface_t *numerals;
+    const pvr_txr_surface_t *numerals, *sparks, *glow;
 } dotr_duel_panel_frame_t;
 
 /* Begin and tick on the SzFile owner thread outside SzFile_DoRequestS.
@@ -77,6 +90,8 @@ int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_enable_curse(dotr_duel_window_media_t *owner);
 /* Select the baked C604 point-sampled numeral tile before polling. */
 int dotr_duel_window_media_enable_numerals(dotr_duel_window_media_t *owner);
+int dotr_duel_window_media_enable_sparks(dotr_duel_window_media_t *owner);
+int dotr_duel_window_media_enable_glow(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_poll(dotr_duel_window_media_t *owner, uint32_t medium,
                                 dotr_model_verify_t verify);
 int dotr_duel_window_media_acquire(dotr_duel_window_media_t *owner, uint32_t medium,
@@ -98,6 +113,10 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
                                           const dotr_duel_panel_frame_t *frame);
 /* Existing frame loans still activate/release through owner->assets.
  * Removing this owner requires both file and render retirement. */
+/* Call at the display-owned submit boundary after the preceding
+ * render has retired and normal panel activation has succeeded. */
+int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *owner,
+                                                    const dotr_duel_effect_palette_t *palette);
 int dotr_duel_window_media_close(dotr_duel_window_media_t *owner);
 
 #endif

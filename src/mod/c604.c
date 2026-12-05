@@ -1,4 +1,29 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_GLOW)
+#include "dreamcast/c604_glow.h"
+
+static unsigned project_glow(void *point, void *view, u16 *x, u16 *y) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    u64 xyz;
+    f32 w;
+    if (!func_00205440(point, view, &xyz, &w))
+        return 0;
+    *x = (u16) xyz;
+    *y = (u16) (xyz >> 16);
+    return 1;
+}
+
+static unsigned clash_tint(u8 r, u8 g, u8 b) {
+    return r == 0xb0 && g == 0x50 && b == 0x60;
+}
+#endif
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_SPARKS)
+#include "dreamcast/c604_spark.h"
+#endif
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_CARDS)
+#include "dreamcast/c605_card.h"
+#include "dreamcast/c604_card.h"
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_NUMERAL)
 #include "dreamcast/c604_numeral.h"
 #include <stdbool.h>
@@ -200,6 +225,43 @@ static inline void b013_01E004E0_tag(Pk_b013_01E004E0 *p, s32 size, s32 flags, u
 }
 
 static s32 func_01E00460_c604(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_GLOW)
+    (void)id;
+    if (m->tex != 0x80001 || m->w != 32 || m->h != 32 || o->type != 1 ||
+        (o->flags & 0xf00000u) || !clash_tint(m->col.r, m->col.g, m->col.b) || m->col.a > 128) {
+        dotr_practice_c604_glow(DOTR_C604_QUAD_RADIAL0, NULL);
+        return 0;
+    }
+    /* Keep the authored state advance. The scratch UV words are private. */
+    Pk_b013_01E004E0 uv_scratch = {0};
+    func_00104DC0(&uv_scratch, m);
+    if (m->x != 176 || (m->y != 32 && m->y != 64)) {
+        dotr_practice_c604_glow(DOTR_C604_QUAD_RADIAL0, NULL);
+        return 0;
+    }
+    const enum dotr_c604_glow_kind kind = m->y == 32 ? DOTR_C604_QUAD_RADIAL0 : DOTR_C604_QUAD_RADIAL1;
+    struct { u16 x, y; unsigned valid; } corners[9] = {0};
+    /* Only these eight outline vertices and the center are used. */
+    for (unsigned i = 0; i < 8; ++i) {
+        Vec4f point = {o->c.x + o->v[i].x, o->c.y + o->v[i].y, o->c.z + o->v[i].z, 0};
+        corners[i].valid = project_glow(&point, cam->view, &corners[i].x, &corners[i].y);
+    }
+    corners[8].valid = project_glow(&o->c, cam->view, &corners[8].x, &corners[8].y);
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned order[] = {2*i+1, i < 2 ? 2 : 6, i == 1 || i == 2 ? 4 : 0, 8};
+        dotr_c604_spark_t quad = {.gain = m->col.a};
+        unsigned valid = 1;
+        for (unsigned j = 0; j < 4; ++j) {
+            const unsigned k = order[j];
+            quad.x[j] = corners[k].x;
+            quad.y[j] = corners[k].y;
+            valid &= corners[k].valid;
+        }
+        if (valid)
+            dotr_practice_c604_glow(kind, &quad);
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     s32 i;
     f32 z[4];
@@ -355,6 +417,7 @@ static s32 func_01E00460_c604(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         }
     }
     return 0;
+#endif
 }
 
 typedef struct {
@@ -503,6 +566,35 @@ static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
 }
 
 static s32 func_01E01300_c604(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E03860 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_GLOW)
+    (void)obj;
+    if (ring->flags != 0x20080000 || ring->u != 142 || ring->v != 0 ||
+        ring->w != 32 || ring->h != 64 ||
+        !clash_tint(ring->color.r, ring->color.g, ring->color.b) || ring->color.a > 128) {
+        dotr_practice_c604_glow(DOTR_C604_QUAD_RING, NULL);
+        return 0;
+    }
+    struct { u16 x[2], y[2]; unsigned valid; } pair[30] = {0};
+    for (unsigned i = 0; i < 30; ++i) {
+        Vec_b001_01E03860 *inner = i ? &ring->in[i - 1] : &ring->p0;
+        Vec_b001_01E03860 *outer = i ? &ring->out[i - 1] : &ring->p1;
+        const unsigned in = project_glow(inner, cam->view, &pair[i].x[0], &pair[i].y[0]);
+        const unsigned out = project_glow(outer, cam->view, &pair[i].x[1], &pair[i].y[1]);
+        pair[i].valid = in & out;
+    }
+    for (unsigned i = 0; i < 30; ++i) {
+        const unsigned j = i == 29 ? 0 : i + 1;
+        if (pair[i].valid && pair[j].valid) {
+            const dotr_c604_spark_t quad = {
+                .x = {pair[i].x[0], pair[i].x[1], pair[j].x[0], pair[j].x[1]},
+                .y = {pair[i].y[0], pair[i].y[1], pair[j].y[0], pair[j].y[1]},
+                .gain = ring->color.a,
+            };
+            dotr_practice_c604_glow(DOTR_C604_QUAD_RING, &quad);
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00104540(void *, void *, s32);
@@ -574,6 +666,7 @@ static s32 func_01E01300_c604(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
         ring->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 typedef struct Cam_c536_01E00120 {
@@ -670,12 +763,16 @@ static s32 func_01E01A00_c604(void *arg0, s32 arg1, f32 *arg2) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = arg1;
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_CARDS)
+    dotr_practice_c604_card(result ? (const void *)object->field90 : NULL, object);
+#else
     if (result != 0) {
         func_001DA7A0(object->field90, (s32) object);
     } else {
         func_001DA7A0(0, (s32) object);
     }
     func_001DBCF0((s32) object);
+#endif
     return 0;
 }
 
@@ -1016,6 +1113,39 @@ typedef struct {
 extern void c604_01E00080(Pkt_b013_01E010C0 *p, Src_b013_01E010C0 *s);
 
 static s32 func_01E024B0_c604(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C0 *cam, s32 mode) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_SPARKS)
+    (void)obj;
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    if (sp->flags != 0x20080001 || sp->uv.i.u != 176 || sp->uv.i.v != 64 ||
+        sp->uv.i.w != 32 || sp->uv.i.h != 32 || sp->color.r != 176 ||
+        sp->color.g != 80 || sp->color.b != 96 || sp->color.a > 128) {
+        dotr_practice_c604_spark(NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 60; ++i) {
+        Pt_b013_01E010C0 *point = &sp->pts[i];
+        func_001036A0(point, mode);
+        dotr_c604_spark_t spark = {.gain = sp->color.a};
+        unsigned visible = 0;
+        for (unsigned corner = 0; corner < 4; ++corner) {
+            Vec_b013_01E010C0 v = {
+                corner & 1 ? point->x + sp->r : point->x - sp->r,
+                corner & 2 ? point->y - sp->r : point->y + sp->r,
+                point->z, 0.0f,
+            };
+            u64 xyz;
+            f32 depth;
+            if (func_00205440(&v, cam->view, &xyz, &depth) != 0) {
+                spark.x[corner] = (u16)xyz;
+                spark.y[corner] = (u16)(xyz >> 16);
+                visible |= 1u << corner;
+            }
+        }
+        if (visible == 15)
+            dotr_practice_c604_spark(&spark);
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_00103620(void *, s32);)
@@ -1094,6 +1224,7 @@ static s32 func_01E024B0_c604(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         sp->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 typedef struct V4_b000_01E032C0 {
@@ -1213,6 +1344,29 @@ typedef struct {
 } Cam_b000_01E03420;
 
 static s32 func_01E02BF0_c604(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_GLOW)
+    (void)obj;
+    if (spr->flags != 0x80001 || spr->rect.i.u != 142 || spr->rect.i.v != 0 ||
+        spr->rect.i.w != 34 || spr->rect.i.h != 64 ||
+        !clash_tint(spr->color.r, spr->color.g, spr->color.b) || spr->color.a > 128) {
+        dotr_practice_c604_glow(DOTR_C604_QUAD_ROTATED, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 64; ++i) {
+        f32 matrix[16];
+        func_0020C630(matrix, &spr->rot[i]);
+        dotr_c604_spark_t quad = {.gain = spr->color.a};
+        unsigned visible = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b000_01E03420 point;
+            func_0020CDD0(&point, matrix, &spr->p[j]);
+            visible |= project_glow(&point, cam->view, &quad.x[j], &quad.y[j]) << j;
+        }
+        if (visible == 15)
+            dotr_practice_c604_glow(DOTR_C604_QUAD_ROTATED, &quad);
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     s32 n[1];
@@ -1291,6 +1445,7 @@ static s32 func_01E02BF0_c604(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420
         spr->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 /* shape c604:01E03200 (LkSortSlash), 369 insns, 2 copies: c611:01E00A80's source (b000:01E03420's sprite quad for a
@@ -1358,6 +1513,30 @@ typedef struct {
 } Cam_c604_01E03200;
 
 static s32 func_01E03200_c604(s32 obj, Slash_c604_01E03200 *spr, Cam_c604_01E03200 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_GLOW)
+    (void)obj;
+    extern s32 func_00103540(f32 *p, f32 target, f32 step);
+    if (spr->flags != 0x80001 || spr->rect.i.u != 142 || spr->rect.i.v != 0 ||
+        spr->rect.i.w != 34 || spr->rect.i.h != 64 || spr->color.a > 128) {
+        dotr_practice_c604_slash(NULL, 0, 0, 0);
+        return 0;
+    }
+    const f32 target = -10.0f * spr->scale, step = 4.0f * spr->scale;
+    func_00103540(&spr->p[2].y, target, step);
+    func_00103540(&spr->p[3].y, target, step);
+    f32 matrix[16];
+    func_0020C630(matrix, spr->rot);
+    dotr_c604_spark_t quad = {.gain = spr->color.a};
+    unsigned visible = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        Vec4f point;
+        func_0020CDD0(&point, matrix, &spr->p[i]);
+        visible |= project_glow(&point, cam->view, &quad.x[i], &quad.y[i]) << i;
+    }
+    if (visible == 15)
+        dotr_practice_c604_slash(&quad, spr->color.r, spr->color.g, spr->color.b);
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00103540(f32 *p, f32 target, f32 step);
@@ -1429,6 +1608,7 @@ static s32 func_01E03200_c604(s32 obj, Slash_c604_01E03200 *spr, Cam_c604_01E032
     }
     spr->flags &= 0xFF0FFFFF;
     return 0;
+#endif
 }
 
 
@@ -1707,7 +1887,10 @@ static s32 func_01E037D0_c604(s32 arg0, s32 code) {
         g->timer = 60;
         g->n = code & 0xFFFF;
     restart:
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C604_NATIVE_GLOW) || \
+    !defined(DOTR_C604_NATIVE_SPARKS) || !defined(DOTR_C604_NATIVE_NUMERAL)
         func_00103260(&g->tex, 0xF);
+#endif
         g->slash.flags = 0x80001;
         g->slash.u = 0x8E;
         g->slash.v = 0;
@@ -1894,8 +2077,12 @@ static s32 func_01E037D0_c604(s32 arg0, s32 code) {
             g->spr.r[j].c += 0x80;
         }
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_CARDS)
+    dotr_duel_effect_card_session();
+#else
     ot = func_00207F60();
     func_001D99F0();
+#endif
     if (func_00104520(g->flags, 0) && func_00104520(g->flags, 1)) {
         func_01E01A00_c604(&g->cardA, g->alpha, &g->ctlA.x);
         if (b) {
@@ -1921,8 +2108,10 @@ static s32 func_01E037D0_c604(s32 arg0, s32 code) {
             func_01E01A00_c604(&g->cardB, g->alpha, NULL);
         }
     }
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C604_NATIVE_CARDS)
     func_001D9DD0();
     func_00207FD0(ot, (s32)func_00207500(), 0);
+#endif
     g->tick++;
     if (g->tick == 20) {
         rv = 2;
