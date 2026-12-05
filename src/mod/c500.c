@@ -2,6 +2,9 @@
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH)
 #include "dreamcast/c500_draw.h"
 #endif
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
+#include "dreamcast/c500_tail.h"
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -876,7 +879,88 @@ typedef struct {
     f32 view[1];
 } Cam_c500_01E01B10;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
+static unsigned c500_tail_project(void *point, void *view, dotr_c500_strip_corner_t *corner) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    u64 xyz;
+    f32 w;
+    if (!func_00205440(point, view, &xyz, &w))
+        return 0;
+    *corner = (dotr_c500_strip_corner_t){(u16)xyz, (u16)(xyz >> 16), (u32)(xyz >> 32) & 0xffffff, w};
+    return 1;
+}
+#endif
+
 static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *cam, Vec_c500_01E01B10 *pos) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
+    (void)ot;
+    if (o->flags || o->a > 128) {
+        dotr_practice_c500_tail_face(NULL);
+        return 0;
+    }
+    for (unsigned i = 7; i; --i)
+        o->hist[i] = o->hist[i - 1];
+    o->hist[0].x = pos->x;
+    o->hist[0].y = pos->y;
+    o->hist[0].z = pos->z;
+
+    dotr_c500_strip_corner_t center[8] = {0};
+    unsigned centers = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        centers |= c500_tail_project(&o->hist[i], cam->view, &center[i]) << i;
+
+    dotr_c500_strip_corner_t previous[4] = {0};
+    unsigned previous_mask = 0;
+    for (int i = 6; i >= 0; --i) {
+        Vec_c500_01E01B10 direction = {
+            o->hist[i + 1].x - o->hist[i].x,
+            o->hist[i + 1].y - o->hist[i].y,
+            o->hist[i + 1].z - o->hist[i].z, 0,
+        };
+        s32 rotation[4];
+        f32 matrix[16];
+        func_00103B50(&direction.x, rotation);
+        func_0020C630(matrix, rotation);
+        const f32 w = o->width * ((8 - i) / 8.0f);
+        Vec_c500_01E01B10 offsets[] = {
+            {w, 0, 0, 0}, {-w, 0, 0, 0}, {0, 0, w, 0}, {0, 0, -w, 0},
+        };
+        dotr_c500_strip_corner_t ring[4] = {0};
+        unsigned mask = 0;
+        for (unsigned k = 0; k < 4; ++k) {
+            Vec_c500_01E01B10 point;
+            func_0020CDD0(&point, matrix, &offsets[k]);
+            point.x += o->hist[i].x;
+            point.y += o->hist[i].y;
+            point.z += o->hist[i].z;
+            mask |= c500_tail_project(&point, cam->view, &ring[k]) << k;
+        }
+
+        const unsigned pair = 3u << i;
+        if ((centers & pair) == pair) {
+            const unsigned admitted = i == 6 ? mask : mask & previous_mask;
+            for (unsigned k = 0; k < 4; ++k) {
+                if (!(admitted & (1u << k)))
+                    continue;
+                dotr_c500_tail_face_t face = {
+                    .corners = {center[i + 1], center[i], i == 6 ? ring[k] : previous[k], ring[k]},
+                    .vertices = i == 6 ? 3 : 4,
+                    .r = o->r, .g = o->g, .b = o->b,
+                    .gain = {o->a, i ? o->a : 0, 0, 0},
+                };
+                const f32 head = face.corners[0].raw_w + face.corners[1].raw_w;
+                const f32 first = face.corners[2].raw_w;
+                face.order = i == 6 ? (u32)((first + head) / 3.0f) :
+                    (u32)((face.corners[3].raw_w + (first + head)) / 4.0f);
+                dotr_practice_c500_tail_face(&face);
+            }
+        }
+        for (unsigned k = 0; k < 4; ++k)
+            previous[k] = ring[k];
+        previous_mask = mask;
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 m[16];
@@ -1040,6 +1124,7 @@ static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *
         }
     }
     return 0;
+#endif
 }
 
 /* shape c500:01E02310 (LkSortElec), 307 insns, 1 copy: a lightning bolt: jitter its five points (x -5..4, y 0..19,
