@@ -21,7 +21,7 @@ typedef struct {
 } dotr_duel_card_corner_t;
 
 enum dotr_duel_card_draw_mode {
-    DOTR_CARD_BOARD_DRAW, DOTR_CARD_EFFECT_DRAW, DOTR_CARD_EFFECT_ERASE,
+    DOTR_CARD_BOARD_DRAW, DOTR_CARD_EFFECT_DRAW, DOTR_CARD_EFFECT_ERASE, DOTR_CARD_EFFECT_ADD,
 };
 
 typedef struct {
@@ -36,6 +36,7 @@ typedef struct {
     dotr_duel_card_draw_t cards[DOTR_EFFECT_CARD_COUNT];
     uint32_t offset;
     uint8_t count;
+    bool fragments;
 } dotr_duel_effect_cards_t;
 
 typedef struct {

@@ -9,28 +9,34 @@ import sys
 NAME = "practice-effects-v1"
 RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_CLASH",
-    *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "612")),
+    *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
-    "practice_c612",
+    "practice_c603", "practice_c612",
 )
 MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
     "c513": ("",),
     "c557": ("",),
+    "c601": ("",),
+    "c603": ("",),
     "c604": ("CARDS", "NUMERAL", "SPARKS", "GLOW"),
     "c605": ("CARDS", "FLAKES"),
     "c612": ("",),
+    "c613": ("",),
 }
 DRAW_IMPORTS = {
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
     "c513": {"quad"},
     "c557": {"draw"},
+    "c601": {"card", "spark", "glow"},
+    "c603": {"card", "quad"},
     "c604": {"card", "numeral", "spark", "glow", "slash"},
     "c605": {"card", "flake", "flame"},
     "c612": {"sprite"},
+    "c613": {"quad"},
 }
 ASSETS = {
     "UI/DUELFX.PVR": "d1e3ddb6ca8f0eee4d438afc867eaed539ed3a753315e85c5aed789de479a46d",
@@ -80,8 +86,9 @@ def member_flags(member):
 def validate_imports(rows):
     selected = {row["member"]: {item["name"] for item in row["imports"]} for row in rows}
     for member, leaves in DRAW_IMPORTS.items():
-        required = {f"_dotr_practice_{member}_{leaf}" for leaf in leaves}
-        if member in {"c604", "c605"}:
+        writer = {"c601": "c604", "c613": "c513"}.get(member, member)
+        required = {f"_dotr_practice_{writer}_{leaf}" for leaf in leaves}
+        if member in {"c601", "c603", "c604", "c605"}:
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")

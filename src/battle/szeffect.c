@@ -710,6 +710,12 @@ static unsigned practice_capture_family(unsigned card) {
     switch (card) {
         case 604:
         case 605: return 604;
+#ifdef DOTR_DREAMCAST_PRACTICE_C601
+        case 601: return 601;
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+        case 603: return 603;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
         case 513: return 513;
 #endif
@@ -721,6 +727,9 @@ static unsigned practice_capture_family(unsigned card) {
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
         case 612: return 612;
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C613
+        case 613: return 613;
 #endif
         default: return 0;
     }
@@ -757,7 +766,8 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
         if (family && member != family)
             return -ENOTSUP;
         family = member;
-        const unsigned draw_limit = family == 612 ? 24u : family == 513 ? 2u : 1u;
+        const unsigned draw_limit = (family == 612 || family == 500) ? 24u :
+                                    family == 513 ? 2u : 1u;
         if (++members > (family == 604 ? 24u : draw_limit))
             return -ENOTSUP;
         if (entry[i].kind == 1) {

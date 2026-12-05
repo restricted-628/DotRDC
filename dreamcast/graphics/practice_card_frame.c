@@ -161,6 +161,23 @@ static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_car
                                      frame->anchors.count, backs);
     if(status < 0)
         return status;
+    if(frame->anchors.fragments) {
+        if(frame->anchors.count != 1 || frame->used != tail ||
+           tail - frame->anchors.offset < sizeof(pvr_poly_hdr_t))
+            return -EINVAL;
+        const dotr_duel_card_draw_t *draw = &frame->anchors.cards[0];
+        const dotr_duel_hand_frame_t *loan = &frame->bank->batches[frame->bank->count - 1];
+        dotr_duel_card_binding_t binding;
+        const int bound = dotr_duel_card_bind_effect(&binding, loan->cards[0].surface,
+                                                     draw->material.large, draw->mode);
+        if(bound < 0)
+            return bound;
+        memcpy((uint8_t *)frame->packets + frame->anchors.offset, &binding.header, sizeof(binding.header));
+        frame->anchors.count = 0;
+        frame->anchors.fragments = false;
+        frame->phase = CARD_REQUESTS;
+        return 0;
+    }
     /* The overlay finishes its zero-key anchor after the other draws,
      * causing the original OT to replay it first. Move only its small
      * completed packet prefix ahead of its already captured tail. */

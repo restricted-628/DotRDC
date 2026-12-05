@@ -16,6 +16,9 @@
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
 #include "practice_c500.h"
 #endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+#include "practice_c603.h"
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
 #include "practice_c513.h"
 #endif
@@ -114,12 +117,15 @@ typedef struct {
     float x, y;
     unsigned active_card, slot, single_card;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    unsigned terrain_invocations;
+    unsigned terrain_invocations, reveal_invocations;
     dotr_practice_c513_t terrain;
 #endif
     union {
         dotr_practice_c604_numeral_t c604;
         dotr_practice_c605_flakes_t c605;
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+        dotr_practice_c603_t c603;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
         dotr_practice_c612_t c612;
 #endif
@@ -144,10 +150,13 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
         [DOTR_C604_QUAD_RING] = &media->glow[DOTR_DUEL_GLOW_RING],
         [DOTR_C604_QUAD_RADIAL0] = &media->glow[DOTR_DUEL_GLOW_RADIAL],
         [DOTR_C604_QUAD_SLASH] = &media->glow[DOTR_DUEL_GLOW_SLASH],
+        [DOTR_C604_QUAD_ACTIVATION_RING] = media->activation_ring,
     };
     int status = dotr_practice_c604_numeral_bind(&room.numeral, media->numerals);
-    for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i)
-        status = dotr_practice_c604_glow_bind(&room.glow[i], i, surfaces[i]);
+    for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i) {
+        if(i != DOTR_C604_QUAD_ACTIVATION_RING || surfaces[i])
+            status = dotr_practice_c604_glow_bind(&room.glow[i], i, surfaces[i]);
+    }
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(!status)
         status = dotr_practice_glow_depth_spark_bind(&room.terrain_spark, media->sparks);
@@ -175,25 +184,26 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
     clash_frame_t *frame = context;
     if(frame->active_card)
         return -ENOTSUP;
-    if(frame->single_card) {
-#ifdef DOTR_DREAMCAST_PRACTICE_C612
-        if(frame->single_card != 612 || card != 612)
-#endif
-            return -ENOTSUP;
-    }
+    if(frame->single_card &&
+       (card != frame->single_card || (card != 500 && card != 612)))
+        return -ENOTSUP;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(card == 513) {
-        if(frame->terrain_invocations == 2)
+    if(card == 513 || card == 613) {
+        if(frame->reveal_invocations || (card == 613 && frame->terrain_invocations) ||
+           frame->terrain_invocations == 2)
             return -ENOTSUP;
         const int status = dotr_practice_c513_open(&frame->terrain);
         if(status < 0)
             return status;
-        ++frame->terrain_invocations;
+        if(card == 613)
+            ++frame->reveal_invocations;
+        else
+            ++frame->terrain_invocations;
         frame->slot = slot;
         frame->active_card = card;
         return 0;
     }
-    if(frame->terrain_invocations)
+    if(frame->terrain_invocations || frame->reveal_invocations)
         return -ENOTSUP;
 #endif
     int status;
@@ -233,18 +243,30 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return status;
     }
 #endif
-    if(card != 604 && card != 605)
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+    if(card == 603) {
+        status = dotr_practice_c603_begin(&frame->capture.c603, frame->span, frame->cards, frame->x, frame->y);
+        if(status == 0) {
+            frame->active_card = frame->single_card = card;
+            frame->slot = slot;
+        }
+        return status;
+    }
+#endif
+    if(card != 604 && card != 605 && card != 601)
         return -ENOTSUP;
-    if(card == 604) {
+    if(card == 604 || card == 601) {
         dotr_practice_c604_numeral_t *out = &frame->capture.c604;
         status = dotr_practice_c604_numeral_begin(out, &room.numeral, frame->span, frame->x, frame->y);
         if(status < 0)
             return status;
-        for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i)
-            status = dotr_practice_c604_attach_glow(out, i, &room.glow[i]);
+        for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i) {
+            if(i != DOTR_C604_QUAD_ACTIVATION_RING || card == 601)
+                status = dotr_practice_c604_attach_glow(out, i, &room.glow[i]);
+        }
         if(!status)
             status = dotr_practice_c604_capture_cards(out, frame->cards);
-        if(!status)
+        if(!status && card == 604)
             status = dotr_practice_c604_attach_slash_palette(out, frame->palette);
         if(status < 0)
             return dotr_practice_c604_numeral_finish(out, status);
@@ -275,13 +297,13 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         const int status = dotr_practice_c500_finish(&frame->capture.c500, invoke_status);
         if(status == 0) {
             frame->palette->curse = true;
-            frame->palette->bolt_tint = frame->capture.c500.bolt_tint;
+            frame->palette->bolt_tint |= frame->capture.c500.bolt_tint;
         }
         return status;
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(card == 513)
+    if(card == 513 || card == 613)
         return dotr_practice_c513_close(&frame->terrain, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
@@ -292,8 +314,16 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     if(card == 612)
         return invoke_status != 0 ? invoke_status : frame->capture.c612.error;
 #endif
-    return card == 604 ? dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status) :
-                         dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+    if(card == 603)
+        return dotr_practice_c603_finish(&frame->capture.c603, invoke_status);
+#endif
+    if(card == 605)
+        return dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
+    const int status = dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status);
+    if(status == 0 && card == 601)
+        frame->palette->activation_tint = frame->capture.c604.run != DOTR_C604_QUAD_COUNT;
+    return status;
 }
 #endif
 
@@ -324,10 +354,12 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
 #endif
     int draw = dotr_practice_effects_draw(&capture);
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(draw == 0 && frame.terrain_invocations) {
+    if(draw == 0 && (frame.terrain_invocations || frame.reveal_invocations)) {
         draw = dotr_practice_c513_finish(&frame.terrain, room.glow, &room.terrain_spark);
-        if(draw == 0 && frame.terrain.count)
-            palette->terrain_tint = true;
+        if(draw == 0 && frame.terrain.count) {
+            palette->terrain_tint = frame.terrain_invocations != 0;
+            palette->reveal_tint = frame.reveal_invocations != 0;
+        }
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
@@ -478,6 +510,10 @@ static int prepare_windows_and_cards(void) {
             status = dotr_duel_window_media_enable_curse(&room.windows);
         if(status == 0)
             status = dotr_duel_window_media_enable_bolts(&room.windows);
+#ifdef DOTR_DREAMCAST_PRACTICE_C601
+        if(status == 0)
+            status = dotr_duel_window_media_enable_activation(&room.windows);
+#endif
 #endif
 #endif
         if(status < 0)

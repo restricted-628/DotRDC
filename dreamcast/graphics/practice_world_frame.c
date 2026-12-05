@@ -32,10 +32,10 @@ static bool buffers_valid(const dotr_practice_frame_buffers_t *buffers) {
     return true;
 }
 
-#ifdef DOTR_DREAMCAST_PRACTICE_C612
+#if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
 extern int SzEffect_IsUse2(int group, int card);
 
-static void borrow_crush_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS]) {
+static void borrow_effect_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS]) {
     dotr_field_packet_buffer_t *opaque = &spans[DOTR_WORLD_OPAQUE];
     dotr_field_packet_buffer_t *field = &spans[DOTR_WORLD_ORDERED_FIELD];
     uint8_t *const opaque_base = opaque->packets;
@@ -132,14 +132,14 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
         field->bytes += tint->bytes;
     }
 
-#ifdef DOTR_DREAMCAST_PRACTICE_C612
-    if(SzEffect_IsUse2(0, 612) & 1)
-        borrow_crush_packets(frame->stage.spans);
+#if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
+    if((SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500)) & 1)
+        borrow_effect_packets(frame->stage.spans);
 #endif
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
         spans[i] = frame->stage.spans[i];
     dotr_duel_effect_cards_t *anchors = &sources->card_scratch->anchors;
-    anchors->count = 0;
+    *anchors = (dotr_duel_effect_cards_t){0};
     frame->effect_palette = (dotr_duel_effect_palette_t){0};
     status = sources->effects(sources->effect_context, &scene, &view, sources->model_scratch,
                              frame->stage.spans, frame->stage.fog_rgba, anchors,

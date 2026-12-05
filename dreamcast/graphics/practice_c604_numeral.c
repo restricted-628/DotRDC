@@ -114,6 +114,7 @@ static const glow_layout_t layout[DOTR_C604_QUAD_COUNT] = {
     [DOTR_C604_QUAD_RADIAL0] = {32, 32, 4, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_RADIAL1] = {32, 32, 4, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_SLASH] = {64, 64, 1, true, false, 0.5f, 0.5f, 33.5f, 63.5f},
+    [DOTR_C604_QUAD_ACTIVATION_RING] = {32, 64, 30, false, true, 0, 0, 32, 64},
 };
 
 static int bind_glow(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind kind,

@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
+#include "dreamcast/c603_draw.h"
+#include "dreamcast/c605_card.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -121,6 +125,48 @@ typedef struct {
 } Cam_c602_01E01620;
 
 static s32 func_01E00120_c603(Obj_c602_01E01620 *o, Cam_c602_01E01620 *cam, Grid_c602_01E01620 *g) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    extern s32 func_001D9F00(void *, s32);
+
+    if ((g->flags != 0x40000801 && g->flags != 0x40000001) ||
+        g->u0 || g->v0 || g->tw != 256 || g->th != 368) {
+        dotr_practice_c603_quad(NULL);
+        return 0;
+    }
+    const s32 face = func_001D9F00(o, 1);
+    dotr_practice_c603_card(face ? (const void *)(uintptr_t)o->f90 : NULL, o,
+                            (g->flags >> 11) & 1);
+    for (unsigned r = 0; r < DOTR_C603_ROWS; ++r) {
+        for (unsigned c = 0; c < DOTR_C603_COLUMNS; ++c) {
+            g->u = c * 16;
+            g->v = r * 16;
+            g->col.a = g->alpha[r][c];
+            const Pt_c602_01E01620 *center = &g->pos[r][c];
+            dotr_c603_quad_t quad = {.u = g->u, .v = g->v, .gain = g->col.a};
+            unsigned accepted = 0;
+            for (unsigned i = 0; i < 4; ++i) {
+                Vec4f point = {
+                    center->x + (i & 1 ? g->half : -g->half),
+                    center->y + (i & 2 ? -g->half : g->half),
+                    center->z, 0.0f,
+                };
+                u64 xy;
+                if (func_00205440(&point, cam->view, &xy, &quad.view_w[i])) {
+                    quad.x[i] = (u16)xy;
+                    quad.y[i] = (u16)(xy >> 16);
+                    accepted |= 1u << i;
+                }
+            }
+            if (accepted == 15) {
+                const f32 *w = quad.view_w;
+                quad.order = func_001A23B0((w[0] + w[1] + w[2] + w[3]) / 4.0f);
+                dotr_practice_c603_quad(&quad);
+            }
+        }
+    }
+    return 0;
+#else
     extern void c603_01E00080(void *, void *);
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -232,6 +278,7 @@ static s32 func_01E00120_c603(Obj_c602_01E01620 *o, Cam_c602_01E01620 *cam, Grid
         }
     }
     return 0;
+#endif
 }
 
 /* shape c603:01E00920 (LkSortDividedCard2), 314 insns, 1 copy: LkSortDividedCard2: c602:01E01620's tiled card as an 8
@@ -442,7 +489,9 @@ static s32 func_01E00E10_c603(s32 arg0, s32 code) {
     Ent_c603_01E00E10 *e;
     s32 ot;
 
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C603_NATIVE)
     (s32)func_00207500();
+#endif
     ch = func_001F5380();
 #ifdef DOTR_DREAMCAST
     e = (void *)func_001F5B30(ch);
@@ -473,7 +522,9 @@ static s32 func_01E00E10_c603(s32 arg0, s32 code) {
         g->cols[1] = 8;
         g->step[0] = -2.0f;
         g->step[1] = -2.875f;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C603_NATIVE)
         *(s32 *)g->grid.pad0 = func_00202BF0(3, 2);
+#endif
         g->grid.flags = 0x40000801;
         g->grid.half = g->half[g->code];
         g->grid.u = 0;
@@ -507,12 +558,20 @@ static s32 func_01E00E10_c603(s32 arg0, s32 code) {
         func_001F63E0(ch, (s32)g->col);
 #endif
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
+    dotr_duel_effect_card_session();
+#else
     ot = func_00207F60();
     func_001D99F0();
+#endif
     if (g->code == 0) {
         func_01E00120_c603((Obj_c602_01E01620 *)&g->obj, (Cam_c602_01E01620 *)g, &g->grid);
     } else {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
+        dotr_practice_c603_quad(NULL);
+#else
         c603_01E00920(&g->obj, g, &g->grid);
+#endif
     }
     for (i = 0; i < g->rows[g->code]; i++) {
         for (j = 0; j < g->cols[g->code]; j++) {
@@ -531,8 +590,10 @@ static s32 func_01E00E10_c603(s32 arg0, s32 code) {
             }
         }
     }
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C603_NATIVE)
     func_001D9DD0();
     func_00207FD0(ot, (s32)func_00207500(), 0);
+#endif
     g->t++;
     g->timer--;
     if (g->t == 0x35) {

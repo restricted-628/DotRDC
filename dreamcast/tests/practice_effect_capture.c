@@ -7,6 +7,9 @@
 #define DOTR_DREAMCAST_PRACTICE_C513
 #define DOTR_DREAMCAST_PRACTICE_C500
 #define DOTR_DREAMCAST_PRACTICE_C557
+#define DOTR_DREAMCAST_PRACTICE_C601
+#define DOTR_DREAMCAST_PRACTICE_C603
+#define DOTR_DREAMCAST_PRACTICE_C613
 #ifndef DOTR_TEST_NO_CRUSH
 #define DOTR_DREAMCAST_PRACTICE_C612
 #endif
@@ -200,7 +203,7 @@ int main(void) {
     book(21, 0, 0);
     book(10, 500, 1);
     book(19, 500, 2);
-    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
+    CHECK(check_effect_capture(CAPTURE_PRACTICE, NULL) == 0 && invoked == 8);
     book(19, 557, 2);
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
     book(19, 0, 0);
@@ -238,6 +241,41 @@ int main(void) {
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
     book(4, 557, 1);
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C601
+    for (unsigned i = 0; i < 24; ++i)
+        book(i, 0, 0);
+    const unsigned previous_invocations = invoked;
+    book(0, 601, 1);
+    slot(0)->noLoad = 1;
+    expected_slot = 0;
+    expected_card = 601;
+    play_result = 8;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == previous_invocations + 1);
+    CHECK(slot(0)->kind == 2);
+    book(5, 500, 1);
+    book(21, 500, 1);
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == previous_invocations + 1);
+    book(0, 0, 0);
+    expected_slot = 5;
+    expected_card = 500;
+    next_cohort_slot = 21;
+    play_result = 0;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == previous_invocations + 3);
+    CHECK(slot(5)->time == 1 && slot(21)->time == 1);
+    book(5, 0, 0);
+    book(21, 0, 0);
+    book(10, 613, 1);
+    expected_slot = 10;
+    expected_card = 613;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == previous_invocations + 4);
+    CHECK(slot(10)->time == 1);
+    book(10, 0, 0);
+    book(7, 603, 1);
+    expected_slot = 7;
+    expected_card = 603;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == previous_invocations + 5);
+    CHECK(slot(7)->time == 1);
 #endif
     CHECK(pushes == pops && !depth && !phase);
     done();
