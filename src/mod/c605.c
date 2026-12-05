@@ -473,7 +473,59 @@ typedef struct {
 #define UV1(k) ((UV_b000_01E01140 *)(s32)&p1.v[k].tc)
 #define UV2(k) ((UV_b000_01E01140 *)(s32)&p2.v[k].tc)
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
+#include "dreamcast/c605_flake.h"
+#endif
+
 static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
+    (void)obj;
+    if (e->flags != 0x50080003 || e->r.i.w != 32 || e->r.i.h != 32 ||
+        e->r.i.u0 != 0 || e->r.i.v0 != 0 || e->r.i.tw != 128 || e->r.i.th != 64 ||
+        e->count < 0 || e->count > 256 || e->nframes != 8 || e->rate < 0 ||
+        e->color.r != 128 || e->color.g != 128 || e->color.b != 128 || e->color.a > 128) {
+        dotr_practice_c605_flake(NULL);
+        return 0;
+    }
+    if (!e->rate)
+        e->rate = 1;
+
+    f32 matrix[16];
+    func_0020C630(matrix, &e->rot);
+    for (s32 i = 0; i < e->count; ++i) {
+        Vec4f p = {e->pts[i].x, e->pts[i].y, e->pts[i].z, 0.0f};
+        Vec4f rotated;
+        func_0020CDD0(&rotated, matrix, &p);
+        e->pts[i].x = rotated.x;
+        e->pts[i].y = rotated.y;
+        e->pts[i].z = rotated.z;
+    }
+    for (s32 i = 0; i < e->count; ++i) {
+        const s32 cell = e->pts[i].frame;
+        if (cell < 0 || cell >= 8) {
+            dotr_practice_c605_flake(NULL);
+            return 0;
+        }
+        e->r.i.u = 32 * (cell % 4);
+        e->r.i.v = 32 * (cell / 4);
+        Vec4f position = {e->pts[i].x, e->pts[i].y, e->pts[i].z, 1.0f};
+        struct { u16 x, y; u32 z; } center;
+        f32 w;
+        if (func_00205440(&position, cam->view, &center, &w) && func_00101600(&center) && e->pts[i].t >= 0) {
+            const f32 half = 20.0f * func_001018E0(e->size, w);
+            const dotr_c605_flake_t flake = {
+                .left = (u16)(s32)(center.x - half), .top = (u16)(s32)(center.y - half),
+                .right = (u16)(s32)(center.x + half), .bottom = (u16)(s32)(center.y + half),
+                .cell = cell,
+                .gain = e->pts[i].a < e->color.a ? e->pts[i].a : e->color.a,
+            };
+            dotr_practice_c605_flake(&flake);
+        }
+        e->pts[i].t++;
+        if (e->pts[i].t % e->rate == 0 && ++e->pts[i].frame == e->nframes)
+            e->pts[i].frame = 0;
+    }
+#else
     extern s32 func_002058D0(void *, void *, void *, void *, f32 *);
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -724,6 +776,12 @@ static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
             if (func_00205440(&pos, cam->view, &p1.v[0].xyz, depth) != 0 && func_00101600(&p1.v[0].xyz) != 0) {
                 e->flags |= 0xF00000;
             }
+#ifdef DOTR_DREAMCAST
+            else {
+                /* Rejected projection can leave XYZ and W unwritten. */
+                goto clear_center_visibility;
+            }
+#endif
             depth[1] = depth[2] = depth[3] = depth[0];
             hx = 20.0f * func_001018E0(sx, depth[0]);
             hy = 20.0f * func_001018E0(sy, depth[0]);
@@ -751,6 +809,9 @@ static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
                     func_002075F0(&p1, obj, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
                 }
             }
+#ifdef DOTR_DREAMCAST
+clear_center_visibility:
+#endif
             e->flags &= 0xFF0FFFFF;
         }
         if (func_00104520(e->flags, 3) == 0) {
@@ -776,6 +837,7 @@ static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
             }
         }
     }
+#endif
     return 0;
 }
 
