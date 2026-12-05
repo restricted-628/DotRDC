@@ -28,10 +28,19 @@ void RhGeom_PopMatrix(void) {
 }
 void RhGeom_MulMatrixVector(void *out, void *mat, void *vec) {
     f32 m[16], v[4], result[4];
-    __builtin_memcpy(m,mat ? mat : dotr_geom_current,64);
-    __builtin_memcpy(v,vec,16);
-    dotr_transform(m,v,result);
-    __builtin_memcpy(out,result,16);
+    if (!mat)
+        mat = dotr_geom_current;
+    if (((uintptr_t)mat | (uintptr_t)vec) & (_Alignof(f32) - 1u)) {
+        __builtin_memcpy(m, mat, sizeof(m));
+        __builtin_memcpy(v, vec, sizeof(v));
+        mat = m;
+        vec = v;
+    }
+
+    /* Resolve all four lanes before storing through a potentially overlapping
+       output. Byte-aligned destinations still use the same bounded copy. */
+    dotr_transform(mat, vec, result);
+    __builtin_memcpy(out, result, sizeof(result));
 }
 void RhGeom_MulMatrixVectorArray(void *out, void *mat, void *vec, s32 count) {
     if (count <= 0)
