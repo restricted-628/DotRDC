@@ -88,6 +88,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                (("graphics", GRAPHICS), ("storage", STORAGE), ("math", MATH))
                for stem in names]
     generated = [cooker]
+    # Owner-authored art is a source input, not a file from the game disc.
+    spiral_source = Path("dreamcast/graphics/assets/save-spiral.pvr")
+    spiral_cooker = Path("dreamcast/graphics/tools/cook_save_spiral.py")
+    spiral_header = dest / "save_spiral.generated.h"
+    subprocess.run([sys.executable, "-B", spiral_cooker, spiral_source, spiral_header],
+                   cwd=root, check=True)
+    generated.extend((spiral_cooker, spiral_source, spiral_header))
     disc = {"UI/CARDTEXT.PVR": digest(card_dir / "CARDTEXT.PVR"), "UI/CARDFRME.PVR": digest(atlas)}
     manifest, package = (Path(part).resolve(strict=True) for part in rose_assets)
     title, ranges, loading_layout, loading = (Path(part).resolve(strict=True) for part in title_scene)
@@ -212,8 +219,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         select = ["-DDOTR_COMPARE_DIRECT_CARD_ATLAS=1"] if direct and path.stem == "boot_card_room" else []
         if vmu_picker and path.stem == "boot_card_room":
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
-        if path.parts[:2] == ("dreamcast", "math"):
+        if path.parts[:2] == ("dreamcast", "math") or path.stem == "card_frame":
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
+        if path.stem == "card_frame":
+            select.append("-DDOTR_SAVE_SPIRAL_ATLAS")
         if path.stem in PRACTICE_GRAPHICS:
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))

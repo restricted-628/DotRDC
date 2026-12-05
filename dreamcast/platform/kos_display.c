@@ -40,7 +40,7 @@ static int native_active, recording, waiting_bank = -1;
 enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING, FRAME_WORLD };
 static unsigned bank_kind[2];
 static dotr_boot_layer_t pending_boot, boot_banks[2];
-static unsigned boot_save_start, boot_save_last;
+static unsigned boot_save_start_ms, boot_save_age_ms, boot_save_last;
 static bool boot_save_active;
 static dotr_title_layer_t pending_title, title_banks[2];
 static dotr_loading_frame_t pending_loading, loading_banks[2];
@@ -185,12 +185,16 @@ static int record_card_layer(const dotr_vmu_layer_t *layer, unsigned tick) {
     bool saving = false;
     for(unsigned i = 0; i < popups->count; ++i)
         saving |= dotr_card_popup_is_saving(&popups->dialogs[i]) != 0;
-    if(saving && (!boot_save_active || tick - boot_save_last > 1))
-        boot_save_start = tick;
+    if(saving && (!boot_save_active || tick != boot_save_last)) {
+        const unsigned now = (unsigned)timer_ms_gettime64();
+        if(!boot_save_active || tick - boot_save_last > 1)
+            boot_save_start_ms = now;
+        boot_save_age_ms = now - boot_save_start_ms;
+    }
     boot_save_active = saving;
     boot_save_last = tick;
     pending_boot = (dotr_boot_layer_t){
-        .layer = *layer, .tick = saving ? tick - boot_save_start : 0
+        .layer = *layer, .tick = saving ? boot_save_age_ms : 0
     };
     recording = FRAME_BOOT;
     return 0;

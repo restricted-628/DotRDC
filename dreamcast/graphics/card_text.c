@@ -286,6 +286,7 @@ int dotr_card_text_close(dotr_card_text_scene_t *scene) {
     }
     dotr_card_frame_unload(scene);
     pvr_txr_surface_release(&scene->frame.vmu);
+    pvr_txr_surface_release(&scene->frame.spiral);
     scene->state = CLOSED;
     return 0;
 }

@@ -1,5 +1,10 @@
 #include "card_frame.h"
+#include <sh4zam/shz_complex.h>
+#include <sh4zam/shz_trig.h>
 #include "save_vmu.generated.h"
+#ifdef DOTR_SAVE_SPIRAL_ATLAS
+#include "save_spiral.generated.h"
+#endif
 #include <errno.h>
 #include <dc/sq.h>
 
@@ -56,26 +61,45 @@ void dotr_card_frame_compile(dotr_card_frame_t *frame) {
     compile_header(&frame->overlay, &c, false);
 }
 
-int dotr_card_frame_load_vmu(dotr_card_frame_t *frame) {
-    if(frame->vmu.vram) return 0;
-    if(pvr_txr_surface_alloc(&frame->vmu, 32, 32, PVR_TXR_SURFACE_ARGB1555,
-                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+static int load_saving_sprite(pvr_txr_surface_t *surface, pvr_poly_hdr_t *header,
+                              unsigned width, unsigned height, pvr_txr_surface_format_t format,
+                              pvr_filter_mode_t filter, const void *pixels, size_t bytes) {
+    if(surface->vram) return 0;
+    if(pvr_txr_surface_alloc(surface, width, height, format, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
-    int result = dotr_card_surface_upload(&frame->vmu, dotr_save_vmu_pixels,
-                                          sizeof(dotr_save_vmu_pixels));
+    int result = dotr_card_surface_upload(surface, pixels, bytes);
     if(result < 0) {
-        pvr_txr_surface_release(&frame->vmu);
+        pvr_txr_surface_release(surface);
         return result;
     }
     pvr_poly_cxt_t c;
-    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB1555, 32, 32,
-                     frame->vmu.vram, PVR_FILTER_NONE);
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(surface),
+                     width, height, surface->vram, filter);
     c.blend.src = PVR_BLEND_SRCALPHA;
     c.blend.dst = PVR_BLEND_INVSRCALPHA;
     c.txr.uv_clamp = PVR_UVCLAMP_UV;
     c.txr.env = PVR_TXRENV_MODULATEALPHA;
-    compile_header(&frame->vmu_header, &c, false);
+    compile_header(header, &c, false);
     return 0;
+}
+
+int dotr_card_frame_load_vmu(dotr_card_frame_t *frame) {
+    return load_saving_sprite(&frame->vmu, &frame->vmu_header, 32, 32,
+                              PVR_TXR_SURFACE_ARGB1555, PVR_FILTER_NONE,
+                              dotr_save_vmu_pixels, sizeof(dotr_save_vmu_pixels));
+}
+
+int dotr_card_frame_load_saving(dotr_card_frame_t *frame) {
+    int status = dotr_card_frame_load_vmu(frame);
+#ifdef DOTR_SAVE_SPIRAL_ATLAS
+    if(status == 0) {
+        status = load_saving_sprite(&frame->spiral, &frame->spiral_header,
+                                    save_spiral_width, save_spiral_height,
+                                    PVR_TXR_SURFACE_ARGB4444, PVR_FILTER_BILINEAR,
+                                    save_spiral_pixels, sizeof(save_spiral_pixels));
+    }
+#endif
+    return status;
 }
 
 typedef struct { int x, y, w, h; } rectangle_t;
@@ -145,51 +169,62 @@ int dotr_card_frame_before(const dotr_card_frame_t *frame, const dotr_card_windo
 }
 
 int dotr_card_frame_saving(const dotr_card_frame_t *frame, const dotr_card_window_t *window,
-                           unsigned tick, dotr_card_commands_t *commands) {
+                           unsigned elapsed_ms, dotr_card_commands_t *commands) {
     if(!frame->vmu.vram) return -ENOENT;
-    /* Half of the turn is enough. The second half negates both components. */
-    static const float basis[15][2] = {
-        { +1.00000000f, +0.00000000f },
-        { +0.97814760f, +0.20791169f },
-        { +0.91354546f, +0.40673664f },
-        { +0.80901699f, +0.58778525f },
-        { +0.66913061f, +0.74314483f },
-        { +0.50000000f, +0.86602540f },
-        { +0.30901699f, +0.95105652f },
-        { +0.10452846f, +0.99452190f },
-        { -0.10452846f, +0.99452190f },
-        { -0.30901699f, +0.95105652f },
-        { -0.50000000f, +0.86602540f },
-        { -0.66913061f, +0.74314483f },
-        { -0.80901699f, +0.58778525f },
-        { -0.91354546f, +0.40673664f },
-        { -0.97814760f, +0.20791169f },
-    };
-    /* The intro stages use centered crops of the same spiral. */
+#ifdef DOTR_SAVE_SPIRAL_ATLAS
+    if(!frame->spiral.vram) return -ENOENT;
+    enum { step_ms = 16, growth_ms = save_spiral_intro_frames * step_ms };
+    const unsigned stage = elapsed_ms < growth_ms ? elapsed_ms / step_ms : save_spiral_intro_frames;
+    const float scale = 12.0f / 14.0f;
+    const float width = save_spiral_stages[stage].width;
+    const float height = save_spiral_stages[stage].height;
+    const float left = (save_spiral_stages[stage].left - 16.0f) * scale;
+    const float top = (save_spiral_stages[stage].top - 16.0f) * scale;
+    const float u = save_spiral_stages[stage].x, v = save_spiral_stages[stage].y;
+    const float tex_width = save_spiral_width, tex_height = save_spiral_height;
+    const pvr_poly_hdr_t *header = &frame->spiral_header;
+#else
+    enum { step_ms = 70, growth_ms = 4 * step_ms };
     static const struct { unsigned x, y, size; } stages[] = {
         {42,30,6}, {0,32,8}, {32,30,10}, {32,16,14}, {48,0,16}
     };
-    unsigned stage = tick < 12 ? tick / 3 : 4;
-    unsigned pose = tick < 12 ? 0 : (tick - 12) % 30;
-    float size = stages[stage].size;
-    float u = stages[stage].x, v = stages[stage].y;
-    float half = size * (pose < 15 ? 0.625f : -0.625f);
-    float c = basis[pose % 15][0] * half, s = basis[pose % 15][1] * half;
-    float center_x = window->center - 13;
-    float center_y = window->top + window->height - 22 + 16;
+    const unsigned stage = elapsed_ms < growth_ms ? elapsed_ms / step_ms : 4;
+    const float scale = 1.25f;
+    const float width = stages[stage].size, height = width;
+    const float left = -width * scale * 0.5f, top = left;
+    const float u = stages[stage].x, v = stages[stage].y;
+    const float tex_width = 64, tex_height = 64;
+    const pvr_poly_hdr_t *header = &frame->overlay;
+#endif
+    float x[4] = {left, left + width * scale, left, left + width * scale};
+    float y[4] = {top, top, top + height * scale, top + height * scale};
+    if(elapsed_ms >= growth_ms) {
+        enum { rotation_ms = 900 };
+        const unsigned spin_ms = (elapsed_ms - growth_ms) % rotation_ms;
+        const uint16_t angle = (uint16_t)(0u - (spin_ms * 65536u) / rotation_ms);
+        const shz_sincos_t turn = shz_sincosu16(angle);
+        const shz_complex_t corner = shz_cmulf(shz_cinitf(left, top),
+                                              shz_cinitf(turn.cos, turn.sin));
+        /* The completed cell is centered and square. */
+        x[0] = corner.real;  y[0] = corner.imag;
+        x[1] = -corner.imag; y[1] = corner.real;
+        x[2] = corner.imag;  y[2] = -corner.real;
+        x[3] = -corner.real; y[3] = -corner.imag;
+    }
+    const float center_x = window->center - 13;
+    const float center_y = window->top + window->height - 22 + 16;
     _Alignas(32) pvr_vertex_t vertices[4];
     for(unsigned i = 0; i < 4; ++i) {
-        float x = i & 1 ? c : -c, y = i & 2 ? c : -c;
-        float dx = i & 2 ? s : -s, dy = i & 1 ? s : -s;
         vertices[i] = (pvr_vertex_t) {
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = center_x + x + dx, .y = center_y + y - dy,
+            .x = center_x + x[i], .y = center_y + y[i],
             .z = 0xffffff * 0x1p-24f,
-            .u = (u + (i & 1 ? size : 0)) / 64, .v = (v + (i & 2 ? size : 0)) / 64,
+            .u = (u + (i & 1 ? width : 0)) / tex_width,
+            .v = (v + (i & 2 ? height : 0)) / tex_height,
             .argb = 0xffffffff
         };
     }
-    int result = dotr_card_emit(commands, &frame->overlay, vertices);
+    int result = dotr_card_emit(commands, header, vertices);
     if(result) return result;
 
     const rectangle_t dst = {window->center-4, window->top + window->height-38, 32, 32};
