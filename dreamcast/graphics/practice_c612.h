@@ -17,11 +17,10 @@ typedef struct {
 typedef struct {
     const dotr_practice_c612_materials_t *materials;
     dotr_field_packet_buffer_t *span;
-    size_t start, next;
+    size_t start, next, tail, flame_headers;
     float x, y;
-    unsigned waves, flames, wave_groups;
-    uint8_t previous_gain, flame_kinds[DOTR_C612_FLAMES];
-    _Alignas(32) pvr_sprite_txr_t flame_packets[DOTR_C612_FLAMES];
+    unsigned waves, flames;
+    uint8_t previous_gain, previous_flame;
     int error;
 } dotr_practice_c612_t;
 

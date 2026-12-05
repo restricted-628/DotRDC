@@ -54,16 +54,19 @@ int dotr_practice_c612_bind(dotr_practice_c612_materials_t *out,
 int dotr_practice_c612_begin(dotr_practice_c612_t *out, const dotr_practice_c612_materials_t *materials,
                               dotr_field_packet_buffer_t *span, float origin_x, float origin_y) {
     if(!out || !materials || !span || !span->packets || span->bytes > span->capacity ||
-       (((uintptr_t)span->packets | span->bytes) & 31u) || !isfinite(origin_x) || !isfinite(origin_y))
+       (((uintptr_t)span->packets | span->bytes | span->capacity) & 31u) || !isfinite(origin_x) || !isfinite(origin_y))
         return -EINVAL;
     if(active)
         return -EBUSY;
     out->materials = materials;
     out->span = span;
     out->start = out->next = span->bytes;
+    out->tail = span->capacity;
+    out->flame_headers = 0;
     out->x = origin_x;
     out->y = origin_y;
-    out->waves = out->flames = out->wave_groups = out->previous_gain = 0;
+    out->waves = out->flames = out->previous_gain = 0;
+    out->previous_flame = DOTR_C612_KINDS;
     out->error = 0;
     active = out;
     return 0;
@@ -101,6 +104,20 @@ static void pack_sprite(pvr_sprite_txr_t *out, const dotr_practice_c612_t *captu
     };
 }
 
+/* A sprite split on the original diagonal cannot affect a framebuffer
+ * if its four corners all lie strictly beyond one screen edge. */
+static bool offscreen(const dotr_practice_c612_t *out, const dotr_c612_sprite_t *draw) {
+    unsigned min_x = draw->x[0], max_x = min_x, min_y = draw->y[0], max_y = min_y;
+    for(unsigned i = 1; i < 4; ++i) {
+        if(draw->x[i] < min_x) min_x = draw->x[i];
+        if(draw->x[i] > max_x) max_x = draw->x[i];
+        if(draw->y[i] < min_y) min_y = draw->y[i];
+        if(draw->y[i] > max_y) max_y = draw->y[i];
+    }
+    return max_x * 0x1p-4f < out->x || min_x * 0x1p-4f > out->x + 640.0f ||
+           max_y * 0x1p-4f < out->y || min_y * 0x1p-4f > out->y + 480.0f;
+}
+
 void dotr_practice_c612_sprite(enum dotr_c612_kind kind, const dotr_c612_sprite_t *draw) {
     dotr_practice_c612_t *out = active;
     if(!out || out->error)
@@ -109,23 +126,40 @@ void dotr_practice_c612_sprite(enum dotr_c612_kind kind, const dotr_c612_sprite_
         out->error = -ENOTSUP;
         return;
     }
+    if(offscreen(out, draw))
+        return;
     const bool rotate = !area(draw, 0, 1, 2);
     if(rotate && !area(draw, 1, 3, 2))
         return;
+    uint8_t *packets = out->span->packets;
+    const size_t available = out->tail - out->next - out->flame_headers;
     if(kind != DOTR_C612_WAVE) {
-        if(draw->cell >= 8 || draw->gain != 32 || draw->order || out->flames == DOTR_C612_FLAMES) {
+        if(draw->cell >= 8 || draw->gain != 32 || draw->order) {
             out->error = -ENOTSUP;
             return;
         }
-        out->flame_kinds[out->flames] = kind - DOTR_C612_FLAME_DARK;
-        pack_sprite(&out->flame_packets[out->flames++], out, draw, false, rotate);
+        const unsigned flame = kind - DOTR_C612_FLAME_DARK;
+        const size_t header = flame != out->previous_flame ? sizeof(pvr_sprite_hdr_t) : 0;
+        if(sizeof(pvr_sprite_txr_t) + header > available) {
+            out->error = -ENOSPC;
+            return;
+        }
+
+        /* Book a header per material run and stage backwards. This forms
+         * the original key-zero order across every slot in the cohort. */
+        out->flame_headers += header;
+        out->previous_flame = flame;
+        out->tail -= sizeof(pvr_sprite_txr_t);
+        pvr_sprite_txr_t *scratch = (void *)(packets + out->tail);
+        pack_sprite(scratch, out, draw, false, rotate);
+        scratch->flags |= flame;
+        ++out->flames;
         return;
     }
 
-    /* Source wave addition is commutative and reads the same scene
-     * depth for every particle. Key-zero alpha flames are replayed last.
-     * A zero-key wave would share that last bucket and is refused. */
-    if(!draw->order || out->flames) {
+    /* Positive-key waves use saturated addition at read-only depth.
+     * A key-zero wave would interleave with the noncommutative flames. */
+    if(!draw->order) {
         out->error = -ENOTSUP;
         return;
     }
@@ -137,17 +171,15 @@ void dotr_practice_c612_sprite(enum dotr_c612_kind kind, const dotr_c612_sprite_
     }
     const bool header = draw->gain != out->previous_gain;
     const size_t bytes = sizeof(pvr_sprite_txr_t) + header * sizeof(pvr_sprite_hdr_t);
-    if(out->waves == DOTR_C612_WAVES || out->wave_groups + header > 4 ||
-       bytes > out->span->capacity - out->next) {
+    if(bytes > available) {
         out->error = -ENOSPC;
         return;
     }
-    uint8_t *next = (uint8_t *)out->span->packets + out->next;
+    uint8_t *next = packets + out->next;
     if(header) {
         memcpy(next, &out->materials->wave[draw->gain / 16 - 1], sizeof(pvr_sprite_hdr_t));
         next += sizeof(pvr_sprite_hdr_t);
         out->previous_gain = draw->gain;
-        ++out->wave_groups;
     }
     pack_sprite((void *)next, out, draw, true, rotate);
     out->next += bytes;
@@ -158,28 +190,30 @@ int dotr_practice_c612_finish(dotr_practice_c612_t *out, int invocation) {
     if(!out || out != active)
         return -ESTALE;
     active = NULL;
-    if(invocation < 0 || out->error)
-        return invocation < 0 ? invocation : out->error;
+    if(invocation != 0 || out->error)
+        return invocation != 0 ? invocation : out->error;
     if(out->span->bytes != out->start)
         return -ESTALE;
-    size_t bytes = out->flames * sizeof(pvr_sprite_txr_t);
-    for(unsigned i = out->flames; i; --i)
-        if(i == out->flames || out->flame_kinds[i] != out->flame_kinds[i - 1])
-            bytes += sizeof(pvr_sprite_hdr_t);
-    if(bytes > out->span->capacity - out->next)
-        return -ENOSPC;
-    uint8_t *next = (uint8_t *)out->span->packets + out->next;
-    unsigned previous = DOTR_C612_KINDS;
+
+    const size_t bytes = out->flames * sizeof(pvr_sprite_txr_t);
+    uint8_t *const packets = out->span->packets;
+    pvr_sprite_txr_t *const flames = (void *)(packets + out->next);
+    memmove(flames, packets + out->tail, bytes);
+    uint8_t *end = packets + out->next + bytes + out->flame_headers;
+    /* Expand in place from the end so no unread record can be clobbered.
+     * The private low flag bit never reaches the TA. */
     for(unsigned i = out->flames; i; --i) {
-        const unsigned kind = out->flame_kinds[i - 1];
-        if(kind != previous) {
-            memcpy(next, &out->materials->flame[kind], sizeof(pvr_sprite_hdr_t));
-            next += sizeof(pvr_sprite_hdr_t);
-            previous = kind;
+        pvr_sprite_txr_t sprite = flames[i - 1];
+        const unsigned kind = sprite.flags & 1u;
+        const bool header = i == 1 || (flames[i - 2].flags & 1u) != kind;
+        sprite.flags = PVR_CMD_VERTEX_EOL;
+        end -= sizeof(sprite);
+        memcpy(end, &sprite, sizeof(sprite));
+        if(header) {
+            end -= sizeof(pvr_sprite_hdr_t);
+            memcpy(end, &out->materials->flame[kind], sizeof(pvr_sprite_hdr_t));
         }
-        memcpy(next, &out->flame_packets[i - 1], sizeof(pvr_sprite_txr_t));
-        next += sizeof(pvr_sprite_txr_t);
     }
-    out->span->bytes = out->next + bytes;
+    out->span->bytes = out->next + bytes + out->flame_headers;
     return 0;
 }

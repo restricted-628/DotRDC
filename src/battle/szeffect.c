@@ -719,7 +719,9 @@ static unsigned practice_capture_family(unsigned card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
         case 557: return 557;
 #endif
-        /* The rule can book multiple C612s; the current bank cannot. */
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+        case 612: return 612;
+#endif
         default: return 0;
     }
 }
@@ -748,17 +750,18 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
             return status;
         if (route != CAPTURE_PRACTICE || (entry[i].kind != 1 && entry[i].kind != 2))
             continue;
-        /* Each family owns its ordering and palette. Never combine them,
-         * even when one slot is ending. Clash may hold ending slots;
-         * terrain holds at most two slots; the other families are solo. */
+        /* Each family owns its ordering and palette. Crush combines its
+         * own matches into one checked packet span, including key-zero
+         * ordering across slots. A different member still ends the batch. */
         const unsigned member = practice_capture_family(entry[i].target);
         if (family && member != family)
             return -ENOTSUP;
         family = member;
-        if (++members > (family == 513 ? 2u : family == 604 ? 24u : 1u))
+        const unsigned draw_limit = family == 612 ? 24u : family == 513 ? 2u : 1u;
+        if (++members > (family == 604 ? 24u : draw_limit))
             return -ENOTSUP;
         if (entry[i].kind == 1) {
-            if (++drawable > (family == 513 ? 2u : 1u))
+            if (++drawable > draw_limit)
                 return -ENOTSUP;
             if (plan) {
                 plan->drawable |= 1u << i;

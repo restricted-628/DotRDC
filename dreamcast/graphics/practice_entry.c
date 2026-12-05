@@ -173,8 +173,14 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
 
 static int clash_before(void *context, unsigned slot, unsigned card) {
     clash_frame_t *frame = context;
-    if(frame->active_card || frame->single_card)
+    if(frame->active_card)
         return -ENOTSUP;
+    if(frame->single_card) {
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+        if(frame->single_card != 612 || card != 612)
+#endif
+            return -ENOTSUP;
+    }
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(card == 513) {
         if(frame->terrain_invocations == 2)
@@ -216,8 +222,10 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
     if(card == 612) {
-        status = dotr_practice_c612_begin(&frame->capture.c612, &room.crush,
-                                         frame->span, frame->x, frame->y);
+        status = 0;
+        if(!frame->single_card)
+            status = dotr_practice_c612_begin(&frame->capture.c612, &room.crush,
+                                             frame->span, frame->x, frame->y);
         if(status == 0) {
             frame->active_card = frame->single_card = card;
             frame->slot = slot;
@@ -281,12 +289,8 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         return dotr_practice_c557_finish(&frame->capture.c557, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
-    if(card == 612) {
-        const int status = dotr_practice_c612_finish(&frame->capture.c612, invoke_status);
-        if(status == 0)
-            frame->palette->crush_tint = frame->capture.c612.waves != 0;
-        return status;
-    }
+    if(card == 612)
+        return invoke_status != 0 ? invoke_status : frame->capture.c612.error;
 #endif
     return card == 604 ? dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status) :
                          dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
@@ -317,16 +321,23 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
     };
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     dotr_practice_c513_begin(&frame.terrain, frame.span, frame.x, frame.y);
+#endif
     int draw = dotr_practice_effects_draw(&capture);
+#ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(draw == 0 && frame.terrain_invocations) {
         draw = dotr_practice_c513_finish(&frame.terrain, room.glow, &room.terrain_spark);
         if(draw == 0 && frame.terrain.count)
             palette->terrain_tint = true;
     }
-    return draw;
-#else
-    return dotr_practice_effects_draw(&capture);
 #endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    if(frame.single_card == 612) {
+        draw = dotr_practice_c612_finish(&frame.capture.c612, draw);
+        if(draw == 0)
+            palette->crush_tint = frame.capture.c612.waves != 0;
+    }
+#endif
+    return draw;
 #else
     (void)spans; (void)anchors; (void)palette; (void)media;
     return SzEffect_IsUse2(-1, -1) ? -ENOTSUP : 0;
@@ -527,11 +538,13 @@ static int arm(void) {
     };
     dotr_practice_frame_buffers_t scratch;
     dotr_practice_frame_buffer_t *ranges[] = {
-        &scratch.lists[0], &scratch.lists[1], &scratch.lists[2], &scratch.lists[3], &scratch.lists[4],
+        &scratch.lists[DOTR_WORLD_OPAQUE],
+        &scratch.lists[DOTR_WORLD_ORDERED_FIELD], &scratch.lists[DOTR_WORLD_CUTOUT],
+        &scratch.lists[DOTR_WORLD_SORTED_WORLD], &scratch.lists[DOTR_WORLD_ORDERED_UI],
         &scratch.tint, &scratch.preview_opaque, &scratch.preview_cutout,
         &scratch.actor_coverage[0], &scratch.actor_coverage[1],
     };
-    const size_t sizes[] = { OPAQUE_BYTES, CUTOUT_BYTES, ORDERED_BYTES, SORTED_BYTES, UI_BYTES,
+    const size_t sizes[] = { OPAQUE_BYTES, ORDERED_BYTES, CUTOUT_BYTES, SORTED_BYTES, UI_BYTES,
         TINT_BYTES, PREVIEW_OP_BYTES, PREVIEW_PT_BYTES, ACTOR_COVERAGE_BYTES, ACTOR_COVERAGE_BYTES };
     uint8_t *next = room.packets;
     for(unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {

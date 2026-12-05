@@ -2,6 +2,7 @@
 #include "practice_actor_game.h"
 
 #include <errno.h>
+#include <string.h>
 
 extern int8_t SzGame_InqAutoBlur(void);
 
@@ -30,6 +31,27 @@ static bool buffers_valid(const dotr_practice_frame_buffers_t *buffers) {
     }
     return true;
 }
+
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+extern int SzEffect_IsUse2(int group, int card);
+
+static void borrow_crush_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS]) {
+    dotr_field_packet_buffer_t *opaque = &spans[DOTR_WORLD_OPAQUE];
+    dotr_field_packet_buffer_t *field = &spans[DOTR_WORLD_ORDERED_FIELD];
+    uint8_t *const opaque_base = opaque->packets;
+    const size_t unused = opaque->capacity - opaque->bytes;
+
+    if(!unused || opaque_base + opaque->capacity != field->packets)
+        return;
+    /* Actor capture is the last opaque writer. The moved field prefix
+     * keeps all existing relative offsets, including the tint holes.
+     * Combined vertex and packet capacity stays the same. */
+    memmove(opaque_base + opaque->bytes, field->packets, field->bytes);
+    field->packets = opaque_base + opaque->bytes;
+    field->capacity += unused;
+    opaque->capacity = opaque->bytes;
+}
+#endif
 
 int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
                                      const dotr_practice_frame_sources_t *sources,
@@ -110,8 +132,12 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
         field->bytes += tint->bytes;
     }
 
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    if(SzEffect_IsUse2(0, 612) & 1)
+        borrow_crush_packets(frame->stage.spans);
+#endif
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
-        spans[i].bytes = frame->stage.spans[i].bytes;
+        spans[i] = frame->stage.spans[i];
     dotr_duel_effect_cards_t *anchors = &sources->card_scratch->anchors;
     anchors->count = 0;
     frame->effect_palette = (dotr_duel_effect_palette_t){0};

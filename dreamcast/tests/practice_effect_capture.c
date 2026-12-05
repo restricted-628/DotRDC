@@ -7,13 +7,16 @@
 #define DOTR_DREAMCAST_PRACTICE_C513
 #define DOTR_DREAMCAST_PRACTICE_C500
 #define DOTR_DREAMCAST_PRACTICE_C557
+#ifndef DOTR_TEST_NO_CRUSH
+#define DOTR_DREAMCAST_PRACTICE_C612
+#endif
 #endif
 #include "../../src/battle/szeffect.c"
 
 volatile unsigned checks, failures;
 static unsigned mode, stale, depth, pushes, pops, invoked, before, after;
 static unsigned added_on_close, closed, phase, expected_slot, expected_card;
-static unsigned next_terrain_slot = 24, added_on_invoke;
+static unsigned next_cohort_slot = 24, added_on_invoke;
 static int play_status, play_result, before_status, after_status;
 #define CHECK(x) do { ++checks; if (!(x)) ++failures; } while (0)
 
@@ -42,9 +45,9 @@ static int finish(void *context, unsigned i, unsigned card, int status) {
     CHECK(depth == 1 && phase == 2 && i == expected_slot && card == expected_card);
     CHECK(status == play_status);
     phase = 0;
-    if (card == 513 && next_terrain_slot < 24) {
-        expected_slot = next_terrain_slot;
-        next_terrain_slot = 24;
+    if (next_cohort_slot < 24) {
+        expected_slot = next_cohort_slot;
+        next_cohort_slot = 24;
     }
     return after_status;
 }
@@ -184,10 +187,10 @@ int main(void) {
     book(3, 0, 0);
     expected_slot = 4;
     expected_card = 513;
-    next_terrain_slot = 21;
+    next_cohort_slot = 21;
     play_result = 0;
     CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == 7);
-    CHECK(slot(4)->time == 1 && slot(21)->time == 1 && next_terrain_slot == 24);
+    CHECK(slot(4)->time == 1 && slot(21)->time == 1 && next_cohort_slot == 24);
     expected_slot = 4;
     added_on_invoke = 604;
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 8);
@@ -212,7 +215,22 @@ int main(void) {
     play_result = 8;
     CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == 10 && closed == 3);
     book(10, 612, 1);
+#ifdef DOTR_DREAMCAST_PRACTICE_C612
+    book(23, 612, 1);
+    stale = 23;
+    CHECK(dotr_practice_effects_draw(&capture) == -ESTALE && invoked == 10);
+    stale = 24;
+    book(21, 513, 2);
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 10);
+    book(21, 0, 0);
+    expected_card = 612;
+    next_cohort_slot = 23;
+    play_result = 0;
+    CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == 12);
+    CHECK(slot(10)->time == 1 && slot(23)->time == 1 && next_cohort_slot == 24);
+#else
+    CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 10);
+#endif
 #else
     CHECK(dotr_practice_effects_draw(&capture) == -ENOTSUP && invoked == 5);
     book(4, 500, 1);
