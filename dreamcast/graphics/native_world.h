@@ -72,6 +72,12 @@ int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST
                                    const dotr_fade_color_t *fades, size_t fade_count,
                                    pvr_render_ticket_t *ticket);
 
+/* As above, with the authored 0..6 display-feedback level. Sample the
+ * preceding displayed frame of the installed owner before applying fades. */
+int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                     const dotr_fade_color_t *fades, size_t fade_count,
+                                     unsigned blur_level, pvr_render_ticket_t *ticket);
+
 /* Read the exact preceding display submission for offscreen preparation.
  * A zero id means the display has not submitted a tracked render yet.
  * This copies the ticket and does not change display or render custody. */

@@ -3,6 +3,8 @@
 
 #include <errno.h>
 
+extern int8_t SzGame_InqAutoBlur(void);
+
 static int refuse(dotr_practice_world_frame_t *frame, int status) {
     frame->failure = status == -EAGAIN ? -EBUSY : status < 0 ? status : -EIO;
     return frame->failure;
@@ -39,6 +41,9 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(frame->retiring || frame->generation || frame->pending_cards ||
        sources->card_scratch->bank || frame->cards.media)
         return -EBUSY;
+    const unsigned blur_level = SzGame_InqAutoBlur();
+    if(blur_level > 6)
+        return -ERANGE;
 
     int status = dotr_practice_actor_game_service(sources->medium);
     if(status < 0 && status != -EAGAIN)
@@ -51,6 +56,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     frame->scene = sources->scene;
     frame->generation = scene.generation;
     frame->medium = sources->medium;
+    frame->blur_level = blur_level;
 
     dotr_practice_draw_view_t view;
     status = dotr_practice_draw_capture_view(&view);
@@ -189,7 +195,7 @@ int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
         return status;
     const uint8_t *fog = frame->stage.fog_rgba;
     pvr_fog_vertex_color(fog[0] / 255.0f, fog[1] / 255.0f, fog[2] / 255.0f);
-    return dotr_native_world_submit_spans(frame->spans, fades, fade_count, ticket);
+    return dotr_native_world_submit_history(frame->spans, fades, fade_count, frame->blur_level, ticket);
 }
 
 int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool close) {

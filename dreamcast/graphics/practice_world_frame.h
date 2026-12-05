@@ -53,6 +53,7 @@ typedef struct {
     dotr_practice_scene_owner_t *scene;
     dotr_practice_card_frame_t *pending_cards;
     uint32_t generation, medium;
+    unsigned blur_level;
     int failure;
     bool captured, ready, retiring;
 } dotr_practice_world_frame_t;

@@ -52,6 +52,7 @@ typedef struct {
 static const dotr_native_world_renderer_t *world_renderer;
 static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
+static pvr_render_id_t world_history_id;
 static uint64_t movie_wait_deadline;
 static bool movie_ticket_pending;
 static int faulted, depth_known;
@@ -140,6 +141,7 @@ static int open_device(bool tile_major) {
         pvr_poly_compile(&world_fade, &c);
     }
     memset(&last,0,sizeof(last));
+    world_history_id = 0;
     return 0;
 }
 
@@ -314,6 +316,7 @@ int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer) {
         if(last.id && pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_COMPLETE, 5000) < 0)
             return errno ? -errno : -EIO;
         world_switching = true;
+        world_history_id = 0;
         for(unsigned bank = 0; bank < 2; ++bank) {
             if(bank_kind[bank] != FRAME_WORLD)
                 continue;
@@ -595,28 +598,113 @@ static int world_device_error(void) {
     return errno ? -errno : -EIO;
 }
 
-int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
-                                   const dotr_fade_color_t *fades, size_t fade_count,
-                                   pvr_render_ticket_t *ticket) {
+enum {
+    HISTORY_TOP = (480 - H) / 2,
+    HISTORY_PACKETS = sizeof(pvr_poly_hdr_t) + (W / 2) * 4 * sizeof(pvr_vertex_t),
+};
+
+static int submit_world_history(pvr_ptr_t front, unsigned level) {
+    const bool high_bank = ((uintptr_t)front & PVR_RAM_SIZE) != 0;
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY,
+                     PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED | PVR_TXRFMT_X32_STRIDE,
+                     1024, 1024, front, PVR_FILTER_NEAREST);
+    c.gen.culling = PVR_CULLING_NONE;
+    c.gen.alpha = PVR_ALPHA_ENABLE;
+    c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    c.depth.write = PVR_DEPTHWRITE_DISABLE;
+    c.txr.alpha = PVR_TXRALPHA_DISABLE;
+    c.txr.env = PVR_TXRENV_DECAL;
+    c.blend.src = PVR_BLEND_SRCALPHA;
+    c.blend.dst = PVR_BLEND_INVSRCALPHA;
+    pvr_poly_hdr_t hdr;
+    pvr_poly_compile(&hdr, &c);
+    if(pvr_prim(&hdr, sizeof(hdr)) < 0)
+        return world_device_error();
+
+    /* Each 32-bit framebuffer word occupies two adjacent texels on
+     * one half of the 64-bit aperture. Point sampling avoids reading
+     * the other framebuffer's interleaved words. A displayed row
+     * spans two stride-640 texture rows. Sample at their centers. */
+    const uint32_t argb = ((level * 16 * 255 + 64) >> 7) << 24 | 0xffffffu;
+    enum { STRIPS_PER_BATCH = 4 };
+    _Static_assert((W / 2) % STRIPS_PER_BATCH == 0, "whole history batches");
+    pvr_vertex_t vertices[STRIPS_PER_BATCH][4];
+    for(unsigned first = 0; first < W / 2; first += STRIPS_PER_BATCH) {
+        for(unsigned j = 0; j < STRIPS_PER_BATCH; ++j) {
+            const unsigned strip = first + j;
+            const float x = (float)(strip * 2);
+            const float u = (float)((strip % (W / 4)) * 4 + (high_bank ? 2 : 0));
+            const float v = 2 * HISTORY_TOP + (strip < W / 4 ? -0.5f : 0.5f);
+            for(unsigned corner = 0; corner < 4; ++corner) {
+                const bool right = corner & 1;
+                const bool bottom = corner & 2;
+                vertices[j][corner] = (pvr_vertex_t){
+                    .flags = corner == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+                    .x = x + (right ? 2 : 0),
+                    .y = HISTORY_TOP + (bottom ? H : 0), .z = 1.0f,
+                    .u = (u + (right ? 2 : 0)) / 1024,
+                    .v = (v + (bottom ? 2 * H : 0)) / 1024,
+                    .argb = argb,
+                };
+            }
+        }
+        if(pvr_prim(vertices, sizeof(vertices)) < 0)
+            return world_device_error();
+    }
+    return 0;
+}
+
+int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                     const dotr_fade_color_t *fades, size_t fade_count,
+                                     unsigned blur_level, pvr_render_ticket_t *ticket) {
     static const pvr_list_t lists[DOTR_WORLD_LIST_COUNT] = {
         PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY
     };
     if(!tile_major_active)
         return -ENOTSUP;
-    if(!spans || !ticket || fade_count > 2 || (fade_count && !fades))
+    if(!spans || !ticket || fade_count > 2 || (fade_count && !fades) || blur_level > 6)
         return -EINVAL;
+    pvr_ptr_t history = NULL;
+    if(blur_level && world_history_id && last.id == world_history_id) {
+        pvr_render_stage_t stage;
+        if(last.to_texture || pvr_render_ticket_get_stage(&last, &stage) < 0)
+            return last.to_texture ? -EPROTO : world_device_error();
+        if(stage != PVR_RENDER_STAGE_DISPLAYED)
+            return -EBUSY;
+        history = pvr_get_front_buffer();
+        if(!history || history == pvr_get_back_buffer())
+            return -EIO;
+
+        /* The existing TA reservation is shared. Leave the same overhead
+         * margin as the scene and account for the two final fade quads. */
+        size_t bytes = HISTORY_PACKETS + 4096 + fade_count * 5 * sizeof(pvr_vertex_t);
+        for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+            if(bytes > (size_t)world_vertex_buffer_bytes ||
+               spans[i].bytes > (size_t)world_vertex_buffer_bytes - bytes)
+                return -ENOSPC;
+            bytes += spans[i].bytes;
+        }
+        pvr_txr_set_stride(W);
+    }
 
     pvr_scene_begin();
     for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
         if(i >= DOTR_WORLD_ORDERED_FIELD && pvr_scene_next_pass() < 0)
             return world_device_error();
         const bool draw_fade = i == DOTR_WORLD_ORDERED_UI && fade_count;
-        if(!spans[i].bytes && !draw_fade)
+        const bool draw_history = i == DOTR_WORLD_ORDERED_UI && history;
+        if(!spans[i].bytes && !draw_fade && !draw_history)
             continue;
         if(pvr_list_begin(lists[i]) < 0)
             return world_device_error();
         if(spans[i].bytes && pvr_prim(spans[i].packets, spans[i].bytes) < 0)
             return world_device_error();
+        if(draw_history) {
+            const int status = submit_world_history(history, blur_level);
+            if(status < 0)
+                return status;
+        }
         if(draw_fade) {
             for(size_t f = 0; f < fade_count; ++f) {
                 const dotr_fade_color_t *color = &fades[f];
@@ -633,6 +721,12 @@ int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST
             return world_device_error();
     }
     return pvr_scene_finish_tracked(ticket) < 0 ? world_device_error() : 0;
+}
+
+int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                   const dotr_fade_color_t *fades, size_t fade_count,
+                                   pvr_render_ticket_t *ticket) {
+    return dotr_native_world_submit_history(spans, fades, fade_count, 0, ticket);
 }
 
 int dotr_native_present(unsigned bank) {
@@ -700,6 +794,7 @@ int dotr_native_present(unsigned bank) {
             faulted = 1;
             return reject(status < 0 ? -status : EIO);
         }
+        world_history_id = ticket.id;
         if(pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_DISPLAYED, 5000) < 0) {
             waiting_bank = (int)bank;
             return -1;
