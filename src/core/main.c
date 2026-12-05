@@ -423,9 +423,9 @@ void Main_Draw(void) {
     if(title_mode && active && !vmu_mode && (dotr_game_card_popups(&popups)<0 || popups.count))
         dotr_native_unsupported("title dialog overlay");
     for(int slot=0;slot<84;slot++) {
-        /* Title initialization enables the forty event slots. The title
-         * producer explicitly draws 34 and 35 when the menu is visible. */
-        if(!title_mode && !world_mode && !vmu_mode && SzModel_GetDrawFlag(slot))
+        /* Title owns the event slots. An authored loading frame owns
+         * presentation while the incoming world's model flags are set. */
+        if(!loading_mode && !title_mode && !world_mode && !vmu_mode && SzModel_GetDrawFlag(slot))
             dotr_native_unsupported("model");
         SzModel_SetMaxOT(slot,0);
     }
