@@ -4,6 +4,7 @@
 #include "duel_panel_ranges.h"
 #include "duel_fx_ranges.h"
 #include "duel_curse_ranges.h"
+#include "duel_numeral_ranges.h"
 #include "duel_guide_assets.inc"
 #include "duel_guide_extent.inc"
 #include "duel_base_ranges.inc"
@@ -129,6 +130,16 @@ int dotr_duel_window_media_enable_curse(dotr_duel_window_media_t *owner) {
     return 0;
 }
 
+int dotr_duel_window_media_enable_numerals(dotr_duel_window_media_t *owner) {
+    if(!owner || !owner->with_effects || owner->digit_bank == DOTR_DUEL_NUMERAL_PALETTE_BANK ||
+       owner->button_bank == DOTR_DUEL_NUMERAL_PALETTE_BANK)
+        return -EINVAL;
+    if(owner->closing || owner->transfer || owner->chunk || owner->with_numerals)
+        return -EBUSY;
+    owner->with_numerals = true;
+    return 0;
+}
+
 enum { DUEL_BASE_FIRST_CHUNK = DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_RANGE_COUNT + 1 };
 
 static unsigned banner_font_chunk(const dotr_duel_window_media_t *owner) {
@@ -143,12 +154,16 @@ static unsigned curse_first_chunk(const dotr_duel_window_media_t *owner) {
     return effects_first_chunk(owner) + DOTR_DUEL_FX_RANGE_COUNT;
 }
 
+static unsigned numeral_first_chunk(const dotr_duel_window_media_t *owner) {
+    return curse_first_chunk(owner) + (owner->with_curse ? DOTR_DUEL_CURSE_RANGE_COUNT : 0);
+}
+
 static unsigned media_chunks(const dotr_duel_window_media_t *owner) {
     if(!owner->with_panels)
         return DOTR_DUEL_HUD_CHUNKS;
     if(!owner->with_effects)
         return effects_first_chunk(owner);
-    return curse_first_chunk(owner) + (owner->with_curse ? DOTR_DUEL_CURSE_RANGE_COUNT : 0);
+    return numeral_first_chunk(owner) + (owner->with_numerals ? DOTR_DUEL_NUMERAL_RANGE_COUNT : 0);
 }
 
 static int release_chunk(dotr_duel_window_media_t *owner) {
@@ -161,6 +176,12 @@ static int release_chunk(dotr_duel_window_media_t *owner) {
 }
 
 static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+    if(owner->with_numerals && owner->chunk >= numeral_first_chunk(owner)) {
+        unsigned member = owner->chunk - numeral_first_chunk(owner);
+        return dotr_model_begin(&owner->reader, dotr_duel_numeral_path, DOTR_DUEL_NUMERAL_FILE_BYTES,
+                                &dotr_duel_numeral_ranges[member], owner->staging,
+                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+    }
     if(owner->with_curse && owner->chunk >= curse_first_chunk(owner)) {
         unsigned member = owner->chunk - curse_first_chunk(owner);
         return dotr_model_begin(&owner->reader, dotr_duel_curse_path, DOTR_DUEL_CURSE_FILE_BYTES,
@@ -241,6 +262,17 @@ static int consume_effect(dotr_duel_window_media_t *owner, unsigned member,
 }
 
 static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
+    if(owner->with_numerals && owner->chunk >= numeral_first_chunk(owner)) {
+        unsigned member = owner->chunk - numeral_first_chunk(owner);
+        if(bytes != dotr_duel_numeral_ranges[member].logical_bytes)
+            return -EBADMSG;
+        if(member == DOTR_DUEL_NUMERAL_PALETTE) {
+            memcpy(owner->numeral_palette, data, sizeof(owner->numeral_palette));
+            return 0;
+        }
+        return upload_panel_surface(&owner->numerals, DOTR_DUEL_NUMERAL_WIDTH, DOTR_DUEL_NUMERAL_HEIGHT,
+                                    PVR_TXR_SURFACE_PAL4BPP, data, bytes);
+    }
     if(owner->with_curse && owner->chunk >= curse_first_chunk(owner)) {
         unsigned member = owner->chunk - curse_first_chunk(owner);
         if(bytes != dotr_duel_curse_ranges[member].logical_bytes)
@@ -369,6 +401,7 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
     next.bases = owner->with_bases ? &owner->base_material : NULL;
     next.effects = owner->with_effects ? owner->effects : NULL;
     next.curse = owner->with_curse ? owner->curse : NULL;
+    next.numerals = owner->with_numerals ? &owner->numerals : NULL;
     *frame = next;
     return 0;
 }
@@ -405,7 +438,8 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
     if(!owner || !frame || !owner->with_panels || frame->materials != &owner->panel_materials ||
        frame->bases != (owner->with_bases ? &owner->base_material : NULL) ||
        frame->effects != (owner->with_effects ? owner->effects : NULL) ||
-       frame->curse != (owner->with_curse ? owner->curse : NULL))
+       frame->curse != (owner->with_curse ? owner->curse : NULL) ||
+       frame->numerals != (owner->with_numerals ? &owner->numerals : NULL))
         return -EINVAL;
     int status = dotr_duel_windows_activate(&owner->assets, frame->windows.generation);
     if(status < 0 || owner->panel_palettes_active)
@@ -418,7 +452,9 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
                             owner->effect_palette, DOTR_DUEL_FX_PALETTE_COUNT) < 0) ||
        (owner->with_curse &&
         pvr_set_pal_entries(DOTR_DUEL_FX_PALETTE_BANK * 256 + DOTR_DUEL_CURSE_PALETTE_FIRST,
-                            owner->curse_palette, DOTR_DUEL_CURSE_PALETTE_COUNT) < 0))
+                            owner->curse_palette, DOTR_DUEL_CURSE_PALETTE_COUNT) < 0) ||
+       (owner->with_numerals &&
+        pvr_set_pal_entries(DOTR_DUEL_NUMERAL_PALETTE_BANK * 16, owner->numeral_palette, 16) < 0))
         return errno ? -errno : -EIO;
     owner->panel_palettes_active = true;
     return 0;
@@ -458,11 +494,13 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
             pvr_txr_surface_release(&owner->effects[i]);
         for(unsigned i = 0; i < DOTR_DUEL_CURSE_FRAMES; ++i)
             pvr_txr_surface_release(&owner->curse[i]);
+        pvr_txr_surface_release(&owner->numerals);
         owner->with_panels = false;
         owner->with_bases = false;
         owner->with_banner_font = false;
         owner->with_effects = false;
         owner->with_curse = false;
+        owner->with_numerals = false;
         owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;
         owner->generation = 0;

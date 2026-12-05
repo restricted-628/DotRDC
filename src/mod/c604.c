@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_NUMERAL)
+#include "dreamcast/c604_numeral.h"
+#include <stdbool.h>
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -796,7 +800,11 @@ typedef struct {
 
 static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c508_01E015C0 *pos) {
     extern s32 func_00104520(s32, s32);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_NUMERAL)
+    (void)obj;
+#else
     Pkt_c508_01E015C0 pkt __attribute__((aligned(8)));
+#endif
     s32 i;
     s32 x;
     s32 half;
@@ -817,6 +825,10 @@ static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         x = o->x - ((o->w >> 1) + o->w * 2);
     }
     half = o->h >> 1;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_NUMERAL)
+    const bool supported = (o->flags & 0x40000) && o->u0 == 0 && o->du == 10 && o->dv == 16 &&
+                           o->c.r == 0xb0 && o->c.g == 0x50 && o->c.b == 0x60 && o->c.a <= 128;
+#else
     ((Pkt_c508_01E015C0 *)(s32)&pkt)->count = 0x24;
     ((Pkt_c508_01E015C0 *)(s32)&pkt)->tag = 9;
     ((Pkt_c508_01E015C0 *)(s32)&pkt)->regs = ((u64)4 << 32) | 0x24242421;
@@ -831,6 +843,7 @@ static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
     pkt.b = o->c.b;
     pkt.a = o->c.a;
     pkt.q = 1.0f;
+#endif
     for (i = 0; i < n; i++) {
         o->u = o->u0;
         if (func_00104520(o->flags, 9) != 0 && func_00104520(o->flags, i + 10) == 0) {
@@ -843,6 +856,7 @@ static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         } else {
             o->v = o->v0 + o->dv * o->digit[i];
         }
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C604_NATIVE_NUMERAL)
         ((Pkt_c508_01E015C0 *)(s32)&pkt)->count |= 0x800;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[0].uv)->u = o->u * 16;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[0].uv)->v = o->v * 16;
@@ -852,6 +866,7 @@ static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[2].uv)->v = (o->v + o->dv) * 16;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[3].uv)->u = (o->u + o->du) * 16;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[3].uv)->v = (o->v + o->dv) * 16;
+#endif
         if (func_00104520(o->flags, 0x1C) != 0) {
             if (n % 2 == 0) {
                 if ((t = x + o->w * i) <= -o->w * 2) {
@@ -880,6 +895,21 @@ static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
                 }
             }
         }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_NUMERAL)
+        if (supported && o->v >= 0 && o->v <= 192) {
+            const s32 left = pos->off + pos->x + 0x800 + x + o->w * i;
+            const s32 top = pos->y + 0x800 - half;
+            const dotr_c604_numeral_t numeral = {
+                .left = (u16)((u32)left << 4), .top = (u16)((u32)top << 4),
+                .right = (u16)((u32)(left + o->w) << 4),
+                .bottom = (u16)((u32)(pos->y + 0x800 + half) << 4),
+                .row = o->v, .gain = o->c.a,
+            };
+            dotr_practice_c604_numeral(&numeral);
+        } else {
+            dotr_practice_c604_numeral(NULL);
+        }
+#else
         pkt.v[0].p.x = (pos->off + (pos->x + 0x800 + (x + o->w * i))) << 4;
         pkt.v[0].p.y = (pos->y + 0x800 - half) << 4;
         pkt.v[0].p.z = 0xFFFFFF;
@@ -898,6 +928,7 @@ static s32 func_01E01D10_c604(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         pkt.v[3].p.f = 0;
         func_00208700(&pkt, o->tex, 0);
         func_002075F0((void *)&pkt, obj, 0);
+#endif
     }
     o->frame++;
     if (func_00104520(o->flags, 0xF) == 0) {
