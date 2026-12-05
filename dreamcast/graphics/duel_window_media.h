@@ -6,6 +6,15 @@
 #include "duel_leader_base_draw.h"
 #include "duel_hud_io.h"
 
+enum {
+    DOTR_DUEL_FX_SURFACE_CLASH,
+    DOTR_DUEL_FX_SURFACE_DEFEAT,
+    DOTR_DUEL_FX_SURFACE_COUNT,
+    DOTR_DUEL_FX_COLORS = 33,
+    DOTR_DUEL_CURSE_FRAMES = 2,
+    DOTR_DUEL_CURSE_COLORS = 127,
+};
+
 typedef struct {
     dotr_duel_window_assets_t assets;
     dotr_model_reader_t reader;
@@ -15,11 +24,16 @@ typedef struct {
     int failure;
     bool closing, cancel_requested, reader_leased;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
+    bool with_effects, with_curse;
     unsigned digit_bank, button_bank, base_bank;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;
     pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller;
+    pvr_txr_surface_t effects[DOTR_DUEL_FX_SURFACE_COUNT];
+    pvr_txr_surface_t curse[DOTR_DUEL_CURSE_FRAMES];
     uint32_t digit_palette[16], base_palette[256];
+    uint32_t effect_palette[DOTR_DUEL_FX_COLORS];
+    uint32_t curse_palette[DOTR_DUEL_CURSE_COLORS];
     dotr_duel_panel_materials_t panel_materials;
     dotr_duel_leader_material_t base_material;
 } dotr_duel_window_media_t;
@@ -28,6 +42,10 @@ typedef struct {
     dotr_duel_window_view_t windows;
     const dotr_duel_panel_materials_t *materials;
     const dotr_duel_leader_material_t *bases;
+    /* Indexed by DOTR_DUEL_FX_SURFACE_*. Covered by windows.generation. */
+    const pvr_txr_surface_t *effects;
+    /* The two locally clamped C500 cells in authored animation order. */
+    const pvr_txr_surface_t *curse;
 } dotr_duel_panel_frame_t;
 
 /* Begin and tick on the SzFile owner thread outside SzFile_DoRequestS.
@@ -48,6 +66,12 @@ int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
 /* Select banner text before the first poll. It shares the digit palette
  * and stays with the same render-retired window generation. */
 int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner);
+/* Select staged DUELFX before the first poll. Its two surfaces and palette
+ * share the same named reader, staging allocation and render frame loan. */
+int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner);
+/* Select DUELCRS after DUELFX and before polling. Both files share the
+ * same window frame generation, including the palette entries they use. */
+int dotr_duel_window_media_enable_curse(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_poll(dotr_duel_window_media_t *owner, uint32_t medium,
                                 dotr_model_verify_t verify);
 int dotr_duel_window_media_acquire(dotr_duel_window_media_t *owner, uint32_t medium,
