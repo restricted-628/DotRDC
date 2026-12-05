@@ -1003,6 +1003,7 @@ extern Tail_001A87C0 CurrentInputMenu;
 #ifdef DOTR_DREAMCAST
 static int native_practice_requested;
 static int native_practice_init;
+static bool native_practice_return_loading;
 #endif
 
 /* Fades out and switches to game mode `mode`, replacing the current one; `param` is passed to the new mode. */
@@ -1188,6 +1189,7 @@ void SzGame_SetMode(int mode, int depthChange)
     state->field_21e = state->bytes_1f1[state->field_222];
 #ifdef DOTR_DREAMCAST
     native_practice_requested = 0;
+    native_practice_return_loading = false;
 #endif
     state->field_222 += depthChange;
     state->bytes_1f1[state->field_222] = mode;
@@ -1207,6 +1209,7 @@ void SzGame_SetMode(int mode, int depthChange)
         }
         if (ready < 0)
             dotr_native_unsupported("practice return scene");
+        native_practice_return_loading = true;
     }
 #endif
 #ifdef DOTR_DREAMCAST
@@ -1456,7 +1459,13 @@ void SzGame_ModeInit(int index)
         func_002009E0_b(11, 0);
         func_002009E0_b(16, 0);
         func_002009E0_b(13, 0);
-        func_002009E0_b(14, 0);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        if (((SzGame_GetMode(-1) == 10 && state->menu_nums[index] == 0) ||
+             native_practice_return_loading) && dotr_campaign_opening_mode_selected())
+            dotr_text_prepare_native_opening();
+        else
+#endif
+            func_002009E0_b(14, 0);
         func_002009E0_b(5, 1);
         SzDuel_Initialize();
         SzDuel_AddUnit(0, 3, 6, 0, 1);
@@ -1694,6 +1703,7 @@ int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
     int status = dotr_campaign_opening_windows(out);
     if(status < 0 || !out->active)
         return status;
+    dotr_campaign_narration_capture(&out->narration);
     dotr_campaign_cinema_capture(out->bars);
     status = dotr_campaign_dialogue_capture(&out->dialogue);
     if(status == 0)
@@ -1824,13 +1834,15 @@ int dotr_game_loading_snapshot(dotr_loading_layer_t *layer,bool texture6) {
 int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     const struct DotrModeLastView *view = &D_00317250_1a98b0;
     const int current = SzGame_GetMode(1), previous = SzGame_GetMode(-1);
+    const bool opening = current == 11 && (previous == 10 ||
+                         (previous == 1 && native_practice_return_loading));
     const bool practice =
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-        current == 1 && previous == 11 && dotr_practice_mode_active();
+        current == 1 && (previous == 11 || previous == 1) && dotr_practice_mode_active();
 #else
         false;
 #endif
-    if (((current != 11 || previous != 10) && !practice) ||
+    if ((!opening && !practice) ||
         !view->enabled || (view->mode < 3 && !view->busy))
         return 0;
     /* Both the original category-3 LoadRequest and GetReadyItem test
@@ -2153,6 +2165,12 @@ void SzGame_ModeAct(void) {
         case 1:
             SzText_LoadMerge(4, 1);
             SzText_LoadMerge(1, 0);
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+            /* The armed Practice owner resolves visible card pictures from
+             * the native gallery. The two authored decks remain in game state. */
+            if (dotr_practice_mode_active())
+                break;
+#endif
             SzText_LoadMerge(2, 0);
             SzText_LoadMerge(3, 0);
             break;

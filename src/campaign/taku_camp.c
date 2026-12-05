@@ -6,6 +6,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_dialogue.h"
+#include "dreamcast/campaign_narration.h"
 #include "dreamcast/campaign_starter.h"
 #include "dreamcast/campaign_continue_prompt.h"
 #include <errno.h>
@@ -5200,6 +5201,17 @@ static bool native_dialogue_event(s16 event, int speaker) {
     default:
         return false;
     }
+}
+
+void dotr_campaign_narration_capture(dotr_campaign_narration_frame_t *out) {
+    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
+    *out = (dotr_campaign_narration_frame_t){
+        .visible = event == 0x2724 && campaignWork.unk5436 != 0,
+        .finished = event >= 0x2738,
+    };
+    if(out->visible)
+        for(unsigned i = 0; i < DOTR_NARRATION_PLATES; ++i)
+            out->tick[i] = campaignWork.unk542C[i];
 }
 
 int dotr_campaign_dialogue_capture(dotr_campaign_dialogue_frame_t *out) {

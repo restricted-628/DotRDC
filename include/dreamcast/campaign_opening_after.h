@@ -5,6 +5,7 @@
 #include "dreamcast/campaign_cinema.h"
 #include "dreamcast/campaign_dialogue.h"
 #include "dreamcast/campaign_name.h"
+#include "dreamcast/campaign_narration.h"
 #include "dreamcast/campaign_speaker.h"
 #include "dreamcast/campaign_starter_stats.h"
 #include "dreamcast/duel_window_icon.h"
@@ -16,6 +17,7 @@ typedef struct {
     dotr_campaign_starter_stats_t starter_stats;
 #endif
     dotr_campaign_cinema_bar_t bars[2];
+    dotr_campaign_narration_frame_t narration;
     dotr_campaign_dialogue_frame_t dialogue;
     dotr_campaign_speaker_window_t speakers[2];
     dotr_duel_window_icon_t continue_icon;

@@ -25,7 +25,7 @@ MATH = ("model_draw_bounds", "model_palette", "model_point", "model_strip",
 OPENING_GRAPHICS = (
     "campaign_choice_media", "campaign_cinema_bars", "campaign_cloud",
     "campaign_dialogue_media", "campaign_face_draw", "campaign_name_font",
-    "campaign_name_media", "campaign_name_tiles", "campaign_opening",
+    "campaign_name_media", "campaign_name_tiles", "campaign_narration", "campaign_opening",
     "campaign_opening_bounds", "campaign_opening_effects", "campaign_opening_world",
     "campaign_ribbon", "campaign_sparks", "campaign_stone_entry",
     "campaign_stone_scene", "campaign_stone_textures", "campaign_window_draw",
@@ -33,7 +33,9 @@ OPENING_GRAPHICS = (
     "retained_field", "retained_model_draw",
 )
 
-OPENING_INPUTS_SHA256 = "30f84de935303a00fb60642cf2014444df33a605dc7c7de6dcaf7c4db01a0229"
+OPENING_INPUTS_SHA256 = "c006968addd3ed58514e0e3edb5e064a2e8e2b043f9eb5a99df51b848ad10d95"
+STARTER_INPUTS_SHA256 = "f9108304f4e3a923ce87eed7bcfccd3907b81f417f578874f3eeef66a900453f"
+STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
 PRACTICE_GRAPHICS = (
@@ -188,9 +190,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         "UI/TITLE.PVR": digest(title),
         "UI/LOADING.PVR": digest(loading),
     })
+    campaign_starter = campaign_opening is not None and practice_effect_assets is not None
+    opening_sha = STARTER_INPUTS_SHA256 if campaign_starter else OPENING_INPUTS_SHA256
     if campaign_opening is not None:
         opening_disc, opening_headers = selected_inputs(campaign_opening.resolve(strict=True), dest,
-            digest, OPENING_INPUTS_SHA256, "campaign_opening")
+            digest, opening_sha, "campaign_opening")
         for name, sha256 in opening_disc.items():
             if name in disc and disc[name] != sha256:
                 raise ValueError(f"campaign opening conflicts with selected disc file: {name}")
@@ -198,6 +202,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.extend(opening_headers)
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in OPENING_GRAPHICS)
         sources.extend(Path(f"dreamcast/math/{stem}.c") for stem in ("c400_ftrv", "c401_ribbon_ftrv"))
+        if campaign_starter:
+            sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in STARTER_GRAPHICS)
     if first_practice is not None:
         practice_disc, practice_headers = selected_inputs(first_practice.resolve(strict=True), dest,
             digest, PRACTICE_INPUTS_SHA256, "first_practice")
@@ -248,14 +254,16 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.extend(practice_profile.RESIDENT_FLAGS)
             if path.stem in practice_profile.GRAPHICS:
                 select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
-        if path.stem in OPENING_GRAPHICS:
+        if path.stem in (*OPENING_GRAPHICS, *STARTER_GRAPHICS):
             select.extend(("-DDOTR_DREAMCAST_CAMPAIGN_OPENING", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
+            if campaign_starter:
+                select.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
     return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",
                 vmu_file_picker=vmu_picker,
-                campaign_opening=OPENING_INPUTS_SHA256 if campaign_opening is not None else None,
+                campaign_opening=opening_sha if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,
                 practice_effects=practice_profile.NAME if practice_effect_assets is not None else None,
                 archives=native_archives,

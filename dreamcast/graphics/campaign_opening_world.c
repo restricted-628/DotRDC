@@ -4,6 +4,7 @@
 #include "campaign_choice_media.h"
 #include "campaign_opening_effects.h"
 #include "campaign_name_media.h"
+#include "campaign_narration.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
 #include "campaign_starter_media.h"
 #endif
@@ -61,6 +62,7 @@ typedef struct {
     dotr_campaign_window_materials_t window_materials;
     dotr_campaign_name_media_t name;
     dotr_campaign_dialogue_media_t dialogue;
+    dotr_campaign_narration_t narration;
     dotr_campaign_choice_media_t choice;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     dotr_campaign_starter_media_t starter;
@@ -74,10 +76,14 @@ typedef struct {
     unsigned preparation;
     uint32_t observed;
     int listener, failure;
-    bool listener_live;
+    bool listener_live, narration_requested, narration_finished;
     _Alignas(32) uint8_t staging[DOTR_MODEL_READ_BYTES];
 } opening_world_t;
 static opening_world_t world;
+
+void dotr_campaign_opening_request_narration(void) {
+    world.narration_requested = true;
+}
 
 static int verify(const void *data, size_t bytes, const uint8_t expected[32]) {
     ovl_sha256_t state;
@@ -146,6 +152,9 @@ static int prepare_ui(void *context, uint32_t medium) {
         case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, DIALOGUE_BANK,
                     owner->staging, sizeof(owner->staging), verify); break;
         case 7: status = prepare_speakers(owner); break;
+        case 8: status = owner->narration_requested ?
+                    dotr_campaign_narration_poll(&owner->narration, medium, owner->staging, verify) : 0;
+                break;
         default: return 0;
         }
         if(status)
@@ -242,6 +251,8 @@ static int first_capture(opening_frame_t *frame) {
     if(status == 0) status = dotr_campaign_opening_effects(&frame->assets,
         frame->base.gs_origin_x, frame->base.gs_origin_y, &frame->base.ordered, &frame->effects);
     if(status == 0) status = dotr_game_opening_after(&frame->after);
+    if(status == 0 && frame->after.narration.finished)
+        world.narration_finished = true;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     if(status == 0 && frame->after.active) {
         status = dotr_campaign_starter_capture(&frame->starter);
@@ -322,6 +333,8 @@ static int finish_capture(opening_frame_t *frame) {
     }
 #endif
     if(status == 0)
+        status = dotr_campaign_narration_append(&world.narration, frame->medium, &after->narration, &ui);
+    if(status == 0)
         status = dotr_campaign_cinema_append_captured(after->bars, &ui);
     if(status == 0 && frame->dialogue)
         status = dotr_campaign_dialogue_append(&world.dialogue, frame->dialogue, &after->dialogue, &ui);
@@ -347,11 +360,23 @@ static int finish_capture(opening_frame_t *frame) {
     return 0;
 }
 
+static int retire_narration(void) {
+    if(!world.narration.medium || !world.narration_finished)
+        return 0;
+    for(unsigned i = 0; i < OPENING_BANKS; ++i)
+        if(world.frames[i].held && world.frames[i].after.narration.visible)
+            return 0;
+    return dotr_campaign_narration_close(&world.narration);
+}
+
 static int prepare(int mode) {
     if(world.failure)
         return world.failure;
     if(!accepts(mode))
         return -ENOTSUP;
+    const int retired = retire_narration();
+    if(retired < 0)
+        return retired;
     if(!world.pending) {
         opening_frame_t *frame = NULL;
         for(unsigned i = 0; i < OPENING_BANKS; ++i)
@@ -439,6 +464,7 @@ static int close_world(void) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     status = dotr_campaign_starter_media_close(&world.starter);
 #endif
+    if(status == 0) status = dotr_campaign_narration_close(&world.narration);
     if(status == 0) status = dotr_campaign_dialogue_close(&world.dialogue);
     if(status == 0 && world.choice.medium) status = dotr_campaign_choice_media_close(&world.choice);
     if(status == 0 && world.name.medium) status = dotr_campaign_name_media_close(&world.name);

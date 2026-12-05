@@ -170,6 +170,8 @@ void TkCamp_Init(int mode)
     case 0:
         func_00195108_b(board, 332);
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        if(dotr_campaign_opening_mode_selected())
+            dotr_campaign_opening_request_narration();
         load_opening_stones();
 #else
         SzModel_LoadMerge(3, 4, 0);
@@ -203,7 +205,13 @@ void TkCamp_Init(int mode)
             campaignWork.leaderCard = SzData_GetLeader(0, deck);
             SzModel_SetPos(30, &pos);
             SzModel_SetRot(30, &rot);
-            SzModel_Load(30, -1, SzDuel_New2Xax(leader), 1);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && \
+    defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+            /* The resumed stone scene hides slot 30. The deck choice
+             * books its selected leader at the original later caller. */
+            if (!practiceDuelEnd || campaignWork.unk018C || !dotr_campaign_opening_mode_selected())
+#endif
+                SzModel_Load(30, -1, SzDuel_New2Xax(leader), 1);
         }
         if (campaignWork.unk018C != 0) {
             SzModel_LoadMerge(3, 2, 0);
@@ -239,11 +247,14 @@ void TkCamp_Init(int mode)
             practiceDuelEnd = 0;
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && \
     defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
-            load_opening_stones();
-#else
-            SzModel_LoadMerge(3, 4, 0);
+            if (dotr_campaign_opening_mode_selected()) {
+                load_opening_stones();
+            } else
 #endif
-            SzText_LoadMerge(10, 0);
+            {
+                SzModel_LoadMerge(3, 4, 0);
+                SzText_LoadMerge(10, 0);
+            }
             if (board->done0 != 0) {
                 board->side = 1;
                 board->done0 = 1;

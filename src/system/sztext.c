@@ -3,9 +3,11 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/campaign_opening_mode.h"
 #include "dreamcast/gallery_legacy.h"
 #include "dreamcast/starter_legacy.h"
 #include "dreamcast/title_legacy.h"
+#include <stdbool.h>
 #define __errno dotr_newlib_errno_declaration
 #include <errno.h>
 #undef __errno
@@ -250,7 +252,21 @@ static void clear_title_textures(void) {
 
 /* Loads the merged texture set `set` for game mode `mode` (card pictures of both decks, portraits, windows),
    unless already loaded. */
+#ifdef DOTR_DREAMCAST
+static s32 load_merge(s32 set, s32 mode, bool native_opening);
+
 s32 SzText_LoadMerge(s32 set, s32 mode) {
+    return load_merge(set, mode, false);
+}
+
+void dotr_text_prepare_native_opening(void) {
+    (void)load_merge(14, 1, true);
+}
+
+static s32 load_merge(s32 set, s32 mode, bool native_opening) {
+#else
+s32 SzText_LoadMerge(s32 set, s32 mode) {
+#endif
     char name[0x80];
     u16 ids[41];
     u16 list[17];
@@ -588,6 +604,10 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         SzText_Free(0, 6);
         SzText_Free(1, -1);
         SzText_Free(8, -1);
+#ifdef DOTR_DREAMCAST
+        if (native_opening)
+            return 1;
+#endif
         result = SzText_LoadFileEx(0, 6, name, MERGE_DEST(0xCCDD40), 0x47F000, 0, -1);
         break;
     case 15:

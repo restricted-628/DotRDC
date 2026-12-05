@@ -672,7 +672,7 @@ static int capture_base_field(dotr_field_placement_t *out, unsigned exclude_cell
     int count = 0;
     for (unsigned kind = 0; kind < FIELD_KINDS; ++kind) {
         const unsigned slot = 74 + kind;
-        if (SzModel_IsModelDisp(slot) == 0)
+        if (first_placement[kind] == FIELD_CELLS || SzModel_IsModelDisp(slot) == 0)
             continue;
         for (unsigned i = first_placement[kind]; i < FIELD_CELLS; i = field_placements[i].next) {
             if (i == exclude_cell)

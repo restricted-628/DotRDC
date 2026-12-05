@@ -278,6 +278,8 @@ def run():
                 "src/core/main.c", "src/game/szgame.c", "src/render/rhbase.c",
                 "src/campaign/tkcamp.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_OPENING")
+            if args.practice_effect_assets:
+                flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
         if args.first_practice_assets and path.as_posix() in ("src/game/szgame.c", "src/duel/szduel_window.c"):
             flags.append("-DDOTR_DREAMCAST_FIRST_PRACTICE")
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":

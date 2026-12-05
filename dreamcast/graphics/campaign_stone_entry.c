@@ -334,6 +334,10 @@ int dotr_campaign_opening_mode_install(const struct dotr_campaign_stone_mode *mo
     return 0;
 }
 
+int dotr_campaign_opening_mode_selected(void) {
+    return installed != NULL;
+}
+
 int dotr_campaign_opening_mode_begin(void) {
     const dotr_campaign_stone_mode_t *mode = installed;
     if(!mode)
