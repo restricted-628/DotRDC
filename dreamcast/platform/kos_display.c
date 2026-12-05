@@ -103,20 +103,12 @@ int dotr_pvr_enter_ordered_pass(void) {
     return 0;
 }
 
-static int open_device(bool tile_major) {
-    if(!vid_mode || vid_mode->width!=W || vid_mode->height!=480 || vid_mode->pm!=PM_RGB565)
-        return reject(ENOTSUP);
-    int status = tile_major ? open_tile_major(world_renderer->vertex_buffer_bytes) : pvr_init_defaults();
-    if(status < 0)
-        return -1;
-    tile_major_active = tile_major;
-    if(pvr_set_vertical_scale(1.0f)<0 || !(texture=pvr_mem_malloc(1024*512*2))) {
-        /* A failed allocator/setup can still own an initialized PVR. */
-        int cause=errno ? errno : EIO;
-        close_phase=CLOSE_PVR;
-        if(dotr_display_close()<0) return -1;
-        return reject(cause);
-    }
+static int ensure_scanout_texture(void) {
+    if(texture)
+        return 0;
+    texture = pvr_mem_malloc(1024*512*2);
+    if(!texture)
+        return reject(ENOMEM);
     pvr_poly_cxt_t c;
     pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
                      1024,512,texture,PVR_FILTER_NONE);
@@ -128,8 +120,26 @@ static int open_device(bool tile_major) {
     c.gen.culling=PVR_CULLING_NONE;
     c.txr.env=PVR_TXRENV_REPLACE;
     pvr_poly_compile(&movie_header,&c);
+    return 0;
+}
+
+static int open_device(bool tile_major, bool legacy_scanout) {
+    if(!vid_mode || vid_mode->width!=W || vid_mode->height!=480 || vid_mode->pm!=PM_RGB565)
+        return reject(ENOTSUP);
+    int status = tile_major ? open_tile_major(world_renderer->vertex_buffer_bytes) : pvr_init_defaults();
+    if(status < 0)
+        return -1;
+    tile_major_active = tile_major;
+    if(pvr_set_vertical_scale(1.0f)<0 || (legacy_scanout && ensure_scanout_texture()<0)) {
+        /* A failed allocator/setup can still own an initialized PVR. */
+        int cause=errno ? errno : EIO;
+        close_phase=CLOSE_PVR;
+        if(dotr_display_close()<0) return -1;
+        return reject(cause);
+    }
     pvr_set_bg_color(0,0,0);
     depth_known=0;
+    pvr_poly_cxt_t c;
     pvr_poly_cxt_col(&c,PVR_LIST_OP_POLY);
     c.gen.culling=PVR_CULLING_NONE;
     pvr_poly_compile(&solid_header,&c);
@@ -146,8 +156,8 @@ static int open_device(bool tile_major) {
 }
 
 int dotr_native_display_open(void) {
-    if(texture || faulted || close_phase!=OPEN) return reject(EBUSY);
-    if(open_device(world_renderer && world_renderer->tile_major)<0) return -1;
+    if(native_active || texture || faulted || close_phase!=OPEN) return reject(EBUSY);
+    if(open_device(world_renderer && world_renderer->tile_major,false)<0) return -1;
     /* Main_Init clears both targets to black before the first draw. */
     native_color[0]=native_color[1]=0xff000000;
     pending_color=0;
@@ -243,7 +253,7 @@ int dotr_native_loading_record(const dotr_loading_layer_t *layer) {
 }
 
 int dotr_native_world_install(const dotr_native_world_renderer_t *renderer) {
-    if(texture || faulted || close_phase != OPEN)
+    if(native_active || texture || faulted || close_phase != OPEN)
         return reject(EBUSY);
     if(renderer && (!renderer->accepts || !renderer->capture || !renderer->submit || !renderer->release))
         return reject(EINVAL);
@@ -376,7 +386,7 @@ int dotr_native_fade(const dotr_fade_color_t *color) {
 int dotr_display_open(const void *packet, unsigned bytes) {
     const uint32_t *v=packet;
     const uint64_t *q=packet;
-    if(texture || faulted || close_phase!=OPEN) return reject(EBUSY);
+    if(native_active || texture || faulted || close_phase!=OPEN) return reject(EBUSY);
     if(bytes!=160 || !q || ((uintptr_t)q & 15) ||
        v[0]!=0x10000009 || v[1] || v[2]!=0x01000404 || v[3]!=0x20000000 ||
        v[4]!=0x05000000 || v[5] || v[6] || v[7]!=0x51000008 ||
@@ -385,7 +395,7 @@ int dotr_display_open(const void *packet, unsigned bytes) {
        q[10]!=1 || q[11]!=0x1a || q[12]!=(UINT64_C(128)<<32) || q[13]!=0x3b ||
        q[14]!=0xc0c0c0 || q[15]!=0x3d || q[16]!=1 || q[17]!=0x45 || q[19]!=0x44)
         return reject(ENOTSUP);
-    if(open_device(false)<0) return -1;
+    if(open_device(false,true)<0) return -1;
     dimx=q[18];
     memset(pages,0,sizeof(pages));
     memset(&last,0,sizeof(last));
@@ -493,7 +503,7 @@ int dotr_display_present(int w,int h,int base,int psm,int blend) {
 /* Same viewport and tracked display ticket as the game. Movie uploads do
  * not modify the logical clear pages; the next game flip uploads them anew. */
 int dotr_display_movie_ready(void) {
-    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
+    if((!native_active && !texture) || faulted || close_phase!=OPEN) return reject(ENODEV);
     if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
     pvr_render_stage_t stage=PVR_RENDER_STAGE_DISPLAYED;
     if(last.id && last.to_texture) {
@@ -527,9 +537,11 @@ int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,
                        unsigned width,unsigned active_rows) {
     if(!((width==320 && active_rows==224) || (width==W && active_rows==H)))
         return reject(EINVAL);
-    if(!texture || faulted || close_phase!=OPEN || !luma || !cb || !cr) return reject(ENODEV);
+    if((!native_active && !texture) || faulted || close_phase!=OPEN || !luma || !cb || !cr)
+        return reject(ENODEV);
     if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
     if(movie_ticket_pending) return reject(EAGAIN);
+    if(ensure_scanout_texture()<0) return -1;
     /* Upload only active rows. A decoded plane's row stride is its coded width. */
     _Alignas(32) uint8_t row[W*2];
     for(unsigned y=0;y<active_rows;y++) {
@@ -753,6 +765,15 @@ int dotr_native_present(unsigned bank) {
     if (bank_kind[bank] != FRAME_LOADING) {
         int status = dotr_loading_room_close();
         if (status < 0) return reject(-status);
+        if(texture) {
+            /* Loading's private RTT and sample claims have retired.
+             * A movie claim may still carry its own DISPLAYED wait. */
+            if(movie_ticket_pending) return reject(EBUSY);
+            if(last.id && pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_COMPLETE,5000)<0)
+                return -1;
+            pvr_mem_free(texture);
+            texture=NULL;
+        }
     }
     if(bank_kind[bank]==FRAME_TITLE) {
         int status=dotr_boot_card_close();
@@ -771,6 +792,7 @@ int dotr_native_present(unsigned bank) {
     if (bank_kind[bank] == FRAME_LOADING) {
         int status = dotr_boot_card_close();
         if (status < 0) return reject(-status);
+        if(ensure_scanout_texture()<0) return -1;
         pvr_render_ticket_t ticket = {0};
         status = dotr_loading_room_present(&loading_banks[bank], texture, &ticket);
         if (ticket.id) last = ticket;
@@ -904,7 +926,7 @@ void dotr_frame_rejected(int frame,const void *list,unsigned bytes) {
 int dotr_display_close(void) {
     if(faulted) return reject(EBUSY);
     if(close_phase==OPEN) {
-        if(!texture) return 0;
+        if(!native_active && !texture) return 0;
         close_phase=CLOSE_BOOT;
     }
     if(close_phase==CLOSE_BOOT) {
