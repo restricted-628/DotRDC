@@ -68,8 +68,8 @@ static uint32_t medium(void) {
 static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene,
                          const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,
                          dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
-                         const uint8_t fog[4]) {
-    (void)context; (void)scene; (void)view; (void)work; (void)spans; (void)fog;
+                         const uint8_t fog[4], dotr_duel_effect_cards_t *anchors) {
+    (void)context; (void)scene; (void)view; (void)work; (void)spans; (void)fog; (void)anchors;
     /* First-practice tutorial controllers bypass the ordinary C620 effect
      * spawn. Unexpected live effect slots still refuse native capture. */
     return SzEffect_IsUse2(-1, -1) ? -ENOTSUP : 0;

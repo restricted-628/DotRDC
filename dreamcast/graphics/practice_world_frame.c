@@ -112,8 +112,10 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
 
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
         spans[i].bytes = frame->stage.spans[i].bytes;
+    dotr_duel_effect_cards_t *anchors = &sources->card_scratch->anchors;
+    anchors->count = 0;
     status = sources->effects(sources->effect_context, &scene, &view, sources->model_scratch,
-                             frame->stage.spans, frame->stage.fog_rgba);
+                             frame->stage.spans, frame->stage.fog_rgba, anchors);
     if(status != 0)
         return refuse(frame, status);
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i) {
@@ -123,6 +125,8 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
             return refuse(frame, -EINVAL);
     }
 
+    if(anchors->count && anchors->offset < spans[DOTR_WORLD_ORDERED_FIELD].bytes)
+        return refuse(frame, -EINVAL);
     status = dotr_practice_cards_capture(sources->card_scratch, &frame->cards, sources->cards,
                                         frame->hud.media.bases, &view.view, sources->medium,
                                         sources->back_generation, field->packets, field->capacity, field->bytes);

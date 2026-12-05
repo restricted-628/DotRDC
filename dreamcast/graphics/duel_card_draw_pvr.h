@@ -25,6 +25,11 @@ int dotr_duel_card_bind_field(dotr_duel_card_binding_t *out, const pvr_txr_surfa
 /* Keep source corner UV/color and reciprocal W through native submission.
  * The caller chooses the list/order and retains canvas custody through the
  * last replay and matching render COMPLETE. Failure preserves *written. */
+/* A card drawn by an effect anchor has no depth write. The C605 erase
+ * sprite replaces the destination with its source-alpha-scaled color. */
+int dotr_duel_card_bind_effect(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                              bool large, enum dotr_duel_card_draw_mode mode);
+
 int dotr_duel_card_append(const dotr_duel_card_draw_t *card,
                           const dotr_duel_card_binding_t *binding,
                           void *packets, size_t capacity, size_t *written);

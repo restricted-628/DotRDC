@@ -1,12 +1,13 @@
 #include "practice_card_frame.h"
 
 #include <errno.h>
+#include <dc/pvr.h>
 #include <string.h>
 
 extern int64_t SzGame_GetMode(int which);
 extern int SzModel_GetDrawFlag(int slot);
 
-enum { CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_DONE };
+enum { CARD_ANCHORS, CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_DONE };
 
 static int select_rows(dotr_gallery_cache_t *gallery, bool field, const dotr_duel_card_draw_t *draws,
                         unsigned count, uint16_t *rows) {
@@ -44,6 +45,11 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
     if(medium != media->medium)
         return -ESTALE;
 
+    if(frame->anchors.count > DOTR_EFFECT_CARD_COUNT ||
+       (frame->anchors.count && (frame->anchors.offset > used || (frame->anchors.offset & 31u))))
+        return -EINVAL;
+    frame->requests_count = 0;
+    frame->leaders.count = frame->leaders.selected.count = frame->hand.count = 0;
     frame->phase = CARD_DONE;
     if((uint64_t)SzGame_GetMode(1) < 2u && SzModel_GetDrawFlag(0)) {
         int status = dotr_duel_capture_card_requests(frame->requests, DOTR_CARD_REQUEST_COUNT,
@@ -68,6 +74,14 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
         if(status < 0)
             return status;
         frame->phase = CARD_REQUESTS;
+    }
+
+    if(frame->anchors.count) {
+        int status = select_rows(media->pictures->cache, media->field.open,
+                                 frame->anchors.cards, frame->anchors.count, frame->anchor_rows);
+        if(status < 0)
+            return status;
+        frame->phase = CARD_ANCHORS;
     }
 
     frame->view = *view;
@@ -112,6 +126,30 @@ static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card
     return status;
 }
 
+static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_card_skin_view_t backs[2]) {
+    const size_t tail = frame->used;
+    const int status = prepare_batch(frame, frame->anchors.cards, frame->anchor_rows,
+                                     frame->anchors.count, backs);
+    if(status < 0)
+        return status;
+    /* The overlay finishes its zero-key anchor after the other draws,
+     * causing the original OT to replay it first. Move only its small
+     * completed packet prefix ahead of its already captured tail. */
+    const size_t anchor_bytes = frame->used - tail;
+    const size_t offset = frame->anchors.offset;
+    _Alignas(32) uint8_t anchor[DOTR_EFFECT_CARD_COUNT *
+                               (sizeof(pvr_poly_hdr_t) + DOTR_CARD_CORNERS * sizeof(pvr_vertex_t))];
+    if(anchor_bytes > sizeof(anchor))
+        return -EOVERFLOW;
+    uint8_t *packets = frame->packets;
+    memcpy(anchor, packets + tail, anchor_bytes);
+    memmove(packets + offset + anchor_bytes, packets + offset, tail - offset);
+    memcpy(packets + offset, anchor, anchor_bytes);
+    frame->anchors.count = 0;
+    frame->phase = CARD_REQUESTS;
+    return 0;
+}
+
 int dotr_practice_cards_prepare(dotr_practice_card_frame_t *frame, uint32_t medium,
                                 const dotr_duel_card_skin_view_t backs[2], size_t *written) {
     if(!frame || !frame->bank || !written)
@@ -121,8 +159,8 @@ int dotr_practice_cards_prepare(dotr_practice_card_frame_t *frame, uint32_t medi
     if(medium != frame->medium)
         return frame->failure = -ESTALE;
 
-    int status = 0;
-    while(frame->phase == CARD_REQUESTS && frame->next_request < frame->requests_count) {
+    int status = frame->phase == CARD_ANCHORS ? prepare_anchor(frame, backs) : 0;
+    while(!status && frame->phase == CARD_REQUESTS && frame->next_request < frame->requests_count) {
         const unsigned left = frame->requests_count - frame->next_request;
         const unsigned count = left < DOTR_HAND_CARD_COUNT ? left : DOTR_HAND_CARD_COUNT;
         status = prepare_batch(frame, frame->requests + frame->next_request,

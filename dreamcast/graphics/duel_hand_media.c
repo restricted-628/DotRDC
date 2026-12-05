@@ -263,8 +263,13 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
         dotr_duel_card_binding_t binding;
-        status = card->material.large ? dotr_duel_card_bind_field(&binding, loan->surface, PVR_LIST_TR_POLY, true)
-                                      : dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
+        if(card->mode != DOTR_CARD_BOARD_DRAW) {
+            status = dotr_duel_card_bind_effect(&binding, loan->surface, card->material.large, card->mode);
+        } else if(card->material.large) {
+            status = dotr_duel_card_bind_field(&binding, loan->surface, PVR_LIST_TR_POLY, true);
+        } else {
+            status = dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
+        }
         if(!status)
             status = dotr_duel_card_append(card, &binding, owner->packets, owner->capacity, &owner->written);
         if(status < 0)

@@ -8,7 +8,7 @@ enum {
     /* The authored request table is bounded independently of the hand.
      * Selected card and hand follow the leader bases in separate batches. */
     DOTR_PRACTICE_CARD_BATCHES =
-        (DOTR_CARD_REQUEST_COUNT + DOTR_HAND_CARD_COUNT - 1) / DOTR_HAND_CARD_COUNT + 2,
+        (DOTR_CARD_REQUEST_COUNT + DOTR_HAND_CARD_COUNT - 1) / DOTR_HAND_CARD_COUNT + 3,
 };
 
 typedef struct {
@@ -26,7 +26,9 @@ typedef struct {
     dotr_duel_card_draw_t requests[DOTR_CARD_REQUEST_COUNT];
     dotr_duel_leader_layer_t leaders;
     dotr_duel_hand_draw_t hand;
+    dotr_duel_effect_cards_t anchors;
     uint16_t request_rows[DOTR_CARD_REQUEST_COUNT], selected_row, hand_rows[DOTR_HAND_CARD_COUNT];
+    uint16_t anchor_rows[DOTR_EFFECT_CARD_COUNT];
     void *packets;
     size_t capacity, used;
     uint32_t medium, back_generation;

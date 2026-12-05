@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
+#include "dreamcast/c605_card.h"
 #include "dreamcast/duel_leader_base.h"
 #include <errno.h>
 #endif
@@ -2110,11 +2111,25 @@ static int capture_card_material(const Card_001DA7F0 *card, const Draw_001DA7F0 
     return 0;
 }
 
+void dotr_duel_effect_card_session(void) {
+    u8 *base = duelState.b;
+    *(s32 *)(base + 0xC54) = 0;
+    ((Flags_001D9A30 *)(base + 0xD64))->bit5 = 0;
+}
+
+int dotr_duel_capture_card_material(const void *source, const void *node,
+                                    dotr_duel_card_material_t *out) {
+    if (!node || !out)
+        return -EINVAL;
+    return capture_card_material(source, node, out);
+}
+
 static unsigned card_rgba8(unsigned value) {
     return value < 128 ? (value * 255u + 64u) >> 7 : 255;
 }
 
-int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+static int capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out,
+                             bool allow_update) {
     if (!node || !out)
         return -EINVAL;
     const Data_001DBC40 *data = node;
@@ -2124,6 +2139,7 @@ int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_
     if (!data->packets || count > DOTR_CARD_CORNERS)
         return -EBADMSG;
     const DotrCardProjectedNode *vertices = (const void *)data->packets;
+    const bool update = allow_update && data->update;
     dotr_duel_card_draw_t next = {.count = (uint8_t)count};
     const int status = capture_card_material(source, node, &next.material);
     if (status < 0)
@@ -2136,10 +2152,10 @@ int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_
         if (!(v->clip[3] > 0.0f) || !__builtin_isfinite(v->clip[3]) ||
             !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
             return -ERANGE;
-        const unsigned r = card_rgba8(data->update ? data->red : v->rgba[0]);
-        const unsigned g = card_rgba8(data->update ? data->green : v->rgba[1]);
-        const unsigned b = card_rgba8(data->update ? data->blue : v->rgba[2]);
-        const unsigned a = card_rgba8(data->update ? data->alpha : v->rgba[3]);
+        const unsigned r = card_rgba8(update ? data->red : v->rgba[0]);
+        const unsigned g = card_rgba8(update ? data->green : v->rgba[1]);
+        const unsigned b = card_rgba8(update ? data->blue : v->rgba[2]);
+        const unsigned a = card_rgba8(update ? data->alpha : v->rgba[3]);
         next.corners[i] = (dotr_duel_card_corner_t){
             .x = (s16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
             .y = (s16)(v->xyz >> 16) * (1.0f / 16.0f) - center_y + 240.0f,
@@ -2150,6 +2166,14 @@ int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_
     }
     *out = next;
     return 1;
+}
+
+int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+    return capture_card_draw(source, node, out, true);
+}
+
+int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+    return capture_card_draw(source, node, out, false);
 }
 #endif
 

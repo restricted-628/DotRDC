@@ -5,7 +5,7 @@
 #include <string.h>
 
 static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
-                     bool large, bool field, pvr_list_t list, bool depth_write) {
+                     bool large, bool field, pvr_list_t list, bool depth_write, bool erase) {
     if(!out || !canvas || !canvas->vram || (list != PVR_LIST_PT_POLY && list != PVR_LIST_TR_POLY))
         return -EINVAL;
     const unsigned width = field ? DOTR_FIELD_CARD_WIDTH : large ? 256 : 128;
@@ -17,6 +17,10 @@ static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *can
     pvr_poly_cxt_t context;
     pvr_poly_cxt_txr(&context, list, pvr_txr_surface_pvr_format(canvas), width, height,
                      canvas->vram, PVR_FILTER_BILINEAR);
+    if(erase) {
+        context.blend.src = PVR_BLEND_SRCALPHA;
+        context.blend.dst = PVR_BLEND_ZERO;
+    }
     context.gen.culling = PVR_CULLING_NONE;
     context.gen.fog_type = PVR_FOG_DISABLE;
     context.txr.uv_clamp = PVR_UVCLAMP_UV;
@@ -35,12 +39,19 @@ static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *can
 
 int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                        bool large, pvr_list_t list, bool depth_write) {
-    return bind_card(out, canvas, large, false, list, depth_write);
+    return bind_card(out, canvas, large, false, list, depth_write, false);
 }
 
 int dotr_duel_card_bind_field(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                              pvr_list_t list, bool depth_write) {
-    return bind_card(out, canvas, true, true, list, depth_write);
+    return bind_card(out, canvas, true, true, list, depth_write, false);
+}
+
+int dotr_duel_card_bind_effect(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
+                              bool large, enum dotr_duel_card_draw_mode mode) {
+    if(mode != DOTR_CARD_EFFECT_DRAW && mode != DOTR_CARD_EFFECT_ERASE)
+        return -EINVAL;
+    return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, mode == DOTR_CARD_EFFECT_ERASE);
 }
 
 static float clamp_card_uv(float input, float limit) {

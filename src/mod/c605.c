@@ -1,5 +1,12 @@
 #include "common.h"
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
+#include "dreamcast/c605_flake.h"
+#endif
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_CARDS)
+#include "dreamcast/c605_card.h"
+#endif
+
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static void func_01E03C10_c605(void *raw_s, void *raw_b, void *raw_f);
@@ -142,12 +149,16 @@ static s32 func_01E00330_c605(void *arg0, s32 arg1, f32 *arg2) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = arg1;
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_CARDS)
+    dotr_practice_c605_card(result ? (const void *)object->field90 : NULL, object, NULL);
+#else
     if (result != 0) {
         func_001DA7A0(object->field90, (s32) object);
     } else {
         func_001DA7A0(0, (s32) object);
     }
     func_001DBCF0((s32) object);
+#endif
     return 0;
 }
 
@@ -210,6 +221,64 @@ typedef struct {
 } Cam_b001_01E00A30;
 
 static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
+    (void)obj;
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    /* In fixed-UV mode these four shorts occupy the floating sampler view. */
+    _Static_assert(__builtin_offsetof(Emit_b001_01E00A30, fw) == 0x28 &&
+                   __builtin_offsetof(Emit_b001_01E00A30, pts) == 0x30 &&
+                   sizeof(Pt_b001_01E00A30) == 16, "LkAssignUVST3 emitter layout");
+    s16 sampler[4];
+    __builtin_memcpy(sampler, &e->fw, sizeof(sampler));
+    if (e->flags != 0x40080001 || e->w != 24 || e->h != 32 ||
+        sampler[0] != 0 || sampler[1] != 0 || sampler[2] != 128 || sampler[3] != 64 ||
+        e->count < 0 || e->count > 16 || e->color.r != 128 ||
+        e->color.g != 128 || e->color.b != 128 || e->color.a > 128) {
+        dotr_practice_c605_flame(NULL);
+        return 0;
+    }
+
+    /* One set of rotated offsets for the entire emitter. Preserve the
+     * source multiply order (size first, then the aspect scale). */
+    static const s16 angles[4] = {135, 45, 225, 315};
+    f32 dx[4], dy[4];
+    if (e->count != 0) {
+        for (unsigned j = 0; j < 4; ++j) {
+            f32 radians = 0.017453292f * ((e->angle + angles[j]) % 360);
+            dx[j] = 0.75f * (e->size * func_0020B620(radians));
+            dy[j] = e->size * func_0020B730(radians);
+        }
+    }
+    /* Retain the source UV clock and projection scratch. No GS material
+     * setup or order-table packet is produced on this route. */
+    Pkt_b001_01E00A30 scratch = {.count = 0x34};
+    for (s32 i = 0; i < e->count; ++i) {
+        Pt_b001_01E00A30 *point = &e->pts[i];
+        point->x += vel->x;
+        point->y += vel->y;
+        if (i == e->count - 1)
+            e->cur = e->angle;
+        func_00105260(&scratch, e, i);
+        unsigned visible = 0;
+        for (unsigned corner = 0; corner < 4; ++corner) {
+            Vec_b001_01E00A30 p = {point->x + dx[corner], point->y + dy[corner], point->z, 0};
+            f32 depth;
+            if (func_00205440(&p, cam->view, &scratch.v[corner].st + 1, &depth) != 0)
+                visible |= 1u << corner;
+        }
+        if (point->life >= 0 && visible == 15) {
+            dotr_c605_flame_t flame = {.u = e->u, .v = e->v, .gain = e->color.a};
+            for (unsigned corner = 0; corner < 4; ++corner) {
+                flame.x[corner] = scratch.v[corner].x;
+                flame.y[corner] = scratch.v[corner].y;
+            }
+            dotr_practice_c605_flame(&flame);
+        }
+    }
+    e->cx += vel->x;
+    e->cy += vel->y;
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -366,6 +435,7 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape b000:01E01140, 1595 insns, 70 copies: draws an emitter's particles. Each particle is either a camera-facing
@@ -472,10 +542,6 @@ typedef struct {
 
 #define UV1(k) ((UV_b000_01E01140 *)(s32)&p1.v[k].tc)
 #define UV2(k) ((UV_b000_01E01140 *)(s32)&p2.v[k].tc)
-
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
-#include "dreamcast/c605_flake.h"
-#endif
 
 static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 *cam) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
@@ -922,18 +988,45 @@ static s32 func_01E028C0_c605(Obj_c605_01E028C0 *o, Cam_c605_01E028C0 *cam, Spr_
     DOTR_PS2_IMPORT(extern void func_001DA7A0(void *, void *);)
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C605_NATIVE_CARDS)
     f32 depth[4];
+#endif
     Tbl_c605_01E028C0 pts;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C605_NATIVE_CARDS)
     Pkt_c605_01E028C0 pkt;
+#endif
     s32 lit;
     f32 f;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C605_NATIVE_CARDS)
     f32 k;
+#endif
 
     f = 184.0f - spr->h;
     pts = D_01E03E00_c605;
     pts.v[2].y = f;
     pts.v[3].y = f;
     lit = func_001D9F00(o, 1);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_CARDS)
+    if (spr->flags != 0x80801 || spr->u != 0 || spr->v != 0 || spr->w != 256 || spr->hh != 368 ||
+        !(spr->h >= 0 && spr->h <= 368) || spr->color.r != 128 || spr->color.g != 128 ||
+        spr->color.b != 128 || spr->color.a > 128) {
+        dotr_practice_c605_card(NULL, NULL, NULL);
+        return 0;
+    }
+    dotr_c605_erase_t erase = {.rows = (s32)(spr->hh * (spr->h / 368.0f)), .gain = spr->color.a};
+    unsigned visible = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        u64 xyz;
+        f32 depth;
+        if (func_00205440(&pts.v[i], cam->view, &xyz, &depth) != 0) {
+            erase.x[i] = (u16) xyz;
+            erase.y[i] = (u16) (xyz >> 16);
+            visible |= 1u << i;
+        }
+    }
+    if (visible == 15)
+        dotr_practice_c605_card(lit ? (const void *)o->f90 : NULL, o, &erase);
+#else
     ((Pkt_c605_01E028C0 *)(s32)&pkt)->count = 0x34;
     ((Pkt_c605_01E028C0 *)(s32)&pkt)->tag = 0xC;
     ((Pkt_c605_01E028C0 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
@@ -990,6 +1083,7 @@ static s32 func_01E028C0_c605(Obj_c605_01E028C0 *o, Cam_c605_01E028C0 *cam, Spr_
         }
     }
     spr->flags &= 0xFF0FFFFF;
+#endif
     return 0;
 }
 
@@ -1241,7 +1335,9 @@ static s32 func_01E02E40_c605(s32 arg0, s32 code) {
             g->cardB.f30 = g->cardB.f34 = 1.0f;
         }
         g->timer = 0x32;
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C605_NATIVE_FLAKES) || !defined(DOTR_C605_NATIVE_CARDS)
         func_00103260(&g->tex, 1);
+#endif
         g->emA.flags = g->emB.flags = 0x40080001;
         g->emA.tex = g->emB.tex = g->tex;
         g->emA.x = g->emB.x = 0.0f;
@@ -1402,8 +1498,12 @@ static s32 func_01E02E40_c605(s32 arg0, s32 code) {
         func_01E00FD0_c605(ot, (Emit_b000_01E01140 *)&g->emitB, (Cam_b000_01E01140 *)&g->cam2);
         c605_01E03C10(&g->sprB, &g->emitB, g->ptsB);
     }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_CARDS)
+    dotr_duel_effect_card_session();
+#else
     fp = func_00207F60();
     func_001D99F0();
+#endif
     if (b) {
         if (g->side == 1 || g->side == 3) {
             func_01E028C0_c605((Obj_c605_01E028C0 *)&g->cardB, (Cam_c605_01E028C0 *)&g->cam2,
@@ -1460,8 +1560,10 @@ static s32 func_01E02E40_c605(s32 arg0, s32 code) {
             func_01E00330_c605(&g->cardA, g->alpha, &g->ctlA.x);
         }
     }
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_C605_NATIVE_CARDS)
     func_001D9DD0();
     func_00207FD0(fp, (s32)func_00207500(), 0);
+#endif
     g->tick++;
     if (--g->timer == 0) {
         rv = 8;

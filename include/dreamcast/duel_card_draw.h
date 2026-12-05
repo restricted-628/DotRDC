@@ -20,11 +20,23 @@ typedef struct {
     uint32_t argb;
 } dotr_duel_card_corner_t;
 
+enum dotr_duel_card_draw_mode {
+    DOTR_CARD_BOARD_DRAW, DOTR_CARD_EFFECT_DRAW, DOTR_CARD_EFFECT_ERASE,
+};
+
 typedef struct {
     dotr_duel_card_material_t material;
     dotr_duel_card_corner_t corners[DOTR_CARD_CORNERS];
-    uint8_t count;
+    uint8_t count, mode;
 } dotr_duel_card_draw_t;
+
+/* One source order-table anchor, positioned within its retained field span. */
+enum { DOTR_EFFECT_CARD_COUNT = 2 };
+typedef struct {
+    dotr_duel_card_draw_t cards[DOTR_EFFECT_CARD_COUNT];
+    uint32_t offset;
+    uint8_t count;
+} dotr_duel_effect_cards_t;
 
 typedef struct {
     dotr_duel_card_draw_t cards[DOTR_HAND_CARD_COUNT];
@@ -34,6 +46,9 @@ typedef struct {
 /* Scene-thread capture. Source is the authored card resource (or NULL),
  * node is the result of the authored card-pose and clip routines. */
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
+/* Effect anchors already wrote their per-vertex colors. */
+int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
+int dotr_duel_capture_card_material(const void *source, const void *node, dotr_duel_card_material_t *out);
 
 /* Call once at the original hand draw point after applying the game view.
  * The capture owns its values and borrows no game object or picture. */
