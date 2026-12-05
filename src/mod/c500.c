@@ -6,6 +6,22 @@
 #include "dreamcast/c500_tail.h"
 #endif
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
+#include "dreamcast/c500_particles.h"
+#endif
+
+#if defined(DOTR_DREAMCAST) && (defined(DOTR_C500_NATIVE_TAIL) || defined(DOTR_C500_NATIVE_PARTICLES))
+static unsigned c500_project(void *point, void *view, dotr_c500_strip_corner_t *corner) {
+    extern s32 func_00205440(void *, void *, void *, f32 *);
+    u64 xyz;
+    f32 w;
+    if (!func_00205440(point, view, &xyz, &w))
+        return 0;
+    *corner = (dotr_c500_strip_corner_t){(u16)xyz, (u16)(xyz >> 16), (u32)(xyz >> 32) & 0xffffff, w};
+    return 1;
+}
+#endif
+
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
 typedef struct Src_b000_01E00100 {
@@ -528,6 +544,35 @@ typedef struct {
 } Cam_b013_01E010C0;
 
 static s32 func_01E00D80_c500(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C0 *cam, s32 mode) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
+    (void)obj;
+    if (sp->flags != 0 || sp->uv.f.u != 0.8125f || sp->uv.f.v != 0.25f ||
+        sp->uv.f.w != 0.125f || sp->uv.f.h != 0.125f ||
+        sp->color.r != 128 || sp->color.g != 64 || sp->color.b != 128 || sp->color.a > 128) {
+        dotr_practice_c500_particle(DOTR_C500_SPARK, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 60; ++i) {
+        Pt_b013_01E010C0 *point = &sp->pts[i];
+        func_001036A0(point, mode);
+        dotr_c500_particle_t draw = {.gain = {sp->color.a, sp->color.a, sp->color.a, sp->color.a}};
+        unsigned admitted = 0;
+        for (unsigned j = 0; j < 4; ++j) {
+            Vec_b013_01E010C0 pos = {
+                j & 1 ? point->x + sp->r : point->x - sp->r,
+                j & 2 ? point->y - sp->r : point->y + sp->r,
+                point->z, 0,
+            };
+            admitted |= c500_project(&pos, cam->view, &draw.corners[j]) << j;
+        }
+        if (admitted == 15) {
+            draw.order = func_001A23B0((draw.corners[0].raw_w + draw.corners[1].raw_w +
+                                       draw.corners[2].raw_w + draw.corners[3].raw_w) / 4.0f);
+            dotr_practice_c500_particle(DOTR_C500_SPARK, &draw);
+        }
+    }
+    return 0;
+#else
     DOTR_PS2_IMPORT(extern void c500_01E00080(Pkt_b013_01E010C0 *p, Src_b013_01E010C0 *s);)
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -607,6 +652,7 @@ static s32 func_01E00D80_c500(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         sp->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 typedef struct {
@@ -755,6 +801,36 @@ static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
 }
 
 static s32 func_01E01620_c500(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E03860 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
+    (void)obj;
+    if (ring->flags != 0x8000 || ring->u != 142 || ring->v != 0 || ring->w != 32 ||
+        ring->h != 64 || ring->color.r != 128 || ring->color.g != 64 ||
+        ring->color.b != 128 || ring->color.a > 128) {
+        dotr_practice_c500_particle(DOTR_C500_RING, NULL);
+        return 0;
+    }
+    struct { dotr_c500_strip_corner_t edge[2]; unsigned valid; } pairs[30];
+    for (unsigned i = 0; i < 30; ++i) {
+        Vec_b001_01E03860 *inner = i ? &ring->in[i - 1] : &ring->p0;
+        Vec_b001_01E03860 *outer = i ? &ring->out[i - 1] : &ring->p1;
+        const unsigned a = c500_project(inner, cam->view, &pairs[i].edge[0]);
+        const unsigned b = c500_project(outer, cam->view, &pairs[i].edge[1]);
+        pairs[i].valid = a & b;
+    }
+    for (unsigned i = 0; i < 30; ++i) {
+        const unsigned next = i == 29 ? 0 : i + 1;
+        if (pairs[i].valid && pairs[next].valid) {
+            const dotr_c500_strip_corner_t *a = pairs[i].edge, *b = pairs[next].edge;
+            const dotr_c500_particle_t draw = {
+                .corners = {a[0], a[1], b[0], b[1]},
+                .order = func_001A23B0((a[0].raw_w + a[1].raw_w + b[0].raw_w + b[1].raw_w) / 4.0f),
+                .gain = {ring->color.a, ring->color.a, ring->color.a, ring->color.a},
+            };
+            dotr_practice_c500_particle(DOTR_C500_RING, &draw);
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00104540(void *, void *, s32);
@@ -826,6 +902,7 @@ static s32 func_01E01620_c500(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
         ring->flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 /* shape c500:01E01B10 (LkSortFiretail2), 511 insns, 1 copy: a fire tail along the 8-point history (shifted in from
@@ -879,18 +956,6 @@ typedef struct {
     f32 view[1];
 } Cam_c500_01E01B10;
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
-static unsigned c500_tail_project(void *point, void *view, dotr_c500_strip_corner_t *corner) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    u64 xyz;
-    f32 w;
-    if (!func_00205440(point, view, &xyz, &w))
-        return 0;
-    *corner = (dotr_c500_strip_corner_t){(u16)xyz, (u16)(xyz >> 16), (u32)(xyz >> 32) & 0xffffff, w};
-    return 1;
-}
-#endif
-
 static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *cam, Vec_c500_01E01B10 *pos) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
     (void)ot;
@@ -907,7 +972,7 @@ static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *
     dotr_c500_strip_corner_t center[8] = {0};
     unsigned centers = 0;
     for (unsigned i = 0; i < 8; ++i)
-        centers |= c500_tail_project(&o->hist[i], cam->view, &center[i]) << i;
+        centers |= c500_project(&o->hist[i], cam->view, &center[i]) << i;
 
     dotr_c500_strip_corner_t previous[4] = {0};
     unsigned previous_mask = 0;
@@ -933,7 +998,7 @@ static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *
             point.x += o->hist[i].x;
             point.y += o->hist[i].y;
             point.z += o->hist[i].z;
-            mask |= c500_tail_project(&point, cam->view, &ring[k]) << k;
+            mask |= c500_project(&point, cam->view, &ring[k]) << k;
         }
 
         const unsigned pair = 3u << i;
@@ -1167,6 +1232,48 @@ typedef struct {
 } Cam_c500_01E02310;
 
 static s32 func_01E02310_c500(s32 ot MW_ALIGN(8), Elec_c500_01E02310 *s, Cam_c500_01E02310 *cam) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
+    (void)ot;
+    const Src_b021_01E00120 *color = (const void *)s->x4;
+    if (s->n < 0 || (s->u != 10 && s->u != 54) || s->v != 0 || s->w != 44 || s->h != 128 ||
+        s->p0.w != 13.75f || color->r != 160 || color->g != 160 || color->b != 96 || color->a > 128) {
+        dotr_practice_c500_particle(DOTR_C500_BOLT0, NULL);
+        return 0;
+    }
+    for (unsigned i = 0; i < 5; ++i) {
+        s->pts[i].x = func_0019A5C8() % 10 - 5;
+        s->pts[i].y = i == 4 ? func_0019A5C8() % 10 - 5 : func_0019A5C8() % 20;
+    }
+    const int segments = 5 - s->n;
+    if (segments <= 0)
+        return 0;
+
+    struct { dotr_c500_strip_corner_t edge[2]; unsigned valid; } points[6];
+    for (int i = 0; i <= segments; ++i) {
+        Vec4f point = i ? s->pts[i - 1] : s->p0;
+        const unsigned left = c500_project(&point, cam->view, &points[i].edge[0]);
+        point.x += s->p0.w;
+        const unsigned right = c500_project(&point, cam->view, &points[i].edge[1]);
+        points[i].valid = left & right;
+    }
+    const enum dotr_c500_particle_kind kind = s->u == 10 ? DOTR_C500_BOLT0 : DOTR_C500_BOLT1;
+    for (int i = 0; i < segments; ++i) {
+        if (points[i].valid && points[i + 1].valid) {
+            const dotr_c500_strip_corner_t *a = points[i].edge, *b = points[i + 1].edge;
+            const int start = color->a - (5 - i) * 16;
+            const int end = color->a - (4 - i) * 16;
+            const u8 g0 = start > 0 ? start : 0;
+            const u8 g1 = end > 0 ? end : 0;
+            const dotr_c500_particle_t draw = {
+                .corners = {a[0], b[0], a[1], b[1]},
+                .order = (u32)((a[0].raw_w + b[0].raw_w + a[1].raw_w + b[1].raw_w) / 4.0f),
+                .gain = {g0, g1, g0, g1},
+            };
+            dotr_practice_c500_particle(kind, &draw);
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00104540(void *, void *, s32);
@@ -1238,6 +1345,7 @@ static s32 func_01E02310_c500(s32 ot MW_ALIGN(8), Elec_c500_01E02310 *s, Cam_c50
         flags &= 0xFF0FFFFF;
     }
     return 0;
+#endif
 }
 
 
@@ -1363,7 +1471,11 @@ static s32 func_01E027E0_c500(s32 arg0, s32 code) {
         g->v[1] = 1.1f;
         g->v[2] = 1.1f;
         g->color.r = g->color.g = g->color.b = g->color.a = 0x80;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
+        tex = 0;
+#else
         func_00103260(&tex, 0xF);
+#endif
         g->ring[0].flags = 0x8000;
         g->ring[0].u = 0x8E;
         g->ring[0].v = 0;
@@ -1442,7 +1554,11 @@ static s32 func_01E027E0_c500(s32 arg0, s32 code) {
             }
             g->elec[i].n = func_0019A5C8() % 6 + 5;
         }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_STRIP)
+        tex = 0;
+#else
         func_00103260(&tex, 3);
+#endif
         g->mdl.flags = 1;
         g->mdl.f30 = 1.0f;
         g->mdl.color.r = 0x80;

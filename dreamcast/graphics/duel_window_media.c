@@ -7,6 +7,7 @@
 #include "duel_numeral_ranges.h"
 #include "duel_spark_ranges.h"
 #include "duel_glow_ranges.h"
+#include "duel_bolt_range.h"
 
 _Static_assert(DOTR_DUEL_SPARK_COLORS == DOTR_DUEL_SPARK_PALETTE_COUNT, "spark palette span");
 #include "duel_guide_assets.inc"
@@ -180,6 +181,15 @@ int dotr_duel_window_media_enable_glow(dotr_duel_window_media_t *owner) {
 
 enum { DUEL_BASE_FIRST_CHUNK = DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_RANGE_COUNT + 1 };
 
+int dotr_duel_window_media_enable_bolts(dotr_duel_window_media_t *owner) {
+    if(!owner || !owner->with_curse || !owner->with_glow)
+        return -EINVAL;
+    if(owner->closing || owner->transfer || owner->chunk || owner->with_bolts)
+        return -EBUSY;
+    owner->with_bolts = true;
+    return 0;
+}
+
 static unsigned banner_font_chunk(const dotr_duel_window_media_t *owner) {
     return DUEL_BASE_FIRST_CHUNK + (owner->with_bases ? DUEL_BASE_RANGE_COUNT : 0);
 }
@@ -211,12 +221,16 @@ static unsigned glow_chunk(const dotr_duel_window_media_t *owner) {
     return spark_chunk(owner) + owner->with_sparks;
 }
 
+static unsigned bolt_chunk(const dotr_duel_window_media_t *owner) {
+    return glow_chunk(owner) + owner->with_glow;
+}
+
 static unsigned media_chunks(const dotr_duel_window_media_t *owner) {
     if(!owner->with_panels)
         return DOTR_DUEL_HUD_CHUNKS;
     if(!owner->with_effects)
         return effects_first_chunk(owner);
-    return glow_chunk(owner) + owner->with_glow;
+    return bolt_chunk(owner) + owner->with_bolts;
 }
 
 static int release_chunk(dotr_duel_window_media_t *owner) {
@@ -229,6 +243,10 @@ static int release_chunk(dotr_duel_window_media_t *owner) {
 }
 
 static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+    if(owner->with_bolts && owner->chunk == bolt_chunk(owner))
+        return dotr_model_begin(&owner->reader, dotr_duel_bolt_path, DOTR_DUEL_BOLT_BYTES,
+                                &dotr_duel_bolt_extent, owner->staging, DOTR_DUEL_HUD_STAGING_BYTES,
+                                verify, &owner->transfer);
     if(owner->with_glow && owner->chunk == glow_chunk(owner))
         return dotr_model_begin(&owner->reader, dotr_duel_glow_path, DOTR_DUEL_GLOW_FILE_BYTES,
                                 &dotr_duel_glow_extent, owner->staging, DOTR_DUEL_HUD_STAGING_BYTES,
@@ -323,6 +341,12 @@ static int consume_effect(dotr_duel_window_media_t *owner, unsigned member,
 }
 
 static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
+    if(owner->with_bolts && owner->chunk == bolt_chunk(owner)) {
+        if(bytes != DOTR_DUEL_BOLT_BYTES)
+            return -EBADMSG;
+        return upload_panel_surface(&owner->bolts, DOTR_DUEL_BOLT_SIZE, DOTR_DUEL_BOLT_SIZE,
+                                    PVR_TXR_SURFACE_PAL8BPP, data, bytes);
+    }
     if(owner->with_glow && owner->chunk == glow_chunk(owner)) {
         if(bytes != DOTR_DUEL_GLOW_FILE_BYTES)
             return -EBADMSG;
@@ -493,6 +517,7 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
     next.numerals = owner->with_numerals ? &owner->numerals : NULL;
     next.sparks = owner->with_sparks ? &owner->sparks : NULL;
     next.glow = owner->with_glow ? owner->glow : NULL;
+    next.bolts = owner->with_bolts ? &owner->bolts : NULL;
     *frame = next;
     return 0;
 }
@@ -532,7 +557,8 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
        frame->curse != (owner->with_curse ? owner->curse : NULL) ||
        frame->numerals != (owner->with_numerals ? &owner->numerals : NULL) ||
        frame->sparks != (owner->with_sparks ? &owner->sparks : NULL) ||
-       frame->glow != (owner->with_glow ? owner->glow : NULL))
+       frame->glow != (owner->with_glow ? owner->glow : NULL) ||
+       frame->bolts != (owner->with_bolts ? &owner->bolts : NULL))
         return -EINVAL;
     int status = dotr_duel_windows_activate(&owner->assets, frame->windows.generation);
     if(status < 0 || owner->panel_palettes_active)
@@ -584,19 +610,26 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
         return -EINVAL;
     if((palette->slash || palette->terrain_tint) && (!owner->with_glow || !owner->panel_palettes_active))
         return -ENOTSUP;
-    if(palette->slash && (palette->curse || palette->terrain_tint))
+    if((palette->slash && (palette->curse || palette->terrain_tint || palette->bolt_tint)) ||
+       (palette->bolt_tint && (!owner->with_bolts || !owner->panel_palettes_active || palette->terrain_tint)))
         return -ENOTSUP;
     const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
-    if(owner->terrain_palette_active != palette->terrain_tint) {
-        /* C513 finishes before the clash. Both use the same indexed views,
-         * with different RGB multipliers on the original palette. */
+    if(owner->terrain_palette_active != palette->terrain_tint ||
+       owner->bolt_palette_active != palette->bolt_tint) {
+        /* The selected manager keeps terrain, clash and curse in separate
+         * cohorts. Switch the retained frame's shared tint after retirement. */
         const unsigned start = base + DOTR_DUEL_SPARK_PALETTE_FIRST;
-        const int status = palette->terrain_tint ? write_effect_tint(owner, start, 0x60, 0xd0, 0x70) :
-            (pvr_set_pal_entries(start, owner->spark_palette, DOTR_DUEL_SPARK_COLORS) < 0 ?
-                (errno ? -errno : -EIO) : 0);
+        int status = 0;
+        if(palette->terrain_tint)
+            status = write_effect_tint(owner, start, 0x60, 0xd0, 0x70);
+        else if(palette->bolt_tint)
+            status = write_effect_tint(owner, start, 0xa0, 0xa0, 0x60);
+        else if(pvr_set_pal_entries(start, owner->spark_palette, DOTR_DUEL_SPARK_COLORS) < 0)
+            status = errno ? -errno : -EIO;
         if(status < 0)
             return status;
         owner->terrain_palette_active = palette->terrain_tint;
+        owner->bolt_palette_active = palette->bolt_tint;
     }
     const unsigned start = base + SLASH_FIRST;
     if(palette->slash) {
@@ -647,6 +680,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
             pvr_txr_surface_release(&owner->curse[i]);
         pvr_txr_surface_release(&owner->numerals);
         pvr_txr_surface_release(&owner->sparks);
+        pvr_txr_surface_release(&owner->bolts);
         for(unsigned i = 0; i < DOTR_DUEL_GLOW_COUNT; ++i)
             pvr_txr_surface_release(&owner->glow[i]);
         owner->with_panels = false;
@@ -656,6 +690,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_curse = false;
         owner->with_numerals = false;
         owner->with_sparks = false;
+        owner->with_bolts = owner->bolt_palette_active = false;
         owner->with_glow = owner->slash_palette_active = owner->terrain_palette_active = false;
         owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;

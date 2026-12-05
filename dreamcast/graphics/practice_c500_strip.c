@@ -72,14 +72,31 @@ void dotr_practice_c500_strip_quad(const dotr_c500_strip_quad_t *quad) {
     capture->quads[capture->count++] = *quad;
 }
 
-int dotr_practice_c500_strip_finish(dotr_practice_c500_strip_t *capture, int invocation) {
+int dotr_practice_c500_strip_close(dotr_practice_c500_strip_t *capture, int invocation) {
     if(!capture || capture != active)
         return -ESTALE;
     active = NULL;
-    if(invocation < 0)
-        return invocation;
-    if(capture->error)
-        return capture->error;
+    return invocation < 0 ? invocation : capture->error;
+}
+
+void dotr_practice_c500_strip_vertices(pvr_vertex_t out[4], const dotr_c500_strip_quad_t *quad,
+                                        float origin_x, float origin_y) {
+    for(unsigned j = 0; j < 4; ++j) {
+        const dotr_c500_strip_corner_t *corner = &quad->corners[j];
+        out[j] = (pvr_vertex_t){
+            .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = corner->x * 0x1p-4f - origin_x,
+            .y = corner->y * 0x1p-4f - origin_y,
+            .z = 1.0f / corner->raw_w,
+            .u = (float)(j & 1u), .v = (float)(j >> 1), .argb = 0xffffffff,
+        };
+    }
+}
+
+int dotr_practice_c500_strip_finish(dotr_practice_c500_strip_t *capture, int invocation) {
+    const int status = dotr_practice_c500_strip_close(capture, invocation);
+    if(status < 0)
+        return status;
     dotr_field_packet_buffer_t *span = capture->span;
     if(span->bytes != capture->original_bytes)
         return -ESTALE;
@@ -100,17 +117,7 @@ int dotr_practice_c500_strip_finish(dotr_practice_c500_strip_t *capture, int inv
             memcpy(next, &capture->materials->cells[quad->cell], sizeof(pvr_poly_hdr_t));
             next += sizeof(pvr_poly_hdr_t);
         }
-        pvr_vertex_t *vertices = (void *)next;
-        for(unsigned j = 0; j < 4; ++j) {
-            const dotr_c500_strip_corner_t *corner = &quad->corners[j];
-            vertices[j] = (pvr_vertex_t){
-                .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x = corner->x * (1.0f / 16.0f) - capture->origin_x,
-                .y = corner->y * (1.0f / 16.0f) - capture->origin_y,
-                .z = 1.0f / corner->raw_w,
-                .u = (float)(j & 1u), .v = (float)(j >> 1), .argb = 0xffffffff,
-            };
-        }
+        dotr_practice_c500_strip_vertices((void *)next, quad, capture->origin_x, capture->origin_y);
         next += 4 * sizeof(pvr_vertex_t);
     }
     span->bytes += need;

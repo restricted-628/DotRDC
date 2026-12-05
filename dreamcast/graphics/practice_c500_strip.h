@@ -27,6 +27,10 @@ int dotr_practice_c500_strip_bind(dotr_practice_c500_strip_materials_t *out,
 int dotr_practice_c500_strip_begin(dotr_practice_c500_strip_t *capture,
                                   const dotr_practice_c500_strip_materials_t *materials,
                                   dotr_field_packet_buffer_t *span, float origin_x, float origin_y);
+/* Detach the synchronous sink and leave the ordered records with the caller. */
+int dotr_practice_c500_strip_close(dotr_practice_c500_strip_t *capture, int invocation);
+void dotr_practice_c500_strip_vertices(pvr_vertex_t out[4], const dotr_c500_strip_quad_t *quad,
+                                        float origin_x, float origin_y);
 int dotr_practice_c500_strip_finish(dotr_practice_c500_strip_t *capture, int invocation);
 
 #endif

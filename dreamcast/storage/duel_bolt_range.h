@@ -1,0 +1,18 @@
+#ifndef DOTR_DUEL_BOLT_RANGE_H
+#define DOTR_DUEL_BOLT_RANGE_H
+
+#include "model_range.h"
+
+enum { DOTR_DUEL_BOLT_SIZE = 128, DOTR_DUEL_BOLT_BYTES = 16384 };
+static const char dotr_duel_bolt_path[] = "UI/DUELBOLT.PVR";
+static const dotr_model_extent_t dotr_duel_bolt_extent = {
+    .logical_bytes = DOTR_DUEL_BOLT_BYTES, .stored_bytes = DOTR_DUEL_BOLT_BYTES,
+    .sha256 = {
+        0x18, 0x8a, 0xdc, 0xbb, 0x9f, 0xca, 0xa0, 0x19,
+        0x92, 0x60, 0x57, 0x01, 0x25, 0x45, 0x43, 0xd5,
+        0xdc, 0x24, 0xae, 0xdf, 0x43, 0x97, 0x9a, 0x5f,
+        0x42, 0xec, 0xbe, 0x21, 0xa3, 0xab, 0x0e, 0x94,
+    },
+};
+
+#endif
