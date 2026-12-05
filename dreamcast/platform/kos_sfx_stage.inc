@@ -850,12 +850,7 @@ static int stage_init_worker(void) {
     if(!stage_worker_started) {
         sem_init(&stage_dma_done,0);
         sem_init(&stage_wake,0);
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        for(unsigned i=0;i<LONG_SOURCE_CARD_SIDE;i++) {
-            stage_side_aram[i]=snd_mem_malloc(long_source_aram_bytes(i));
-            if(!stage_side_aram[i]) goto fail;
-        }
-#else
+#ifndef DOTR_DC_FLYCAST_MONSTER_POOL
         for(unsigned i=0;i<STAGE_RINGS;i++) {
             stage_banks[i].base=snd_mem_malloc(2*stage_ring_frames(i+1));
             if(!stage_banks[i].base) goto fail;
@@ -866,12 +861,7 @@ static int stage_init_worker(void) {
     }
     return 0;
 fail:
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-    for(unsigned i=0;i<LONG_SOURCE_SIDES;i++) if(stage_side_aram[i]) {
-        snd_mem_free(stage_side_aram[i]);
-        stage_side_aram[i]=0;
-    }
-#else
+#ifndef DOTR_DC_FLYCAST_MONSTER_POOL
     for(unsigned i=0;i<STAGE_RINGS;i++) if(stage_banks[i].base) {
         snd_mem_free(stage_banks[i].base);
         stage_banks[i].base=0;
@@ -882,14 +872,17 @@ fail:
 
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
 static int stage_pool_configure(unsigned side,const struct long_source_plan *plan,
-                                uint32_t generation) {
+                                uint32_t generation,uint32_t base) {
     if(plan->count && stage_init_worker()<0) return -1;
     if(!stage_worker_started) return 0;
-    /* The card rings are needed only after the CARD00 sound group loads. */
-    if(side==LONG_SOURCE_CARD_SIDE && plan->count && !stage_side_aram[side]) {
-        stage_side_aram[side]=snd_mem_malloc(long_source_aram_bytes(side));
-        if(!stage_side_aram[side]) return stage_fail(ENOMEM);
+    if(side>=LONG_SOURCE_SYSTEM_SIDE) {
+        if(plan->count && !stage_side_aram[side]) {
+            stage_side_aram[side]=snd_mem_malloc(long_source_aram_bytes(side));
+            if(!stage_side_aram[side]) return stage_fail(ENOMEM);
+        }
+        base=stage_side_aram[side];
     }
+    if(plan->keys && !base) return stage_fail(EINVAL);
     unsigned first=side*LONG_SOURCE_RINGS_PER_SIDE;
     irq_mask_t irq=irq_disable();
     for(unsigned i=0;i<LONG_SOURCE_RINGS_PER_SIDE;i++) {
@@ -899,7 +892,6 @@ static int stage_pool_configure(unsigned side,const struct long_source_plan *pla
             return stage_fail(EBUSY);
         }
     }
-    uint32_t base=stage_side_aram[side];
     unsigned i=0;
     for(unsigned key=0;key<plan->keys;key++) {
         unsigned frames=plan->ring[key].frames;

@@ -54,6 +54,7 @@ void dotr_audio_phase_sample(enum dotr_audio_phase event, int slot, unsigned sta
 }
 #endif
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#include <malloc.h>
 #if !defined(DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE) || !defined(DOTR_DC_FLYCAST_MONSTER_SFX) ||     defined(DOTR_DC_FLYCAST_MONSTER_M168)
 #error Select the pooled worker with the source cache and without the fixed monster profile.
 #endif
@@ -88,9 +89,13 @@ struct bank {
 };
 static struct bank slots[4];
 #ifdef DOTR_DC_FLYCAST_BANK_REUSE
-/* Largest aligned monster payload in the current authored inventory.
- * Assign one arena per side and keep it reserved across bank changes. */
+/* Keep the per-side arena reserved across bank generations. The pooled
+ * layout includes that bank's native waveform and checked PCM rings. */
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+enum { MONSTER_ARENA_BYTES=282336 };
+#else
 enum { MONSTER_ARENA_BYTES=174816 };
+#endif
 static uint32_t monster_arena[2];
 #endif
 static struct {
@@ -108,6 +113,7 @@ static struct {
     spu_transfer_request_t *dma;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     bool waiting_for_primes;
+    uint8_t *compact;
 #endif
 } transfer;
 
@@ -265,6 +271,50 @@ int dotr_sfx_device_begin(unsigned slot,int group,unsigned member) {
     return begin_read(slot,group,member);
 }
 
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+enum { SFB_MAX_SAMPLES=255 };
+
+/* Build an aligned native wave prefix without modifying the original
+ * SFB. Both the source installer and cloud owner still need its bytes. */
+static int compact_wave(const struct dotr_sfx_bank *bank,uint32_t *offsets) {
+    struct {
+        const uint8_t *source;
+        unsigned bytes;
+    } native[SFB_MAX_SAMPLES]={0};
+    for(unsigned i=0;i<bank->samples;i++) offsets[i]=UINT32_MAX;
+    for(unsigned i=0;i<bank->cues;i++) {
+        struct dotr_sfx_cue cue;
+        if(!dotr_sfx_bank_cue(bank,i,&cue)) return 0;
+        if(cue.frames<=LONG_SOURCE_LAST_NATIVE_FRAME) {
+            native[cue.sample].source=cue.adpcm;
+            native[cue.sample].bytes=cue.bytes;
+            continue;
+        }
+        /* Reject any long source left outside the checked CPU plan. */
+        unsigned source=0;
+        while(source<transfer.source_plan.count &&
+              transfer.source_plan.entry[source].sample!=cue.sample) ++source;
+        if(source==transfer.source_plan.count) return 0;
+    }
+    unsigned bytes=0;
+    for(unsigned i=0;i<bank->samples;i++) {
+        if(!native[i].source) continue;
+        offsets[i]=bytes;
+        bytes+=(native[i].bytes+31)&~31u;
+    }
+    if(!bytes) return 0;
+    transfer.compact=memalign(32,bytes);
+    if(!transfer.compact) return 0;
+    for(unsigned i=0;i<bank->samples;i++) {
+        if(!native[i].source) continue;
+        unsigned size=(native[i].bytes+31)&~31u;
+        memcpy(transfer.compact+offsets[i],native[i].source,size);
+    }
+    transfer.bytes=bytes;
+    return 1;
+}
+#endif
+
 static int upload(void) {
     struct dotr_sfx_read *r=&transfer.read;
     struct bank *b=&transfer.bank, *old=&slots[transfer.slot];
@@ -277,6 +327,7 @@ static int upload(void) {
     unsigned start=(32+8*r->bank.cues+16*r->bank.samples+31)&~31u;
     transfer.bytes=r->bytes-start;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    uint32_t offsets[SFB_MAX_SAMPLES];
     if(side==LONG_SOURCE_CARD_SIDE && transfer.source_plan.count) {
         const struct long_source_entry *long_cue=&transfer.source_plan.entry[0];
         unsigned offset=(unsigned)(long_cue->adpcm-r->storage);
@@ -285,6 +336,8 @@ static int upload(void) {
         if(offset<=start || ((offset+long_cue->frames/2+31)&~31u)!=r->bytes)
             return 0;
         transfer.bytes=offset-start;
+    } else if(transfer.source_plan.count) {
+        if(!compact_wave(&r->bank,offsets)) return 0;
     }
 #endif
     b->count=r->bank.cues;
@@ -293,7 +346,11 @@ static int upload(void) {
 #ifdef DOTR_DC_FLYCAST_BANK_REUSE
     if(transfer.slot>=2) {
         unsigned side=transfer.slot-2;
-        if(transfer.bytes>MONSTER_ARENA_BYTES) return 0;
+        unsigned capacity=MONSTER_ARENA_BYTES;
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+        capacity-=transfer.source_plan.ring_bytes;
+#endif
+        if(transfer.bytes>capacity) return 0;
         if(!monster_arena[side]) monster_arena[side]=snd_mem_malloc(MONSTER_ARENA_BYTES);
         b->base=monster_arena[side];
     } else
@@ -312,7 +369,10 @@ static int upload(void) {
         if(!dotr_sfx_bank_cue(&r->bank,i,&c)) return 0;
         unsigned offset=(unsigned)(c.adpcm-(r->storage+start));
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        if(offset>=transfer.bytes) {
+        if(transfer.compact) {
+            offset=offsets[c.sample];
+            if(offset!=UINT32_MAX) b->cues[i].address=b->base+offset;
+        } else if(offset>=transfer.bytes) {
             if(side!=LONG_SOURCE_CARD_SIDE || i!=DOTR_CARD_LONG_CUE ||
                c.sample!=transfer.source_plan.entry[0].sample) return 0;
         } else
@@ -325,9 +385,20 @@ static int upload(void) {
 #endif
         memcpy(b->cues[i].policy,c.policy,6);
     }
-    if(spu_memload_async(b->base,r->storage+start,transfer.bytes,
+    if(spu_memload_async(b->base,
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+                         transfer.compact ? transfer.compact : r->storage+start,
+#else
+                         r->storage+start,
+#endif
+                         transfer.bytes,
                          SPU_TRANSFER_DMA,5000,NULL,NULL,&transfer.dma)<0) return 0;
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA, transfer.slot,
+                           r->bytes+(transfer.compact ? transfer.bytes : 0));
+#else
     dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA, transfer.slot, r->bytes);
+#endif
 #ifdef DOTR_DC_FLYCAST_BANK_REUSE
     /* Once admitted, even a failed DMA can overwrite this view. */
     if(b->base==old->base) discard(old);
@@ -386,10 +457,15 @@ int dotr_sfx_device_poll(void) {
        && !transfer.waiting_for_primes
 #endif
        ) {
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+        uint32_t pcm_base=side<LONG_SOURCE_SYSTEM_SIDE ?
+            transfer.bank.base+MONSTER_ARENA_BYTES-transfer.source_plan.ring_bytes : 0;
+#endif
         if(long_source_install(side,&transfer.source_plan,&transfer.bank.source_generation))
             ok=0;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        else if(stage_pool_configure(side,&transfer.source_plan,transfer.bank.source_generation)<0) {
+        else if(stage_pool_configure(side,&transfer.source_plan,transfer.bank.source_generation,
+                                     pcm_base)<0) {
             long_source_freeze(side);
             ok=0;
         } else if(transfer.source_plan.keys) {
@@ -419,6 +495,9 @@ int dotr_sfx_device_poll(void) {
         transfer.bank.published=1;
         slots[transfer.slot]=transfer.bank;
     } else discard(&transfer.bank);
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    free(transfer.compact);
+#endif
     dotr_sfx_read_drop(&transfer.read);
     dotr_audio_phase_sample(ok ? DOTR_AUDIO_BANK_PUBLISHED : DOTR_AUDIO_BANK_FAILED,
                             transfer.slot, 0);

@@ -9,17 +9,24 @@
 #include "dreamcast/sfx_bank.h"
 
 enum {
-    LONG_SOURCE_SAMPLES = 2,
+    LONG_SOURCE_MONSTER_SAMPLES = 2,
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    LONG_SOURCE_SAMPLES = 4,
+#else
+    LONG_SOURCE_SAMPLES = LONG_SOURCE_MONSTER_SAMPLES,
+#endif
     LONG_SOURCE_BYTES = 106806,
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     LONG_SOURCE_SIDES = 4,
     LONG_SOURCE_SYSTEM_SIDE = 2,
     LONG_SOURCE_CARD_SIDE = 3,
-    LONG_SOURCE_STORAGE_SIDES = LONG_SOURCE_CARD_SIDE,
+    LONG_SOURCE_STORAGE_SIDES = LONG_SOURCE_SYSTEM_SIDE,
+    LONG_SOURCE_SYSTEM_BYTES = 175616,
     LONG_SOURCE_CARD_BYTES = DOTR_CARD_LONG_FRAMES/2,
     LONG_SOURCE_CARD_ARAM = 2*2*8192,
-    LONG_SOURCE_SYSTEM_ARAM = 6*2*8192,
-    LONG_SOURCE_RINGS_PER_SIDE = 10,
+    LONG_SOURCE_SYSTEM_ARAM = 12*2*8192,
+    LONG_SOURCE_MONSTER_RINGS = 10,
+    LONG_SOURCE_RINGS_PER_SIDE = 12,
     LONG_SOURCE_RINGS = LONG_SOURCE_SIDES*LONG_SOURCE_RINGS_PER_SIDE,
     LONG_SOURCE_ARAM_PER_SIDE = 212992,
 #else
@@ -43,7 +50,7 @@ struct long_source_plan {
     struct {
         unsigned sample, frames, copies;
     } ring[LONG_SOURCE_RINGS_PER_SIDE];
-    unsigned keys;
+    unsigned keys, ring_bytes;
 #endif
 };
 
@@ -68,6 +75,7 @@ static struct long_source_side long_sources[LONG_SOURCE_SIDES];
 static uint8_t long_source_storage[LONG_SOURCE_STORAGE_SIDES][LONG_SOURCE_BYTES];
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
 static uint8_t long_source_card_storage[LONG_SOURCE_CARD_BYTES];
+static uint8_t long_source_system_storage[LONG_SOURCE_SYSTEM_BYTES];
 #endif
 
 static int long_source_side_for_slot(unsigned slot) {
@@ -95,17 +103,38 @@ static unsigned long_source_aram_bytes(unsigned side) {
 }
 #endif
 
+static uint8_t *long_source_buffer(unsigned side,unsigned *capacity) {
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    if(side==LONG_SOURCE_SYSTEM_SIDE) {
+        *capacity=sizeof long_source_system_storage;
+        return long_source_system_storage;
+    }
+    if(side==LONG_SOURCE_CARD_SIDE) {
+        *capacity=sizeof long_source_card_storage;
+        return long_source_card_storage;
+    }
+#endif
+    *capacity=LONG_SOURCE_BYTES;
+    return long_source_storage[side];
+}
+
 /* The SFB must already have passed dotr_sfx_bank_open. Keep its read
  * storage live until publication copies the planned ranges. */
 static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
                             bool fixed_bank,struct long_source_plan *out) {
     if(!bank || !bank->image || !out || side>=LONG_SOURCE_SIDES) return EINVAL;
     struct long_source_plan plan={0};
+    unsigned capacity;
+    long_source_buffer(side,&capacity);
+    unsigned limit=LONG_SOURCE_MONSTER_SAMPLES;
     unsigned count=bank->cues;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     const bool system=side==LONG_SOURCE_SYSTEM_SIDE;
     const bool card=side==LONG_SOURCE_CARD_SIDE;
-    if(system) count=fixed_bank ? 2 : 0;
+    if(system) {
+        limit=LONG_SOURCE_SAMPLES;
+        count=fixed_bank ? limit : 0;
+    }
     if(card) count=fixed_bank ? 1 : 0;
 #else
     (void)fixed_bank;
@@ -113,14 +142,15 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
     for(unsigned i=0;i<count;i++) {
         unsigned cue=i;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        if(system) cue=0x22+2*i;
+        if(system) cue=0x22+i;
         if(card) cue=DOTR_CARD_LONG_CUE;
 #endif
         struct dotr_sfx_cue sample;
         if(!dotr_sfx_bank_cue(bank,cue,&sample)) return EINVAL;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        if(system && (cue+1>=bank->cues || sample.frames!=(i ? 87640u : 87920u) ||
-                      sample.policy[3]!=0x20)) return EINVAL;
+        const unsigned system_frames[]={87920,87920,87640,87752};
+        if(system && (sample.frames!=system_frames[i] || sample.policy[3]!=0x20))
+            return EINVAL;
         if(card && (sample.frames!=DOTR_CARD_LONG_FRAMES || sample.policy[3]!=0x10))
             return EINVAL;
 #endif
@@ -153,7 +183,7 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
             }
         }
         if(known) continue;
-        if(plan.count==LONG_SOURCE_SAMPLES || sample.bytes>LONG_SOURCE_BYTES-plan.bytes)
+        if(plan.count==limit || sample.bytes>capacity-plan.bytes)
             return ENOSPC;
         plan.entry[plan.count++]=(struct long_source_entry){
             .adpcm=sample.adpcm,.frames=sample.frames,.sample=sample.sample
@@ -166,7 +196,9 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
         rings+=plan.ring[i].copies;
         bytes+=2*plan.ring[i].frames*plan.ring[i].copies;
     }
-    if(rings>LONG_SOURCE_RINGS_PER_SIDE || bytes>long_source_aram_bytes(side)) return ENOSPC;
+    unsigned max_rings=system ? LONG_SOURCE_RINGS_PER_SIDE : LONG_SOURCE_MONSTER_RINGS;
+    if(rings>max_rings || bytes>long_source_aram_bytes(side)) return ENOSPC;
+    plan.ring_bytes=bytes;
 #endif
     *out=plan;
     return 0;
@@ -197,13 +229,16 @@ static int long_source_freeze(unsigned side) {
 static int long_source_install(unsigned side,const struct long_source_plan *plan,
                                uint32_t *generation) {
     if(side>=LONG_SOURCE_SIDES || !plan || !generation ||
-       plan->count>LONG_SOURCE_SAMPLES || plan->bytes>LONG_SOURCE_BYTES) return EINVAL;
+       plan->count>LONG_SOURCE_SAMPLES) return EINVAL;
+    unsigned capacity;
+    uint8_t *storage=long_source_buffer(side,&capacity);
+    if(plan->bytes>capacity) return EINVAL;
     unsigned size=0;
     for(unsigned i=0;i<plan->count;i++) {
         const struct long_source_entry *source=&plan->entry[i];
         size_t bytes=source->frames/2u;
         if(!source->adpcm || source->frames<=LONG_SOURCE_LAST_NATIVE_FRAME ||
-           (source->frames&1u) || bytes>LONG_SOURCE_BYTES-size)
+           (source->frames&1u) || bytes>capacity-size)
             return EINVAL;
         size+=bytes;
     }
@@ -215,14 +250,6 @@ static int long_source_install(unsigned side,const struct long_source_plan *plan
     if(!idle) return EBUSY;
     if(bank->generation==UINT32_MAX) return EOVERFLOW;
     struct long_source_plan copy=*plan;
-    uint8_t *storage;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-    if(side==LONG_SOURCE_CARD_SIDE) {
-        if(size>sizeof long_source_card_storage) return ENOSPC;
-        storage=long_source_card_storage;
-    } else
-#endif
-        storage=long_source_storage[side];
     unsigned offset=0;
     for(unsigned i=0;i<copy.count;i++) {
         size_t bytes=copy.entry[i].frames/2u;
