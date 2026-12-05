@@ -236,7 +236,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.parts[:2] == ("dreamcast", "math") or path.stem == "card_frame":
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
-        if path == Path("dreamcast/math/model_point.c"):
+        if path in (Path("dreamcast/math/model_point.c"),
+                    Path("dreamcast/math/model_vertex.c")):
             select.append("-O2")
         if path.stem == "card_frame":
             select.append("-DDOTR_SAVE_SPIRAL_ATLAS")
