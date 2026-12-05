@@ -35,8 +35,8 @@ def decode(source):
         raise ValueError("unexpected save spiral source texture")
     codebook = struct.unpack_from("<1024H", data, 28)
     indices = data[2076:]
-    # Upright atlas orientation, whole upper-right cell, including column
-    # 126 at the outer tip. Index and codebook words are both Y-first.
+    # Decode the whole upper-right cell in its stored orientation.
+    # Index and codebook words are both Y-first.
     return tuple(tuple(codebook[4 * indices[morton((x + 96) // 2, y // 2, 6)] +
                                 morton(x % 2, y % 2, 1)]
                        for x in range(SIZE)) for y in range(SIZE))
@@ -65,7 +65,7 @@ def reveal_frames(source):
             distances[x, y] = min(candidates)[1]
 
     # Fade the moving tip over five texels, preserving the source alpha
-    # behind it. The final frame is the decoded source, byte for byte.
+    # behind it. The final frame keeps the full decoded source coverage.
     for stage in range(INTRO_FRAMES):
         front = 1.5 + stage * (length + 1.0) / INTRO_FRAMES
         yield tuple(tuple(
@@ -110,7 +110,11 @@ def pack(frames):
 
 
 def cook(source, output):
-    placements, pixels = pack(tuple(reveal_frames(decode(source))))
+    # The supplied atlas stores the spiral mirrored horizontally. Reveal in
+    # source coordinates, then reflect every frame before computing its crop.
+    frames = tuple(tuple(row[::-1] for row in frame)
+                   for frame in reveal_frames(decode(source)))
+    placements, pixels = pack(frames)
     lines = [
         f"enum {{ save_spiral_width = {ATLAS_SIZE}, save_spiral_height = {ATLAS_SIZE}, "
         f"save_spiral_intro_frames = {INTRO_FRAMES} }};",

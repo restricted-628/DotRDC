@@ -201,7 +201,8 @@ int dotr_card_frame_saving(const dotr_card_frame_t *frame, const dotr_card_windo
     if(elapsed_ms >= growth_ms) {
         enum { rotation_ms = 900 };
         const unsigned spin_ms = (elapsed_ms - growth_ms) % rotation_ms;
-        const uint16_t angle = (uint16_t)(0u - (spin_ms * 65536u) / rotation_ms);
+        /* Positive turns are clockwise with screen Y increasing downwards. */
+        const uint16_t angle = (uint16_t)((spin_ms * 65536u) / rotation_ms);
         const shz_sincos_t turn = shz_sincosu16(angle);
         const shz_complex_t corner = shz_cmulf(shz_cinitf(left, top),
                                               shz_cinitf(turn.cos, turn.sin));
