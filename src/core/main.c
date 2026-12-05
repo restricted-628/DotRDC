@@ -7,6 +7,9 @@
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/file_disc.h"
+#ifdef DOTR_DCO_SHARED_WINDOW
+#include "shared_effect_window.h"
+#endif
 #endif
 
 #ifdef DOTR_DREAMCAST
@@ -303,6 +306,9 @@ typedef union {
 /* Draws a frame: the 3D scene, the overlays, soft focus, then swaps the buffers. */
 void Main_Draw(void) {
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DCO_SHARED_WINDOW
+    dotr_shared_effect_draw_scope(1);
+#endif
     dotr_card_popups_t popups={0};
     dotr_title_state_t title={0};
     int mode = SzGame_GetMode(1);
@@ -343,6 +349,9 @@ void Main_Draw(void) {
     }
     SzFade_DispAll();
     if (loading_mode && loading.draw_atlas) dotr_game_loading_advance();
+#ifdef DOTR_DCO_SHARED_WINDOW
+    dotr_shared_effect_draw_scope(0);
+#endif
 #else
     extern s32 SzGame_InqAutoBlur();
     extern s32 SzText_InitClutManage();

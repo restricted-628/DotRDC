@@ -14,6 +14,9 @@ extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
 #ifdef DOTR_DCO_STOCK_PILOT
 #include "dreamcast/campaign_effect_draw.h"
 #include "stock_scheduler.h"
+#ifdef DOTR_DCO_SHARED_WINDOW
+#include "shared_effect_window.h"
+#endif
 #include <errno.h>
 #endif
 /* Battle/campaign scratch is shared; common and monster slots are distinct.
@@ -208,6 +211,12 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
 
 #ifdef DOTR_DCO_STOCK_PILOT
     if (!dotr_pilot_has_member(kind, card)) return 0;
+#ifdef DOTR_DCO_SHARED_WINDOW
+    /* Only the authored prepare route may do optical I/O. Entry and draw
+     * borrow a verified RAM record by selector. */
+    if (mode == 0 && dotr_shared_effect_prefetch(kind, card) < 0)
+        return 0;
+#endif
 #endif
     scan = MODULES_AS(Entry_001F3910);
     for (i = 0; i < 32L; i++, scan++) {
@@ -250,12 +259,17 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
     if (index < 32L) {
 #ifdef DOTR_DCO_STOCK_PILOT
         if (mode != 0) return 0;
-        /* Only the independent authored cue is prefetched. Executable bytes
-         * are admitted by the owner at start, directly from CMODULE.AFS. */
+        /* Cue data stays separately owned. B/M have no common card cue. */
         if (entry->resource) SzMem_Free(entry->resource);
         entry->resource = 0;
         entry->kind = kind;
         entry->card = card;
+#ifdef DOTR_DCO_SHARED_WINDOW
+        if (kind != 0) {
+            entry->state = 2;
+            return (s32)entry;
+        }
+#endif
         entry->state = 1;
         extern u8 D_002CFBCF[];
         func_0019B648(path, (const char *)D_002CFBCF, SzFile_GetEnv((s32)D_002CFBC6));
@@ -688,6 +702,9 @@ void SzEffect_Draw(s32 group) {
 
     links = STATE_AS(State_001F40D0).links;
     entry = SLOTS_AS(Entry_001F40D0);
+#ifdef DOTR_DCO_SHARED_WINDOW
+    dotr_shared_effect_draw_scope(1);
+#endif
 #ifdef DOTR_DCO_STOCK_PILOT
     dotr_pilot_service_closes();
 #endif
@@ -881,6 +898,9 @@ void SzEffect_Draw(s32 group) {
     RhGeom_PopMatrix();
 #ifdef DOTR_DCO_STOCK_PILOT
     dotr_pilot_service_closes();
+#ifdef DOTR_DCO_SHARED_WINDOW
+    dotr_shared_effect_draw_scope(0);
+#endif
     return capture_status;
 #endif
 }
@@ -945,9 +965,9 @@ EE_STATE_DECL(extern Dispatch_001F4900 effectKindTable_2[];) /* original: gSzEff
 EE_STATE_DECL(extern s32 D_00292FF8[];)
 
 #ifdef DOTR_DCO_STOCK_PILOT
-static void pilot_trim_cue(unsigned card) {
-    if (SzEffect_IsUse2(0, card)) return;
-    Entry_001F3910 *cue = (void *)SzEffect_GetModuleInfo(0, card);
+static void pilot_trim_cue(unsigned group, unsigned card) {
+    if (SzEffect_IsUse2(group, card)) return;
+    Entry_001F3910 *cue = (void *)SzEffect_GetModuleInfo(group, card);
     if (cue && cue->state == 2) cue->state = 3;
 }
 #endif
@@ -974,11 +994,22 @@ s32 SzEffect_EntryCallback(s32 kind, s32 card, s32 mode, s32 from, s32 target, s
 #ifdef DOTR_DCO_STOCK_PILOT
     if (!dotr_effect_valid_selector(kind, card)) return -1;
     if (!dotr_pilot_has_member(kind, card)) dotr_pilot_fault(kind, card, -ENOTSUP);
+#ifdef DOTR_DCO_SHARED_WINDOW
+    if ((kind == 1 && SzEffect_IsUse2(1, -1)) ||
+        dotr_shared_effect_can_start(kind, card) < 0)
+        return -1;
+    Entry_001F3910 *cue = (void *)SzEffect_LoadModule(kind, card, 1, NULL);
+#else
     Entry_001F3910 *cue = (void *)SzEffect_LoadModule(kind, card, 0, NULL);
+#endif
     if (!cue || cue->state == 1) return -1;
     for (index = 0; index < 24; ++index, ++slot) {
         if (slot->state || dotr_pilot_is_owned(index)) continue;
+#ifdef DOTR_DCO_SHARED_WINDOW
+        int status = dotr_shared_begin(index, kind, card, work_for_slot(kind,index));
+#else
         int status = dotr_pilot_begin(index, card, work_for_slot(kind,index));
+#endif
         if (status == -EBUSY || status == -EAGAIN) return -1;
         if (status) dotr_pilot_fault(kind, card, status);
         SzEffect_SetTarget(from);
