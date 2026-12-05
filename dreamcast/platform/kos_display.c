@@ -375,10 +375,16 @@ int dotr_native_fade(const dotr_fade_color_t *color) {
         pending_boot.fades[pending_boot.fade_count++] = *color;
         return 0;
     }
-    if(!color || pending_color || color->opacity>128)
+    if(!color || color->opacity>128)
         return reject(ENOTSUP);
-    /* For this admitted scene the draw target starts black with no layers.
-     * Black blended onto black is exact at every authored opacity. */
+    /* The empty boot frame may carry both transition fades. Black over
+     * an already black target leaves the same solid result. */
+    if(pending_color) {
+        if(recording == FRAME_BOOT && pending_color == 0xff000000 &&
+           !color->red && !color->green && !color->blue)
+            return 0;
+        return reject(ENOTSUP);
+    }
     if(color->opacity<128 && (color->red || color->green || color->blue))
         return reject(ENOTSUP);
     if((color->red!=0 && color->red!=255) || (color->green!=0 && color->green!=255) ||
