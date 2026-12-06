@@ -18,6 +18,9 @@
 #include <malloc.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef DOTR_OPENING_PACKET_TRACE
+#include <stdio.h>
+#endif
 
 enum {
     OPENING_BANKS = 3,
@@ -52,7 +55,7 @@ typedef struct {
     const dotr_campaign_choice_materials_t *choices;
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
     unsigned effects;
-    uint8_t *packets;
+    uint8_t *replay_packets;
     bool held;
 } opening_frame_t;
 
@@ -72,8 +75,9 @@ typedef struct {
     dotr_campaign_speaker_label_t speaker_labels[2];
     dotr_practice_model_work_t work;
     void *model_scratch;
+    uint8_t *packet_scratch;
     opening_frame_t frames[OPENING_BANKS];
-    opening_frame_t *pending;
+    opening_frame_t *pending, *scratch_frame;
     unsigned preparation;
     uint32_t observed;
     int listener, failure;
@@ -81,6 +85,18 @@ typedef struct {
     _Alignas(32) uint8_t staging[DOTR_MODEL_READ_BYTES];
 } opening_world_t;
 static opening_world_t world;
+
+#ifdef DOTR_OPENING_PACKET_TRACE
+static void trace_packets(const char *phase, size_t bytes) {
+    static unsigned receipts;
+    if(receipts++ >= 12)
+        return;
+    const struct mallinfo heap = mallinfo();
+    printf("DotR opening packets: %s bytes=%u heap=%u used=%u free=%u\n", phase,
+           (unsigned)bytes, (unsigned)heap.arena, (unsigned)heap.uordblks,
+           (unsigned)heap.fordblks);
+}
+#endif
 
 void dotr_campaign_opening_request_narration(void) {
     world.narration_requested = true;
@@ -218,6 +234,47 @@ static int face_ready(void *context, unsigned resource) {
     return resource >= 1 && resource <= 2 && assets->faces[resource-1].resource == resource ? 0 : -ENOTSUP;
 }
 
+/* Only the newest frame uses the full capture workspace. Before its next
+ * write, move any still-replayable frame to an exact, 32-byte-aligned
+ * snapshot. The display owner keeps that frame (and its media loans) until
+ * it releases the bank; neither scene ticks nor display tickets are changed. */
+static int preserve_scratch_frame(void) {
+    opening_frame_t *frame = world.scratch_frame;
+    if(!frame)
+        return 0;
+    size_t bytes = 0;
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+        const dotr_world_span_t *span = &frame->spans[i];
+        if(!span->bytes)
+            continue;
+        const uintptr_t offset = (uintptr_t)span->packets - (uintptr_t)world.packet_scratch;
+        if(((offset | span->bytes) & 31u) || offset > PACKET_BYTES ||
+           span->bytes > PACKET_BYTES - offset || span->bytes > PACKET_BYTES - bytes)
+            return -EPROTO;
+        bytes += span->bytes;
+    }
+    uint8_t *snapshot = bytes ? memalign(32, bytes) : NULL;
+#ifdef DOTR_OPENING_PACKET_TRACE
+    trace_packets(bytes && !snapshot ? "replay refused" : "replay", bytes);
+#endif
+    if(bytes && !snapshot)
+        return -ENOMEM;
+    uint8_t *dest = snapshot;
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+        dotr_world_span_t *span = &frame->spans[i];
+        if(!span->bytes) {
+            span->packets = NULL;
+            continue;
+        }
+        memcpy(dest, span->packets, span->bytes);
+        span->packets = dest;
+        dest += span->bytes;
+    }
+    frame->replay_packets = snapshot;
+    world.scratch_frame = NULL;
+    return 0;
+}
+
 static void release(const void *handle) {
     opening_frame_t *frame = (opening_frame_t *)handle;
     if(frame->choice) (void)dotr_campaign_choice_media_release(&world.choice, frame->choice);
@@ -225,6 +282,10 @@ static void release(const void *handle) {
     if(frame->dialogue) (void)dotr_campaign_dialogue_release(&world.dialogue, frame->dialogue);
     if(frame->windows) (void)dotr_duel_windows_release(&world.windows.assets, frame->windows);
     if(frame->assets.stone.lease) (void)dotr_campaign_stone_entry_release(&world.stone, frame->assets.stone.lease);
+    if(world.scratch_frame == frame)
+        world.scratch_frame = NULL;
+    free(frame->replay_packets);
+    frame->replay_packets = NULL;
     frame->held = false;
 }
 
@@ -232,20 +293,27 @@ static int first_capture(opening_frame_t *frame) {
     int status = dotr_campaign_effects_check();
     if(status < 0)
         return status;
-    uint8_t *packets = frame->packets;
-    if(!packets) {
-        packets = memalign(32, PACKET_BYTES);
-        if(!packets)
+    status = preserve_scratch_frame();
+    if(status < 0)
+        return status;
+    if(!world.packet_scratch) {
+        world.packet_scratch = memalign(32, PACKET_BYTES);
+#ifdef DOTR_OPENING_PACKET_TRACE
+        trace_packets(world.packet_scratch ? "scratch" : "scratch refused", PACKET_BYTES);
+#endif
+        if(!world.packet_scratch)
             return -ENOMEM;
     }
+    uint8_t *packets = world.packet_scratch;
     *frame = (opening_frame_t){
-        .medium = current_medium(&world), .packets = packets, .held = true,
+        .medium = current_medium(&world), .held = true,
         .base = {
             .opaque = {packets, OPAQUE_BYTES, 0},
             .cutout = {packets + OPAQUE_BYTES, CUTOUT_BYTES, 0},
             .ordered = {packets + OPAQUE_BYTES + CUTOUT_BYTES, FIELD_BYTES, 0},
         },
     };
+    world.scratch_frame = frame;
     status = dotr_campaign_stone_entry_acquire(&world.stone, frame->medium, &frame->assets);
     if(status == 0) status = model_work(&world, &frame->assets.stone);
     if(status == 0) status = dotr_campaign_opening_capture(&frame->base, frame->assets.stone.models, &world.work);
@@ -302,7 +370,7 @@ static int finish_capture(opening_frame_t *frame) {
                 return status;
         }
     }
-    uint8_t *packets = frame->packets + OPAQUE_BYTES + CUTOUT_BYTES + FIELD_BYTES;
+    uint8_t *packets = world.packet_scratch + OPAQUE_BYTES + CUTOUT_BYTES + FIELD_BYTES;
     dotr_field_packet_buffer_t ui = {packets, UI_BYTES, 0};
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     status = dotr_campaign_departure_panels_append(&world.departure_panels, frame->medium, after, &ui);
@@ -470,6 +538,9 @@ static int close_world(void) {
         release(world.pending);
         world.pending = NULL;
     }
+    for(unsigned i = 0; i < OPENING_BANKS; ++i)
+        if(world.frames[i].held)
+            return -EAGAIN;
     int status = 0;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     status = dotr_campaign_starter_media_close(&world.starter);
@@ -487,8 +558,7 @@ static int close_world(void) {
         return errno ? -errno : -EIO;
     for(unsigned i = 0; i < 2; ++i)
         pvr_txr_surface_release(&world.speaker_surfaces[i]);
-    for(unsigned i = 0; i < OPENING_BANKS; ++i)
-        free(world.frames[i].packets);
+    free(world.packet_scratch);
     free(world.model_scratch);
     memset(&world, 0, sizeof(world));
     (void)dotr_campaign_opening_mode_install(NULL);
