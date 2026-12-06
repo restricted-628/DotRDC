@@ -95,15 +95,16 @@ static int retire_bgm_worker(void) {
     return 0;
 }
 
-static int step_bgm_worker(void) {
+static int step_bgm_worker(uint64_t deadline, int *status) {
     /* The reader runs only while the worker owns its slice. The old slice
        has been collected before this game-thread file-cache refill. */
-    if(dotr_adx_input_refill(&borrowed.input,borrowed.generation)<0 ||
-       dotr_media_request(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation)<0)
+    if(dotr_adx_input_refill(&borrowed.input,borrowed.generation)<0)
         return -1;
-    const uint64_t deadline=timer_ms_gettime64()+2000;
-    int status;
-    while(dotr_media_take(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation,&status)<0) {
+    if(borrowed.input.pending)
+        return 1;
+    if(dotr_media_request(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation)<0)
+        return -1;
+    while(dotr_media_take(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation,status)<0) {
         if(errno!=EAGAIN)
             return -1;
         if(timer_ms_gettime64()>=deadline) {
@@ -112,9 +113,25 @@ static int step_bgm_worker(void) {
         }
         thd_pass();
     }
-    if(status==KOSDEC_ADX_BAD_ARGUMENT) {
+    if(*status==KOSDEC_ADX_BAD_ARGUMENT) {
         errno=EPROTO;
         return -1;
+    }
+    return 0;
+}
+
+static int service_bgm_producer(void) {
+    /* Four 1024-frame slices cover half the sound ring. Allow two
+       additional slices for short input windows and loop boundaries. */
+    const uint64_t deadline=timer_ms_gettime64()+2000;
+    for(unsigned slice=0;slice<6;++slice) {
+        int status;
+        int step=step_bgm_worker(deadline,&status);
+        if(step<0)
+            return -1;
+        if(step>0 || (status!=KOSDEC_ADX_MORE &&
+                      (status!=KOSDEC_ADX_NEED_INPUT || !borrowed.input.pending)))
+            break;
     }
     return 0;
 }
@@ -382,7 +399,7 @@ void dotr_bgm_watch(int *w) {
     }
     if(!music.bound || music.status.stopped) return;
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    if(step_bgm_worker()<0)
+    if(service_bgm_producer()<0)
         goto error;
 #endif
     if((w[0x7f]&2) && !music.requested) {
