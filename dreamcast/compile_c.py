@@ -49,8 +49,11 @@ def run():
                         help="select the typed Practice effects and checked supplemental asset directory")
     parser.add_argument("--vmu-file-picker", action="store_true",
                         help="validate ordinary Save/Load with the private VMU text pack; not a stock selection")
-    parser.add_argument("--compare-direct-card-atlas", action="store_true",
-                        help="select explicit direct GD→VRAM atlas comparison instead of staged")
+    atlas = parser.add_mutually_exclusive_group()
+    atlas.add_argument("--compare-direct-card-atlas", action="store_true",
+                       help="use direct GD→VRAM for the card atlas (now the default)")
+    atlas.add_argument("--compare-staged-card-atlas", action="store_true",
+                       help="diagnostic: stage the card atlas in RAM instead of direct GD→VRAM")
     parser.add_argument("--rose-assets", nargs=2, type=Path, metavar=("MANIFEST", "TROSES_BIN"),
                         help="compile the checked title rose mesh helper with its exact private inputs")
     parser.add_argument("--title-scene", nargs=4, type=Path,
@@ -119,8 +122,8 @@ def run():
         parser.error("supply the pinned SH4ZAM include root with --sh4zam-headers")
     if bool(args.kos_base) != bool(args.native_assets):
         parser.error("--kos-base requires --native-assets, and vice versa")
-    if args.compare_direct_card_atlas and not args.native_assets:
-        parser.error("--compare-direct-card-atlas requires --native-assets")
+    if (args.compare_direct_card_atlas or args.compare_staged_card_atlas) and not args.native_assets:
+        parser.error("card atlas comparisons require --native-assets")
     if args.kos_base and not (args.rose_assets and args.title_scene):
         parser.error("--kos-base requires --rose-assets and --title-scene")
     if (args.rose_assets or args.title_scene) and not args.native_assets:
@@ -185,7 +188,7 @@ def run():
     sectl = None
     if args.kos_base:
         native_scene, native_sources = build_native_components(
-            ROOT, args.kos_base, cc, dest, args.native_assets, args.compare_direct_card_atlas,
+            ROOT, args.kos_base, cc, dest, args.native_assets, not args.compare_staged_card_atlas,
             args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc,
             vmu_picker=args.vmu_file_picker, campaign_opening=args.campaign_opening_assets,
             first_practice=args.first_practice_assets, practice_effect_assets=args.practice_effect_assets,

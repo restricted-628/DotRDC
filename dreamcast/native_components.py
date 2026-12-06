@@ -237,7 +237,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     objects = []
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
-        select = ["-DDOTR_COMPARE_DIRECT_CARD_ATLAS=1"] if direct and path.stem == "boot_card_room" else []
+        select = ["-DDOTR_COMPARE_STAGED_CARD_ATLAS=1"] if not direct and path.stem == "boot_card_room" else []
         if vmu_picker and path.stem == "boot_card_room":
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.parts[:2] == ("dreamcast", "math") or path.stem == "card_frame":
@@ -261,7 +261,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 select.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
-    return dict(objects=objects, atlas_route="direct-comparison" if direct else "staged",
+    return dict(objects=objects, atlas_route="direct" if direct else "staged-comparison",
                 vmu_file_picker=vmu_picker,
                 campaign_opening=opening_sha if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,

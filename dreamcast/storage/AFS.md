@@ -37,8 +37,11 @@ prove every game request has been converted.
 Generate bindings from verified manifests: original request identity to the
 new named AFS and exact member/range. Do not reuse an original MRG byte offset
 as an AFS offset or mechanically rename a legacy read. Load only the selected
-range with the current named-file/media ownership. Keep the staged path and
-reserve direct VRAM transfers for valid, unsampled, sector-aligned destinations.
+range with the current named-file/media ownership. Read GPU-ready texture
+sectors directly into their final unsampled VRAM allocation, including ranges
+inside cooked archives. Keep CPU staging for data that needs decoding or
+composition, not merely because the texture lives in an archive. The boot
+card-frame atlas uses direct DMA by default; its staged comparison is explicit.
 Publish assets only after transfer and validation; retain PVR backing until
 matching render completion. Preserve the authored loading screen, fade and
 independent incoming-scene readiness. A release image must reject all original

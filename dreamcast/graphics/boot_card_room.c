@@ -135,9 +135,8 @@ static int prepare(const dotr_vmu_layer_t *layer) {
     int status = open_room();
     if(status < 0) return status;
     if(!room->scene.frame.atlas.vram) {
-        /* Select one transport for the lifetime of this reservation. The
-         * comparison build surfaces terminal direct-transfer errors intact. */
-#if defined(DOTR_COMPARE_DIRECT_CARD_ATLAS) && DOTR_COMPARE_DIRECT_CARD_ATLAS
+        /* One writer per reservation; never retry a direct error via staging. */
+#if !defined(DOTR_COMPARE_STAGED_CARD_ATLAS) || !DOTR_COMPARE_STAGED_CARD_ATLAS
         status = dotr_card_frame_read(&room->atlas, &room->scene, room->medium);
         void (*progress)(void) = thd_pass;
 #else

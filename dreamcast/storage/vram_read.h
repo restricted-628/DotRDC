@@ -7,6 +7,7 @@ typedef struct {
     void *request;
     void *destination;
     size_t bytes;
+    size_t file_bytes;
     int fd;
     int cancelled;
 } dotr_vram_read_t;
@@ -19,6 +20,13 @@ typedef int (*dotr_vram_verify_t)(const void *destination);
  * and separately retires every render ticket before releasing the surface. */
 int dotr_vram_read_begin(dotr_vram_read_t *read, const char *path,
                          void *vram, size_t bytes, size_t capacity);
+
+/* For cooked archive members: offset and bytes are whole sectors within the
+ * exact named file. capacity starts at vram (not the start of its parent
+ * allocation). Never round up into the next member or surface. */
+int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path,
+                               size_t file_bytes, size_t offset, void *vram,
+                               size_t bytes, size_t capacity);
 
 /* Zero publishes the complete transfer. An optional verifier runs after
  * request destruction, with the file still open for the final media check.
