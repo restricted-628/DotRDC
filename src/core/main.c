@@ -8,6 +8,7 @@
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/file_disc.h"
+#include <errno.h>
 #ifdef DOTR_DCO_SHARED_WINDOW
 #include "shared_effect_window.h"
 #endif
@@ -17,7 +18,6 @@
 #include "dreamcast/bgm_workers.h"
 #include "dreamcast/movie_workers.h"
 #include <stdbool.h>
-#include <errno.h>
 
 static struct dotr_media_executor *game_media;
 static bool game_media_closing;
@@ -282,11 +282,19 @@ void Main_Term(void) {
 #endif
 }
 
+#ifdef DOTR_DREAMCAST
+static bool loading_draw_pending;
+#endif
+
 /* The main loop: one game frame per pass. */
 void Main_Loop(void) {
     RhBase_SetVSyncCallback(SzEffect_StoneProc);
     for (;;) {
-        if (SzGame_GetMode(1) == 1) {
+        if (SzGame_GetMode(1) == 1
+#ifdef DOTR_DREAMCAST
+            && !loading_draw_pending
+#endif
+        ) {
             lMain_LoadModel();
         }
         Main_LoopProc();
@@ -298,7 +306,26 @@ void Main_LoopProc(void) {
     SzPad_Status();
     SzSound_VSync();
     SzFile_DoRequest();
+#ifdef DOTR_DREAMCAST
+    if (!loading_draw_pending)
+        SzGame_ModeAct();
+    dotr_loading_layer_t loading;
+    const bool needs_atlas = loading_draw_pending ||
+        (dotr_game_cold_loading(&loading) > 0 && loading.draw_atlas);
+    const int atlas_status = dotr_loading_atlas_service(needs_atlas || SzGame_GetMode(1) == 10);
+    if (needs_atlas && atlas_status == -EAGAIN) {
+        /* Keep the last completed scanout and hold this draw. The next
+         * outer pass services the normal audio and file owners once. */
+        loading_draw_pending = true;
+        dotr_native_loading_idle_wait();
+        return;
+    }
+    if (needs_atlas && atlas_status < 0)
+        dotr_native_unsupported("loading atlas");
+    loading_draw_pending = false;
+#else
     SzGame_ModeAct();
+#endif
     SzView_DoRequest(-1, -1);
     SzDuel_DoUnitRequest();
     Main_Draw();

@@ -256,6 +256,10 @@ int dotr_native_loading_record(const dotr_loading_layer_t *layer) {
     return 0;
 }
 
+void dotr_native_loading_idle_wait(void) {
+    vid_waitvbl();
+}
+
 int dotr_native_world_install(const dotr_native_world_renderer_t *renderer) {
     if(native_active || texture || faulted || close_phase != OPEN)
         return reject(EBUSY);
@@ -951,6 +955,8 @@ int dotr_display_close(void) {
     }
     if(close_phase==CLOSE_LOADING) {
         int rc=dotr_loading_room_close();
+        if(rc<0) return reject(-rc);
+        rc=dotr_loading_atlas_close();
         if(rc<0) return reject(-rc);
         close_phase=CLOSE_WORLD;
     }

@@ -23,6 +23,11 @@ void dotr_game_loading_advance(void);
 int dotr_game_cold_loading(dotr_loading_layer_t *layer);
 int dotr_native_loading_record(const dotr_loading_layer_t *layer);
 
+/* Advance the private atlas writer from the outer game loop. Starting it
+ * on the title lets the first loading draw bind only retired VRAM bytes. */
+int dotr_loading_atlas_service(bool start);
+void dotr_native_loading_idle_wait(void);
+
 typedef struct {
     dotr_loading_layer_t layer;
     unsigned fade_count;

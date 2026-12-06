@@ -9,4 +9,6 @@ int dotr_loading_room_present(const dotr_loading_frame_t *frame, pvr_ptr_t scano
                               pvr_render_ticket_t *ticket);
 int dotr_loading_room_retire(void);
 int dotr_loading_room_close(void);
+/* Call during display shutdown after the loading room has drained. */
+int dotr_loading_atlas_close(void);
 #endif
