@@ -5,6 +5,7 @@
 #include "duel_player_panel_draw.h"
 #include "duel_leader_base_draw.h"
 #include "duel_hud_io.h"
+#include "vram_read.h"
 
 enum {
     DOTR_DUEL_FX_SURFACE_CLASH,
@@ -31,11 +32,13 @@ typedef struct {
 typedef struct {
     dotr_duel_window_assets_t assets;
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     void *staging;
     uint32_t transfer, generation, medium;
-    unsigned chunk;
+    unsigned chunk, glow_member;
+    pvr_ptr_t spark_backing, radial_backing;
     int failure;
-    bool closing, cancel_requested, reader_leased;
+    bool closing, cancel_requested, reader_leased, spark_palette_ready;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
     bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
     bool with_activation, activation_palette_active, reveal_palette_active;

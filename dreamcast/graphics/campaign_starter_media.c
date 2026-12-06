@@ -1,5 +1,6 @@
 #include "campaign_starter_media.h"
 #include "gallery_window.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <string.h>
@@ -68,8 +69,7 @@ static int prepare_card(dotr_campaign_starter_media_t *owner, void *staging,
                                     PVR_LIST_TR_POLY, false);
 }
 
-static int prepare_label(dotr_campaign_starter_media_t *owner, void *staging, size_t capacity,
-                         unsigned palette, dotr_model_verify_t verify) {
+static int prepare_label(dotr_campaign_starter_media_t *owner, unsigned palette) {
     const unsigned slot = owner->next_label;
     dotr_campaign_starter_tile_t *label = &owner->labels[slot];
     static const uint16_t messages[DOTR_STARTER_LABELS] = {
@@ -94,35 +94,24 @@ static int prepare_label(dotr_campaign_starter_media_t *owner, void *staging, si
         if(status < 0)
             return status;
     }
-    if(!owner->transfer) {
-        const int status = message ?
-            dotr_campaign_label_begin(&owner->reader, message, staging, capacity, verify, &owner->transfer) :
-            dotr_model_begin(&owner->reader, "UI/CAMSTAT.AFS", STARTER_STATS_FILE_BYTES,
-                             &asset->extent, staging, capacity, verify, &owner->transfer);
-        if(status < 0)
-            return status;
-    }
-    int status = dotr_model_poll(&owner->reader, owner->transfer);
-    if(status < 0)
-        return status;
-    const void *data;
-    size_t bytes;
-    status = dotr_model_acquire(&owner->reader, owner->transfer, &data, &bytes);
-    if(status < 0)
-        return status;
     pvr_txr_surface_t *surface = &owner->label_surfaces[slot];
-    if(bytes != label->shape.width * label->shape.height / 2)
-        status = -EBADMSG;
-    else if(pvr_txr_surface_alloc(surface, label->shape.width, label->shape.height,
-                                  PVR_TXR_SURFACE_PAL4BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0 ||
-            pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
-        status = errno ? -errno : -EIO;
+    pvr_ptr_t *backing = &owner->label_backing[slot];
+    int status;
+    if(message) {
+        status = dotr_campaign_label_read(&owner->direct, message, surface, backing);
+    } else {
+        if(!surface->vram) {
+            status = dotr_ready_texture_alloc(surface, backing, label->shape.width, label->shape.height,
+                                               PVR_TXR_SURFACE_PAL4BPP, &asset->extent);
+            if(status < 0)
+                return status;
+        }
+        status = dotr_ready_texture_step(&owner->direct, "/cd/UI/CAMSTAT.AFS", STARTER_STATS_FILE_BYTES,
+                                          &asset->extent, surface, 0);
+    }
     if(status == 0)
         dotr_campaign_label_bind(&label->header, surface, palette);
-    const int retired = dotr_model_release(&owner->reader, owner->transfer);
-    if(retired == 0)
-        owner->transfer = 0;
-    return retired < 0 ? retired : status;
+    return status;
 }
 
 int dotr_campaign_starter_stats_materials(const dotr_campaign_starter_media_t *owner,
@@ -193,7 +182,7 @@ int dotr_campaign_starter_media_prepare(dotr_campaign_starter_media_t *owner,
         ++owner->next;
     }
     while(owner->next_label < DOTR_STARTER_LABELS) {
-        const int status = prepare_label(owner, staging, capacity, palette, verify);
+        const int status = prepare_label(owner, palette);
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
         ++owner->next_label;
@@ -206,6 +195,9 @@ int dotr_campaign_starter_media_close(dotr_campaign_starter_media_t *owner) {
         return -EINVAL;
     if(!owner->medium)
         return 0;
+    const int drained = dotr_ready_texture_drain(&owner->direct);
+    if(drained < 0)
+        return drained;
     if(owner->transfer) {
         int status;
         if(owner->reader.leased) {
@@ -230,8 +222,7 @@ int dotr_campaign_starter_media_close(dotr_campaign_starter_media_t *owner) {
     const int status = dotr_duel_field_card_close(&owner->cards);
     if(status == 0) {
         for(unsigned i = 0; i < DOTR_STARTER_LABELS; ++i)
-            if(owner->label_surfaces[i].vram)
-                pvr_txr_surface_release(&owner->label_surfaces[i]);
+            dotr_ready_texture_release(&owner->label_surfaces[i], &owner->label_backing[i]);
         memset(owner, 0, sizeof(*owner));
     }
     return status;

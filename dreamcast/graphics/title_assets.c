@@ -32,17 +32,62 @@ static int loading(const dotr_title_assets_t *owner, uint64_t generation, uint32
     return owner->state == LOADING ? 0 : -EBUSY;
 }
 
+static int check_slice(dotr_title_assets_t *owner, uint64_t generation, uint32_t medium,
+                       unsigned member, size_t offset, size_t bytes, size_t *length) {
+    const int status=loading(owner,generation,medium);
+    if(status<0) return status;
+    if(!bytes || (bytes&2047u) || member>DOTR_TITLE_SURFACES ||
+       member!=owner->member || offset!=owner->offset)
+        return -EINVAL;
+    *length=member ? (size_t)sizes[member-1][0]*sizes[member-1][1] : sizeof(owner->palette);
+    return offset>*length || bytes>*length-offset ? -ERANGE : 0;
+}
+
+static void receive(dotr_title_assets_t *owner,size_t bytes,size_t length) {
+    owner->offset+=bytes;
+    if(owner->offset==length) {
+        ++owner->member;
+        owner->offset=0;
+    }
+}
+
+int dotr_title_assets_target(dotr_title_assets_t *owner,uint64_t generation,uint32_t medium,
+                             unsigned member,size_t offset,size_t bytes,void **target,size_t *capacity) {
+    size_t length;
+    int status=check_slice(owner,generation,medium,member,offset,bytes,&length);
+    if(status<0) return status;
+    if(!member || !target || !capacity) return -EINVAL;
+    pvr_txr_surface_t *surface=&owner->surfaces[member-1];
+    if(!surface->vram) {
+        if(offset) return -ENODATA;
+        if(pvr_txr_surface_alloc(surface,sizes[member-1][0],sizes[member-1][1],
+           PVR_TXR_SURFACE_PAL8BPP,PVR_TXR_SURFACE_TWIDDLED,false)<0)
+            return device_error();
+    }
+    if(surface->capacity<length) return -ENOSPC;
+    *target=(uint8_t *)surface->vram+offset;
+    *capacity=length-offset;
+    return 0;
+}
+
+int dotr_title_assets_received(dotr_title_assets_t *owner,uint64_t generation,uint32_t medium,
+                               unsigned member,size_t offset,size_t bytes) {
+    size_t length;
+    const int status=check_slice(owner,generation,medium,member,offset,bytes,&length);
+    if(status<0) return status;
+    if(!member || !owner->surfaces[member-1].vram) return -EINVAL;
+    receive(owner,bytes,length);
+    return 0;
+}
+
 int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
                             uint32_t current_medium, unsigned member, size_t member_offset,
                             const void *data, size_t bytes) {
-    int status = loading(owner, generation, current_medium);
+    size_t length;
+    int status=check_slice(owner,generation,current_medium,member,member_offset,bytes,&length);
     if(status < 0) return status;
-    if(!data || ((uintptr_t)data & 31u) || !bytes || (bytes & 2047u) ||
-       member > DOTR_TITLE_SURFACES || member != owner->member || member_offset != owner->offset)
+    if(!data || ((uintptr_t)data & 31u))
         return -EINVAL;
-    size_t length = sizeof(owner->palette);
-    if(member) length = (size_t)sizes[member-1][0] * sizes[member-1][1];
-    if(bytes > length - member_offset) return -ERANGE;
     if(!member) {
         memcpy(owner->palette, data, bytes);
     } else {
@@ -66,11 +111,7 @@ int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
             return status;
         }
     }
-    owner->offset += bytes;
-    if(owner->offset == length) {
-        ++owner->member;
-        owner->offset = 0;
-    }
+    receive(owner,bytes,length);
     return 0;
 }
 

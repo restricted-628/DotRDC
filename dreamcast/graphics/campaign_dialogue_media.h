@@ -1,6 +1,8 @@
 #ifndef DOTR_CAMPAIGN_DIALOGUE_MEDIA_H
 #define DOTR_CAMPAIGN_DIALOGUE_MEDIA_H
 
+#include "vram_read.h"
+
 #include "dreamcast/campaign_dialogue.h"
 #include "model_range.h"
 #include "retained_field.h"
@@ -39,7 +41,7 @@ typedef struct {
 /* Choice captions use the same authored palette as dialogue. A caller
  * owns the staged buffer and the long-lived surface for each caption. */
 int dotr_campaign_label_shape(unsigned message, dotr_campaign_label_shape_t *shape);
-int dotr_campaign_label_begin(dotr_model_reader_t *reader, unsigned message, void *scratch,
-                               size_t capacity, dotr_model_verify_t verify, uint32_t *generation);
+int dotr_campaign_label_read(dotr_vram_read_t *read, unsigned message,
+                             pvr_txr_surface_t *surface, pvr_ptr_t *backing);
 
 #endif

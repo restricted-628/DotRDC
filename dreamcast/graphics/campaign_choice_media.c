@@ -1,4 +1,5 @@
 #include "campaign_choice_media.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <string.h>
@@ -23,23 +24,6 @@ int dotr_campaign_choice_media_begin(dotr_campaign_choice_media_t *owner, unsign
     return 0;
 }
 
-static int finish_label(dotr_campaign_choice_media_t *owner, const void *data, size_t bytes) {
-    dotr_campaign_label_shape_t shape;
-    const unsigned label = owner->next;
-    int status = dotr_campaign_label_shape(owner->messages[label], &shape);
-    if (status < 0)
-        return status;
-    if (bytes != shape.width * shape.height / 2)
-        return -EBADMSG;
-    pvr_txr_surface_t *surface = &owner->surfaces[label];
-    if (pvr_txr_surface_alloc(surface, shape.width, shape.height, PVR_TXR_SURFACE_PAL4BPP,
-                              PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return errno ? -errno : -ENOMEM;
-    if (pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
-        return -EIO;
-    return 0;
-}
-
 static int finish_start(dotr_campaign_choice_media_t *owner, const void *data, size_t bytes) {
     if (bytes != start_range.logical_bytes)
         return -EBADMSG;
@@ -53,39 +37,38 @@ static int finish_start(dotr_campaign_choice_media_t *owner, const void *data, s
     return 0;
 }
 
-static int load(dotr_campaign_choice_media_t *owner, dotr_model_verify_t verify) {
-    int status;
-    if (!owner->request) {
-        if (owner->next < DOTR_CHOICE_LABELS) {
-            status = dotr_campaign_label_begin(&owner->reader, owner->messages[owner->next],
-                                                owner->scratch, DOTR_CHOICE_SCRATCH_BYTES,
-                                                verify, &owner->request);
-        } else {
-            status = dotr_model_begin(&owner->reader, "UI/CAMSTART.PVR", start_range.stored_bytes,
-                                      &start_range, owner->scratch, DOTR_CHOICE_SCRATCH_BYTES,
-                                      verify, &owner->request);
-        }
-        if (status < 0)
+static int load_start(dotr_campaign_choice_media_t *owner, dotr_model_verify_t verify) {
+    if(!owner->request) {
+        const int status = dotr_model_begin(&owner->reader, "UI/CAMSTART.PVR", start_range.stored_bytes,
+            &start_range, owner->scratch, DOTR_CHOICE_SCRATCH_BYTES, verify, &owner->request);
+        if(status < 0)
             return status == -EBUSY ? -EAGAIN : status;
     }
-    status = dotr_model_poll(&owner->reader, owner->request);
-    if (status < 0)
+    int status = dotr_model_poll(&owner->reader, owner->request);
+    if(status < 0)
         return status;
     const void *data;
     size_t bytes;
     status = dotr_model_acquire(&owner->reader, owner->request, &data, &bytes);
-    if (status < 0)
+    if(status < 0)
         return status;
     owner->held = true;
-    const int copied = owner->next < DOTR_CHOICE_LABELS ? finish_label(owner, data, bytes) :
-                       finish_start(owner, data, bytes);
+    const int copied = finish_start(owner, data, bytes);
     status = dotr_model_release(&owner->reader, owner->request);
-    if (status < 0)
+    if(status < 0)
         return -EIO;
     owner->held = false;
     owner->request = 0;
-    if (copied < 0)
-        return copied == -EAGAIN ? -EIO : copied;
+    return copied == -EAGAIN ? -EIO : copied;
+}
+
+static int load(dotr_campaign_choice_media_t *owner, dotr_model_verify_t verify) {
+    const unsigned i = owner->next;
+    int status = i < DOTR_CHOICE_LABELS ?
+        dotr_campaign_label_read(&owner->direct, owner->messages[i], &owner->surfaces[i], &owner->backing[i]) :
+        load_start(owner, verify);
+    if(status < 0)
+        return status;
     if (++owner->next != DOTR_CHOICE_LABELS + 1)
         return -EAGAIN;
     const pvr_txr_surface_t *const surfaces[] = {&owner->surfaces[0], &owner->surfaces[1], &owner->surfaces[2]};
@@ -163,6 +146,9 @@ int dotr_campaign_choice_media_close(dotr_campaign_choice_media_t *owner) {
     owner->closing = true;
     if (owner->leases[0] || owner->leases[1] || owner->leases[2])
         return -EBUSY;
+    const int drained = dotr_ready_texture_drain(&owner->direct);
+    if(drained < 0)
+        return drained;
     if (owner->request) {
         int status;
         if (owner->held) {
@@ -180,7 +166,7 @@ int dotr_campaign_choice_media_close(dotr_campaign_choice_media_t *owner) {
             return status == -EBUSY ? -EAGAIN : status;
     }
     for (unsigned i = 0; i < DOTR_CHOICE_LABELS; ++i)
-        pvr_txr_surface_release(&owner->surfaces[i]);
+        dotr_ready_texture_release(&owner->surfaces[i], &owner->backing[i]);
     pvr_txr_surface_release(&owner->start);
     const uint32_t previous_lease = owner->last_lease;
     memset(owner, 0, sizeof(*owner));

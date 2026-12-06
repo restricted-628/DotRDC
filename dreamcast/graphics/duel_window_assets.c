@@ -32,41 +32,67 @@ int dotr_duel_windows_begin(dotr_duel_window_assets_t *owner, uint32_t medium,
     return 0;
 }
 
-static int upload(dotr_duel_window_assets_t *owner, unsigned member, size_t offset,
-                   const void *data, size_t bytes) {
-    pvr_txr_surface_t *surface = &owner->surfaces[member - 1];
-    if(offset == 0 && pvr_txr_surface_alloc(surface, HUD_SIDE, HUD_SIDE,
-            PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return device_error();
-    if(pvr_txr_surface_upload_part(surface, offset, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
-        return device_error();
-    return 0;
-}
-
-int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,
-                             uint32_t medium, unsigned member, size_t offset,
-                             const void *data, size_t bytes) {
-    if(!owner || !data || ((uintptr_t)data & 31u))
+static int check_chunk(dotr_duel_window_assets_t *owner,uint32_t generation,
+                       uint32_t medium,unsigned member,size_t offset,size_t bytes) {
+    if(!owner)
         return -EINVAL;
     if(!generation || generation != owner->generation || medium != owner->medium)
         return -ESTALE;
     if(owner->phase != LOADING)
         return -EBUSY;
 
-    if(owner->chunk == 0) {
-        if(member != 0 || offset || bytes != sizeof(owner->palette))
-            return -EINVAL;
-        memcpy(owner->palette, data, bytes);
-    } else {
-        const unsigned half = owner->chunk - 1;
-        if(member != 1 + half / 2 || offset != (half % 2) * HUD_CHUNK_BYTES || bytes != HUD_CHUNK_BYTES)
-            return -EINVAL;
-        const int status = upload(owner, member, offset, data, bytes);
-        if(status < 0)
-            return fail(owner, status);
-    }
+    if(!owner->chunk)
+        return !member && !offset && bytes==sizeof(owner->palette) ? 0 : -EINVAL;
+    const unsigned half=owner->chunk-1;
+    return member==1+half/2 && offset==(half%2)*HUD_CHUNK_BYTES && bytes==HUD_CHUNK_BYTES
+        ? 0 : -EINVAL;
+}
+
+static void receive_chunk(dotr_duel_window_assets_t *owner) {
     if(++owner->chunk == HUD_CHUNK_COUNT)
         owner->phase = READY;
+}
+
+int dotr_duel_windows_target(dotr_duel_window_assets_t *owner,uint32_t generation,
+                              uint32_t medium,unsigned member,size_t offset,size_t bytes,
+                              pvr_txr_surface_t **surface) {
+    const int status=check_chunk(owner,generation,medium,member,offset,bytes);
+    if(status<0) return status;
+    if(!member || !surface) return -EINVAL;
+    *surface=&owner->surfaces[member-1];
+    if(!(*surface)->vram) {
+        if(offset) return -ENODATA;
+        if(pvr_txr_surface_alloc(*surface,HUD_SIDE,HUD_SIDE,PVR_TXR_SURFACE_PAL8BPP,
+                                 PVR_TXR_SURFACE_TWIDDLED,false)<0)
+            return device_error();
+    }
+    return 0;
+}
+
+int dotr_duel_windows_received(dotr_duel_window_assets_t *owner,uint32_t generation,
+                                uint32_t medium,unsigned member,size_t offset,size_t bytes) {
+    const int status=check_chunk(owner,generation,medium,member,offset,bytes);
+    if(status<0) return status;
+    if(!member || !owner->surfaces[member-1].vram) return -EINVAL;
+    receive_chunk(owner);
+    return 0;
+}
+
+int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,
+                             uint32_t medium, unsigned member, size_t offset,
+                             const void *data, size_t bytes) {
+    if(!data || ((uintptr_t)data&31u)) return -EINVAL;
+    int status=check_chunk(owner,generation,medium,member,offset,bytes);
+    if(status<0) return status;
+    if(!member) memcpy(owner->palette,data,bytes);
+    else {
+        pvr_txr_surface_t *surface;
+        status=dotr_duel_windows_target(owner,generation,medium,member,offset,bytes,&surface);
+        if(status<0) return fail(owner,status);
+        if(pvr_txr_surface_upload_part(surface,offset,data,bytes,PVR_TXR_TRANSFER_CPU)<0)
+            return fail(owner,device_error());
+    }
+    receive_chunk(owner);
     return 0;
 }
 

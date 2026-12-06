@@ -1,4 +1,5 @@
 #include "duel_window_media.h"
+#include "ready_texture_read.h"
 #include "duel_banner_font_asset.h"
 #include "hud_controller.generated.h"
 #include "duel_panel_ranges.h"
@@ -6,7 +7,7 @@
 #include "duel_curse_ranges.h"
 #include "duel_numeral_ranges.h"
 #include "duel_spark_ranges.h"
-#include "duel_glow_ranges.h"
+#include "duel_direct_effect_ranges.h"
 #include "duel_bolt_range.h"
 #include "duel_hit_range.h"
 
@@ -20,20 +21,11 @@ _Static_assert(DOTR_DUEL_SPARK_COLORS == DOTR_DUEL_SPARK_PALETTE_COUNT, "spark p
 #include <stdlib.h>
 #include <string.h>
 
-static const char duel_guide_path[] = "UI/DUELGUID.PVR";
 static const char duel_base_path[] = "UI/DUELBASE.PVR";
-static const char duel_font_path[] = "UI/DUELFONT.PVR";
 static const int16_t practice_portrait_rows[2] = {60, 0};
-_Static_assert((unsigned)DOTR_DUEL_PANEL_STAGING_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
-               "one scratch serves both named HUD files");
-_Static_assert((unsigned)DUEL_GUIDE_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
-               "guide reuses the existing HUD staging allocation");
-_Static_assert((unsigned)DOTR_DUEL_BANNER_FONT_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
-               "banner font reuses the existing HUD staging allocation");
+enum { DUEL_PALETTE_STAGING_BYTES = DOTR_MODEL_SECTOR_BYTES };
 _Static_assert(sizeof(((dotr_duel_window_media_t *)0)->digit_palette) ==
                DOTR_DUEL_PANEL_PALETTE_BYTES, "digit palette size");
-_Static_assert((unsigned)DOTR_DUEL_FX_STAGING_BYTES <= (unsigned)DOTR_DUEL_HUD_STAGING_BYTES,
-               "effects reuse the existing HUD staging allocation");
 _Static_assert(sizeof(((dotr_duel_window_media_t *)0)->effect_palette) ==
                DOTR_DUEL_FX_PALETTE_BYTES, "effect palette size");
 _Static_assert(sizeof(((dotr_duel_window_media_t *)0)->curse_palette) ==
@@ -52,7 +44,7 @@ int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t mediu
         return -EINVAL;
     if(owner->generation || owner->closing)
         return -EBUSY;
-    void *staging = aligned_alloc(32, DOTR_DUEL_HUD_STAGING_BYTES);
+    void *staging = aligned_alloc(32, DUEL_PALETTE_STAGING_BYTES);
     if(!staging)
         return -ENOMEM;
     const int status = dotr_duel_windows_begin(&owner->assets, medium, first_bank, &owner->generation);
@@ -278,63 +270,43 @@ static int release_chunk(dotr_duel_window_media_t *owner) {
 }
 
 static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
-    if(owner->with_hit && owner->chunk == hit_chunk(owner))
-        return dotr_model_begin(&owner->reader, dotr_duel_hit_path, DOTR_DUEL_HIT_BYTES,
-                                &dotr_duel_hit_extent, owner->staging, DOTR_DUEL_HUD_STAGING_BYTES,
-                                verify, &owner->transfer);
-    if(owner->with_bolts && owner->chunk == bolt_chunk(owner))
-        return dotr_model_begin(&owner->reader, dotr_duel_bolt_path, DOTR_DUEL_BOLT_BYTES,
-                                &dotr_duel_bolt_extent, owner->staging, DOTR_DUEL_HUD_STAGING_BYTES,
-                                verify, &owner->transfer);
-    if(owner->with_glow && owner->chunk == glow_chunk(owner))
-        return dotr_model_begin(&owner->reader, dotr_duel_glow_path, DOTR_DUEL_GLOW_FILE_BYTES,
-                                &dotr_duel_glow_extent, owner->staging, DOTR_DUEL_HUD_STAGING_BYTES,
-                                verify, &owner->transfer);
-    if(owner->with_sparks && owner->chunk == spark_chunk(owner))
-        return dotr_model_begin(&owner->reader, dotr_duel_spark_path, DOTR_DUEL_SPARK_FILE_BYTES,
-                                &dotr_duel_spark_extent, owner->staging, DOTR_DUEL_HUD_STAGING_BYTES,
-                                verify, &owner->transfer);
-    if(owner->with_numerals && owner->chunk >= numeral_first_chunk(owner)) {
-        unsigned member = owner->chunk - numeral_first_chunk(owner);
-        return dotr_model_begin(&owner->reader, dotr_duel_numeral_path, DOTR_DUEL_NUMERAL_FILE_BYTES,
-                                &dotr_duel_numeral_ranges[member], owner->staging,
-                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+    const unsigned n = owner->chunk;
+    if(n == 0)
+        return dotr_duel_hud_begin(&owner->reader, n, owner->staging,
+                                   DUEL_PALETTE_STAGING_BYTES, verify, &owner->transfer);
+
+    const char *path;
+    size_t file_bytes;
+    const dotr_model_extent_t *extent;
+    if(owner->with_sparks && n == spark_chunk(owner)) {
+        path = dotr_duel_spark_path;
+        file_bytes = DUEL_DIRECT_SPARK_BYTES;
+        extent = &duel_direct_spark_palette;
+    } else if(owner->with_numerals && n == numeral_first_chunk(owner)) {
+        path = dotr_duel_numeral_path;
+        file_bytes = DOTR_DUEL_NUMERAL_FILE_BYTES;
+        extent = &dotr_duel_numeral_ranges[DOTR_DUEL_NUMERAL_PALETTE];
+    } else if(owner->with_curse && n == curse_first_chunk(owner)) {
+        path = dotr_duel_curse_path;
+        file_bytes = DOTR_DUEL_CURSE_FILE_BYTES;
+        extent = &dotr_duel_curse_ranges[DOTR_DUEL_CURSE_PALETTE];
+    } else if(owner->with_effects && n == effects_first_chunk(owner)) {
+        path = dotr_duel_fx_path;
+        file_bytes = DOTR_DUEL_FX_FILE_BYTES;
+        extent = &dotr_duel_fx_ranges[DOTR_DUEL_FX_PALETTE];
+    } else if(n == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_PALETTE) {
+        path = duel_base_path;
+        file_bytes = DUEL_BASE_BYTES;
+        extent = &duel_base_ranges[DUEL_BASE_PALETTE];
+    } else if(n == DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_PALETTE) {
+        path = dotr_duel_panel_path;
+        file_bytes = DOTR_DUEL_PANEL_FILE_BYTES;
+        extent = &dotr_duel_panel_ranges[DOTR_DUEL_PANEL_PALETTE];
+    } else {
+        return -EINVAL;
     }
-    if(owner->with_curse && owner->chunk >= curse_first_chunk(owner)) {
-        unsigned member = owner->chunk - curse_first_chunk(owner);
-        return dotr_model_begin(&owner->reader, dotr_duel_curse_path, DOTR_DUEL_CURSE_FILE_BYTES,
-                                &dotr_duel_curse_ranges[member], owner->staging,
-                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    }
-    if(owner->with_effects && owner->chunk >= effects_first_chunk(owner)) {
-        const unsigned member = effect_member(owner);
-        return dotr_model_begin(&owner->reader, dotr_duel_fx_path, DOTR_DUEL_FX_FILE_BYTES,
-                                &dotr_duel_fx_ranges[member], owner->staging,
-                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    }
-    if(owner->chunk < DOTR_DUEL_HUD_CHUNKS)
-        return dotr_duel_hud_begin(&owner->reader, owner->chunk, owner->staging,
-                                   DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    if(owner->with_banner_font && owner->chunk == banner_font_chunk(owner))
-        return dotr_model_begin(&owner->reader, duel_font_path, DOTR_DUEL_BANNER_FONT_BYTES,
-                                &dotr_duel_banner_font_extent, owner->staging,
-                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    if(owner->chunk >= DUEL_BASE_FIRST_CHUNK)
-        return dotr_model_begin(&owner->reader, duel_base_path, DUEL_BASE_BYTES,
-                                &duel_base_ranges[owner->chunk - DUEL_BASE_FIRST_CHUNK],
-                                owner->staging, DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    const unsigned member = owner->chunk - DOTR_DUEL_HUD_CHUNKS;
-    if(member == DOTR_DUEL_PANEL_RANGE_COUNT)
-        return dotr_model_begin(&owner->reader, duel_guide_path, DUEL_GUIDE_BYTES,
-                                &duel_guide_extent, owner->staging,
-                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    if(member == DOTR_DUEL_PANEL_PORTRAITS && owner->later_portraits)
-        return dotr_model_begin(&owner->reader, dotr_duel_later_portrait_path, DOTR_DUEL_LATER_PORTRAIT_BYTES,
-                                owner->later_portraits, owner->staging,
-                                DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
-    return dotr_model_begin(&owner->reader, dotr_duel_panel_path, DOTR_DUEL_PANEL_FILE_BYTES,
-                            &dotr_duel_panel_ranges[member], owner->staging,
-                            DOTR_DUEL_HUD_STAGING_BYTES, verify, &owner->transfer);
+    return dotr_model_begin(&owner->reader, path, file_bytes, extent, owner->staging,
+                            DUEL_PALETTE_STAGING_BYTES, verify, &owner->transfer);
 }
 
 static int upload_panel_surface(pvr_txr_surface_t *surface, unsigned width, unsigned height,
@@ -346,148 +318,182 @@ static int upload_panel_surface(pvr_txr_surface_t *surface, unsigned width, unsi
     return 0;
 }
 
-static int consume_panel(dotr_duel_window_media_t *owner, unsigned member, const void *data,
-                         size_t bytes) {
-    if(member == DOTR_DUEL_PANEL_RANGE_COUNT)
-        return upload_panel_surface(&owner->guide, DUEL_GUIDE_WIDTH, DUEL_GUIDE_HEIGHT,
-                                    PVR_TXR_SURFACE_PAL4BPP, data, bytes);
-    if(member == DOTR_DUEL_PANEL_PALETTE) {
-        memcpy(owner->digit_palette, data, DOTR_DUEL_PANEL_PALETTE_BYTES);
-        return 0;
+static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
+    void *palette;
+    size_t palette_bytes;
+    const unsigned n = owner->chunk;
+    if(owner->with_sparks && n == spark_chunk(owner)) {
+        palette = owner->spark_palette;
+        palette_bytes = sizeof(owner->spark_palette);
+    } else if(owner->with_numerals && n == numeral_first_chunk(owner)) {
+        palette = owner->numeral_palette;
+        palette_bytes = sizeof(owner->numeral_palette);
+    } else if(owner->with_curse && n == curse_first_chunk(owner)) {
+        palette = owner->curse_palette;
+        palette_bytes = sizeof(owner->curse_palette);
+    } else if(owner->with_effects && n == effects_first_chunk(owner)) {
+        palette = owner->effect_palette;
+        palette_bytes = sizeof(owner->effect_palette);
+    } else if(n == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_PALETTE) {
+        palette = owner->base_palette;
+        palette_bytes = sizeof(owner->base_palette);
+    } else if(n == DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_PALETTE) {
+        palette = owner->digit_palette;
+        palette_bytes = DOTR_DUEL_PANEL_PALETTE_BYTES;
+    } else if(n == 0) {
+        return dotr_duel_windows_write(&owner->assets, owner->generation, owner->medium,
+                                       dotr_duel_hud_chunk(n)->member, 0, data, bytes);
+    } else {
+        return -EINVAL;
     }
-    if(member == DOTR_DUEL_PANEL_DIGITS)
-        return upload_panel_surface(&owner->digits, 128, 64, PVR_TXR_SURFACE_PAL4BPP, data, bytes);
-    return upload_panel_surface(&owner->portraits, 128, 32, PVR_TXR_SURFACE_ARGB1555, data, bytes);
-}
-
-static int consume_effect(dotr_duel_window_media_t *owner, unsigned member,
-                          const void *data, size_t bytes) {
-    if(bytes != dotr_duel_fx_ranges[member].logical_bytes)
+    if(bytes < palette_bytes)
         return -EBADMSG;
-    if(member == DOTR_DUEL_FX_PALETTE) {
-        memcpy(owner->effect_palette, data, sizeof(owner->effect_palette));
-        return 0;
-    }
-    if(member == DOTR_DUEL_FX_DEFEAT)
-        return upload_panel_surface(&owner->effects[DOTR_DUEL_FX_SURFACE_DEFEAT],
-                                    128, 64, PVR_TXR_SURFACE_ARGB1555, data, bytes);
-
-    pvr_txr_surface_t *clash = &owner->effects[DOTR_DUEL_FX_SURFACE_CLASH];
-    if(member == DOTR_DUEL_FX_CLASH_0 &&
-       pvr_txr_surface_alloc(clash, 256, 256, PVR_TXR_SURFACE_PAL8BPP,
-                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return errno ? -errno : -EIO;
-    if(pvr_txr_surface_upload_part(clash, dotr_duel_fx_destination_offsets[member], data,
-                                  bytes, PVR_TXR_TRANSFER_CPU) < 0)
-        return errno ? -errno : -EIO;
+    memcpy(palette, data, palette_bytes);
     return 0;
 }
 
-static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
-    if(owner->with_hit && owner->chunk == hit_chunk(owner)) {
-        if(bytes != DOTR_DUEL_HIT_BYTES)
-            return -EBADMSG;
-        return upload_panel_surface(&owner->hit, DOTR_DUEL_HIT_SIZE, DOTR_DUEL_HIT_SIZE,
-                                    PVR_TXR_SURFACE_PAL8BPP, data, bytes);
+typedef struct {
+    const char *path;
+    const dotr_model_extent_t *extent;
+    pvr_txr_surface_t *surface;
+    size_t file_bytes, offset;
+    unsigned width, height;
+    pvr_txr_surface_format_t format;
+    const dotr_duel_hud_chunk_t *hud;
+} direct_chunk_t;
+
+static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
+    const unsigned n=owner->chunk;
+    if(n<DOTR_DUEL_HUD_CHUNKS) {
+        const dotr_duel_hud_chunk_t *hud=dotr_duel_hud_chunk(n);
+        return hud->member ? (direct_chunk_t){.path="/cd/UI/DUELHUD.PVR",.extent=&hud->extent,
+            .file_bytes=2048+2*256*256,.offset=hud->destination_offset,.hud=hud} : (direct_chunk_t){0};
     }
-    if(owner->with_bolts && owner->chunk == bolt_chunk(owner)) {
-        if(bytes != DOTR_DUEL_BOLT_BYTES)
-            return -EBADMSG;
-        return upload_panel_surface(&owner->bolts, DOTR_DUEL_BOLT_SIZE, DOTR_DUEL_BOLT_SIZE,
-                                    PVR_TXR_SURFACE_PAL8BPP, data, bytes);
+    if(owner->with_hit && n==hit_chunk(owner))
+        return (direct_chunk_t){"/cd/UI/DUELHIT.PVR",&dotr_duel_hit_extent,&owner->hit,
+            DOTR_DUEL_HIT_BYTES,0,DOTR_DUEL_HIT_SIZE,DOTR_DUEL_HIT_SIZE,PVR_TXR_SURFACE_PAL8BPP,NULL};
+    if(owner->with_bolts && n==bolt_chunk(owner))
+        return (direct_chunk_t){"/cd/UI/DUELBOLT.PVR",&dotr_duel_bolt_extent,&owner->bolts,
+            DOTR_DUEL_BOLT_BYTES,0,DOTR_DUEL_BOLT_SIZE,DOTR_DUEL_BOLT_SIZE,PVR_TXR_SURFACE_PAL8BPP,NULL};
+    if(owner->with_glow && n==glow_chunk(owner)) {
+        const unsigned index = owner->glow_member;
+        pvr_txr_surface_t *surface = index < DOTR_DUEL_GLOW_COUNT ?
+            &owner->glow[index] : &owner->activation_ring;
+        return (direct_chunk_t){"/cd/UI/DUELGLOW.PVR", &duel_direct_glow[index].extent, surface,
+            DUEL_DIRECT_GLOW_BYTES, 0, duel_direct_glow[index].width, duel_direct_glow[index].height,
+            PVR_TXR_SURFACE_PAL8BPP, NULL};
     }
-    if(owner->with_glow && owner->chunk == glow_chunk(owner)) {
-        if(bytes != DOTR_DUEL_GLOW_FILE_BYTES)
-            return -EBADMSG;
-        static const struct { unsigned width, height, offset; } layout[] = {
-            [DOTR_DUEL_GLOW_ROTATED] = {64, 64, 0},
-            [DOTR_DUEL_GLOW_RING] = {32, 64, 4096},
-            [DOTR_DUEL_GLOW_RADIAL] = {32, 32, 6144},
-            [DOTR_DUEL_GLOW_SLASH] = {64, 64, 7168},
-        };
-        for(unsigned i = 0; i < DOTR_DUEL_GLOW_COUNT; ++i) {
-            const int status = upload_panel_surface(&owner->glow[i], layout[i].width, layout[i].height,
-                                PVR_TXR_SURFACE_PAL8BPP, (const uint8_t *)data + layout[i].offset,
-                                layout[i].width * layout[i].height);
-            if(status < 0)
-                return status;
-        }
-        if(owner->with_activation) {
-            /* The second activation tint uses the identical ring image.
-             * Remap only its 31 tintable entries into the retired slash range. */
-            enum { RING_BYTES = 32 * 64 };
-            _Static_assert(DOTR_DUEL_GLOW_FILE_BYTES + RING_BYTES <= DOTR_DUEL_HUD_STAGING_BYTES,
-                           "activation remap fits the existing aligned scratch");
-            uint8_t *ring = (uint8_t *)owner->staging + bytes;
-            const uint8_t *base = (const uint8_t *)data + layout[DOTR_DUEL_GLOW_RING].offset;
-            for(unsigned i = 0; i < RING_BYTES; ++i) {
-                const unsigned index = base[i];
-                ring[i] = index < DOTR_DUEL_SPARK_PALETTE_FIRST ? index :
-                    index - DOTR_DUEL_SPARK_PALETTE_FIRST + DOTR_DUEL_CURSE_PALETTE_FIRST;
-            }
-            return upload_panel_surface(&owner->activation_ring, 32, 64,
-                                        PVR_TXR_SURFACE_PAL8BPP, ring, RING_BYTES);
-        }
-        return 0;
+    if(owner->with_sparks && n==spark_chunk(owner))
+        return owner->spark_palette_ready ?
+            (direct_chunk_t){"/cd/UI/DUELSPRK.PVR", &duel_direct_spark_texels, &owner->sparks,
+                DUEL_DIRECT_SPARK_BYTES, 0, DOTR_DUEL_SPARK_SIZE, DOTR_DUEL_SPARK_SIZE,
+                PVR_TXR_SURFACE_PAL8BPP, NULL} : (direct_chunk_t){0};
+    if(owner->with_numerals && n>=numeral_first_chunk(owner)) {
+        const unsigned member=n-numeral_first_chunk(owner);
+        if(member==DOTR_DUEL_NUMERAL_PALETTE) return (direct_chunk_t){0};
+        return (direct_chunk_t){"/cd/UI/DUELNUM.PVR",&dotr_duel_numeral_ranges[member],&owner->numerals,
+            DOTR_DUEL_NUMERAL_FILE_BYTES,0,DOTR_DUEL_NUMERAL_WIDTH,DOTR_DUEL_NUMERAL_HEIGHT,
+            PVR_TXR_SURFACE_PAL4BPP,NULL};
     }
-    if(owner->with_sparks && owner->chunk == spark_chunk(owner)) {
-        if(bytes != DOTR_DUEL_SPARK_FILE_BYTES)
-            return -EBADMSG;
-        const int status = upload_panel_surface(&owner->sparks, DOTR_DUEL_SPARK_SIZE, DOTR_DUEL_SPARK_SIZE,
-                            PVR_TXR_SURFACE_PAL8BPP, (const uint8_t *)data + DOTR_DUEL_SPARK_OFFSET,
-                            DOTR_DUEL_SPARK_BYTES);
-        if(!status)
-            memcpy(owner->spark_palette, data, sizeof(owner->spark_palette));
-        return status;
+    if(owner->with_curse && n>=curse_first_chunk(owner)) {
+        const unsigned member=n-curse_first_chunk(owner);
+        if(member==DOTR_DUEL_CURSE_PALETTE) return (direct_chunk_t){0};
+        return (direct_chunk_t){"/cd/UI/DUELCRS.PVR",&dotr_duel_curse_ranges[member],
+            &owner->curse[member-DOTR_DUEL_CURSE_FRAME_0],DOTR_DUEL_CURSE_FILE_BYTES,0,32,64,
+            PVR_TXR_SURFACE_PAL8BPP,NULL};
     }
-    if(owner->with_numerals && owner->chunk >= numeral_first_chunk(owner)) {
-        unsigned member = owner->chunk - numeral_first_chunk(owner);
-        if(bytes != dotr_duel_numeral_ranges[member].logical_bytes)
-            return -EBADMSG;
-        if(member == DOTR_DUEL_NUMERAL_PALETTE) {
-            memcpy(owner->numeral_palette, data, sizeof(owner->numeral_palette));
-            return 0;
-        }
-        return upload_panel_surface(&owner->numerals, DOTR_DUEL_NUMERAL_WIDTH, DOTR_DUEL_NUMERAL_HEIGHT,
-                                    PVR_TXR_SURFACE_PAL4BPP, data, bytes);
+    if(owner->with_effects && n>=effects_first_chunk(owner)) {
+        const unsigned member=effect_member(owner);
+        if(member==DOTR_DUEL_FX_PALETTE) return (direct_chunk_t){0};
+        if(member==DOTR_DUEL_FX_DEFEAT)
+            return (direct_chunk_t){"/cd/UI/DUELFX.PVR",&dotr_duel_fx_ranges[member],
+                &owner->effects[DOTR_DUEL_FX_SURFACE_DEFEAT],DOTR_DUEL_FX_FILE_BYTES,0,128,64,
+                PVR_TXR_SURFACE_ARGB1555,NULL};
+        return (direct_chunk_t){"/cd/UI/DUELFX.PVR",&dotr_duel_fx_ranges[member],
+            &owner->effects[DOTR_DUEL_FX_SURFACE_CLASH],DOTR_DUEL_FX_FILE_BYTES,
+            dotr_duel_fx_destination_offsets[member],256,256,PVR_TXR_SURFACE_PAL8BPP,NULL};
     }
-    if(owner->with_curse && owner->chunk >= curse_first_chunk(owner)) {
-        unsigned member = owner->chunk - curse_first_chunk(owner);
-        if(bytes != dotr_duel_curse_ranges[member].logical_bytes)
-            return -EBADMSG;
-        if(member == DOTR_DUEL_CURSE_PALETTE) {
-            memcpy(owner->curse_palette, data, sizeof(owner->curse_palette));
-            return 0;
-        }
-        return upload_panel_surface(&owner->curse[member - DOTR_DUEL_CURSE_FRAME_0],
-                                    32, 64, PVR_TXR_SURFACE_PAL8BPP, data, bytes);
+    if(owner->with_banner_font && n==banner_font_chunk(owner))
+        return (direct_chunk_t){"/cd/UI/DUELFONT.PVR",&dotr_duel_banner_font_extent,&owner->banner_font,
+            DOTR_DUEL_BANNER_FONT_BYTES,0,DOTR_DUEL_BANNER_FONT_WIDTH,DOTR_DUEL_BANNER_FONT_HEIGHT,
+            PVR_TXR_SURFACE_PAL4BPP,NULL};
+    if(n==DUEL_BASE_FIRST_CHUNK+DUEL_BASE_SURFACE)
+        return (direct_chunk_t){"/cd/UI/DUELBASE.PVR",&duel_base_ranges[DUEL_BASE_SURFACE],&owner->bases,
+            DUEL_BASE_BYTES,0,DUEL_BASE_WIDTH,DUEL_BASE_HEIGHT,PVR_TXR_SURFACE_PAL8BPP,NULL};
+    switch(n-DOTR_DUEL_HUD_CHUNKS) {
+    case DOTR_DUEL_PANEL_RANGE_COUNT:
+        return (direct_chunk_t){"/cd/UI/DUELGUID.PVR",&duel_guide_extent,&owner->guide,
+            DUEL_GUIDE_BYTES,0,DUEL_GUIDE_WIDTH,DUEL_GUIDE_HEIGHT,PVR_TXR_SURFACE_PAL4BPP,NULL};
+    case DOTR_DUEL_PANEL_DIGITS:
+        return (direct_chunk_t){"/cd/UI/DUELPNL.PVR",&dotr_duel_panel_ranges[DOTR_DUEL_PANEL_DIGITS],
+            &owner->digits,DOTR_DUEL_PANEL_FILE_BYTES,0,128,64,PVR_TXR_SURFACE_PAL4BPP,NULL};
+    case DOTR_DUEL_PANEL_PORTRAITS:
+        return (direct_chunk_t){owner->later_portraits?"/cd/UI/DUELPT2.PVR":"/cd/UI/DUELPNL.PVR",
+            owner->later_portraits?owner->later_portraits:&dotr_duel_panel_ranges[DOTR_DUEL_PANEL_PORTRAITS],
+            &owner->portraits,owner->later_portraits?DOTR_DUEL_LATER_PORTRAIT_BYTES:DOTR_DUEL_PANEL_FILE_BYTES,
+            0,128,32,PVR_TXR_SURFACE_ARGB1555,NULL};
+    default:
+        return (direct_chunk_t){0};
     }
-    if(owner->with_effects && owner->chunk >= effects_first_chunk(owner))
-        return consume_effect(owner, effect_member(owner), data, bytes);
-    if(owner->with_banner_font && owner->chunk == banner_font_chunk(owner)) {
-        int status = upload_panel_surface(&owner->banner_font, DOTR_DUEL_BANNER_FONT_WIDTH,
-                                          DOTR_DUEL_BANNER_FONT_HEIGHT, PVR_TXR_SURFACE_PAL4BPP, data, bytes);
-        return status ? status : upload_panel_surface(&owner->controller, 32, 32,
-                                            PVR_TXR_SURFACE_ARGB1555, dotr_hud_controller_pixels,
-                                            sizeof(dotr_hud_controller_pixels));
-    }
-    if(owner->chunk == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_PALETTE) {
-        if(bytes != sizeof(owner->base_palette))
-            return -EBADMSG;
-        memcpy(owner->base_palette, data, bytes);
-        return 0;
-    }
-    if(owner->chunk == DUEL_BASE_FIRST_CHUNK + DUEL_BASE_SURFACE)
-        return upload_panel_surface(&owner->bases, DUEL_BASE_WIDTH, DUEL_BASE_HEIGHT,
-                                    PVR_TXR_SURFACE_PAL8BPP, data, bytes);
-    if(owner->chunk >= DOTR_DUEL_HUD_CHUNKS)
-        return consume_panel(owner, owner->chunk - DOTR_DUEL_HUD_CHUNKS, data, bytes);
-    const dotr_duel_hud_chunk_t *chunk = dotr_duel_hud_chunk(owner->chunk);
-    return dotr_duel_windows_write(&owner->assets, owner->generation, owner->medium,
-                                   chunk->member, chunk->destination_offset, data, bytes);
 }
 
+static int load_direct(dotr_duel_window_media_t *owner,const direct_chunk_t *chunk) {
+    if(!owner->direct.request) {
+        pvr_txr_surface_t *surface=chunk->surface;
+        if(chunk->hud) {
+            const int status=dotr_duel_windows_target(&owner->assets,owner->generation,owner->medium,
+                chunk->hud->member,chunk->offset,chunk->extent->logical_bytes,&surface);
+            if(status<0) return status;
+        } else if(!surface->vram) {
+            if(chunk->offset) return -ENODATA;
+            if(chunk->extent->stored_bytes != chunk->extent->logical_bytes) {
+                pvr_ptr_t *backing = surface == &owner->sparks ? &owner->spark_backing : &owner->radial_backing;
+                const int status = dotr_ready_texture_alloc(surface, backing, chunk->width, chunk->height,
+                                                            chunk->format, chunk->extent);
+                if(status < 0)
+                    return status;
+            } else if(pvr_txr_surface_alloc(surface, chunk->width, chunk->height, chunk->format,
+                                            PVR_TXR_SURFACE_TWIDDLED, false) < 0) {
+                return errno ? -errno : -EIO;
+            }
+        }
+        if(chunk->offset>=surface->capacity) return -ERANGE;
+        const int status=dotr_ready_texture_begin(&owner->direct,chunk->path,chunk->file_bytes,chunk->extent,
+            (uint8_t *)surface->vram+chunk->offset,surface->capacity-chunk->offset);
+        return !status || status==-EBUSY ? -EAGAIN : status;
+    }
+    const int status=dotr_ready_texture_poll(&owner->direct,chunk->extent);
+    if(status<0) return status;
+    if(chunk->hud)
+        return dotr_duel_windows_received(&owner->assets,owner->generation,owner->medium,
+            chunk->hud->member,chunk->offset,chunk->extent->logical_bytes);
+    if(chunk->surface == &owner->banner_font) {
+        const int uploaded = upload_panel_surface(&owner->controller, 32, 32, PVR_TXR_SURFACE_ARGB1555,
+            dotr_hud_controller_pixels, sizeof(dotr_hud_controller_pixels));
+        return uploaded == -EAGAIN ? -EBUSY : uploaded;
+    }
+    return 0;
+}
+
+static int advance_chunk(dotr_duel_window_media_t *owner) {
+    if(++owner->chunk<media_chunks(owner)) return -EAGAIN;
+    free(owner->staging);
+    owner->staging=NULL;
+    return dotr_duel_windows_ready(&owner->assets,owner->medium);
+}
+
+
 static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+    const direct_chunk_t chunk=direct_chunk(owner);
+    if(chunk.extent) {
+        const int status = load_direct(owner, &chunk);
+        if(status < 0)
+            return status;
+        if(owner->with_glow && owner->chunk == glow_chunk(owner) &&
+           ++owner->glow_member < DOTR_DUEL_GLOW_COUNT + (unsigned)owner->with_activation)
+            return -EAGAIN;
+        return advance_chunk(owner);
+    }
     if(!owner->transfer) {
         int status = start_chunk(owner, verify);
         if(status < 0)
@@ -511,11 +517,11 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
         const int failure = copied < 0 ? copied : status;
         return failure == -EAGAIN ? -EBUSY : failure;
     }
-    if(++owner->chunk < media_chunks(owner))
+    if(owner->with_sparks && owner->chunk == spark_chunk(owner)) {
+        owner->spark_palette_ready = true;
         return -EAGAIN;
-    free(owner->staging);
-    owner->staging = NULL;
-    return dotr_duel_windows_ready(&owner->assets, owner->medium);
+    }
+    return advance_chunk(owner);
 }
 
 int dotr_duel_window_media_poll(dotr_duel_window_media_t *owner, uint32_t medium,
@@ -740,6 +746,9 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
     if(!owner)
         return -EINVAL;
     owner->closing = true;
+    const int drained = dotr_ready_texture_drain(&owner->direct);
+    if(drained < 0)
+        return drained;
     if(owner->reader_leased) {
         const int status = release_chunk(owner);
         if(status < 0)
@@ -771,13 +780,19 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         for(unsigned i = 0; i < DOTR_DUEL_CURSE_FRAMES; ++i)
             pvr_txr_surface_release(&owner->curse[i]);
         pvr_txr_surface_release(&owner->numerals);
-        pvr_txr_surface_release(&owner->sparks);
+        dotr_ready_texture_release(&owner->sparks, &owner->spark_backing);
         pvr_txr_surface_release(&owner->bolts);
         pvr_txr_surface_release(&owner->hit);
         pvr_txr_surface_release(&owner->activation_ring);
         owner->with_activation = owner->activation_palette_active = owner->reveal_palette_active = false;
         for(unsigned i = 0; i < DOTR_DUEL_GLOW_COUNT; ++i)
             pvr_txr_surface_release(&owner->glow[i]);
+        if(owner->radial_backing) {
+            pvr_mem_free(owner->radial_backing);
+            owner->radial_backing = NULL;
+        }
+        owner->spark_palette_ready = false;
+        owner->glow_member = 0;
         owner->with_panels = false;
         owner->with_bases = false;
         owner->with_banner_font = false;

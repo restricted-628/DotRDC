@@ -1,56 +1,85 @@
 #include "title_media.h"
 #include "title_rose_ranges.generated.h"
-#include <dc/sq.h>
+#include "title_chunks.h"
+#include "ready_texture_read.h"
 #include <errno.h>
 
 enum { CLOSED, TILES, BACKDROP, TEXTURE, GEOMETRY, READY };
 
-static int write_tile(void *owner,uint64_t generation,uint32_t medium,unsigned member,
-                      size_t offset,const void *data,size_t bytes) {
-    return dotr_title_assets_write(owner,generation,medium,member,offset,data,bytes);
-}
-
-static int upload_texture(pvr_txr_surface_t *texture,const void *data,size_t bytes) {
-    if (pvr_txr_surface_alloc(texture,128,64,PVR_TXR_SURFACE_ARGB1555,
-                              PVR_TXR_SURFACE_TWIDDLED,false)<0)
-        return errno ? -errno : -ENOMEM;
-    if (!sq_lock(texture->vram)) return errno ? -errno : -EIO;
-    int status=pvr_txr_surface_upload_part(texture,0,data,bytes,PVR_TXR_TRANSFER_SQ);
-    if (status<0) status=errno ? -errno : -EIO;
-    sq_wait();
-    sq_unlock();
-    return status;
-}
-
-static int read_member(dotr_title_media_t *o,dotr_model_verify_t verify) {
-    /* Storage verified both source textures byte-identical. Read one copy and
-     * the checked geometry extent, then release each CPU lease after its use. */
-    dotr_model_reader_t *reader=&o->io.reader;
-    bool geometry=o->phase==GEOMETRY;
-    if (!reader->destination) {
-        const dotr_model_extent_t *extent=&model_members[geometry?2:0].extent;
-        int status=dotr_model_begin(reader,"MODEL/TROSES.BIN",model_package_bytes,extent,
-                                    o->staging,sizeof(o->staging),verify,&o->read_generation);
-        if (status<0) return status;
+static int cpu_extent(dotr_title_media_t *o,const char *path,size_t file_bytes,
+                      const dotr_model_extent_t *extent,dotr_model_verify_t verify,
+                      const void **data,size_t *bytes) {
+    if(!o->reader.destination) {
+        const int status=dotr_model_begin(&o->reader,path,file_bytes,extent,
+            o->staging,sizeof(o->staging),verify,&o->read_generation);
+        if(status<0) return status;
     }
-    int status=dotr_model_poll(reader,o->read_generation);
-    if (status<0) return status;
+    const int status=dotr_model_poll(&o->reader,o->read_generation);
+    return status<0 ? status : dotr_model_acquire(&o->reader,o->read_generation,data,bytes);
+}
+
+static int release_cpu(dotr_title_media_t *o,int status) {
+    const int retired=dotr_model_release(&o->reader,o->read_generation);
+    if(status==-EAGAIN || retired==-EAGAIN) return -EBUSY;
+    return status<0 ? status : retired;
+}
+
+static int poll_tiles(dotr_title_media_t *o,dotr_model_verify_t verify) {
+    const dotr_title_chunk_t *chunk=&title_chunks[o->next_chunk];
+    const size_t bytes=chunk->extent.logical_bytes;
+    int status;
+    if(!chunk->member) {
+        const void *data;
+        size_t length;
+        status=cpu_extent(o,title_package_path,title_package_bytes,&chunk->extent,verify,&data,&length);
+        if(status<0) return status;
+        status=dotr_title_assets_write(&o->assets,o->generation,o->medium,0,0,data,length);
+        status=release_cpu(o,status);
+    } else if(!o->direct.request) {
+        void *target;
+        size_t capacity;
+        status=dotr_title_assets_target(&o->assets,o->generation,o->medium,chunk->member,
+            chunk->destination_offset,bytes,&target,&capacity);
+        if(status<0) return status;
+        status=dotr_ready_texture_begin(&o->direct,"/cd/UI/TITLE.PVR",title_package_bytes,
+                                        &chunk->extent,target,capacity);
+        return !status || status==-EBUSY ? -EAGAIN : status;
+    } else {
+        status=dotr_ready_texture_poll(&o->direct,&chunk->extent);
+        if(!status)
+            status=dotr_title_assets_received(&o->assets,o->generation,o->medium,chunk->member,
+                                               chunk->destination_offset,bytes);
+    }
+    if(status<0) return status;
+    return ++o->next_chunk < sizeof(title_chunks)/sizeof(*title_chunks) ? -EAGAIN : 0;
+}
+
+static int poll_rose_texture(dotr_title_media_t *o) {
+    /* Storage verified the two rose surface extents are byte-identical. */
+    const dotr_model_extent_t *extent=&model_members[0].extent;
+    if(!o->direct.request) {
+        if(!o->texture.vram && pvr_txr_surface_alloc(&o->texture,128,64,PVR_TXR_SURFACE_ARGB1555,
+                                                    PVR_TXR_SURFACE_TWIDDLED,false)<0)
+            return errno ? -errno : -ENOMEM;
+        const int status=dotr_ready_texture_begin(&o->direct,"/cd/MODEL/TROSES.BIN",model_package_bytes,
+                                                  extent,o->texture.vram,o->texture.capacity);
+        return !status || status==-EBUSY ? -EAGAIN : status;
+    }
+    return dotr_ready_texture_poll(&o->direct,extent);
+}
+
+static int poll_rose_geometry(dotr_title_media_t *o,dotr_model_verify_t verify) {
     const void *data;
     size_t bytes;
-    status=dotr_model_acquire(reader,o->read_generation,&data,&bytes);
-    if (status<0) return status;
-    status=geometry ? dotr_rose_pair_open(&o->pair,data,bytes) : upload_texture(&o->texture,data,bytes);
-    int released=dotr_model_release(reader,o->read_generation);
-    if (status<0) return status==-EAGAIN ? -EBUSY : status;
-    if (released<0) return released;
-    if (!geometry) {
-        o->phase=GEOMETRY;
-        return -EAGAIN;
-    }
+    int status=cpu_extent(o,"MODEL/TROSES.BIN",model_package_bytes,&model_members[2].extent,
+                          verify,&data,&bytes);
+    if(status<0) return status;
+    status=release_cpu(o,dotr_rose_pair_open(&o->pair,data,bytes));
+    if(status<0) return status;
     status=dotr_rose_layers_open(&o->roses,&o->texture);
-    if (!status) o->phase=READY;
     return status==-EAGAIN ? -EBUSY : status;
 }
+
 
 int dotr_title_media_poll(dotr_title_media_t *o,uint32_t medium,unsigned bank,
                           bool need_roses,dotr_model_verify_t verify) {
@@ -63,13 +92,12 @@ int dotr_title_media_poll(dotr_title_media_t *o,uint32_t medium,unsigned bank,
         if (status<0) return status;
         o->medium=medium;
         o->phase=TILES;
-        status=dotr_title_io_begin(&o->io,&o->assets,o->generation,medium,o->staging,
-                                   sizeof(o->staging),verify,write_tile);
+        o->next_chunk=0;
     }
     if (medium!=o->medium) status=-ESTALE;
     if (bank!=o->assets.first_bank) status=-EBUSY;
     if (!status && o->phase==TILES) {
-        status=dotr_title_io_poll(&o->io,medium);
+        status=poll_tiles(o,verify);
         if (!status) {
             status=dotr_title_assets_commit(&o->assets,o->generation,medium);
             if (status==-EAGAIN) status=-EBUSY;
@@ -77,8 +105,14 @@ int dotr_title_media_poll(dotr_title_media_t *o,uint32_t medium,unsigned bank,
         if (!status) o->phase=BACKDROP;
     }
     if (!status && o->phase==BACKDROP && need_roses) o->phase=TEXTURE;
-    if (!status && (o->phase==TEXTURE || o->phase==GEOMETRY))
-        status=read_member(o,verify);
+    if(!status && o->phase==TEXTURE) {
+        status=poll_rose_texture(o);
+        if(!status) o->phase=GEOMETRY;
+    }
+    if(!status && o->phase==GEOMETRY) {
+        status=poll_rose_geometry(o,verify);
+        if(!status) o->phase=READY;
+    }
     if (status<0 && status!=-EAGAIN) o->failure=status;
     return status;
 }
@@ -88,14 +122,19 @@ int dotr_title_media_close(dotr_title_media_t *o) {
     if (o->phase==CLOSED) return 0;
     o->closing=true;
     int status;
-    if (o->io.write) {
-        status=dotr_title_io_cancel(&o->io);
-        if (status<0) return status;
-    } else if (o->io.reader.destination) {
-        status=dotr_model_cancel(&o->io.reader,o->read_generation);
-        if (status<0 && status!=-EALREADY) return status;
-        status=dotr_model_discard(&o->io.reader,o->read_generation);
-        if (status<0) return status==-EBUSY ? -EAGAIN : status;
+    if(o->direct.request) {
+        dotr_vram_read_cancel(&o->direct);
+        if(dotr_vram_read_poll(&o->direct,NULL)==-EAGAIN) return -EAGAIN;
+    }
+    if(o->reader.destination) {
+        if(o->reader.leased) {
+            status=dotr_model_release(&o->reader,o->read_generation);
+        } else {
+            status=dotr_model_cancel(&o->reader,o->read_generation);
+            if(status<0 && status!=-EALREADY) return status;
+            status=dotr_model_discard(&o->reader,o->read_generation);
+        }
+        if(status<0) return status==-EBUSY ? -EAGAIN : status;
     }
     status=dotr_rose_layers_close(&o->roses);
     if (status<0) return status;

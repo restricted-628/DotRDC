@@ -23,6 +23,13 @@ int dotr_title_assets_begin(dotr_title_assets_t *owner, uint32_t medium,
 int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
                             uint32_t current_medium, unsigned member, size_t member_offset,
                             const void *verified_data, size_t bytes);
+/* Reserve the next unsampled texture slice. Mark it received only after
+ * the matching direct request retires and verifies. Member zero is a CLUT. */
+int dotr_title_assets_target(dotr_title_assets_t *owner, uint64_t generation,
+                             uint32_t medium, unsigned member, size_t offset,
+                             size_t bytes, void **target, size_t *capacity);
+int dotr_title_assets_received(dotr_title_assets_t *owner, uint64_t generation,
+                               uint32_t medium, unsigned member, size_t offset, size_t bytes);
 int dotr_title_assets_commit(dotr_title_assets_t *owner, uint64_t generation, uint32_t current_medium);
 /* Pin before issuing any sampling command. If tracked finish fails, keep the
  * pin: only a known successful submission provides an identity to retire. */

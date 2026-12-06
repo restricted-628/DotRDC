@@ -1,4 +1,5 @@
 #include "campaign_stone_entry.h"
+#include "ready_texture_read.h"
 #include "dreamcast/campaign_opening_slots.h"
 
 #include <errno.h>
@@ -43,30 +44,31 @@ typedef struct {
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
 #include "campaign_opening_palettes.inc"
-#endif
-static const opening_file_t opening_files[] = {
-#ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
-    { OPENING_SPARK_FILE, DOTR_CAMPAIGN_SPARK_BYTES,
-      { .logical_bytes = DOTR_CAMPAIGN_SPARK_BYTES, .stored_bytes = DOTR_CAMPAIGN_SPARK_BYTES,
-         .sha256 = OPENING_SPARK_SHA } },
-    { OPENING_RIBBON_FILE, DOTR_CAMPAIGN_RIBBON_BYTES,
-      { .logical_bytes = DOTR_CAMPAIGN_RIBBON_BYTES, .stored_bytes = DOTR_CAMPAIGN_RIBBON_BYTES,
-         .sha256 = OPENING_RIBBON_SHA } },
 #else
-    { "UI/CAMSPRK.PVR", DOTR_CAMPAIGN_SPARK_BYTES,
-      { .logical_bytes = DOTR_CAMPAIGN_SPARK_BYTES, .stored_bytes = DOTR_CAMPAIGN_SPARK_BYTES,
-         .sha256 = { 0x1f, 0x0b, 0xbe, 0xee, 0x02, 0xea, 0x47, 0x72,
-                     0x7f, 0x88, 0xaf, 0x07, 0xf5, 0xa3, 0x5f, 0x0d,
-                     0x43, 0xe3, 0x67, 0xeb, 0xab, 0xc2, 0xdb, 0xd8,
-                     0x47, 0x49, 0x82, 0x15, 0x6a, 0xf8, 0xfd, 0x6b } } },
-    { "UI/CAMRIBN.PVR", DOTR_CAMPAIGN_RIBBON_BYTES,
-      { .logical_bytes = DOTR_CAMPAIGN_RIBBON_BYTES, .stored_bytes = DOTR_CAMPAIGN_RIBBON_BYTES,
-         .sha256 = { 0x1c, 0x9a, 0x8c, 0x4d, 0xe6, 0xcb, 0xc4, 0x80,
-                     0x50, 0xdd, 0x78, 0xd2, 0x22, 0x46, 0x17, 0x05,
-                     0x9f, 0xc5, 0x5f, 0x21, 0xc3, 0x5b, 0x4e, 0xa7,
-                     0x51, 0x94, 0x66, 0x15, 0xe0, 0xa9, 0x1f, 0x05 } } },
+#define OPENING_SPARK_FILE "UI/CAMSPRK.PVR"
+#define OPENING_SPARK_TEX_SHA { 0xc2, 0xb1, 0x18, 0x8f, 0x3e, 0xda, 0x3d, 0x60, 0x41, 0x81, 0xaa, 0xc7, 0x01, 0x29, 0xc9, 0x09, 0x54, 0x92, 0x9f, 0x22, 0x5b, 0xc4, 0x03, 0x23, 0x60, 0xd0, 0x7e, 0x52, 0xa8, 0x82, 0x8e, 0x42 }
+#define OPENING_SPARK_PAL_SHA { 0xff, 0xfc, 0x27, 0xa3, 0xc6, 0x04, 0xb6, 0x10, 0x01, 0x48, 0x81, 0x92, 0x0f, 0x5b, 0x80, 0x25, 0xbb, 0xd0, 0x49, 0x50, 0x1a, 0x27, 0xd2, 0xff, 0xbb, 0x74, 0xe3, 0x81, 0xc8, 0xdb, 0x20, 0xa1 }
+#define OPENING_RIBBON_FILE "UI/CAMRIBN.PVR"
+#define OPENING_RIBBON_TEX_SHA { 0xe7, 0x94, 0xf3, 0x9c, 0x8f, 0x62, 0x8e, 0xaf, 0x4f, 0xf6, 0x8a, 0x0f, 0xcd, 0x2b, 0xbb, 0x7f, 0x38, 0xf5, 0x0c, 0x02, 0xa0, 0x5f, 0xdd, 0xbb, 0xc5, 0x63, 0x56, 0xa5, 0xef, 0xa5, 0x1f, 0xb0 }
+#define OPENING_RIBBON_PAL_SHA { 0xb7, 0x0b, 0x43, 0x01, 0xfc, 0x7a, 0x1c, 0x4d, 0xe4, 0x77, 0xd4, 0x3a, 0xd7, 0x0f, 0x93, 0x1f, 0x83, 0x30, 0xa6, 0x0c, 0x96, 0xc7, 0x4b, 0x8a, 0x3d, 0x33, 0x5e, 0x28, 0x0d, 0x7e, 0xe7, 0x5e }
 #endif
-    { "UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
+
+enum { SPARK_TEXELS = 128 * 64, RIBBON_TEXELS = 128 * 128, EFFECT_PALETTE_BYTES = 1024 };
+
+static const opening_file_t opening_effects[] = {
+    { "/cd/" OPENING_SPARK_FILE, DOTR_CAMPAIGN_SPARK_BYTES,
+        { SPARK_TEXELS, EFFECT_PALETTE_BYTES, DOTR_MODEL_SECTOR_BYTES, OPENING_SPARK_PAL_SHA } },
+    { "/cd/" OPENING_RIBBON_FILE, DOTR_CAMPAIGN_RIBBON_BYTES,
+        { RIBBON_TEXELS, EFFECT_PALETTE_BYTES, DOTR_MODEL_SECTOR_BYTES, OPENING_RIBBON_PAL_SHA } },
+};
+
+static const dotr_model_extent_t opening_effect_texels[] = {
+    { 0, SPARK_TEXELS, SPARK_TEXELS, OPENING_SPARK_TEX_SHA },
+    { 0, RIBBON_TEXELS, RIBBON_TEXELS, OPENING_RIBBON_TEX_SHA },
+};
+
+static const opening_file_t opening_faces[] = {
+    { "/cd/UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
         { .offset = 0, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -75,7 +77,7 @@ static const opening_file_t opening_files[] = {
                     0x22, 0xd7, 0x26, 0xf6, 0x45, 0xed, 0x20, 0x46,
                     0x25, 0xae, 0x6f, 0x95, 0xc6, 0x51, 0x2c, 0xd3
           } } },
-    { "UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
         { .offset = 32768, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -84,7 +86,7 @@ static const opening_file_t opening_files[] = {
                     0xab, 0xc4, 0xb7, 0xf9, 0x7e, 0xd2, 0x4d, 0xeb,
                     0x5f, 0x4b, 0x33, 0xd7, 0xbb, 0x04, 0xdd, 0x65
           } } },
-    { "UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
         { .offset = 65536, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -93,7 +95,7 @@ static const opening_file_t opening_files[] = {
                     0xb2, 0xe0, 0x3d, 0xc0, 0x96, 0xe5, 0x3e, 0xf4,
                     0x1a, 0x78, 0x1a, 0xbd, 0x63, 0xb1, 0xd4, 0x0e
           } } },
-    { "UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
         { .offset = 98304, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -102,7 +104,7 @@ static const opening_file_t opening_files[] = {
                     0xe8, 0xcf, 0x63, 0xd9, 0xf0, 0x14, 0x11, 0x96,
                     0x3b, 0x79, 0x24, 0x2c, 0xb9, 0x4a, 0x82, 0x2d
           } } },
-    { "UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
         { .offset = 0, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -111,7 +113,7 @@ static const opening_file_t opening_files[] = {
                     0x18, 0xad, 0x3d, 0x2e, 0xc6, 0x38, 0x3c, 0x39,
                     0x8e, 0xaa, 0xcb, 0x41, 0x27, 0x0b, 0x10, 0x2a
           } } },
-    { "UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
         { .offset = 32768, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -120,7 +122,7 @@ static const opening_file_t opening_files[] = {
                     0xca, 0x60, 0x94, 0x09, 0x34, 0xa4, 0x17, 0x97,
                     0x94, 0xfe, 0x0f, 0xa0, 0xc2, 0xc7, 0x66, 0x95
           } } },
-    { "UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
         { .offset = 65536, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -129,7 +131,7 @@ static const opening_file_t opening_files[] = {
                     0x27, 0x08, 0x6f, 0x44, 0x53, 0x72, 0xd7, 0x89,
                     0xfc, 0x22, 0x79, 0x1b, 0x4f, 0xf5, 0x13, 0xe2
           } } },
-    { "UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
+    { "/cd/UI/CAMKAIBA.PVR", FACE_TEXTURE_BYTES,
         { .offset = 98304, .logical_bytes = DOTR_MODEL_READ_BYTES,
           .stored_bytes = DOTR_MODEL_READ_BYTES,
           .sha256 = {
@@ -140,28 +142,61 @@ static const opening_file_t opening_files[] = {
           } } },
 };
 
-enum { OPENING_FILES = sizeof(opening_files) / sizeof(opening_files[0]) };
+enum { OPENING_FILES = OPENING_EFFECTS + sizeof(opening_faces) / sizeof(opening_faces[0]) };
 
-static int upload_face(dotr_campaign_opening_media_t *media, const dotr_model_extent_t *extent,
-                        const void *data, size_t bytes) {
+static int read_face(dotr_campaign_opening_media_t *media, const opening_file_t *file) {
     const unsigned index = (media->member - OPENING_EFFECTS) / (FACE_TEXTURE_BYTES / DOTR_MODEL_READ_BYTES);
+    const dotr_model_extent_t *extent = &file->data;
     pvr_txr_surface_t *surface = &media->faces[index];
-    if(!extent->offset && pvr_txr_surface_alloc(surface, 256, 256, PVR_TXR_SURFACE_ARGB1555,
-                                        PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return errno ? -errno : -EIO;
-    if(pvr_txr_surface_upload_part(surface, extent->offset, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
-        return errno ? -errno : -EIO;
-    if(extent->offset + bytes == FACE_TEXTURE_BYTES)
+    if(!surface->vram) {
+        if(extent->offset)
+            return -EBADMSG;
+        if(pvr_txr_surface_alloc(surface, 256, 256, PVR_TXR_SURFACE_ARGB1555,
+                PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+            return errno ? -errno : -EIO;
+    }
+    const int status = dotr_ready_texture_step(&media->direct, file->path, file->file_bytes,
+                                               extent, surface, extent->offset);
+    if(status == 0 && extent->offset + extent->logical_bytes == FACE_TEXTURE_BYTES)
         return dotr_campaign_face_bind(&media->face_bindings[index], index + 1, surface);
+    return status;
+}
+
+static int advance_opening_media(dotr_campaign_opening_media_t *media) {
+    if(++media->member != OPENING_FILES)
+        return -EAGAIN;
+    media->scratch = NULL;
     return 0;
+}
+
+static int read_effect_texels(dotr_campaign_opening_media_t *media, const opening_file_t *file) {
+    const bool ribbon = media->member != 0;
+    pvr_txr_surface_t *surface = ribbon ? &media->ribbon.surface : &media->sparks.surface;
+    if(!surface->vram && pvr_txr_surface_alloc(surface, 128, ribbon ? 128 : 64, PVR_TXR_SURFACE_PAL8BPP,
+                                              PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return errno ? -errno : -EIO;
+    const int status = dotr_ready_texture_step(&media->direct, file->path, file->file_bytes,
+        &opening_effect_texels[media->member], surface, 0);
+    if(status == 0)
+        media->effect_texels_ready = true;
+    return status;
 }
 
 static int poll_opening_media(dotr_campaign_opening_media_t *media) {
     if(!media->enabled || media->member == OPENING_FILES)
         return 0;
-    const opening_file_t *file = &opening_files[media->member];
+    if(media->member >= OPENING_EFFECTS) {
+        const int status = read_face(media, &opening_faces[media->member - OPENING_EFFECTS]);
+        return status < 0 ? status : advance_opening_media(media);
+    }
+    const opening_file_t *file = &opening_effects[media->member];
+    if(!media->effect_texels_ready) {
+        const int status = read_effect_texels(media, file);
+        if(status < 0)
+            return status;
+    }
     if(!media->generation) {
-        const int status = dotr_model_begin(&media->reader, file->path,
+        const int status = dotr_model_begin(&media->reader, file->path + sizeof("/cd/") - 1,
             file->file_bytes, &file->data, media->scratch, DOTR_MODEL_READ_BYTES,
             media->verify, &media->generation);
         if(status < 0)
@@ -177,17 +212,9 @@ static int poll_opening_media(dotr_campaign_opening_media_t *media) {
     if(status < 0)
         return status;
     media->acquired = true;
-    switch(media->member) {
-        case 0:
-            status = dotr_campaign_sparks_open(&media->sparks, data, bytes, media->spark_bank);
-            break;
-        case 1:
-            status = dotr_campaign_ribbon_open(&media->ribbon, data, bytes, media->ribbon_bank);
-            break;
-        default:
-            status = upload_face(media, &file->data, data, bytes);
-            break;
-    }
+    status = media->member == 0
+        ? dotr_campaign_sparks_bind_palette(&media->sparks, data, bytes, media->spark_bank)
+        : dotr_campaign_ribbon_bind_palette(&media->ribbon, data, bytes, media->ribbon_bank);
     const int released = dotr_model_release(&media->reader, media->generation);
     if(released < 0)
         return released;
@@ -195,10 +222,8 @@ static int poll_opening_media(dotr_campaign_opening_media_t *media) {
     media->generation = 0;
     if(status < 0)
         return status == -EAGAIN ? -EIO : status;
-    if(++media->member != OPENING_FILES)
-        return -EAGAIN;
-    media->scratch = NULL;
-    return 0;
+    media->effect_texels_ready = false;
+    return advance_opening_media(media);
 }
 
 int dotr_campaign_stone_entry_poll(dotr_campaign_stone_entry_t *entry, uint32_t medium) {
@@ -291,7 +316,9 @@ int dotr_campaign_stone_entry_close(dotr_campaign_stone_entry_t *entry) {
         entry->published = false;
     }
     dotr_campaign_opening_media_t *media = &entry->media;
-    int status = drain_opening_media(media);
+    int status = dotr_ready_texture_drain(&media->direct);
+    if(status == 0)
+        status = drain_opening_media(media);
     if(status < 0)
         return status;
     media->generation = 0;

@@ -1,4 +1,5 @@
 #include "campaign_stone_textures.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -15,6 +16,7 @@ typedef struct { uint8_t slot, texture, surface; } stone_binding_plan_t;
 
 typedef struct dotr_campaign_stone_textures_state {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     dotr_model_verify_t verify;
     void *scratch;
     uint32_t medium, generation;
@@ -65,24 +67,32 @@ static int staging_read(stone_state_t *state, const stone_read_plan_t *plan) {
     if(status < 0)
         return status;
     state->acquired = true;
-    if(plan->surface == UINT8_MAX) {
-        memcpy(state->palette, data, sizeof(state->palette));
-    } else {
-        pvr_txr_surface_t *surface = &state->textures[plan->surface];
-        const stone_surface_plan_t *layout = &surfaces[plan->surface];
-        if(plan->upload_offset == 0 && pvr_txr_surface_alloc(surface, layout->width, layout->height,
-                PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-            status = device_error();
-        if(status == 0 && pvr_txr_surface_upload_part(surface, plan->upload_offset,
-                data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
-            status = device_error();
-    }
+    if(bytes != sizeof(state->palette))
+        status = -EBADMSG;
+    else
+        memcpy(state->palette, data, bytes);
     const int release = dotr_model_release(&state->reader, state->generation);
     if(release < 0)
         return release;
     state->generation = 0;
     state->acquired = false;
     return status == -EAGAIN ? -EIO : status;
+}
+
+static int read_texture(stone_state_t *state, const stone_read_plan_t *plan) {
+    if(plan->surface >= SURFACE_COUNT)
+        return -EBADMSG;
+    pvr_txr_surface_t *surface = &state->textures[plan->surface];
+    if(!surface->vram) {
+        if(plan->upload_offset)
+            return -EBADMSG;
+        const stone_surface_plan_t *layout = &surfaces[plan->surface];
+        if(pvr_txr_surface_alloc(surface, layout->width, layout->height,
+                PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+            return device_error();
+    }
+    return dotr_ready_texture_step(&state->direct, "/cd/DATA/CAMSTONE.AFS", package_bytes,
+                                   &plan->extent, surface, plan->upload_offset);
 }
 
 static int available(const stone_state_t *state, uint32_t medium) {
@@ -100,7 +110,8 @@ int dotr_campaign_stone_textures_poll(dotr_campaign_stone_textures_t *owner, uin
     const int status = available(state, medium);
     if(status != -EAGAIN)
         return status;
-    const int progress = staging_read(state, &reads[state->read]);
+    const stone_read_plan_t *plan = &reads[state->read];
+    const int progress = plan->surface == UINT8_MAX ? staging_read(state, plan) : read_texture(state, plan);
     if(progress < 0) {
         if(progress != -EAGAIN)
             state->failure = progress;
@@ -162,7 +173,9 @@ int dotr_campaign_stone_textures_close(dotr_campaign_stone_textures_t *owner) {
     if(!state)
         return 0;
     state->closing = true;
-    const int status = drain(state);
+    int status = dotr_ready_texture_drain(&state->direct);
+    if(status == 0)
+        status = drain(state);
     if(status < 0)
         return status;
     for(unsigned i = 0; i < SURFACE_COUNT; ++i)

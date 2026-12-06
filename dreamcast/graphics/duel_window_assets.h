@@ -32,6 +32,11 @@ int dotr_duel_windows_begin(dotr_duel_window_assets_t *owner, uint32_t medium,
 int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,
                              uint32_t medium, unsigned member, size_t offset,
                              const void *data, size_t bytes);
+int dotr_duel_windows_target(dotr_duel_window_assets_t *owner,uint32_t generation,
+                              uint32_t medium,unsigned member,size_t offset,size_t bytes,
+                              pvr_txr_surface_t **surface);
+int dotr_duel_windows_received(dotr_duel_window_assets_t *owner,uint32_t generation,
+                                uint32_t medium,unsigned member,size_t offset,size_t bytes);
 int dotr_duel_windows_ready(const dotr_duel_window_assets_t *owner, uint32_t medium);
 
 /* Capture can compile headers against reserved bank numbers before

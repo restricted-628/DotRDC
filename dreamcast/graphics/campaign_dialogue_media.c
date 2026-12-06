@@ -1,4 +1,5 @@
 #include "campaign_dialogue_media.h"
+#include "ready_texture_read.h"
 
 #include <dc/pvr/pvr_txr.h>
 #include <errno.h>
@@ -38,6 +39,7 @@ typedef struct {
 
 typedef struct {
     pvr_txr_surface_t surface;
+    pvr_ptr_t backing;
     pvr_poly_hdr_t header;
     unsigned message;
     uint16_t player_name[DOTR_DIALOGUE_NAME_WORDS];
@@ -51,12 +53,13 @@ typedef struct {
 
 typedef struct dotr_campaign_dialogue_state {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     dotr_model_verify_t verify;
     void *scratch;
     page_t pages[BANKS];
     frame_t frames[BANKS];
     uint32_t palette[16], medium, transfer;
-    unsigned bank, request;
+    unsigned bank, request, target;
     int failure;
     bool palette_ready, palette_active, read_lease, closing, cancelled;
 } dialogue_state_t;
@@ -97,12 +100,18 @@ int dotr_campaign_label_shape(unsigned message, dotr_campaign_label_shape_t *sha
     return 0;
 }
 
-int dotr_campaign_label_begin(dotr_model_reader_t *reader, unsigned message, void *scratch,
-                               size_t capacity, dotr_model_verify_t verify, uint32_t *generation) {
+int dotr_campaign_label_read(dotr_vram_read_t *read, unsigned message,
+                             pvr_txr_surface_t *surface, pvr_ptr_t *backing) {
     const dialogue_plan_t *plan = find_label(message);
-    if (!plan)
+    if(!plan)
         return -ENOENT;
-    return dotr_model_begin(reader, "UI/POSTDIAL.AFS", POST_BYTES, &plan->range, scratch, capacity, verify, generation);
+    if(!surface->vram) {
+        const int status = dotr_ready_texture_alloc(surface, backing, plan->width, plan->height,
+                                                    PVR_TXR_SURFACE_PAL4BPP, &plan->range);
+        if(status < 0)
+            return status;
+    }
+    return dotr_ready_texture_step(read, "/cd/UI/POSTDIAL.AFS", POST_BYTES, &plan->range, surface, 0);
 }
 
 static const live_dialogue_plan_t *find_live(unsigned message) {
@@ -277,7 +286,7 @@ int dotr_campaign_dialogue_begin(dotr_campaign_dialogue_media_t *owner, uint32_t
 }
 
 static int reset_page(page_t *page, const dialogue_plan_t *plan) {
-    pvr_txr_surface_release(&page->surface);
+    dotr_ready_texture_release(&page->surface, &page->backing);
     page->message = 0;
     if(pvr_txr_surface_alloc(&page->surface, plan->width, plan->height,
           PVR_TXR_SURFACE_PAL4BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
@@ -304,17 +313,6 @@ static void bind_page(const dialogue_state_t *state, page_t *page, const dialogu
     page->text_height = plan->text_height;
 }
 
-static int upload(dialogue_state_t *state, page_t *page, const dialogue_plan_t *plan,
-                  const void *data, size_t bytes) {
-    const int status = reset_page(page, plan);
-    if (status < 0)
-        return status;
-    if (pvr_txr_surface_upload(&page->surface, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
-        return errno ? -errno : -EIO;
-    bind_page(state, page, plan);
-    return 0;
-}
-
 static int upload_live(dialogue_state_t *state, page_t *page, const live_layout_t *layout) {
     const dialogue_plan_t *plan = &layout->texture;
     const int status = reset_page(page, plan);
@@ -333,48 +331,60 @@ static int upload_live(dialogue_state_t *state, page_t *page, const live_layout_
     return 0;
 }
 
-static int transfer(dialogue_state_t *state, unsigned message, page_t *page) {
-    bool postname;
-    const dialogue_plan_t *plan = find(message, &postname);
-    if (message && !plan)
-        return -ENOENT;
-    const dotr_model_extent_t *extent = plan ? &plan->range : &palette_range;
-    if(state->transfer && state->request != message)
-        return -EBUSY;
+static int transfer_palette(dialogue_state_t *state) {
     if(!state->transfer) {
-        int status = dotr_model_begin(&state->reader, postname ? "UI/POSTDIAL.AFS" : "UI/CAMDIAL.AFS",
-            postname ? POST_BYTES : package_bytes, extent, state->scratch, DOTR_MODEL_READ_BYTES, state->verify, &state->transfer);
+        const int status = dotr_model_begin(&state->reader, "UI/CAMDIAL.AFS",
+            package_bytes, &palette_range, state->scratch, DOTR_MODEL_READ_BYTES, state->verify, &state->transfer);
         if(status < 0)
             return status;
-        state->request = message;
     }
     int status = dotr_model_poll(&state->reader, state->transfer);
-    if(status)
+    if(status < 0)
         return status;
-
     const void *data;
     size_t bytes;
     status = dotr_model_acquire(&state->reader, state->transfer, &data, &bytes);
     if(status < 0)
         return status == -EAGAIN ? -EIO : status;
     state->read_lease = true;
-    if(page)
-        status = upload(state, page, plan, data, bytes);
-    else
-        memcpy(state->palette, data, sizeof(state->palette));
+    if(bytes == sizeof(state->palette))
+        memcpy(state->palette, data, bytes);
     const int release = dotr_model_release(&state->reader, state->transfer);
     if(release < 0)
         return release == -EAGAIN ? -EIO : release;
     state->read_lease = false;
     state->transfer = 0;
-    if(status < 0)
-        return status == -EAGAIN ? -EIO : status;
-    if(page) {
-        page->message = message;
-        memset(page->player_name, 0, sizeof(page->player_name));
-    } else {
-        state->palette_ready = true;
+    if(bytes != sizeof(state->palette))
+        return -EBADMSG;
+    state->palette_ready = true;
+    return 0;
+}
+
+static int transfer_page(dialogue_state_t *state, unsigned message, unsigned index) {
+    bool postname;
+    const dialogue_plan_t *plan = find(message, &postname);
+    page_t *page = &state->pages[index];
+    if(!plan)
+        return -ENOENT;
+    if(!state->request) {
+        dotr_ready_texture_release(&page->surface, &page->backing);
+        page->message = 0;
+        const int status = dotr_ready_texture_alloc(&page->surface, &page->backing, plan->width,
+            plan->height, PVR_TXR_SURFACE_PAL4BPP, &plan->range);
+        if(status < 0)
+            return status;
+        state->request = message;
+        state->target = index;
     }
+    const int status = dotr_ready_texture_step(&state->direct,
+        postname ? "/cd/UI/POSTDIAL.AFS" : "/cd/UI/CAMDIAL.AFS",
+        postname ? POST_BYTES : package_bytes, &plan->range, &page->surface, 0);
+    if(status < 0)
+        return status;
+    bind_page(state, page, plan);
+    page->message = message;
+    memset(page->player_name, 0, sizeof(page->player_name));
+    state->request = 0;
     return 0;
 }
 
@@ -393,9 +403,21 @@ static bool same_page(const page_t *page, const dotr_campaign_dialogue_frame_t *
 static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t *frame, unsigned *index) {
     int status;
     if(!state->palette_ready) {
-        status = transfer(state, 0, NULL);
+        status = transfer_palette(state);
         if(status < 0)
             return status;
+    }
+    if(state->request) {
+        if(state->request == frame->message) {
+            status = transfer_page(state, frame->message, state->target);
+            if(status == 0)
+                *index = state->target;
+            return status;
+        }
+        status = dotr_ready_texture_drain(&state->direct);
+        if(status < 0)
+            return status;
+        state->request = 0;
     }
     const live_dialogue_plan_t *live = find_live(frame->message);
     unsigned replace = BANKS;
@@ -423,7 +445,7 @@ static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t
             memcpy(page->player_name, frame->player_name, sizeof(page->player_name));
         }
     } else {
-        status = transfer(state, frame->message, page);
+        status = transfer_page(state, frame->message, replace);
     }
     if(status == 0)
         *index = replace;
@@ -563,7 +585,9 @@ int dotr_campaign_dialogue_close(dotr_campaign_dialogue_media_t *owner) {
     if(!state)
         return 0;
     state->closing = true;
-    const int status = drain(state);
+    int status = dotr_ready_texture_drain(&state->direct);
+    if(status == 0)
+        status = drain(state);
     if(status < 0)
         return status;
     state->transfer = 0;
@@ -571,7 +595,7 @@ int dotr_campaign_dialogue_close(dotr_campaign_dialogue_media_t *owner) {
         if(state->frames[i].id)
             return -EAGAIN;
     for(unsigned i = 0; i < BANKS; ++i)
-        pvr_txr_surface_release(&state->pages[i].surface);
+        dotr_ready_texture_release(&state->pages[i].surface, &state->pages[i].backing);
     free(state);
     owner->state = NULL;
     return 0;

@@ -5,10 +5,12 @@
 #include "campaign_sparks.h"
 #include "campaign_ribbon.h"
 #include "campaign_face_draw.h"
+#include "vram_read.h"
 #include "dreamcast/campaign_opening_mode.h"
 
 typedef struct {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     dotr_campaign_sparks_t sparks;
     dotr_campaign_ribbon_t ribbon;
     pvr_txr_surface_t faces[2];
@@ -17,7 +19,7 @@ typedef struct {
     dotr_model_verify_t verify;
     uint32_t generation;
     unsigned member, spark_bank, ribbon_bank;
-    bool enabled, acquired, cancelled;
+    bool enabled, acquired, cancelled, effect_texels_ready;
 } dotr_campaign_opening_media_t;
 
 typedef struct {

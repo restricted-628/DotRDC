@@ -30,6 +30,8 @@ typedef struct {
 int dotr_campaign_sparks_open(dotr_campaign_sparks_t *asset, const void *payload,
                                size_t bytes, unsigned palette_bank);
 /* Restore the bank before sampling, after conflicting palette users retire. */
+int dotr_campaign_sparks_bind_palette(dotr_campaign_sparks_t *asset, const void *palette,
+                                        size_t bytes, unsigned palette_bank);
 int dotr_campaign_sparks_activate(const dotr_campaign_sparks_t *asset);
 /* Call after the last matching render retires and every bank drops the asset. */
 void dotr_campaign_sparks_close(dotr_campaign_sparks_t *asset);

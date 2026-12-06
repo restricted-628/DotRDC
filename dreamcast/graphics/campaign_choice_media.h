@@ -7,6 +7,8 @@ enum { DOTR_CHOICE_SCRATCH_BYTES = 8192 };
 
 typedef struct {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
+    pvr_ptr_t backing[DOTR_CHOICE_LABELS];
     pvr_txr_surface_t surfaces[DOTR_CHOICE_LABELS], start;
     uint32_t start_palette[16];
     dotr_campaign_choice_materials_t materials;

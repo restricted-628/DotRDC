@@ -10,6 +10,8 @@ enum { DOTR_STARTER_LABELS = 2 + DOTR_STARTER_CARDS + 2 };
 typedef struct {
     dotr_duel_field_card_media_t cards;
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
+    pvr_ptr_t label_backing[DOTR_STARTER_LABELS];
     dotr_duel_small_card_loan_t loans[DOTR_STARTER_CARDS];
     dotr_campaign_starter_binding_t bindings[DOTR_STARTER_CARDS];
     dotr_campaign_starter_offer_t offer;

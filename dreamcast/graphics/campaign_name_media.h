@@ -3,9 +3,11 @@
 
 #include "campaign_name_font.h"
 #include "campaign_name_tiles.h"
+#include "vram_read.h"
 
 typedef struct {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     pvr_txr_surface_t font, tiles;
     pvr_poly_hdr_t font_header, tile_header;
     uint32_t font_palette[16], tile_palette[256];

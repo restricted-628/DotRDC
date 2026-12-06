@@ -63,9 +63,16 @@ def cook(stone_path, sparks_path, ribbon_path, tiles_path, output):
                          texels=texels, source_sha256=fingerprint,
                          first_palette_entry=first, palette_entries=colors))
         macro = "OPENING_SPARK" if first else "OPENING_RIBBON"
+        palette = data[texels:texels + 1024]
+        if len(data) != texels + 2048 or any(data[texels + 1024:]):
+            raise ValueError("opening effect palette sector has inconsistent padding")
         checksum = ", ".join(f"0x{byte:02x}" for byte in sha256(data).digest())
+        texture_sha = ", ".join(f"0x{byte:02x}" for byte in sha256(data[:texels]).digest())
+        palette_sha = ", ".join(f"0x{byte:02x}" for byte in sha256(palette).digest())
         lines.extend((f"#define {macro}_FILE \"UI/{name}\"",
                       f"#define {macro}_SHA {{ {checksum} }}",
+                      f"#define {macro}_TEX_SHA {{ {texture_sha} }}",
+                      f"#define {macro}_PAL_SHA {{ {palette_sha} }}",
                       f"#define {macro}_FIRST {first}u",
                       f"#define {macro}_COUNT {colors}u"))
     (output / "campaign_opening_palettes.inc").write_text("\n".join(lines) + "\n")

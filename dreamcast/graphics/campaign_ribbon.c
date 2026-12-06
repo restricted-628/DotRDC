@@ -36,7 +36,18 @@ int dotr_campaign_ribbon_open(dotr_campaign_ribbon_t *asset, const void *payload
         pvr_txr_surface_release(&asset->surface);
         return status;
     }
-    memcpy(asset->palette, (const uint8_t *)payload + RIBBON_TEXELS, sizeof(asset->palette));
+    return dotr_campaign_ribbon_bind_palette(asset, (const uint8_t *)payload + RIBBON_TEXELS,
+                                               sizeof(asset->palette), palette_bank);
+}
+
+int dotr_campaign_ribbon_bind_palette(dotr_campaign_ribbon_t *asset, const void *palette,
+                                        size_t bytes, unsigned palette_bank) {
+    if(!asset || !palette || bytes != sizeof(asset->palette) || palette_bank >= 4 ||
+       !asset->surface.vram || asset->surface.width != 128 || asset->surface.height != 128 ||
+       asset->surface.format != PVR_TXR_SURFACE_PAL8BPP ||
+       asset->surface.layout != PVR_TXR_SURFACE_TWIDDLED || asset->surface.mipmapped)
+        return -EINVAL;
+    memcpy(asset->palette, palette, bytes);
     asset->bank = palette_bank;
     pvr_poly_cxt_t context;
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY,

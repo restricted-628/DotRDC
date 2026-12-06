@@ -3,20 +3,22 @@
 
 #include "title_assets.h"
 #include "title_rose_layers.h"
-#include "title_io.h"
+#include "model_range.h"
+#include "vram_read.h"
 
 /* The scene thread owns this object and supplies the current media sequence.
- * The named title and model reads serially reuse the same 32 KiB staging span. */
+ * Only the title palette and rose mesh borrow the CPU staging span. */
 typedef struct {
     dotr_title_assets_t assets;
-    dotr_title_io_t io;
+    dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     dotr_rose_pair_t pair;
     dotr_rose_layers_t roses;
     pvr_txr_surface_t texture;
-    _Alignas(32) uint8_t staging[DOTR_MODEL_READ_BYTES];
+    _Alignas(32) uint8_t staging[DOTR_MODEL_SECTOR_BYTES];
     uint64_t generation;
     uint32_t medium, read_generation;
-    unsigned phase;
+    unsigned phase, next_chunk;
     bool closing;
     int failure;
 } dotr_title_media_t;

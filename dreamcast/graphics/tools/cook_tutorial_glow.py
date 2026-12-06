@@ -38,12 +38,21 @@ def cook(source):
                 index = region + twiddle(x % side, y % side, bits)
                 remap = SLASH_FIRST if name == "slash" else TINT_FIRST
                 pixels[index] = source_index if source_index < 50 else source_index - 50 + remap
+        stored = (len(pixels) + SECTOR - 1) // SECTOR * SECTOR
         layout.append({"role": name, "source_xywh": [left, top, width, height],
-                       "offset": offset, "bytes": len(pixels), "pvr_size": [texture_width, height]})
-        views.append(bytes(pixels))
-        offset += len(pixels)
-    data = b"".join(views)
-    return data.ljust((len(data) + SECTOR - 1) // SECTOR * SECTOR, b"\0"), layout
+                       "offset": offset, "bytes": len(pixels), "stored_bytes": stored,
+                       "sha256": sha256(pixels).hexdigest(), "pvr_size": [texture_width, height]})
+        views.append(bytes(pixels).ljust(stored, b"\0"))
+        offset += stored
+
+    # Separate the authored activation tint at cook time. Its 31 entries
+    # occupy the same range the effect owner previously remapped at load.
+    ring = bytes(index if index < TINT_FIRST else index - TINT_FIRST + SLASH_FIRST for index in views[1])
+    layout.append({"role": "activation_ring", "source_xywh": layout[1]["source_xywh"],
+                   "offset": offset, "bytes": len(ring), "stored_bytes": len(ring),
+                   "sha256": sha256(ring).hexdigest(), "pvr_size": layout[1]["pvr_size"]})
+    views.append(ring)
+    return b"".join(views), layout
 
 
 def main():

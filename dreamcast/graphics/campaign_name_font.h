@@ -10,6 +10,7 @@
 /* Member 0 is the padded palette. Other members form one contiguous texture.
  * The scene releases each reader borrow after the staging copy retires. */
 unsigned dotr_name_font_members(void);
+size_t dotr_name_font_file_bytes(void);
 const dotr_model_extent_t *dotr_name_font_extent(unsigned member);
 int dotr_name_font_begin(dotr_model_reader_t *reader, unsigned member, void *scratch,
                          size_t capacity, dotr_model_verify_t verify, uint32_t *generation);

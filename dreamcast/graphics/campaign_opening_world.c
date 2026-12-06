@@ -170,7 +170,7 @@ static int prepare_ui(void *context, uint32_t medium) {
                     owner->staging, sizeof(owner->staging), verify); break;
         case 7: status = prepare_speakers(owner); break;
         case 8: status = owner->narration_requested ?
-                    dotr_campaign_narration_poll(&owner->narration, medium, owner->staging, verify) : 0;
+                    dotr_campaign_narration_poll(&owner->narration, medium) : 0;
                 break;
         default: return 0;
         }
@@ -470,8 +470,7 @@ static int prepare(int mode) {
         if(status < 0)
             return status == -EAGAIN ? status : (world.failure = status);
         if(dotr_campaign_departure_panels_event()) {
-            status = dotr_campaign_departure_panels_poll(&world.departure_panels, current_medium(&world),
-                                                         world.staging, verify);
+            status = dotr_campaign_departure_panels_poll(&world.departure_panels, current_medium(&world));
             if(status < 0)
                 return status == -EAGAIN ? status : (world.failure = status);
         }

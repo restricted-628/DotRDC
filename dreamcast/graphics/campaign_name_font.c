@@ -19,6 +19,10 @@ unsigned dotr_name_font_members(void) {
     return sizeof(font_ranges) / sizeof(*font_ranges);
 }
 
+size_t dotr_name_font_file_bytes(void) {
+    return NAME_FONT_BYTES;
+}
+
 const dotr_model_extent_t *dotr_name_font_extent(unsigned member) {
     return member < dotr_name_font_members() ? font_ranges + member : NULL;
 }

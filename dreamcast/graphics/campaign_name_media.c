@@ -1,4 +1,5 @@
 #include "campaign_name_media.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <string.h>
@@ -36,58 +37,52 @@ int dotr_campaign_name_media_begin(dotr_campaign_name_media_t *owner, uint32_t m
     return 0;
 }
 
-static int copy_chunk(dotr_campaign_name_media_t *owner, const void *data, size_t bytes,
-                      unsigned font_count) {
-    if (owner->step == 0 || owner->step == font_count) {
-        const bool font = owner->step == 0;
-        if (bytes != DOTR_MODEL_SECTOR_BYTES)
-            return -EBADMSG;
+static int read_palette(dotr_campaign_name_media_t *owner, bool font, dotr_model_verify_t verify) {
+    if(!owner->request) {
+        const int status = font ?
+            dotr_name_font_begin(&owner->reader, 0, owner->scratch,
+                                  NAME_SCRATCH, verify, &owner->request) :
+            dotr_model_begin(&owner->reader, "UI/NAMETILE.PVR", TILE_FILE_BYTES, &tile_ranges[0],
+                              owner->scratch, NAME_SCRATCH, verify, &owner->request);
+        if(status < 0)
+            return status == -EBUSY ? -EAGAIN : status;
+    }
+    int status = dotr_model_poll(&owner->reader, owner->request);
+    if(status < 0)
+        return status;
+    const void *data;
+    size_t bytes;
+    status = dotr_model_acquire(&owner->reader, owner->request, &data, &bytes);
+    if(status < 0)
+        return status;
+    owner->held = true;
+    if(bytes == DOTR_MODEL_SECTOR_BYTES)
         memcpy(font ? owner->font_palette : owner->tile_palette, data,
                font ? sizeof(owner->font_palette) : sizeof(owner->tile_palette));
-        return 0;
-    }
-
-    const bool font = owner->step < font_count;
-    const dotr_model_extent_t *range = font ? dotr_name_font_extent(owner->step) :
-                                             &tile_ranges[owner->step - font_count];
-    if (bytes != range->logical_bytes || range->offset < DOTR_MODEL_SECTOR_BYTES)
-        return -EBADMSG;
-    const int status = pvr_txr_surface_upload_part(font ? &owner->font : &owner->tiles,
-                                  range->offset - DOTR_MODEL_SECTOR_BYTES, data, bytes, PVR_TXR_TRANSFER_CPU);
-    return status < 0 ? -EIO : 0;
+    status = dotr_model_release(&owner->reader, owner->request);
+    if(status < 0)
+        return -EIO;
+    owner->request = 0;
+    owner->held = false;
+    return bytes == DOTR_MODEL_SECTOR_BYTES ? 0 : -EBADMSG;
 }
 
 static int prepare(dotr_campaign_name_media_t *owner, dotr_model_verify_t verify) {
     const unsigned font_count = dotr_name_font_members();
     int status;
-    if (!owner->request) {
-        if (owner->step < font_count)
-            status = dotr_name_font_begin(&owner->reader, owner->step, owner->scratch,
-                                          NAME_SCRATCH, verify, &owner->request);
-        else
-            status = dotr_model_begin(&owner->reader, "UI/NAMETILE.PVR", TILE_FILE_BYTES,
-                                      &tile_ranges[owner->step - font_count], owner->scratch,
-                                      NAME_SCRATCH, verify, &owner->request);
-        if (status < 0)
-            return status == -EBUSY ? -EAGAIN : status;
+    if(owner->step == 0 || owner->step == font_count) {
+        status = read_palette(owner, owner->step == 0, verify);
+    } else {
+        const bool font = owner->step < font_count;
+        const dotr_model_extent_t *range = font ? dotr_name_font_extent(owner->step) : &tile_ranges[1];
+        if(!range || range->offset < DOTR_MODEL_SECTOR_BYTES)
+            return -EBADMSG;
+        status = dotr_ready_texture_step(&owner->direct, font ? "/cd/UI/CAMNAME.PVR" : "/cd/UI/NAMETILE.PVR",
+            font ? dotr_name_font_file_bytes() : TILE_FILE_BYTES, range,
+            font ? &owner->font : &owner->tiles, range->offset - DOTR_MODEL_SECTOR_BYTES);
     }
-    status = dotr_model_poll(&owner->reader, owner->request);
-    if (status < 0)
+    if(status < 0)
         return status;
-    const void *data;
-    size_t bytes;
-    status = dotr_model_acquire(&owner->reader, owner->request, &data, &bytes);
-    if (status < 0)
-        return status;
-    owner->held = true;
-    const int copied = copy_chunk(owner, data, bytes, font_count);
-    status = dotr_model_release(&owner->reader, owner->request);
-    if (status < 0)
-        return -EIO;
-    owner->request = 0;
-    owner->held = false;
-    if (copied < 0)
-        return copied;
     if (++owner->step != font_count + 2)
         return -EAGAIN;
 
@@ -173,6 +168,9 @@ int dotr_campaign_name_media_close(dotr_campaign_name_media_t *owner) {
     owner->closing = true;
     if (owner->leases[0] || owner->leases[1] || owner->leases[2])
         return -EBUSY;
+    const int drained = dotr_ready_texture_drain(&owner->direct);
+    if(drained < 0)
+        return drained;
     if (owner->request) {
         int status;
         if (owner->held) {

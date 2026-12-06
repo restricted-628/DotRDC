@@ -36,6 +36,8 @@ typedef struct {
  * The surface upload and palette copy retire before open returns. */
 int dotr_campaign_ribbon_open(dotr_campaign_ribbon_t *asset, const void *payload,
                               size_t bytes, unsigned palette_bank);
+int dotr_campaign_ribbon_bind_palette(dotr_campaign_ribbon_t *asset, const void *palette,
+                                        size_t bytes, unsigned palette_bank);
 int dotr_campaign_ribbon_activate(const dotr_campaign_ribbon_t *asset);
 void dotr_campaign_ribbon_close(dotr_campaign_ribbon_t *asset);
 

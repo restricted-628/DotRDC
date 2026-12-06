@@ -1,4 +1,5 @@
 #include "campaign_narration.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <string.h>
@@ -21,33 +22,19 @@ typedef struct {
 } media_plan_t;
 
 static const media_plan_t narration = {
-    "UI/CAMNARR.PVR", NARRATION_PACKAGE_BYTES, surfaces, reads, COUNT(surfaces), COUNT(reads),
+    "/cd/UI/CAMNARR.PVR", NARRATION_PACKAGE_BYTES, surfaces, reads, COUNT(surfaces), COUNT(reads),
 };
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
 #include "campaign_departure_ranges.inc"
 _Static_assert(COUNT(departure_surfaces) == 2, "departure panel count");
 static const media_plan_t departure = {
-    "UI/CAMDEPT.PVR", DEPARTURE_PACKAGE_BYTES, departure_surfaces, departure_reads,
+    "/cd/UI/CAMDEPT.PVR", DEPARTURE_PACKAGE_BYTES, departure_surfaces, departure_reads,
     COUNT(departure_surfaces), COUNT(departure_reads),
 };
 #endif
 
 static int device_error(void) { return errno ? -errno : -EIO; }
-
-static int upload(dotr_campaign_narration_t *owner, const media_plan_t *plan,
-                  const narration_read_plan_t *read,
-                  const void *data, size_t bytes) {
-    pvr_txr_surface_t *surface = &owner->surfaces[read->surface];
-    if(!read->offset) {
-        const unsigned width = plan->surfaces[read->surface].width;
-        if(pvr_txr_surface_alloc(surface, width, HEIGHT, PVR_TXR_SURFACE_ARGB1555,
-                                 PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-            return device_error();
-    }
-    return pvr_txr_surface_upload_part(surface, read->offset, data, bytes,
-                                       PVR_TXR_TRANSFER_CPU) < 0 ? device_error() : 0;
-}
 
 static void bind(dotr_campaign_narration_t *owner, const media_plan_t *plan) {
     for(unsigned i = 0; i < plan->surface_count; ++i) {
@@ -70,83 +57,69 @@ static void bind(dotr_campaign_narration_t *owner, const media_plan_t *plan) {
 }
 
 static int read_band(dotr_campaign_narration_t *owner, const media_plan_t *plan,
-                     const narration_read_plan_t *read,
-                     void *scratch, dotr_model_verify_t verify) {
-    if(!owner->generation) {
-        const int status = dotr_model_begin(&owner->reader, plan->path, plan->bytes,
-            &read->extent, scratch, DOTR_MODEL_READ_BYTES, verify, &owner->generation);
-        if(status < 0)
-            return status;
+                     const narration_read_plan_t *read) {
+    if(!owner->reader.request) {
+        pvr_txr_surface_t *surface=&owner->surfaces[read->surface];
+        if(!surface->vram) {
+            if(read->offset) return -ENODATA;
+            const unsigned width=plan->surfaces[read->surface].width;
+            if(pvr_txr_surface_alloc(surface,width,HEIGHT,PVR_TXR_SURFACE_ARGB1555,
+                                     PVR_TXR_SURFACE_TWIDDLED,false)<0)
+                return device_error();
+        }
+        if(read->offset>=surface->capacity)
+            return -ERANGE;
+        const int status=dotr_ready_texture_begin(&owner->reader,plan->path,plan->bytes,&read->extent,
+            (uint8_t *)surface->vram+read->offset,surface->capacity-read->offset);
+        return !status || status==-EBUSY ? -EAGAIN : status;
     }
-    int status = dotr_model_poll(&owner->reader, owner->generation);
-    if(status < 0)
-        return status;
-    const void *data;
-    size_t bytes;
-    status = dotr_model_acquire(&owner->reader, owner->generation, &data, &bytes);
-    if(status < 0)
-        return status;
-    owner->acquired = true;
-    status = upload(owner, plan, read, data, bytes);
-    const int released = dotr_model_release(&owner->reader, owner->generation);
-    if(released < 0)
-        return released == -EAGAIN ? -EIO : released;
-    owner->acquired = false;
-    owner->generation = 0;
-    return status == -EAGAIN ? -EIO : status;
+    return dotr_ready_texture_poll(&owner->reader,&read->extent);
 }
 
-static int poll(dotr_campaign_narration_t *owner, const media_plan_t *plan, uint32_t medium,
-                void *scratch, dotr_model_verify_t verify) {
-    if(!owner || !medium || !scratch || ((uintptr_t)scratch & 31u) || !verify)
+static int cancel_read(dotr_campaign_narration_t *owner) {
+    if(!owner->reader.request)
+        return 0;
+    dotr_vram_read_cancel(&owner->reader);
+    return dotr_vram_read_poll(&owner->reader,NULL)==-EAGAIN ? -EAGAIN : 0;
+}
+
+static int poll(dotr_campaign_narration_t *owner, const media_plan_t *plan, uint32_t medium) {
+    if(!owner || !medium)
         return -EINVAL;
     if(!owner->medium)
-        owner->medium = medium;
-    if(owner->medium != medium)
-        return -ESTALE;
-    if(owner->failure || owner->next_read == plan->read_count)
+        owner->medium=medium;
+    if(owner->medium!=medium) {
+        const int status=cancel_read(owner);
+        return status<0 ? status : -ESTALE;
+    }
+    if(owner->failure || owner->next_read==plan->read_count)
         return owner->failure;
-    const int status = read_band(owner, plan, &plan->reads[owner->next_read], scratch, verify);
-    if(status < 0)
-        return status == -EAGAIN ? status : (owner->failure = status);
-    if(++owner->next_read < plan->read_count)
+    const int status=read_band(owner,plan,&plan->reads[owner->next_read]);
+    if(status<0)
+        return status==-EAGAIN ? status : (owner->failure=status);
+    if(++owner->next_read<plan->read_count)
         return -EAGAIN;
-    bind(owner, plan);
+    bind(owner,plan);
     return 0;
 }
 
-int dotr_campaign_narration_poll(dotr_campaign_narration_t *owner, uint32_t medium,
-                                 void *scratch, dotr_model_verify_t verify) {
-    return poll(owner, &narration, medium, scratch, verify);
+int dotr_campaign_narration_poll(dotr_campaign_narration_t *owner, uint32_t medium) {
+    return poll(owner,&narration,medium);
 }
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
-int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32_t medium,
-                                        void *scratch, dotr_model_verify_t verify) {
-    return poll(owner, &departure, medium, scratch, verify);
+int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32_t medium) {
+    return poll(owner,&departure,medium);
 }
 #endif
 
 int dotr_campaign_narration_close(dotr_campaign_narration_t *owner) {
-    if(owner->generation) {
-        int status;
-        if(owner->acquired) {
-            status = dotr_model_release(&owner->reader, owner->generation);
-        } else {
-            if(!owner->cancel_requested) {
-                status = dotr_model_cancel(&owner->reader, owner->generation);
-                if(status < 0 && status != -EALREADY)
-                    return status;
-                owner->cancel_requested = true;
-            }
-            status = dotr_model_discard(&owner->reader, owner->generation);
-        }
-        if(status < 0)
-            return status == -EBUSY ? -EAGAIN : status;
-    }
-    for(unsigned i = 0; i < COUNT(surfaces); ++i)
+    const int status=cancel_read(owner);
+    if(status<0)
+        return status;
+    for(unsigned i=0; i<COUNT(surfaces); ++i)
         pvr_txr_surface_release(&owner->surfaces[i]);
-    *owner = (dotr_campaign_narration_t){0};
+    *owner=(dotr_campaign_narration_t){0};
     return 0;
 }
 

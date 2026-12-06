@@ -1,5 +1,6 @@
 #include "practice_assets.h"
 #include "field_model_bounds.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -51,6 +52,7 @@ typedef struct {
 
 typedef struct dotr_practice_asset_state {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     practice_member_t members[COUNT(practice_members)];
     practice_model_t models[COUNT(practice_models)];
     pvr_chunk_cache_draw_t leader_geometry;
@@ -110,18 +112,39 @@ int dotr_practice_assets_begin_selected(dotr_practice_assets_t *owner, uint32_t 
     return begin_assets(owner, medium, verify, true);
 }
 
-static int upload_surface(pvr_txr_surface_t *out, const practice_member_plan_t *plan,
-                          const void *data, size_t bytes) {
-    const int status = plan->codebook_entries ?
-        pvr_txr_surface_alloc_vq(out, plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555,
-                                 plan->codebook_entries, false) :
-        pvr_txr_surface_alloc(out, plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555,
-                              PVR_TXR_SURFACE_TWIDDLED, false);
-    if(status < 0)
-        return -errno;
-    /* This synchronous upload preserves the reader's verified span until
-     * the native copy has either completed or reported a binding error. */
-    return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_CPU) < 0 ? -errno : 0;
+static int read_surface(practice_state_t *state, const practice_member_plan_t *plan) {
+    practice_member_t *asset = &state->members[state->member];
+    pvr_txr_surface_t *surface = &asset->surface;
+    if(!surface->vram) {
+        int status;
+        if(plan->extent.stored_bytes != plan->extent.logical_bytes) {
+            /* A compact book may end part way through a sector. Reserve the
+             * physical tail outside the sampled descriptor's logical data. */
+            asset->memory = pvr_mem_malloc(plan->extent.stored_bytes);
+            if(!asset->memory)
+                return -ENOMEM;
+            status = plan->codebook_entries ?
+                pvr_txr_surface_bind_vq(surface, asset->memory, plan->extent.stored_bytes,
+                    plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555, plan->codebook_entries, false) :
+                pvr_txr_surface_bind(surface, asset->memory, plan->extent.stored_bytes,
+                    plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false);
+        } else {
+            status = plan->codebook_entries ?
+                pvr_txr_surface_alloc_vq(surface, plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555,
+                    plan->codebook_entries, false) :
+                pvr_txr_surface_alloc(surface, plan->width, plan->height, PVR_TXR_SURFACE_ARGB1555,
+                    PVR_TXR_SURFACE_TWIDDLED, false);
+        }
+        if(status < 0)
+            return errno ? -errno : -EIO;
+        if(surface->byte_size != plan->extent.logical_bytes)
+            return -EBADMSG;
+    }
+    const int status = dotr_ready_texture_step(&state->direct, "/cd/DATA/MODEL.AFS",
+        practice_package_bytes, &plan->extent, surface, 0);
+    if(status == 0)
+        ++state->member;
+    return status;
 }
 
 static int load_cache(practice_member_t *asset, const void *data, size_t bytes) {
@@ -147,6 +170,8 @@ static int release_reader(practice_state_t *state) {
 
 static int load_member(practice_state_t *state) {
     const practice_member_plan_t *plan = &practice_members[state->member];
+    if(plan->kind == PRACTICE_SURFACE)
+        return read_surface(state, plan);
     if(!state->read_generation) {
         state->staging = allocate_input(plan->extent.logical_bytes);
         if(!state->staging)
@@ -167,9 +192,7 @@ static int load_member(practice_state_t *state) {
         return result == -EAGAIN ? -EIO : result;
     state->reader_leased = true;
     practice_member_t *asset = &state->members[state->member];
-    if(plan->kind == PRACTICE_SURFACE)
-        result = upload_surface(&asset->surface, plan, data, bytes);
-    else if(plan->kind == PRACTICE_CACHE)
+    if(plan->kind == PRACTICE_CACHE)
         result = load_cache(asset, data, bytes);
 
     const int retired = release_reader(state);
@@ -396,7 +419,9 @@ int dotr_practice_assets_close(dotr_practice_assets_t *owner) {
     if(!state)
         return 0;
     state->phase = CLOSING;
-    const int result = drain_reader(state);
+    int result = dotr_ready_texture_drain(&state->direct);
+    if(result == 0)
+        result = drain_reader(state);
     if(result < 0)
         return result;
     for(unsigned i = 0; i < FRAME_LEASES; ++i) {
@@ -406,10 +431,13 @@ int dotr_practice_assets_close(dotr_practice_assets_t *owner) {
     free(state->staging);
     free(state->leader_cache_memory);
     for(unsigned i = 0; i < state->member_limit; ++i) {
-        if(practice_members[i].kind == PRACTICE_SURFACE)
+        if(practice_members[i].kind == PRACTICE_SURFACE) {
             pvr_txr_surface_release(&state->members[i].surface);
-        else
+            if(state->members[i].memory)
+                pvr_mem_free(state->members[i].memory);
+        } else {
             free(state->members[i].memory);
+        }
     }
     free(state);
     owner->state = NULL;
