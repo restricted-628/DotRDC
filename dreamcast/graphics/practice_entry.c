@@ -24,6 +24,9 @@
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
 #include "practice_c557.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+#include "practice_homing.h"
+#endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
 #include "practice_c500.h"
@@ -94,6 +97,9 @@ static struct {
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
     dotr_practice_c557_materials_t leader_hit;
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+    dotr_homing_materials_t homing;
+#endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
     dotr_practice_c500_materials_t curse;
@@ -143,6 +149,9 @@ typedef struct {
 #endif
     union {
         dotr_practice_c604_numeral_t c604;
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+        dotr_homing_capture_t homing;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
         dotr_field_glow_t field_glow;
 #endif
@@ -223,6 +232,10 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
     if(!status)
         status = dotr_practice_c523_bind(&room.leader_hit,&media->glow[DOTR_DUEL_GLOW_MOTES]);
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+    if(!status) status=dotr_homing_bind(&room.homing,&media->glow[DOTR_DUEL_GLOW_HOMING],
+                                        &room.numeral,&room.leader_hit);
+#endif
 #endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
@@ -280,6 +293,13 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return -ENOTSUP;
 #endif
     int status;
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+    if(card==509 || card==547) {
+        status=dotr_homing_begin(&frame->capture.homing,frame->span,&room.homing,frame->x,frame->y);
+        if(!status) { frame->active_card=frame->single_card=card; frame->slot=slot; }
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
     if(card==501 || card==502) {
         status=dotr_field_glow_begin(&frame->capture.field_glow,frame->span,frame->x,frame->y,
@@ -437,6 +457,13 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+    if(card==509 || card==547) {
+        const int status=dotr_homing_finish(&frame->capture.homing,invoke_status);
+        if(!status) frame->palette->positive_numeral=frame->capture.homing.numeral_tint==2;
+        return status;
+    }
+#endif
 #if defined(DOTR_DREAMCAST_PRACTICE_C611) && defined(DOTR_DREAMCAST_PRACTICE_FIELD_GLOW)
     if(card == 611) return dotr_practice_c611_end(&frame->capture.c611,frame->palette,invoke_status);
 #endif

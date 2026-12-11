@@ -1,8 +1,13 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C547_NATIVE)
+#define HOMING_NATIVE 1
+#include "dreamcast/homing_draw.h"
+#endif
 #if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
 #include "dreamcast/effect_billboard.h"
 #endif
 
+#ifndef HOMING_NATIVE
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
 typedef struct Src_b000_01E00100 {
@@ -464,6 +469,8 @@ static s32 func_01E009B0_c547(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
     return 0;
 }
 
+#endif /* legacy sprite writers */
+
 typedef struct {
     u8 pad00[0xC];
     s16 x;
@@ -606,6 +613,7 @@ static s32 func_01E01740_c547(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         x = o->x - ((o->w >> 1) + o->w * 2);
     }
     half = o->h >> 1;
+#ifndef HOMING_NATIVE
     ((Pkt_c508_01E015C0 *)(s32)&pkt)->count = 0x24;
     ((Pkt_c508_01E015C0 *)(s32)&pkt)->tag = 9;
     ((Pkt_c508_01E015C0 *)(s32)&pkt)->regs = ((u64)4 << 32) | 0x24242421;
@@ -620,6 +628,7 @@ static s32 func_01E01740_c547(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
     pkt.b = o->c.b;
     pkt.a = o->c.a;
     pkt.q = 1.0f;
+#endif
     for (i = 0; i < n; i++) {
         o->u = o->u0;
         if (func_00104520(o->flags, 9) != 0 && func_00104520(o->flags, i + 10) == 0) {
@@ -632,6 +641,7 @@ static s32 func_01E01740_c547(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         } else {
             o->v = o->v0 + o->dv * o->digit[i];
         }
+#ifndef HOMING_NATIVE
         ((Pkt_c508_01E015C0 *)(s32)&pkt)->count |= 0x800;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[0].uv)->u = o->u * 16;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[0].uv)->v = o->v * 16;
@@ -641,6 +651,7 @@ static s32 func_01E01740_c547(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[2].uv)->v = (o->v + o->dv) * 16;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[3].uv)->u = (o->u + o->du) * 16;
         ((Uv_c508_01E015C0 *)(s32)&pkt.v[3].uv)->v = (o->v + o->dv) * 16;
+#endif
         if (func_00104520(o->flags, 0x1C) != 0) {
             if (n % 2 == 0) {
                 if ((t = x + o->w * i) <= -o->w * 2) {
@@ -669,6 +680,17 @@ static s32 func_01E01740_c547(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
                 }
             }
         }
+#ifdef HOMING_NATIVE
+        const int left=pos->off+pos->x+0x800+x+o->w*i, top=pos->y+0x800-half;
+        dotr_homing_quad_t q={.r=o->c.r,.g=o->c.g,.b=o->c.b,.u0=o->u,.v0=o->v,
+                              .u1=o->u+o->du,.v1=o->v+o->dv};
+        for(int j=0;j<4;++j) {
+            q.point[j]=(dotr_billboard_corner_t){(uint16_t)((left+((j&1)?o->w:0))*16),
+                (uint16_t)((top+((j&2)?2*half:0))*16),0xffffff,1.0f};
+            q.alpha[j]=o->c.a;
+        }
+        dotr_practice_homing_quad(DOTR_HOMING_NUMBER15,0,&q);
+#else
         pkt.v[0].p.x = (pos->off + (pos->x + 0x800 + (x + o->w * i))) << 4;
         pkt.v[0].p.y = (pos->y + 0x800 - half) << 4;
         pkt.v[0].p.z = 0xFFFFFF;
@@ -687,6 +709,7 @@ static s32 func_01E01740_c547(s32 obj MW_ALIGN(8), Num_c508_01E015C0 *o, Pos_c50
         pkt.v[3].p.f = 0;
         func_00208700(&pkt, o->tex, 0);
         func_002075F0((void *)&pkt, obj, 0);
+#endif
     }
     o->frame++;
     if (func_00104520(o->flags, 0xF) == 0) {
@@ -776,7 +799,9 @@ static s32 func_01E01EE0_c547(Trail_c509_01E01EE0 *t MW_ALIGN(16), u8 *cam, Vec_
     s32 k;
 
     mask = 0;
+#ifndef HOMING_NATIVE
     s = func_00207F60();
+#endif
     n4 = (t->n + 2) * 4;
     fade = t->a / 28;
     if (t->n != 0) {
@@ -811,8 +836,14 @@ static s32 func_01E01EE0_c547(Trail_c509_01E01EE0 *t MW_ALIGN(16), u8 *cam, Vec_
         if (func_00205440(&out[i], cam + 0x30, &xy[i], &dep[i]) != 0) {
             mask |= 1 << i;
         }
+#ifdef HOMING_NATIVE
+        if(!(mask & (1 << i))) continue;
+#endif
         w[i] = (28 - i) * (0.0357f * func_001018E0(t->width, dep[i]));
     }
+#ifdef HOMING_NATIVE
+#include "dreamcast/homing_trail.inc"
+#else
     ((Pkt_c509_01E01EE0 *)(s32)&pkt)->count = 0x14;
     ((Pkt_c509_01E01EE0 *)(s32)&pkt)->tag = 8;
     ((Pkt_c509_01E01EE0 *)(s32)&pkt)->regs = 0x41414141;
@@ -881,6 +912,7 @@ static s32 func_01E01EE0_c547(Trail_c509_01E01EE0 *t MW_ALIGN(16), u8 *cam, Vec_
         }
     }
     func_00207FD0(s, (s32)func_00207500(), 0);
+#endif
     if (t->n + 3 < 8) {
         t->n++;
     }
@@ -996,6 +1028,16 @@ typedef struct {
     Vec4f *ptrs[3];
     u8 pad1604[0xC];
 } Scene_c547_01E02700;
+#ifdef HOMING_NATIVE
+typedef Spr_c547_01E02700 HomingSprite;
+typedef Part_c547_01E02700 HomingPart;
+typedef Emit_c547_01E02700 HomingEmitter;
+typedef Pt_c547_01E02700 HomingPoint;
+#include "dreamcast/homing_sprites.inc"
+#define HOMING_TEXTURE(out, id) ((out)[0]=(id))
+#else
+#define HOMING_TEXTURE(out, id) func_00103260(out, id)
+#endif
 
 static s32 func_01E02700_c547(s32 arg0, s32 code) {
     Scene_c547_01E02700 *g = (Scene_c547_01E02700 *)arg0;
@@ -1027,7 +1069,11 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
     s32 ot;
     s32 t;
 
+#ifdef HOMING_NATIVE
+    ot = 0; /* The native recorder owns draw ordering. */
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1610);
         func_00103890(&g->cam[0]);
@@ -1054,7 +1100,7 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
             b = 0x60;
         }
         g->pos.x = g->pos.y = g->pos.z = g->pos.w = 0;
-        func_00103260(tx, 0);
+        HOMING_TEXTURE(tx, 0);
         for (i = 0; i < 3; i++) {
             g->emA[i].tex = tx[0];
             g->emA[i].flags = 7;
@@ -1090,7 +1136,7 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
                 g->emA[i].h13E = g->emA[i].h140 - 1;
             }
         }
-        func_00103260(tx, 0xF);
+        HOMING_TEXTURE(tx, 0xF);
         for (i = 0; i < 3; i++) {
             g->emB[i].tex = tx[0];
             g->emB[i].flags = 0x85;
@@ -1141,7 +1187,7 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
         g->num.c[0] = b;
         g->num.c[3] = 0x80;
         func_01E01540_c547((Num_c508_01E013C0 *)&g->num, 0x1E, 0x30, n);
-        func_00103260(tx, 7);
+        HOMING_TEXTURE(tx, 7);
         g->spr.flags = 0x801;
         g->spr.uv[0] = 0;
         g->spr.uv[1] = 0;
@@ -1170,7 +1216,7 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
         g->part.c[1] = 0x80;
         g->part.c[0] = 0x80;
         g->part.c[3] = 0x80;
-        func_00103260(tx, 0xD);
+        HOMING_TEXTURE(tx, 0xD);
         for (i = 0; i < 3; i++) {
             g->emC[i].flags = 0x40000001;
             g->emC[i].tex = tx[0];
@@ -1299,21 +1345,37 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
         if (!func_00104520(g->flags, 0x1F)) {
             if (func_00104520(g->flags, i + 10)) {
                 v.x = v.y = v.z = 0.0f;
+#ifdef HOMING_NATIVE
+                homing_particles(&g->emA[i],g->cam[i].pad30,&v);
+#else
                 func_01E009B0_c547(ot, (Cam_b001_01E00A30 *)&g->cam[i], (Emit_b001_01E00A30 *)&g->emA[i],
                                    (Vec_b001_01E00A30 *)&v);
+#endif
                 func_00103470(&g->emA[i].c[3], 0, 8);
                 v.x = v.y = v.z = 1.01f;
+#ifdef HOMING_NATIVE
+                homing_particles(&g->emB[i],g->cam[i].pad30,&v);
+#else
                 func_01E009B0_c547(ot, (Cam_b001_01E00A30 *)&g->cam[i], (Emit_b001_01E00A30 *)&g->emB[i],
                                    (Vec_b001_01E00A30 *)&v);
+#endif
                 if (!func_00103470(&g->emB[i].c[3], 0, 2)) {
                     return 8;
                 }
             } else {
                 v.x = v.y = v.z = 0.0f;
+#ifdef HOMING_NATIVE
+                homing_particles(&g->emC[0],g->cam[i].pad30,&v);
+#else
                 func_01E009B0_c547(ot, (Cam_b001_01E00A30 *)&g->cam[i], (Emit_b001_01E00A30 *)&g->emC[0],
                                    (Vec_b001_01E00A30 *)&v);
+#endif
+#ifdef HOMING_NATIVE
+                homing_hit(&g->spr,&g->part,g->cam[i].pad30);
+#else
                 func_01E00120_c547(ot, (Spr_b000_01E02A30 *)&g->spr, (Part_b000_01E02A30 *)&g->part,
                                    (Cam_b000_01E02A30 *)&g->cam[i]);
+#endif
             }
         }
         func_01E01EE0_c547((Trail_c509_01E01EE0 *)&g->trail[i], (u8 *)g, (Vec_c509_01E01EE0 *)&g->cam[i].pos,

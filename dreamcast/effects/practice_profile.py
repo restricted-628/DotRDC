@@ -17,14 +17,16 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_C611",
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
     "-DDOTR_DREAMCAST_PRACTICE_C523",
+    "-DDOTR_DREAMCAST_PRACTICE_HOMING",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
-    "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
+    "practice_homing", "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_field_glow", "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
     "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
 )
 MEMBER_FLAGS = {
+    "c509": ("",), "c547": ("",),
     "c501": ("",), "c502": ("",),
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
     "c503": ("",), "c523": ("",), "c540": ("",), "c545": ("",),
@@ -40,6 +42,7 @@ MEMBER_FLAGS = {
     "c613": ("",),
 }
 DRAW_IMPORTS = {
+    "c509": {"quad","trail_group"}, "c547": {"quad","trail_group"},
     "c501": {"frame", "flash"}, "c502": {"frame", "flash"},
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
@@ -55,6 +58,7 @@ DRAW_IMPORTS = {
     "c613": {"quad"},
 }
 ASSETS = {
+    "UI/HOMING.PVR": "1f9035575405ba596b8416c78c5991fdd5443030f4ecd91fbf844af33b138e66",
     "UI/DUELFAN.PVR": "18640e6f64d069583e9fc69d5e1a704cb2b16d9744dd6674700b44bb6155e6a6",
     "UI/DUELMOTE.PVR": "a6cf26cbb95e085547f4ac35526830a65e234ae151a48fb7fbe3a3a373e11fd3",
     "UI/DUELFX.PVR": "d1e3ddb6ca8f0eee4d438afc867eaed539ed3a753315e85c5aed789de479a46d",
@@ -66,7 +70,7 @@ ASSETS = {
     "UI/DUELHIT.PVR": "699a36981913db733758c1fb83d3436fad251623b3b991c0aa6b8c115df17f3e",
     "UI/DUELPT2.PVR": "f6ffff0139b5afb9b84206eab09be157178919e19fbeaa3bac54acce2377dc0a",
 }
-LESSON_PAGES_SHA256 = "955b20c9ec9d25af1bf030ceeb44eafb3622e1c632c39b5e92322c32920384bb"
+LESSON_PAGES_SHA256 = "c2016535fe986e434892342c8741c046943cb4402498553ed594cfe2f40939cb"
 SH4DER_SHA256 = "492d916afdcb4ac6abf3871f53f125bd3677dfecedfe2c854fac04787e72dca5"
 
 
@@ -129,6 +133,11 @@ def validate_imports(rows):
             "_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
         }:
             raise ValueError(f"Flame emitter retains a legacy renderer: {member}")
+        if writer == "homing" and selected[member] & {
+            "_ExGetMyOT","_ExSortAnchor","_ExSetAnchor","_ExSortPrim","_ExSortPrim_Pipe",
+            "_ExAssignAlpha","_ExAssignTexture","_ExAssignClamp","_LkInitTex2","_LkAssignUVST","_LkAssignUVST3",
+        }:
+            raise ValueError(f"Homing member retains a legacy draw service: {member}")
         if writer == "field_glow" and selected[member] & {
             "_ExSortPrim", "_ExSortPrim_Pipe", "_ExGetMyOT", "_ExAssignAlpha", "_Ex3d_RotTransPers",
         }:
@@ -166,6 +175,8 @@ def validate_imports(rows):
 def draw_writer(member):
     if member in {"c531", "c532"}:
         return "board"
+    if member in {"c509", "c547"}:
+        return "homing"
     if member in {"c501", "c502"}:
         return "field_glow"
     if member in {"c503", "c523", "c545"}:

@@ -22,6 +22,9 @@ enum {
     DOTR_DUEL_GLOW_CREST,
     DOTR_DUEL_GLOW_BOARD0, DOTR_DUEL_GLOW_BOARD1,
     DOTR_DUEL_GLOW_MOTES,
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+    DOTR_DUEL_GLOW_HOMING,
+#endif
     DOTR_DUEL_GLOW_COUNT,
 };
 
@@ -29,6 +32,7 @@ enum {
  * sampled effect per frame, including when a retained bank is replayed. */
 typedef struct {
     uint8_t rgb[3];
+    bool positive_numeral;
     bool slash, curse, terrain_tint, bolt_tint, crush_tint, activation_tint, reveal_tint, wave_tint;
 } dotr_duel_effect_palette_t;
 
@@ -45,6 +49,7 @@ typedef struct {
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
     bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
     bool with_activation, activation_palette_active, reveal_palette_active, wave_palette_active;
+    bool positive_numeral_active;
     bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active, crush_palette_active;
     unsigned digit_bank, button_bank, base_bank;
     int16_t portrait_rows[2];

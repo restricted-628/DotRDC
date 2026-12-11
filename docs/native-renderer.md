@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**26/759 drawing overlays complete (3.43%); 733 open.** B: 0/682, C: 26/76,
+**28/759 drawing overlays complete (3.69%); 731 open.** B: 0/682, C: 28/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -72,11 +72,21 @@ share one depth sort. The nested card group keeps its key-zero insertion point,
 including between same-depth subtractive runs. The SH-4 tests cover 748 quads
 plus a 368-fragment card span, not live game memory or timing.
 
-All 733 remaining entries had direct legacy submissions in the last catalog
+C509 and C547 submit the homing shot, particle emitters, nested trails and
+signed life-point number through the practice frame. Cook their additional
+32 KiB of texture cells with `cook_homing.py DISC UI/HOMING.PVR`. C547’s
+out-of-sheet radial cells use the next uploaded page with the original
+palette; they do not wrap. The hit’s ordered cutout reuses its color texture.
+Run `dreamcast/tests/check_homing_members.py ENTRIES` and
+`dreamcast/tests/check_homing_texture.py DISC GENERATED` with Python to check
+complete member ticks, final packet order, texture placement and mask phases.
+These are controlled source tests, not console timing or gameplay captures.
+
+All 731 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
 The shared billboard projector handles 18 single-sprite and 48 particle-emitter
-routines in 57 open members. It transforms four corners against the explicit
+routines in the original 57-member batch. It transforms four corners against the explicit
 camera matrix and reuses a rotated emitter’s offsets across visible particles.
 It does not own their texture, blend, draw order or final submission. Test the
 actual wrappers together with `python3 dreamcast/tests/check_billboard_batch.py

@@ -377,6 +377,11 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
             DOTR_DUEL_BOLT_BYTES,0,DOTR_DUEL_BOLT_SIZE,DOTR_DUEL_BOLT_SIZE,PVR_TXR_SURFACE_PAL8BPP,NULL};
     if(owner->with_glow && n==glow_chunk(owner)) {
         unsigned index = owner->glow_member;
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+        if(index==DOTR_DUEL_GLOW_HOMING)
+            return (direct_chunk_t){"/cd/UI/HOMING.PVR",&duel_direct_homing,&owner->glow[index],
+                32768,0,128,128,PVR_TXR_SURFACE_ARGB1555,NULL};
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
         if(index == DOTR_DUEL_GLOW_MOTES)
             return (direct_chunk_t){"/cd/UI/DUELMOTE.PVR", &duel_direct_motes, &owner->glow[index],
@@ -724,6 +729,24 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
                               palette->terrain_tint || palette->bolt_tint || palette->crush_tint ||
                               palette->activation_tint || palette->reveal_tint || palette->slash || palette->curse))
         return -ENOTSUP;
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+    if(palette->positive_numeral != owner->positive_numeral_active) {
+        if(!owner->with_numerals || !owner->panel_palettes_active) return -ENOTSUP;
+        /* The existing 16 glyph indices are sorted from the source CLUT.
+         * Retain the cold red palette; generate green from untinted colors. */
+        static const uint8_t indices[]={0,1,2,3,11,12,14,15,16,17,19,20,21,23,25,27};
+        uint32_t entries[16];
+        if(palette->positive_numeral) for(unsigned i=0;i<16;i++) {
+            uint32_t c=owner->effect_palette[indices[i]];
+            entries[i]=(c&0xff000000u) | tint_channel((c>>16)&255,0x60)<<16 |
+                tint_channel((c>>8)&255,0xb0)<<8 | tint_channel(c&255,0x70);
+        }
+        if(pvr_set_pal_entries(DOTR_DUEL_NUMERAL_PALETTE_BANK*16,
+                               palette->positive_numeral ? entries : owner->numeral_palette,16)<0)
+            return errno ? -errno : -EIO;
+        owner->positive_numeral_active=palette->positive_numeral;
+    }
+#endif
     const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
     /* C611's RNG can change all three channels on consecutive frames. */
     if(palette->wave_tint || owner->wave_palette_active ||
@@ -816,7 +839,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         pvr_txr_surface_release(&owner->hit);
         pvr_txr_surface_release(&owner->activation_ring);
         owner->with_activation = owner->activation_palette_active = owner->reveal_palette_active = false;
-        owner->wave_palette_active = false;
+        owner->wave_palette_active = owner->positive_numeral_active = false;
         for(unsigned i = 0; i < DOTR_DUEL_GLOW_COUNT; ++i)
             pvr_txr_surface_release(&owner->glow[i]);
         if(owner->radial_backing) {
