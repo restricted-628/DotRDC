@@ -2,6 +2,7 @@
  * A deterministic projector supplies clipped/accepted endpoints only. */
 #include "mod/c603.c"
 #include "dreamcast/effect_ring_edges.h"
+#include "dreamcast/effect_radial_projection.h"
 #include "dreamcast/projected_xyz.h"
 
 static unsigned checks, errors, projections, seed, grid_mode, cards, erase, emitted;
@@ -11,7 +12,8 @@ s32 func_00205440(void *point, void *view, void *xyz, f32 *w) {
     (void)view;
     ++projections;
     const unsigned id=(unsigned)*(float *)point;
-    if (!grid_mode && ((id*17u+seed)%7 < seed%8))
+    if ((!grid_mode && ((id*17u+seed)%7 < seed%8)) ||
+        (grid_mode==2 && !(seed & (1u<<id))))
         return 0;
     dotr_store_projected_xyz(xyz, 200+id, 300+id, 0x320000+id);
     *w=100.5f+id;
@@ -65,9 +67,39 @@ static void compare_ring(void) {
 }
 
 static Grid_c602_01E01620 grid;
+static void compare_fan(void) {
+    Vec4f c={8,20,30,1}, v[8];
+    for(int k=0;k<8;++k) v[k]=(Vec4f){k-8,k,k+1,0};
+    grid_mode=2;
+    for(seed=0;seed<512;++seed) {
+        dotr_radial_projected_t cache[5];
+        unsigned char a[96], b[96];
+        float da[4]={-1,-2,-3,-4}, db[4]={-1,-2,-3,-4};
+        __builtin_memset(a,0x5a,sizeof(a)); __builtin_memcpy(b,a,sizeof(a));
+        unsigned total=0;
+        for(unsigned i=0;i<4;++i) {
+            unsigned idx[]={2*i+1,i<2?2u:6u,(i==1 || i==2)?4u:0u,8};
+            unsigned expected=0;
+            for(unsigned j=0;j<4;++j) {
+                Vec4f p=c;
+                if(idx[j]!=8) {
+                    p.x+=v[idx[j]].x; p.y+=v[idx[j]].y; p.z+=v[idx[j]].z;
+                }
+                expected |= (unsigned)func_00205440(&p,NULL,a+j*24,da+j) << (20+j);
+            }
+            projections=0;
+            unsigned got=dotr_radial_project_sector(cache,i,&c,v,NULL,b,24,db);
+            total+=projections;
+            CHECK(got==expected && !__builtin_memcmp(a,b,sizeof(a)) &&
+                  !__builtin_memcmp(da,db,sizeof(da)));
+        }
+        CHECK(total==9);
+    }
+}
 __attribute__((noinline)) void dotr_draw_work_result(void) { __asm__ volatile(""); }
 int main(void) {
     compare_ring();
+    compare_fan();
     grid_mode=1;
     Obj_c602_01E01620 o={.f90=8};
     Cam_c602_01E01620 cam={0};

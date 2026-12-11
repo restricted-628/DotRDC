@@ -1,5 +1,8 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST_MODULE
+#include "dreamcast/effect_radial_projection.h"
+#endif
+#ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_ring_edges.h"
 #endif
 
@@ -481,8 +484,15 @@ static s32 func_01E00A10_c537(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
             }
         }
     } else {
+#ifdef DOTR_DREAMCAST_MODULE
+        dotr_radial_projected_t shared[5];
+#endif
         for (i = 0; i < 4; i++) {
             if (o->type == 1 || o->type == 5) {
+#ifdef DOTR_DREAMCAST_MODULE
+                o->flags |= dotr_radial_project_sector(shared, i, &o->c, o->v, cam->view,
+                        &pk.v[0].xyz, sizeof(pk.v[0]), z);
+#else
                 pos.x = o->c.x + o->v[i + i + 1].x;
                 pos.y = o->c.y + o->v[i + i + 1].y;
                 pos.z = o->c.z + o->v[i + i + 1].z;
@@ -522,6 +532,7 @@ static s32 func_01E00A10_c537(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
                 if (func_00205440(&o->c, cam->view, &pk.v[3].xyz, &z[3]) != 0) {
                     o->flags |= 0x800000;
                 }
+#endif
             } else if (o->type == 2 || o->type == 6) {
                 pos.x = o->c.x + o->v[i * 2 + 1].x;
                 pos.y = o->c.y + o->v[i * 2 + 1].y;
