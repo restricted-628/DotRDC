@@ -139,6 +139,22 @@ Run `sh dreamcast/tests/check_b023_gust.sh` with the selected SDK, and
 `python3 dreamcast/tests/check_b023_asset.py DISC` for the retail counts,
 model lookup and all eight cell views.
 
+### Shared battle model trails
+
+The original B modules have 175 direct call sites in 113 members for the two
+motion-blur request functions. A request saves a pose; it does not itself draw
+a model. At the ordinary model boundary, take that model's trails. At the
+later sorted boundary, take only alternate trails. Use a fresh
+`dotr_model_trail_pass_t` at each authored boundary. Capacity refusal does not
+age or retire anything; replay of an already captured pass does not tick it.
+
+Resolve each pose with the matching leased model and the live filter once.
+The Compact draw can prepare from those saved inputs without accessing the
+live slot again. This is a producer interface, not selection of a battle
+renderer: the scene still owns ordered submission, tint and lease retirement.
+Run `sh dreamcast/tests/check_motion_blur.sh` and
+`sh dreamcast/tests/check_model_trail_inputs.sh` with the selected SDK.
+
 ### B272 battle sprites and model-effect textures
 
 B272's `DOTR_B272_NATIVE_SPRITE` branch captures all three spark handlers

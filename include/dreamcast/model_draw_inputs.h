@@ -3,6 +3,8 @@
 
 #include "dreamcast/practice_light_state.h"
 #include "dreamcast/model_motion_state.h"
+#include "dreamcast/model_trails.h"
+#include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/model_placement.h"
 #include <stdbool.h>
 
@@ -50,5 +52,14 @@ typedef struct {
  * The output and source storage must be disjoint. */
 int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *out,
                                        const dotr_retained_draw_source_t *source);
+
+/* Resolve a saved trail against the held model's current bounds/lighting and
+ * asset clip mask at its authored draw boundary. Never install the saved
+ * pose in the live slot. Retain the resolved inputs/packets and the matching
+ * model generation before letting the game advance or rebind this slot. */
+int dotr_szmodel_capture_trail_inputs(const dotr_model_trail_t *pose,
+                                     const dotr_retained_draw_source_t *source,
+                                     dotr_retained_draw_inputs_t *out,
+                                     dotr_duel_unit_filter_t *filter);
 
 #endif

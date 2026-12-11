@@ -8,6 +8,8 @@ static void reset_model_blurs(void) {
 }
 
 s32 SzModel_ReqMotionBlur(s32 index, s16 duration, s32 mode, void *first, void *last, s32 alternate) {
+    if ((unsigned)index >= 84)
+        return 0;
     View_001EDFD0 *model = (void *)modelSlots[index];
     if (!model || (model->kind != 4 && model->kind != 5))
         return 0;

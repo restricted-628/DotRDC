@@ -84,6 +84,15 @@ int dotr_practice_model_capture(dotr_practice_model_state_t *out,
                                 const dotr_practice_draw_view_t *view,
                                 dotr_practice_model_work_t *work);
 
+/* Prepare a Compact draw from a previously captured ordinary or trail pose.
+ * The matching asset stays leased. Reuses the same lighting, MOT sampling,
+ * material and skinning paths without another live model-slot lookup. */
+int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
+                                const dotr_practice_model_draw_t *model,
+                                const dotr_practice_draw_view_t *view,
+                                dotr_practice_model_work_t *work,
+                                const dotr_retained_draw_inputs_t *input);
+
 /* Apply the source placement offsets and append to the caller's opaque span.
  * Reuse captured slot/material data for all placements of the same model. */
 int dotr_practice_opaque_append(const dotr_practice_model_state_t *state,

@@ -223,15 +223,25 @@ int dotr_practice_model_capture(dotr_practice_model_state_t *out,
                                 const dotr_practice_model_draw_t *model,
                                 const dotr_practice_draw_view_t *view,
                                 dotr_practice_model_work_t *work) {
-    if(!out || !model || !view || !work)
+    if(!out || !model || !model->asset || !view || !work)
         return -EINVAL;
     dotr_retained_draw_inputs_t input;
     if(!dotr_szmodel_capture_retained_draw(model->asset->slot, &input, &model->source))
         return -ENODATA;
+    return dotr_practice_model_prepare(out, model, view, work, &input);
+}
+
+int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
+                                const dotr_practice_model_draw_t *model,
+                                const dotr_practice_draw_view_t *view,
+                                dotr_practice_model_work_t *work,
+                                const dotr_retained_draw_inputs_t *input) {
+    if(!out || !model || !model->asset || !view || !work || !input)
+        return -EINVAL;
     dotr_practice_model_state_t state = {
-        .model = model, .lighting = input.lighting, .placement = input.placement,
+        .model = model, .lighting = input->lighting, .placement = input->placement,
     };
-    if(input.lighting.suppress_base_draw) {
+    if(input->lighting.suppress_base_draw) {
         *out = state;
         return 0;
     }
@@ -244,13 +254,13 @@ int dotr_practice_model_capture(dotr_practice_model_state_t *out,
        work->project.vertex_capacity < model->mesh.projected_count ||
        work->project.pose_capacity < model->asset->node_count)
         return -ENOSPC;
-    if(!model->packed && input.placement.recenter)
+    if(!model->packed && input->placement.recenter)
         return -ENOTSUP;
 
-    const int status = prepare_motion(&state, &input.motion, work);
+    const int status = prepare_motion(&state, &input->motion, work);
     if(status < 0)
         return status;
-    const dotr_practice_light_state_t *light = &input.lighting.light;
+    const dotr_practice_light_state_t *light = &input->lighting.light;
     if(model->list == PVR_LIST_OP_POLY) {
         memcpy(state.fog.depth, light->depth_range, sizeof(state.fog.depth));
         memcpy(state.fog.height, light->height_range, sizeof(state.fog.height));
@@ -265,7 +275,7 @@ int dotr_practice_model_capture(dotr_practice_model_state_t *out,
             state.point_ready = true;
         }
     }
-    prepare_draw_materials(work, model, materials, input.lighting.material_gain);
+    prepare_draw_materials(work, model, materials, input->lighting.material_gain);
     *out = state;
     return 0;
 }

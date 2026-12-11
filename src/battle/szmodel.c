@@ -40,6 +40,7 @@
 #include "model_blur_layout.h"
 #ifdef DOTR_DREAMCAST
 #include "model_blur_pool.inc"
+#include "model_trail_capture.inc"
 #else
 typedef struct Entry_001E7A60 {
     u8 padding[0x68];
@@ -3977,6 +3978,42 @@ int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *ou
     dotr_szmodel_place(&out->placement, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f),
                        source->root_center, source->center_offset);
     out->motion = dotr_szmodel_motion(obj, source->motion_mask);
+    return 1;
+}
+
+int dotr_szmodel_capture_trail_inputs(const dotr_model_trail_t *pose,
+                                     const dotr_retained_draw_source_t *source,
+                                     dotr_retained_draw_inputs_t *out,
+                                     dotr_duel_unit_filter_t *filter) {
+    if (!pose || !source || !out || !filter || pose->model >= 84 || pose->blend > 3)
+        return 0;
+    const Obj_0031ABB0 *obj = modelSlots[pose->model];
+    if (!obj || !dotr_szmodel_draw_lighting((const u8 *)obj, &out->lighting) ||
+        !dotr_szmodel_capture_unit_filter(pose->model, filter))
+        return 0;
+
+    Transform_001EE6C0 transform;
+    _Static_assert(sizeof(transform) == sizeof(pose->transform), "trail placement");
+    __builtin_memcpy(&transform, &pose->transform, sizeof(transform));
+    dotr_szmodel_place(&out->placement, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f),
+                       source->root_center, source->center_offset);
+    /* Only model kinds 4/5 can book trails. The original skips its draw for
+     * zero saved alpha or the live no-draw flag, not the live base alpha. */
+    const u8 *state = (const u8 *)obj;
+    out->lighting.suppress_base_draw = !pose->rgba[3] || (s8)state[0x1f2] < 0 ||
+        (state[0x20c] & 0x0a) != 2;
+    __builtin_memcpy(filter->composite_rgba, pose->rgba, sizeof(pose->rgba));
+    filter->composite_mode = pose->blend;
+    out->motion = (dotr_model_motion_state_t){.kind=DOTR_MODEL_REST, .clip={-1,-1}, .weight={1,0}};
+    for (int i=0; i<2; ++i) {
+        int clip=pose->clip[i];
+        if (!dotr_szmodel_clip_ready(obj,clip,source->motion_mask) || (i && clip==pose->clip[0]))
+            break;
+        out->motion.kind = i ? DOTR_MODEL_BLEND : DOTR_MODEL_FLOAT;
+        out->motion.clip[i] = clip;
+        out->motion.frame[i] = pose->motion[i].frame;
+        out->motion.weight[i] = pose->motion[i].weight;
+    }
     return 1;
 }
 

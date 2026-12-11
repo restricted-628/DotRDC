@@ -3,6 +3,10 @@
 #include "common.h"
 #include "battle/model_blur_layout.h"
 #include "battle/model_blur_pool.inc"
+#define __errno dotr_newlib_errno_declaration
+#include <errno.h>
+#undef __errno
+#include "battle/model_trail_capture.inc"
 #include "battle/model_blur_draw.inc"
 #include "battle/effect_motion_blur.inc"
 
@@ -65,6 +69,69 @@ static void check_pose(unsigned i, unsigned n) {
               calls[i].pose.pos[j].z==n+3*j+2 && calls[i].pose.level[j]==n+j);
     }
 }
+static void native_trails(void) {
+    static Slot_001EDFD0 initial[32], expected[32];
+    static dotr_model_trail_t saved[31], sentinel[31];
+    visible=1;
+    model.kind=5;
+    CHECK(!SzModel_ReqMotionBlur(-1,1,0,0,0,0));
+    CHECK(!SzModel_ReqMotionBlur(84,1,0,0,0,0));
+    for (int alternate=0;alternate<=1;alternate++) {
+        int boundary=alternate ? -1 : 7;
+        reset_model_blurs();
+        for (int i=0;i<4;i++) {
+            pose(8+i*4);
+            CHECK(SzModel_ReqMotionBlur(7,i ? 5 : 0,i,0,0,i==1 ? !alternate : alternate));
+            motionBlurs[i+1].timer=i;
+        }
+        live=model;
+        __builtin_memcpy(initial,motionBlurs,sizeof(initial));
+        draws=0;
+        CHECK(SzModel_DrawMotionBlur_Pipe(0,boundary)==48 && draws==3);
+        __builtin_memcpy(expected,motionBlurs,sizeof(expected));
+        __builtin_memcpy(motionBlurs,initial,sizeof(initial));
+        dotr_model_trail_pass_t pass={0};
+        __builtin_memset(saved,0xa5,sizeof(saved));
+        __builtin_memcpy(sentinel,saved,sizeof(saved));
+        CHECK(dotr_szmodel_take_trails(boundary,&pass,saved,2)==-ENOSPC);
+        CHECK(!pass.captured && !__builtin_memcmp(sentinel,saved,sizeof(saved)) &&
+              !__builtin_memcmp(initial,motionBlurs,sizeof(initial)));
+        CHECK(!dotr_szmodel_take_trails(boundary,&pass,saved,3) && pass.count==3);
+        for (unsigned i=0;i<pass.count;i++) {
+            const View_001EDFD0 *p=&calls[i].pose;
+            CHECK(!__builtin_memcmp(p->pad000,&saved[i].transform,64));
+            CHECK(!__builtin_memcmp(p->pos,saved[i].motion,sizeof(p->pos)));
+            CHECK(!__builtin_memcmp(p->level,saved[i].clip,sizeof(p->level)));
+            CHECK(saved[i].model==7 && saved[i].blend==p->style);
+            CHECK(saved[i].rgba[0]==p->color.b && saved[i].rgba[1]==p->color.g &&
+                  saved[i].rgba[2]==p->color.r && saved[i].rgba[3]==p->color.a);
+        }
+        CHECK(!__builtin_memcmp(expected+1,motionBlurs+1,sizeof(expected)-sizeof(expected[0])));
+        CHECK(!__builtin_memcmp(initial,motionBlurs,sizeof(expected[0])));
+        CHECK(!__builtin_memcmp(&live,&model,sizeof(model)));
+        CHECK(SzModel_ReqMotionBlur(7,2,0,0,0,alternate));
+        __builtin_memcpy(initial,motionBlurs,sizeof(initial));
+        __builtin_memcpy(sentinel,saved,sizeof(saved));
+        CHECK(!dotr_szmodel_take_trails(boundary,&pass,saved,3));
+        CHECK(dotr_szmodel_take_trails(boundary,&pass,saved,1)==-ESTALE);
+        CHECK(dotr_szmodel_take_trails(boundary,&pass,saved+1,3)==-ESTALE);
+        CHECK(dotr_szmodel_take_trails(alternate ? 7 : -1,&pass,saved,3)==-ESTALE);
+        CHECK(!__builtin_memcmp(initial,motionBlurs,sizeof(initial)) &&
+              !__builtin_memcmp(sentinel,saved,sizeof(saved)));
+    }
+    reset_model_blurs();
+    for(unsigned i=0;i<31;i++) {
+        pose(i); CHECK(SzModel_ReqMotionBlur(7,3,0,0,0,0));
+    }
+    dotr_model_trail_pass_t full={0}, invisible={0};
+    CHECK(!dotr_szmodel_take_trails(7,&full,saved,31) && full.count==31);
+    for(unsigned i=0;i<31;i++)
+        CHECK(saved[i].clip[0]==30-(int)i && motionBlurs[i+1].timer==1);
+    visible=0;
+    CHECK(!dotr_szmodel_take_trails(-1,&invisible,NULL,0) && !invisible.count);
+    for(unsigned i=1;i<=31;i++) CHECK(motionBlurs[i].index==-1);
+    CHECK(dotr_szmodel_take_trails(84,&full,saved,31)==-EINVAL);
+}
 __attribute__((noinline)) int dotr_blur_result(void) { return failures!=0; }
 int main(void) {
     u8 first[6]={9,4,8,12,16,9}, last[6]={9,12,20,28,36,9};
@@ -115,5 +182,6 @@ int main(void) {
     CHECK(SzModel_DrawMotionBlur_Pipe(0x200,7)==0x200 && motionBlurs[1].index==-1);
     CHECK(SzModel_ReqMotionBlur(7,4,0,0,0,0)); SzModel_CancelMotionBlur(-1);
     CHECK(motionBlurs[1].index==-1);
+    native_trails();
     return dotr_blur_result();
 }
