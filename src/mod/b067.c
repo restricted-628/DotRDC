@@ -363,6 +363,9 @@ typedef struct {
 } Cam_b025_01E00910;
 
 #define UV(k) ((Uv_b025_01E00910 *)(s32)&pkt.v[k].tc)
+#ifdef DOTR_DREAMCAST_MODULE
+#include "dreamcast/effect_sword_sections.h"
+#endif
 
 static s32 func_01E00910_b067(Obj_b025_01E00910 *o, Cam_b025_01E00910 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
@@ -429,6 +432,9 @@ static s32 func_01E00910_b067(Obj_b025_01E00910 *o, Cam_b025_01E00910 *cam) {
         pkt.v[3].tc.st.s = o->r.f.s + o->r.f.w;
         pkt.v[3].tc.st.t = o->r.f.t + o->r.f.h;
     }
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_COMPARE_ORIGINAL_SWORD)
+#include "dreamcast/effect_sword_sections.inc"
+#else
     for (i = 0; i < n - 1; i++) {
         if (i == 0) {
             pkt.v[0].a = 0;
@@ -480,6 +486,7 @@ static s32 func_01E00910_b067(Obj_b025_01E00910 *o, Cam_b025_01E00910 *cam) {
         }
         o->flags &= 0xFF0FFFFF;
     }
+#endif
     func_00207FD0(old, (s32)func_00207500(), 0);
     if (o->len + 3 < o->max) {
         o->len++;

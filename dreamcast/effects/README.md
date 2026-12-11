@@ -136,3 +136,23 @@ The battle scene does not enable this path yet. Its sword trail inserts a
 group at a separate ordering barrier; its billboard, particles and earlier
 framebuffer-sampling draw still need native producers and matching texture
 lifetimes. The test does not establish on-screen blending or hardware speed.
+
+### Sword-trail projections
+
+The 13 fixed B overlays with the same sword-trail loop now project the
+midpoint and both edges once per spline station on Dreamcast. Only the last
+two stations stay live. At 28 stations this is 84 projections, down from
+216. A rejected point invalidates only the halves that reference it. The
+original writer emits the first edge then the second with no inner ordering
+table; only the completed group enters the outer list at key zero.
+
+Run `sh dreamcast/tests/check_sword_sections.sh /path/to/sh-elf-gcc` with
+`KOS_BASE` set. The B540 comparison exercises both UV formats, all six
+authored lengths, camera clipping and fade levels against the original loop.
+
+B540 uses category 4 texture 15 (TEXEFF), U=142..173 and V=84.
+`python3 dreamcast/graphics/tools/cook_b540_trail.py DISC OUTPUT`
+extracts a sector-sized 64×16 twiddled ARGB1555 surface from the verified
+NTSC-U source, including the real neighbours for bilinear filtering. The
+same UVs become U=6..37, V=4 in the crop. The texture is not a stock disc
+input: the native material and whole-group PVR submission are not wired.
