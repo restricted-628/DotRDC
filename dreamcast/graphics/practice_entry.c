@@ -6,6 +6,9 @@
 #include "sha256.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "practice_c604_numeral.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
+#include "practice_field_glow.h"
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
 #include "practice_afterimage.h"
 #endif
@@ -77,6 +80,9 @@ static struct {
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     uint32_t clash_generation;
     pvr_poly_hdr_t numeral, glow[DOTR_C604_QUAD_COUNT];
+#ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
+    pvr_poly_hdr_t ring_add, ring_replace;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
     pvr_poly_hdr_t marker;
 #endif
@@ -134,6 +140,9 @@ typedef struct {
 #endif
     union {
         dotr_practice_c604_numeral_t c604;
+#ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
+        dotr_field_glow_t field_glow;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
         dotr_practice_marker_t marker;
 #endif
@@ -160,6 +169,9 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
         return 0;
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
     dotr_practice_marker_bind(&room.marker);
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
+    dotr_field_glow_bind(&room.ring_add,&room.ring_replace);
 #endif
     const pvr_txr_surface_t *surfaces[DOTR_C604_QUAD_COUNT] = {
         [DOTR_C604_QUAD_SPARK] = media->sparks,
@@ -235,6 +247,14 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return -ENOTSUP;
 #endif
     int status;
+#ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
+    if(card==501 || card==502) {
+        status=dotr_field_glow_begin(&frame->capture.field_glow,frame->span,frame->x,frame->y,
+                                     &room.ring_add,&room.invert,&room.ring_replace);
+        if(!status) { frame->active_card=frame->single_card=card; frame->slot=slot; }
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
     if(card == 538 || card == 615
 #if defined(DOTR_DREAMCAST_PRACTICE_FLAMES) && defined(DOTR_DREAMCAST_PRACTICE_C557)
@@ -354,6 +374,9 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
+    if(card==501 || card==502) return dotr_field_glow_finish(&frame->capture.field_glow,invoke_status);
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
 #if defined(DOTR_DREAMCAST_PRACTICE_FLAMES) && defined(DOTR_DREAMCAST_PRACTICE_C557)
     if(card == 540) {

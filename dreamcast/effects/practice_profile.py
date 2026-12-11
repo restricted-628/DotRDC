@@ -12,15 +12,17 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_CLASH",
     "-DDOTR_DREAMCAST_PRACTICE_MARKERS",
     "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
+    "-DDOTR_DREAMCAST_PRACTICE_FIELD_GLOW",
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
-    "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
+    "practice_field_glow", "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
     "practice_c603", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
 )
 MEMBER_FLAGS = {
+    "c501": ("",), "c502": ("",),
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
     "c503": ("",), "c540": ("",), "c545": ("",),
     "c538": ("",), "c615": ("",),
@@ -35,6 +37,7 @@ MEMBER_FLAGS = {
     "c613": ("",),
 }
 DRAW_IMPORTS = {
+    "c501": {"frame", "flash"}, "c502": {"frame", "flash"},
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
     "c503": {"emit"}, "c545": {"emit"},
@@ -121,6 +124,10 @@ def validate_imports(rows):
             "_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
         }:
             raise ValueError(f"Flame emitter retains a legacy renderer: {member}")
+        if writer == "field_glow" and selected[member] & {
+            "_ExSortPrim", "_ExSortPrim_Pipe", "_ExGetMyOT", "_ExAssignAlpha", "_Ex3d_RotTransPers",
+        }:
+            raise ValueError(f"Field glow retains legacy drawing: {member}")
         if writer == "afterimage" and selected[member] & {
             "_SzDuel_DrawCard", "_SzDuel_SetupCard", "_SzDuel_StartCardSession",
             "_SzDuel_FinishCardSession", "_ExGetMyOT", "_ExSortAnchor", "_ExSetAnchor",
@@ -143,6 +150,8 @@ def validate_imports(rows):
 
 
 def draw_writer(member):
+    if member in {"c501", "c502"}:
+        return "field_glow"
     if member in {"c503", "c545"}:
         return "flame"
     if member in {"c538", "c540", "c615"}:

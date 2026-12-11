@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C502_NATIVE)
+#define DOTR_NATIVE_FIELD_GLOW
+#include "dreamcast/field_glow.h"
+#endif
 
 /* shape b000:01E00400, 87 insns, 46 copies: one flat-coloured full-screen quad (GS sprite packet, far z). The tag
    is written through a pointer that went through u32 (a plain &pk gets folded into $sp offsets). */
@@ -32,6 +36,11 @@ static inline void b000_01E00400_tag(Pk_b000_01E00400 *p, s32 size, s32 flags, u
 }
 
 static s32 func_01E00080_c502(s32 arg0, Src_b000_01E00400 *c) {
+#ifdef DOTR_NATIVE_FIELD_GLOW
+    (void)arg0;
+    dotr_practice_field_glow_flash(c->r,c->g,c->b,c->a);
+    return 0;
+#else
     Pk_b000_01E00400 pk;
 
     b000_01E00400_tag((Pk_b000_01E00400 *)(u32)&pk, 5, 4, 0x44441);
@@ -59,6 +68,7 @@ static s32 func_01E00080_c502(s32 arg0, Src_b000_01E00400 *c) {
     pk.v[3].fog = 0;
     func_002075F0((void *)&pk, arg0, 0);
     return 0;
+#endif
 }
 
 /* shape c501:01E001E0, 459 insns, 2 copies: draws a frame of 4 gouraud quads around an object's 4 corner points (c610:01E00120
@@ -100,6 +110,12 @@ typedef struct {
 } Cam_c501_01E001E0;
 
 static s32 func_01E001E0_c502(s32 ot, Frame_c501_01E001E0 *o, Cam_c501_01E001E0 *cam) {
+#ifdef DOTR_NATIVE_FIELD_GLOW
+    (void)ot;
+    const u8 bgra[4]={o->b,o->g,o->r,o->a};
+    dotr_practice_field_glow_frame(&o->flags,bgra,o->h,o->pts,cam->m);
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 d[4];
@@ -227,6 +243,7 @@ static s32 func_01E001E0_c502(s32 ot, Frame_c501_01E001E0 *o, Cam_c501_01E001E0 
         }
     }
     return 0;
+#endif
 }
 
 /* shape c502:01E00910 (c502), 263 insns, 1 copy: c502's scene manager: with a scene id (>= 0) it sets up the scene
@@ -292,7 +309,11 @@ static s32 func_01E00910_c502(s32 arg0, s32 id) {
     s32 i;
     f32 w;
 
+#ifdef DOTR_NATIVE_FIELD_GLOW
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x130);
         func_00103890(g);
@@ -308,8 +329,12 @@ static s32 func_01E00910_c502(s32 arg0, s32 id) {
         g->cam1 = func_001F5380() >> 8;
         g->kind = g->id;
         g->fade = 0;
+#ifdef DOTR_NATIVE_FIELD_GLOW
+        g->fr.w0 = 0; /* Both primitives are untextured. */
+#else
         func_00103260(t, 0);
         g->fr.w0 = t[0];
+#endif
         g->fr.flags = 0;
         switch (g->kind) {
         case 0:
