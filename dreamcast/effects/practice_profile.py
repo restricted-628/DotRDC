@@ -14,7 +14,7 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
     "-DDOTR_DREAMCAST_PRACTICE_FIELD_GLOW",
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
-    *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "601", "603", "612", "613")),
+    *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
@@ -26,7 +26,7 @@ MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
     "c503": ("",), "c540": ("",), "c545": ("",),
     "c538": ("",), "c615": ("",),
-    "c513": ("",),
+    "c513": ("",), "c514": ("",),
     "c557": ("",),
     "c601": ("",),
     "c603": ("",),
@@ -42,7 +42,7 @@ DRAW_IMPORTS = {
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
     "c503": {"emit"}, "c545": {"emit"},
     "c538": {"bind", "card"}, "c540": {"bind", "card"}, "c615": {"bind", "card"},
-    "c513": {"quad"},
+    "c513": {"quad"}, "c514": {"fan"},
     "c557": {"draw"},
     "c601": {"card", "spark", "glow"},
     "c603": {"card", "quad", "tile8"},
@@ -55,7 +55,7 @@ ASSETS = {
     "UI/DUELFX.PVR": "d1e3ddb6ca8f0eee4d438afc867eaed539ed3a753315e85c5aed789de479a46d",
     "UI/DUELNUM.PVR": "607f83eea9670612375362bdb0df443be06c13261094851867bbb7b6f25f4dad",
     "UI/DUELSPRK.PVR": "9943f7cbd0803bc1c29299dc3da30921fdb62b9ed3f733553eb61556c7bdf10b",
-    "UI/DUELGLOW.PVR": "288da94c3c30b19001e0bf75d11b385eff92d8231c05296f74b40aa80a5d1157",
+    "UI/DUELGLOW.PVR": "bd3b4ee5cf3476e147b3ffd6ff3489bc94eda02127a79719617786b805afb060",
     "UI/DUELCRS.PVR": "8f75a151ba0cf75c075f780fcfd23b9e72b4dd38058406bdfbf3656adfe9213f",
     "UI/DUELBOLT.PVR": "188adcbb9fcaa01992605701254543d5dc24aedf43979a5f42ecbe21a3ab0e94",
     "UI/DUELHIT.PVR": "699a36981913db733758c1fb83d3436fad251623b3b991c0aa6b8c115df17f3e",
@@ -143,6 +143,11 @@ def validate_imports(rows):
             "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
         }:
             raise ValueError("Divided card still carries a legacy packet or scratch dependency")
+        if member == "c514" and selected[member] & {
+            "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
+            "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp", "_Ex3d_RotTransPers",
+        }:
+            raise ValueError("Field crest retains a legacy renderer")
         if member in {"c513", "c613"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"
         }:

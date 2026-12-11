@@ -3,6 +3,8 @@
 
 #include <errno.h>
 #include <math.h>
+#include <string.h>
+#include "dreamcast/geom_transform.h"
 
 static dotr_practice_c513_t *active;
 
@@ -40,6 +42,7 @@ static const enum dotr_c604_glow_kind views[] = {
     [DOTR_C513_RADIAL0] = DOTR_C604_QUAD_RADIAL0,
     [DOTR_C513_RADIAL1] = DOTR_C604_QUAD_RADIAL1,
     [DOTR_C513_ROTATED] = DOTR_C604_QUAD_ROTATED,
+    [DOTR_C514_CREST] = DOTR_C604_QUAD_CREST,
 };
 
 void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_quad_t *quad) {
@@ -77,6 +80,36 @@ void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_q
     };
     dotr_practice_glow_vertices((void *)((uint8_t *)out->span->packets + bytes - DOTR_EFFECT_QUAD_BYTES),
                                   views[material], &projected, w, out->x, out->y);
+}
+
+void dotr_practice_c514_fan(const void *center, const void *outline, const void *view, unsigned gain) {
+    if(!center || !outline || !view || gain > 128) {
+        dotr_practice_c513_quad(DOTR_C514_CREST, NULL);
+        return;
+    }
+    if(!gain) return;
+    _Alignas(16) float p[9][4];
+    memcpy(p, outline, 8*sizeof(*p));
+    memcpy(p[8], center, sizeof(*p));
+    for(unsigned i=0;i<8;++i)
+        for(unsigned j=0;j<3;++j) p[i][j] += p[8][j];
+    for(unsigned i=0;i<9;++i) p[i][3]=1;
+    dotr_geom_transform_batch(p,view,p,9);
+    uint16_t x[9], y[9];
+    unsigned mask=0;
+    for(unsigned i=0;i<9;++i) {
+        float q=1.0f/p[i][3], px=p[i][0]*q, py=p[i][1]*q, z=p[i][2]*q;
+        if(!(px>=0 && px<=4095 && py>=0 && py<=4095 && z>=1 && z<=16777215)) continue;
+        x[i]=(int)(16*px); y[i]=(int)(16*py); mask|=1u<<i;
+    }
+    for(unsigned i=0;i<4;++i) {
+        const unsigned at[]={2*i+1,i<2?2:6,(i==1||i==2)?4:0,8};
+        unsigned needed=(1u<<at[0])|(1u<<at[1])|(1u<<at[2])|(1u<<8);
+        if((mask&needed)!=needed) continue;
+        dotr_c513_quad_t quad={.gain=gain}; /* fixed foreground, order key zero */
+        for(unsigned j=0;j<4;++j) { quad.x[j]=x[at[j]]; quad.y[j]=y[at[j]]; }
+        dotr_practice_c513_quad(DOTR_C514_CREST,&quad);
+    }
 }
 
 int dotr_practice_c513_finish(dotr_practice_c513_t *out,

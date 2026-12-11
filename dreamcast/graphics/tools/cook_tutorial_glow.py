@@ -52,6 +52,19 @@ def cook(source):
                    "offset": offset, "bytes": len(ring), "stored_bytes": len(ring),
                    "sha256": sha256(ring).hexdigest(), "pvr_size": layout[1]["pvr_size"]})
     views.append(ring)
+    # C514 clamps a 59-wide bilinear image. Extrude its right edge into
+    # the five padding columns so the last sample cannot blend with zero.
+    crest = bytearray(64 * 32)
+    for y in range(32):
+        for x in range(64):
+            idx = raw[SECTOR + twiddle(176 + min(x, 58), y, 8)]
+            if not ORIGINAL_START <= idx < ORIGINAL_START + ORIGINAL_COUNT:
+                raise ValueError("unexpected field crest color index")
+            crest[(x // 32) * 1024 + twiddle(x % 32, y, 5)] = idx
+    layout.append({"role": "field_crest", "source_xywh": [176, 0, 59, 32],
+                   "offset": sum(map(len, views)), "bytes": len(crest), "stored_bytes": len(crest),
+                   "sha256": sha256(crest).hexdigest(), "pvr_size": [64, 32]})
+    views.append(crest)
     return b"".join(views), layout
 
 

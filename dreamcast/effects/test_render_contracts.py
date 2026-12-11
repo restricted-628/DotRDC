@@ -56,6 +56,12 @@ class RenderBoundary(unittest.TestCase):
                 with self.subTest(member=marker["member"], imports=imports), self.assertRaises(ValueError):
                     practice_profile.validate_imports(rows)
             marker["imports"] = saved
+        crest = next(r for r in rows if r["member"] == "c514")
+        for sym in ("_ExSortPrim", "_ExAssignTexture", "_ExGetMyOT", "_LkAssignUVST", "_Ex3d_RotTransPers"):
+            crest["imports"].append({"name": sym})
+            with self.subTest(member="c514", symbol=sym), self.assertRaises(ValueError):
+                practice_profile.validate_imports(rows)
+            crest["imports"].pop()
         card = next(r for r in rows if r["member"] == "c603")
         for symbol in ("_ExSortPrim", "_Ex3d_RotTransPersAuto", "_dotr_effect_scratchpad"):
             card["imports"].append({"name": symbol})

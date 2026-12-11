@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**21/759 drawing overlays complete (2.77%); 738 open.** B: 0/682, C: 21/76,
+**22/759 drawing overlays complete (2.90%); 737 open.** B: 0/682, C: 22/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -45,7 +45,11 @@ C503’s random respawn. C540 combines its card anchor with the two 32-pixel
 flame emitters, replaying the cards before the translucent flames. C501/C502
 retain the ground and raised glow rings and the final additive flash. They
 project at most twelve distinct corners instead of 32, with no texture read.
-All 738 remaining entries had direct legacy submissions in the last catalog
+C514 uses a single 2 KiB PAL8 view of the authored 59×32 crest, with edge
+padding for bilinear filtering. The game advances its original clock and the
+renderer projects nine points once for the four ordered foreground sectors.
+Re-cook DUELGLOW.PVR before packaging; its previous views have unchanged offsets.
+All 737 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all

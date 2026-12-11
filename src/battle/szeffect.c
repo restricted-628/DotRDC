@@ -722,6 +722,9 @@ static unsigned practice_capture_family(unsigned card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
         case 513: return 513;
 #endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C514
+        case 514: return 514;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
         case 500: return 500;
 #endif

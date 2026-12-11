@@ -132,7 +132,7 @@ typedef struct {
     float x, y;
     unsigned active_card, slot, single_card;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    unsigned terrain_invocations, reveal_invocations;
+    unsigned terrain_invocations, reveal_invocations, crest_invocations;
     dotr_practice_c513_t terrain;
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
@@ -181,6 +181,7 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
         [DOTR_C604_QUAD_RADIAL0] = &media->glow[DOTR_DUEL_GLOW_RADIAL],
         [DOTR_C604_QUAD_SLASH] = &media->glow[DOTR_DUEL_GLOW_SLASH],
         [DOTR_C604_QUAD_ACTIVATION_RING] = media->activation_ring,
+        [DOTR_C604_QUAD_CREST] = &media->glow[DOTR_DUEL_GLOW_CREST],
     };
     int status = dotr_practice_c604_numeral_bind(&room.numeral, media->numerals);
     for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i) {
@@ -228,14 +229,16 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
        (card != frame->single_card || (card != 500 && card != 612)))
         return -ENOTSUP;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(card == 513 || card == 613) {
-        if(frame->reveal_invocations || (card == 613 && frame->terrain_invocations) ||
+    if(card == 513 || card == 514 || card == 613) {
+        if(frame->crest_invocations || frame->reveal_invocations || (card != 513 && frame->terrain_invocations) ||
            frame->terrain_invocations == 2)
             return -ENOTSUP;
         const int status = dotr_practice_c513_open(&frame->terrain);
         if(status < 0)
             return status;
-        if(card == 613)
+        if(card == 514)
+            ++frame->crest_invocations;
+        else if(card == 613)
             ++frame->reveal_invocations;
         else
             ++frame->terrain_invocations;
@@ -243,7 +246,7 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         frame->active_card = card;
         return 0;
     }
-    if(frame->terrain_invocations || frame->reveal_invocations)
+    if(frame->terrain_invocations || frame->reveal_invocations || frame->crest_invocations)
         return -ENOTSUP;
 #endif
     int status;
@@ -402,7 +405,7 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(card == 513 || card == 613)
+    if(card == 513 || card == 514 || card == 613)
         return dotr_practice_c513_close(&frame->terrain, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
@@ -453,7 +456,7 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
 #endif
     int draw = dotr_practice_effects_draw(&capture);
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(draw == 0 && (frame.terrain_invocations || frame.reveal_invocations)) {
+    if(draw == 0 && (frame.terrain_invocations || frame.reveal_invocations || frame.crest_invocations)) {
         draw = dotr_practice_c513_finish(&frame.terrain, room.glow, &room.terrain_spark);
         if(draw == 0 && frame.terrain.count) {
             palette->terrain_tint = frame.terrain_invocations != 0;

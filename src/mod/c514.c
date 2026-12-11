@@ -1,6 +1,10 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
+#ifdef DOTR_C514_NATIVE
+#include "dreamcast/c513_draw.h"
+#include "dreamcast/effect_radial_cell.h"
+#endif
 #endif
 
 #ifdef DOTR_DREAMCAST_MODULE
@@ -220,6 +224,19 @@ static s32 func_01E00460_c514(s32 id, void *raw_m, void *raw_o, void *raw_cam) {
 #else
 static s32 func_01E00460_c514(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C514_NATIVE)
+    (void)id;
+    dotr_radial_model_t *anim = raw_m;
+    if(o->type != 1 || (o->flags & 0xf00000) || anim->flags != 0x80001 ||
+       anim->r[2] != 59 || anim->r[3] != 32 || anim->r[4] != 176 || anim->r[5] != 0 ||
+       anim->r[7] != 256 || anim->h50 != 0 || m->col.r != 128 || m->col.g != 128 ||
+       m->col.b != 128 || !dotr_radial_cell_tick_width(anim, 59)) {
+        dotr_practice_c514_fan(NULL,NULL,NULL,0);
+        return 0;
+    }
+    dotr_practice_c514_fan(&o->c,o->v,cam->view,m->col.a);
+    return 0;
+#else
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     s32 i;
     f32 z[4];
@@ -383,6 +400,7 @@ static s32 func_01E00460_c514(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         }
     }
     return 0;
+#endif
 }
 
 /* shape c514:01E01040, 161 insns: c514's scene manager: with a scene id (>= 0) it clears and sets up the scene (60-frame
@@ -433,7 +451,11 @@ static s32 func_01E01040_c514(Scene_c514_01E01040 *g0, s32 id) {
     s32 t[4];
     s32 ot;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C514_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x180);
         func_00103890(g);
@@ -441,7 +463,11 @@ static s32 func_01E01040_c514(Scene_c514_01E01040 *g0, s32 id) {
         g->count = 60;
         g->id = id;
         g->hold = 30;
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C514_NATIVE)
+        t[0] = 0; /* The render bank owns the cooked texture, not the overlay. */
+#else
         func_00103260(t, 15);
+#endif
         g->fA0 = 1.0f;
         g->wA8 = 0x80001;
         g->r[0] = 0;

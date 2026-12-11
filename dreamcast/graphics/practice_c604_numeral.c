@@ -111,6 +111,7 @@ static const glow_layout_t layout[DOTR_C604_QUAD_COUNT] = {
     [DOTR_C604_QUAD_SPARK] = {32, 32, 60, true, false, 0.5f, 0.5f, 31.5f, 31.5f},
     [DOTR_C604_QUAD_ROTATED] = {64, 64, 64, true, false, 0.5f, 0.5f, 33.5f, 63.5f},
     [DOTR_C604_QUAD_RING] = {32, 64, 60, false, true, 0, 0, 32, 64},
+    [DOTR_C604_QUAD_CREST] = {64, 32, 4, false, false, 0, 0, 59, 32},
     [DOTR_C604_QUAD_RADIAL0] = {32, 32, 4, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_RADIAL1] = {32, 32, 4, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_SLASH] = {64, 64, 1, true, false, 0.5f, 0.5f, 33.5f, 63.5f},

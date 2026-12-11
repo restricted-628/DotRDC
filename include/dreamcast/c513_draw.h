@@ -8,7 +8,7 @@ enum dotr_c513_material {
     DOTR_C513_RING,
     DOTR_C513_RADIAL0,
     DOTR_C513_RADIAL1,
-    DOTR_C513_ROTATED,
+    DOTR_C513_ROTATED, DOTR_C514_CREST,
 };
 
 typedef struct {
@@ -21,5 +21,8 @@ typedef struct {
 /* Emits one accepted quad, in source TL/TR/BL/BR order. Ring corners
  * use the source's inner/outer pair order. NULL refuses the draw. */
 void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_quad_t *quad);
+
+/* Nine authored points, four additive foreground sectors, no GS packet. */
+void dotr_practice_c514_fan(const void *center, const void *outline, const void *view, unsigned gain);
 
 #endif
