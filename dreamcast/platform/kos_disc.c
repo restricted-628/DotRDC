@@ -53,14 +53,39 @@ int dotr_disc_open(const char *name) {
     return fs_open(path,O_RDONLY);
 }
 
+/* Independent metadata lookup: do not pump gameplay or invoke a queued
+ * completion while the sound state machine is asking this question. */
+int dotr_sound_file_exists(const char *name) {
+    char path[256];
+    if (!name || !*name) return 0;
+    const char *dir = getenv("SDDIR");
+    if (!dir) dir = ".";
+    size_t d = strlen(dir), n = strlen(name);
+    if (d >= sizeof(path) - 1 || n >= sizeof(path) - 1 - d) return 0;
+    memcpy(path, dir, d);
+    path[d] = '/';
+    memcpy(path + d + 1, name, n + 1);
+    int fd = dotr_disc_open(path);
+    return fd >= 0 && fs_close(fd) == 0;
+}
+
 int dotr_disc_size(int fd) { return fs_total(fd); }
+static int direct_range(unsigned offset, const void *dst, unsigned bytes) {
+    return bytes && dst && !((offset | bytes) & 2047u) && !((uintptr_t)dst & 31u);
+}
+
 int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsigned bytes) {
-    if (!dst || !bytes || bytes > file_bytes) return 0;
+    if (!dst || !bytes || bytes > file_bytes || file_bytes > INT32_MAX) return 0;
     int fd = dotr_disc_open(name);
     if (fd < 0) return 0;
     unsigned got = 0;
     if (fs_total(fd) == file_bytes) {
-        while (got < bytes) {
+        if (direct_range(0, dst, bytes)) {
+            /* A short/failed direct read cannot authenticate this directory.
+             * Never retry it through the byte path. */
+            if (fs_iso9660_read_direct(fd, dst, bytes / 2048u) == (ssize_t)bytes)
+                got = bytes;
+        } else while (got < bytes) {
             ssize_t n = fs_read(fd, (unsigned char *)dst + got, bytes - got);
             if (n <= 0 || (size_t)n > bytes - got) break;
             got += (unsigned)n;
@@ -75,7 +100,7 @@ void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes) {
     /* The queue supplies the logical length (clamped to EOF). Use the
      * strict sector API when the complete destination is DMA-ready. The
      * byte reader handles partial sectors without overwriting their tails. */
-    if (bytes && dst && !((offset | bytes) & 2047u) && !((uintptr_t)dst & 31u))
+    if (direct_range(offset, dst, bytes))
         return fs_iso9660_read_direct_async(fd,dst,bytes/2048u,0,NULL,NULL);
     return fs_iso9660_read_async(fd,dst,bytes,0,NULL,NULL);
 }

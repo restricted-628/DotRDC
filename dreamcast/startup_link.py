@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from core_sources import verify_boot_providers
+from core_sources import verify_core_providers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,7 +82,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     for f, h in report['input_sha256'].items():
         if hashlib.sha256((ROOT/f).read_bytes()).hexdigest() != h:
             raise ValueError(f'build inputs changed: {f}')
-    verify_boot_providers(report)
+    verify_core_providers(report)
     rows = {b/Path(u['source']).with_suffix('.o'): u for u in report['units'] if u['state'] == 'object'}
     if split:
         rows = {path: unit for path, unit in rows.items()

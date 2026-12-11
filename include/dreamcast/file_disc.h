@@ -14,8 +14,10 @@ void dotr_file_movie_leave(void);
 int dotr_disc_mounted(void);
 unsigned char *dotr_disc_env(const char *key);
 int dotr_disc_open(const char *name);
+int dotr_sound_file_exists(const char *name);
 int dotr_disc_size(int fd);
-/* Cold-start metadata only. Complete and close before starting game I/O. */
+/* Blocking cold metadata. Aligned whole sectors use strict GD DMA; other
+ * byte ranges use VFS reads. No fallback after a direct-read error. */
 int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsigned bytes);
 void dotr_disc_close(int fd);
 void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes);

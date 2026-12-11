@@ -4,6 +4,12 @@ The KOS CRT owns reset, stack and constructors. The Dreamcast build excludes the
 
 The native game flip presents the PVR bank. Frame pacing and AI use elapsed KOS microseconds: the original NTSC-U deadlines and VBlank/callback order are retained without wrapping a simulated 16-bit counter. At frame end only expired effect groups lose their texture request bits; this housekeeping neither submits GS uploads nor retires a renderer's leases. The debug menu's old fixed-address texture viewer refuses the command on Dreamcast. It does not have a native replacement.
 
+## Disc access
+
+The selected Dreamcast build uses the toolchain's newlib, not the nine retail libc source files. Gameplay uses one file-backed KOS request per active read. AFS directory authentication can block during setup: for whole 2,048-byte sectors in a 32-byte-aligned buffer it calls `fs_iso9660_read_direct`. Ordinary byte prefixes use VFS. An aligned direct read that fails or comes back short is an error, not a reason to retry via another path.
+
+Queued reads use `fs_iso9660_read_direct_async` for aligned whole sectors and the byte-range API otherwise. A game caller that must wait on the queue yields until **its own** completion; it neither drains unrelated work nor borrows another callback's result. It refuses to wait inside a file callback or while the movie owns the disc. Cancellation alone never releases the DMA destination. The sound-file existence probe opens and closes its own VFS descriptor without pumping the game queue.
+
 ## Remaining boundaries
 
 - **Files:** exact named KOS reads use a typed path directly in the ordinary queue. Model and sound callers still use the legacy basename and tagged-sector interface in `src/system/szfile.c`. Migrate those callers without changing queue, cancel or callback ownership.
@@ -15,4 +21,4 @@ The native game flip presents the PVR bank. Frame pacing and AI use elapsed KOS 
 
 Run `sh dreamcast/tests/check_core_platform.sh` with the selected KOS tree and SH toolchain, and `sh dreamcast/tests/run_effect_helper.sh display-request` for presentation. `sh dreamcast/tests/check_duel_ai.sh` exercises AI behavior. `sh dreamcast/tests/check_file_request_kind.sh` checks legacy and exact named queue admission, including index wrap, a colliding basename, and refusal without publication.
 
-`python3 dreamcast/tests/audit_core_imports.py <compile-report.json>` recompiles the ten game-logic directories, excluding the two retail startup files, using the report's per-source flags. Its JSON lists candidate imports for caller inspection. It does not cover inline register accesses, packed data layouts, the SDK, renderer, overlays or final link reachability. None of these checks establishes gameplay or hardware parity.
+Run `python3 dreamcast/tests/audit_core_imports.py --all-core <compile-report.json>` to account for every non-overlay C file under `src/`, including the renderer, shared effects and SDK. It saves the deliberately excluded retail sources separately from the per-object import list. Without `--all-core`, it checks the ten game-logic directories. Neither mode proves final-link reachability or audits inline register accesses, packed layouts, generated data, or the platform libraries outside `src/`. Compilation is not gameplay or hardware parity.

@@ -160,9 +160,6 @@ extern s64 D_00293098[];
 extern s32 D_002930A8[];
 extern char D_002D0638[];
 extern char D_002D063D[];
-#ifdef DOTR_DREAMCAST
-extern char D_002D0680[], D_002D0686[];
-#endif
 
 typedef struct Record_001FEDA0 {
     s32 id;
@@ -840,6 +837,34 @@ void *SzFile_InqGroupX(void *group, s32 byGroup) {
     return NULL;
 }
 
+#ifdef DOTR_DREAMCAST
+/* Blocking game callers share the scheduler with nonblocking reads. Join
+ * only the admitted request, not the last completion in the global queue. */
+static void complete_wait(void *request, s32 ok) {
+    Record_001FEDA0 *r = request;
+    int *status = (int *)r->arg9;
+    r->arg8 = r->arg9 = 0;
+    *status = ok ? 1 : -1;
+}
+
+void *SzFile_ReadParam(s32 type, s32 path, s32 dst, s32 size, s32 offset, s32 length) {
+    extern void thd_pass(void);
+    if (!dotr_file_can_wait() || movie_owns_disc) return NULL;
+    int status = 0;
+    s32 request = SzFile_ReadRequestParam(0x1400, type, path, dst, size, offset,
+                                         length, (s32)complete_wait, (s32)&status);
+    if (!request) return NULL;
+    while (!status) {
+        SzFile_DoRequestS();
+        if (!status) thd_pass();
+    }
+    return status > 0 ? (void *)request : NULL;
+}
+
+s32 SzFile_Read(s32 path, s32 address, s32 size) {
+    return (s32)SzFile_ReadParam(0, path, address, size, 0, -1);
+}
+#else
 typedef struct {
     s8 completed : 1;
     s8 running : 1;
@@ -980,13 +1005,10 @@ typedef struct Flags_001FFF60 {
 FILE_VIEW(Flags_001FFF60, D_00322980, 0x6690);
 
 /* The callback of the blocking reads (nothing to do). */
-#ifdef DOTR_DREAMCAST
-void lSzFile_ReadCB(void *request, s32 ok) {
-#else
 void lSzFile_ReadCB(s32 request, s64 ok) {
-#endif
     FILE_AT(D_00322980).enabled = (s8)ok;
 }
+#endif
 
 /* The value of setting `name` from the environment (the folder files are read from), or the default folder. */
 u8 *SzFile_GetEnv(s32 name) {
@@ -1172,6 +1194,9 @@ void RhFile_VSyncProcess(void) {
 
 }
 
+/* The original singleton sound fd and callback table are only used by the
+ * Sony SDFS. The native sound reader owns its own request and destination. */
+#ifndef DOTR_DREAMCAST
 typedef struct State_00200360 {
     u8 pad[0x6684];
     char *file;
@@ -1350,8 +1375,13 @@ void lRhFile_ReadCB(void *request) {
     }
 }
 
-/* Whether file `name` exists in the data folder. */
+#endif
+
+/* Whether file `name` exists in the configured sound directory. */
 s32 RhFile_ExistFile(s32 name) {
+#ifdef DOTR_DREAMCAST
+    return !movie_owns_disc && dotr_sound_file_exists((const char *)name);
+#else
     extern char D_002D0680[];
     extern char D_002D0686[];
     extern u8 *getenv();
@@ -1379,12 +1409,6 @@ check:
         goto loop;
     }
     lSzFile_StrNormalize((s8 *)path);
-#ifdef DOTR_DREAMCAST
-    handle = dotr_disc_open(path);
-    if (handle < 0) return 0;
-    dotr_disc_close(handle);
-    return 1;
-#else
     func_0019B648(full, D_002D0648, D_002D064D, path);
     handle = func_0017FA98(full, 1);
     if (handle < 0) {

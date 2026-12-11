@@ -372,14 +372,18 @@ s32 RhBase_SetVSyncCallback(void (*callback)(void));
 void RhBase_SetVifPacketArea(s32 cursor);
 s32 RhBase_SetZBufferMode(s32 cursor, s32 write);
 s32 RhBase_Term(void);
+#ifndef DOTR_DREAMCAST
 s32 RhFile_CloseFile(s32 handle);
+#endif
 s32 RhFile_ExistFile(s32 name);
 s32 RhFile_Init(void);
+#ifndef DOTR_DREAMCAST
 s32 RhFile_LoadIopModuleWrapper(s32 name, s32 argCount);
 s32 RhFile_LoadIopModuleWrapperEx(s32 name, s32 argCount, s32 args, s32 fromHost);
 s32 RhFile_OpenFile(s32 name);
 s32 RhFile_ReadAndBlock(s32 handle, s32 buffer, s32 offset, s32 size);
 s32 RhFile_ReadAndCallbackByFileName(s32 name, s32 buffer, s32 offset, s32 size, void (*callback)(void), s32 callbackArg, s32 flags);
+#endif
 s32 RhFile_Term(void);
 void RhFile_VSyncProcess(void);
 void RhGeomEx_GetMatrix(void *out);
@@ -3190,8 +3194,10 @@ s32 lNjaReloc_AdjustMotion(void *motion, s32 base, s32 count, s32 first);
 s32 lRhBase_InitGsAndVif(s32 mode);
 void lRhBase_InitScreenVariables(void *stateIn, s32 mode, s32 interlace, s32 field);
 s32 lRhBase_SetRandomDither(s32 on);
+#ifndef DOTR_DREAMCAST
 void lRhFile_CdCallback(s32 reason);
 void lRhFile_ReadCB(void *request);
+#endif
 void lRhFile_StrUpper(s8 *str);
 s8 lRhModelCpu_CalcIndepPoint(s32 arg0, s32 *arg1);
 s32 lRhModelCpu_CalcIndepStrip(s32 arg0, s32 *arg1);
@@ -3356,9 +3362,7 @@ void lSzDuel_TradeDoSide(s32 player);
 void lSzEffect_LoadOverlayCB(void *request, s32 ok);
 void lSzEffect_LoadSECtlCB(void *request, s32 ok);
 s32 lSzFile_DoRequestMain(s32 index);
-#ifdef DOTR_DREAMCAST
-void lSzFile_ReadCB(void *request, s32 ok);
-#else
+#ifndef DOTR_DREAMCAST
 void lSzFile_ReadCB(s32 request, s64 ok);
 #endif
 s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileName, s32 address, s32 size, s32 offset, s32 readLength, s32 callback, s32 callbackArg);
