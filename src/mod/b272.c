@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_B272_NATIVE_SPRITE)
+#include "dreamcast/battle_sprite.h"
+#define DOTR_B272_SPRITES
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* The original overlay uses these addresses both for CALLs and as stored
@@ -167,6 +171,16 @@ typedef struct Buf_b016_01E00ED0 {
 } Buf_b016_01E00ED0;
 
 static void func_01E00920_b272(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
+#ifdef DOTR_B272_SPRITES
+    /* All three B272 branches request 0x20 (additive/projected depth). */
+    if(flags != 0x20) { dotr_battle_sprite_record(NULL); return; }
+    dotr_battle_sprite_t s = {.width=cam->w,.height=cam->h,.orientation=obj->fBE,
+        .model_texture=obj->f88,.position={c.x,c.y,c.z}};
+    __builtin_memcpy(s.rect,obj->f94,sizeof(s.rect));
+    __builtin_memcpy(s.rgba,&cam->at,4);
+    __builtin_memcpy(s.rotation,&cam->pos,sizeof(s.rotation));
+    dotr_battle_sprite_record(&s);
+#else
     extern void func_00108EF0(void *, void *, void *, void *);
     f32 view[4][4];
     Vec4f a;
@@ -213,6 +227,7 @@ static void func_01E00920_b272(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
             func_002075F0((void *)p, obj->f80, -1);
         }
     }
+#endif
 }
 
 /* shape b272:01E00BE0, 167 insns: the effect scene's step: counts the frame (0x451A); from frame 36 to 180 it spawns a
@@ -561,8 +576,10 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
 
     n = 0;
     m = 0;
+#ifndef DOTR_B272_SPRITES
     g->ot = (s32)func_00207500();
     g->ot80 = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x4890);
         DOTR_FILL_SINE_ARRAY(g->crd);
@@ -576,12 +593,19 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
         g->jE = dotr_effect_ref16(func_001F53A0(), 0x2F, 0);
         g->jF = dotr_effect_ref16(func_001F53A0(), 0x2C, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
+#ifdef DOTR_B272_SPRITES
+        /* Category five is the attacking model's effect-texture set. This
+         * effect samples slots 0 and 1; the category-four request is unused. */
+        g->tex[0] = 0;
+        g->tex[1] = 1;
+#else
         for (i = 15; i < 16; i++) {
             g->tex260[i] = func_00202BF0(4, i);
         }
         for (i = 0; i < 2; i++) {
             g->tex[i] = func_00202BF0(5, i);
         }
+#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;

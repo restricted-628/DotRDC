@@ -120,6 +120,14 @@ It does not compare rendered output, verify retail assets, or run SH-4 code.
 
 ### B540 battle disc (comparison build)
 
+B272's `DOTR_B272_NATIVE_SPRITE` branch captures all three spark handlers
+as model-texture sprites, with the original rotations, UV flips and depth
+ordering. Run `sh dreamcast/tests/check_battle_sprite.sh /path/to/sh-elf-gcc`
+with the selected KOS_BASE. This is not a battle-mode selector: the presenter
+still needs the attacking model's category-five textures 0 and 1 (registered
+by SzModel), and must keep them through the matching rendered frame. The
+category-four initialization request is not a substitute for these images.
+
 With `DOTR_B540_NATIVE_SPOT` on the Dreamcast B540 member, its additive disc
 records a native PowerVR run instead of constructing 36 immediate triangles.
 Prepare the material once with `dotr_b540_bind_spot`. The scene owns the
