@@ -25,7 +25,7 @@ int dotr_display_get_depth(unsigned *z);
 int dotr_display_clear(const void *packet, unsigned bytes);
 int dotr_display_present(int width, int height, int base, int psm, int blend);
 int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel);
-int dotr_init_game_display(void);
+
 int dotr_card_service_ready(void);
 int dotr_start_screen(int mode,int color,int depth,int size,int flags);
 int dotr_stop_screen(void);

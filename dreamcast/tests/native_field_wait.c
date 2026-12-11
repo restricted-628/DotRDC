@@ -16,7 +16,7 @@ void RhFile_VSyncProcess(void) { note(1); }
 void RhMemCard_Act(void) { note(2); }
 static void before_wait(void) { note(3); }
 void dotr_wait_vblank(void) { note(4); }
-int dotr_hsync_count(void) { note(5); return hsync; }
+uint64_t dotr_game_elapsed_us(void) { note(5); return hsync; }
 static void before_display(void) { note(6); }
 void dotr_native_game_wait(void);
 static void check(int yes) { ++checks; if (!yes) ++failures; }
@@ -32,6 +32,6 @@ static void run(int skip, unsigned age, unsigned periods) {
 __attribute__((noinline)) void field_result(void) { __asm__ volatile(""); }
 int main(void) {
     screenState.before_wait = before_wait; screenState.before_display = before_display;
-    run(0, 0, 1); run(1, 0, 2); run(2, 0xffff, 1);
+    run(0, 0, 1); run(1, 0, 2); run(2, 5000000, 1);
     field_result(); return failures != 0;
 }

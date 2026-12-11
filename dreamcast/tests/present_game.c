@@ -1,5 +1,6 @@
 #include "common.h"
 #include "dreamcast/scanout.h"
+#include "legacy_screen.h"
 #include "dreamcast/pad.h"
 extern void pad_fixture_set(unsigned);
 extern int printf(const char *, ...);
@@ -10,7 +11,7 @@ const char D_002BC2A0[]="unexpected CRT standard";
 int func_00199B50(const char *s,...) { (void)s; ++fail; return -1; }
 int main(void) {
     unsigned pix, off[5]={0};
-    CHECK(dotr_init_game_display());
+    CHECK(dotr_test_init_display());
     if(!fail) {
         struct dotr_pad_sample live;
         CHECK(dotr_pad_sample(0,&live) && live.analog);
@@ -54,7 +55,7 @@ int main(void) {
         CHECK(dotr_display_get_depth(&pix)<0);
         CHECK(!dotr_display_read_page(255,63,63,&pix) && !pix);
         CHECK(dotr_display_read_page(256,0,0,&pix)<0);
-        func_00100610(0);
+        dotr_test_scanout(0);
         CHECK(!verify_visible(0,0,448,off));
         /* Controls use the SAME game command at smaller logical extents:
          * page 0..69 = red; then only the first 20 pages turn green. */
@@ -64,11 +65,11 @@ int main(void) {
         CHECK(!dotr_display_read_page(69,12,3,&pix) && pix==31);
         CHECK(!dotr_display_read_page(70,12,3,&pix) && !pix);
         CHECK(dotr_display_present(640,448,0,10,127)<0);
-        func_00100610(0);
+        dotr_test_scanout(0);
         CHECK(!verify_visible(0x07e0,0xf800,128,off+1));
-        frameBufferIndex=1; func_00100610(1);
+        frameBufferIndex=1; dotr_test_scanout(1);
         CHECK(!verify_visible(0,0,448,off+2));
-        frameBufferIndex=2; func_00100610(0);
+        frameBufferIndex=2; dotr_test_scanout(0);
         CHECK(!verify_visible(0x07e0,0xf800,128,off+3));
         CHECK(off[0]!=off[1] && off[0]==off[2] && off[1]==off[3]);
         CHECK(dotr_display_present(640,448,123,10,255)<0);

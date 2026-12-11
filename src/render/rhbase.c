@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/scanout.h"
+#include "dreamcast/game_clock.h"
 #include "dreamcast/native_scene.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
 #include "../../dreamcast/graphics/campaign_opening_world.h"
@@ -389,13 +390,17 @@ static void dotr_legacy_frame_period(void) {
     if(sceGsSyncV(0)!=0) sceGsSyncV(0);
 }
 
-static void dotr_wait_game_field(State_002099D0 *s, void (*wait_period)(void)) {
+static int dotr_legacy_wait_expired(unsigned periods) {
+    return (u32)dotr_hsync_count()>0x208u*periods;
+}
+static void dotr_wait_game_field(State_002099D0 *s, void (*wait_period)(void),
+                                 int (*expired)(unsigned)) {
     extern s32 frameSkipCounter;
     if(s->beforeWait) s->beforeWait();
     int remain=frameSkipCounter;
     while(remain-->=0) {
         wait_period();
-        if((u32)dotr_hsync_count()>(0x208u*((u32)frameSkipCounter+1))) break;
+        if(expired((u32)frameSkipCounter+1)) break;
     }
     frameSkipCounter=0;
     if(s->beforeDisplay) s->beforeDisplay();
@@ -404,7 +409,7 @@ static void dotr_wait_game_field(State_002099D0 *s, void (*wait_period)(void)) {
 void dotr_native_game_wait(void) {
     RhFile_VSyncProcess();
     RhMemCard_Act();
-    dotr_wait_game_field((void *)screenState, dotr_native_frame_period);
+    dotr_wait_game_field((void *)screenState, dotr_native_frame_period, dotr_game_wait_expired);
 }
 
 int dotr_native_game_flip(void) {
@@ -413,8 +418,8 @@ int dotr_native_game_flip(void) {
     if(dotr_native_flip((unsigned)s->frame & 1)<0)
         dotr_native_unsupported("flip or pending fade");
     s->frame++;
-    int ticks=dotr_hsync_count()>0x21c?2:1;
-    dotr_hsync_reset(2);
+    int ticks=dotr_game_frame_ticks();
+    dotr_game_clock_start();
     return ticks;
 }
 
@@ -433,7 +438,7 @@ s32 RhBase_FlipBuffer(void) {
     RhMemCard_Act();
     u32 *p=(u32 *)VifPacketArea;
     p[0]=0x70000000; p[1]=p[2]=p[3]=0;
-    dotr_wait_game_field(s, dotr_legacy_frame_period);
+    dotr_wait_game_field(s, dotr_legacy_frame_period, dotr_legacy_wait_expired);
     if(dotr_display_flip(screenState,s->frame,SzGame_InqSoftFocus(),(void *)base,
                          (u32)(p+4)-base)<0) {
         dotr_frame_rejected(s->frame,(void *)base,(u32)(p+4)-base);
@@ -1429,7 +1434,7 @@ int dotr_native_game_open(void) {
     s->secondMode=0x31;
     s->secondIndex=1;
     s->originX=s->originY=0x800;
-    dotr_hsync_reset(2);
+    dotr_game_clock_start();
     RhGeom_Init();
     RhView_Init();
     if(!RhMemCard_Init()) {

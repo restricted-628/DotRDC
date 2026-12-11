@@ -4,6 +4,13 @@
 #include "ai_calls.h"
 #include "ai_duel_calls.h"
 
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/game_clock.h"
+#define AI_TIME_EXPIRED(retail) dotr_ai_time_expired()
+#else
+#define AI_TIME_EXPIRED(retail) retail
+#endif
+
 typedef struct Entry_00275D00 {
     u16 id;
     u16 value;
@@ -520,7 +527,7 @@ s32 TaLogic_GetNearCard2(void *pVarInfo, s32 nX, s32 nZ, s32 nSide, s32 bChase, 
     extern s32 TaLogic_GetNearUnitL2();
     extern void TaLogic_InitIgnoreLst();
 
-    if ((u32)SzGame_GetHSyncCount() > 12000) {
+    if (AI_TIME_EXPIRED((u32)SzGame_GetHSyncCount() > 12000)) {
         return -1;
     }
     for (i = 0; i < 22; i++) {
@@ -538,7 +545,7 @@ s32 TaLogic_GetNearCard2(void *pVarInfo, s32 nX, s32 nZ, s32 nSide, s32 bChase, 
         if (result >= 0) {
             return result;
         }
-        if ((u32)SzGame_GetHSyncCount() > 12000) {
+        if (AI_TIME_EXPIRED((u32)SzGame_GetHSyncCount() > 12000)) {
             return -1;
         }
     }
@@ -781,7 +788,7 @@ u8 *TaLogic_GetNearUnitPickUpTree(u8 *node, s32 parent, s32 card, s32 x, s32 y,
     if (card == 0) {
         return NULL;
     }
-    if ((u32)SzGame_GetHSyncCount() > 0x2EE0U) {
+    if (AI_TIME_EXPIRED((u32)SzGame_GetHSyncCount() > 0x2EE0U)) {
         return NULL;
     }
     if (node == NULL) {
@@ -1575,7 +1582,7 @@ s32 TaLogic_GetRoot2(s32 pVarInfo, s32 pMovePiece, s32 nX, s32 nZ, s32 gX, s32 g
         return -1;
     }
     ai_init_ignore(scratch);
-    if (SzGame_GetHSyncCount() > 0x2EE0U) {
+    if (AI_TIME_EXPIRED(SzGame_GetHSyncCount() > 0x2EE0U)) {
         return -1;
     }
     if (GetMoveRange(pVarInfo, nX, nZ) == 0) {
@@ -1595,7 +1602,7 @@ s32 TaLogic_GetRoot2(s32 pVarInfo, s32 pMovePiece, s32 nX, s32 nZ, s32 gX, s32 g
         } else {
             return -1;
         }
-        if (SzGame_GetHSyncCount() > 0x2EE0U) {
+        if (AI_TIME_EXPIRED(SzGame_GetHSyncCount() > 0x2EE0U)) {
             return -1;
         }
     }
@@ -1857,7 +1864,7 @@ s32 TaLogic_GetInvadeRoot2(s32 pVarInfo, s32 pMovePiece, s32 nX, s32 nZ, s32 gX,
     x = 0;
     level = 1;
     result = 0;
-    if (SzGame_GetHSyncCount() > 0x2EE0U) {
+    if (AI_TIME_EXPIRED(SzGame_GetHSyncCount() > 0x2EE0U)) {
         return -1;
     }
     if (pVarInfo == 0) {
@@ -1881,7 +1888,7 @@ s32 TaLogic_GetInvadeRoot2(s32 pVarInfo, s32 pMovePiece, s32 nX, s32 nZ, s32 gX,
         } else {
             return -1;
         }
-        if (SzGame_GetHSyncCount() > 0x2EE0U) {
+        if (AI_TIME_EXPIRED(SzGame_GetHSyncCount() > 0x2EE0U)) {
             return -1;
         }
     }

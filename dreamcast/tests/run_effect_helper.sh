@@ -13,7 +13,7 @@ case "${1:-}" in
     test=module_local_color; stop=dotr_local_color_result; cases=4 ;;
   quad-color) impl=src/effect_lib/objlib.c; test=effect_quad_color; stop=dotr_quad_color_result; cases=320 ;;
   card-rgba) impl='src/battle/szeffect.c src/duel/szduel_ui.c src/duel/szduel_board.c'; test=card_rgba; stop=dotr_color_result; cases=8 ;;
-  display-request) impl=src/core/main.c; impl_flags=-Dmain=dotr_game_main; test=display_request; stop=dotr_display_result; cases=4 ;;
+  display-request) impl=src/core/main.c; impl_flags=-Dmain=dotr_game_main; test=display_request; stop=dotr_display_result; cases=5 ;;
   effect-rotation) impl=src/effect_lib/objlib.c; test=effect_rotation; stop=dotr_rotation_result; cases=64 ;;
   practice-board) impl=src/tutorial/tatuto.c; test=practice_board; stop=dotr_practice_result; cases=153 ;;
   blackout) impl=src/effect_lib/shfx.c; test=effect_blackout; stop=dotr_blackout_result; cases=1024 ;;

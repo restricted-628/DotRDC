@@ -88,9 +88,9 @@ unsigned run_manager_io(void) {
     extern void thd_pass(void);
     extern unsigned dotr_disc_time_us(void);
     extern unsigned verify_disc_queue(void), verify_cue(const u8 *);
-    extern void dotr_game_start_environment(void);
-    SzMem_Init(); dotr_game_start_environment(); SzFile_Init(); SzEffect_Init();
-    C(!__builtin_strcmp((char *)SzFile_GetEnv((s32)"MOVIE"),"cdrom0:/MOVIE"));
+    extern int dotr_game_start_environment(void);
+    SzMem_Init(); C(dotr_game_start_environment()==0); SzFile_Init(); SzEffect_Init();
+    C(!__builtin_strcmp((char *)SzFile_GetEnv((s32)"HOME"),"."));
     C(RhFile_Init());
     failures+=verify_disc_queue();
     C(SzEffect_LoadModule(0,572,0,NULL)!=0);

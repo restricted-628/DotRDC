@@ -10,14 +10,10 @@ import struct
 import subprocess
 import tempfile
 from resident_names import emit
+from core_sources import PS2_BOOT_SOURCES, PS2_DEVICE_SOURCES, PS2_VU_SOURCES, ps2_movie_sources
 from native_components import build as build_native_components
 
 ROOT = Path(__file__).resolve().parents[1]
-PS2_VU_SOURCES = {Path("src/sdk/libvu0_1.c"), Path("src/sdk/libvu0_2.c")}
-PS2_DEVICE_SOURCES = {Path("src/sdk") / name for name in (
-    "kernel_glue.c", "kernel_sif.c", "kernel_syscalls_1.c", "kernel_syscalls_2.c",
-    "kernel_syscalls_3.c", "sif_fileio.c", "libcdvd_1.c", "libcdvd_2.c",
-    "libmc.c", "libgraph.c")}
 FLAGS = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O0",
          "-ffreestanding", "-fno-strict-aliasing", "-fkeep-static-functions",
          "-fdiagnostics-color=never", "-Werror=return-local-addr",
@@ -182,9 +178,8 @@ def run():
     excluded_ps2_vu = sorted(all_sources & PS2_VU_SOURCES)
     # The Sony player contains direct EE DMAC/IPU register accesses even in
     # units which compile successfully as SH-4 C. Never offer it as a provider.
-    excluded_ps2_movie = {p for p in all_sources if p.parent == Path("src/movie") or
-                          p in (Path("src/sdk/libmpeg_1.c"), Path("src/sdk/libmpeg_2.c"))}
-    sources = sorted(all_sources - PS2_VU_SOURCES - excluded_ps2_movie - PS2_DEVICE_SOURCES)
+    excluded_ps2_movie = ps2_movie_sources(all_sources)
+    sources = sorted(all_sources - PS2_BOOT_SOURCES - PS2_VU_SOURCES - excluded_ps2_movie - PS2_DEVICE_SOURCES)
     if args.shared_overlay_window:
         sources = [p for p in sources if p.parts[1] != "mod"]
     elif args.stock_overlay_pilot:
@@ -373,7 +368,7 @@ def run():
     totals = dict(collections.Counter(row["state"] for row in rows))
     inputs = [p for p in (ROOT/"include").rglob("*") if p.is_file() and p.suffix in (".h", ".inc")]
     inputs += [ROOT/"config"/name for name in ("old_names.txt", "symbol_addrs.txt")]
-    inputs += [Path(__file__).resolve(), ROOT/"dreamcast/resident_names.py"]
+    inputs += [Path(__file__).resolve(), ROOT/"dreamcast/resident_names.py", ROOT/"dreamcast/core_sources.py"]
     if native_scene:
         inputs.extend(ROOT/p for p in native_sources)
         inputs.extend((ROOT/"dreamcast/native_components.py", dest/"card_assets.generated.h",
@@ -443,6 +438,7 @@ def run():
                   stock_overlay_pilot=args.stock_overlay_pilot,
                   shared_overlay_window=args.shared_overlay_window,
                   sectl_afs=sectl,
+                  ps2_boot_excluded=sorted(p.as_posix() for p in all_sources & PS2_BOOT_SOURCES),
                   ps2_vu_excluded=[p.as_posix() for p in excluded_ps2_vu],
                   ps2_movie_excluded=sorted(p.as_posix() for p in excluded_ps2_movie),
                   ps2_devices_excluded=sorted(p.as_posix() for p in all_sources & PS2_DEVICE_SOURCES),

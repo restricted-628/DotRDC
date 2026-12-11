@@ -2,7 +2,6 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
-#include "dreamcast/scanout.h"
 #include "dreamcast/native_scene.h"
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
@@ -65,18 +64,6 @@ pending:
 #endif
 #endif
 
-#ifdef DOTR_DREAMCAST
-void dotr_game_start_environment(void) {
-    func_0019B0F8((s32)D_002B8F00, (s32)D_002B8F05, 1);
-    func_0019B0F8((s32)D_002B8F07, (s32)D_002B8F05, 1);
-    func_0019B0F8((s32)D_002B8F0D, (s32)D_002B8F05, 1);
-    func_0019B0F8((s32)D_002B8F13, (s32)D_002B8F18, 1);
-    func_0019B0F8((s32)D_002B8F1F, (s32)D_002B8F18, 1);
-    func_0019B0F8((s32)D_002B8F27, (s32)D_002B8F18, 1);
-    func_0019B0F8((s32)D_002B8F2C, (s32)D_002B8F32, 1);
-}
-#endif
-
 /* The program: starts everything (Main_Init), runs the main loop until it ends, then shuts down. */
 s32 main(void) {
 #ifndef DOTR_DREAMCAST
@@ -86,7 +73,7 @@ s32 main(void) {
 #endif
     SzMem_Init();
 #ifdef DOTR_DREAMCAST
-    dotr_game_start_environment();
+    if (dotr_game_start_environment() < 0) return 1;
 #else
     func_0019B0F8((s32)D_002B8F00, (s32)D_002B8F05, 1);
     func_0019B0F8((s32)D_002B8F07, (s32)D_002B8F05, 1);
@@ -116,19 +103,6 @@ s32 main(void) {
 }
 
 /* Starts the hardware and every system: memory, files, pads, sound, renderer, models, text, the game. */
-#ifdef DOTR_DREAMCAST
-int dotr_init_game_display(void) {
-    SzFile_Init();
-    if (RhBase_Init(0, 0xA, 0x31, 0x600000, 0x780000, 0x180000, 0x4000000) == 0) {
-        return 0;
-    }
-    RhBase_SetClearColorEx(0, 0, 0, 0);
-    SzGame_ClearGsMem(0xA, 0, 0, 0, 0x400, 0x400);
-    SzText_Init();
-    SzPad_Init();
-    return 1;
-}
-#endif
 s32 Main_Init(void) {
 #ifdef DOTR_DREAMCAST
     SzFile_Init();
@@ -359,23 +333,18 @@ void Main_LoopProc(void) {
 
 /* Both display circuits select the same buffer one scanline apart; dim selects their blend. */
 void func_00100610(s32 dim) {
+#ifdef DOTR_DREAMCAST
+    (void)dim;
+    if(dotr_native_present((unsigned)frameBufferIndex & 1)<0)
+        dotr_native_unsupported("scanout");
+#else
     s32 width;
     s32 height;
     s32 fbp;
     s32 psm;
 
-#ifdef DOTR_DREAMCAST
-    if(dotr_native_display_active()) {
-        if(dotr_native_present((unsigned)frameBufferIndex & 1)<0)
-            dotr_native_unsupported("scanout");
-        return;
-    }
-#endif
     RhBase_GetScreenSize(&width, &height);
     RhBase_GetBufferFormatEx(0, &fbp, &psm, NULL);
-#ifdef DOTR_DREAMCAST
-    dotr_set_scanout(width, height, fbp, psm, dim ? 0x7F : 0xFF);
-#else
     *(s64 *)GS_PMODE_ADDR = ((s64) (dim ? 0x7F : 0xFF) << 8) | 0x23;
     *(s64 *)GS_DISPFB2_ADDR = ((s64) psm << 15) | ((s64) (fbp >> 5) | ((s64) (width >> 6) << 9));
     *(s64 *)GS_DISPLAY2_ADDR = ((s64) (height - 1) << 44) | (((s64) ((width * 4) - 1) << 32) | 0x0183227C);
@@ -471,10 +440,7 @@ void Main_Draw(void) {
     }
     SzModel_SetDrawCache(0);
     int view_status = dotr_apply_game_view(0);
-    SzText_FreeRequest(4,-1);
-    SzText_FreeRequest(5,-1);
-    SzText_FreeRequest(6,-1);
-    SzText_FreeRequest(8,-1);
+    dotr_text_finish_effect_requests();
     if (loading_mode) {
         if (dotr_native_loading_record(&loading) < 0)
             dotr_native_unsupported("loading bank");

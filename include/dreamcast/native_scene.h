@@ -11,6 +11,7 @@ typedef struct {
 /* The scene copies the color before returning. */
 int dotr_native_display_open(void);
 int dotr_native_game_open(void);
+void dotr_text_finish_effect_requests(void);
 /* Service file and VMU work and wait for the authored game field.
  * The movie preroll shares this wait without consuming a scene bank. */
 void dotr_native_game_wait(void);

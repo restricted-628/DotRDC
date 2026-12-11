@@ -15,6 +15,8 @@ import struct
 import subprocess
 import tempfile
 from effect_entries import ROOT, generate
+from core_sources import (PS2_BOOT_SOURCES, PS2_VU_SOURCES, PS2_DEVICE_SOURCES,
+                          ps2_movie_sources, verify_boot_providers)
 
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -28,6 +30,7 @@ def refresh(base,cc,elf,force,jobs,rebuild_resident=False,effect_modules=None):
             'compiler mismatch')
     require('-ffunction-sections' in r['flags'] and (base/'entries/inventory.json').is_file(),
             'not a full sectioned catalogue')
+    verify_boot_providers(r)
     inputs=r['input_sha256']
     generator='dreamcast/resident_data.py'
     table_generator='dreamcast/effect_tables.py'
@@ -47,8 +50,9 @@ def refresh(base,cc,elf,force,jobs,rebuild_resident=False,effect_modules=None):
     for folder in ['include','src','dreamcast/effects']:
         for p in (ROOT/folder).rglob('*'):
             if p.suffix in ('.h','.inc'): require(str(p.relative_to(ROOT)) in inputs,'new header '+str(p))
-    require({str(p.relative_to(ROOT)) for p in (ROOT/'src').rglob('*.c')}==
-            {u['source'] for u in r['units']},'different source list')
+    paths={p.relative_to(ROOT) for p in (ROOT/'src').rglob('*.c')}
+    sources=paths - PS2_BOOT_SOURCES - PS2_VU_SOURCES - PS2_DEVICE_SOURCES - ps2_movie_sources(paths)
+    require(sources=={Path(u['source']) for u in r['units']},'different source list')
     require(set(force)<={u['source'] for u in r['units']},'unknown forced source')
     out=Path(tempfile.mkdtemp(prefix='refresh-',dir=base.parent))
     print(out,flush=True)

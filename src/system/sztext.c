@@ -1393,6 +1393,27 @@ s32 SzText_FreeRequest(s32 category, s32 id) {
     return var_v0;
 }
 
+#ifdef DOTR_DREAMCAST
+/* The native presenter owns its sampled textures. This updates only the
+ * game's request bits, using the effect group lifetimes from Main_Draw. */
+void dotr_text_finish_effect_requests(void) {
+    unsigned groups=0;
+    for(unsigned i=0;i<3;i++)
+        if(SzEffect_IsUse2(i,-1)) groups |= 1u<<i;
+    unsigned drop=0;
+    if(!groups) drop |= 1u<<4;
+    if(!(groups&3)) drop |= (1u<<5)|(1u<<8);
+    if(!(groups&6)) drop |= 1u<<6;
+    if(!drop) return;
+    Entry_00202D60 *items=ITEM_VIEW(Entry_00202D60);
+    for(unsigned i=0;i<1024;i++) {
+        unsigned category=(unsigned)items[i].category;
+        if(items[i].data && items[i].active && category<9 && (drop&(1u<<category)))
+            items[i].active=0;
+    }
+}
+#endif
+
 /* Starts handing out palette space at GS address `address`, `pages` pages of it. */
 u16 SzText_InitClutManage(s16 address, s32 pages) {
     clutState = address;

@@ -2,6 +2,7 @@
  * requests. These sinks do not issue PVR commands or claim to render pixels. */
 #include "common.h"
 #include "dreamcast/scanout.h"
+#include "legacy_screen.h"
 extern int printf(const char *, ...);
 extern void thd_sleep(unsigned);
 static unsigned checks, failures, clears, scanouts;
@@ -67,8 +68,8 @@ int main(void) {
     CHECK(screenState[0x102]==128 && screenState[0x1f2]==128);
     RhBase_SetClearColorEx(1,2,3,4);
     CHECK(*(u32 *)(screenState+0x100)==0x04030201 && *(u32 *)(screenState+0x1f0)==0x04030201);
-    expected_blend=255; func_00100610(0);
-    frameBufferIndex=1; expected_base=70*32; expected_blend=127; func_00100610(1);
+    expected_blend=255; dotr_test_scanout(0);
+    frameBufferIndex=1; expected_base=70*32; expected_blend=127; dotr_test_scanout(1);
     SzGame_ClearGsMem(10,0,0,0,1024,1024);
     expected_rgb=0x123456; SzGame_ClearGsMem(10,0x56,0x34,0x12,1024,1024);
     for(int mode=2;mode<=3;mode++) {

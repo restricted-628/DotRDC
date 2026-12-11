@@ -568,6 +568,13 @@ void SzGame_DEBUGMENU(void) {
                 }
                 return;
             case 17:
+#ifdef DOTR_DREAMCAST
+                /* The EE debug texture viewer loads into a fixed scratch
+                 * address and binds GS textures there. No native viewer owns
+                 * this mode. Reuse its normal refusal cue, without a read. */
+                if (SzPad_Check(0, 0, 0xC0) != 0)
+                    SzSound_PlaySE(0, 6);
+#else
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
                     u8 *address;
                     u8 *directory;
@@ -600,6 +607,7 @@ void SzGame_DEBUGMENU(void) {
                         return;
                     }
                 }
+#endif
                 return;
             case 20:
                 menu->mode = *(s8 *) &menu->values[20];

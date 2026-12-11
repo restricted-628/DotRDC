@@ -6,7 +6,7 @@
  * a newly authored CD. Generated from the owner's executable at build time. */
 struct dotr_disc_file { const char *path; unsigned first, sectors; };
 extern const struct dotr_disc_file dotr_disc_files[97];
-void dotr_game_start_environment(void);
+int dotr_game_start_environment(void);
 int dotr_file_can_wait(void);
 /* Retire the admitted game read and park queued requests during FMV. */
 int dotr_file_movie_enter(void);
