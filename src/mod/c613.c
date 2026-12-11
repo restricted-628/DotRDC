@@ -1,6 +1,7 @@
 #include "common.h"
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C613_NATIVE)
 #include "dreamcast/c513_draw.h"
+#include "dreamcast/effect_radial_cell.h"
 
 typedef struct {
     u16 x, y;
@@ -168,12 +169,16 @@ static s32 func_01E00120_c613(Model_b013_01E001A0 *m, Fx_b013_01E001A0 *o, s32 k
 /* shape b013:01E004E0, 757 insns, 40 copies: project the 8-point effect outline set up by b013:01E001A0 as
    quads (8 small squares for type 3, else 4 quads round the centre), flag what landed on screen and draw */
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C613_NATIVE)
+typedef dotr_radial_model_t Model_b013_01E004E0;
+#else
 typedef struct Model_b013_01E004E0 {
     s16 x, y, w, h;
     u8 pad8[0x2C];
     Src_b000_01E00100 col;
     s32 tex;
 } Model_b013_01E004E0;
+#endif
 
 typedef struct Fx_b013_01E004E0 {
     s32 kind;
@@ -221,18 +226,16 @@ static inline void b013_01E004E0_tag(Pk_b013_01E004E0 *p, s32 size, s32 flags, u
 static s32 func_01E00460_c613(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C613_NATIVE)
     (void)id;
-    if (m->tex != 0x80001 || m->w != 32 || m->h != 32 || o->type != 1 ||
-        (o->flags & 0xf00000u) || !c613_tint(m->col.r, m->col.g, m->col.b, m->col.a)) {
+    if (o->type != 1 || (o->flags & 0xf00000u) ||
+        !c613_tint(m->color.r, m->color.g, m->color.b, m->color.a) || !dotr_radial_cell_tick(m)) {
         dotr_practice_c513_quad(DOTR_C513_RADIAL0, NULL);
         return 0;
     }
-    Pk_b013_01E004E0 uv = {0};
-    func_00104DC0(&uv, m);
-    if (m->x != 176 || (m->y != 32 && m->y != 64)) {
+    if (m->r[0] != 176 || (m->r[1] != 32 && m->r[1] != 64)) {
         dotr_practice_c513_quad(DOTR_C513_RADIAL0, NULL);
         return 0;
     }
-    const enum dotr_c513_material material = m->y == 32 ? DOTR_C513_RADIAL0 : DOTR_C513_RADIAL1;
+    const enum dotr_c513_material material = m->r[1] == 32 ? DOTR_C513_RADIAL0 : DOTR_C513_RADIAL1;
     c613_corner_t corners[9] = {0};
     unsigned mask = 0;
     for (unsigned i = 0; i < 8; ++i) {
@@ -242,7 +245,7 @@ static s32 func_01E00460_c613(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
     mask |= project_c613(&o->c, cam->view, &corners[8]) << 8;
     for (unsigned i = 0; i < 4; ++i) {
         const unsigned order[] = {2 * i + 1, i < 2 ? 2 : 6, i == 1 || i == 2 ? 4 : 0, 8};
-        dotr_c513_quad_t quad = {.gain = m->col.a};
+        dotr_c513_quad_t quad = {.gain = m->color.a};
         unsigned visible = 1;
         for (unsigned j = 0; j < 4; ++j) {
             const unsigned at = order[j];
@@ -1101,6 +1104,9 @@ typedef struct {
     Rnd_c613_01E02540 r[64];
 } Spr_c613_01E02540;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C613_NATIVE)
+typedef dotr_radial_model_t Mdl_c613_01E02540;
+#else
 typedef struct {
     s16 r[8];
     u8 pad10[0x20];
@@ -1111,6 +1117,7 @@ typedef struct {
     s16 h48, h4A, h4C, h4E, h50, h52;
     u8 pad54[0xC];
 } Mdl_c613_01E02540;
+#endif
 
 typedef struct {
     s32 kind;

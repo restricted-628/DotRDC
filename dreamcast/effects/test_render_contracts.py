@@ -1,5 +1,7 @@
 import unittest
 
+from . import practice_profile
+
 from .shared_resident import C400_FTRV, OPENING_DRAW_IMPORTS, render_contracts, validate_opening_imports
 
 
@@ -8,6 +10,24 @@ def row(member, *names):
 
 
 class RenderBoundary(unittest.TestCase):
+    def test_native_terrain_has_no_packet_uv_or_order_table_dependency(self):
+        rows = []
+        for member, leaves in practice_profile.DRAW_IMPORTS.items():
+            writer = {"c601": "c604", "c613": "c513"}.get(member, member)
+            names = [f"_dotr_practice_{writer}_{leaf}" for leaf in leaves]
+            if member in {"c601", "c603", "c604", "c605"}:
+                names.append("_dotr_duel_effect_card_session")
+            rows.append(row(member, *names))
+        practice_profile.validate_imports(rows)
+        for r in rows:
+            if r["member"] not in {"c513", "c613"}:
+                continue
+            for forbidden in ("_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"):
+                r["imports"].append({"name": forbidden})
+                with self.subTest(member=r["member"], symbol=forbidden), self.assertRaises(ValueError):
+                    practice_profile.validate_imports(rows)
+                r["imports"].pop()
+
     def test_typed_draw_does_not_cancel_a_packet_dependency(self):
         report = render_contracts([row("c603", "_dotr_practice_c603_quad", "_ExSortPrim",
                                        "_dotr_effect_scratchpad", "_ExSortPrim_Pipe"),

@@ -25,3 +25,11 @@ alongside timings. Do not trade predictable ordering for an unmeasured batching 
 The full shared-window link emits `overlay-render-contracts.json`. Use it to
 find legacy submitters and to check each converted producer; a typed import
 does not prove the absence of an old draw path.
+
+The selected terrain effects C513 and C613 advance their radial atlas cell
+without building a GS primitive. They sample the cell before ticking the
+authored clock, including on fully clipped frames. The existing ordered
+quad writer and texture lifetime are unchanged. Run
+`sh dreamcast/tests/check_radial_cell.sh /path/to/sh-elf-gcc` for the SH-4
+comparison with the original UV writer. The fixed-member import check
+rejects an accidental dependency on that writer or the retail order table.

@@ -92,3 +92,7 @@ def validate_imports(rows):
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
+        if member in {"c513", "c613"} and selected[member] & {
+            "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"
+        }:
+            raise ValueError(f"Terrain effect still imports a legacy quad or order-table service: {member}")
