@@ -4,6 +4,9 @@
 #include "model_range.h"
 #include "sha256.h"
 #include "vram_read.h"
+#ifdef DOTR_DATA_AFS
+#include "dreamcast/data_afs.h"
+#endif
 
 #include <dc/pvr.h>
 #include <errno.h>
@@ -18,7 +21,13 @@ static inline int dotr_ready_texture_begin(dotr_vram_read_t *read, const char *p
        extent->logical_bytes > extent->stored_bytes ||
        extent->stored_bytes - extent->logical_bytes >= 2048u)
         return -EINVAL;
-    return dotr_vram_read_range_begin(read, path, file_bytes, extent->offset, dest,
+    uint32_t offset = extent->offset;
+#ifdef DOTR_DATA_AFS
+    int rc = dotr_data_afs_resolve(path, file_bytes, offset, extent->logical_bytes,
+                                   extent->stored_bytes, &offset);
+    if(rc < 0) return rc;
+#endif
+    return dotr_vram_read_range_begin(read, path, file_bytes, offset, dest,
                                     extent->stored_bytes, capacity);
 }
 

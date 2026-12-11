@@ -2,7 +2,12 @@
 
 #include <errno.h>
 
+#ifdef DOTR_AFS_VIEWER_RECIPE
+/* Use the admitted archive version, not the earlier checkout-local fixture. */
+#include <monster_viewer_ranges.inc>
+#else
 #include "monster_viewer_ranges.inc"
+#endif
 
 size_t dotr_monster_viewer_member_bytes(unsigned physical_id,
                                         dotr_monster_viewer_member_t member) {

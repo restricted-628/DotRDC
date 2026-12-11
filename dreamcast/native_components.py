@@ -214,6 +214,17 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.extend(practice_headers)
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
     native_archives = {}
+    data_catalog = {}
+    if campaign_opening is not None:
+        from storage.tools.bind_afs_recipes import generate
+        files = {name: campaign_opening / "files" / name for name in opening_disc
+                 if name.endswith(".AFS")}
+        if first_practice is not None:
+            files.update({name: first_practice / "files" / name for name in practice_disc
+                          if name.endswith(".AFS")})
+        bindings, data_catalog = generate(root, dest, files)
+        generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
+        sources.append(Path("dreamcast/storage/data_afs.c"))
     if practice_effect_assets is not None:
         if first_practice is None or retail_elf is None:
             raise ValueError("Practice effect assets require the selected Practice bundle and ELF")
@@ -230,6 +241,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
              "-D_arch_dreamcast", "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME"]
+    if data_catalog:
+        flags.extend(["-DDOTR_DATA_AFS", "-I"+str(dest/"afs-recipes"),
+                      "-I"+str(sdk/"addons/libkosdec/libAFS/include")])
+        if "DATA/MONSTER.AFS" in data_catalog:
+            flags.append("-DDOTR_AFS_VIEWER_RECIPE")
     for d in (root / "include", root / "dreamcast/graphics", root / "dreamcast/storage", root / "dreamcast/math",
               sdk / "include", sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
               overlay, dest):
@@ -261,7 +277,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 select.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
-    return dict(objects=objects, atlas_route="direct" if direct else "staged-comparison",
+    return dict(objects=objects, data_afs=data_catalog, atlas_route="direct" if direct else "staged-comparison",
                 vmu_file_picker=vmu_picker,
                 campaign_opening=opening_sha if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,

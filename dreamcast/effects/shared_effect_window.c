@@ -5,6 +5,7 @@
 #include "dotr_overlay_afs.generated.h"
 #include "package.h"
 #include "sha256.h"
+#include "dreamcast/archive_directory.h"
 
 #include <dc/fs_iso9660.h>
 #include <kos/cache.h>
@@ -52,6 +53,47 @@ static size_t used;
 static unsigned cursor, drawing;
 static int prefetching, executing;
 
+/* Sparse original slots survive on disc. Only admitted packages cost resident
+ * RAM; the same-link catalogue already supplies their authenticated lengths. */
+static uint32_t package_offsets[DCO_MEMBER_COUNT];
+static int mounted;
+
+int dotr_shared_effect_mount(void) {
+    if (drawing || executing || prefetching || used) return -EBUSY;
+    mounted = 0;
+    memset(package_offsets, 0, sizeof(package_offsets));
+    struct kosdec_afs_range *rows = malloc(1000 * sizeof(*rows));
+    if (!rows) return -ENOMEM;
+    int rc = -EBADMSG;
+    unsigned found = 0;
+    for (unsigned g = 0; g < 3; ++g) {
+        const unsigned count = g == 0 ? 1000 : 683;
+        const dotr_overlay_afs_archive_t *a = &dotr_overlay_afs_archives[g];
+        if (!a->path || strncmp(a->path, "/cd/DATA/", 9)) goto end;
+        rc = dotr_archive_directory(a->path + 4, a->bytes, count, NULL, NULL, count, rows);
+        if (rc < 0) goto end;
+        rc = -EBADMSG;
+        for (unsigned card = 0; card < 1000; ++card) {
+            const dotr_overlay_afs_member_t *r = dotr_overlay_afs_find(g, card);
+            if (!r) continue;
+            if ((unsigned)r->member >= DCO_MEMBER_COUNT || r->ordinal >= count ||
+                r->selector != ((g << 16) | card) || package_offsets[r->member] ||
+                !rows[r->ordinal].offset || rows[r->ordinal].bytes !=
+                dco_project_members[r->member].expected.package_bytes) goto end;
+            package_offsets[r->member] = rows[r->ordinal].offset;
+            rows[r->ordinal].offset = 0;
+            ++found;
+        }
+        for (unsigned j = 0; j < count; ++j) if (rows[j].offset) goto end;
+    }
+    if (found != DCO_MEMBER_COUNT) goto end;
+    mounted = 1;
+    rc = 0;
+end:
+    free(rows);
+    return rc;
+}
+
 static int sys_error(void) {
     return -(errno ? errno : EIO);
 }
@@ -98,12 +140,15 @@ int dotr_shared_effect_has(unsigned group, unsigned card) {
 }
 
 static int read_member(const dotr_overlay_afs_member_t *row, uint8_t *bytes, size_t length) {
-    const dotr_overlay_afs_archive_t *archive = &dotr_overlay_afs_archives[row->selector >> 16];
+    unsigned group = row->selector >> 16;
+    if (!mounted || group >= 3 || (unsigned)row->member >= DCO_MEMBER_COUNT) return -EINVAL;
+    const dotr_overlay_afs_archive_t *archive = &dotr_overlay_afs_archives[group];
+    const uint32_t offset = package_offsets[row->member];
     if (fs_iso9660_get_backend() != FS_ISO9660_BACKEND_DIRECT)
         return -ENOTSUP;
     if (!archive->path || strncmp(archive->path, "/cd/DATA/", 9) ||
-        archive->bytes > INT32_MAX || row->offset % 2048 ||
-        row->offset >= archive->bytes || length > archive->bytes - row->offset)
+        archive->bytes > INT32_MAX || !offset ||
+        offset >= archive->bytes || length > archive->bytes - offset)
         return -EINVAL;
     file_t fd = fs_open(archive->path, O_RDONLY);
     if (fd == FILEHND_INVALID)
@@ -115,8 +160,8 @@ static int read_member(const dotr_overlay_afs_member_t *row, uint8_t *bytes, siz
     else if (!S_ISREG(st.st_mode) || st.st_size != (off_t)archive->bytes)
         error = -ENOEXEC;
     else {
-        off_t seek = fs_seek(fd, (off_t)row->offset, SEEK_SET);
-        if (seek != (off_t)row->offset)
+        off_t seek = fs_seek(fd, (off_t)offset, SEEK_SET);
+        if (seek != (off_t)offset)
             error = seek < 0 ? sys_error() : -EIO;
     }
     for (size_t i = 0; !error && i < length;) {

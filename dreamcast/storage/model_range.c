@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "dreamcast/file_disc.h"
+#ifdef DOTR_DATA_AFS
+#include "dreamcast/data_afs.h"
+#endif
 
 enum { sector_mask = DOTR_MODEL_SECTOR_BYTES - 1, max_file = 0x3ffffff0u };
 
@@ -23,11 +26,17 @@ int dotr_model_begin(dotr_model_reader_t *reader, const char *path, uint32_t pac
 
     if((uintptr_t)destination & 31u)
         return -EINVAL;
+    uint32_t offset = extent->offset;
+#ifdef DOTR_DATA_AFS
+    int located = dotr_data_afs_resolve(path, package_bytes, offset,
+        extent->logical_bytes, extent->stored_bytes, &offset);
+    if(located < 0) return located;
+#endif
     if(!extent->logical_bytes || extent->logical_bytes > extent->stored_bytes ||
        extent->stored_bytes - extent->logical_bytes > sector_mask ||
-       ((package_bytes | extent->offset | extent->stored_bytes) & sector_mask) ||
-       package_bytes > max_file || extent->offset > package_bytes ||
-       extent->stored_bytes > package_bytes - extent->offset)
+       ((package_bytes | offset | extent->stored_bytes) & sector_mask) ||
+       package_bytes > max_file || offset > package_bytes ||
+       extent->stored_bytes > package_bytes - offset)
         return -EINVAL;
     if(capacity < extent->logical_bytes)
         return -ENOSPC;
@@ -39,6 +48,7 @@ int dotr_model_begin(dotr_model_reader_t *reader, const char *path, uint32_t pac
         return -EINVAL;
 
     reader->extent = *extent;
+    reader->extent.offset = offset;
     reader->path = path;
     reader->package_bytes = package_bytes;
     reader->destination = destination;

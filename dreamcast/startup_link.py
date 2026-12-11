@@ -261,6 +261,12 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             symbols = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
             if not {'_dotr_sectl_mount', '_dotr_sectl_member', '_kosdec_afs_open', '_kosdec_afs_get'} <= symbols:
                 raise ValueError('SECTL selection requires live libAFS directory and ordinal lookup')
+            if shared and not {'_dotr_shared_effect_mount', '_kosdec_afs_partition_load'} <= symbols:
+                raise ValueError('shared overlay selection requires live sparse AFS directories')
+            if report['native_scene'].get('data_afs') and not {
+                '_dotr_data_afs_mount', '_dotr_data_afs_resolve', '_dotr_archive_directory'
+            } <= symbols:
+                raise ValueError('selected scene requires live AFS recipe resolution')
         if movie and status == 0:
             names = {line.split()[-1] for line in run([tool('nm'), '--defined-only', image]).splitlines()
                      if line.strip()}

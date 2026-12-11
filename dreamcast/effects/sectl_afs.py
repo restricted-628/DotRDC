@@ -21,10 +21,11 @@ def build_reader(root, sdk, cc, dest):
     ar = subprocess.check_output([cc, "-print-prog-name=ar"], text=True).strip()
     subprocess.run(["make", "-C", afs, "sh4", f"BUILD={build}", f"SH_CC={cc}",
                     f"SH_AR={ar}", "SH_CFLAGS=" + " ".join(flags)], check=True)
-    subprocess.run([cc, *flags, "-std=gnu17", "-I" + str(afs / "include"),
+    for source, target in (("sectl_archive", obj), ("archive_directory", dest / "archive_directory.o")):
+        subprocess.run([cc, *flags, "-std=gnu17", "-I" + str(afs / "include"),
                     "-I" + str(sdk.resolve() / "addons/libkosoverlay"),
                     "-I" + str(root / "include"), "-I" + str(dest), "-c",
-                    root / "dreamcast/storage/sectl_archive.c", "-o", obj], check=True)
+                    root / f"dreamcast/storage/{source}.c", "-o", target], check=True)
     return obj, build / "sh4/libAFS.a"
 
 

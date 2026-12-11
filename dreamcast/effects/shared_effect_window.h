@@ -7,6 +7,7 @@
  * to 32 records / 1 MiB). Effect lifetime pins a cache record. Execution
  * exclusively owns the one P1 reservation for the duration of the call. */
 int dotr_shared_effect_has(unsigned group, unsigned card);
+int dotr_shared_effect_mount(void);
 int dotr_shared_effect_prefetch(unsigned group, unsigned card);
 void dotr_shared_effect_draw_scope(int entering);
 int dotr_shared_effect_can_start(unsigned group, unsigned card);

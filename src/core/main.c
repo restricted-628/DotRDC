@@ -8,6 +8,9 @@
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/file_disc.h"
+#ifdef DOTR_DATA_AFS
+#include "dreamcast/data_afs.h"
+#endif
 #ifdef DOTR_SECTL_AFS
 #include "dreamcast/sectl_archive.h"
 #endif
@@ -125,6 +128,12 @@ s32 Main_Init(void) {
     SzFile_Init();
 #ifdef DOTR_SECTL_AFS
     if (!dotr_sectl_mount()) return 0;
+#endif
+#ifdef DOTR_DATA_AFS
+    if (dotr_data_afs_mount() < 0) return 0;
+#endif
+#ifdef DOTR_DCO_SHARED_WINDOW
+    if (dotr_shared_effect_mount() < 0) return 0;
 #endif
     if(!dotr_native_game_open()) return 0;
     SzText_Init();

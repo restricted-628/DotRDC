@@ -1,8 +1,8 @@
 # Dreamcast disc archive migration
 
 The NTSC-U disc inventory (`disc_files.txt`) contains 17 MRG files.
-The Dreamcast release uses an AFS of the same stem in the same directory
-for each of them. Original files remain PC-side cooker inputs only. An
+The release target is an AFS of the same stem in the same directory
+for each of them, with original files as PC-side cooker inputs only. An
 AFS is not the original MRG renamed or nested as a single payload.
 
 | Original path family | Dreamcast contents |
@@ -38,13 +38,38 @@ With `--sectl-afs`, startup authenticates the four directory sectors of
 `SOUND/CARD/SECTL.AFS` before starting sound. libAFS opens that directory
 and resolves each card ID; the existing named-sector queue reads the selected
 2 KiB record and checks its per-card digest before publication. There is no
-generated sector table or MRG fallback in this profile. Other archives are
-not implicitly converted by this switch.
+generated sector table or MRG fallback in this profile.
+
+The shared-window profile mounts the three module directories through libAFS.
+It admits exactly the original occupied slots (683 B, 78 C, one M), checks the
+same-link package sizes and rejects duplicate, missing or unexpected slots.
+The one 56 KiB execution window, package digest check and render loans are
+unchanged. Directory lookup does not load or execute a module.
+
+The selected campaign/Practice build mounts six more archives:
+`MODEL`, `MONSTER`, `CAMSTONE`, `CAMDIAL`, `POSTDIAL` and `CAMSTAT`.
+The build authenticates the cooker headers and matches each extent to its
+AFS ordinal and sector within that member. On boot libAFS resolves only the
+needed ordinals from the authenticated directories. The existing CPU and
+direct-to-VRAM readers take the resulting ranges; no directory I/O is needed
+on a draw, even when two texture bands belong to one member. Loose textures
+retain their original file-relative reads.
+
+For the current full selection the six archives retain 651 offset/length
+pairs (5,208 bytes), and overlays retain 762 offsets (3,048 bytes). The
+largest temporary directory prefix is 90,112 bytes for MONSTER and is freed
+at mount. These are source allocation sizes, not measured game peaks.
+
+That is ten staged AFS archives, not seventeen converted MRG families:
+four are supplemental scene archives. The nine original UI families,
+STAGECAM and SEGRP still need their own cooked media and live caller cutovers
+for a full-game release. This selection does not rename or delete legacy files.
 
 To verify all 1,000 cue IDs and the failure paths against the selected archive:
 
 ```sh
 python3 -B dreamcast/storage/tests/check_sectl_archive.py "$KOS_BASE" /local/staged/SOUND/CARD/SECTL.AFS
+python3 -B dreamcast/storage/tests/check_data_afs_runtime.py "$KOS_BASE" /local/staged /local/sealed-build-headers
 ```
 
 Generate bindings from verified manifests: original request identity to the

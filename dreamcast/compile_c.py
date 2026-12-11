@@ -206,14 +206,15 @@ def run():
             generated_sectl = dest / "sectl_afs.generated.h"
             sectl = emit_sectl(args.sectl_afs, generated_sectl)
             reader, libafs = build_reader(ROOT, args.kos_base, cc, dest)
-            native_scene["objects"].append(reader.name)
+            native_scene["objects"].extend((reader.name, "archive_directory.o"))
             native_scene["archives"][str(libafs)] = hashlib.sha256(libafs.read_bytes()).hexdigest()
             for name in ("Makefile", "src/afs.c", "include/kosdec/afs.h"):
                 rel = "addons/libkosdec/libAFS/" + name
                 native_scene["sdk_sha256"][rel] = hashlib.sha256((args.kos_base / rel).read_bytes()).hexdigest()
             native_scene["disc_asset_sha256"][sectl["path"]] = sectl["sha256"]
             native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl,
-                                   ROOT / "dreamcast/storage/sectl_archive.c", reader))
+                                   ROOT / "dreamcast/storage/sectl_archive.c", reader,
+                                   ROOT / "dreamcast/storage/archive_directory.c", dest / "archive_directory.o"))
         backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
         backends += (("kos_bgm",) if music else ()) + (("kos_movie",) if movie else ()) + media_workers
         for backend in backends:
@@ -296,6 +297,8 @@ def run():
                 "src/core/main.c", "src/game/szgame.c", "src/render/rhbase.c",
                 "src/campaign/tkcamp.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_OPENING")
+            if path.as_posix() == "src/core/main.c":
+                flags.append("-DDOTR_DATA_AFS")
             if args.practice_effect_assets:
                 flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
         if args.campaign_opening_assets and args.practice_effect_assets and path.as_posix() in (
