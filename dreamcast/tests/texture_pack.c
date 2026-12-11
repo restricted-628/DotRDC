@@ -1,35 +1,26 @@
 /* Production registry, callback and RH2 relocator; controlled file completion. */
 #include "common.h"
-#include <stdarg.h>
+#include "dreamcast/file_disc.h"
 typedef struct { u32 id, off, desc, count, *offsets; } Member;
 typedef struct { u8 *data; u32 length, mode, group, n; Member *member; } Pack;
 extern Pack packs[], packs_end[];
 static u32 req[9], releases, failures, members, cases, rejected;
-static char path[]="T:test"; static void *backing;
+static char path[]="DATA/TEST.RH2"; static void *backing;
 static int merge_requests, in_merge;
 #define CHECK(x) do { if (!(x)) ++failures; } while (0)
-s32 SzFile_ReadRequestParam(s32 owner,s32 type,s32 file,s32 addr,s32 size,s32 offset,
-                            s32 length,s32 cb,s64 user) {
-    CHECK(type==0 && *(char *)file=='T' && cb==(s32)lSzText_LoadFileCB);
+void *dotr_file_queue_texture(const char *file,int category,void *addr,int size,int offset,
+                              int length,dotr_file_owned_complete_t cb,void *user) {
+    CHECK(category==0 || (in_merge==0 && category>0) );
+    CHECK(cb==lSzText_LoadFileCB);
     if (in_merge) {
-        CHECK(owner==0x1000 && addr==0 && size==-1 && offset==0 && length==-1);
-        CHECK(!__builtin_strcmp((char *)file,"T:/MERGE/PICPACK.mrg"));
+        CHECK(category==0 && addr==0 && size==-1 && offset==0 && length==-1);
+        CHECK(!__builtin_strcmp((char *)file,"DATA/PICPACK.MRG"));
         ++merge_requests;
     }
-    req[7]=(u32)user; return 1;
+    req[7]=(u32)user; return user;
 }
 char *SzMem_StrDup(char *s) { return path; }
 void SzMem_Free(s32 p) { if (p==(s32)backing) ++releases; else CHECK(p==(s32)path); }
-u8 *SzFile_GetEnv(s32 key) { CHECK(!__builtin_strcmp((char *)key,"HOME")); return (u8 *)"T:"; }
-/* Only this filename pattern belongs to the covered merge request. */
-s32 func_0019B648(char *s,const char *fmt,...) {
-    va_list ap; va_start(ap,fmt);
-    char *dir=va_arg(ap,char *), *name=va_arg(ap,char *);
-    va_end(ap);
-    CHECK(!__builtin_strcmp(fmt,"%s/MERGE/%s.mrg"));
-    __builtin_strcpy(s,dir); __builtin_strcat(s,"/MERGE/");
-    __builtin_strcat(s,name); __builtin_strcat(s,".mrg"); return __builtin_strlen(s);
-}
 /* Other selectors use duel state; none is part of the PICPACK request. */
 s32 SzModel_Preset(s32 i,s32 k,s32 n) { ++failures; return 0; }
 s32 SzDuel_DelUnit(s32 s,s32 u) { ++failures; return 0; }

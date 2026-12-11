@@ -1,25 +1,26 @@
 #include "common.h"
+#include "dreamcast/file_disc.h"
 
 static volatile unsigned cases, failures;
 #define CHECK(x) do { if (!(x)) ++failures; } while (0)
 static void *track;
-static int accept, bound, freed;
+static int accept, bound, freed, refuse_label;
 static s32 last_free;
-static char name[]="T:A";
+static char name[]="DATA/TEST.RH2";
 static _Alignas(16) u32 image[24]={0x324852,0,96,0,96};
 s8 D_002BD0C1[128]={['T']=1};
 char D_002D074B[1], D_002D0760[1];
 u16 D_002CE9FC[1];
-s32 SzFile_ReadRequestParam(s32 owner,s32 type,s32 path,s32 address,s32 size,
-                            s32 offset,s32 length,s32 cb,s64 user) {
-    CHECK(owner==0x1004 && type==0 && *(char *)path=='T' && cb==(s32)lSzText_LoadFileCB);
+void *dotr_file_queue_texture(const char *path,int category,void *address,int size,
+                              int offset,int length,dotr_file_owned_complete_t cb,void *user) {
+    CHECK(category==4 && path==name && cb==lSzText_LoadFileCB);
     (void)address;(void)size;(void)offset;(void)length;
-    if (accept) track=(void *)(u32)user;
-    return accept;
+    if (accept) track=user;
+    return accept ? user : NULL;
 }
 u8 *SzFile_GetEnv(s32 key) { (void)key; ++failures; return NULL; }
 s32 func_0019B648(char *s,const char *fmt,...) {(void)s;(void)fmt;++failures;return -1;}
-char *SzMem_StrDup(char *s) { CHECK(s==name); return name; }
+char *SzMem_StrDup(char *s) { CHECK(s==name); return refuse_label ? NULL : name; }
 void SzMem_Free(s32 p) { ++freed; last_free=p; }
 void RhText_BindAddress(s32 address) { CHECK(address==(s32)image); ++bound; }
 __attribute__((noinline)) int dotr_textures_result(void) { return failures != 0; }
@@ -40,9 +41,15 @@ int main(void) {
     ++cases;
     accept=0;
     CHECK(!SzText_LoadFileEx(4,15,name,0,16,0,16) && !SzText_GetItem(4,15));
+    CHECK(freed==1 && last_free==(s32)name); freed=0;
     ++cases;
     accept=1;
+    refuse_label=1;
+    CHECK(!SzText_LoadFileEx(4,15,name,0,16,0,16) && !track && !SzText_GetItem(4,15));
+    refuse_label=0;
+    CHECK(!SzText_LoadFileEx(4,32768,name,0,16,0,16) && !track);
     CHECK(SzText_LoadFileEx(4,15,name,0,16,0,16) && track==SzText_GetItem(4,15));
+    CHECK(!SzText_AddFile(4,15,NULL,(s32)image));
     CHECK(!SzText_GetReadyItem(4,15) && !SzText_LoadRequest(4,15) && !SzText_Free(-1,-1));
     CHECK(!SzText_LoadFileEx(4,15,name,0,16,0,16)); ++cases;
     request[7]=(u32)track; lSzText_LoadFileCB(request,0);

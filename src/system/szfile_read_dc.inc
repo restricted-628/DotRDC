@@ -148,19 +148,19 @@ s32 lSzFile_DoRequestMain(s32 index) {
     if (!e->buffer && capacity) {
         extern void *memalign(unsigned alignment, unsigned bytes);
         unsigned alloc = (capacity + 15u) & ~15u;
+        int dma_buffer = exact || (!e->length.flag && (e->handle & TEXTURE_READ));
 #ifdef DOTR_SECTL_AFS
-        e->buffer = exact || checked_name ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);
-#else
-        e->buffer = exact ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);
+        dma_buffer |= checked_name;
 #endif
+        e->buffer = dma_buffer ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);
         if (!e->buffer) goto finish;
         e->offset.flag = 1;
-        if (e->length.value < 0 && !extent && known_size < 0)
+        if (e->length.value < 0 && !extent && known_size < 0 && !(e->handle & EXACT_DATA_BYTES))
             length = alloc - (unsigned)e->offset.value;
     }
     bytes = offset < (unsigned)size ? (unsigned)size-offset : 0;
     if (bytes > length) bytes = length;
-    e->size.value = extent ? capacity : (capacity + 15u) & ~15u;
+    e->size.value = extent || (e->handle & EXACT_DATA_BYTES) ? capacity : (capacity + 15u) & ~15u;
     e->length.value = length;
     if (!bytes) {
         if (length) __builtin_memset((void *)e->buffer, 0, length);

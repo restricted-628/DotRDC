@@ -237,7 +237,8 @@ static Request_001FECB0 *queue_named_read(const char *path, int owner,
 #ifdef DOTR_DREAMCAST
 /* A named queue record uses zero for an owned loose path, or 1..97 for
  * the immutable map row. Neither value is a physical or original LBA. */
-enum { NAMED_ROW_MASK = 255, EXACT_DATA_BYTES = 256, SOUND_GROUP_STRIDE = 0x80800 };
+enum { NAMED_ROW_MASK = 255, EXACT_DATA_BYTES = 256, TEXTURE_READ = 512,
+       SOUND_GROUP_STRIDE = 0x80800 };
 _Static_assert(sizeof(dotr_disc_files)/sizeof(dotr_disc_files[0]) <= NAMED_ROW_MASK,
                "mapped filename index must fit the queue handle");
 static const char *asset_leaf(const char *p) {
@@ -249,9 +250,24 @@ static unsigned iso_name_length(const char *s) {
     unsigned n=__builtin_strlen(s);
     return n>=2 && s[n-2]==';' && s[n-1]=='1' ? n-2 : n;
 }
+/* Compare the complete relative name against the canonical ISO map path. */
+static int matches_disc_path(const char *path,const char *iso) {
+    while (*iso=='\\') ++iso;
+    if (path[0]=='.' && path[1]=='/') path+=2;
+    unsigned n=iso_name_length(path);
+    if (n!=iso_name_length(iso)) return 0;
+    for (unsigned i=0;i<n;++i) {
+        unsigned a=(unsigned char)path[i], b=(unsigned char)iso[i];
+        if (a=='/') a='\\';
+        if (a>='a' && a<='z') a-='a'-'A';
+        if (b>='a' && b<='z') b-='a'-'A';
+        if (a!=b) return 0;
+    }
+    return 1;
+}
 static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
     int priority, int dst, int size, int offset, int length, int cb, int arg,
-    int exact_bytes, int aliases) {
+    int flags, int aliases) {
     if (!path || !*path || offset<0 || size < -1 || length < -1) return 0;
     const char *leaf=asset_leaf(path);
     unsigned n=iso_name_length(leaf), row=0;
@@ -267,6 +283,7 @@ static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
             if (!f->path || !f->sectors) continue;
             const char *entry=asset_leaf(f->path);
             if (iso_name_length(entry)!=n || strncasecmp(entry,match,n)) continue;
+            if ((flags&TEXTURE_READ) && !matches_disc_path(path,f->path)) continue;
             if (f->sectors>0x3fffffffu/2048) return 0;
             unsigned span=f->sectors*2048u;
             if (member) {
@@ -281,9 +298,9 @@ static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
                     (unsigned)length>SOUND_GROUP_STRIDE-(unsigned)offset) return 0;
                 offset+=(unsigned)id*SOUND_GROUP_STRIDE;
             }
-            if (!exact_bytes && ((offset&2047) || (size>0 && (size&2047)) ||
+            if (!(flags&EXACT_DATA_BYTES) && ((offset&2047) || (size>0 && (size&2047)) ||
                                  (length>0 && (length&2047)))) return 0;
-            if (size<0) size=span;
+            if (size<0 && !(flags&EXACT_DATA_BYTES)) size=span;
             row=i+1;
             break;
         }
@@ -294,17 +311,17 @@ static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
         if (!name) return 0;
         lSzFile_StrNormalize((s8 *)name);
     }
-    r->file=name; r->discFlag=0; r->id=(int)row | (exact_bytes ? EXACT_DATA_BYTES : 0);
+    r->file=name; r->discFlag=0; r->id=(int)row | flags;
     initialize_001FEDA0(r,owner,priority,dst,size,offset,length,cb,arg);
     return 1;
 }
 static void *queue_asset(const char *path,int owner,int priority,void *dst,int size,
-                        int offset,int length,dotr_file_owned_complete_t cb,int arg,int exact_bytes) {
+                        int offset,int length,dotr_file_owned_complete_t cb,int arg,int flags) {
     Queue_001FECB0 *q=(void *)file_state;
     if (!file_initialized || q->count>=256) return NULL;
     unsigned slot=(q->head+q->count)%256;
     Record_001FEDA0 *r=(void *)&q->requests[slot];
-    if (!init_named_asset(r,path,owner,priority,(int)dst,size,offset,length,(int)cb,arg,exact_bytes,1))
+    if (!init_named_asset(r,path,owner,priority,(int)dst,size,offset,length,(int)cb,arg,flags,1))
         return NULL;
 #ifdef DOTR_SECTL_AFS
     checked_name_size[slot]=0;
@@ -316,6 +333,14 @@ void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int of
                             int length,dotr_file_owned_complete_t cb,int arg) {
     return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0);
 }
+void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
+                              int offset,int length,dotr_file_owned_complete_t cb,void *item) {
+    if ((unsigned)category>=10 || !cb || !item || (dst && size<0) ||
+        size>0x3ffffff0 || (unsigned)offset>0x3ffffff0 ||
+        length>0x3ffffff0-offset || (size>=0 && length>size)) return NULL;
+    return queue_asset(path,0x1000|category,0,dst,size,offset,length,cb,(int)item,
+                       EXACT_DATA_BYTES|TEXTURE_READ);
+}
 void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg) {
     return queue_asset(path,0x400,1,NULL,bytes,offset,bytes,cb,arg,0);
@@ -325,7 +350,7 @@ void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
     if (!dst || !cb || bytes<=0 || (unsigned)bytes>0x3ffff000u ||
         (unsigned)offset>0x3ffff000u-(unsigned)bytes ||
         (uintptr_t)dst>UINTPTR_MAX-(unsigned)bytes) return NULL;
-    return queue_asset(path,0x1400,2,dst,bytes,offset,bytes,cb,0,1);
+    return queue_asset(path,0x1400,2,dst,bytes,offset,bytes,cb,0,EXACT_DATA_BYTES);
 }
 #endif
 

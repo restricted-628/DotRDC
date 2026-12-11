@@ -1,4 +1,4 @@
-/* Production model queue, SDFS adapter and scheduler. Only storage, the
+/* Production asset queue, SDFS adapter and scheduler. Only storage, the
  * card-number mapping and the game heap endpoints are controlled. */
 #include "system/szfile.c"
 #include "sound/sdfs_dc.inc"
@@ -14,7 +14,7 @@ static char loose[96];
 static const char *want;
 static unsigned expected_off,expected_bytes,logical_bytes,opens,reads,freed,closes,done,polls;
 static unsigned char *expected_dst;
-static int read_fail;
+static int read_fail,allow_alloc,texture_ok,texture_done;
 static void expect(const char *name,unsigned size,unsigned off,unsigned bytes,void *dst){
     want=name;logical_bytes=size;expected_off=off;expected_bytes=bytes;expected_dst=dst;
 }
@@ -22,7 +22,10 @@ unsigned char *dotr_disc_env(const char *key){CHECK(!__builtin_strcmp(key,"SDDIR
 s32 SzDuel_Xax2New(s32 n){CHECK(n==7 || n==999);return n==7 ? 2 : -1;}
 char *SzMem_StrDup(char *s){CHECK(__builtin_strlen(s)<sizeof loose);return __builtin_strcpy(loose,s);}
 s32 SzMem_Alloc(s32 n){(void)n;++failures;return 0;}
-void *memalign(unsigned a,unsigned n){(void)a;(void)n;++failures;return NULL;}
+void *memalign(unsigned a,unsigned n){
+    CHECK(allow_alloc && a==32 && n==((expected_bytes+15)&~15u));
+    return allow_alloc ? buf : NULL;
+}
 void SzMem_Free(s32 p){CHECK(p==(s32)loose);++freed;}
 s8 *RhMem_FillMemory(s8 *p,s8 v,s32 n){return __builtin_memset(p,v,n);}
 unsigned dotr_disc_time_us(void){return 0;}
@@ -44,6 +47,34 @@ int dotr_disc_retire(void *r,unsigned bytes){
 static void model_done(void *req,int ok){
     Record_001FEDA0 *r=req;
     CHECK(ok && r->mode==(int)buf && r->arg9==74);++done;
+}
+static void tex_complete(void *req,int ok){
+    Record_001FEDA0 *r=req;
+    CHECK(ok==texture_ok && r->arg9==(int)&texture_ok && r->type==0x1004);
+    if(ok) CHECK(r->mode==(int)expected_dst && r->limit==expected_bytes);
+    ++texture_done;
+}
+static void textures(void){
+    unsigned initial=reads;
+    read_fail=0; texture_ok=1;
+    expect(dotr_disc_files[0].path,6144,2048,2048,buf);
+    CHECK(dotr_file_queue_texture("data/model.mrg",4,NULL,2048,2048,2048,tex_complete,&texture_ok));
+    allow_alloc=1;
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(texture_done==1 && reads==initial+1 && opens==closes);
+    /* Same basename in a different directory must not select the mapped file.
+     * The callback sees actual bytes, not sector or allocation padding. */
+    expect("ALT/MODEL.MRG",97,0,97,buf);
+    buf[97]=0xa5;
+    CHECK(dotr_file_queue_texture("alt/model.mrg",4,NULL,-1,0,-1,tex_complete,&texture_ok));
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(texture_done==2 && reads==initial+2 && buf[97]==0xa5);
+    allow_alloc=0; texture_ok=0;
+    CHECK(dotr_file_queue_texture("alt/model.mrg",4,buf,2,96,2,tex_complete,&texture_ok));
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(texture_done==3 && reads==initial+2 && opens==closes);
+    CHECK(!dotr_file_queue_texture("DATA/MODEL.MRG",10,buf,16,0,16,tex_complete,&texture_ok));
+    CHECK(!dotr_file_queue_texture("DATA/MODEL.MRG",4,buf,-1,0,-1,tex_complete,&texture_ok));
 }
 __attribute__((noinline)) void asset_result(void){__asm__ volatile("");}
 int main(void){
@@ -78,6 +109,7 @@ int main(void){
     CHECK(!SDFS_IsUsingNow() && opens==closes && !SzFile_InqRequest(-1));
     CHECK(!dotr_file_movie_enter() && !SDFS_ReadToEEBlock((s32)"pcmlist.bin",(s32)buf,0,2048));
     dotr_file_movie_leave();
+    textures();
     Record_001FEDA0 *cam=dotr_file_queue_camera("./MODEL.MRG",2048,2048,model_done,74);
     CHECK(cam && cam->id==1 && cam->type==0x400 && cam->count==1 && !cam->mode &&
           cam->offset==2048 && cam->limit==2048 && cam->arg9==74);

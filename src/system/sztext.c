@@ -5,6 +5,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_opening_mode.h"
 #include "dreamcast/gallery_legacy.h"
+#include "dreamcast/file_disc.h"
 #include "dreamcast/starter_legacy.h"
 #include "dreamcast/title_legacy.h"
 #include <stdbool.h>
@@ -267,10 +268,18 @@ static s32 load_merge(s32 set, s32 mode, bool native_opening) {
 #else
 s32 SzText_LoadMerge(s32 set, s32 mode) {
 #endif
+#ifdef DOTR_DREAMCAST
+    char *name;
+#define MERGE_PATH(archive, retail_name) (name = "DATA/" archive ".MRG")
+#else
     char name[0x80];
+#define MERGE_PATH(archive, retail_name) func_0019B648(name, D_002D0750, dir, retail_name)
+#endif
     u16 ids[41];
     u16 list[17];
+#ifndef DOTR_DREAMCAST
     u8 *dir;
+#endif
     s32 result;
     s32 i;
     s32 j;
@@ -288,14 +297,16 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
     s32 off;
     u16 t;
 
+#ifndef DOTR_DREAMCAST
     dir = SzFile_GetEnv((s32)D_002D074B);
+#endif
     result = 0;
     if (set < 0 || set >= 18) {
         return 0;
     }
     switch (set) {
     case 0:
-        func_0019B648(name, D_002D0750, dir, gSzText_apchMerge);
+        MERGE_PATH("PICTURE", gSzText_apchMerge);
         if (find_002009E0(0, 0) == NULL) {
             mode = 1;
         }
@@ -377,7 +388,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         }
         break;
     case 1:
-        func_0019B648(name, D_002D0750, dir, D_00293CD4);
+        MERGE_PATH("PICPACK", D_00293CD4);
         if (find_002009E0(0, 1) == NULL) {
             mode = 1;
         }
@@ -407,7 +418,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         idx = set - 2;
         got = SzData_GetLeader(idx, SzData_GetCurrentDeck(idx));
         base = idx * 41 + 0xDF;
-        func_0019B648(name, D_002D0750, dir, gSzText_apchMerge);
+        MERGE_PATH("PICTURE", gSzText_apchMerge);
         ids[40] = got;
         for (i = 0; i < 40; i++) {
             ids[i] = SzDuel_InqDeck(idx, i);
@@ -433,7 +444,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         break;
     case 10:
         n = 0;
-        func_0019B648(name, D_002D0750, dir, gSzText_apchMerge);
+        MERGE_PATH("PICTURE", gSzText_apchMerge);
         for (i = 0; i < 17; i++) {
             list[i] = SzData_GetConstDeck(i, 0);
         }
@@ -468,7 +479,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
     case 6:
         idx = set - 5;
         got = SzData_GetLeader(idx, SzData_GetCurrentDeck(idx));
-        func_0019B648(name, D_002D0750, dir, D_00293CD8);
+        MERGE_PATH("PICMINI", D_00293CD8);
         if (find_002009E0(2, idx) == NULL) {
             mode = 1;
         }
@@ -503,7 +514,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
             s32 K8;
 
             IDX8 = set - 8;
-            func_0019B648(name, D_002D0750, dir, D_00293CD8);
+            MERGE_PATH("PICMINI", D_00293CD8);
             SzText_Free(0, 7);
             SzText_Free(0, 8);
             SzText_Free(0, 9);
@@ -523,7 +534,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         }
         break;
     case 11:
-        func_0019B648(name, D_002D0750, dir, D_00293CDC);
+        MERGE_PATH("TEXSYS", D_00293CDC);
         if (find_002009E0(0, 3) == NULL) {
             mode = 1;
         }
@@ -535,7 +546,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         result = SzText_LoadFileEx(0, 3, name, MERGE_DEST(0x912000), 0x11E800, 0, -1);
         break;
     case 12:
-        func_0019B648(name, D_002D0750, dir, D_00293CE0);
+        MERGE_PATH("TEXEFF", D_00293CE0);
         if (find_002009E0(0, 4) == NULL) {
             mode = 1;
         }
@@ -547,7 +558,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         result = SzText_LoadFileEx(0, 4, name, MERGE_DEST(0xA30800), 0x44800, 0, -1);
         break;
     case 13:
-        func_0019B648(name, D_002D0750, dir, D_00293CE4);
+        MERGE_PATH("TEXANM", D_00293CE4);
         if (find_002009E0(0, 5) == NULL) {
             mode = 1;
         }
@@ -568,7 +579,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         result = SzText_LoadFileEx(0, 5, name, MERGE_DEST(0xB63540), 0x16A800, 0, -1);
         break;
     case 14:
-        func_0019B648(name, D_002D0750, dir, D_00293CE8);
+        MERGE_PATH("TEXEVE", D_00293CE8);
         if (find_002009E0(0, 6) == NULL) {
             mode = 1;
         }
@@ -613,7 +624,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
     case 15:
         off = anOfs_TEXETC;
         len = D_00293CC4 - off;
-        func_0019B648(name, D_002D0750, dir, D_00293CEC);
+        MERGE_PATH("TEXETC", D_00293CEC);
         if (find_002009E0(0, 7) == NULL) {
             mode = 1;
         }
@@ -639,7 +650,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
     case 16:
         off = D_00293CC4;
         len = D_00293CC8 - off;
-        func_0019B648(name, D_002D0750, dir, D_00293CF0);
+        MERGE_PATH("TEXETC", D_00293CF0);
         if (find_002009E0(0, 8) == NULL) {
             mode = 1;
         }
@@ -661,7 +672,7 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
     case 17:
         off = D_00293CC8;
         len = D_00293CCC - off;
-        func_0019B648(name, D_002D0750, dir, D_00293CF4);
+        MERGE_PATH("TEXETC", D_00293CF4);
         if (find_002009E0(0, 9) == NULL) {
             mode = 1;
         }
@@ -683,6 +694,8 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
     }
     return result;
 }
+
+#undef MERGE_PATH
 
 typedef struct Entry_00202220 {
     s32 state;
@@ -748,9 +761,9 @@ static inline Entry_00202220 *empty_00202220(void) {
    allocated). */
 s32 SzText_LoadFileEx(s32 category, s32 id, char *name, s32 address, s32 size, s32 offset, s32 length) {
     Entry_00202220 *entry;
+#ifndef DOTR_DREAMCAST
     char path[128];
     extern s32 SzFile_ReadRequestParam();
-#ifndef DOTR_DREAMCAST
     extern void func_0019B648();
 #endif
 
@@ -768,27 +781,26 @@ s32 SzText_LoadFileEx(s32 category, s32 id, char *name, s32 address, s32 size, s
         return 0;
     }
 #ifdef DOTR_DREAMCAST
-    if ((D_002BD0C1[*(u8 *)name] & 3) && name[1] == ':') {
+    if (!name || !*name || id>32767) return 0;
+    char *label=SzMem_StrDup(name);
+    if (!label) return 0;
+    if (!dotr_file_queue_texture(name,category,(void *)address,size,offset,length,lSzText_LoadFileCB,entry)) {
+        SzMem_Free((s32)label);
+        return 0;
+    }
+    entry->name=label;
 #else
     if ((D_002BD0C1[*(s8 *)name] & 3) && ((s8 *)name)[1] == ':') {
-#endif
-#ifdef DOTR_DREAMCAST
-        __builtin_strcpy(path, name);
-#else
         func_0019BDD8(path, name);
-#endif
     } else {
         func_0019B648(path, D_002D0760, SzFile_GetEnv((s32)D_002D074B), name);
     }
     if (SzFile_ReadRequestParam(category | 0x1000, 0, (s32)path, address, size, offset, length,
-#ifdef DOTR_DREAMCAST
-                     (s32)lSzText_LoadFileCB, (s64)(u32)entry) == 0) {
-#else
                      (s32)lSzText_LoadFileCB, entry) == 0) {
-#endif
         return 0;
     }
     entry->name = SzMem_StrDup(name);
+#endif
     entry->state = 0x80000000;
 #ifdef DOTR_DREAMCAST
     *pending_for(entry)=1;
@@ -1079,7 +1091,15 @@ s32 SzText_AddFile(s32 category, s32 id, char *name, s32 data) {
     if (id < 0) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    /* A pending read owns this key until its callback. A second slot with
+     * the same key would become visible or be freed out of order. */
+    if (!data || id>32767) return 0;
+    entry=SzText_GetItem(category,id);
+    if (entry && *pending_for(entry)) return 0;
+#else
     entry = find_00202810(category, id);
+#endif
     if (entry == NULL) {
         entry = alloc_00202810();
         if (entry == NULL) {

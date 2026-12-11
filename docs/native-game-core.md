@@ -10,10 +10,13 @@ The selected Dreamcast build uses the toolchain's newlib, not the nine retail li
 
 Queued reads use `fs_iso9660_read_direct_async` for aligned whole sectors and the byte-range API otherwise. A game caller that must wait on the queue yields until **its own** completion; it neither drains unrelated work nor borrows another callback's result. It refuses to wait inside a file callback or while the movie owns the disc. Cancellation alone never releases the DMA destination. The sound-file existence probe opens and closes its own VFS descriptor without pumping the game queue.
 
+The RH2 registry reads the eight original texture archives by disc-relative path (for example, `DATA/PICPACK.MRG`). Their byte ranges still come from the game. Queue-allocated buffers are 32-byte aligned for direct GD-ROM DMA; loose files with the same basename do not select the archive. Completion validates and relocates CPU-side RH2 descriptors. This is not a PVR upload. Ready-to-sample cooked textures have separate VRAM owners.
+
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
 - **Game presentation:** battle, duel menus, campaign UI, faces, slots and text still have object-level ordering-table, VIF or GS imports. Separate game state updates from these producers at their callers; do not count an unused function as a live frame path.
+- **Texture uploads:** `SzText_DoRequest_Pipe` and `SzText_Load_Pipe` still assemble GS packets. Check callers in the duel card/window, slot, face and campaign paths against their native PVR owners before removing these APIs.
 - **Saves:** ordinary Save/Continue have native VMU paths, but `src/campaign/tkmc.c` also compiles old memory-card command sequences. Verify alternate callers before removing them.
 - **Sound:** follow `SDRPC_*` and `SDFS_ReadToEE` to the selected provider. A historical name backed by native code is not evidence of IOP execution; an archived object alone does not establish a live route.
 
