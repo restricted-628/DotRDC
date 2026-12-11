@@ -1,10 +1,12 @@
 # Dreamcast game core
 
-The KOS CRT owns reset, stack and constructors. The Dreamcast build excludes the EE startup and Metrowerks runtime, rather than relying on dead stripping. Game startup validates the remaining configuration defaults; it does not set a Sony movie device. The native player selects its own paths. The CDVD-named compatibility switch still selects legacy file aliases; it does not select a PS2 drive.
+The KOS CRT owns reset, stack and constructors. The Dreamcast build excludes the EE startup and Metrowerks runtime, rather than relying on dead stripping. Game startup validates the remaining configuration defaults; it does not set a Sony movie device. The native player selects its own paths.
 
 The native game flip presents the PVR bank. Frame pacing and AI use elapsed KOS microseconds: the original NTSC-U deadlines and VBlank/callback order are retained without wrapping a simulated 16-bit counter. At frame end only expired effect groups lose their texture request bits; this housekeeping neither submits GS uploads nor retires a renderer's leases. The debug menu's old fixed-address texture viewer refuses the command on Dreamcast. It does not have a native replacement.
 
 ## Disc access
+
+Dreamcast file routing does not use the PS2 `CDVD` environment switch. The build converts the 97 original map rows to disc-relative names (for example, `DATA/CMODULE.MRG`). The game queue can resolve authored archive aliases; an exact-name AFS request always opens the caller’s path, even if its basename matches a map row. Older tagged-sector requests use the map to select a file and offset, not a physical GD-ROM sector.
 
 The selected Dreamcast build uses the toolchain's newlib, not the nine retail libc source files. Gameplay uses one file-backed KOS request per active read. AFS directory authentication can block during setup: for whole 2,048-byte sectors in a 32-byte-aligned buffer it calls `fs_iso9660_read_direct`. Ordinary byte prefixes use VFS. An aligned direct read that fails or comes back short is an error, not a reason to retry via another path.
 

@@ -16,7 +16,7 @@
 int dotr_game_start_environment(void) {
     static const char *const defaults[][2] = {
         {"HOME","."}, {"DBDIR","."}, {"SDDIR","."},
-        {"MENU","ENABLE"}, {"PACKALL","ENABLE"}, {"CDVD","ENABLE"}
+        {"MENU","ENABLE"}, {"PACKALL","ENABLE"}
     };
     for (size_t i=0;i<sizeof(defaults)/sizeof(defaults[0]);++i)
         if (setenv(defaults[i][0],defaults[i][1],1)<0) return -1;

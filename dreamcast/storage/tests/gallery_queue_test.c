@@ -11,7 +11,6 @@ void test_original_read(unsigned offset, void *destination, unsigned bytes);
 void test_complete(unsigned short_read);
 void test_allow_destroy(void);
 void test_file_bytes(unsigned bytes);
-void test_enable_map(void);
 unsigned test_submits(void);
 unsigned test_cancels(void);
 unsigned test_pending(void);
@@ -25,9 +24,8 @@ static unsigned char reference[DOTR_GALLERY_ROW_BYTES];
 static char filename[64];
 static unsigned legacy_done, legacy_ok;
 
-char D_002D0638[] = "TEST_ORIGINAL_MAP", D_002D063D[] = "/PACK.GRP";
 const struct dotr_disc_file dotr_disc_files[97] = {
-    {"\\DATA\\PICTURE.MRG;1", 9377, 7839}
+    {"DATA/PICTURE.MRG", 9377, 7839}
 };
 
 s8 *RhMem_FillMemory(s8 *dst, s8 value, s32 size) {
@@ -36,6 +34,9 @@ s8 *RhMem_FillMemory(s8 *dst, s8 value, s32 size) {
     return dst;
 }
 s32 SzMem_Alloc(s32 size) { (void)size; CHECK(0); return 0; }
+void *memalign(unsigned alignment, unsigned size) {
+    (void)alignment; (void)size; CHECK(0); return NULL; /* all destinations supplied */
+}
 char *SzMem_StrDup(char *src) {
     CHECK(!filename[0]);
     s32 bytes = __builtin_strlen(src) + 1;
@@ -107,7 +108,6 @@ int gallery_queue_test(void) {
     test_complete(0);
     test_allow_destroy();
     CHECK(SzFile_DoRequestS() == 1 && legacy_done == 1 && legacy_ok == 1);
-    test_enable_map();
 
     CHECK(dotr_gallery_queue_request(&queue, 870) == 0);
     CHECK(dotr_file_cancel_exact(cancelled) == -EINVAL);

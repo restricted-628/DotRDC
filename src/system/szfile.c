@@ -156,11 +156,13 @@ void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
 }
 #endif
 
+#ifndef DOTR_DREAMCAST
 extern char *discFileMap[]; /* original: mapFile */
 extern s64 D_00293098[];
 extern s32 D_002930A8[];
 extern char D_002D0638[];
 extern char D_002D063D[];
+#endif
 
 typedef struct Record_001FEDA0 {
     s32 id;
@@ -251,28 +253,28 @@ static unsigned iso_name_length(const char *s) {
     return n>=2 && s[n-2]==';' && s[n-1]=='1' ? n-2 : n;
 }
 /* Compare the complete relative name against the canonical ISO map path. */
-static int matches_disc_path(const char *path,const char *iso) {
-    while (*iso=='\\') ++iso;
-    if (path[0]=='.' && path[1]=='/') path+=2;
+static int matches_disc_path(const char *path,const char *relative) {
+    if (path[0]=='.' && (path[1]=='/' || path[1]=='\\')) path+=2;
     unsigned n=iso_name_length(path);
-    if (n!=iso_name_length(iso)) return 0;
+    if (n!=__builtin_strlen(relative)) return 0;
     for (unsigned i=0;i<n;++i) {
-        unsigned a=(unsigned char)path[i], b=(unsigned char)iso[i];
-        if (a=='/') a='\\';
+        unsigned a=(unsigned char)path[i], b=(unsigned char)relative[i];
+        if (a=='\\') a='/';
         if (a>='a' && a<='z') a-='a'-'A';
         if (b>='a' && b<='z') b-='a'-'A';
         if (a!=b) return 0;
     }
     return 1;
 }
+enum name_lookup { EXACT_NAME, ARCHIVE_ALIAS, FULL_MAP_PATH };
 static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
     int priority, int dst, int size, int offset, int length, int cb, int arg,
-    int flags, int aliases) {
+    int flags, enum name_lookup lookup) {
     if (!path || !*path || offset<0 || size < -1 || length < -1) return 0;
     const char *leaf=asset_leaf(path);
     unsigned n=iso_name_length(leaf), row=0;
     if (!n) return 0;
-    if (aliases && leaf!=path) {
+    if (lookup!=EXACT_NAME && leaf!=path) {
         int member = owner==0x1400 && n==8 && (leaf[0]=='M' || leaf[0]=='m') &&
                      leaf[1]>='0' && leaf[1]<='9' && leaf[2]>='0' && leaf[2]<='9' &&
                      leaf[3]>='0' && leaf[3]<='9' && !strncasecmp(leaf+4,".GRP",4);
@@ -283,7 +285,7 @@ static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
             if (!f->path || !f->sectors) continue;
             const char *entry=asset_leaf(f->path);
             if (iso_name_length(entry)!=n || strncasecmp(entry,match,n)) continue;
-            if ((flags&TEXTURE_READ) && !matches_disc_path(path,f->path)) continue;
+            if (lookup==FULL_MAP_PATH && !matches_disc_path(path,f->path)) continue;
             if (f->sectors>0x3fffffffu/2048) return 0;
             unsigned span=f->sectors*2048u;
             if (member) {
@@ -316,12 +318,13 @@ static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
     return 1;
 }
 static void *queue_asset(const char *path,int owner,int priority,void *dst,int size,
-                        int offset,int length,dotr_file_owned_complete_t cb,int arg,int flags) {
+                        int offset,int length,dotr_file_owned_complete_t cb,int arg,int flags,
+                        enum name_lookup lookup) {
     Queue_001FECB0 *q=(void *)file_state;
     if (!file_initialized || q->count>=256) return NULL;
     unsigned slot=(q->head+q->count)%256;
     Record_001FEDA0 *r=(void *)&q->requests[slot];
-    if (!init_named_asset(r,path,owner,priority,(int)dst,size,offset,length,(int)cb,arg,flags,1))
+    if (!init_named_asset(r,path,owner,priority,(int)dst,size,offset,length,(int)cb,arg,flags,lookup))
         return NULL;
 #ifdef DOTR_SECTL_AFS
     checked_name_size[slot]=0;
@@ -331,7 +334,7 @@ static void *queue_asset(const char *path,int owner,int priority,void *dst,int s
 }
 void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int offset,
                             int length,dotr_file_owned_complete_t cb,int arg) {
-    return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0);
+    return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0,ARCHIVE_ALIAS);
 }
 void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
                               int offset,int length,dotr_file_owned_complete_t cb,void *item) {
@@ -339,18 +342,18 @@ void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
         size>0x3ffffff0 || (unsigned)offset>0x3ffffff0 ||
         length>0x3ffffff0-offset || (size>=0 && length>size)) return NULL;
     return queue_asset(path,0x1000|category,0,dst,size,offset,length,cb,(int)item,
-                       EXACT_DATA_BYTES|TEXTURE_READ);
+                       EXACT_DATA_BYTES|TEXTURE_READ,FULL_MAP_PATH);
 }
 void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg) {
-    return queue_asset(path,0x400,1,NULL,bytes,offset,bytes,cb,arg,0);
+    return queue_asset(path,0x400,1,NULL,bytes,offset,bytes,cb,arg,0,ARCHIVE_ALIAS);
 }
 void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
                             dotr_file_owned_complete_t cb) {
     if (!dst || !cb || bytes<=0 || (unsigned)bytes>0x3ffff000u ||
         (unsigned)offset>0x3ffff000u-(unsigned)bytes ||
         (uintptr_t)dst>UINTPTR_MAX-(unsigned)bytes) return NULL;
-    return queue_asset(path,0x1400,2,dst,bytes,offset,bytes,cb,0,EXACT_DATA_BYTES);
+    return queue_asset(path,0x1400,2,dst,bytes,offset,bytes,cb,0,EXACT_DATA_BYTES,ARCHIVE_ALIAS);
 }
 #endif
 
@@ -365,7 +368,7 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
     if (!is_sector_001FEDA0(fileName))
         return init_named_asset(record, fileName, owner, type, address, size,
                                 offset, readLength, callback, callbackArg, 0,
-                                type != DOTR_FILE_EXACT_NAME && FILE_ENV("CDVD"));
+                                type == DOTR_FILE_EXACT_NAME ? EXACT_NAME : ARCHIVE_ALIAS);
     if (size < 0 || ((size | offset) & 2047) || (readLength > 0 && readLength % 2048))
         return 0;
     record->file = NULL;

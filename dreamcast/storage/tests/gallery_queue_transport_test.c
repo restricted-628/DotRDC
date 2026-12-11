@@ -24,7 +24,7 @@ void test_original_read(unsigned offset, void *destination, unsigned bytes);
 #define FIXTURE_BYTES 16054272
 #endif
 static unsigned open_fd, position, file_bytes = FIXTURE_BYTES;
-static unsigned submits, cancels, map_enabled;
+static unsigned submits, cancels;
 static struct {
     unsigned offset, bytes, active, ready, short_read, destroyable;
     void *destination;
@@ -48,10 +48,11 @@ off_t fs_seek(file_t fd, off_t offset, int whence) {
     position = (unsigned)offset;
     return offset;
 }
-char *getenv(const char *name) { (void)name; return map_enabled ? (char *)"1" : NULL; }
 
-cdrom_request_t *fs_iso9660_read_async(file_t fd, void *buffer, size_t bytes, uint32_t timeout,
+cdrom_request_t *fs_iso9660_read_direct_async(file_t fd, void *buffer, size_t sectors, uint32_t timeout,
         cdrom_request_callback_t callback, void *context) {
+    CHECK(sectors && sectors <= file_bytes / 2048);
+    size_t bytes = sectors * 2048;
     CHECK(fd == 32 && open_fd && !request.active && !timeout && !callback && !context);
     CHECK(!((uintptr_t)buffer & 31) && !(bytes & 2047) && bytes <= file_bytes - position);
 #ifdef DOTR_MODEL_RANGE_TEST
@@ -70,6 +71,14 @@ cdrom_request_t *fs_iso9660_read_async(file_t fd, void *buffer, size_t bytes, ui
     request.ready = request.short_read = request.destroyable = 0;
     request.destination = buffer;
     return (cdrom_request_t *)&request;
+}
+
+/* All fixture reads are full sectors into aligned buffers. */
+cdrom_request_t *fs_iso9660_read_async(file_t fd, void *buffer, size_t bytes, uint32_t timeout,
+        cdrom_request_callback_t callback, void *context) {
+    (void)fd; (void)buffer; (void)bytes; (void)timeout; (void)callback; (void)context;
+    CHECK(0);
+    return NULL;
 }
 
 int cdrom_request_get_status(const cdrom_request_t *read, cdrom_request_status_t *result) {
@@ -103,7 +112,6 @@ void test_complete(unsigned short_read) {
 }
 void test_allow_destroy(void) { CHECK(request.ready); request.destroyable = 1; }
 void test_file_bytes(unsigned bytes) { CHECK(!open_fd); file_bytes = bytes; }
-void test_enable_map(void) { map_enabled = 1; }
 unsigned test_submits(void) { return submits; }
 unsigned test_cancels(void) { return cancels; }
 unsigned test_pending(void) { return request.active; }

@@ -6,9 +6,7 @@ static int yields, polls, reads, closes, calls, fail;
 volatile unsigned checks, failures;
 #define CHECK(x) do { ++checks; if (!(x)) ++failures; } while(0)
 const struct dotr_disc_file dotr_disc_files[97]={{"ONE.BIN",17,1}};
-char D_002D0638[]="CDVD",D_002D063D[]="/SEGRP.MRG";
 #define SECTOR ((s32)0x80000011)
-unsigned char *dotr_disc_env(const char *key){ (void)key; return NULL; }
 int dotr_disc_open(const char *n){CHECK(!__builtin_strcmp(n,"ONE.BIN"));return 3;}
 int dotr_disc_size(int fd){CHECK(fd==3);return 2048;}
 void dotr_disc_close(int fd){CHECK(fd==3);++closes;}

@@ -62,9 +62,12 @@ def emit(elf, out, disc=None):
             e = disc.find(path)
             if e: first,count = e[0], (e[1]+2047)//2048
             else: first,count,path = 0,0,""
-        rows.append(f"    {{{json.dumps(path)}, {first}u, {count}u}},")
-    keys = (0x2b8f00,0x2b8f05,0x2b8f07,0x2b8f0d,0x2b8f13,0x2b8f18,0x2b8f1f,0x2b8f27,
-            0x2b8f2c,0x2b8f32,0x2d0638,0x2d063d,0x2d0648,0x2d064d,0x2d0655,0x2d0680,0x2d0686)
+        # Keep the row ordinal and extent; only the source-image reader needs
+        # the original root separator and ISO version suffix.
+        relative = path[1:-2].replace("\\", "/") if path else ""
+        rows.append(f"    {{{json.dumps(relative)}, {first}u, {count}u}},")
+    keys = (0x2b8f00,0x2b8f05,0x2b8f07,0x2b8f0d,0x2b8f13,0x2b8f18,0x2b8f1f,
+            0x2b8f2c,0x2b8f32,0x2d063d,0x2d0648,0x2d064d,0x2d0655,0x2d0680,0x2d0686)
     # Rebuild the four sound-group pathname pointers in SH-4 address space.
     se = struct.unpack("<4I",span(0x295090,16))
     keys += (0x2d0930,0x2b9090,0x2b90b0)+tuple(dict.fromkeys(se))

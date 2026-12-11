@@ -5,9 +5,9 @@
 volatile unsigned checks, failures;
 #define CHECK(x) do { ++checks; if (!(x)) ++failures; } while(0)
 const struct dotr_disc_file dotr_disc_files[97]={
-    {"\\DATA\\MODEL.MRG;1",17777,3},
-    {"\\SOUND\\BGM\\PCMLIST.BIN;1",55111,2},
-    {"\\SOUND\\MONSTER\\SEGRP.MRG;1",84848,3*(SOUND_GROUP_STRIDE/2048)}
+    {"DATA/MODEL.MRG",17777,3},
+    {"SOUND/BGM/PCMLIST.BIN",55111,2},
+    {"SOUND/MONSTER/SEGRP.MRG",84848,3*(SOUND_GROUP_STRIDE/2048)}
 };
 static _Alignas(32) unsigned char buf[4097];
 static char loose[96];
@@ -80,7 +80,11 @@ __attribute__((noinline)) void asset_result(void){__asm__ volatile("");}
 int main(void){
     SzFile_Init();
     Record_001FEDA0 member={0};
-    CHECK(init_named_asset(&member,"./M007.GRP",0x1400,2,0,-1,2048,-1,0,0,0,1));
+    /* Input callers may still spell the same relative file in ISO form;
+     * the generated map and the path sent to KOS are native. */
+    CHECK(matches_disc_path(".\\data\\model.mrg;1",dotr_disc_files[0].path));
+    CHECK(!matches_disc_path("alt/model.mrg",dotr_disc_files[0].path));
+    CHECK(init_named_asset(&member,"./M007.GRP",0x1400,2,0,-1,2048,-1,0,0,0,ARCHIVE_ALIAS));
     CHECK(member.id==3 && member.size==SOUND_GROUP_STRIDE &&
           member.offset==2*SOUND_GROUP_STRIDE+2048 && member.limit==SOUND_GROUP_STRIDE-2048);
     CHECK(!dotr_file_queue_sound("./PCMLIST.BIN",buf,0x3ffff000,1,model_done));

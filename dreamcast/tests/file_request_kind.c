@@ -2,13 +2,11 @@
  * simulator, which does not map the Dreamcast P1/P2 memory windows. */
 #include "system/szfile.c"
 static unsigned failures, cases, copied;
-static int map_enabled, refuse_alloc;
-static unsigned env_calls;
+static int refuse_alloc;
 static char duplicate[64];
 static void *want;
-char D_002D0638[]="map", D_002D063D[]="/PACK.GRP";
-const struct dotr_disc_file dotr_disc_files[97]={{"\\CMODULE.MRG",12345,7}};
-u8 *dotr_disc_env(const char *name){++env_calls;return map_enabled?(u8 *)"1":NULL;}
+const struct dotr_disc_file dotr_disc_files[97]={{"DATA/CMODULE.MRG",12345,7}};
+/* This fixture links no environment provider: routing must be self-contained. */
 static const char *path_for(const void *p) {
     if(p!=want) ++failures;
     return "/Merge/CModule.Mrg";
@@ -20,13 +18,14 @@ char *func_0019C478(const char *p,s32 ch){return __builtin_strrchr(p==want?path_
 s32 SzDuel_Xax2New(s32 n){++failures; return -1;}
 static void test(u32 id,int map,int size,int offset,int good,int sector) {
     Record_001FEDA0 r={0}; unsigned old=copied;
-    map_enabled=map; want=(void *)id;
+    want=(void *)id;
     int raw=id==0x80003039u;
     failures+=!!is_sector_001FEDA0(want)!=raw;
     /* The simulator cannot dereference P1/P2; use the same named path
      * after testing the ABI discriminator on the real alias value. */
     if (id && !raw) want=(void *)"/Merge/CModule.Mrg";
-    int ok=lSzFile_SetReadRequestParam(&r,0x800,0,want,0x4400,size,offset,0x800,0x5500,23);
+    int kind=map ? 0 : DOTR_FILE_EXACT_NAME;
+    int ok=lSzFile_SetReadRequestParam(&r,0x800,kind,want,0x4400,size,offset,0x800,0x5500,23);
     ++cases;
     failures+=ok!=good;
     if(!ok || !good) return;
@@ -42,8 +41,8 @@ static void sector_done(void *ctx,uint32_t ticket,int status){ (void)ctx;(void)t
 static void named(void) {
     Queue_001FECB0 *q=(void *)file_state;
     const char *path="/Merge/CModule.Mrg"; /* Deliberately collides with a legacy member. */
-    want=(void *)path; map_enabled=1; file_initialized=1;
-    unsigned old_env=env_calls, old_copies=copied;
+    want=(void *)path; file_initialized=1;
+    unsigned old_copies=copied;
     q->head=255; q->count=1;
     Record_001FEDA0 *r=dotr_file_queue_named_range(path,8192,2048,4096,0x800,never_complete,23);
     FILE_CHECK(r==(void *)&q->requests[0] && q->count==2);
@@ -58,7 +57,7 @@ static void named(void) {
     FILE_CHECK(!dotr_file_queue_named_range(path,8192,6144,4096,1,never_complete,0));
     q->count=256;
     FILE_CHECK(!dotr_file_queue_named_range(path,8192,0,2048,1,never_complete,0));
-    FILE_CHECK(copied==old_copies && q->count==256 && env_calls==old_env);
+    FILE_CHECK(copied==old_copies && q->count==256);
     q->count=0;
     uint32_t ticket=0;
     FILE_CHECK(!dotr_file_read_exact_sectors(path,8192,4096,(void *)0x4400,2048,sector_done,q,&ticket) && ticket);

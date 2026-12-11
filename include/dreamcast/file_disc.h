@@ -3,7 +3,8 @@
 
 #include <stdint.h>
 /* The stable sector namespace is the original file map, never the FAD on
- * a newly authored CD. Generated from the owner's executable at build time. */
+ * a newly authored CD. Paths are /cd-relative, with '/' separators and no
+ * ISO version suffix. Generated from the owner's executable at build time. */
 struct dotr_disc_file { const char *path; unsigned first, sectors; };
 extern const struct dotr_disc_file dotr_disc_files[97];
 int dotr_game_start_environment(void);
