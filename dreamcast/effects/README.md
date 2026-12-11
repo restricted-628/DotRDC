@@ -68,7 +68,21 @@ module. This does not implement the EE scratchpad DMA channels.
 These three modules keep the recovered C bodies from `3d0c39c1`, including
 the original draw-call sequence. In a Dreamcast build each exports its own
 callable entry (`dotr_c606_step`, `dotr_c607_step`, `dotr_c608_step`).
-The production objects bind the projection and alpha calls to the real
+The selected Practice build submits these triangles to the ordered PVR
+list without a GS packet or PS2 order table. Each entry keeps its own
+six-point table, rotation and 60-tick lifetime. The shared untextured
+renderer uses at most 224 bytes of the existing frame span. Practice admits
+one authenticated marker at a time; this is not a general mixed-effect draw.
+Run `sh dreamcast/tests/check_native_markers.sh` with the selected KOS
+environment for the SH-4 entry, clipping, ordering and retirement checks.
+
+To inventory remaining direct renderer imports in **all** rooted objects,
+run `python3 dreamcast/effects/render_sites.py members.json probe sites.json`
+with the selected `sh-elf-objdump` on PATH. The tool verifies per-member
+source and object hashes. Relocations identify compiled dependencies;
+they do not establish invocation counts or visual parity.
+
+The unselected reference objects bind the projection and alpha calls to the real
 resident C in `src/render/ex3d.c` and `src/render/exprim.c`. A combined
 SH-4 relocatable link resolves those two references; it does not supply
 a loader, matrices, point data or a Dreamcast renderer. Each module needs its own six-point table at module offset

@@ -2,6 +2,7 @@
 #define DOTR_DC_MARKER_TYPES_H
 
 #include "marker.h"
+#include "../../include/dreamcast/marker_draw.h"
 #include <stddef.h>
 
 /* This translation unit needs only these retail scalar types, not the
@@ -14,7 +15,7 @@ typedef unsigned int u32;
 typedef signed long long s64;
 typedef unsigned long long u64;
 typedef float f32;
-typedef struct { f32 x, y, z, w; } Vec_c606_01E00080;
+typedef dotr_marker_point_t Vec_c606_01E00080;
 typedef struct { Vec_c606_01E00080 v[6]; } Tri_c606_01E00080;
 typedef dotr_marker_state Obj_c606_01E00080;
 

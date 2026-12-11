@@ -9,12 +9,13 @@ import sys
 NAME = "practice-effects-v1"
 RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_CLASH",
+    "-DDOTR_DREAMCAST_PRACTICE_MARKERS",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
-    "practice_c603", "practice_c612",
+    "practice_c603", "practice_c612", "practice_marker",
 )
 MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
@@ -24,10 +25,12 @@ MEMBER_FLAGS = {
     "c603": ("",),
     "c604": ("CARDS", "NUMERAL", "SPARKS", "GLOW"),
     "c605": ("CARDS", "FLAKES"),
+    "c606": ("",), "c607": ("",), "c608": ("",),
     "c612": ("",),
     "c613": ("",),
 }
 DRAW_IMPORTS = {
+    "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
     "c513": {"quad"},
     "c557": {"draw"},
@@ -86,12 +89,16 @@ def member_flags(member):
 def validate_imports(rows):
     selected = {row["member"]: {item["name"] for item in row["imports"]} for row in rows}
     for member, leaves in DRAW_IMPORTS.items():
-        writer = {"c601": "c604", "c613": "c513"}.get(member, member)
+        writer = draw_writer(member)
         required = {f"_dotr_practice_{writer}_{leaf}" for leaf in leaves}
         if member in {"c601", "c603", "c604", "c605"}:
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
+        if writer == "marker" and selected[member] & {
+            "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignAlpha", "_Ex3d_RotTransPers",
+        }:
+            raise ValueError(f"Marker retains a legacy renderer: {member}")
         if member == "c603" and selected[member] & {
             "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignAlpha", "_Ex3d_RotTransPersAuto",
             "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
@@ -101,3 +108,9 @@ def validate_imports(rows):
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"
         }:
             raise ValueError(f"Terrain effect still imports a legacy quad or order-table service: {member}")
+
+
+def draw_writer(member):
+    if member in {"c606", "c607", "c608"}:
+        return "marker"
+    return {"c601": "c604", "c613": "c513"}.get(member, member)

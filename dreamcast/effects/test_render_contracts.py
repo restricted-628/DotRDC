@@ -13,12 +13,19 @@ class RenderBoundary(unittest.TestCase):
     def test_native_terrain_has_no_packet_uv_or_order_table_dependency(self):
         rows = []
         for member, leaves in practice_profile.DRAW_IMPORTS.items():
-            writer = {"c601": "c604", "c613": "c513"}.get(member, member)
+            writer = practice_profile.draw_writer(member)
             names = [f"_dotr_practice_{writer}_{leaf}" for leaf in leaves]
             if member in {"c601", "c603", "c604", "c605"}:
                 names.append("_dotr_duel_effect_card_session")
             rows.append(row(member, *names))
         practice_profile.validate_imports(rows)
+        for marker in (r for r in rows if practice_profile.draw_writer(r["member"]) == "marker"):
+            saved = marker["imports"]
+            for imports in ([], saved + [{"name": "_ExSortPrim"}], saved + [{"name": "_ExGetMyOT"}]):
+                marker["imports"] = imports
+                with self.subTest(member=marker["member"], imports=imports), self.assertRaises(ValueError):
+                    practice_profile.validate_imports(rows)
+            marker["imports"] = saved
         card = next(r for r in rows if r["member"] == "c603")
         for symbol in ("_ExSortPrim", "_Ex3d_RotTransPersAuto", "_dotr_effect_scratchpad"):
             card["imports"].append({"name": symbol})

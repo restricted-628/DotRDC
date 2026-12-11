@@ -92,12 +92,14 @@ static s32 func_01E00080_c607(Obj_c606_01E00080 *arg0, s32 arg1) {
 
     mode = arg1;
     o = arg0;
-#ifdef DOTR_DREAMCAST_MODULE
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_C607_NATIVE)
     t = (s32)ExGetMyOT();  /* ExSortPrim takes the draw-list address as a word. */
-#else
+#elif !defined(DOTR_C607_NATIVE)
     t = func_00207500();
 #endif
+#ifndef DOTR_C607_NATIVE
     pts = D_01E00380_c607;
+#endif
     if (mode >= 0) {
         o->w0 = 0;
         o->w4 = 0;
@@ -111,6 +113,9 @@ static s32 func_01E00080_c607(Obj_c606_01E00080 *arg0, s32 arg1) {
     func_0020EB40(m);
     func_0020C940(r, 0, o, &pos);
     func_0020BC00(m, r);
+#ifdef DOTR_C607_NATIVE
+    dotr_practice_marker_triangles(D_01E00380_c607.v, m);
+#else
     MARKER_PACKET(&pkt)->count = 0x13;
     MARKER_PACKET(&pkt)->tag = 6;
     MARKER_PACKET(&pkt)->regs = 0x414141;
@@ -142,6 +147,7 @@ static s32 func_01E00080_c607(Obj_c606_01E00080 *arg0, s32 arg1) {
         func_00205440(&pts.v[5], m, &pkt.v[2].p, &d[2]) != 0) {
         func_002075F0(&pkt, t, (u32)((d[0] + d[1] + d[2]) / 3.0f));
     }
+#endif
     if (--o->timer <= 0) {
         return 8;
     }

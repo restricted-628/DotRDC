@@ -6,6 +6,9 @@
 #include "sha256.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "practice_c604_numeral.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+#include "practice_marker.h"
+#endif
 #include "practice_c605_flakes.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
 #include "practice_c612.h"
@@ -71,6 +74,9 @@ static struct {
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     uint32_t clash_generation;
     pvr_poly_hdr_t numeral, glow[DOTR_C604_QUAD_COUNT];
+#ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+    pvr_poly_hdr_t marker;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
     dotr_practice_c612_materials_t crush;
 #endif
@@ -122,6 +128,9 @@ typedef struct {
 #endif
     union {
         dotr_practice_c604_numeral_t c604;
+#ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+        dotr_practice_marker_t marker;
+#endif
         dotr_practice_c605_flakes_t c605;
 #ifdef DOTR_DREAMCAST_PRACTICE_C603
         dotr_practice_c603_t c603;
@@ -143,6 +152,9 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
         return -ENODATA;
     if(room.clash_generation == media->windows.generation)
         return 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+    dotr_practice_marker_bind(&room.marker);
+#endif
     const pvr_txr_surface_t *surfaces[DOTR_C604_QUAD_COUNT] = {
         [DOTR_C604_QUAD_SPARK] = media->sparks,
         [DOTR_C604_QUAD_RADIAL1] = media->sparks,
@@ -207,6 +219,16 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return -ENOTSUP;
 #endif
     int status;
+#ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+    if(card >= 606 && card <= 608) {
+        status = dotr_practice_marker_begin(&frame->capture.marker, frame->span, &room.marker, frame->x, frame->y);
+        if(!status) {
+            frame->active_card = frame->single_card = card;
+            frame->slot = slot;
+        }
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
     if(card == 500) {
         static const float viewport[] = {0, 16, 640, 464};
@@ -292,6 +314,10 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+    if(card >= 606 && card <= 608)
+        return dotr_practice_marker_finish(&frame->capture.marker, invoke_status);
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
     if(card == 500) {
         const int status = dotr_practice_c500_finish(&frame->capture.c500, invoke_status);
