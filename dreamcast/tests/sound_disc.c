@@ -36,20 +36,25 @@ int main(void) {
     SzMem_Init();dotr_game_start_environment();SzFile_Init();check(RhFile_Init());
     char saved=s_szReadPCMListAtFirst[4];
     s_szReadPCMListAtFirst[4]='x'; SzSound_Init();
+#ifdef DOTR_DC_ADX_BGM
+    check(SzSound_IsStandby() && init==1 && n==16 && !SDFS_IsUsingNow());
+    check(commands[0]==0xf005 && commands[14]==0x5f12 && commands[15]==0xf003);
+    s_szReadPCMListAtFirst[4]=saved;
+    static u8 reference[4096]; /* Disc-range fixture only, never installed in SD work. */
+    check(SDFS_ReadToEEBlock((s32)s_szReadPCMListAtFirst,(s32)reference,0,sizeof reference));
+    const u8 *table=reference;
+    check(!g_SDValue[0x85] && !g_SDValue[0x86] && !g_SDValue[0x87]);
+#else
     check(!SzSound_IsStandby() && !init && !n && !SDFS_IsUsingNow());
     s_szReadPCMListAtFirst[4]=saved; SzSound_Init();
-#ifdef DOTR_DC_ADX_BGM
-    check(SzSound_IsStandby() && init==1 && n==17);
-    check(commands[0]==0xf005 && commands[14]==0x5f12 && commands[15]==0x5000 && commands[16]==0xf003);
-#else
     check(SzSound_IsStandby() && init==1 && n==18);
     check(commands[0]==0xf005 && commands[14]==0x5f12 && commands[15]==0x5000 &&
           commands[16]==0x5005 && commands[17]==0xf003);
-#endif
     const u8 *table=(const u8 *)(g_SDValue+0x84);
+    check(g_SDValue[0x85]==2 && g_SDValue[0x86]==221088 && g_SDValue[0x87]==1085088);
+#endif
     for(int i=0;i<4096;i++) h=(h^table[i])*16777619u;
-    check(h==TABLE_HASH && g_SDValue[0x85]==2);
-    check(g_SDValue[0x86]==221088 && g_SDValue[0x87]==1085088);
+    check(h==TABLE_HASH);
     check(!SD_iPlayBGMByAutoDMA(1) && !SzSound_IsLoadingBGM());
 #ifdef DOTR_DC_ADX_BGM
     check(snd_stream_init_ex(2,16384)==0);
@@ -63,7 +68,7 @@ int main(void) {
         gain_tick();dotr_bgm_status(&st);
     }
     check(st.ready && !st.playing && !st.copied && !SzSound_IsLoadingBGM());
-    check(SzSound_PlayBGM(DOTR_TEST_BGM_ID,1) && g_SDValue[0x7f]==2 && n==17);
+    check(SzSound_PlayBGM(DOTR_TEST_BGM_ID,1) && g_SDValue[0x7f]==2 && n==16);
     began=dotr_disc_time_us();
     while(st.copied<96000 && !st.error && dotr_disc_time_us()-began<10000000) {
         SD_vAutoDMASequentialWatchDog();dotr_bgm_status(&st);thd_sleep(3);

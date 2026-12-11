@@ -779,12 +779,11 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
     if (path) {
         const char *name = (const char *)path, *slash = __builtin_strrchr(name, '/');
         if (slash) name = slash + 1;
-        if (!__builtin_strcmp(name, "OPMV_US.PSS"))
-            return lSzGame_PlayMovie(DOTR_MOVIE_OPENING, arg1, arg2, true);
-        if (!__builtin_strcmp(name, "EDMV_A5.PSS"))
-            return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_A, arg1, arg2, true);
-        if (!__builtin_strcmp(name, "EDMV_C5.PSS"))
-            return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_C, arg1, arg2, true);
+        for (int id = DOTR_MOVIE_OPENING; id <= DOTR_MOVIE_ENDING_C; ++id) {
+            const char *file = dotr_movie_path(id);
+            if (!__builtin_strcmp(name, __builtin_strrchr(file, '/') + 1))
+                return lSzGame_PlayMovie(id, arg1, arg2, true);
+        }
     }
     errno = EINVAL;
     return -1;

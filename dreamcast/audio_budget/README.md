@@ -9,10 +9,10 @@ and private authored bank directory read-only.
   device, file and graphics services. It executes them in GDB's SH-4
   instruction simulator and scans the real `dotr_sd_work` allocation.
   The movie overlap mask has bits 1 for BGM, 2 for an SFX bank and 4 for the
-  game's sound enabled flag. The expected three cases are 0 (clean),
-  7 (BGM stop times out with a lent bank), and 6 (BGM stop succeeds while
-  the bank stays lent). This is a regression witness for the current
-  handoff behavior. It does not exercise the AICA mixer.
+  game's sound enabled flag. Both admitted movies have mask 6: the bank
+  stays resident, the game stays enabled, and BGM is stopped. A failed BGM
+  stop refuses the intervening movie; a later retry succeeds. This checks
+  ownership, not AICA mixer output.
 - `sh dreamcast/audio_budget/measure_movie.sh /path/to/sh-elf-gcc /path/to/pinned/kos [/path/to/pinned/sh4zam]`
   links only the sizing calls for the current `kos_movie.c` configuration.
   It runs the SDK's real measure function using the target's structure

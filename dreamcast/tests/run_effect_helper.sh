@@ -23,7 +23,7 @@ case "${1:-}" in
   packet-math) impl='src/effect_lib/objlib.c src/sdk/lgcc.c'; test=packet_math; stop=dotr_packet_result; cases=77 ;;
   sound-queue) impl=src/sound/sd_queue.c; test=sound_queue; stop=dotr_queue_result; cases=12 ;;
   sound-controls) impl='src/sound/szsound.c src/sound/sd.c src/sound/sd_stream.c'; impl_flags='-DDOTR_DC_ADX_BGM -DDOTR_DC_SFX_VOICES'; test=sound_controls; stop=dotr_control_result; cases=7 ;;
-  sound-native-work) impl='src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c src/sound/sd_queue.c src/sound/sd_stream.c src/render/rhmem.c'; impl_flags='-DDOTR_DC_ADX_BGM -DDOTR_DC_SFX_BANKS -DDOTR_DC_SFX_VOICES'; test=sound_native_work; stop=dotr_native_result; cases=13 ;;
+  sound-native-work) impl='src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c src/sound/sd_queue.c src/sound/sd_stream.c src/render/rhmem.c'; impl_flags='-DDOTR_DC_ADX_BGM -DDOTR_DC_SFX_BANKS -DDOTR_DC_SFX_VOICES'; test=sound_native_work; stop=dotr_native_result; cases=17 ;;
   sound-cue) impl='src/sound/szsound.c src/sound/sd.c src/sound/sd_stream.c'; test=sound_cue; stop=dotr_cue_result; cases=14 ;;
   sound-start) impl='src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c src/sound/sd_queue.c src/render/rhmem.c src/sdk/dreamcast/file_strings.c'; test=sound_start; stop=dotr_sound_result; cases=15 ;;
   geometry) impl=src/effect_lib/g.c; test=effect_geometry; stop=dotr_geometry_result; cases=16 ;;

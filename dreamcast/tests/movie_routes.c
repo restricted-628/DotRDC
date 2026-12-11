@@ -27,16 +27,19 @@ int main(void) {
     expected_skip = 0;
     expected = DOTR_MOVIE_ENDING_A;
     SzGame_PlayMovieNo(2,1,0);
-    check(SzGame_PlayMovie((u8 *)"MOVIE/EDMV_A5.PSS",1,0)==0);
+    check(SzGame_PlayMovie((u8 *)"MOVIE/EDMV_A5.SFD",1,0)==0);
     expected = DOTR_MOVIE_ENDING_C;
     SzGame_PlayMovieNo(3,1,0);
-    check(SzGame_PlayMovie((u8 *)"EDMV_C5.PSS",1,0)==0);
+    check(SzGame_PlayMovie((u8 *)"EDMV_C5.SFD",1,0)==0);
     check(!logs && starts==6 && stops==6 && !file && !sound);
     SzGame_PlayMovieNo(-1,1,0);
     SzGame_PlayMovieNo(4,1,0);
     check(logs==2 && errno==EINVAL);
     check(SzGame_PlayMovie(NULL,1,0)<0 && errno==EINVAL);
     check(SzGame_PlayMovie((u8 *)"UNKNOWN.PSS",1,0)<0 && errno==EINVAL);
+    check(SzGame_PlayMovie((u8 *)"OPMV_US.PSS",1,1)<0 && errno==EINVAL);
+    check(SzGame_PlayMovie((u8 *)"EDMV_A5.PSS",1,0)<0 && errno==EINVAL);
+    check(SzGame_PlayMovie((u8 *)"EDMV_C5.PSS",1,0)<0 && errno==EINVAL);
     check(starts==6 && stops==6);
     return movie_routes_result();
 }

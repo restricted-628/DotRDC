@@ -20,6 +20,14 @@ changing that pin requires a rebuild of the game and its addon consumers.
 disc and cooked-input options. A per-unit compile or the split-overlay pilot
 does not establish a playable, stock-memory link.
 
+For native music, pass `--bgm-volumes <stage>/BGM` with `--adx-bgm`.
+The build indexes and hashes the actual ACX volumes. At runtime libACX
+resolves the requested member and libADX supplies the rate, inserted frames
+and loop points. The original PCM list is an **offline cooker input**, not a
+sound startup file. The opening and both endings use the same libSFD player
+with native SFD paths. File ownership, PVR display retirement and checked
+AICA stop still apply across transitions.
+
 See [Dreamcast archive migration](dreamcast/storage/AFS.md) for the
 17-archive design, separation of native data from fixed DCo@ members, and
 the data-packer test. `src/` and `include/` retain the compatible PS2

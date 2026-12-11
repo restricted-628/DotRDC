@@ -26,4 +26,4 @@ done
     -ex 'printf "checks=%u failures=%u work_high_water=%u changed_tail=%u movies=%u overlap=%u,%u,%u\n", checks, failures, high_water, changed_tail, movie_calls, movie_overlap[0], movie_overlap[1], movie_overlap[2]' \
     >"$out/run.log" 2>&1
 cat "$out/run.log"
-grep -Eq '^checks=[1-9][0-9]* failures=0 work_high_water=10880 changed_tail=0 movies=3 overlap=0,7,6$' "$out/run.log"
+grep -Eq '^checks=[1-9][0-9]* failures=0 work_high_water=10880 changed_tail=0 movies=2 overlap=6,6,0$' "$out/run.log"

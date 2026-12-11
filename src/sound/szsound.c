@@ -47,7 +47,9 @@ void SzSound_Init(void) {
     if(state->enabled) return; /* preserve pending disc/DMA owners */
 #endif
     RhMem_FillMemory((s8 *)&soundState, 0, 0xC);
-#ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_ADX_BGM
+    state->enabled = 1; /* Native media use named /cd inputs, not the SDDIR switch. */
+#elif defined(DOTR_DREAMCAST)
     state->enabled = dotr_disc_env((const char *)D_002D0930) ? 1 : 0;
 #else
     state->enabled = getenv(D_002D0930) ? 1 : 0;
@@ -379,8 +381,12 @@ s32 SzSound_PlayBGM(s32 bgm, s32 mode) {
     if (soundOutRelated.active == 0) {
         return 0;
     }
+#ifdef DOTR_DC_ADX_BGM
+    return SD_BGMPreLoad(bgm, mode);
+#else
     SD_BGMPreLoad(bgm, mode);
     return 1;
+#endif
 }
 
 /* Whether music is still loading. */

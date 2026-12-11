@@ -223,6 +223,7 @@ void dotr_bgm_source_level(int a,int b) { (void)a; (void)b; }
 void dotr_bgm_fade(int step,int up) { (void)step; (void)up; }
 void dotr_bgm_suspend(int pause) { suspended=pause; }
 void dotr_bgm_vblank(int *work) { check(work==g_SDValue); ++bgm_ticks; }
+int dotr_bgm_has_cue(int id) { return id == 7; }
 void dotr_bgm_watch(int *work) { check(work==g_SDValue); }
 int dotr_bgm_stop(void) {
     ++bgm_stops;
@@ -404,7 +405,7 @@ int main(void) {
 }
 #elif defined(DOTR_TEST_SFX_ONLY)
 int main(void) {
-    u8 path[]="MOVIE/OPMV_US.PSS";
+    u8 path[]="MOVIE/OPMV_320.SFD";
     expected_loop_start=28; /* Preserve the internal-loop format. */
     init_image();
     file_unavailable=1;
@@ -449,7 +450,7 @@ int main(void) {
 #else
 int main(void) {
     init_image();
-    u8 path[]="MOVIE/OPMV_US.PSS";
+    u8 path[]="MOVIE/OPMV_320.SFD";
 
     SzSound_Init();
     check(SzSound_IsStandby() && inits==1);

@@ -267,14 +267,23 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
                 '_dotr_data_afs_mount', '_dotr_data_afs_resolve', '_dotr_archive_directory'
             } <= symbols:
                 raise ValueError('selected scene requires live AFS recipe resolution')
+        if music and status == 0:
+            names = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
+            required = {'_dotr_bgm_has_cue', '_kosdec_acx_open', '_kosdec_acx_get', '_kosdec_acx_read',
+                        '_kosdec_adx_stream_init', '_kosdec_adx_decode'}
+            forbidden = {'_SD_vInitializeFileHandler', '__iDecodeLPCM', '__vLoadBGMFileToEE',
+                         '__vDecodeLPCMThenSendToIOP'}
+            if required - names or forbidden & names:
+                raise ValueError(f'native BGM: missing {sorted(required-names)}, legacy {sorted(forbidden & names)}')
         if movie and status == 0:
             names = {line.split()[-1] for line in run([tool('nm'), '--defined-only', image]).splitlines()
                      if line.strip()}
             forbidden = {'___wrap_kosdec_sfd_audio_stream_start', '___wrap_sfd_audio_stream_has_prefill',
                          '_movieFileNames', '_movie_play', '_readMpeg', '_viBufAddDMA',
                          '_audioDecSendToIOP', '_sceMpegGetPicture', '_sceMpegInit'}
-            if '_dotr_movie_play_id' not in names or names & forbidden:
-                raise ValueError(f'native movie entry missing or Sony movie symbols linked: {sorted(names & forbidden)}')
+            required = {'_dotr_movie_play_id', '_kosdec_sfd_system_service_playback'}
+            if required - names or names & forbidden:
+                raise ValueError(f'native movie: missing {sorted(required-names)}, legacy {sorted(names & forbidden)}')
         if split and status == 0:
             symbols = run([tool('nm'),'-g','--defined-only',image])
             if re.search(r"(?m)\b_dotr_play_[bcm][0-9]{3}$",symbols):

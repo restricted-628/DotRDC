@@ -65,6 +65,7 @@ def run():
                         help="explicit verified inputs for the native title and loading draw")
     parser.add_argument("--adx-bgm",nargs=3,type=Path,metavar=("ACX_SOURCE","ADX_ARCHIVE","ACX_ARCHIVE"),
                         help="use the native music backend with these explicit SH-4 addon inputs")
+    parser.add_argument("--bgm-volumes", type=Path, help="staged BGM directory for native cue admission")
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
@@ -81,6 +82,8 @@ def run():
     parser.add_argument("--effect-modules", type=Path,
                         help="bind verified numeric overlay tables from your original modules")
     args = parser.parse_args()
+    if bool(args.adx_bgm) != bool(args.bgm_volumes):
+        parser.error("--adx-bgm and --bgm-volumes must be selected together")
     if args.stock_overlay_pilot and not (args.sections and args.kos_base and args.effect_modules):
         parser.error("--stock-overlay-pilot requires --sections, --kos-base and --effect-modules")
     if args.shared_overlay_window and not (args.stock_overlay_pilot and args.sectl_afs):
@@ -215,11 +218,17 @@ def run():
             native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl,
                                    ROOT / "dreamcast/storage/sectl_archive.c", reader,
                                    ROOT / "dreamcast/storage/archive_directory.c", dest / "archive_directory.o"))
+        if music:
+            from bgm_volumes import emit as index_bgm
+            native_scene["disc_asset_sha256"].update(index_bgm(acx, args.bgm_volumes, dest))
+            native_sources.extend((ROOT/"dreamcast/bgm_volumes.py", dest/"bgm_volumes.generated.h",
+                                   ROOT/"dreamcast/platform/bgm_member.h"))
         backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
         backends += (("kos_bgm",) if music else ()) + (("kos_movie",) if movie else ()) + media_workers
         for backend in backends:
             media_backend = backend in (*media_workers, "kos_bgm", "kos_movie")
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
+                            *(["-I"+str(dest)] if backend=="kos_bgm" else []),
                             *(["-DDOTR_DC_VMU_FILE_PICKER"]
                               if args.vmu_file_picker and backend == "kos_display" else []),
                             *((monster_flags or ["-DDOTR_DC_FLYCAST_BANK_REUSE"])

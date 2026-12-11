@@ -1,12 +1,13 @@
 /* Real game sound lifecycle and queues. Controlled file, bank, voice and
  * music services; no SIF DMA submit/status or IOP RPC symbol is supplied. */
 #include "common.h"
+#include <stddef.h>
 #include "dreamcast/sfx_device.h"
 #include "dreamcast/bgm.h"
 s32 *g_SDValue,g_SDBuffer;
 _Alignas(32) u8 dotr_sd_work[0x2a80+32];
 static volatile unsigned cases,failures;
-static int file_ok,device_ok,init_calls,bgm_stop_ok,clear_ok,clear_calls;
+static int device_ok,init_calls,bgm_stop_ok,clear_ok,clear_calls;
 static int file_calls,voice_ticks,bgm_ticks,bgm_polls,levels,resumes;
 static int probes,has_env,errors,unexpected;
 static void check(int ok) { ++cases; failures+=!ok; }
@@ -22,20 +23,24 @@ s32 func_0019B648(char *dst,const char *fmt,...) {
     __builtin_memcpy(dst,"env00023.env",13); return 12;
 }
 unsigned char *dotr_disc_env(const char *k) {
-    return !__builtin_strcmp(k,"SDDIR")?(unsigned char *)"SOUND":NULL;
+    (void)k; ++unexpected; return NULL;
 }
-int snd_init(void) { ++init_calls; return device_ok?0:-1; }
+int snd_stream_init_ex(int channels, size_t bytes) {
+    ++init_calls; unexpected+=channels!=2 || bytes!=16384; return device_ok?0:-1;
+}
 s32 SDFS_ReadToEEBlock(s32 f,s32 dst,s32 off,s32 len) {
     ++file_calls;
     unexpected+=!f || dst!=(s32)(g_SDValue+0x84) || off || len!=4096;
-    return file_ok;
+    return 0;
 }
 s32 SDFS_ReadToEE(s32 f,s32 dst,s32 off,s32 len) { ++unexpected;return -1; }
 s32 SDFS_IsUsingNow(void) { return 0; }
 void dotr_bgm_source_level(int a,int b) { levels++; unexpected+=a!=128 || b!=128; }
 void dotr_bgm_suspend(int a) { resumes++; unexpected+=a!=0; }
-void dotr_bgm_watch(int *w) { ++bgm_polls; unexpected+=w!=g_SDValue; }
 void dotr_bgm_vblank(int *w) { ++bgm_ticks; w[0x7b]=23000; }
+void dotr_bgm_watch(int *w) { ++bgm_polls; unexpected+=w!=g_SDValue; dotr_bgm_vblank(w); }
+int dotr_bgm_has_cue(int id) { return id==2; }
+void dotr_bgm_fade(int step,int up) { (void)step; (void)up; }
 int dotr_bgm_stop(void) { return bgm_stop_ok?0:-1; }
 int dotr_sfx_watch(void) { ++voice_ticks; return 1; }
 int dotr_sfx_device_clear(void) { ++clear_calls; return clear_ok; }
@@ -56,12 +61,16 @@ int printf(const char *fmt,...) {
 }
 __attribute__((noinline)) int dotr_native_result(void) { return failures!=0; }
 int main(void) {
-    SzSound_Init(); check(!SzSound_IsStandby() && !init_calls && file_calls==1);
-    file_ok=1; SzSound_Init(); check(!SzSound_IsStandby() && init_calls==1 && !resumes);
+    SzSound_Init(); check(!SzSound_IsStandby() && init_calls==1 && file_calls==0);
+    SzSound_Init(); check(!SzSound_IsStandby() && init_calls==2 && !resumes);
     device_ok=1; SzSound_Init();
-    check(SzSound_IsStandby() && init_calls==2 && file_calls==3 && resumes==1 && levels==1);
+    check(SzSound_IsStandby() && init_calls==3 && !file_calls && resumes==1 && levels==1);
     check(g_SDValue[0]==0xf1 && g_SDValue[1]==14 && !g_SDValue[5] && g_SDValue[0x7a]==-1);
-    SzSound_Init(); check(file_calls==3 && init_calls==2);
+    SzSound_Init(); check(!file_calls && init_calls==3);
+    check(!SzSound_PlayBGM(1,0) && !SzSound_PlayBGM(1,1) && !SzSound_IsLoadingBGM());
+    check(SzSound_PlayBGM(2,0) && g_SDValue[0x892]==2 && SzSound_IsLoadingBGM());
+    check(!SzSound_PlayBGM(1,1) && g_SDValue[0x892]==2 && g_SDValue[0x7f]==1);
+    check(SzSound_PlayBGM(0x23a7,1) && g_SDValue[0x892]==0x23a7);
     g_SDValue[0x2208/4]=1; g_SDValue[0x2218/4]=23;
     SzSound_VSync();
     check(voice_ticks==1 && bgm_ticks==1 && bgm_polls==1 && g_SDValue[0x7b]==23000);

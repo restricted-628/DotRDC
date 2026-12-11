@@ -4,6 +4,7 @@
  * Stop joins the producer before closing the archive. A played slot is not
  * reclaimable simply because the software stop succeeded. */
 void dotr_bgm_watch(int *work);
+int dotr_bgm_has_cue(int id);
 int dotr_bgm_stop(void);
 void dotr_bgm_fade(int step, int up);
 void dotr_bgm_source_level(int target, int slew);

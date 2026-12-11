@@ -20,7 +20,7 @@ void SD_InitializeDevice(void) {
     if (!(g_SDValue[0] & 1)) {
 #ifdef DOTR_DREAMCAST
         /* Fail before publishing a device command or a ready flag. */
-#ifndef DOTR_SOUND_EFFECTS_ONLY
+#if !defined(DOTR_SOUND_EFFECTS_ONLY) && !defined(DOTR_DC_ADX_BGM)
         if(!SD_vInitializeFileHandler()) return;
 #endif
         if(!SDRPC_Init()) return;
@@ -167,6 +167,10 @@ s32 SD_BGMPreLoad(s32 bgm, s32 mode) {
     if (g_SDValue == NULL || g_SDBuffer == 0) {
         return 0;
     }
+#ifdef DOTR_DC_ADX_BGM
+    if (!(g_SDValue[1] & 2) || !(g_SDValue[0] & 1)) return 0;
+    return mode ? SD_iPlayBGMByAutoDMA(bgm) : SD_iPreparePreBlockOnIOP(bgm);
+#else
     if (!(g_SDValue[1] & 2)) {
         return 1;
     }
@@ -178,6 +182,7 @@ s32 SD_BGMPreLoad(s32 bgm, s32 mode) {
         }
     }
     return 1;
+#endif
 }
 
 /* Whether the sound driver is still reading from the disc. */

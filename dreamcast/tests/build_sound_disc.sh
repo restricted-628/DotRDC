@@ -46,6 +46,7 @@ if [ -n "${DOTR_BGM_FAMILY_DIR:-}" ]; then
     set -- "$@" -DDOTR_DC_ADX_BGM "-DDOTR_TEST_BGM_ID=${DOTR_TEST_BGM_ID:-2}"
     mkdir "$out/files/BGM"
     cp "$DOTR_BGM_FAMILY_DIR/$family" "$out/files/BGM/"
+    python3 -B dreamcast/bgm_volumes.py "${DOTR_ACX_SOURCE:?}" "$out/files/BGM" "$out"
 fi
 "$cc" "$@" -Dmain=dotr_game_main -c src/core/main.c -o "$out/boot.o"
 for source in "$out"/card.c "$out"/screen.S "$out"/disc.c src/sound/sd.c src/sound/sd_queue.c \
@@ -58,7 +59,7 @@ kos-cc -O2 -std=gnu17 -ffunction-sections -Iinclude -c dreamcast/platform/kos_di
 set --
 if [ -n "${DOTR_BGM_FAMILY_DIR:-}" ]; then
     kos-cc -O2 -std=gnu17 -ffunction-sections -Iinclude -I"$KOS_BASE/addons/libkosdec/libADX/include" \
-        -I"${DOTR_ACX_SOURCE:?}/include" -c dreamcast/platform/kos_bgm.c -o "$out/kos_bgm.o"
+        -I"$out" -I"${DOTR_ACX_SOURCE:?}/include" -c dreamcast/platform/kos_bgm.c -o "$out/kos_bgm.o"
     set -- "${DOTR_ADX_ARCHIVE:?}" "${DOTR_ACX_ARCHIVE:?}"
     if [ -n "${DOTR_BGM_SND_IFACE:-}" ]; then set -- "$DOTR_BGM_SND_IFACE" "$@"; fi
 fi

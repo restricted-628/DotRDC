@@ -6,8 +6,8 @@
 #include "dreamcast/movie.h"
 #include "dreamcast/sfx_device.h"
 
-enum { CONTROL_BYTES = 0x2a80, AREA_BYTES = 0x1a4280 };
-extern u8 dotr_sd_work[AREA_BYTES];
+#include "dreamcast/sound_work.h"
+enum { CONTROL_BYTES = DOTR_SD_CONTROL_BYTES, AREA_BYTES = DOTR_SD_WORK_BYTES };
 s32 *g_SDValue, g_SDBuffer;
 u8 soundState[12], D_002D0930[] = "SDDIR", D_002B9090[] = "env%05d.env";
 char s_szReadPCMListAtFirst[] = "PCM.LST";
@@ -44,12 +44,13 @@ s32 SDFS_ReadToEE(s32 file, s32 dst, s32 off, s32 bytes) {
 }
 
 s32 SDFS_IsUsingNow(void) { return 0; }
-int snd_init(void) { return 0; }
+int snd_stream_init_ex(int channels, size_t bytes) { check(channels==2 && bytes==16384); return 0; }
 void dotr_bgm_source_level(int a, int b) { (void)a; (void)b; }
 void dotr_bgm_fade(int step, int up) { (void)step; (void)up; }
 void dotr_bgm_suspend(int pause) { suspended = pause; }
 void dotr_bgm_vblank(int *work) { check(work == g_SDValue); }
 
+int dotr_bgm_has_cue(int id) { return id == 7; }
 void dotr_bgm_watch(int *work) {
     if (work[0x7f] == 3 && work[0x79] == 100 && work[0x892] == 7) {
         bgm = 1;
@@ -91,6 +92,13 @@ int dotr_sfx_device_clear(void) {
     return 1;
 }
 
+int dotr_sfx_device_busy(void) { return loading; }
+int dotr_sfx_device_reselect(unsigned slot,int group,unsigned member) {
+    return !member && dotr_sfx_device_ready(slot,group);
+}
+int dotr_sfx_quiesce(void) { lent=0; return 0; }
+int dotr_file_movie_enter(void) { queued_io=0; return 0; }
+void dotr_file_movie_leave(void) {}
 int dotr_sfx_watch(void) { return 1; }
 
 int dotr_sfx_play(unsigned bank_id, unsigned cue, unsigned second, unsigned volume,
@@ -168,9 +176,9 @@ int main(void) {
     check(bgm && loading && !bank && !SzSound_PlaySE(0, 4));
     SzSound_VSync();
     check(bgm && bank);
-    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_US.PSS", 1, 1) == 0);
-    check(movie_calls == 1 && movie_overlap[0] == 0 && stop_calls == 3 &&
-          device_clears == 1 && SzSound_IsStandby() && !suspended);
+    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_320.SFD", 1, 1) == 0);
+    check(movie_calls == 1 && movie_overlap[0] == 6 && stop_calls == 1 &&
+          !device_clears && SzSound_IsStandby() && !suspended);
 
     check(SzSound_PlayBGM(7, 1) && SzSound_TransferSEGrp(0, 0, 0));
     SzSound_VSync();
@@ -179,13 +187,13 @@ int main(void) {
 
     queued_io = 2;
     hold_bgm = 1;
-    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_US.PSS", 1, 1) == 0);
-    check(movie_calls == 2 && movie_overlap[1] == 7 && stop_calls == 5 &&
-          device_clears == 1 && SzSound_IsStandby() && !suspended);
+    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_320.SFD", 1, 1) < 0);
+    check(movie_calls == 1 && bgm && stop_calls == 2 &&
+          !device_clears && SzSound_IsStandby() && !suspended);
 
     hold_bgm = 0;
-    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_US.PSS", 1, 1) == 0);
-    check(movie_calls == 3 && movie_overlap[2] == 6 && !bgm && device_clears == 2 &&
+    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_320.SFD", 1, 1) == 0);
+    check(movie_calls == 2 && movie_overlap[1] == 6 && !bgm && !device_clears &&
           SzSound_IsStandby() && !suspended);
 
     for (unsigned i = 0; i < AREA_BYTES; ++i) {

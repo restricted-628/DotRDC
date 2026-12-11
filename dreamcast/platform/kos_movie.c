@@ -142,17 +142,8 @@ static int movie_decoder_allocate(struct movie_decoder_storage *storage,
     return 0;
 }
 
-static const char *movie_path(enum dotr_movie_id id) {
-    switch(id) {
-    case DOTR_MOVIE_OPENING: return "/cd/MOVIE/OPMV_320.SFD";
-    case DOTR_MOVIE_ENDING_A: return "/cd/MOVIE/EDMV_A5.SFD";
-    case DOTR_MOVIE_ENDING_C: return "/cd/MOVIE/EDMV_C5.SFD";
-    default: return NULL;
-    }
-}
-
 int dotr_movie_play_id(enum dotr_movie_id id,int audio,int allow_skip,bool use_indexed_decoder) {
-    const char *file=movie_path(id);
+    const char *file=dotr_movie_path(id);
     if(!file) { errno=EINVAL; return -1; }
     struct movie_decoder_storage decoder={0};
     struct kosdec_sfd_title_storage area={0};

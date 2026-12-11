@@ -6,6 +6,7 @@
 #endif
 
 /* Decodes the music block in buffer `buf` (LPCM) for the IOP. */
+#ifndef DOTR_DC_ADX_BGM
 s32 _iDecodeLPCM(s32 buf) {
     s16 left;
     s16 *src;
@@ -54,12 +55,15 @@ s32 _iDecodeLPCM(s32 buf) {
     return buf;
 }
 
+#endif
+
 /* The sound driver's status word. */
 s32 SD_iGetSDStatus(void) {
     return *g_SDValue;
 }
 
 /* Reads the sound driver's file table from the disc. */
+#ifndef DOTR_DC_ADX_BGM
 #ifdef DOTR_DREAMCAST
 s32 SD_vInitializeFileHandler(void) {
     return g_SDValue && SDFS_ReadToEEBlock((s32)s_szReadPCMListAtFirst,
@@ -246,6 +250,8 @@ void _vDecodeLPCMThenSendToIOP(s32 buf) {
     g_SDValue[0x1D8 / 4] = 1 - g_SDValue[0x1D8 / 4];
 }
 
+#endif
+
 /* Keeps the streamed music fed: loads and decodes the next blocks, restarts the stream when it stops. */
 void SD_vAutoDMASequentialWatchDog(void) {
 #ifdef DOTR_DC_ADX_BGM
@@ -420,6 +426,7 @@ void SD_vInitializeAutoDMA(void) {
 }
 
 /* The music block entry (of 256) holding `value`, or -1. */
+#ifndef DOTR_DC_ADX_BGM
 static inline s32 find_0010B3C0(s32 *base, s32 value) {
     u8 *entry;
     s32 i;
@@ -432,13 +439,19 @@ static inline s32 find_0010B3C0(s32 *base, s32 value) {
     return -1;
 }
 
+#endif
+
 /* Sends the first block of music `bgm` to the IOP ahead of play. */
 s32 SD_iPreparePreBlockOnIOP(s32 bgm) {
     if (!(g_SDValue[1] & 2)) {
         return 0;
     }
 
+#ifdef DOTR_DC_ADX_BGM
+    if (!dotr_bgm_has_cue(bgm)) {
+#else
     if (find_0010B3C0(g_SDValue, bgm) < 0) {
+#endif
         if (bgm != 0x23A7) {
             return 0;
         }
@@ -453,6 +466,7 @@ s32 SD_iPreparePreBlockOnIOP(s32 bgm) {
 }
 
 /* The music-file table entry with id `id`, or -1. */
+#ifndef DOTR_DC_ADX_BGM
 static inline s32 find_0010B490(s32 id) {
     s32 *entry;
     s32 i;
@@ -470,19 +484,27 @@ static inline s32 find_0010B490(s32 id) {
     return -1;
 }
 
+#endif
+
 /* Starts music `bgm` streaming by automatic DMA. */
 s32 SD_iPlayBGMByAutoDMA(s32 bgm) {
+#ifndef DOTR_DC_ADX_BGM
     s32 i;
+#endif
     s32 current;
 
     if ((g_SDValue[1] & 2) == 0) {
         return 0;
     }
 
+#ifdef DOTR_DC_ADX_BGM
+    if (!dotr_bgm_has_cue(bgm) && bgm != 0x23A7) return 0;
+#else
     i = find_0010B490(bgm);
     if (i < 0 && bgm != 0x23A7) {
         return 0;
     }
+#endif
 
     g_SDValue[0x892] = bgm;
     current = g_SDValue[0x77];
@@ -515,12 +537,18 @@ s32 SD_iPlayBGMByAutoDMA(s32 bgm) {
     }
 
     if ((g_SDValue[1] & 2) != 0) {
+#ifndef DOTR_DC_ADX_BGM
         s32 j;
+#endif
 
         SD_BGMFadeOut(0x100);
         g_SDValue[0x892] = bgm;
+#ifndef DOTR_DC_ADX_BGM
         j = find_0010B490(bgm);
         if (j >= 0 || bgm == 0x23A7) {
+#else
+        {
+#endif
             g_SDValue[0x7F] = 1;
             g_SDValue[0x79] = 0x64;
             g_SDValue[0] |= 0x2000;

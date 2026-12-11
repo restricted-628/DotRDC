@@ -1,5 +1,4 @@
-/* Native backend for the game's prepare / staged START path. The retail
- * work area remains the authority on track ID, frame count and loop bounds. */
+/* The game requests a cue. ACX owns membership; ADX owns sample geometry. */
 #include <kos/fs.h>
 #include <kos/timer.h>
 #include <kosdec/acx.h>
@@ -13,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "dreamcast/bgm.h"
+#include "bgm_member.h"
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 #ifndef DOTR_DC_BGM_CHECKED_RESTART
 #error The borrowed BGM producer requires checked ordinary restart
@@ -269,8 +269,18 @@ static int checked_prepare(const struct kosdec_adx_player_config *config) {
     return kosdec_adx_player_start(&music.player);
 }
 #endif
-static int prepare(int id,const int *row) {
-    char path[32]; uint8_t header[64]; size_t used;
+int dotr_bgm_has_cue(int id) {
+    static const struct { uint16_t family, count; } volumes[] = {
+#include "bgm_volumes.generated.h"
+    };
+    if(id < 0 || id == 0x23a7) return 0;
+    for(size_t i=0;i<sizeof(volumes)/sizeof(*volumes);++i)
+        if(volumes[i].family == id%1000) return id/1000 < volumes[i].count;
+    return 0;
+}
+
+static int prepare(int id) {
+    char path[32];
     struct kosdec_adx_info info;
     if(music.bound) { errno=EBUSY; return -1; }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
@@ -283,8 +293,7 @@ static int prepare(int id,const int *row) {
      * until a qualified restart can use the same handle and ARAM. */
     if(music.retained_output) { errno=ENOTSUP; return -1; }
 #endif
-    if(id<0 || !row || row[0]<=0 || row[0]%4 || row[2]<0 ||
-       row[3]<row[2] || row[3]>row[0]/4) {
+    if(!dotr_bgm_has_cue(id)) {
         errno=EINVAL;return -1;
     }
     snprintf(path,sizeof path,"/cd/BGM/F%04d.ACX",id%1000);
@@ -295,14 +304,14 @@ static int prepare(int id,const int *row) {
     if(bytes==0 || (uint64_t)bytes>UINT32_MAX) goto invalid;
     music.bytes=bytes; music.valid=0;
     if(kosdec_acx_open(&music.archive,read_archive,NULL,bytes)!=KOSDEC_ACX_OK ||
-       kosdec_acx_get(&music.archive,id/1000,&music.member)!=KOSDEC_ACX_OK ||
-       kosdec_acx_read(&music.member,0,header,sizeof header,&used)!=KOSDEC_ACX_OK ||
-       kosdec_adx_probe_header(header,used,&info)!=KOSDEC_ADX_DONE) goto invalid;
-    unsigned prefix=row[3] ? (-(unsigned)row[2])%32 : 0;
-    if(info.channels!=2 || info.sample_rate!=24000 || info.inserted_frames!=prefix ||
-       info.total_frames!=prefix+(unsigned)row[0]/4 || info.loop.present!=(row[3]!=0) ||
-       (row[3] && (info.loop.start_frame!=prefix+row[2] || info.loop.end_frame!=prefix+row[3])))
-        goto invalid;
+       kosdec_acx_get(&music.archive,id/1000,&music.member)!=KOSDEC_ACX_OK) goto invalid;
+    int meta=dotr_bgm_member_info(&music.member,&info);
+    if(meta<0) { errno=-meta; goto close_fd; }
+    const unsigned prefix=info.inserted_frames;
+#ifdef DOTR_DC_BGM_CHECKED_RESTART
+    /* This profile retains a stereo AICA output across cue changes. */
+    if(info.channels!=2) { errno=ENOTSUP; goto close_fd; }
+#endif
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     if(dotr_media_bind(borrowed.executor,DOTR_MEDIA_ADX,produce_bgm,&music.player,
                        &borrowed.generation)<0)
@@ -322,8 +331,9 @@ static int prepare(int id,const int *row) {
      * prefix only once before publishing PCM, preserving its predictor state. */
     for(unsigned left=prefix;left;) {
         int16_t tmp[64];
-        struct kosdec_adx_stream_result r=kosdec_adx_stream_read(&music.stream,tmp,left);
-        if(r.status!=KOSDEC_ADX_MORE || r.frames>left) goto invalid;
+        unsigned chunk=left<32?left:32;
+        struct kosdec_adx_stream_result r=kosdec_adx_stream_read(&music.stream,tmp,chunk);
+        if(r.status!=KOSDEC_ADX_MORE || r.frames>chunk) goto invalid;
         left-=r.frames;
     }
 #endif
@@ -384,7 +394,7 @@ static void fail_cue(int *w, int track, int error) {
 }
 
 void dotr_bgm_watch(int *w) {
-    if(!w || !(w[1]&2) || (w[0]&0x70)!=0x70) return;
+    if(!w || !(w[1]&2) || !(w[0]&1)) return;
     if(music.stop_pending) {
         if(w[0]&0x2000) fail_cue(w,w[0x892],music.status.error);
         return;
@@ -423,9 +433,7 @@ void dotr_bgm_watch(int *w) {
             w[0x79]=w[0x7f]=0;
             return;
         }
-        int *row=NULL;
-        for(unsigned i=0;i<256;i++) if(w[0x85+4*i]==track) {row=w+0x84+4*i;break;}
-        if(prepare(track,row)<0) {
+        if(prepare(track)<0) {
             fail_cue(w,track,errno);
             return;
         }
