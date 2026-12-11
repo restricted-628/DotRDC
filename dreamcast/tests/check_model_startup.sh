@@ -63,6 +63,20 @@ fi
     -ex 'break *main' -ex 'break *dotr_model_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/sim.log" 2>&1
 grep -Ex 'cases=[1-9][0-9]+ failures=0' "$out/sim.log"
+# Route the actual game loader into a recording queue. Keep its packed
+# completion body; replace only mesh cleanup/bind and the loose callback.
+mkdir "$out/routes"
+"$cc" "$@" -DDOTR_DREAMCAST_PRACTICE_ACTORS -c src/battle/szmodel.c -o "$out/routes/szmodel.o"
+"$cc" "$@" -c dreamcast/tests/model_file_routes.c -o "$out/routes/test.o"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
+    -Wl,--defsym,_lSzModel_FreeModel=_test_free_model,--defsym,_lSzModel_Clean=_test_no_bind \
+    -Wl,--defsym,_lSzModel_BindModelByAddr=_test_no_bind,--defsym,_lSzModel_LoadModelCB=_test_no_bind \
+    "$out/routes/test.o" "$out/routes/szmodel.o" "$out/resident.S.o" "$out/ids.S.o" \
+    "$out/szduel_state.c.o" -lc -lgcc -lnosys -o "$out/routes/test.elf"
+"${cc%gcc}gdb" -nx -q -batch "$out/routes/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+    -ex 'break *main' -ex 'break *routes_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'printf "model routes: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/sim.log" 2>&1
+grep -Ex 'model routes: cases=[1-9][0-9]+ failures=0' "$out/routes/sim.log"
 if [ -n "$mkdc" ]; then
     "$cc" "$@" -DDOTR_MODEL_DISC -c dreamcast/tests/model_startup.c -o "$out/disc.o"
     "$cc" "$@" -c src/system/szmem.c -o "$out/szmem.o"

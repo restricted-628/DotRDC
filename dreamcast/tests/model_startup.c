@@ -2,10 +2,10 @@
  * their boundary; no unit/board, disk or renderer is simulated by these hooks. */
 #include "common.h"
 #include "battle/model_pack_dc.h"
-extern int modelUsePackedFiles,motionBlurMode;
+extern int motionBlurMode;
 extern u8 motionBlurs[],gMain_ModelData[];
 extern Obj_0031ABB0 *D_0031ABB0_1e90b0[];
-static unsigned cases, failures, duel_calls, pack;
+static unsigned cases, failures, duel_calls;
 static u8 *merge_data;
 static int merge_test, merge_frees, merge_binds;
 static void check(int v) { cases++; failures+=!v; }
@@ -38,10 +38,6 @@ s32 ExSortPrim_Pipe(s32 c,s32 p,s32 ot,s32 z) {
     return advance(c,step==5 && !ot && !z);
 }
 #endif
-unsigned char *dotr_disc_env(const char *s) {
-    return ((pack==1&&!__builtin_strcmp(s,"PACK"))||
-            (pack==2&&!__builtin_strcmp(s,"PACKALL")))?(u8 *)"0":NULL;
-}
 #ifndef DOTR_MODEL_DISC
 static u8 heap[84][0x210] __attribute__((aligned(16)));
 static int allocated,freed,limit;
@@ -178,11 +174,11 @@ int main(void) {
     int end=lSzModel_Draw_DefFunc(next);
     check(step==8 && end==0x340 && end==next);
 #endif
-    for(pack=0;pack<3;pack++) {
+    {
         __builtin_memset(modelSlots,0xff,84*4);
         __builtin_memset(motionBlurs,0xa5,32*0x70);
-        modelUsePackedFiles=77;motionBlurMode=9;
-        check(SzModel_Init()==1 && !motionBlurMode && modelUsePackedFiles==(pack?1:77));
+        motionBlurMode=9;
+        check(SzModel_Init()==1 && !motionBlurMode);
         unsigned bad=0;
         for(int i=0;i<84;i++)bad+=modelSlots[i]!=0;
         for(int i=0;i<32;i++) for(int j=0;j<0x70;j++)

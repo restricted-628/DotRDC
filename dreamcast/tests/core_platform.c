@@ -16,8 +16,8 @@ static void advance_to(uint64_t us) {
     now.ticks = ((us % 1000000)*1000+79)/80;
 }
 int setenv(const char *key,const char *value,int replace) {
-    static const char *const keys[]={"HOME","DBDIR","SDDIR","MENU","PACKALL"};
-    CHECK(calls<5 && !strcmp(key,keys[calls]) && replace==1);
+    static const char *const keys[]={"HOME","DBDIR","SDDIR","MENU"};
+    CHECK(calls<4 && !strcmp(key,keys[calls]) && replace==1);
     CHECK(!strcmp(value,calls<3?".":"ENABLE"));
     return calls++==refuse ? -1 : 0;
 }
@@ -41,10 +41,10 @@ int main(void) {
     CHECK(dotr_game_elapsed_us()==UINT64_C(5000000000) && dotr_ai_time_expired());
     dotr_game_clock_start();
     CHECK(!dotr_ai_time_expired() && dotr_game_frame_ticks()==1);
-    for(refuse=0;refuse<=5;refuse++) {
+    for(refuse=0;refuse<=4;refuse++) {
         calls=0;
-        CHECK((dotr_game_start_environment()==0)==(refuse==5));
-        CHECK(calls==(refuse<5?refuse+1:5));
+        CHECK((dotr_game_start_environment()==0)==(refuse==4));
+        CHECK(calls==(refuse<4?refuse+1:4));
     }
     core_result(); return !!failures;
 }

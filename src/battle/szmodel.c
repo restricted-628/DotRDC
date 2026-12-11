@@ -23,13 +23,9 @@
 #define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
     dotr_file_queue_model((const char *)(path),owner,(void *)(addr),size,offset,length,cb,(s32)(arg))
 #define MODEL_READ(owner,path,addr,size,cb,arg) MODEL_RANGE(owner,path,addr,size,0,-1,cb,arg)
-#define MODEL_ENV(key) dotr_disc_env((const char *)(key))
 #define MODEL_FILE_ENV(key) ((char *)SzFile_GetEnv((s32)(key)))
 #define MODEL_FREE_PTR(p) SzMem_Free((s32)(p))
 #define MODEL_EE_DECL(...)
-/* Packed reads use the existing request-owned allocation path. EE staging
- * addresses are not writable Dreamcast RAM. */
-#define MODEL_PACK_DEST(ee_addr) 0
 #else
 #define MODEL_READ SzFile_ReadRequest
 #define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
@@ -56,9 +52,11 @@ typedef struct Entry_001E7A60 {
 extern Entry_001E7A60 motionBlurs[]; /* original: gSzModel_aBlur */
 #endif
 extern s32 motionBlurMode; /* original: gSzModel_nBlurMode */
+#ifndef DOTR_DREAMCAST
 extern s32 modelUsePackedFiles; /* original: gSzModel_fPacking */
 extern u8 D_002CF9D0[];
 extern u8 D_002CF9D5[];
+#endif
 
 /* Clears the 84 model slots, the blur and packing settings. */
 s32 SzModel_Init(void) {
@@ -82,9 +80,11 @@ s32 SzModel_Init(void) {
     }
 #endif
     motionBlurMode = 0;
+#ifndef DOTR_DREAMCAST
     if (MODEL_ENV(D_002CF9D0) != NULL || MODEL_ENV(D_002CF9D5) != NULL) {
         modelUsePackedFiles = 1;
     }
+#endif
     return 1;
 }
 
@@ -341,7 +341,9 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     Table_001E7F70 counts;
     Table_001E7F70 starts;
     u8 *path;
+#ifndef DOTR_DREAMCAST
     u8 name[128];
+#endif
 #ifdef DOTR_DREAMCAST
     extern const File_001E7F70 dotr_model_groups[7];
     const File_001E7F70 *info;
@@ -396,11 +398,12 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     info = &modelGroupInfo[group];
 #endif
     file = info->file;
-    path = name;
 #ifdef DOTR_DREAMCAST
-    if (!title_state)
-#endif
+    path = (u8 *)"DATA/MODEL.MRG";
+#else
+    path = name;
     func_0019B648(path, D_002CF9DD, (s32)SzFile_GetEnv((s32)D_002CF9F0));
+#endif
     if (4 != group) {
         if (SzText_GetItem(0, 0) != NULL) {
             SzText_Free(0, 0);
@@ -820,17 +823,26 @@ extern u8 D_002CFA0A[];
 extern u8 D_002CFA17[];
 extern u8 D_002CFA1D[];
 
+#ifdef DOTR_DREAMCAST
+#include "model_file_dc.inc"
+#endif
+
 /* Loads model `number` of `kind` into slot `index` (`packed` reads it from the packed file). */
 s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
+#ifndef DOTR_DREAMCAST
     u8 format[128];
     u8 path[128];
     Table_001E8780 slots;
     Table_001E8780 starts;
+#endif
     Fields_001E8780 *obj;
+#ifndef DOTR_DREAMCAST
     s32 slot;
     s32 base;
     u8 *root;
+#endif
     s32 value;
+#ifndef DOTR_DREAMCAST
     s32 id;
     s32 group;
     s32 index;
@@ -840,6 +852,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
     s32 leader;
     s32 kind;
     s32 tableIndex;
+#endif
 
     MODEL_EE_DECL(extern void func_0019B648();)
 
@@ -866,6 +879,9 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         return status == 0 || status == -EAGAIN;
     }
 #endif
+#ifdef DOTR_DREAMCAST
+    if ((unsigned)(modelKind < 0 ? obj->kind : modelKind) >= 9) return 0;
+#endif
     obj->state = -1;
     if (modelKind >= 0) {
         obj->kind = modelKind;
@@ -879,6 +895,9 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
     if (value < 0 || value >= gSzModel_awIgnore[obj->kind]) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    return load_model_file(slotIndex, obj->kind, value, packed);
+#else
     base = modelFolderNames[obj->kind];
     if (packed != 0 && modelUsePackedFiles != 0) {
         if (MODEL_ENV((s32)D_002CF9D5) != NULL) {
@@ -906,17 +925,9 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
                     id = SzDuel_Xax2New(value);
                 }
                 if (id < 0x2AB) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
-                    const int claim = SzGame_GetMode(1) == 1 ?
-                        dotr_practice_actor_game_claim(slotIndex, obj->kind, value, id) : -ENOENT;
-                    if (claim != -ENOENT)
-                        return claim >= 0;
-#endif
                     slot = obj->kind - 4;
-#ifndef DOTR_DREAMCAST
                     slots = D_00292F20;
                     starts = D_00292F30;
-#endif
                     func_0019B648(path, D_002CF9F5, root);
                     if (lSzModel_LoadModelPack(slotIndex, path, MODEL_PACK_DEST(starts.values[slot] + ((slotIndex - slots.values[slot]) << 20)), 0x100000, id << 20, 0x100000)) {
                         return 1;
@@ -951,6 +962,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         }
     }
     return 1;
+#endif
 }
 
 struct DotrModelLoadHeader {
@@ -4749,6 +4761,9 @@ s32 lSzModel_LoadModel(s32 index, void *path) {
     if (MODEL_READ(index, path, 0, -1, lSzModel_LoadModelCB, index) != 0) {
         ((Flags_001EFF70 *)&obj->lv[0x2C])->pending = 1;
     }
+#ifdef DOTR_DREAMCAST
+    else return 0; /* The queue retained neither the path nor a callback. */
+#endif
     return 1;
 }
 
@@ -4781,6 +4796,9 @@ s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 off
     if (MODEL_RANGE(index,path,address,size,offset,readSize,lSzModel_LoadModelPackCB,index) != 0) {
         obj->bit3 = 1;
     }
+#ifdef DOTR_DREAMCAST
+    else return 0;
+#endif
     return 1;
 }
 
@@ -4925,9 +4943,16 @@ void lSzModel_LoadModelPackCB(s32 request, s32 ok) {
         }
 #endif
         if (ok == 0) {
+#ifdef DOTR_DREAMCAST
+            if (!model_file_name((char *)path, sizeof(path), obj->kind, obj->value, 0)) {
+                obj->busy = 0;
+                return;
+            }
+#else
             base = modelFolderNames[obj->kind];
             func_0019B648(format, D_002CFA1D, SzFile_GetEnv((s32)D_002CFA17), base, base);
             func_0019B648(path, format, obj->value, obj->value);
+#endif
             obj->loaded = 1;
             request = MODEL_READ(index, path, 0, -1, lSzModel_LoadModelCB, index);
             obj->busy = (request != 0) ? 1 : 0;

@@ -1,0 +1,83 @@
+/* Real SzModel_Load, queue admission and rejected-pack callback. Only the
+ * transport, slot cleanup, mesh bind and practice owner are controlled. */
+#include "common.h"
+#include "dreamcast/file_disc.h"
+#include "dreamcast/practice_actor_game_bridge.h"
+#include <errno.h>
+
+extern s32 modelFileOffsets[];
+static _Alignas(16) u8 storage[0x210];
+static const char *wanted;
+static int size, offset, length, requests, refuse, mode, claim, owned, claims;
+static dotr_file_owned_complete_t complete;
+volatile unsigned cases, failures;
+#define CHECK(x) do { ++cases; if (!(x)) ++failures; } while (0)
+
+void *dotr_file_queue_model(const char *path,int owner,void *dst,int cap,int off,
+                            int bytes,dotr_file_owned_complete_t cb,int arg) {
+    ++requests;
+    CHECK(wanted && !__builtin_strcmp(path,wanted) && owner==30 && arg==30 && !dst);
+    CHECK(size==cap && offset==off && length==bytes && cb);
+    complete=cb;
+    return refuse ? NULL : storage;
+}
+s32 SzFile_DoRequestS(void) { CHECK(0); return 0; }
+void SzMem_Free(s32 p) { (void)p; CHECK(0); }
+s64 SzGame_GetMode(s32 i) { CHECK(i==1); return mode; }
+bool dotr_practice_actor_game_owns(int slot) { CHECK(slot==30); return owned; }
+int dotr_practice_actor_game_status(int slot) { CHECK(slot==30); return -EAGAIN; }
+int dotr_practice_actor_game_claim(int slot,int kind,int xax,int physical) {
+    ++claims; CHECK(slot==30 && kind==5 && xax==737 && physical==671); return claim;
+}
+s32 test_free_model(s32 slot) { CHECK(slot==30); return 1; }
+void test_no_bind(void) { CHECK(0); }
+
+static void expect(const char *path,int off,int bytes) {
+    storage[0x20c]=0; wanted=path; size=length=bytes; offset=off; requests=0;
+}
+__attribute__((noinline)) void routes_result(void) { __asm__ volatile(""); }
+int main(void) {
+    modelSlots[30]=(void *)storage;
+    static const char *const loose[]={"duel07/duel07.rh0","glass007/glass007.rh0",
+        "ring07/ring07.rh0","stage007/stage007.rh0","m007/m007.rh0","m007/m007.rh0",
+        "m007/m007.rh0","event007/event007.rh0","field07/field07.rh0"};
+    for (int k=0;k<9;++k) {
+        expect(loose[k],0,-1);
+        CHECK(SzModel_Load(30,k,7,0)==1 && requests==1 && (storage[0x20c]&8));
+    }
+    static const char *const pck[]={"duel07/duel07.pck",NULL,"ring07/ring07.pck",
+        "stage007/stage007.pck",NULL,NULL,NULL,"event007/event007.pck","field07/field07.pck"};
+    for (int k=0;k<9;++k) if (pck[k]) {
+        expect(pck[k],0,-1);
+        CHECK(SzModel_Load(30,k,7,1)==1 && requests==1);
+        u32 r[9]={0}; r[7]=30; /* I/O failure: queue retains original allocation */
+        expect(loose[k],0,-1);
+        complete(r,0);
+        CHECK(requests==1 && (storage[0x20c]&8));
+    }
+    for (int g=0;g<2;++g) for (int i=0;i<=21;++i) {
+        int row=(g?60:39)+i;
+        if (i==21) expect(NULL,0,0);
+        else expect("DATA/MODEL.MRG",modelFileOffsets[row],modelFileOffsets[row+1]-modelFileOffsets[row]);
+        CHECK(SzModel_Load(30,1,100*g+i,1)==(i<21) && requests==(i<21));
+    }
+    for (int k=4;k<=6;++k) for (int n=0;n<854;++n) {
+        unsigned id=AlternateCardIds[n];
+        int mapped=n==737 || (id<683 && id!=671);
+        if (n==737) id=671;
+        expect(mapped?"DATA/MONSTER.MRG":NULL,mapped?(int)(id<<20):0,0x100000);
+        CHECK(SzModel_Load(30,k,n,1)==mapped && requests==mapped);
+    }
+    mode=1; claim=-ENOENT; expect("DATA/MONSTER.MRG",671<<20,0x100000);
+    CHECK(SzModel_Load(30,5,737,1) && requests==1 && claims==1);
+    claim=0; expect(NULL,0,0);
+    CHECK(SzModel_Load(30,-1,-1,1) && !requests && claims==2);
+    claim=-EIO; CHECK(!SzModel_Load(30,-1,-1,1) && !requests && claims==3);
+    owned=1; CHECK(SzModel_Load(30,-1,-1,1) && !requests && claims==3);
+    CHECK(!SzModel_Load(30,4,737,1) && !requests);
+    owned=0; mode=0; refuse=1;
+    expect(loose[7],0,-1); CHECK(!SzModel_Load(30,7,7,0) && requests==1 && !(storage[0x20c]&8));
+    expect(pck[7],0,-1); CHECK(!SzModel_Load(30,7,7,1) && requests==1 && !(storage[0x20c]&8));
+    expect(NULL,0,0); CHECK(!SzModel_Load(30,9,1,1) && !requests);
+    routes_result(); return !!failures;
+}

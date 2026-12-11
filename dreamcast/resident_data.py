@@ -276,7 +276,7 @@ TABLES = (
     (0x2cf750, 'aCastleData', 37 * 12, ()),
     (0x2cf910, 'gSzModel_awIgnore', 9 * 2, ()),
     (0x2cf990, 'D_002CF990', 0x220, tuple((f'D_{addr:08X}', addr-0x2cf990)
-        for addr in (0x2cf9ac,0x2cf9bc,0x2cf9d0,0x2cf9d5,0x2cf9dd,0x2cf9f0,
+        for addr in (0x2cf9ac,0x2cf9bc,0x2cf9dd,0x2cf9f0,
                      0x2cf9f5,0x2cfa0a,0x2cfa17,0x2cfa1d,0x2cfa2a,0x2cfa30,
                      0x2cfa3a,0x2cfa3f,0x2cfa44,0x2cfa58,0x2cfa60,0x2cfa6c,
                      0x2cfa72,0x2cfa75,0x2cfaa2,0x2cfac2,0x2cfaf2,0x2cfb16,
@@ -337,7 +337,6 @@ BSS = (
         ('D_0031ABB0_b','D_0031ABB0_b_2','D_0031ABB0_b_3','D_0031ABB0_1e8bf0','D_0031ABB0_1e90b0'))),
     (0x31bb00, 'motionBlurMode', 4, (('D_0031BB00_1ef8a0',0),)),
     (0x31bb10, 'modelDrawCache', 4, ()),
-    (0x31bb18, 'modelUsePackedFiles', 4, ()),
     (0x31bb20, 'gSzModel_fRefLock', 4, ()),
     (0x31bb28, 'gSzModel_nRefLock', 4, ()),
     (0x31bb30, 'wAlphaMode', 2, ()),

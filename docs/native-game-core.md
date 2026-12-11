@@ -18,6 +18,10 @@ The RH2 registry reads the eight original texture archives by disc-relative path
 
 Controller input uses two native per-port records, not the PS2 pad DMA block. VBlank samples accumulate button bits until the game tick consumes them; repeat delay, analog attach timing and tutorial writes to the stick axes stay on the original game clock. Maple does not advertise DualShock button pressures to the game.
 
+## Model file selection
+
+The caller’s packed flag, not the PS2 `PACK` or `PACKALL` environment, selects the request. Packed card models first offer the physical ID to the selected practice owner; unclaimed cards read a 1 MiB window of `DATA/MONSTER.MRG`. Packed leaders use the authored offset table in `DATA/MODEL.MRG`. Other packed models use names such as `event007/event007.pck`. Explicit loose reads and the original rejected-pack fallback use `.rh0`. The queue owns the destination; there is no fixed EE staging address. This does not convert the contents of a legacy model or replace a selected Compact/AFS owner.
+
 ## Prepared texture and audio transfers
 
 Sector-ready texture extents can go directly from GD-ROM to their reserved VRAM range. When the final texels are in main RAM (for example, a composed card face), the native uploader uses checked, blocking PVR DMA. The source, destination, offset and byte count must be 32-byte aligned. Transfer completion releases the source; the render ticket still governs reuse of the sampled texture.
