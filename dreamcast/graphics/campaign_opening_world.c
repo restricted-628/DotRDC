@@ -9,6 +9,7 @@
 #include "campaign_starter_media.h"
 #endif
 #include "duel_window_media.h"
+#include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_effect_draw.h"
 #include "dreamcast/campaign_opening_after.h"
 #include "sha256.h"
@@ -76,6 +77,7 @@ typedef struct {
     dotr_practice_model_work_t work;
     void *model_scratch;
     uint8_t *packet_scratch;
+    size_t packet_capacity;
     opening_frame_t frames[OPENING_BANKS];
     opening_frame_t *pending, *scratch_frame;
     unsigned preparation;
@@ -248,8 +250,8 @@ static int preserve_scratch_frame(void) {
         if(!span->bytes)
             continue;
         const uintptr_t offset = (uintptr_t)span->packets - (uintptr_t)world.packet_scratch;
-        if(((offset | span->bytes) & 31u) || offset > PACKET_BYTES ||
-           span->bytes > PACKET_BYTES - offset || span->bytes > PACKET_BYTES - bytes)
+        if(((offset | span->bytes) & 31u) || offset > world.packet_capacity ||
+           span->bytes > world.packet_capacity - offset || span->bytes > world.packet_capacity - bytes)
             return -EPROTO;
         bytes += span->bytes;
     }
@@ -296,27 +298,38 @@ static int first_capture(opening_frame_t *frame) {
     status = preserve_scratch_frame();
     if(status < 0)
         return status;
-    if(!world.packet_scratch) {
-        world.packet_scratch = memalign(32, PACKET_BYTES);
+    /* The held narration curtain covers the game viewport before
+     * the effect and UI passes. The final pass masks the borders and
+     * draws any screen fade. Capture the 2D layers to keep their clocks. */
+    const bool draw_models = !dotr_fade_covers_screen() && !dotr_campaign_opening_cloud_holds();
+    const size_t opaque_bytes = draw_models ? OPAQUE_BYTES : 0;
+    const size_t cutout_bytes = draw_models ? CUTOUT_BYTES : 0;
+    const size_t packet_bytes = opaque_bytes + cutout_bytes + FIELD_BYTES + UI_BYTES;
+    if(packet_bytes > world.packet_capacity) {
+        free(world.packet_scratch);
+        world.packet_capacity = 0;
+        world.packet_scratch = memalign(32, packet_bytes);
 #ifdef DOTR_OPENING_PACKET_TRACE
-        trace_packets(world.packet_scratch ? "scratch" : "scratch refused", PACKET_BYTES);
+        trace_packets(world.packet_scratch ? "scratch" : "scratch refused", packet_bytes);
 #endif
         if(!world.packet_scratch)
             return -ENOMEM;
+        world.packet_capacity = packet_bytes;
     }
     uint8_t *packets = world.packet_scratch;
     *frame = (opening_frame_t){
         .medium = current_medium(&world), .held = true,
         .base = {
-            .opaque = {packets, OPAQUE_BYTES, 0},
-            .cutout = {packets + OPAQUE_BYTES, CUTOUT_BYTES, 0},
-            .ordered = {packets + OPAQUE_BYTES + CUTOUT_BYTES, FIELD_BYTES, 0},
+            .opaque = {packets, opaque_bytes, 0},
+            .cutout = {packets + opaque_bytes, cutout_bytes, 0},
+            .ordered = {packets + opaque_bytes + cutout_bytes, FIELD_BYTES, 0},
         },
     };
     world.scratch_frame = frame;
     status = dotr_campaign_stone_entry_acquire(&world.stone, frame->medium, &frame->assets);
-    if(status == 0) status = model_work(&world, &frame->assets.stone);
-    if(status == 0) status = dotr_campaign_opening_capture(&frame->base, frame->assets.stone.models, &world.work);
+    if(status == 0 && draw_models) status = model_work(&world, &frame->assets.stone);
+    if(status == 0) status = dotr_campaign_opening_capture(&frame->base, frame->assets.stone.models,
+                                                           &world.work, draw_models);
     if(status == 0) status = dotr_campaign_opening_effects(&frame->assets,
         frame->base.gs_origin_x, frame->base.gs_origin_y, &frame->base.ordered, &frame->effects);
     if(status == 0) status = dotr_game_opening_after(&frame->after);
@@ -370,7 +383,7 @@ static int finish_capture(opening_frame_t *frame) {
                 return status;
         }
     }
-    uint8_t *packets = world.packet_scratch + OPAQUE_BYTES + CUTOUT_BYTES + FIELD_BYTES;
+    uint8_t *packets = (uint8_t *)frame->base.ordered.packets + frame->base.ordered.capacity;
     dotr_field_packet_buffer_t ui = {packets, UI_BYTES, 0};
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     status = dotr_campaign_departure_panels_append(&world.departure_panels, frame->medium, after, &ui);
@@ -529,7 +542,7 @@ static int submit(const void *handle, const dotr_fade_color_t *fades, size_t fad
     if(frame->base.has_fog)
         pvr_fog_vertex_color(frame->base.fog_rgba[0] / 255.0f,
                              frame->base.fog_rgba[1] / 255.0f, frame->base.fog_rgba[2] / 255.0f);
-    return dotr_native_world_submit_spans(frame->spans, fades, fade_count, ticket);
+    return dotr_native_world_submit_letterboxed(frame->spans, fades, fade_count, ticket);
 }
 
 static int close_world(void) {
@@ -569,6 +582,7 @@ static int install(bool returning) {
         .accepts = accepts, .prepare = prepare, .capture = capture,
         .submit = submit, .release = release, .close = close_world, .tile_major = true,
         .vertex_buffer_bytes = VERTEX_BUFFER_BYTES,
+        .reopen = dotr_campaign_opening_world_install,
     };
     static const dotr_campaign_stone_mode_t opening = {
         .entry = &world.stone, .medium = current_medium, .context = &world,

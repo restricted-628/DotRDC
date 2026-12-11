@@ -8,6 +8,7 @@
 #include <string.h>
 #include <errno.h>
 #include <stdio.h>
+#include <malloc.h>
 #include "dreamcast/scanout.h"
 
 #include "dreamcast/card_popup.h"
@@ -32,7 +33,6 @@ static clear_page_t pages[PAGES];
 static uint64_t dimx;
 static pvr_ptr_t texture;
 static pvr_poly_hdr_t header;
-static pvr_poly_hdr_t movie_header;
 static pvr_poly_hdr_t solid_header, world_fade;
 static bool tile_major_active;
 static uint32_t native_color[2], pending_color;
@@ -53,8 +53,6 @@ static const dotr_native_world_renderer_t *world_renderer;
 static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
 static pvr_render_id_t world_history_id;
-static uint64_t movie_wait_deadline;
-static bool movie_ticket_pending;
 static int faulted, depth_known;
 enum {
     OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_WORLD_OWNER, CLOSE_PVR,
@@ -115,11 +113,6 @@ static int ensure_scanout_texture(void) {
     c.gen.culling=PVR_CULLING_NONE;
     c.txr.env=PVR_TXRENV_REPLACE;
     pvr_poly_compile(&header,&c);
-    pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_YUV422|PVR_TXRFMT_NONTWIDDLED,
-                     1024,512,texture,PVR_FILTER_NONE);
-    c.gen.culling=PVR_CULLING_NONE;
-    c.txr.env=PVR_TXRENV_REPLACE;
-    pvr_poly_compile(&movie_header,&c);
     return 0;
 }
 
@@ -470,10 +463,11 @@ int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel) 
     return 0;
 }
 
-static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,float u,float v);
+static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,
+                          float u,float v,float inset_u,float inset_v);
 
 static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb) {
-    if(submit_scanout(hdr,argb,640.0f/1024,448.0f/512)<0)
+    if(submit_scanout(hdr,argb,640.0f/1024,448.0f/512,0,0)<0)
         return -1;
     if(pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,5000)<0) {
         faulted=1;
@@ -514,101 +508,264 @@ int dotr_display_present(int w,int h,int base,int psm,int blend) {
     return draw_scanout(&header,0xffffffff);
 }
 
-/* Same viewport and tracked display ticket as the game. Movie uploads do
- * not modify the logical clear pages; the next game flip uploads them anew. */
-int dotr_display_movie_ready(void) {
-    if((!native_active && !texture) || faulted || close_phase!=OPEN) return reject(ENODEV);
-    if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
-    pvr_render_stage_t stage=PVR_RENDER_STAGE_DISPLAYED;
-    if(last.id && last.to_texture) {
-        faulted=1;
-        return reject(EPROTO);
-    }
-    if(last.id && pvr_render_ticket_get_stage(&last,&stage)<0) {
-        faulted=1;
-        return -1;
-    }
-    if(stage==PVR_RENDER_STAGE_DISPLAYED && pvr_check_ready()==0) {
-        if(pvr_wait_ready()<0) {
-            faulted=1;
-            return -1;
-        }
-        movie_ticket_pending=false;
-        movie_wait_deadline=0;
-        return 0;
-    }
-    const uint64_t now=timer_ms_gettime64();
-    if(!movie_wait_deadline)
-        movie_wait_deadline=now+5000;
-    if(now<movie_wait_deadline) return reject(EAGAIN);
-    faulted=1;
-    return reject(ETIMEDOUT);
+enum movie_surface_state { MOVIE_FREE, MOVIE_READY, MOVIE_DRAWING };
+enum { MOVIE_RETIRE_TIMEOUT_MS = 5000 };
+
+struct movie_surface {
+    pvr_txr_surface_t texture;
+    pvr_poly_hdr_t header;
+    pvr_render_ticket_t ticket;
+    uint64_t deadline;
+    enum movie_surface_state state;
+};
+
+static struct {
+    struct movie_surface surfaces[2];
+    pvr_txr_request_t *transfer;
+    pvr_render_ticket_t last_draw;
+    uint8_t *blocks;
+    size_t block_bytes;
+    unsigned width, rows, texture_width, texture_height;
+    unsigned upload, draw;
+    bool opened, exclusive, packed;
+    int (*restore_world)(void);
+} movie;
+
+int dotr_display_movie_finish(void);
+
+static void restore_game_display(void) {
+    if(pvr_shutdown()<0)
+        arch_panic("DotR: movie PVR did not retire");
+    if((movie.restore_world && movie.restore_world()<0) || dotr_native_display_open()<0)
+        arch_panic("DotR: game PVR could not resume after movie");
 }
 
-/* The playback owner calls ready before borrowing the frame and owns scanout
- * until this submission returns. The next service turn polls its ticket. */
-int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,
-                       unsigned width,unsigned active_rows) {
-    if(!((width==320 && active_rows==224) || (width==W && active_rows==H)))
-        return reject(EINVAL);
-    if((!native_active && !texture) || faulted || close_phase!=OPEN || !luma || !cb || !cr)
+int dotr_display_movie_open(unsigned width,unsigned rows,bool title_transition) {
+    if(movie.opened || (!native_active && !texture) || faulted || close_phase!=OPEN)
         return reject(ENODEV);
-    if(waiting_bank >= 0 && bank_kind[waiting_bank] == FRAME_WORLD) return reject(EBUSY);
-    if(movie_ticket_pending) return reject(EAGAIN);
-    if(ensure_scanout_texture()<0) return -1;
-    /* Upload only active rows. A decoded plane's row stride is its coded width. */
-    _Alignas(32) uint8_t row[W*2];
-    for(unsigned y=0;y<active_rows;y++) {
-        for(unsigned x=0;x<width;x+=2) {
-            unsigned chroma=(y/2)*(width/2)+x/2;
-            row[2*x]=cb[chroma]; row[2*x+1]=luma[y*width+x];
-            row[2*x+2]=cr[chroma]; row[2*x+3]=luma[y*width+x+1];
+    if(!width || !rows || width>W || rows>H || (width&15) || (rows&15))
+        return reject(EINVAL);
+    if(recording || world_switching || (waiting_bank>=0 && bank_kind[waiting_bank]==FRAME_WORLD))
+        return reject(EBUSY);
+
+    movie.exclusive=title_transition && native_active && (!world_renderer || world_renderer->reopen);
+    if(movie.exclusive) {
+        movie.restore_world=world_renderer ? world_renderer->reopen : NULL;
+        /* This happens before movie audio starts. Retire the game's owners
+         * before changing the allocator or the TA pass configuration. */
+        const uint64_t deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
+        int status;
+        do {
+            status=dotr_display_close_status();
+            if(status==0) thd_pass();
+        } while(status==0 && timer_ms_gettime64()<deadline);
+        if(status!=1)
+            arch_panic("DotR: game PVR did not retire for movie");
+        pvr_init_params_t params=pvr_default_params;
+        params.opb_sizes[PVR_LIST_OP_POLY]=PVR_BINSIZE_8;
+        for(unsigned i=1;i<5;++i) params.opb_sizes[i]=0;
+        params.vertex_buf_size=128*1024;
+        if(pvr_init(&params)<0) {
+            const int error=errno ? errno : EIO;
+            if((movie.restore_world && movie.restore_world()<0) || dotr_native_display_open()<0)
+                arch_panic("DotR: game PVR could not resume after movie setup");
+            memset(&movie,0,sizeof(movie));
+            return reject(error);
         }
-        pvr_txr_load(row,(uint8_t *)texture+y*2048,width*2);
+        memset(&last,0,sizeof(last));
+        pvr_set_bg_color(0,0,0);
     }
-    if(submit_scanout(&movie_header,0xffffffff,width/1024.0f,active_rows/512.0f)<0)
-        return -1;
-    movie_ticket_pending=true;
-    movie_wait_deadline=timer_ms_gettime64()+5000;
+    movie.opened=true;
+    movie.width=width;
+    movie.rows=rows;
+    movie.texture_width=width<=256 ? 256 : width<=512 ? 512 : 1024;
+    movie.texture_height=rows<=256 ? 256 : 512;
+    for(unsigned i=0;i<2;++i) {
+        struct movie_surface *surface=&movie.surfaces[i];
+        if(pvr_txr_surface_alloc(&surface->texture,movie.texture_width,movie.texture_height,
+                                 PVR_TXR_SURFACE_YUV422,PVR_TXR_SURFACE_LINEAR,false)<0)
+            goto fail;
+        pvr_poly_cxt_t c;
+        pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_YUV422|PVR_TXRFMT_NONTWIDDLED,
+                         movie.texture_width,movie.texture_height,surface->texture.vram,
+                         PVR_FILTER_BILINEAR);
+        c.gen.culling=PVR_CULLING_NONE;
+        c.txr.env=PVR_TXRENV_REPLACE;
+        pvr_poly_compile(&surface->header,&c);
+    }
+    if(pvr_txr_surface_yuv_input_size(&movie.surfaces[0].texture,PVR_TXR_YUV420,&movie.block_bytes)<0)
+        goto fail;
+    movie.blocks=memalign(32,movie.block_bytes);
+    if(!movie.blocks)
+        goto fail;
+    /* Initialize the macroblocks outside the active picture once. */
+    for(size_t offset=0;offset<movie.block_bytes;offset+=384) {
+        memset(movie.blocks+offset,128,128);
+        memset(movie.blocks+offset+128,16,256);
+    }
     return 0;
+
+fail: {
+        const int error=errno ? errno : ENOMEM;
+        dotr_display_movie_finish();
+        return reject(error);
+    }
+}
+
+static int movie_service(void) {
+    struct movie_surface *upload=&movie.surfaces[movie.upload];
+    if(movie.transfer) {
+        pvr_txr_request_status_t status;
+        if(pvr_txr_request_get_status(movie.transfer,&status)<0)
+            return -1;
+        if(status.state>=PVR_TXR_REQUEST_COMPLETE) {
+            if(pvr_txr_request_destroy(movie.transfer)<0)
+                return -1;
+            movie.transfer=NULL;
+            if(status.state!=PVR_TXR_REQUEST_COMPLETE)
+                return reject(status.result ? status.result : EIO);
+            upload->state=MOVIE_READY;
+            movie.upload^=1;
+        } else if(timer_ms_gettime64()>=upload->deadline) {
+            return reject(ETIMEDOUT);
+        }
+    }
+    if(movie.packed) {
+        if(pvr_txr_surface_yuv_upload_async(&upload->texture,PVR_TXR_YUV420,
+                                            movie.blocks,movie.block_bytes,&movie.transfer)<0) {
+            if(errno!=EBUSY) return -1;
+            if(timer_ms_gettime64()>=upload->deadline) return reject(ETIMEDOUT);
+        } else {
+            movie.packed=false;
+        }
+    }
+
+    struct movie_surface *draw=&movie.surfaces[movie.draw];
+    if(draw->state==MOVIE_READY && pvr_check_ready()==0) {
+        if(submit_scanout(&draw->header,0xffffffff,
+                          (float)movie.width/movie.texture_width,(float)movie.rows/movie.texture_height,
+                          0.5f/movie.texture_width,0.5f/movie.texture_height)<0)
+            return -1;
+        draw->ticket=last;
+        movie.last_draw=last;
+        draw->deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
+        draw->state=MOVIE_DRAWING;
+        movie.draw^=1;
+    } else if(draw->state==MOVIE_READY && timer_ms_gettime64()>=draw->deadline) {
+        return reject(ETIMEDOUT);
+    }
+    return 0;
+}
+
+int dotr_display_movie_ready(void) {
+    if(!movie.opened || !movie.blocks || faulted)
+        return reject(ENODEV);
+    if(movie_service()<0)
+        return -1;
+    if(movie.transfer || movie.packed)
+        return reject(EAGAIN);
+    struct movie_surface *surface=&movie.surfaces[movie.upload];
+    if(surface->state==MOVIE_DRAWING) {
+        pvr_render_stage_t stage;
+        if(pvr_render_ticket_get_stage(&surface->ticket,&stage)<0)
+            return -1;
+        /* Rasterization has finished sampling the old texture. The display
+         * controller owns the framebuffer, so DMA may now reuse the surface. */
+        if(stage>=PVR_RENDER_STAGE_COMPLETE)
+            surface->state=MOVIE_FREE;
+        else if(timer_ms_gettime64()>=surface->deadline)
+            return reject(ETIMEDOUT);
+    }
+    return surface->state==MOVIE_FREE ? 0 : reject(EAGAIN);
+}
+
+static inline __attribute__((always_inline)) void movie_pack_planes(uint8_t *blocks,
+    const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,unsigned width,unsigned rows,
+    unsigned texture_width) {
+    /* Holly consumes U64, V64, then four Y 8×8 blocks in raster order. */
+    for(unsigned y=0;y<rows;y+=16) {
+        for(unsigned x=0;x<width;x+=16) {
+            uint8_t *dst=blocks+384*((y/16)*(texture_width/16)+x/16);
+            const unsigned uv=(y/2)*(width/2)+x/2;
+            for(unsigned row=0;row<8;++row) {
+                memcpy(dst+row*8,cb+uv+row*(width/2),8);
+                memcpy(dst+64+row*8,cr+uv+row*(width/2),8);
+                const uint8_t *top=luma+(y+row)*width+x;
+                const uint8_t *bottom=top+8*width;
+                memcpy(dst+128+row*8,top,8);
+                memcpy(dst+192+row*8,top+8,8);
+                memcpy(dst+256+row*8,bottom,8);
+                memcpy(dst+320+row*8,bottom+8,8);
+            }
+        }
+    }
+}
+
+int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,
+                       unsigned width,unsigned rows) {
+    if(!movie.opened || !luma || !cb || !cr || width!=movie.width || rows!=movie.rows)
+        return reject(EINVAL);
+    if(movie.transfer || movie.packed || movie.surfaces[movie.upload].state!=MOVIE_FREE)
+        return reject(EBUSY);
+
+    /* Select word copies once per picture. Width and block offsets preserve
+     * alignment on every row. Other plane layouts use ordinary byte loads. */
+    uint8_t *blocks=__builtin_assume_aligned(movie.blocks,32);
+    if(!(((uintptr_t)luma | (uintptr_t)cb | (uintptr_t)cr)&3)) {
+        movie_pack_planes(blocks,__builtin_assume_aligned(luma,4),
+                          __builtin_assume_aligned(cb,4),__builtin_assume_aligned(cr,4),
+                          width,rows,movie.texture_width);
+    } else {
+        movie_pack_planes(blocks,luma,cb,cr,width,rows,movie.texture_width);
+    }
+    /* Start DMA before the next decode slice. Only staging bytes remain
+     * borrowed after this call, so the decoder can release its picture. */
+    movie.surfaces[movie.upload].deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
+    movie.packed=true;
+    return movie_service();
 }
 
 int dotr_display_movie_finish(void) {
-    if(!movie_ticket_pending) {
-        movie_wait_deadline=0;
+    if(!movie.opened)
         return 0;
-    }
-    if(!last.id || last.to_texture) {
-        faulted=1;
-        return reject(EPROTO);
-    }
-    pvr_render_stage_t stage;
-    if(pvr_render_ticket_get_stage(&last,&stage)<0) {
-        faulted=1;
-        return -1;
-    }
-    if(stage!=PVR_RENDER_STAGE_DISPLAYED) {
-        const uint64_t now=timer_ms_gettime64();
-        if(now>=movie_wait_deadline) {
-            faulted=1;
-            return reject(ETIMEDOUT);
+    int error=0;
+    const uint64_t deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
+    while(movie.transfer || movie.packed || movie.surfaces[movie.draw].state==MOVIE_READY) {
+        if(movie_service()<0) {
+            error=errno ? errno : EIO;
+            break;
         }
-        if(pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_DISPLAYED,
-                                   (unsigned)(movie_wait_deadline-now))<0) {
-            faulted=1;
-            return -1;
+        if(timer_ms_gettime64()>=deadline) {
+            error=ETIMEDOUT;
+            break;
         }
+        thd_pass();
+    }
+    if(movie.transfer) {
+        pvr_txr_request_status_t status;
+        if(pvr_txr_request_wait(movie.transfer,MOVIE_RETIRE_TIMEOUT_MS,&status)<0 && !error)
+            error=errno ? errno : EIO;
+        if(pvr_txr_request_destroy(movie.transfer)<0)
+            arch_panic("DotR: movie texture transfer did not retire");
     }
     if(faulted)
-        return reject(EIO);
-    movie_ticket_pending=false;
-    movie_wait_deadline=0;
-    return 0;
+        arch_panic("DotR: movie PVR submission did not retire");
+    if(movie.last_draw.id &&
+       pvr_render_ticket_wait(&movie.last_draw,PVR_RENDER_STAGE_DISPLAYED,MOVIE_RETIRE_TIMEOUT_MS)<0)
+        arch_panic("DotR: movie display did not retire");
+    for(unsigned i=0;i<2;++i)
+        pvr_txr_surface_release(&movie.surfaces[i].texture);
+    free(movie.blocks);
+    if(movie.exclusive)
+        restore_game_display();
+    memset(&movie,0,sizeof(movie));
+    return error ? reject(error) : 0;
 }
 
-static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,float u,float v) {
+static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,
+                          float u,float v,float inset_u,float inset_v) {
     pvr_scene_begin();
-    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad_uv(hdr,argb,u,v)<0 || pvr_list_finish()<0 ||
+    if(pvr_list_begin(PVR_LIST_OP_POLY)<0 || dotr_submit_screen_quad_region(hdr,argb,inset_u,inset_v,u-inset_u,v-inset_v)<0 || pvr_list_finish()<0 ||
        dotr_pvr_enter_ordered_pass()<0 || pvr_scene_finish_tracked(&last)<0) {
         faulted=1;
         return -1;
@@ -681,9 +838,25 @@ static int submit_world_history(pvr_ptr_t front, unsigned level) {
     return 0;
 }
 
-int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+static int submit_world_borders(void) {
+    static _Alignas(32) const pvr_vertex_t vertices[8] = {
+        {.flags = PVR_CMD_VERTEX,     .x =   0, .y =   0, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX,     .x = 640, .y =   0, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX,     .x =   0, .y =  16, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX_EOL, .x = 640, .y =  16, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX,     .x =   0, .y = 464, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX,     .x = 640, .y = 464, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX,     .x =   0, .y = 480, .z = 1, .argb = 0xff000000u},
+        {.flags = PVR_CMD_VERTEX_EOL, .x = 640, .y = 480, .z = 1, .argb = 0xff000000u},
+    };
+    return pvr_prim(&world_fade, sizeof(world_fade)) < 0 ||
+           pvr_prim(vertices, sizeof(vertices)) < 0 ? world_device_error() : 0;
+}
+
+static int submit_world(const dotr_world_base_t *base,
+                                     const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
                                      const dotr_fade_color_t *fades, size_t fade_count,
-                                     unsigned blur_level, pvr_render_ticket_t *ticket) {
+                                     unsigned blur_level, bool letterbox, pvr_render_ticket_t *ticket) {
     static const pvr_list_t lists[DOTR_WORLD_LIST_COUNT] = {
         PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY
     };
@@ -691,6 +864,10 @@ int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LI
         return -ENOTSUP;
     if(!spans || !ticket || fade_count > 2 || (fade_count && !fades) || blur_level > 6)
         return -EINVAL;
+    const dotr_world_span_t prefix[DOTR_WORLD_LIST_COUNT] = {
+        [DOTR_WORLD_OPAQUE] = base ? base->opaque : (dotr_world_span_t){0},
+        [DOTR_WORLD_CUTOUT] = base ? base->cutout : (dotr_world_span_t){0},
+    };
     pvr_ptr_t history = NULL;
     if(blur_level && world_history_id && last.id == world_history_id) {
         pvr_render_stage_t stage;
@@ -707,7 +884,10 @@ int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LI
         size_t bytes = HISTORY_PACKETS + 4096 + fade_count * 5 * sizeof(pvr_vertex_t);
         for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
             if(bytes > (size_t)world_vertex_buffer_bytes ||
-               spans[i].bytes > (size_t)world_vertex_buffer_bytes - bytes)
+               prefix[i].bytes > (size_t)world_vertex_buffer_bytes - bytes)
+                return -ENOSPC;
+            bytes += prefix[i].bytes;
+            if(spans[i].bytes > (size_t)world_vertex_buffer_bytes - bytes)
                 return -ENOSPC;
             bytes += spans[i].bytes;
         }
@@ -720,9 +900,12 @@ int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LI
             return world_device_error();
         const bool draw_fade = i == DOTR_WORLD_ORDERED_UI && fade_count;
         const bool draw_history = i == DOTR_WORLD_ORDERED_UI && history;
-        if(!spans[i].bytes && !draw_fade && !draw_history)
+        const bool draw_borders = i == DOTR_WORLD_ORDERED_UI && letterbox;
+        if(!prefix[i].bytes && !spans[i].bytes && !draw_fade && !draw_history && !draw_borders)
             continue;
         if(pvr_list_begin(lists[i]) < 0)
+            return world_device_error();
+        if(prefix[i].bytes && pvr_prim(prefix[i].packets, prefix[i].bytes) < 0)
             return world_device_error();
         if(spans[i].bytes && pvr_prim(spans[i].packets, spans[i].bytes) < 0)
             return world_device_error();
@@ -743,10 +926,34 @@ int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LI
                     return world_device_error();
             }
         }
+        if(draw_borders) {
+            const int status = submit_world_borders();
+            if(status < 0)
+                return status;
+        }
         if(pvr_list_finish() < 0)
             return world_device_error();
     }
     return pvr_scene_finish_tracked(ticket) < 0 ? world_device_error() : 0;
+}
+
+int dotr_native_world_submit_base(const dotr_world_base_t *base,
+                                  const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                  const dotr_fade_color_t *fades, size_t fade_count,
+                                  unsigned blur_level, pvr_render_ticket_t *ticket) {
+    return submit_world(base, spans, fades, fade_count, blur_level, false, ticket);
+}
+
+int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                         const dotr_fade_color_t *fades, size_t fade_count,
+                                         pvr_render_ticket_t *ticket) {
+    return submit_world(NULL, spans, fades, fade_count, 0, true, ticket);
+}
+
+int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                     const dotr_fade_color_t *fades, size_t fade_count,
+                                     unsigned blur_level, pvr_render_ticket_t *ticket) {
+    return dotr_native_world_submit_base(NULL, spans, fades, fade_count, blur_level, ticket);
 }
 
 int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
@@ -782,7 +989,7 @@ int dotr_native_present(unsigned bank) {
         if(texture) {
             /* Loading's private RTT and sample claims have retired.
              * A movie claim may still carry its own DISPLAYED wait. */
-            if(movie_ticket_pending) return reject(EBUSY);
+            if(movie.opened) return reject(EBUSY);
             if(last.id && pvr_render_ticket_wait(&last,PVR_RENDER_STAGE_COMPLETE,5000)<0)
                 return -1;
             pvr_mem_free(texture);

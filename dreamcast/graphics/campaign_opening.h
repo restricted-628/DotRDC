@@ -21,6 +21,6 @@ const dotr_model_node_sphere_t *dotr_campaign_opening_model_bounds(unsigned slot
  * This prepares the base layer. Append effects and window layers later. */
 int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     const dotr_practice_model_draw_t *const models[DOTR_CAMPAIGN_STONE_COUNT],
-    dotr_practice_model_work_t *work);
+    dotr_practice_model_work_t *work, bool draw_models);
 
 #endif

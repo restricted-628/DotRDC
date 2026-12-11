@@ -1,11 +1,11 @@
 /* Native backend for the game's prepare / staged START path. The retail
  * work area remains the authority on track ID, frame count and loop bounds. */
 #include <kos/fs.h>
+#include <kos/timer.h>
 #include <kosdec/acx.h>
 #include <kosdec/adx_player.h>
 #include <kosdec/adx_stream.h>
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
-#include <kos/timer.h>
 #include <kosdec/adx_compat_service.h>
 #endif
 #include <errno.h>
@@ -34,6 +34,7 @@ static struct {
     struct kosdec_adx_player player;
     struct dotr_bgm_status status;
     int bound, requested, target, slew, step, suspended;
+    uint64_t cue_deadline;
     bool stop_pending, retained_output;
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     struct kosdec_adx_compat_service service;
@@ -51,6 +52,7 @@ static struct {
     struct dotr_media_executor *executor;
     struct dotr_adx_input input;
     uint32_t generation;
+    bool in_flight;
     uint8_t window[4096];
 } borrowed;
 
@@ -69,7 +71,21 @@ int dotr_bgm_set_media_executor(struct dotr_media_executor *executor) {
 
 static int produce_bgm(fiber_service_t *self, void *context) {
     (void)self;
-    return kosdec_adx_compat_player_produce_borrowed(context);
+    /* Refill and decode on the same producer. The game thread neither
+     * reads the archive nor waits for individual slice receipts here. */
+    for(unsigned slice=0;slice<6;++slice) {
+        if(dotr_adx_input_refill(&borrowed.input,borrowed.generation)<0)
+            return -(errno ? errno : EIO);
+        if(borrowed.input.pending)
+            break;
+        int status=kosdec_adx_compat_player_produce_borrowed(context);
+        if(status==KOSDEC_ADX_BAD_ARGUMENT)
+            return -EPROTO;
+        if(status!=KOSDEC_ADX_MORE &&
+           (status!=KOSDEC_ADX_NEED_INPUT || !borrowed.input.pending))
+            break;
+    }
+    return 0;
 }
 
 static int retire_bgm_worker(void) {
@@ -91,48 +107,29 @@ static int retire_bgm_worker(void) {
         thd_pass();
     }
     borrowed.generation=0;
+    borrowed.in_flight=false;
     borrowed.input=(struct dotr_adx_input){0};
     return 0;
 }
 
-static int step_bgm_worker(uint64_t deadline, int *status) {
-    /* The reader runs only while the worker owns its slice. The old slice
-       has been collected before this game-thread file-cache refill. */
-    if(dotr_adx_input_refill(&borrowed.input,borrowed.generation)<0)
-        return -1;
-    if(borrowed.input.pending)
-        return 1;
-    if(dotr_media_request(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation)<0)
-        return -1;
-    while(dotr_media_take(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation,status)<0) {
-        if(errno!=EAGAIN)
-            return -1;
-        if(timer_ms_gettime64()>=deadline) {
-            errno=ETIMEDOUT;
-            return -1;
-        }
-        thd_pass();
-    }
-    if(*status==KOSDEC_ADX_BAD_ARGUMENT) {
-        errno=EPROTO;
+static int collect_bgm_worker(void) {
+    if(!borrowed.in_flight)
+        return 0;
+    int result;
+    if(dotr_media_take(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation,&result)<0)
+        return errno==EAGAIN ? 1 : -1;
+    borrowed.in_flight=false;
+    if(result<0) {
+        errno=-result;
         return -1;
     }
     return 0;
 }
 
-static int service_bgm_producer(void) {
-    /* Four 1024-frame slices cover half the sound ring. Allow two
-       additional slices for short input windows and loop boundaries. */
-    const uint64_t deadline=timer_ms_gettime64()+2000;
-    for(unsigned slice=0;slice<6;++slice) {
-        int status;
-        int step=step_bgm_worker(deadline,&status);
-        if(step<0)
-            return -1;
-        if(step>0 || (status!=KOSDEC_ADX_MORE &&
-                      (status!=KOSDEC_ADX_NEED_INPUT || !borrowed.input.pending)))
-            break;
-    }
+static int schedule_bgm_worker(void) {
+    if(dotr_media_request(borrowed.executor,DOTR_MEDIA_ADX,borrowed.generation)<0)
+        return -1;
+    borrowed.in_flight=true;
     return 0;
 }
 #endif
@@ -168,6 +165,8 @@ static int apply_volume(int raw) {
     music.status.output_volume=volume;
     return 0;
 }
+static void fail_cue(int *w, int track, int error);
+
 void dotr_bgm_vblank(int *w) {
     if(!w || !(w[0]&1) || !(w[1]&2) || music.status.error || music.stop_pending) return;
     w[0x7b]=music.status.raw_gain;
@@ -190,7 +189,12 @@ void dotr_bgm_vblank(int *w) {
     if(volume>0) { music.status.source_gain=prior_gain;return; }
     if(volume<0) music.checked_faulted=true;
 #endif
-    if(volume<0) { (void)dotr_bgm_stop();return; }
+    if(volume<0) {
+        const int error=errno;
+        (void)dotr_bgm_stop();
+        fail_cue(w,w[0x77],error);
+        return;
+    }
     if(!raw || (raw==32767 && music.step>0)) music.step=0;
     if(!raw && dotr_bgm_stop()<0) return;
     w[0x7b]=music.status.raw_gain=raw;
@@ -366,49 +370,87 @@ close_fd: {
         return -1;
     }
 }
+static void fail_cue(int *w, int track, int error) {
+    remember_error(error);
+    fprintf(stderr,"DotR: BGM cue %d failed (%d)\n",track,music.status.error);
+    /* Resolve the game's loading request even if the device still needs
+     * retirement. dotr_bgm_stop retains that ownership on failure. */
+    w[0]&=~0x2000;
+    w[0x79]=w[0x7f]=0;
+    if(!music.bound) {
+        w[0]&=~0x300;
+        w[0x895]=-1;
+    }
+}
+
 void dotr_bgm_watch(int *w) {
-    if(!w || !(w[1]&2) || (w[0]&0x70)!=0x70 || music.stop_pending) return;
-    /* Stage 100 is a new game request. A failed prepare at stage 1
-     * remains parked until an explicit cue replaces it. */
-    if(music.status.error) {
-        if(w[0x79]!=100 || music.bound) return;
-        music.status.error=0;
+    if(!w || !(w[1]&2) || (w[0]&0x70)!=0x70) return;
+    if(music.stop_pending) {
+        if(w[0]&0x2000) fail_cue(w,w[0x892],music.status.error);
+        return;
     }
-    if(w[0x79]==100) {
-        /* A live replacement also needs the game gain/stop handshake. Do
-         * not key on another stream or overwrite the active allocation. */
-        if(!music.status.playing) {
-            /* A new cue may replace a held preparation. Join its producer
-             * before touching the old file or admitting the replacement. */
-            if(music.bound && (dotr_bgm_stop()<0 || music.status.error)) return;
-            w[0x72]=w[0x73]=w[0x74]=0; w[0x79]++; return;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    int worker=collect_bgm_worker();
+    if(worker<0)
+        goto error;
+    if(worker>0) {
+        if((w[0]&0x2000) && !music.status.playing &&
+           timer_ms_gettime64()>=music.cue_deadline) {
+            /* Keep the borrowed state parked until the producer retires. */
+            fail_cue(w,w[0x77],ETIMEDOUT);
         }
-        /* Keep refilling the old stream while its per-VBlank fade runs. */
+        return;
     }
-    if(w[0x79]>=101 && w[0x79]<=103) { w[0x79]++;return; }
-    if(w[0x79]==104) {
-        w[0x77]=w[0x892];
-        if(w[0x77]==0x23a7) {w[0]&=~0x2300;w[0x79]=0;return;}
-        w[0x79]=1;return;
+#endif
+    if(music.status.error && w[0x79]!=100) {
+        if(music.bound)
+            (void)dotr_bgm_stop();
+        return;
     }
-    if(w[0x79]==1) {
+    dotr_bgm_vblank(w);
+    if(music.stop_pending || (music.status.error && w[0x79]!=100))
+        return;
+    if(w[0x79]==100 && !music.status.playing) {
+        const int track=w[0x892];
+        music.status.error=0;
+        if(music.bound && dotr_bgm_stop()<0) {
+            fail_cue(w,track,errno);
+            return;
+        }
+        w[0x77]=track;
+        if(track==0x23a7) {
+            w[0]&=~0x2300;
+            w[0x79]=w[0x7f]=0;
+            return;
+        }
         int *row=NULL;
-        for(unsigned i=0;i<256;i++) if(w[0x85+4*i]==w[0x77]) {row=w+0x84+4*i;break;}
-        if(prepare(w[0x77],row)<0) { remember_error(errno);return; }
+        for(unsigned i=0;i<256;i++) if(w[0x85+4*i]==track) {row=w+0x84+4*i;break;}
+        if(prepare(track,row)<0) {
+            fail_cue(w,track,errno);
+            return;
+        }
+        music.cue_deadline=timer_ms_gettime64()+5000;
         w[0x79]=2;
     }
     if(!music.bound || music.status.stopped) return;
-#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    if(service_bgm_producer()<0)
-        goto error;
-#endif
     if((w[0x7f]&2) && !music.requested) {
+        if(w[0x79]==0) {
+            w[0x79]=2;
+            music.cue_deadline=timer_ms_gettime64()+5000;
+        }
         music.status.output_volume=-1; /* stage actual START config */
         int volume=apply_volume(32767);
         if(volume<0) goto error;
-        if(volume>0) return;
+        if(volume>0) {
+            if(timer_ms_gettime64()>=music.cue_deadline) {
+                errno=ETIMEDOUT;
+                goto error;
+            }
+            return;
+        }
         if(kosdec_adx_player_set_wait_start(&music.player,false)<0) goto error;
         music.requested=1;
+        music.cue_deadline=timer_ms_gettime64()+5000;
     }
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     struct kosdec_adx_compat_result pass;
@@ -441,18 +483,29 @@ void dotr_bgm_watch(int *w) {
     music.status.copied=i.copied_frames; music.status.callbacks=i.callbacks;
     music.status.shortages=i.starvations;
 #endif
+    if(!playing && (music.requested || !i.ready_start) &&
+       timer_ms_gettime64()>=music.cue_deadline) {
+        errno=ETIMEDOUT;
+        goto error;
+    }
     if(music.status.playing && w[0x79]!=100) {
         w[0]=(w[0]|0x100)&~0x2000; w[0x895]=w[0x77]; w[0x7f]=0; w[0x79]=0;
     } else if(i.ready_start && !music.requested) {
         w[0]&=~0x2000; w[0x7f]=4; w[0x79]=0;
     }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(schedule_bgm_worker()<0)
+        goto error;
+#endif
     return;
 error:
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     if(music.requested) music.checked_faulted=true;
 #endif
-    remember_error(errno);
-    (void)dotr_bgm_stop(); /* Preserve a failed stop for the owner to retry. */
+    const int error=errno;
+    remember_error(error);
+    (void)dotr_bgm_stop();
+    fail_cue(w,w[0x77],error);
 }
 int dotr_bgm_stop(void) {
     if(!music.bound) return 0;

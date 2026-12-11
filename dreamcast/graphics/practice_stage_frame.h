@@ -9,6 +9,7 @@ enum { DOTR_PRACTICE_STAGE_SPANS = DOTR_WORLD_ORDERED_UI };
 
 typedef struct {
     dotr_practice_tint_t tint;
+    dotr_practice_base_loan_t base;
     dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS];
     size_t tint_offset;
     uint32_t generation;

@@ -3,6 +3,7 @@
 
 #include "practice_model_draw.h"
 #include "field_placements.h"
+#include "native_world.h"
 
 enum {
     DOTR_PRACTICE_TERRAIN_TYPES = 10, DOTR_PRACTICE_OPAQUE_STAGE_MODELS = 3,
@@ -66,6 +67,19 @@ typedef struct {
     size_t cutout_bytes;
 } dotr_practice_selected_tile_t;
 
+typedef struct dotr_practice_stage_cache dotr_practice_stage_cache_t;
+
+typedef struct {
+    dotr_practice_stage_cache_t *owner;
+    dotr_world_base_t packets;
+} dotr_practice_base_loan_t;
+
+/* One optional cache per immutable stage binding. Destroy after all frames
+ * release their loans, before freeing or rebinding the sampled surfaces. */
+dotr_practice_stage_cache_t *dotr_practice_stage_cache_create(void);
+void dotr_practice_stage_cache_destroy(dotr_practice_stage_cache_t *cache);
+void dotr_practice_base_release(dotr_practice_base_loan_t *loan);
+
 /* Complete pass-0 stage capture, including authored punch-through strips.
  * Route the buffers to DOTR_WORLD_OPAQUE and DOTR_WORLD_CUTOUT in the
  * same pass. Neither extent publishes if any draw refuses. */
@@ -83,6 +97,7 @@ int dotr_practice_capture_tint_stage(const dotr_practice_opaque_stage_t *stage,
                                      dotr_practice_model_work_t *work,
                                      dotr_field_packet_buffer_t *opaque,
                                      dotr_field_packet_buffer_t *cutout,
-                                     uint8_t fog_rgba[4], dotr_practice_selected_tile_t *tile);
+                                     uint8_t fog_rgba[4], dotr_practice_selected_tile_t *tile,
+                                     dotr_practice_stage_cache_t *cache, dotr_practice_base_loan_t *loan);
 
 #endif

@@ -21,7 +21,7 @@ def audit(elf, nm):
         raise ValueError('unresolved symbols')
     names = {line.split()[-1] for line in subprocess.check_output(
         [nm, '-g', '--defined-only', elf], text=True).splitlines() if line.strip()}
-    required = {'_main', '_Main_Init', '_Main_Loop', '_SzGame_PlayMovie', '_dotr_movie_play',
+    required = {'_main', '_Main_Init', '_Main_Loop', '_SzGame_PlayMovieNo', '_dotr_movie_play_id',
                 '_dotr_display_movie', '_kosdec_sfd_player_start_file',
                 '_kosdec_sfd_system_service_playback', '_kosdec_sfd_present_pull',
                 '_kosdec_sfd_playback_destroy'}

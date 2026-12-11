@@ -1,16 +1,14 @@
 /* The game's sound calls (SzSound_*). */
 
 #include "common.h"
-#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
-#include <errno.h>
 #ifdef DOTR_DC_ADX_BGM
 #include "dreamcast/bgm.h"
-#endif
 #endif
 #ifdef DOTR_DC_SFX_BANKS
 #include "dreamcast/sfx_device.h"
 #endif
 #ifdef DOTR_DREAMCAST
+#include <errno.h>
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
 static int movie_sound_held;
@@ -168,8 +166,14 @@ int dotr_sound_cloud_pair(void) {
 
 int dotr_sound_movie_enter(void) {
     dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_REQUEST, -1, 0);
+    if(movie_sound_held) {
+        errno=EBUSY;
+        return -1;
+    }
 #if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
-    if(movie_sound_held || dotr_sfx_device_busy() || sound_groups_pending()) {
+    /* Queued bank loads remain parked while the movie owns sound service.
+     * Only an admitted transfer can still own an AICA or disc buffer. */
+    if(dotr_sfx_device_busy()) {
         errno=EBUSY;
         return -1;
     }
@@ -185,13 +189,14 @@ int dotr_sound_movie_enter(void) {
         return -1;
     }
 #endif
+#endif
 #ifdef DOTR_DC_ADX_BGM
     if(soundOutRelated.active) {
         /* Only the checked BGM owner may retire its callbacks and source. */
         errno=0;
         if(!SD_iStopAutoDMA()) {
             int error=errno ? errno : EIO;
-#ifdef DOTR_DC_SFX_RING_WORKER
+#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES) && defined(DOTR_DC_SFX_RING_WORKER)
             dotr_stage_hold_prefill(0);
 #endif
             errno=error;
@@ -201,31 +206,16 @@ int dotr_sound_movie_enter(void) {
     dotr_bgm_suspend(1);
 #endif
     movie_sound_held=1;
-#else
-    movie_sound_held=SzSound_IsStandby();
-    if(movie_sound_held) {
-        SD_StopAll();
-        SD_SuspendSoundSystem(1);
-        SzSound_Term();
-    }
-#endif
     dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_ADMITTED, -1, 0);
     return 0;
 }
 
 void dotr_sound_movie_leave(void) {
-#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
-#ifdef DOTR_DC_SFX_RING_WORKER
+#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES) && defined(DOTR_DC_SFX_RING_WORKER)
     if(movie_sound_held) dotr_stage_hold_prefill(0);
 #endif
 #ifdef DOTR_DC_ADX_BGM
     dotr_bgm_suspend(0);
-#endif
-#else
-    if(movie_sound_held) {
-        SD_SuspendSoundSystem(0);
-        SzSound_Init();
-    }
 #endif
     movie_sound_held=0;
     dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_LEFT, -1, 0);
@@ -234,7 +224,7 @@ void dotr_sound_movie_leave(void) {
 
 /* The sound system's per-vertical-blank work. */
 void SzSound_VSync(void) {
-#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
+#ifdef DOTR_DREAMCAST
     if(movie_sound_held) return;
 #endif
     if (soundOutRelated.active) {

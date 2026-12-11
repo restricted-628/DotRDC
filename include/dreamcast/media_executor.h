@@ -10,12 +10,12 @@ enum dotr_media_service { DOTR_MEDIA_SFD, DOTR_MEDIA_ADX, DOTR_MEDIA_SERVICES };
 struct dotr_media_executor;
 struct dotr_media_stack { void *memory; size_t bytes; };
 
-/* A bounded slice over buffered input. It may write only unpublished output.
- * The game may use that output after collecting this slice's scalar result. */
+/* A producer slice owns its input and writes unpublished output until it
+ * returns. The game acquires the result by collecting the receipt. */
 typedef int (*dotr_media_slice_t)(fiber_service_t *self, void *context);
 
-/* The creating game thread serializes every API call. Stacks are borrowed
- * until successful destroy, independent of the lifetime of any binding. */
+/* The creating game thread serializes every API call. A zero stack omits
+ * that slot. Supplied stacks are borrowed until successful destroy. */
 struct dotr_media_executor *dotr_media_executor_create(
     const struct dotr_media_stack stacks[DOTR_MEDIA_SERVICES]);
 int dotr_media_executor_destroy(struct dotr_media_executor *);

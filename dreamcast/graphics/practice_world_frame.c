@@ -244,7 +244,8 @@ int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
         return status;
     const uint8_t *fog = frame->stage.fog_rgba;
     pvr_fog_vertex_color(fog[0] / 255.0f, fog[1] / 255.0f, fog[2] / 255.0f);
-    return dotr_native_world_submit_history(frame->spans, fades, fade_count, frame->blur_level, ticket);
+    return dotr_native_world_submit_base(&frame->stage.base.packets, frame->spans,
+                                         fades, fade_count, frame->blur_level, ticket);
 }
 
 int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool close) {

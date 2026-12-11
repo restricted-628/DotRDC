@@ -11,6 +11,7 @@ void dotr_set_scanout(int width, int height, int buffer_base, int format, int bl
 void dotr_submit_clear_packet(const void *packet, unsigned bytes);
 int dotr_hsync_count(void);
 void dotr_hsync_reset(int crt_mode);
+void dotr_wait_vblank(void);
 
 /* Single renderer owner. An open consumes the real initialization list;
  * the game and display test share the same arena/layout initialization. */

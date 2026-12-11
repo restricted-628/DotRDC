@@ -203,3 +203,26 @@ finish:
     dotr_file_servicing = 0;
     return result > 0;
 }
+
+int dotr_file_movie_enter(void) {
+    extern void thd_pass(void);
+    if (movie_owns_disc || dotr_file_servicing)
+        return -EBUSY;
+    movie_owns_disc = 1;
+    const unsigned start = dotr_disc_time_us();
+    while (disc_op.request) {
+        lSzFile_DoRequestMain(disc_op.slot);
+        if (!disc_op.request)
+            break;
+        if (dotr_disc_time_us() - start >= 2000000u) {
+            movie_owns_disc = 0;
+            return -ETIMEDOUT;
+        }
+        thd_pass();
+    }
+    return 0;
+}
+
+void dotr_file_movie_leave(void) {
+    movie_owns_disc = 0;
+}

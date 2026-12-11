@@ -19,6 +19,7 @@ typedef struct {
     const dotr_practice_wall_binding_t *walls;
     const dotr_practice_mark_materials_t *marks;
     uint32_t generation;
+    dotr_practice_stage_cache_t *stage_cache;
 } dotr_practice_scene_frame_t;
 
 /* Keep one zero-initialized owner on the scene thread. Setup passes the

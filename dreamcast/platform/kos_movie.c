@@ -5,20 +5,19 @@
 #include <dc/memory.h>
 #include <dc/sound/stream.h>
 #include <kosdec/sfd_playback.h>
-#include <kosdec/sfd_system.h>
-#if __has_include(<kosdec/dotr_opening.h>)
-#include <kosdec/dotr_opening.h>
+#if __has_include(<kosdec/sfd_disc_file.h>)
+#include <kosdec/sfd_disc_file.h>
+#define DOTR_SFD_DIRECT_DISC 1
 #endif
+#include <kosdec/sfd_system.h>
 #include <malloc.h>
 #include <errno.h>
-#include <string.h>
+#include "dreamcast/movie.h"
 #include "dreamcast/pad.h"
 #include "dreamcast/sound_transition.h"
-#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-#include "dreamcast/movie_workers.h"
-#endif
 
 extern int dotr_display_movie(const uint8_t *,const uint8_t *,const uint8_t *,unsigned,unsigned);
+extern int dotr_display_movie_open(unsigned,unsigned,bool);
 extern int dotr_display_movie_ready(void);
 extern int dotr_display_movie_finish(void);
 
@@ -30,7 +29,9 @@ enum {
     movie_decoder_va = 0x0e000000,
     movie_page_bytes = 64 * 1024,
     movie_max_pages = 61, /* Reserve KOS's two SQ entries and a replacement entry. */
-    opening_spool_bytes = 1024 * 1024
+    movie_audio_ring_frames = 8192,
+    opening_pcm_frames = 65536,
+    opening_picture_slots = 12
 };
 
 struct movie_decoder_storage {
@@ -141,43 +142,38 @@ static int movie_decoder_allocate(struct movie_decoder_storage *storage,
     return 0;
 }
 
-#ifdef KOSDEC_DOTR_OPENING
-static uint64_t movie_clock_us(void) {
-    uint32_t seconds, micros;
-    timer_us_gettime(&seconds,&micros);
-    return ((uint64_t)seconds * 1000000u) + micros;
-}
-#endif
-
-static const char *movie_path(const char *name) {
-    if(!name) return NULL;
-    const char *leaf=strrchr(name,'/');
-    leaf=leaf ? leaf+1 : name;
-    if(!strcmp(leaf,"OPMV_US.PSS")) return "/cd/MOVIE/OPMV_US.SFD";
-    if(!strcmp(leaf,"EDMV_A5.PSS")) return "/cd/MOVIE/EDMV_A5.SFD";
-    if(!strcmp(leaf,"EDMV_C5.PSS")) return "/cd/MOVIE/EDMV_C5.SFD";
-    return NULL;
+static const char *movie_path(enum dotr_movie_id id) {
+    switch(id) {
+    case DOTR_MOVIE_OPENING: return "/cd/MOVIE/OPMV_320.SFD";
+    case DOTR_MOVIE_ENDING_A: return "/cd/MOVIE/EDMV_A5.SFD";
+    case DOTR_MOVIE_ENDING_C: return "/cd/MOVIE/EDMV_C5.SFD";
+    default: return NULL;
+    }
 }
 
-int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_decoder) {
-    const char *file=movie_path(name);
+int dotr_movie_play_id(enum dotr_movie_id id,int audio,int allow_skip,bool use_indexed_decoder) {
+    const char *file=movie_path(id);
     if(!file) { errno=EINVAL; return -1; }
     struct movie_decoder_storage decoder={0};
     struct kosdec_sfd_title_storage area={0};
     struct kosdec_sfd_playback_parts parts={0};
     struct kosdec_sfd_system fields={0};
-    unsigned last=0,held=0,shown=0;
+    unsigned last=0,skip=0;
     int error=0,hook=0,created=0;
-    void *video_spool=NULL;
-    bool small_opening=false;
-    bool frame_posted=false;
-#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    if(dotr_movie_workers_begin(audio!=0)<0)
-        return -1;
+    bool display_owned=false;
+    const bool is_opening=id==DOTR_MOVIE_OPENING;
+    const unsigned width=is_opening ? 320 : 640;
+    const unsigned rows=is_opening ? 224 : 448;
+    const unsigned crop_top=is_opening ? 8 : 0;
+#ifdef DOTR_SFD_DIRECT_DISC
+    void *disc_workspace=NULL, *disc_staging=NULL;
 #endif
-#ifdef KOSDEC_DOTR_OPENING
-    small_opening=!strcmp(file,"/cd/MOVIE/OPMV_US.SFD");
-#endif
+
+    if(dotr_display_movie_open(width,rows,is_opening && use_indexed_decoder)<0) {
+        error=errno ? errno : EIO;
+        goto end;
+    }
+    display_owned=true;
 
     if(use_indexed_decoder) {
         error=movie_cache_begin(&decoder);
@@ -188,11 +184,13 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
         } else if(error) goto end;
     }
     const struct kosdec_sfd_playback_config config={
-        .title={.profile=small_opening ? KOSDEC_SFD_PICTURE_320X240 : KOSDEC_SFD_PICTURE_640X480,
+        .title={.profile=is_opening ? KOSDEC_SFD_PICTURE_320X240 : KOSDEC_SFD_PICTURE_640X480,
                 .video_coded_bytes=131072,
-                .input_queue_bytes=32768,.picture_slots=4,.expose_audio=true,
+                .input_queue_bytes=32768,.picture_slots=is_opening ? opening_picture_slots : 4,
+                .expose_audio=true,
                 .external_decoder=decoder.owns_lock},
-        .audio_coded_bytes=4096,.pcm_frames=small_opening ? 32768 : 12288,.ring_frames=8192,
+        .audio_coded_bytes=4096,.pcm_frames=is_opening ? opening_pcm_frames : 12288,
+        .ring_frames=movie_audio_ring_frames,
         .cadence=vid_mode->cable_type==CT_VGA ? KOSDEC_SFD_VSYNC_VGA :
                  vid_mode->flags & VID_PAL ? KOSDEC_SFD_VSYNC_PAL : KOSDEC_SFD_VSYNC_NTSC
     };
@@ -201,10 +199,6 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     area.memory=memalign(req.alignment,req.bytes);
     area.bytes=req.bytes;
     if(!area.memory) {error=ENOMEM; goto end;}
-    if(small_opening && audio && !(video_spool=malloc(opening_spool_bytes))) {
-        error=ENOMEM;
-        goto end;
-    }
     if(decoder.owns_lock) {
         error=movie_decoder_allocate(&decoder,req.decoder_bytes,req.decoder_alignment);
         if(error) goto end;
@@ -217,20 +211,35 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
     if(audio && dotr_sound_stream_init()<0) {error=errno ? errno : EIO; goto end;}
     if((error=kosdec_sfd_system_init(&fields))) goto end;
     hook=1;
-    if(kosdec_sfd_player_start_file(parts.title.player,file)!=KOSDEC_SFD_PLAYER_OK) {
-        error=errno ? errno : EIO; goto end;
+    enum kosdec_sfd_player_result source=KOSDEC_SFD_PLAYER_ERROR;
+#ifdef DOTR_SFD_DIRECT_DISC
+    const size_t workspace=kosdec_sfd_disc_file_workspace_size();
+    const size_t alignment=kosdec_sfd_disc_file_workspace_alignment();
+    const size_t staging_bytes=32768;
+    disc_workspace=memalign(alignment,workspace);
+    disc_staging=memalign(32,staging_bytes);
+    if(!disc_workspace || !disc_staging) {error=ENOMEM; goto end;}
+    struct kosdec_sfd_disc_file *disc=kosdec_sfd_disc_file_init(
+        disc_workspace,workspace,disc_staging,staging_bytes,2000);
+    if(!disc) {error=EINVAL; goto end;}
+    source=kosdec_sfd_player_start_disc_file(parts.title.player,disc,file);
+    if(source!=KOSDEC_SFD_PLAYER_OK) {
+        if(errno!=ENOTSUP) {error=errno ? errno : EIO; goto end;}
+        free(disc_staging);
+        free(disc_workspace);
+        disc_staging=disc_workspace=NULL;
     }
-#ifdef KOSDEC_DOTR_OPENING
-    if(small_opening && audio &&
-       (!dotr_sfd_opening_bind(parts.playback,movie_clock_us,video_spool,opening_spool_bytes) ||
-        !kosdec_sfd_playback_set_adaptive_sync(parts.playback,true,0))) {
-        error=EINVAL;
+#endif
+    if(source!=KOSDEC_SFD_PLAYER_OK &&
+       kosdec_sfd_player_start_file(parts.title.player,file)!=KOSDEC_SFD_PLAYER_OK) {
+        error=errno ? errno : EIO;
         goto end;
     }
-#endif
-#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    dotr_movie_workers_enable_video(parts.title.player);
-#endif
+    /* The playback service already owns the decoder. Run its slices here
+     * instead of dispatching each one to a worker and joining it immediately. */
+    struct dotr_pad_sample pad;
+    uint32_t pad_field=fields.field_counter;
+    if(allow_skip && dotr_pad_sample(0,&pad)) last=pad.buttons;
     while(!kosdec_sfd_playback_finished(parts.playback)) {
         if((error=kosdec_sfd_system_service_playback(&fields,parts.playback))) break;
         const int display_ready=dotr_display_movie_ready();
@@ -238,44 +247,47 @@ int dotr_movie_play(const char *name,int audio,int allow_skip,bool use_indexed_d
             error=errno ? errno : EIO;
             break;
         }
-        if(!display_ready && frame_posted) {
-            frame_posted=false;
-            ++shown;
+        const uint32_t field=fields.field_counter;
+        if(allow_skip && field!=pad_field) {
+            pad_field=field;
+            if(dotr_pad_sample(0,&pad)) {
+                if((skip=pad.buttons & ~last & 0x8e0)) break;
+                last=pad.buttons;
+            }
         }
-        struct dotr_pad_sample pad;
-        held=dotr_pad_sample(0,&pad) ? pad.buttons : 0;
-        if(allow_skip && shown>10 && (held & ~last & 0x8e0)) break;
-        last=held;
         if(display_ready<0) { thd_pass(); continue; }
         struct kosdec_sfd_mpeg_frame frame;
         enum kosdec_sfd_present_result r=kosdec_sfd_present_pull(parts.title.present,&frame);
         if(r==KOSDEC_SFD_PRESENT_FRAME || r==KOSDEC_SFD_PRESENT_UNTIMED) {
             if(frame.profile!=config.title.profile) error=EINVAL;
-            else if(dotr_display_movie(frame.y,frame.cb,frame.cr,small_opening ? 320 : 640,
-                                       small_opening ? 224 : 448)<0) error=errno ? errno : EIO;
+            else {
+                const unsigned luma_offset=crop_top*width;
+                const unsigned chroma_offset=(crop_top/2)*(width/2);
+                if(dotr_display_movie(frame.y+luma_offset,frame.cb+chroma_offset,
+                                      frame.cr+chroma_offset,width,rows)<0)
+                    error=errno ? errno : EIO;
+            }
             if(kosdec_sfd_present_release(parts.title.present)!=KOSDEC_SFD_PRESENT_OK) error=EIO;
             if(error) break;
-            frame_posted=true;
         } else if(r==KOSDEC_SFD_PRESENT_EMPTY || r==KOSDEC_SFD_PRESENT_NO_CLOCK ||
                   r==KOSDEC_SFD_PRESENT_EARLY) thd_pass();
         else {error=EIO; break;}
     }
 end:
-#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    if(dotr_movie_workers_finish()<0)
-        arch_panic("DotR: movie decoder workers did not retire");
-#endif
     /* Never return to a caller that can restart sound, or free a workspace,
        while a device or field callback can still refer to it. */
     if(created && kosdec_sfd_playback_destroy(&parts,2000))
         arch_panic("DotR: movie playback owner did not retire");
     if(hook && kosdec_sfd_system_finish(&fields))
         arch_panic("DotR: movie field hook did not retire");
-    if(dotr_display_movie_finish()<0 && !error)
-        error=errno ? errno : EIO;
-    free(video_spool);
     movie_decoder_close(&decoder);
+    if(display_owned && dotr_display_movie_finish()<0 && !error)
+        error=errno ? errno : EIO;
+#ifdef DOTR_SFD_DIRECT_DISC
+    free(disc_staging);
+    free(disc_workspace);
+#endif
     free(area.memory);
     if(error) { printf("DotR: %s playback error %d\n",file,error); errno=error; return -1; }
-    return (int)held;
+    return (int)skip;
 }

@@ -19,6 +19,8 @@ int dotr_native_display_active(void);
 int dotr_native_present(unsigned bank);
 int dotr_native_flip(unsigned visible_bank);
 int dotr_native_fade(const dotr_fade_color_t *color);
+/* Observe the current authored fades without advancing their clocks. */
+int dotr_fade_covers_screen(void);
 int dotr_game_boot_dialogs(dotr_card_popups_t *popups);
 int dotr_native_boot_record(const dotr_card_popups_t *popups, unsigned tick);
 int dotr_apply_game_view(int index);

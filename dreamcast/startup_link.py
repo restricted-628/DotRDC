@@ -57,6 +57,12 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
           compare_c400_direct_xy=False):
     b = build.resolve()
     report = json.loads((b / 'report.json').read_text())
+    if report.get('sfd_movie'):
+        sony = [u['source'] for u in report['units'] if u['state'] == 'object' and
+                (u['source'].startswith('src/movie/') or
+                 u['source'] in ('src/sdk/libmpeg_1.c', 'src/sdk/libmpeg_2.c'))]
+        if sony:
+            raise ValueError(f'rebuild native movie profile without Sony movie objects: {sony}')
     split = bool(pilot or shared)
     if bool(report.get("stock_overlay_pilot")) != split:
         raise ValueError("overlay projects require a matching --stock-overlay-pilot compile")
@@ -84,9 +90,8 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     extras += [b/report[k]['object'] for k in ('adx_bgm','sfd_movie','module_tables') if report.get(k)]
     extras.extend(b/obj for obj in (report.get("native_scene") or {}).get("objects", []))
     media_workers = report.get("shared_media_executor") or {}
-    media_wraps = []
     if media_workers:
-        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o", "kos_movie_workers.o"}
+        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o"}
                 or not (report.get("adx_bgm") or {}).get("checked_restart") or not report.get("sfd_movie")):
             raise ValueError("shared executor requires the checked game media objects")
         for name, digest in media_workers.items():
@@ -94,7 +99,6 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             if hashlib.sha256(obj.read_bytes()).hexdigest() != digest:
                 raise ValueError(f"shared media object changed: {name}")
             extras.append(obj)
-        media_wraps = ["--wrap=sfd_mpeg_pull_chunk", "--wrap=kosdec_sfd_audio_read"]
     if (b/'entries/inventory.json').exists():
         from effect_catalog import emit
         emit(b/'entries/inventory.json', out/'catalog.c', metadata_only=split)
@@ -197,7 +201,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         batch = sorted(needed)
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             selected.update(zip(batch,pool.map(prepare,batch)))
-        run([tool('ld'),'-EL','-r','--gc-sections',*media_wraps,'-u',target,'-o',linked,*selected.values()])
+        run([tool('ld'),'-EL','-r','--gc-sections','-u',target,'-o',linked,*selected.values()])
         # nm -u still includes imports belonging only to discarded code.
         undefined = {l.split()[-1] for l in run([tool('nm'),'-u',linked]).splitlines()}
         missing = collections.defaultdict(set)
@@ -213,8 +217,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     print(f'{len(selected)} objects; {len(missing)} referenced unresolved imports before libraries')
     if kos_cc:
         # Link original sections (not the diagnostic relocatable) with KOS crt
-        # and the genuine game main. Only the checked opt-in media profile
-        # redirects the two qualified CPU decode calls.
+        # and the genuine game main.
         kos = Path(os.environ['KOS_BASE'])
         if run(['git','-C',kos,'rev-parse','HEAD']).strip() != report['kos_head']:
             raise ValueError('KOS revision differs from object build')
@@ -248,12 +251,20 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         run([tool('ar'),'rcs',fallback,*rest])
         image = out/("overlay-link-probe.elf" if shared and not shared_bindings else "game.elf")
         with (out/'game-link.log').open('w') as log:
-            status = subprocess.run([kos_cc,'-Wl,--gc-sections',*('-Wl,'+wrap for wrap in media_wraps),
+            status = subprocess.run([kos_cc,'-Wl,--gc-sections',
                 '-Wl,-Map,'+str(out/'game.map'),'-o',image,
                 *(f"-Wl,-u,{name}" for name in shared_roots),
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),
                 *native_libraries,'-lm','-Wl,--end-group'],
                 cwd=ROOT,env=link_env,stdout=log,stderr=subprocess.STDOUT).returncode
+        if movie and status == 0:
+            names = {line.split()[-1] for line in run([tool('nm'), '--defined-only', image]).splitlines()
+                     if line.strip()}
+            forbidden = {'___wrap_kosdec_sfd_audio_stream_start', '___wrap_sfd_audio_stream_has_prefill',
+                         '_movieFileNames', '_movie_play', '_readMpeg', '_viBufAddDMA',
+                         '_audioDecSendToIOP', '_sceMpegGetPicture', '_sceMpegInit'}
+            if '_dotr_movie_play_id' not in names or names & forbidden:
+                raise ValueError(f'native movie entry missing or Sony movie symbols linked: {sorted(names & forbidden)}')
         if split and status == 0:
             symbols = run([tool('nm'),'-g','--defined-only',image])
             if re.search(r"(?m)\b_dotr_play_[bcm][0-9]{3}$",symbols):

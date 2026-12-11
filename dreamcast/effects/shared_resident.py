@@ -18,9 +18,35 @@ OPENING_DRAW_IMPORTS = {
 C400_FTRV = "_dotr_c400_transform_quad"
 C400_DIRECT_XY = "_dotr_c400_pack_xy"
 LEGACY_DRAW_IMPORTS = {
-    "_ExSortPrim", "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp",
-    "_ExGetAlphaVal", "_ExGetMyOT",
+    "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignTexture", "_ExAssignAlpha",
+    "_ExAssignClamp", "_ExGetAlphaVal", "_ExGetMyOT", "_ExSetAnchor",
+    "_ExSortAnchor", "_ExSortDispBlur", "_ExAssignFrameBuffer", "_ExFlushTexture",
+    "_ExFrameBuffer2Texture", "_ExFrameBuffer2Texture_Pipe", "_RhBase_GetUserGsAddress",
 }
+
+
+def render_contracts(rows):
+    """Direct imports of fixed members, not runtime coverage or a transitive call graph."""
+    families = {
+        "submit": {"_ExSortPrim", "_ExSortPrim_Pipe"},
+        "framebuffer": {"_ExAssignFrameBuffer", "_ExFrameBuffer2Texture",
+                        "_ExFrameBuffer2Texture_Pipe", "_RhBase_GetUserGsAddress"},
+        "ordering": {"_ExSortAnchor", "_ExSortDispBlur", "_ExGetMyOT", "_ExSetAnchor"},
+        "material": {"_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
+                     "_ExFlushTexture", "_ExGetAlphaVal"},
+        "scratch_abi": {"_dotr_effect_scratchpad"},
+        "native_vu0_named_math": {"_sceVu0AddVector", "_sceVu0ApplyMatrix",
+                                  "_sceVu0ScaleVector", "_sceVu0SubVector", "_sceVu0TransMatrix"},
+    }
+    counts = dict.fromkeys(families, 0)
+    members = {}
+    for row in rows:
+        names = {item["name"] for item in row["imports"]}
+        used = {key: sorted(names & symbols) for key, symbols in families.items() if names & symbols}
+        for key in used:
+            counts[key] += 1
+        members[row["member"]] = used
+    return {"members": members, "member_counts": counts}
 
 
 def validate_opening_imports(rows, *, compare_c400_direct_xy=False):
@@ -134,7 +160,7 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     output = out / "shared-resident.ld"
     output.write_text(script.replace(marker, reservation + marker))
     env["KOS_LDFLAGS"] = env["KOS_LDFLAGS"].replace(old, "-T" + str(output))
-    return dict(objects=objects, roots=roots, project=project,
+    return dict(objects=objects, roots=roots, project=project, render_contracts=render_contracts(import_rows),
                 project_sha256=digest(project_file), build_report_sha256=digest(build / "report.json"),
                 import_audit_sha256=audit_digest,
                 sources={str(f): digest(f) for f in selected})
@@ -183,5 +209,9 @@ def finish(plan, image, out, nm, sdk, bindings_file):
     receipt = dict(**linked, project_sha256=plan["project_sha256"],
                    sources=plan["sources"], matched_packages=verified)
     (out / "shared-overlay-link.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    if verified:
+        audit = dict(**plan["render_contracts"], resident_sha256=linked["resident_sha256"],
+                     project_sha256=plan["project_sha256"], import_audit_sha256=plan["import_audit_sha256"])
+        (out / "overlay-render-contracts.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n")
     print(f"{len(roots)} resolved import anchors and 56 KiB at 0x{base:08x}; "
           + ("same-link packages verified" if verified else "address probe only; do not boot"))

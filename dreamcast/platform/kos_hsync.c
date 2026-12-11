@@ -1,10 +1,15 @@
 /* Model the game's 16-bit, HBlank-clocked Timer 1 from KOS monotonic time.
  * Use the logical video standard, not the monitor's physical VGA scan rate. */
 #include <arch/timer.h>
+#include <dc/video.h>
 #include "dreamcast/scanout.h"
 
 static uint64_t frame_start;
 static int pal;
+
+void dotr_wait_vblank(void) {
+    vid_waitvbl();
+}
 
 void dotr_hsync_reset(int crt_mode) {
     pal = crt_mode == 3;

@@ -3,6 +3,7 @@
 #include "common.h"
 #include <stdbool.h>
 #include "dreamcast/bgm.h"
+#include "dreamcast/movie.h"
 #include "dreamcast/sfx_bank.h"
 #include "dreamcast/sfx_device.h"
 #include "dreamcast/sound_transition.h"
@@ -254,7 +255,8 @@ s32 func_0019B648(char *dst,const char *fmt,...) {
 int printf(const char *fmt,...) { (void)fmt; check(0); return 0; }
 s32 SDRPC_SendCommand(s32 cmd,...) { (void)cmd; check(0); return -1; }
 
-s32 SzFile_InqRequestEx(void) { return 0; }
+int dotr_file_movie_enter(void) { return 0; }
+void dotr_file_movie_leave(void) {}
 s32 SzFile_DoRequestS(void) { check(0); return 0; }
 s16 SzModel_GetModelNo(s32 index) { return index; }
 #ifdef DOTR_TEST_SFX_ONLY
@@ -279,10 +281,10 @@ s32 sceGsSetDefClear(void *clear,s16 ztest,s16 x,s16 y,s16 w,s16 h,
 }
 void dotr_submit_clear_packet(const void *packet,unsigned bytes) { check(packet && bytes && suspended==expects_bgm_suspend); }
 
-int dotr_movie_play(const char *path,int audio,int skip, bool use_indexed_decoder) {
+int dotr_movie_play_id(enum dotr_movie_id id,int audio,int skip, bool use_indexed_decoder) {
     check(use_indexed_decoder);
     int tick=bgm_ticks;
-    check(path && audio && skip && suspended==expects_bgm_suspend && !dma && !playing && !bgm &&
+    check(id==DOTR_MOVIE_OPENING && audio && skip && suspended==expects_bgm_suspend && !dma && !playing && !bgm &&
           dotr_sfx_device_ready(0,0));
     SzSound_VSync();
     check(tick==bgm_ticks);
@@ -418,7 +420,7 @@ int main(void) {
     SD_SuspendSoundSystem(0);
 
     check(SzSound_TransferSEGrp(0,0,0));
-    check(SzGame_PlayMovie(path,1,1)==-1 && errno==EBUSY && !films && !graphics);
+    check(!dotr_sfx_device_busy());
     SzSound_VSync();
     SzSound_VSync();
     check(dma && uploads==1);
@@ -435,11 +437,13 @@ int main(void) {
     stop_timeout=0;
     check(SzGame_PlayMovie(path,1,1)==0x20 && films==1 && !playing && !operation);
     check(SzSound_IsStandby() && SzSound_PlaySE(0,4) && playing);
+    check(SzSound_TransferSEGrp(1,0,0) && !dotr_sfx_device_busy());
     movie_error=1;
-    check(SzGame_PlayMovie(path,1,1)==-1 && errno==EIO && films==2 && !playing);
+    check(SzGame_PlayMovie(path,1,1)==-1 && errno==EIO && films==2 && !playing &&
+          !dotr_sfx_device_busy() && ((u8 *)g_SDValue)[0x20c4]!=((u8 *)g_SDValue)[0x20c5]);
     check(SzSound_IsStandby() && SzSound_PlaySE(0,4) && playing);
     check(reserved==1 && starts==3 && stop_posts==2 && !file_attempts &&
-          !bgm_stops && !releases && !operation && inits==2 && graphics==20);
+          !bgm_stops && !releases && !operation && inits==2 && graphics==0);
     return movie_barrier_result();
 }
 #else
@@ -451,7 +455,7 @@ int main(void) {
     check(SzSound_IsStandby() && inits==1);
     bgm=1;
     check(SzSound_TransferSEGrp(0,0,0));
-    check(SzGame_PlayMovie(path,1,1)==-1 && errno==EBUSY && !bgm_stops);
+    check(!dotr_sfx_device_busy());
     SzSound_VSync();
     SzSound_VSync();
     check(dma && dotr_sfx_device_busy() && uploads==1);
@@ -484,10 +488,12 @@ int main(void) {
     bgm_timeout=0;
     check(SzGame_PlayMovie(path,1,1)==0x20 && films==1 && !suspended);
     check(SzSound_PlaySE(0,4) && playing && starts==2 && reserved==1);
+    check(SzSound_TransferSEGrp(1,0,0) && !dotr_sfx_device_busy());
     movie_error=1;
-    check(SzGame_PlayMovie(path,1,1)==-1 && errno==EIO && films==2 && !suspended);
+    check(SzGame_PlayMovie(path,1,1)==-1 && errno==EIO && films==2 && !suspended &&
+          !dotr_sfx_device_busy() && ((u8 *)g_SDValue)[0x20c4]!=((u8 *)g_SDValue)[0x20c5]);
     check(SzSound_IsStandby() && SzSound_PlaySE(0,4) && playing && starts==3);
-    check(graphics==20 && uploads==1 && reserved==1 && drops==1 && !releases &&
+    check(graphics==0 && uploads==1 && reserved==1 && drops==1 && !releases &&
           inits==1 && consumed==commands && polls==commands+1 && !operation);
     return movie_barrier_result();
 }

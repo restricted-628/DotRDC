@@ -39,18 +39,29 @@ int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *frame,
     uint8_t fog[4] = {0};
     dotr_practice_selected_tile_t selected;
     int status = dotr_practice_capture_tint_stage(scene->stage, view, work,
-                           &next[DOTR_WORLD_OPAQUE], &next[DOTR_WORLD_CUTOUT], fog, &selected);
+                           &next[DOTR_WORLD_OPAQUE], &next[DOTR_WORLD_CUTOUT], fog, &selected,
+                           scene->stage_cache, &frame->base);
     if(status < 0)
         return status;
-    const bool has_base = next[DOTR_WORLD_OPAQUE].bytes != spans[DOTR_WORLD_OPAQUE].bytes ||
+    const bool has_base = frame->base.owner ||
+                          next[DOTR_WORLD_OPAQUE].bytes != spans[DOTR_WORLD_OPAQUE].bytes ||
                           next[DOTR_WORLD_CUTOUT].bytes != spans[DOTR_WORLD_CUTOUT].bytes;
+    /* Keep the old per-list limits and the end of the opaque scratch range
+     * unchanged. The ordered effect stage may borrow its unused tail. */
+    next[DOTR_WORLD_OPAQUE].packets = (uint8_t *)next[DOTR_WORLD_OPAQUE].packets + frame->base.packets.opaque.bytes;
+    next[DOTR_WORLD_OPAQUE].capacity -= frame->base.packets.opaque.bytes;
+    next[DOTR_WORLD_CUTOUT].packets = (uint8_t *)next[DOTR_WORLD_CUTOUT].packets + frame->base.packets.cutout.bytes;
+    next[DOTR_WORLD_CUTOUT].capacity -= frame->base.packets.cutout.bytes;
 
     const size_t tint_offset = field->bytes;
     status = dotr_practice_tint_prepare(&frame->tint, &selected, fog, color_packets, color_capacity);
-    if(status < 0)
+    if(status < 0) {
+        dotr_practice_base_release(&frame->base);
         return status;
+    }
     if(frame->tint.bytes > field->capacity - field->bytes) {
         dotr_practice_tint_retire(&frame->tint, false);
+        dotr_practice_base_release(&frame->base);
         return -ENOSPC;
     }
     field->bytes += frame->tint.bytes;
@@ -142,6 +153,7 @@ int dotr_practice_stage_frame_retire(dotr_practice_stage_frame_t *frame, bool cl
     const int status = dotr_practice_tint_retire(&frame->tint, close);
     if(status < 0)
         return status;
+    dotr_practice_base_release(&frame->base);
     frame->generation = 0;
     frame->base_fog = frame->after_stage = frame->ready = false;
     return 0;

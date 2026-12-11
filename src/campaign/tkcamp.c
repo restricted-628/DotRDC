@@ -5324,6 +5324,15 @@ void *Taku_Camp_Clouds(void *packetIn) {
     return packetIn;
 }
 
+bool dotr_campaign_opening_cloud_holds(void) {
+    /* These two cloud states keep full opacity when sampled by
+     * campaign_cloud_quad. The reveal state begins fading on its first draw. */
+    return !campaignMoveDone && CutSceneNumber == 0x2724 && D_00299E10_b.ticks == 0x2724 &&
+           campaignWork.eventStep > 0 && campaignWork.eventStep < 6 &&
+           campaignWork.cloudCover == 0x1000 &&
+           (campaignWork.cloudState == 1 || campaignWork.cloudState == 2);
+}
+
 int dotr_campaign_capture_opening(dotr_campaign_stone_draw_t draw, void *context,
                                  dotr_campaign_cloud_t *cloud) {
     if (!draw || !cloud)

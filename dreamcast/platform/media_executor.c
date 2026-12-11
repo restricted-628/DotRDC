@@ -49,6 +49,10 @@ static struct slot *get_slot(struct dotr_media_executor *media, enum dotr_media_
         errno = media->closing ? EBUSY : EINVAL;
         return NULL;
     }
+    if(!media->slots[service].fiber) {
+        errno = ENODEV;
+        return NULL;
+    }
     return &media->slots[service];
 }
 
@@ -111,6 +115,8 @@ struct dotr_media_executor *dotr_media_executor_create(
         goto fail_create;
     for(unsigned i = 0; i < DOTR_MEDIA_SERVICES; ++i) {
         struct slot *slot = &media->slots[i];
+        if(!stacks[i].memory && !stacks[i].bytes)
+            continue;
         slot->fiber = fiber_service_add(media->executor, stacks[i].memory, stacks[i].bytes, work, slot);
         if(!slot->fiber)
             goto fail_create;

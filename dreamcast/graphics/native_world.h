@@ -36,6 +36,7 @@ typedef struct {
      * Other errors stop teardown with the surviving custody intact.
      * It also runs when an installed owner has no recorded frames. */
     int (*close)(void);
+    int (*reopen)(void); /* Re-register the owner after a movie PVR handoff. */
     /* Optional preparation of the next private frame, before capture.
      * The applied game view and one authored actor update belong to this
      * frame. Retain the resulting snapshot across -EAGAIN. Display pumps
@@ -64,6 +65,10 @@ typedef struct {
     size_t bytes;
 } dotr_world_span_t;
 
+typedef struct {
+    dotr_world_span_t opaque, cutout;
+} dotr_world_base_t;
+
 /* Submit a captured frame prepared for the tile-major profile. The owner
  * supplies 32-byte aligned native TA spans (or empty spans) and retains the
  * associated packet storage and all sampled surfaces. This copies neither
@@ -72,11 +77,23 @@ int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST
                                    const dotr_fade_color_t *fades, size_t fade_count,
                                    pvr_render_ticket_t *ticket);
 
+/* Mask the rows outside the centered 640-by-448 game viewport. */
+int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                         const dotr_fade_color_t *fades, size_t fade_count,
+                                         pvr_render_ticket_t *ticket);
+
 /* As above, with the authored 0..6 display-feedback level. Sample the
  * preceding displayed frame of the installed owner before applying fades. */
 int dotr_native_world_submit_history(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
                                      const dotr_fade_color_t *fades, size_t fade_count,
                                      unsigned blur_level, pvr_render_ticket_t *ticket);
+
+/* Submit a shared opaque/cutout prefix before each corresponding frame span.
+ * The same frame lease keeps the prefix bytes and texture bindings alive. */
+int dotr_native_world_submit_base(const dotr_world_base_t *base,
+                                  const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                  const dotr_fade_color_t *fades, size_t fade_count,
+                                  unsigned blur_level, pvr_render_ticket_t *ticket);
 
 /* Read the exact preceding display submission for offscreen preparation.
  * A zero id means the display has not submitted a tracked render yet.

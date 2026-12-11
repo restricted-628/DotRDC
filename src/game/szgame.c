@@ -23,14 +23,17 @@ extern void thd_pass(void);
 #endif
 #include "dreamcast/duel_player_panels.h"
 #include "dreamcast/file_disc.h"
+#include "dreamcast/movie.h"
 #include "dreamcast/sound_transition.h"
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/vmu_save_menu.h"
 #include "dreamcast/vmu_load_menu.h"
 #include "../../dreamcast/graphics/vmu_picker_layout.h"
 
-static s32 lSzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2, bool use_indexed_decoder);
-static void lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder);
+extern int printf(const char *, ...);
+
+static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool use_indexed_decoder);
+static s32 lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder);
 #ifdef DOTR_DC_VMU_FILE_PICKER
 static bool load_pending;
 #endif
@@ -677,7 +680,8 @@ void SzGame_DEBUGMENU(void) {
             case 16:
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
 #ifdef DOTR_DREAMCAST
-                    lSzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1, false);
+                    if (lSzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1, false) < 0)
+                        printf("DotR: movie preview unavailable (%d)\n", errno);
 #else
                     SzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1);
 #endif
@@ -751,108 +755,99 @@ s32 SzGame_SetMenuNum(s32 item, s32 value) {
     return 1;
 }
 
-/* Plays movie number `movie` (the movieFileNames list) from the movie folder. */
 #ifdef DOTR_DREAMCAST
 void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
-    lSzGame_PlayMovieNo(movie, arg1, arg2, true);
+    if (lSzGame_PlayMovieNo(movie, arg1, arg2, true) < 0)
+        printf("DotR: movie %d unavailable (%d)\n", movie, errno);
 }
 
-static void lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+static s32 lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+    switch (movie) {
+    case 0:
+    case 1: return lSzGame_PlayMovie(DOTR_MOVIE_OPENING, arg1, arg2, use_indexed_decoder);
+    case 2: return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_A, arg1, arg2, use_indexed_decoder);
+    case 3: return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_C, arg1, arg2, use_indexed_decoder);
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+}
+
+/* Compatibility for callers of the original path API. Neither normal
+ * mode selection nor the native player needs a Sony pathname. */
+s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
+    if (path) {
+        const char *name = (const char *)path, *slash = __builtin_strrchr(name, '/');
+        if (slash) name = slash + 1;
+        if (!__builtin_strcmp(name, "OPMV_US.PSS"))
+            return lSzGame_PlayMovie(DOTR_MOVIE_OPENING, arg1, arg2, true);
+        if (!__builtin_strcmp(name, "EDMV_A5.PSS"))
+            return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_A, arg1, arg2, true);
+        if (!__builtin_strcmp(name, "EDMV_C5.PSS"))
+            return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_C, arg1, arg2, true);
+    }
+    errno = EINVAL;
+    return -1;
+}
+
+static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+    const int admission = dotr_file_movie_enter();
+    if (admission < 0) {
+        errno = -admission;
+        return -1;
+    }
+    s32 result = -1;
+    if (dotr_sound_movie_enter() == 0) {
+        result = dotr_movie_play_id(id, arg1, arg2, use_indexed_decoder);
+        const int movie_error = errno;
+        dotr_sound_movie_leave();
+        errno = movie_error;
+    }
+    dotr_file_movie_leave();
+    return result;
+}
 #else
 void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
-#endif
-#ifndef DOTR_DREAMCAST
     u8 *SzFile_GetEnv(u8 *);
     void func_0019B648(void *, void *, ...);
-#endif
     u8 buf[128];
 
-#ifdef DOTR_DREAMCAST
-    func_0019B648((char *)buf, (const char *)D_002BE809, SzFile_GetEnv((s32)D_002BE80F), movieFileNames[movie]);
-    lSzGame_PlayMovie(buf, arg1, arg2, use_indexed_decoder);
-#else
     func_0019B648(buf, D_002BE809, SzFile_GetEnv(D_002BE80F), movieFileNames[movie]);
     SzGame_PlayMovie(buf, arg1, arg2);
-#endif
 }
 
-/* Plays the movie file at `path`: stops the sound, waits for loading, plays it, then restores the screen and sound. */
-#ifdef DOTR_DREAMCAST
-s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
-    return lSzGame_PlayMovie(path, arg1, arg2, true);
-}
-
-static s32 lSzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2, bool use_indexed_decoder) {
-    extern int dotr_movie_play(const char *, int, int, bool);
-#else
+/* PS2 movie handoff. */
 s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
     extern s32 movie_play();
-#endif
-#ifndef DOTR_DREAMCAST
     extern s32 SzModel_GetModelNo(s32);
-    s32 flag;
-#endif
     s32 i;
     s32 result;
-#ifdef DOTR_DREAMCAST
-    int movie_error;
-#else
-    flag = SzSound_IsStandby();
-#endif
+    s32 flag = SzSound_IsStandby();
 
     while (SzFile_InqRequestEx() != 0) {
         SzFile_DoRequestS();
     }
-#ifdef DOTR_DREAMCAST
-    if (dotr_sound_movie_enter() < 0) {
-        return -1;
-    }
-#else
     if (flag != 0) {
         SD_StopAll();
         SD_SuspendSoundSystem(1);
         SzSound_Term();
     }
-#endif
     for (i = 0; i < 10; i++) {
         SzModel_Preset(i + 0x14, -1, SzModel_GetModelNo(i + 0x14));
     }
-#ifdef DOTR_DREAMCAST
-    /* Mode entry can request the movie before Main_Draw. Wait for the
-       field without trying to commit an unrecorded native frame. */
-    if (dotr_native_display_active())
-        dotr_native_game_wait();
-    else
-        RhBase_FlipBuffer();
-    result = dotr_movie_play((const char *)path, arg1, arg2, use_indexed_decoder);
-    movie_error = errno;
-    sceGsSyncV(0);
-#else
     RhBase_FlipBuffer();
     RhBase_ResetGsEnv(1);
     result = movie_play((s32)path, arg1, arg2);
     sceGsSyncV(0);
     RhBase_ResetGsEnv(0);
-#endif
-#ifdef DOTR_DREAMCAST
-    /* The movie owner has retired its scanout. Native scenes clear their
-       own targets when presented. */
-    if (!dotr_native_display_active())
-#endif
-        SzGame_ClearGsMem(10, 0, 0, 0, 0x400, 0x400);
-#ifdef DOTR_DREAMCAST
-    dotr_sound_movie_leave();
-    if (result < 0) {
-        errno = movie_error;
-    }
-#else
+    SzGame_ClearGsMem(10, 0, 0, 0, 0x400, 0x400);
     if (flag != 0) {
         SD_SuspendSoundSystem(0);
         SzSound_Init();
     }
-#endif
     return result;
 }
+#endif
 
 typedef union {
     u32 words[4];
@@ -1309,10 +1304,6 @@ extern char D_002BE80F_b[];
 extern char D_002BE809_b[];
 extern const char *D_0028FF10_b[];
 #ifdef DOTR_DREAMCAST
-/* ModeInit tests the raw "MOVIE" setting before asking for its directory;
- * SzFile_GetEnv alone also supplies a default when the setting is absent. */
-#define func_00197548_1a8db0 dotr_disc_env
-#define func_001FFF90_b(key) ((char *)SzFile_GetEnv((s32)(key)))
 #define func_002051C0_b SzDebug_SetHideFlag
 #define func_001E3850_b SzDuel_SetBusyFlag
 #define func_001FC9B0_b SzView_InitCamera
@@ -1348,7 +1339,6 @@ void SzGame_ModeInit(int index)
     struct MovieUpdatePrefix *state = &D_00317250_1a8db0;
     int value_0, value_1, result_0, result_1;
     int i, is_one;
-    char path[128];
     switch (index) {
     case -1:
         for (i = 0; i < 84; ++i)
@@ -1432,14 +1422,21 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 10: {
-        func_002009E0_b(11, 0);
 #ifdef DOTR_DREAMCAST
+        if (state->menu_nums[index] == 0)
+            SzGame_PlayMovieNo(0, 1, 1);
+        /* Resume title loads after the movie releases disc and PVR ownership. */
+        func_002009E0_b(11, 0);
         if(dotr_native_display_active()) {
             if(dotr_native_title_release_legacy()<0) dotr_native_unsupported("title texture retirement");
-        } else
-#endif
+        } else {
+            func_002009E0_b(15, 0);
+        }
+#else
+        func_002009E0_b(11, 0);
         func_002009E0_b(15, 0);
         if (func_00197548_1a8db0(D_002BE80F_b) != 0 && state->menu_nums[index] == 0) {
+            char path[128];
             int selected = D_00317250_1a8db0.byte_230;
             char *directory = func_001FFF90_b(D_002BE80F_b);
             func_0019B648(path, D_002BE809_b, directory, D_0028FF10_b[selected]);
@@ -1447,6 +1444,7 @@ void SzGame_ModeInit(int index)
             D_00317250_1a8db0.byte_230 =
                 (D_00317250_1a8db0.byte_230 + 1) % 2;
         }
+#endif
         lSzGame_InitTitle(state->menu_nums[index]);
         SzModel_LoadMerge(5, 3, 1);
         func_00217590_b(0, 0, 0);

@@ -10,7 +10,7 @@
 #undef __errno
 #define DOTR_FILE_EXACT_NAME (-1)
 #define FILE_ENV(key) dotr_disc_env((const char *)(key))
-static int file_initialized, dotr_file_servicing;
+static int file_initialized, dotr_file_servicing, movie_owns_disc;
 #ifdef DOTR_SECTL_AFS
 static u32 checked_name_size[256]; /* same physical index as the legacy queue */
 #endif
@@ -421,6 +421,9 @@ s32 SzFile_DoRequestS(void) {
     State_001FF420 *state = &FILE_AT(fileQueue_2);
     s32 nextRequest;
 
+#ifdef DOTR_DREAMCAST
+    if (movie_owns_disc) return 0;
+#endif
     if (FILE_AT(D_00322980).active == 0) {
         nextRequest = lSzFile_NextRequest();
         state->current = nextRequest;

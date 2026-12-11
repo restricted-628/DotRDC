@@ -438,17 +438,16 @@ s32 SD_iPreparePreBlockOnIOP(s32 bgm) {
         return 0;
     }
 
-    SD_BGMFadeOut(0x100);
-    *(s32 *)((u8 *)g_SDValue + 0x2248) = bgm;
-
     if (find_0010B3C0(g_SDValue, bgm) < 0) {
         if (bgm != 0x23A7) {
             return 0;
         }
     }
 
-    *(s32 *)((u8 *)g_SDValue + 0x1FC) = 1;
-    *(s32 *)((u8 *)g_SDValue + 0x1E4) = 0x64;
+    SD_BGMFadeOut(0x100);
+    g_SDValue[0x892] = bgm;
+    g_SDValue[0x7f] = 1;
+    g_SDValue[0x79] = 100;
     g_SDValue[0] |= 0x2000;
     return 1;
 }

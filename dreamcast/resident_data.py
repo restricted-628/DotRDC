@@ -471,15 +471,6 @@ def emit(elf, dest):
         lines.extend(f'.long _{target}' for target in targets)
         lines.append(f'.size _{name},.-_{name}')
 
-    # Intro selector 0 and 1 deliberately use the same string; retain all four
-    # entries and relocate each pointer, rather than copying EE addresses.
-    movies = words(symbols['movieFileNames'],4)
-    if symbols['D_0028FF10_b'] != symbols['movieFileNames'] or movies != (
-            0x2be7e5, 0x2be7e5, 0x2be7f1, 0x2be7fd):
-        raise ValueError("unexpected movie filename table")
-    pointer_table('movieFileNames',[f'D_002BE7E5+{v-0x2be7e5}' for v in movies])
-    lines.extend(('.global _D_0028FF10_b','.set _D_0028FF10_b,_movieFileNames'))
-
     # DrawDialog and the trade/deck selection menus use pointers to complete
     # strings, in sequence. Reject pointers into a string or the next pool.
     for name, addr, count, base, end in (

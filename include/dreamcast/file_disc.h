@@ -8,6 +8,9 @@ struct dotr_disc_file { const char *path; unsigned first, sectors; };
 extern const struct dotr_disc_file dotr_disc_files[97];
 void dotr_game_start_environment(void);
 int dotr_file_can_wait(void);
+/* Retire the admitted game read and park queued requests during FMV. */
+int dotr_file_movie_enter(void);
+void dotr_file_movie_leave(void);
 int dotr_disc_mounted(void);
 unsigned char *dotr_disc_env(const char *key);
 int dotr_disc_open(const char *name);

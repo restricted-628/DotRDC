@@ -147,9 +147,6 @@ void SD_CallEveryVSync(void) {
         }
 #endif
         SD_vDoFsCommandQueue();
-#ifdef DOTR_DC_ADX_BGM
-        dotr_bgm_vblank(g_SDValue);
-#endif
         SD_vAutoDMASequentialWatchDog();
 #endif
         SD_vTransferSEGrpToIopProc();

@@ -11,6 +11,7 @@ typedef struct dotr_practice_scene_bindings {
     dotr_practice_wall_binding_t walls;
     dotr_practice_mark_materials_t marks;
     dotr_practice_opaque_storage_t opaque;
+    dotr_practice_stage_cache_t *stage_cache;
     uint32_t assets_lease, medium;
     uint32_t frame_generations[PRACTICE_FRAME_BANKS];
 } practice_bindings_t;
@@ -77,6 +78,7 @@ static int bind_scene(dotr_practice_scene_owner_t *owner, uint32_t medium) {
         status = dotr_practice_prepare_slots(&owner->assets, lease);
     }
     if(status == 0) {
+        binding->stage_cache = dotr_practice_stage_cache_create();
         owner->bindings = binding;
         return 0;
     }
@@ -129,7 +131,7 @@ int dotr_practice_scene_acquire(dotr_practice_scene_owner_t *owner, uint32_t med
             const uint32_t generation = ++owner->last_frame;
             binding->frame_generations[i] = generation;
             *out = (dotr_practice_scene_frame_t){&binding->stage, &binding->walls,
-                                                 &binding->marks, generation};
+                                                &binding->marks, generation, binding->stage_cache};
             return 0;
         }
     }
@@ -165,6 +167,7 @@ int dotr_practice_scene_close(dotr_practice_scene_owner_t *owner) {
         const int status = dotr_practice_assets_release(&owner->assets, binding->assets_lease);
         if(status < 0)
             return status;
+        dotr_practice_stage_cache_destroy(binding->stage_cache);
         free(binding);
         owner->bindings = NULL;
     }

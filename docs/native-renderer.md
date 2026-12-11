@@ -1,0 +1,27 @@
+# Native renderer: what to retain, and when to resubmit
+
+Gameplay owns the clock, RNG, transforms and effect order. The renderer owns
+geometry, materials, texture residency and PVR submission. A producer should
+describe a mesh instance, card, sprite or ordered effect, not construct a
+GIF packet for a backend to decode. Convert a whole producer, including its
+alternate draws, before retiring its old service.
+
+| Work | Pay for it when | Reuse boundary |
+| --- | --- | --- |
+| Compact Chunk decode, bounds and strip/material binding | Model or material generation changes | Share the immutable mesh across instances; animated instances keep separate poses. |
+| Projection and lighting | Visible geometry, its camera, pose or lights change | Cache static board geometry separately from actors and effects. A stationary model is not a stationary screen projection when the camera moves. |
+| Texture encoding and upload | Cook offline, then read on a residency miss | Use libVQ on suitable static art after comparing the decoded image **and** total bytes including the codebook. Upload directly to the final compatible VRAM allocation. Keep native indexed UI when smaller or when palette changes are part of the effect. |
+| TA packets | A visible draw, material or order changes | Replay an immutable span. Pin its texture/palette generation to the last render COMPLETE; a moved texture requires a rebound header. Do not resample the game clock or RNG on replay. |
+| Tile passes | The authored ordering or tile-depth policy requires another group | Keep opaque and cutout geometry together where legal. Retain ordered translucent effects and UI where reordering would change blending. Use one scene, not a framebuffer copy per layer. |
+
+The current board renderer can already replay a static prefix; dynamic cards,
+poses and effects do not belong in that prefix. The current display uses direct
+list submission, so an improvement to buffered-list DMA alone is not a measured
+game speedup. Compare the same camera and input with counts for visible strips,
+vertices transformed, packet bytes built/replayed, texture bytes transferred,
+pass waits, and main/VRAM peaks. Check pixels, draw order and ticket retirement
+alongside timings. Do not trade predictable ordering for an unmeasured batching win.
+
+The full shared-window link emits `overlay-render-contracts.json`. Use it to
+find legacy submitters and to check each converted producer; a typed import
+does not prove the absence of an old draw path.

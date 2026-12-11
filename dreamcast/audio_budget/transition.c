@@ -3,6 +3,7 @@
 #include "common.h"
 #include <stdbool.h>
 #include "dreamcast/bgm.h"
+#include "dreamcast/movie.h"
 #include "dreamcast/sfx_device.h"
 
 enum { CONTROL_BYTES = 0x2a80, AREA_BYTES = 0x1a4280 };
@@ -142,9 +143,9 @@ void dotr_submit_clear_packet(const void *packet, unsigned bytes) {
     check(packet != NULL && bytes > 0);
 }
 
-int dotr_movie_play(const char *path, int audio, int skip, bool use_indexed_decoder) {
+int dotr_movie_play_id(enum dotr_movie_id id, int audio, int skip, bool use_indexed_decoder) {
     check(use_indexed_decoder);
-    check(!__builtin_strcmp(path, "MOVIE/OPMV_US.PSS") && audio && skip &&
+    check(id == DOTR_MOVIE_OPENING && audio && skip &&
           !queued_io && suspended);
     if (movie_calls < 3)
         movie_overlap[movie_calls] = (bgm ? 1u : 0u) | (bank ? 2u : 0u) |

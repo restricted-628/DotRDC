@@ -378,12 +378,23 @@ s32 RhBase_FlipBuffer(void) {
 }
 
 #else
-static void dotr_wait_game_field(State_002099D0 *s) {
+static void dotr_native_frame_period(void) {
+    /* Native NTSC game updates use two refreshes. Do not consult the
+     * legacy GS settings record; native startup never initializes it. */
+    dotr_wait_vblank();
+    dotr_wait_vblank();
+}
+
+static void dotr_legacy_frame_period(void) {
+    if(sceGsSyncV(0)!=0) sceGsSyncV(0);
+}
+
+static void dotr_wait_game_field(State_002099D0 *s, void (*wait_period)(void)) {
     extern s32 frameSkipCounter;
     if(s->beforeWait) s->beforeWait();
     int remain=frameSkipCounter;
     while(remain-->=0) {
-        if(sceGsSyncV(0)!=0) sceGsSyncV(0); /* mode 0: full 448-line interlaced */
+        wait_period();
         if((u32)dotr_hsync_count()>(0x208u*((u32)frameSkipCounter+1))) break;
     }
     frameSkipCounter=0;
@@ -393,7 +404,7 @@ static void dotr_wait_game_field(State_002099D0 *s) {
 void dotr_native_game_wait(void) {
     RhFile_VSyncProcess();
     RhMemCard_Act();
-    dotr_wait_game_field((void *)screenState);
+    dotr_wait_game_field((void *)screenState, dotr_native_frame_period);
 }
 
 int dotr_native_game_flip(void) {
@@ -422,7 +433,7 @@ s32 RhBase_FlipBuffer(void) {
     RhMemCard_Act();
     u32 *p=(u32 *)VifPacketArea;
     p[0]=0x70000000; p[1]=p[2]=p[3]=0;
-    dotr_wait_game_field(s);
+    dotr_wait_game_field(s, dotr_legacy_frame_period);
     if(dotr_display_flip(screenState,s->frame,SzGame_InqSoftFocus(),(void *)base,
                          (u32)(p+4)-base)<0) {
         dotr_frame_rejected(s->frame,(void *)base,(u32)(p+4)-base);
@@ -1427,7 +1438,7 @@ int dotr_native_game_open(void) {
         RhFile_Term();
         return 0;
     }
-    sceGsSyncV(0);
+    dotr_wait_vblank();
     return 1;
 }
 

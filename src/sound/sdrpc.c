@@ -16,6 +16,9 @@ int dotr_sound_stream_init(void) {
 }
 #endif
 
+/* Match the queue consumer: the native ADX/banked-voice profile has no
+ * SIF channel, even in an object built without section collection. */
+#if !defined(DOTR_DREAMCAST) || !defined(DOTR_DC_ADX_BGM) || !defined(DOTR_DC_SFX_BANKS) || !defined(DOTR_DC_SFX_VOICES)
 /* Starts a DMA of `size` bytes from `src` to IOP address `dst`. */
 s32 SDRPC_StartTransferToIop(s32 src, s32 dst, s32 size) {
 #ifdef DOTR_DREAMCAST
@@ -36,6 +39,7 @@ s32 SDRPC_StartTransferToIop(s32 src, s32 dst, s32 size) {
 s32 SDRPC_TranserToIopStatus(void) {
     return sceSifDmaStat(g_SDValue[0x64 / sizeof(s32)]);
 }
+#endif
 
 /* Binds the IOP sound driver's remote call server. */
 s32 SDRPC_Init(void) {

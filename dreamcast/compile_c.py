@@ -14,6 +14,10 @@ from native_components import build as build_native_components
 
 ROOT = Path(__file__).resolve().parents[1]
 PS2_VU_SOURCES = {Path("src/sdk/libvu0_1.c"), Path("src/sdk/libvu0_2.c")}
+PS2_DEVICE_SOURCES = {Path("src/sdk") / name for name in (
+    "kernel_glue.c", "kernel_sif.c", "kernel_syscalls_1.c", "kernel_syscalls_2.c",
+    "kernel_syscalls_3.c", "sif_fileio.c", "libcdvd_1.c", "libcdvd_2.c",
+    "libmc.c", "libgraph.c")}
 FLAGS = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O0",
          "-ffreestanding", "-fno-strict-aliasing", "-fkeep-static-functions",
          "-fdiagnostics-color=never", "-Werror=return-local-addr",
@@ -64,7 +68,7 @@ def run():
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
-                        help="use one game-owned executor with the checked media bundle")
+                        help="use the game-owned ADX producer with the checked media bundle")
     parser.add_argument("--flycast-bank-reuse",action="store_true",
                         help="enable same-owner monster SFB reload on the qualified Flycast mixer")
     parser.add_argument("--flycast-monster-pool",action="store_true",
@@ -95,7 +99,7 @@ def run():
         parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
     if args.shared_media_executor and not (args.kos_base and args.checked_bgm_restart):
         parser.error("--shared-media-executor requires --kos-base and --checked-bgm-restart")
-    media_workers = ("media_executor", "adx_buffered_input", "kos_movie_workers") if args.shared_media_executor else ()
+    media_workers = ("media_executor", "adx_buffered_input") if args.shared_media_executor else ()
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
     if args.flycast_cloud_sfx:
         compile_flags.append("-DDOTR_DC_FLYCAST_CLOUD_SFX")
@@ -170,7 +174,11 @@ def run():
                    headers={str(p):digest(p) for p in sorted((stage/"include/kosdec").glob("*.h"))})
     all_sources = {p.relative_to(ROOT) for p in (ROOT / "src").rglob("*.c")}
     excluded_ps2_vu = sorted(all_sources & PS2_VU_SOURCES)
-    sources = sorted(all_sources - PS2_VU_SOURCES)
+    # The Sony player contains direct EE DMAC/IPU register accesses even in
+    # units which compile successfully as SH-4 C. Never offer it as a provider.
+    excluded_ps2_movie = {p for p in all_sources if p.parent == Path("src/movie") or
+                          p in (Path("src/sdk/libmpeg_1.c"), Path("src/sdk/libmpeg_2.c"))}
+    sources = sorted(all_sources - PS2_VU_SOURCES - excluded_ps2_movie - PS2_DEVICE_SOURCES)
     if args.shared_overlay_window:
         sources = [p for p in sources if p.parts[1] != "mod"]
     elif args.stock_overlay_pilot:
@@ -299,12 +307,13 @@ def run():
         if sectl and path.as_posix() in ("src/battle/szeffect.c", "src/system/szfile.c"):
             flags.extend(("-DDOTR_SECTL_AFS", "-I" + str(dest),
                           "-I" + str(args.kos_base / "addons/libkosoverlay")))
-        if args.kos_base and path.parts[1]=="sound":
+        sound_unit = path.parts[1] == "sound" or path.as_posix() == "src/sdk/dreamcast/sound_work.c"
+        if args.kos_base and sound_unit:
             flags.extend(("-DDOTR_DC_SFX_BANKS","-DDOTR_DC_SFX_VOICES"))
         if path.as_posix() in ("src/battle/szmodel.c", "src/battle/szbattle.c",
                               "src/duel/szduel_act.c", "src/duel/szduel_window.c"):
             flags.append("-I" + str(dest))
-        if music and path.parts[1]=="sound":
+        if music and sound_unit:
             flags.append("-DDOTR_DC_ADX_BGM")
         if path.parts[1] != "sdk":
             flags.append("-DDOTR_DREAMCAST_GAME")
@@ -414,6 +423,8 @@ def run():
                   shared_overlay_window=args.shared_overlay_window,
                   sectl_afs=sectl,
                   ps2_vu_excluded=[p.as_posix() for p in excluded_ps2_vu],
+                  ps2_movie_excluded=sorted(p.as_posix() for p in excluded_ps2_movie),
+                  ps2_devices_excluded=sorted(p.as_posix() for p in all_sources & PS2_DEVICE_SOURCES),
                   module_tables=module_tables, totals=totals, units=rows)
     (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(totals, flush=True)

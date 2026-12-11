@@ -83,12 +83,32 @@ typedef struct {
     s8 unused : 7;
 } Flags_001FCDE0;
 
+#ifdef DOTR_DREAMCAST
+static u8 fade_opacity(Entry_0031C050 *entry) {
+    u8 amount = entry->lo;
+    if (!(*(u8 *)((u8 *)entry + 7) & 0x3F))
+        amount = entry->hi - amount;
+    return (entry->pad0[3] * amount) / entry->hi;
+}
+
+int dotr_fade_covers_screen(void) {
+    for (int i = 0; i < 2; ++i) {
+        Entry_0031C050 *entry = &fadeSlots[i];
+        if (!entry->flag && entry->hi && fade_opacity(entry) == 128)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 /* Draws fade `fade` at its current level and advances it. */
 s32 SzFade_Disp(s32 fade) {
     u8 color[4];
     Entry_0031C050 *entry;
     s32 next;
+#ifndef DOTR_DREAMCAST
     u8 amount;
+#endif
 
     if ((fade < 0) || (fade >= 2)) {
         return 0;
@@ -97,14 +117,20 @@ s32 SzFade_Disp(s32 fade) {
     if (entry->flag != 0) {
         return 0;
     }
+#ifndef DOTR_DREAMCAST
     amount = entry->lo;
     if (!(*(u8 *)((u8 *)entry + 7) & 0x3F)) {
         amount = entry->hi - amount;
     }
+#endif
     color[2] = entry->pad0[2];
     color[1] = entry->pad0[1];
     color[0] = entry->pad0[0];
+#ifdef DOTR_DREAMCAST
+    color[3] = fade_opacity(entry);
+#else
     color[3] = (entry->pad0[3] * (amount & 0xFF)) / entry->hi;
+#endif
     SzFade_Draw(0, (s32)color, 0xFFFFFF);
     if (entry->lo >= entry->hi) {
         if (entry->pad7b != 0) {

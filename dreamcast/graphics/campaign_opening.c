@@ -12,6 +12,7 @@ typedef struct {
     const dotr_practice_model_draw_t *const *models;
     dotr_practice_model_work_t *work;
     dotr_practice_draw_view_t view;
+    bool draw_models;
 } opening_capture_t;
 
 static bool spans_valid(const dotr_campaign_opening_frame_t *frame) {
@@ -33,7 +34,7 @@ static bool spans_valid(const dotr_campaign_opening_frame_t *frame) {
 
 static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
     opening_capture_t *capture = context;
-    if(!SzModel_IsModelDisp(slot))
+    if(!capture->draw_models || !SzModel_IsModelDisp(slot))
         return 0;
     if(SzModel_IsModelLoading(slot))
         return -EBUSY;
@@ -64,10 +65,12 @@ static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
 
 int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     const dotr_practice_model_draw_t *const models[DOTR_CAMPAIGN_STONE_COUNT],
-    dotr_practice_model_work_t *work) {
+    dotr_practice_model_work_t *work, bool draw_models) {
     if(!frame || !models || !work || !spans_valid(frame))
         return -EINVAL;
-    opening_capture_t capture = {.frame = *frame, .models = models, .work = work};
+    opening_capture_t capture = {
+        .frame = *frame, .models = models, .work = work, .draw_models = draw_models,
+    };
     int status = dotr_practice_draw_capture_view(&capture.view);
     if(status < 0)
         return status;

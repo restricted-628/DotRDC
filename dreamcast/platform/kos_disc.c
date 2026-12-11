@@ -46,6 +46,11 @@ void dotr_disc_close(int fd) { fs_close(fd); }
 unsigned dotr_disc_time_us(void) { return (unsigned)timer_us_gettime64(); }
 void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes) {
     if (fs_seek(fd, offset, SEEK_SET) != (off_t)offset) return NULL;
+    /* The queue supplies the logical length (clamped to EOF). Use the
+     * strict sector API when the complete destination is DMA-ready. The
+     * byte reader handles partial sectors without overwriting their tails. */
+    if (bytes && dst && !((offset | bytes) & 2047u) && !((uintptr_t)dst & 31u))
+        return fs_iso9660_read_direct_async(fd,dst,bytes/2048u,0,NULL,NULL);
     return fs_iso9660_read_async(fd,dst,bytes,0,NULL,NULL);
 }
 
