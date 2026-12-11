@@ -64,7 +64,7 @@ int dotr_picture_upload(dotr_picture_frame_t *frame, unsigned row,
     if(errno != ENOENT) return -1;
     if(pvr_txr_residency_reserve(&frame->cache, row, &next.handle, &surface) < 0)
         return -1;
-    if(pvr_txr_surface_upload(surface, aligned_source, bytes, PVR_TXR_TRANSFER_SQ) < 0 ||
+    if(pvr_txr_surface_upload(surface, aligned_source, bytes, PVR_TXR_TRANSFER_DMA) < 0 ||
        pvr_txr_residency_publish(&frame->cache, next.handle) < 0) {
         int error = errno;
         if(pvr_txr_residency_abort(&frame->cache, next.handle) < 0)

@@ -32,7 +32,7 @@ static int finish_start(dotr_campaign_choice_media_t *owner, const void *data, s
         return errno ? -errno : -ENOMEM;
     memcpy(owner->start_palette, data, sizeof(owner->start_palette));
     if (pvr_txr_surface_upload(&owner->start, (const uint8_t *)data + sizeof(owner->start_palette),
-                               512, PVR_TXR_TRANSFER_CPU) < 0)
+                               512, PVR_TXR_TRANSFER_DMA) < 0)
         return -EIO;
     return 0;
 }

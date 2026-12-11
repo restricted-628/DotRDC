@@ -39,7 +39,7 @@ int dotr_duel_large_card_upload_band(dotr_duel_large_card_upload_t *upload, unsi
     const uint8_t *data = (const uint8_t *)tiles;
     for(unsigned i = 0; i < 2; ++i) {
         if(pvr_txr_surface_upload_part(upload->surface, offsets[i], data + i * DOTR_LARGE_CARD_TILE_BYTES,
-                                       DOTR_LARGE_CARD_TILE_BYTES, PVR_TXR_TRANSFER_CPU) < 0) {
+                                       DOTR_LARGE_CARD_TILE_BYTES, PVR_TXR_TRANSFER_DMA) < 0) {
             status = -errno;
             break;
         }

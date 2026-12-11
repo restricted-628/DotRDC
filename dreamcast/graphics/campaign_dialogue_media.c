@@ -324,7 +324,7 @@ static int upload_live(dialogue_state_t *state, page_t *page, const live_layout_
         const unsigned count = remaining < DOTR_MODEL_READ_BYTES ? remaining : DOTR_MODEL_READ_BYTES;
         raster_live(layout, state->scratch, offset, count);
         if (pvr_txr_surface_upload_part(&page->surface, offset, state->scratch, count,
-                                        PVR_TXR_TRANSFER_CPU) < 0)
+                                        PVR_TXR_TRANSFER_DMA) < 0)
             return errno ? -errno : -EIO;
     }
     bind_page(state, page, plan);

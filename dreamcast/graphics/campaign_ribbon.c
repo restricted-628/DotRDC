@@ -31,7 +31,7 @@ int dotr_campaign_ribbon_open(dotr_campaign_ribbon_t *asset, const void *payload
     if(pvr_txr_surface_alloc(&asset->surface, RIBBON_WIDTH, RIBBON_WIDTH,
             PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return -errno;
-    if(pvr_txr_surface_upload(&asset->surface, payload, RIBBON_TEXELS, PVR_TXR_TRANSFER_CPU) < 0) {
+    if(pvr_txr_surface_upload(&asset->surface, payload, RIBBON_TEXELS, PVR_TXR_TRANSFER_DMA) < 0) {
         const int status = -errno;
         pvr_txr_surface_release(&asset->surface);
         return status;

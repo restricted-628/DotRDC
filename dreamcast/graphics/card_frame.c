@@ -6,7 +6,6 @@
 #include "save_spiral.generated.h"
 #endif
 #include <errno.h>
-#include <dc/sq.h>
 
 static void compile_header(pvr_poly_hdr_t *header, pvr_poly_cxt_t *context, bool write) {
     context->gen.culling = PVR_CULLING_NONE;
@@ -16,14 +15,9 @@ static void compile_header(pvr_poly_hdr_t *header, pvr_poly_cxt_t *context, bool
     pvr_poly_compile(header, context);
 }
 
-/* The SDK's SQ copy can return with the last bursts pending. Keep the
- * recursive lock across submission and drain before exposing the texture. */
 int dotr_card_surface_upload(const pvr_txr_surface_t *surface, const void *data, size_t bytes) {
-    if(!sq_lock(surface->vram)) return errno ? -errno : -EIO;
-    int result = pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_SQ);
+    int result = pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_DMA);
     int status = result < 0 ? (errno ? -errno : -EIO) : 0;
-    sq_wait();
-    sq_unlock();
     return status;
 }
 

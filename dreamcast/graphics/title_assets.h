@@ -19,7 +19,7 @@ typedef struct {
 int dotr_title_assets_begin(dotr_title_assets_t *owner, uint32_t medium,
                             unsigned first_bank, uint64_t *generation);
 /* Supply one verified sector-aligned range in manifest order. The call returns
- * with the source released from SQ use, including on a terminal upload error. */
+ * after the blocking texture DMA (or CPU-side palette copy); no source loan escapes. */
 int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
                             uint32_t current_medium, unsigned member, size_t member_offset,
                             const void *verified_data, size_t bytes);

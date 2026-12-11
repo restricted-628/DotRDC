@@ -214,7 +214,7 @@ int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr
     };
     int status = dotr_duel_field_card_finish(buffers->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
     if(!status && pvr_txr_surface_upload(surface, buffers->base, sizeof(buffers->base),
-                                         PVR_TXR_TRANSFER_CPU) < 0)
+                                         PVR_TXR_TRANSFER_DMA) < 0)
         status = transfer_error();
     if(!status && pvr_txr_residency_publish(&owner->cache, next.handle) < 0)
         status = transfer_error();

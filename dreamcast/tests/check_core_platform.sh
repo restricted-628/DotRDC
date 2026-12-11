@@ -21,12 +21,14 @@ nm=${cc%gcc}nm
 if "$nm" -u "$out/talogic.o" | grep -q '_SzGame_GetHSyncCount$'; then exit 1; fi
 if "$nm" -u "$out/main.o" | grep -Eq '(_func_0019B0F8|_D_002B8F[0-9A-F]{2}|_RhBase_Init|_SzGame_ClearGsMem|_dotr_set_scanout|_RhBase_GetBufferFormatEx)$'; then exit 1; fi
 if "$nm" -u "$out/szgame.o" | grep -q '_RhText_BindAddress$'; then exit 1; fi
-for probe in core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads; do
+"$cc" "$@" -c dreamcast/graphics/duel_large_card_upload.c -o "$out/duel_large_card_upload.o"
+for probe in core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads prepared_texture_dma; do
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "dreamcast/tests/$probe.c" -o "$out/$probe.o"
     if test "$probe" = core_platform; then extra="$out/kos_disc.o $out/kos_hsync.o"; end=core_result
     elif test "$probe" = native_field_wait; then extra="$out/rhbase.o"; end=field_result
     elif test "$probe" = core_disc_wait; then extra=""; end=wait_result
     elif test "$probe" = core_asset_reads; then extra=""; end=asset_result
+    elif test "$probe" = prepared_texture_dma; then extra="$out/duel_large_card_upload.o"; end=dma_result
     elif test "$probe" = disc_dma_route; then extra="$out/kos_disc.o"; end=route_result
     else extra=""; end=texture_result; fi
     "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \

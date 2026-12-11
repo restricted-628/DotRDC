@@ -1,6 +1,5 @@
 #include "duel_card_cache.h"
 
-#include <dc/sq.h>
 #include <errno.h>
 #include <string.h>
 
@@ -61,14 +60,10 @@ bool dotr_duel_card_same_key(const dotr_duel_small_card_key_t *a, const dotr_due
 }
 
 static int upload_canvas(pvr_txr_surface_t *surface, const uint16_t *scratch) {
-    if(!sq_lock(surface->vram))
-        return transfer_error();
     const int transfer = pvr_txr_surface_upload(surface, scratch,
                                                DOTR_SMALL_CARD_WORDS * sizeof(*scratch),
-                                               PVR_TXR_TRANSFER_SQ);
+                                               PVR_TXR_TRANSFER_DMA);
     const int status = transfer < 0 ? transfer_error() : 0;
-    sq_wait();
-    sq_unlock();
     return status;
 }
 

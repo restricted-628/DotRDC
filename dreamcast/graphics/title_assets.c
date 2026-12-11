@@ -1,6 +1,5 @@
 #include "title_assets.h"
 
-#include <dc/sq.h>
 #include <errno.h>
 #include <string.h>
 
@@ -97,15 +96,9 @@ int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
             owner->state = FAILED;
             return device_error();
         }
-        if(!sq_lock((uint8_t *)surface->vram + member_offset)) {
-            owner->state = FAILED;
-            return device_error();
-        }
         int result = pvr_txr_surface_upload_part(surface, member_offset, data, bytes,
-                                                 PVR_TXR_TRANSFER_SQ);
+                                                 PVR_TXR_TRANSFER_DMA);
         if(result < 0) status = device_error();
-        sq_wait();
-        sq_unlock();
         if(status < 0) {
             owner->state = FAILED;
             return status;

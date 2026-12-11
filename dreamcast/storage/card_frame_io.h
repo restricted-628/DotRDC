@@ -30,7 +30,7 @@ int dotr_card_frame_read_staged(dotr_card_frame_io_t *io, dotr_card_text_scene_t
 int dotr_card_frame_poll(dotr_card_frame_io_t *io, uint32_t current_medium);
 void dotr_card_frame_cancel(dotr_card_frame_io_t *io);
 
-/* Paired SQ path for a fully retired, aligned RAM read of the same file.
+/* Blocking PVR DMA for a fully retired, aligned RAM read of the same file.
  * Only the scene owner can admit or release either texture path. */
 int dotr_card_frame_upload_staged(dotr_card_text_scene_t *scene,
                                   const void *data, size_t bytes);

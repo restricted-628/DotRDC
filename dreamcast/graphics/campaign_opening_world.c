@@ -132,7 +132,7 @@ static int prepare_speakers(opening_world_t *owner) {
                                   PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return errno ? -errno : -EIO;
         if(pvr_txr_surface_upload(surface, plan->pixels, plan->width * plan->height / 2,
-                                  PVR_TXR_TRANSFER_CPU) < 0)
+                                  PVR_TXR_TRANSFER_DMA) < 0)
             return errno ? -errno : -EIO;
         dotr_campaign_speaker_label_t *label = &owner->speaker_labels[i];
         *label = (dotr_campaign_speaker_label_t){

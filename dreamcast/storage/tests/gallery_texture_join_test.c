@@ -52,7 +52,7 @@ void pvr_txr_surface_release(pvr_txr_surface_t *surface) {
 int pvr_txr_surface_upload(const pvr_txr_surface_t *surface, const void *data,
                            size_t bytes, pvr_txr_transfer_t transfer) {
     CHECK(bytes == DOTR_PICTURE_BYTES && surface->byte_size == bytes);
-    CHECK(transfer == PVR_TXR_TRANSFER_SQ && !((uintptr_t)data & 31u));
+    CHECK(transfer == PVR_TXR_TRANSFER_DMA && !((uintptr_t)data & 31u));
     CHECK(cache.slots[0].refs + cache.slots[1].refs == 1);
     if(fail_upload) {
         errno = EIO;

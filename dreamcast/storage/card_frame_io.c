@@ -1,7 +1,6 @@
 #include "card_frame_io.h"
 #include "dreamcast/file_disc.h"
 
-#include <dc/sq.h>
 #include <errno.h>
 
 typedef uint32_t atlas_word_t __attribute__((may_alias));
@@ -32,15 +31,9 @@ static int staged_upload(const dotr_card_frame_transfer_t *transfer, const void 
     int status = atlas_check(data);
     if(status < 0)
         return status;
-    /* Retain the recursive SQ lock across the SDK upload and its drain.
-     * The SDK uploader can return before the final two bursts retire. */
-    if(!sq_lock(transfer->destination))
-        return errno ? -errno : -EIO;
     if(pvr_txr_surface_upload(&transfer->owner->frame.atlas, data,
-            DOTR_CARD_FRAME_BYTES, PVR_TXR_TRANSFER_SQ) < 0)
+            DOTR_CARD_FRAME_BYTES, PVR_TXR_TRANSFER_DMA) < 0)
         status = errno ? -errno : -EIO;
-    sq_wait();
-    sq_unlock();
     return status ? status : atlas_check(transfer->destination);
 }
 

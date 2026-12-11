@@ -89,7 +89,7 @@ int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generatio
         pvr_txr_surface_t *surface;
         status=dotr_duel_windows_target(owner,generation,medium,member,offset,bytes,&surface);
         if(status<0) return fail(owner,status);
-        if(pvr_txr_surface_upload_part(surface,offset,data,bytes,PVR_TXR_TRANSFER_CPU)<0)
+        if(pvr_txr_surface_upload_part(surface,offset,data,bytes,PVR_TXR_TRANSFER_DMA)<0)
             return fail(owner,device_error());
     }
     receive_chunk(owner);

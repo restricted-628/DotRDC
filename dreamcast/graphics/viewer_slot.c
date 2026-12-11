@@ -1,6 +1,5 @@
 #include "viewer_slot.h"
 
-#include <dc/sq.h>
 
 #include <errno.h>
 #include <math.h>
@@ -50,12 +49,8 @@ static int upload_surface(pvr_txr_surface_t *out, const void *data, size_t bytes
     if(pvr_txr_surface_alloc(out, SURFACE_WIDTH, SURFACE_HEIGHT, PVR_TXR_SURFACE_ARGB1555,
                              PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
-    if(!sq_lock(out->vram))
-        return errno ? -errno : -EIO;
-    int status = pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_SQ) < 0 ?
+    int status = pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_DMA) < 0 ?
                  (errno ? -errno : -EIO) : 0;
-    sq_wait();
-    sq_unlock();
     return status;
 }
 

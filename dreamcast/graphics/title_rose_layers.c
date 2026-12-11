@@ -1,6 +1,5 @@
 #include "title_rose_layers.h"
 #include "native_pvr.h"
-#include <dc/sq.h>
 #include <errno.h>
 #include <string.h>
 
@@ -123,11 +122,8 @@ static int resolve(dotr_rose_layers_t *o) {
         }
     }
     pvr_txr_surface_t *t=&o->sprites[o->active];
-    if (!sq_lock(t->vram)) return error();
-    int status=pvr_txr_surface_upload_part(t,0,o->samples,sizeof(o->samples),PVR_TXR_TRANSFER_SQ);
+    int status=pvr_txr_surface_upload_part(t,0,o->samples,sizeof(o->samples),PVR_TXR_TRANSFER_DMA);
     if (status<0) status=error();
-    sq_wait();
-    sq_unlock();
     return status;
 }
 

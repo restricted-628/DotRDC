@@ -12,6 +12,12 @@ Queued reads use `fs_iso9660_read_direct_async` for aligned whole sectors and th
 
 The RH2 registry reads the eight original texture archives by disc-relative path (for example, `DATA/PICPACK.MRG`). Their byte ranges still come from the game. Queue-allocated buffers are 32-byte aligned for direct GD-ROM DMA; loose files with the same basename do not select the archive. Completion validates and relocates CPU-side RH2 descriptors. This is not a PVR upload. Ready-to-sample cooked textures have separate VRAM owners.
 
+## Prepared texture and audio transfers
+
+Sector-ready texture extents can go directly from GD-ROM to their reserved VRAM range. When the final texels are in main RAM (for example, a composed card face), the native uploader uses checked, blocking PVR DMA. The source, destination, offset and byte count must be 32-byte aligned. Transfer completion releases the source; the render ticket still governs reuse of the sampled texture.
+
+Sound-bank metadata stays on the SH-4. The prepared Yamaha ADPCM payload goes to AICA wave RAM by asynchronous G2 DMA. A bank stays unpublished until the exact byte count completes and the request retires; a refused transfer does not fall back to a CPU copy. This is distinct from ADX music, which still needs decoding.
+
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.

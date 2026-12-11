@@ -117,9 +117,7 @@ static int upload_surface(pvr_txr_surface_t *out, const dotr_actor_surface_exten
     if(pvr_txr_surface_alloc(out, texture->width, texture->height, PVR_TXR_SURFACE_ARGB1555,
                              PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return -errno;
-    /* These surfaces publish only after the verified source reaches VRAM.
-     * The blocking CPU path on the pinned SDK reports validation failures. */
-    return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_CPU) < 0 ? -errno : 0;
+    return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_DMA) < 0 ? -errno : 0;
 }
 
 static actor_texture_t *find_texture(const actor_state_t *state, const dotr_actor_surface_extent_t *asset) {
@@ -248,7 +246,7 @@ static int prepare_animated_surface(actor_state_t *state, void *data, size_t byt
     for(size_t i = 0; i < texture->count; ++i) {
         const dotr_actor_texture_run_t *run = &texture->runs[i];
         if(pvr_txr_surface_upload_part(&animation->surface, run->destination, pixels + run->source,
-                                      run->bytes, PVR_TXR_TRANSFER_CPU) < 0)
+                                      run->bytes, PVR_TXR_TRANSFER_DMA) < 0)
             return -errno;
     }
     return 0;

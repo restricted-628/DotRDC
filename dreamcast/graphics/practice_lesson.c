@@ -18,7 +18,10 @@ typedef struct {
     uint16_t slot, u0, v0, u1, v1;
 } practice_border_t;
 
+/* The generated catalogue supplies the initializer; its bytes and asset pin stay unchanged. */
+static const uint8_t lesson_glyphs[] __attribute__((aligned(32)));
 #include "practice_lesson_pages.inc"
+_Static_assert(sizeof(lesson_glyphs) % 32 == 0, "DMA glyph payload");
 
 static void prepare_hand(dotr_practice_lesson_t *owner) {
     extern void RhGeom_GetRotXYZMatrix(void *, void *);
@@ -60,7 +63,7 @@ int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_win
     if(pvr_txr_surface_alloc(&owner->glyphs, LESSON_ATLAS_W, LESSON_ATLAS_H, PVR_TXR_SURFACE_PAL4BPP,
                               PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return -errno;
-    if(pvr_txr_surface_upload(&owner->glyphs, lesson_glyphs, sizeof(lesson_glyphs), PVR_TXR_TRANSFER_CPU) < 0)
+    if(pvr_txr_surface_upload(&owner->glyphs, lesson_glyphs, sizeof(lesson_glyphs), PVR_TXR_TRANSFER_DMA) < 0)
         return -errno;
     pvr_sprite_cxt_t font;
     pvr_sprite_cxt_txr(&font, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(PAGE_PALETTE),

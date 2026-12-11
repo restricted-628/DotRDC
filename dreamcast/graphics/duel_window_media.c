@@ -313,7 +313,7 @@ static int upload_panel_surface(pvr_txr_surface_t *surface, unsigned width, unsi
                                 pvr_txr_surface_format_t format, const void *data, size_t bytes) {
     if(pvr_txr_surface_alloc(surface, width, height, format, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
-    if(pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_CPU) < 0)
+    if(pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_DMA) < 0)
         return errno ? -errno : -EIO;
     return 0;
 }

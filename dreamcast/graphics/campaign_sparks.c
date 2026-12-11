@@ -20,7 +20,7 @@ int dotr_campaign_sparks_open(dotr_campaign_sparks_t *asset, const void *payload
     if(pvr_txr_surface_alloc(&asset->surface, SPARK_WIDTH, SPARK_HEIGHT,
            PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return -errno;
-    if(pvr_txr_surface_upload(&asset->surface, payload, SPARK_TEXELS, PVR_TXR_TRANSFER_CPU) < 0) {
+    if(pvr_txr_surface_upload(&asset->surface, payload, SPARK_TEXELS, PVR_TXR_TRANSFER_DMA) < 0) {
         const int status = -errno;
         pvr_txr_surface_release(&asset->surface);
         return status;
