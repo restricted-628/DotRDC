@@ -1,24 +1,23 @@
-/* The request builder and path normalizer are extracted verbatim by the
- * driver. Supply path storage at the strdup/copy boundary so the SH-4 ISA
- * simulator need not map Dreamcast P1/P2 memory windows. */
-#include "szfile_front.inc"
+/* Exercise the production queue with controlled path storage for the SH-4
+ * simulator, which does not map the Dreamcast P1/P2 memory windows. */
+#include "system/szfile.c"
 static unsigned failures, cases, copied;
-static int map_enabled;
+static int map_enabled, refuse_alloc;
+static unsigned env_calls;
 static char duplicate[64];
 static void *want;
 char D_002D0638[]="map", D_002D063D[]="/PACK.GRP";
 const struct dotr_disc_file dotr_disc_files[97]={{"\\CMODULE.MRG",12345,7}};
-u8 *dotr_disc_env(const char *name){return map_enabled?(u8 *)"1":NULL;}
+u8 *dotr_disc_env(const char *name){++env_calls;return map_enabled?(u8 *)"1":NULL;}
 static const char *path_for(const void *p) {
     if(p!=want) ++failures;
     return "/Merge/CModule.Mrg";
 }
-char *SzMem_StrDup(char *p){++copied; return __builtin_strcpy(duplicate,path_for(p));}
-char *func_0019BDD8(char *d,const char *p){ ++copied; return __builtin_strcpy(d,path_for(p)); }
+char *SzMem_StrDup(char *p){++copied; return refuse_alloc?NULL:__builtin_strcpy(duplicate,path_for(p));}
+
 s32 func_0019BEF0(const char *p){return __builtin_strlen(p);}
-char *func_0019C478(const char *p,s32 ch){return __builtin_strrchr(p,ch);}
+char *func_0019C478(const char *p,s32 ch){return __builtin_strrchr(p==want?path_for(p):p,ch);}
 s32 SzDuel_Xax2New(s32 n){++failures; return -1;}
-void lRhFile_StrUpper(s8 *p){for(;*p;++p) if(*p>='a' && *p<='z') *p-=32;}
 static void test(u32 id,int map,int size,int offset,int good,int sector) {
     Record_001FEDA0 r={0}; unsigned old=copied;
     map_enabled=map; want=(void *)id;
@@ -30,7 +29,39 @@ static void test(u32 id,int map,int size,int offset,int good,int sector) {
               r.arg8!=0x5500 || r.arg9!=23 || r.offset!=(unsigned)offset;
     if(sector) failures+=r.file!=NULL || r.id!=12345;
     else failures+=r.file!=duplicate || __builtin_strcmp(duplicate,"/MERGE/CMODULE.MRG")!=0;
-    failures+=copied!=old+(id!=0x80003039u);
+    failures+=copied!=old+(!sector);
+}
+static void never_complete(void *r,int ok){(void)r;(void)ok;++failures;}
+#define FILE_CHECK(x) do { ++cases; failures+=!(x); } while(0)
+static void sector_done(void *ctx,uint32_t ticket,int status){ (void)ctx;(void)ticket;(void)status;++failures; }
+static void named(void) {
+    Queue_001FECB0 *q=(void *)file_state;
+    const char *path="/Merge/CModule.Mrg"; /* Deliberately collides with a legacy member. */
+    want=(void *)path; map_enabled=1; file_initialized=1;
+    unsigned old_env=env_calls, old_copies=copied;
+    q->head=255; q->count=1;
+    Record_001FEDA0 *r=dotr_file_queue_named_range(path,8192,2048,4096,0x800,never_complete,23);
+    FILE_CHECK(r==(void *)&q->requests[0] && q->count==2);
+    FILE_CHECK(r && r->file==duplicate && !__builtin_strcmp(r->file,"/MERGE/CMODULE.MRG") && !r->discFlag);
+    FILE_CHECK(r && !r->id && r->type==0x800 && !r->mode && !r->count &&
+               r->arg8==(s32)never_complete && r->arg9==23);
+    FILE_CHECK(r && r->size==4096 && r->offset==2048 && r->limit==4096 &&
+               checked_name_size[0]==8192 && copied==old_copies+1);
+    refuse_alloc=1;
+    FILE_CHECK(!dotr_file_queue_named_range(path,8192,0,2048,1,never_complete,0) && q->count==2);
+    refuse_alloc=0; old_copies=copied;
+    FILE_CHECK(!dotr_file_queue_named_range(path,8192,6144,4096,1,never_complete,0));
+    q->count=256;
+    FILE_CHECK(!dotr_file_queue_named_range(path,8192,0,2048,1,never_complete,0));
+    FILE_CHECK(copied==old_copies && q->count==256 && env_calls==old_env);
+    q->count=0;
+    uint32_t ticket=0;
+    FILE_CHECK(!dotr_file_read_exact_sectors(path,8192,4096,(void *)0x4400,2048,sector_done,q,&ticket) && ticket);
+    r=(void *)&q->requests[255];
+    FILE_CHECK(r->file==duplicate && !r->discFlag && r->mode==0x4400 && !r->arg8);
+    FILE_CHECK(exact_read.slot==255 && exact_read.file_bytes==8192 && exact_read.bytes==2048 &&
+               exact_read.context==q && !checked_name_size[255] && q->count==1);
+    FILE_CHECK(dotr_file_read_exact_owned(path,8192,0x800,never_complete,17)==-EBUSY && q->count==1);
 }
 __attribute__((noinline)) int dotr_file_kind_result(void){return failures!=0;}
 int main(void){
@@ -40,5 +71,6 @@ int main(void){
     test(0x80003039,0,2048,0,1,1); test(0x80003039,1,2048,0,1,1);
     test(0x80003039,0,2049,0,0,1); test(0x80003039,1,2048,1,0,1);
     test(0,0,2048,0,0,0);
+    named();
     return dotr_file_kind_result();
 }

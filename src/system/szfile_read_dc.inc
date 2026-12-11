@@ -19,7 +19,7 @@ static struct {
 
 static int queue_exact(const char *path, unsigned file_bytes, unsigned offset,
                        void *destination, unsigned bytes, int owner, int argument) {
-    if(!path || !*path || is_sector_001FEDA0(path) || ((uintptr_t)destination & 31u) ||
+    if(!path || !*path || ((uintptr_t)destination & 31u) ||
        !bytes || ((file_bytes | offset | bytes) & 2047u) ||
        file_bytes > 0x3ffffff0u || offset > file_bytes || bytes > file_bytes - offset)
         return -EINVAL;
@@ -28,12 +28,12 @@ static int queue_exact(const char *path, unsigned file_bytes, unsigned offset,
     if(exact_read.issued == UINT32_MAX)
         return -EOVERFLOW;
 
-    s32 request = SzFile_ReadRequestParam(owner, DOTR_FILE_EXACT_NAME,
-        (s32)path, (s32)destination, bytes, offset, bytes, 0, argument);
+    Request_001FECB0 *request = queue_named_read(path, owner, (s32)destination,
+                                                offset, bytes, NULL, argument);
     if(!request)
         return -EAGAIN;
     Queue_001FECB0 *queue = (void *)file_state;
-    exact_read.slot = (Request_001FECB0 *)request - queue->requests;
+    exact_read.slot = request - queue->requests;
     exact_read.file_bytes = file_bytes;
     exact_read.bytes = bytes;
     exact_read.cancelled = 0;

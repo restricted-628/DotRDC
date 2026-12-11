@@ -131,6 +131,12 @@ s32 SzFile_ReadRequestParam(s32 owner, s32 type, s32 path, s32 address, s32 size
     return (s32)request;
 }
 
+#ifdef DOTR_DREAMCAST
+static Request_001FECB0 *queue_named_read(const char *path, int owner,
+    s32 destination, unsigned offset, unsigned bytes,
+    dotr_file_owned_complete_t complete, int argument);
+#endif
+
 #if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
 void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
                                  unsigned offset, unsigned bytes, int owner,
@@ -141,9 +147,8 @@ void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
         offset >= file_bytes || bytes > file_bytes - offset)
         return NULL;
     Queue_001FECB0 *queue = (void *)file_state;
-    Request_001FECB0 *request = (void *)SzFile_ReadRequestParam(
-        owner, DOTR_FILE_EXACT_NAME, (s32)path, 0, bytes, offset, bytes,
-        (s32)complete, argument);
+    Request_001FECB0 *request = queue_named_read(path, owner, 0, offset, bytes,
+                                                complete, argument);
     if (request)
         checked_name_size[request - queue->requests] = file_bytes;
     return request;
@@ -203,12 +208,42 @@ static inline void initialize_001FEDA0(Record_001FEDA0 *record,
     record->arg9 = arg9;
 }
 
+#ifdef DOTR_DREAMCAST
+/* Native callers have a filename, never a tagged retail sector number.
+ * Keep the ordinary queue slot, priority, completion, and cancellation. */
+static Request_001FECB0 *queue_named_read(const char *path, int owner,
+    s32 destination, unsigned offset, unsigned bytes,
+    dotr_file_owned_complete_t complete, int argument) {
+    Queue_001FECB0 *queue = (void *)file_state;
+    if (queue->count >= 256) return NULL;
+    char *name = SzMem_StrDup((char *)path);
+    if (!name) return NULL;
+    lSzFile_StrNormalize((s8 *)name);
+    unsigned index = (queue->head + queue->count) % 256;
+    Request_001FECB0 *request = &queue->requests[index];
+    Record_001FEDA0 *record = (void *)request;
+    _Static_assert(sizeof(*record) == sizeof(*request), "file queue slot");
+    record->file = name;
+    record->discFlag = 0;
+    record->id = 0;
+    initialize_001FEDA0(record, owner, 0, destination, bytes, offset, bytes,
+                        (s32)complete, argument);
+#ifdef DOTR_SECTL_AFS
+    checked_name_size[index] = 0;
+#endif
+    queue->count++;
+    return request;
+}
+#endif
+
 /* Fills a read request: finds the file (a card picture by number, a disc file, or a name), checks the sector
    alignment. */
 s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileName,
                  s32 address, s32 size, s32 offset, s32 readLength,
                  s32 callback, s32 callbackArg) {
+#ifndef DOTR_DREAMCAST
     char buffer[128];
+#endif
     Record_001FEDA0 *record = request;
 
     if (record == NULL) {
@@ -231,7 +266,12 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
             s32 digit2;
             s32 digit3;
 
+#ifdef DOTR_DREAMCAST
+            /* Only the basename is inspected. The caller still owns the path. */
+            const char *buffer = fileName;
+#else
             func_0019BDD8(buffer, (char *)fileName);
+#endif
             if ((name = (s32)func_0019C478(buffer, '/')) != NULL ||
                 (name = (s32)func_0019C478(buffer, '\\')) != NULL) {
                 length = func_0019BEF0((char *)(name + 1));
