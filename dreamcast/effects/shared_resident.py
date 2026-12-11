@@ -35,6 +35,7 @@ def render_contracts(rows):
         "material": {"_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
                      "_ExFlushTexture", "_ExGetAlphaVal"},
         "scratch_abi": {"_dotr_effect_scratchpad"},
+        "native_projection_work": {"_dotr_overlay_projection_work"},
         "native_vu0_named_math": {"_sceVu0AddVector", "_sceVu0ApplyMatrix",
                                   "_sceVu0ScaleVector", "_sceVu0SubVector", "_sceVu0TransMatrix"},
     }
@@ -111,6 +112,8 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     roots = sorted({item["name"] for row in import_rows for item in row["imports"]})
     if not roots or any(not re.fullmatch(r"_[A-Za-z0-9_]+", name) for name in roots):
         raise ValueError("unsupported native overlay import spelling")
+    if "_dotr_effect_scratchpad" in roots:
+        raise ValueError("fixed overlay still imports the EE model scratch area; rebuild its rooted object")
 
     if bindings_file:
         binding = json.loads(bindings_file.read_bytes())

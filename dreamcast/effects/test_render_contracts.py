@@ -10,6 +10,16 @@ def row(member, *names):
 
 
 class RenderBoundary(unittest.TestCase):
+    def test_projection_work_cannot_be_used_as_general_ee_memory(self):
+        good = "func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, z)"
+        practice_profile.validate_projection_workspace("draw", good)
+        for bad in (good + "; next(SCRATCHPAD_ADDR)", good.replace("ADDR,", "ADDR + 8,"),
+                    good.replace("00205630", "002075F0")):
+            with self.assertRaises(ValueError):
+                practice_profile.validate_projection_workspace("draw", bad)
+        summary = render_contracts([row("b016", "_dotr_overlay_projection_work")])["member_counts"]
+        self.assertEqual((summary["scratch_abi"], summary["native_projection_work"]), (0, 1))
+
     def test_native_terrain_has_no_packet_uv_or_order_table_dependency(self):
         rows = []
         for member, leaves in practice_profile.DRAW_IMPORTS.items():

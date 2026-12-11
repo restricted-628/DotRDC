@@ -103,7 +103,12 @@
 #define GS_BUSDIR_ADDR  0x12001040
 
 /* The scratchpad: 16 KB of fast memory inside the EE */
-#ifdef DOTR_DREAMCAST
+#ifdef DOTR_DREAMCAST_MODULE
+/* In recovered overlay sources this spelling is used only for the
+ * temporary output of the two projectors. Enforced by the member build. */
+#include "dreamcast/overlay_projection_work.h"
+#define SCRATCHPAD_ADDR ((unsigned int)dotr_overlay_projection_work)
+#elif defined(DOTR_DREAMCAST)
 /* CPU-side workspace only; this symbol does not emulate an EE DMA endpoint. */
 extern unsigned char dotr_effect_scratchpad[0x4000];
 #define SCRATCHPAD_ADDR ((unsigned int)dotr_effect_scratchpad)

@@ -61,9 +61,12 @@ walkthrough or the separate starter return and packed slot-30 handoff.
 
 ## C606–C608 game entries
 
-For native effects using `SCRATCHPAD_ADDR`, the resident `ex3d.c` already
-provides the 16 KiB aligned CPU workspace; don't allocate another per
-module. This does not implement the EE scratchpad DMA channels.
+The fixed overlays' two packet projectors share a 256-byte SH-4 work area,
+separate from the resident model code's old 16 KiB scratch area. Each call
+has one 64-bit tag word and can transform at most sixteen XYZW vectors.
+Both calls finish before returning; no device or callback retains that
+storage. The build rejects other uses of the old address spelling in module
+sources and rejects old rooted objects that still import the model scratch.
 
 These three modules keep the recovered C bodies from `3d0c39c1`, including
 the original draw-call sequence. In a Dreamcast build each exports its own

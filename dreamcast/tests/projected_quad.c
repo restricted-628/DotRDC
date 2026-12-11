@@ -5,7 +5,7 @@ static _Alignas(16) u64 stream[64];
 static u64 *cursor;
 static _Alignas(16) f32 matrix[16];
 static unsigned fallback;
-extern unsigned char dotr_effect_scratchpad[0x4000];
+#include "dreamcast/overlay_projection_work.h"
 _Alignas(16) u64 gsRegisterSets[2][7][2];
 void RhView_GetWorldScreenMatrix(void *out) { ++fallback; __builtin_memcpy(out,matrix,64); }
 s32 RhBase_GetVifPacketArea(void) { return (s32)cursor; }
@@ -41,7 +41,32 @@ static void pipe_chain(void) {
     }
 }
 __attribute__((noinline)) int dotr_projection_result(void) { return failures!=0; }
+static void maximum_work(void) {
+    extern unsigned char dotr_effect_scratchpad[0x4000];
+    _Alignas(16) f32 points[16][4];
+    _Alignas(16) u64 packet[2+18];
+    __builtin_memset(dotr_effect_scratchpad,0xa5,0x4000);
+    _Static_assert(sizeof(dotr_overlay_projection_work)==256,"sixteen XYZW vectors");
+    matrix[0]=matrix[5]=matrix[10]=matrix[15]=1;
+    for(unsigned calcq=0;calcq<2;++calcq) {
+        __builtin_memset(packet,0,sizeof(packet));
+        packet[0]=18; packet[1]=0x4444444444444444ULL;
+        for(unsigned i=0;i<16;++i) {
+            points[i][0]=i+1; points[i][1]=40; points[i][2]=20; points[i][3]=-1;
+        }
+        f32 depth=0;
+        s32 ok=calcq?Ex3d_RotTransPersAutoCalcQ(points,(void *)SCRATCHPAD_ADDR,matrix,packet,&depth)
+                    :Ex3d_RotTransPersAuto(points,(void *)SCRATCHPAD_ADDR,matrix,packet,&depth);
+        failures+=!ok || depth!=1 || packet[18]!=0 || packet[19]!=0;
+        for(unsigned i=0;i<16;++i)
+            failures+=dotr_overlay_projection_work[i][0]!=i+1 ||
+                      packet[2+i]!=(((u64)20<<32)|(40u*16u<<16)|((i+1)*16u));
+        for(unsigned i=0;i<0x4000;++i) failures+=dotr_effect_scratchpad[i]!=0xa5;
+        ++cases;
+    }
+}
 int main(void) {
+    maximum_work();
     pipe_chain();
     matrix[0]=matrix[5]=matrix[10]=matrix[15]=1; matrix[3]=0.5f;
     for(int tex=0;tex<=1;++tex) for(int implicit=0;implicit<=1;++implicit)
@@ -61,7 +86,7 @@ int main(void) {
             pos[i][0]=2*(i+1);pos[i][1]=i==bad?-1:30;pos[i][2]=60;pos[i][3]=-123;
         }
         __builtin_memset(stream,0x5d,sizeof(stream)); cursor=stream+2; fallback=0;
-        unsigned char *scratch=dotr_effect_scratchpad;
+        unsigned char *scratch=(void *)dotr_overlay_projection_work;
         __builtin_memset(scratch,0x38,80);
         s32 rv=tex?func_00108FF0(pos,packet,(s32)(implicit?NULL:matrix),list?&ot:NULL)
                   :func_00108F90(pos,packet,implicit?NULL:matrix,(s32)(list?&ot:NULL));

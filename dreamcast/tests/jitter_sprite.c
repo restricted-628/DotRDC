@@ -8,7 +8,7 @@ static const unsigned corners[8][4] = {
     {0,1,2,3},{3,2,1,0},{1,0,3,2},{2,3,0,1},
     {2,0,3,1},{1,3,0,2},{3,1,2,0},{0,2,1,3}
 };
-unsigned char dotr_effect_scratchpad[0x4000];
+_Alignas(16) dotr_overlay_projection_work_t dotr_overlay_projection_work;
 u8 *ExGetMyOT(void) { return 0; }
 s32 ExAssignAlpha(void *p,s64 a) {
     (void)a;
@@ -27,7 +27,7 @@ s32 MATRIX_XYZ_ININ_4(u8 *m,void *r,s32 a,s32 t) { (void)m;(void)r;(void)a;(void
 int MATRIX_XYZ_ININ33(void *m,void *r,int a,int t) { (void)m;(void)r;(void)a;(void)t;return 0; }
 s32 Ex3d_RotTransPersAuto(void *q,void *work,void *m,void *packet,f32 *depth) {
     (void)m;
-    failures += work != dotr_effect_scratchpad || sprite >= 3;
+    failures += work != dotr_overlay_projection_work || sprite >= 3;
     f32 *points=q;
     /* Values chosen so signed /20 gives exact integer results. */
     f32 factor=2+(sprite>>1);

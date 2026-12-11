@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -86,8 +87,20 @@ def member_flags(member):
     return [prefix + (f"_{variant}" if variant else "") for variant in MEMBER_FLAGS[member]]
 
 
+def validate_projection_workspace(member, source):
+    # Keep the recovered token only for the synchronous temporary-output
+    # argument. Reject offsets, stores, escaped addresses and new consumers.
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
+    allowed = r"\bfunc_00205(?:630|8D0)\((?:(?!SCRATCHPAD_ADDR)[^,;\n])*,\s*(?:\(void \*\)SCRATCHPAD_ADDR|DOTR_EFFECT_PTR\(\(void \*\)SCRATCHPAD_ADDR\)),"
+    if re.search(r"\bSCRATCHPAD_ADDR\b", re.sub(allowed, "", source)):
+        raise ValueError(f"unclassified overlay scratch use: {member}")
+
+
 def validate_imports(rows):
     selected = {row["member"]: {item["name"] for item in row["imports"]} for row in rows}
+    for member, names in selected.items():
+        if "_dotr_effect_scratchpad" in names:
+            raise ValueError(f"rebuild overlay against its bounded projection workspace: {member}")
     for member, leaves in DRAW_IMPORTS.items():
         writer = draw_writer(member)
         required = {f"_dotr_practice_{writer}_{leaf}" for leaf in leaves}

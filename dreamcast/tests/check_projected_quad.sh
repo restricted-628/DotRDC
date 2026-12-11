@@ -24,4 +24,4 @@ for name in _PAINT_PIRM_G4 _PAINT_PIRM_GT4 _PAINT_PIRM_LG2 _ExSortPrim_Pipe; do 
     -ex load -ex 'break *main' -ex 'break *dotr_projection_result' -ex run \
     -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/run.log" 2>&1
-grep -Fx 'cases=58 failures=0' "$out/run.log"
+grep -Fx 'cases=60 failures=0' "$out/run.log"

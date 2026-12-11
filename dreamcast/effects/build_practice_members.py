@@ -60,15 +60,23 @@ def build(args):
     for row in rows:
         card, entry = row["member"], row["entry"]
         source = ROOT / "src/mod" / f"{card}.c"
+        profile.validate_projection_workspace(card, source.read_text())
         source_sha256 = profile.digest(source)
         if source_sha256 != row["source_sha256"]:
             raise ValueError(f"member source changed since the baseline audit: {card}")
         target = objects / f"{card}.o"
-        if card in selected_flags:
+        # A source hash alone does not capture the module header that used
+        # to bind the two projectors to the resident's EE model arena.
+        refresh_work = "_dotr_effect_scratchpad" in row["imports"]
+        if refresh_work:
+            prior = (args.objects / target.name).resolve(strict=True)
+            if profile.digest(prior) != row["rooted_sha256"] or imports(prefix + "nm", prior) != sorted(row["imports"]):
+                raise ValueError(f"stale workspace audit does not match its object: {card}")
+        if card in selected_flags or refresh_work:
             wrapper = build_dir / "entries" / f"{card}.c"
             raw = out / f"{card}.unrooted.o"
             flags = [*report["flags"], "-DDOTR_DREAMCAST_GAME", "-DDOTR_DREAMCAST_MODULE",
-                     "-ffp-contract=off", "-I" + str(build_dir), *selected_flags[card]]
+                     "-ffp-contract=off", "-I" + str(build_dir), *selected_flags.get(card, ())]
             subprocess.run([cc, *flags, "-c", wrapper, "-o", raw], cwd=ROOT, check=True)
             subprocess.run([prefix + "ld", "-EL", "-r", "--gc-sections", "-u", "_" + entry,
                             raw, "-o", target], check=True)
@@ -76,7 +84,12 @@ def build(args):
             if ".dotr.pending" in sections:
                 raise ValueError(f"selected member retains deferred game code: {card}")
             names = imports(prefix + "nm", target)
-            markers = []
+            if card not in selected_flags:
+                expected = sorted("_dotr_overlay_projection_work" if name == "_dotr_effect_scratchpad" else name
+                                  for name in row["imports"])
+                if names != expected:
+                    raise ValueError(f"unexpected import change on projection workspace rebuild: {card}")
+            markers = [] if card in selected_flags else row["pending_code"]
         else:
             baseline = (args.objects / target.name).resolve(strict=True)
             if profile.digest(baseline) != row["rooted_sha256"]:

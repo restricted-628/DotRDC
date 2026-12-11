@@ -7,7 +7,7 @@ static void *packet;
 static int pass;
 static u8 texture, order;
 /* Private work buffer for the controlled projection provider. */
-_Alignas(16) unsigned char dotr_effect_scratchpad[0x4000];
+_Alignas(16) dotr_overlay_projection_work_t dotr_overlay_projection_work;
 u8 *ExGetMyOT(void) { return &order; }
 s32 ExAssignAlpha(void *p,s64 a) {
     packet=p; ++setups; failures+=a!=((s64)0x80<<32|0x48); return 0;

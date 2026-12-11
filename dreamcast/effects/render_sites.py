@@ -13,7 +13,7 @@ SUBMIT = {"_ExSortPrim", "_ExSortPrim_Pipe"}
 MATERIAL = {"_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture", "_ExGetAlphaVal", "_ExFlushTexture"}
 ORDER = {"_ExGetMyOT", "_ExSetAnchor", "_ExSortAnchor"}
 FEEDBACK = {"_ExAssignFrameBuffer", "_ExFrameBuffer2Texture", "_ExFrameBuffer2Texture_Pipe", "_ExSortDispBlur", "_RhBase_GetUserGsAddress"}
-TRACK = SUBMIT | MATERIAL | ORDER | FEEDBACK | {"_dotr_effect_scratchpad"}
+TRACK = SUBMIT | MATERIAL | ORDER | FEEDBACK | {"_dotr_effect_scratchpad", "_dotr_overlay_projection_work"}
 
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()

@@ -5,7 +5,7 @@
 static volatile unsigned failures, shots, step;
 static s32 want, packet[3];
 static u8 ot_byte, *saved;
-unsigned char dotr_effect_scratchpad[0x4000] __attribute__((aligned(16)));
+_Alignas(16) dotr_overlay_projection_work_t dotr_overlay_projection_work;
 #define CHECK(x) do { if (!(x)) ++failures; } while (0)
 
 s32 RhView_GetCurView(void *dst) {
@@ -18,8 +18,8 @@ s32 RhView_GetCurView(void *dst) {
 s32 RhView_Modify(void *view) {
     Cam_b848_01E02190 *cam = view;
     if (step == 1) {
-        CHECK((void *)cam != saved && cam->at.y == 50.0f && cam->eye.z == (want ? -want : 1));
-        CHECK(cam->pad60[47] == (u8)(143 + shots));
+        CHECK((void *)cam != saved && cam->target[1] == 50.0f && cam->eye[2] == (want ? -want : 1));
+        CHECK(((u8 *)cam->controls)[47] == (u8)(143 + shots));
     } else {
         CHECK(step == 3 && (void *)cam == saved);
         for (unsigned i = 0; i < sizeof(*cam); ++i) CHECK(saved[i] == (u8)(i + shots));
@@ -52,7 +52,7 @@ void ExSortPrim(void *p, s32 o, s32 z) { (void)p; (void)o; (void)z; CHECK(0); }
 s32 Ex3d_RotTransPersAutoCalcQ(void *points, void *scratch, void *matrix, void *prim, f32 *z) {
     Quad_b848_01E01DD0 *q = points;
     (void)matrix; (void)prim; (void)z;
-    CHECK(scratch == dotr_effect_scratchpad);
+    CHECK(scratch == dotr_overlay_projection_work);
     for (unsigned i = 0; i < 4; ++i) {
         CHECK(q->v[i].x == (i & 1 ? 0.64f : -0.64f) && q->v[i].y == 3.0f);
         CHECK(q->v[i].z == (i & 2 ? 0.48f : -0.48f) && q->v[i].w == 0.0f);

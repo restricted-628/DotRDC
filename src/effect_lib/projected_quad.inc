@@ -1,10 +1,10 @@
 /* The packet register list determines the vertex count. Argument three is
  * the transform; NULL selects the current world-to-screen matrix. */
 #ifdef DOTR_DREAMCAST
-extern unsigned char dotr_effect_scratchpad[0x4000];
+#include "dreamcast/overlay_projection_work.h"
 static s32 dotr_project_quad(void *corners, void *packet, void *matrix, void *ot) {
     f32 average;
-    if (Ex3d_RotTransPersAuto(corners, dotr_effect_scratchpad, matrix, packet, &average))
+    if (Ex3d_RotTransPersAuto(corners, dotr_overlay_projection_work, matrix, packet, &average))
         ExSortPrim(packet, (s32)ot, func_001A23B0(average));
     return 0;
 }
@@ -16,7 +16,7 @@ s32 PAINT_PIRM_GT4(void *corners, void *packet, void *matrix, void *ot) {
 }
 s32 PAINT_PIRM_LG2(void *points, void *packet, void *matrix, void *ot) {
     f32 average;
-    if (Ex3d_RotTransPersAuto(points, dotr_effect_scratchpad, matrix, packet, &average)) {
+    if (Ex3d_RotTransPersAuto(points, dotr_overlay_projection_work, matrix, packet, &average)) {
         /* XYZF lane: force 24-bit Z, leaving screen XY and fog untouched. */
         u8 *p = packet;
         p[0x1c] = p[0x1d] = p[0x1e] = 0xff;
