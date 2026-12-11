@@ -20,7 +20,9 @@
 #include <errno.h>
 #undef __errno
 /* The request carries one 32-bit private word, including on SH-4. */
-#define MODEL_READ(owner,path,addr,size,cb,arg) SzFile_ReadRequest(owner,(s32)(path),addr,size,(s32)(cb),arg)
+#define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
+    dotr_file_queue_model((const char *)(path),owner,(void *)(addr),size,offset,length,cb,(s32)(arg))
+#define MODEL_READ(owner,path,addr,size,cb,arg) MODEL_RANGE(owner,path,addr,size,0,-1,cb,arg)
 #define MODEL_ENV(key) dotr_disc_env((const char *)(key))
 #define MODEL_FILE_ENV(key) ((char *)SzFile_GetEnv((s32)(key)))
 #define MODEL_FREE_PTR(p) SzMem_Free((s32)(p))
@@ -30,6 +32,8 @@
 #define MODEL_PACK_DEST(ee_addr) 0
 #else
 #define MODEL_READ SzFile_ReadRequest
+#define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
+    SzFile_ReadRequestParam(owner,0,(s32)path,addr,size,offset,length,(s32)cb,arg)
 #define MODEL_ENV getenv
 #define MODEL_FILE_ENV func_001FFF90_b
 #define MODEL_FREE_PTR SzMem_Free
@@ -527,8 +531,7 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
                 return 0;
         } else
 #endif
-        if (SzFile_ReadRequestParam(group, 0, (s32)path, file, length, offset, length,
-                          (s32)lSzModel_LoadMergeCB, fileIndex) == 0) {
+        if (MODEL_RANGE(group,path,file,length,offset,length,lSzModel_LoadMergeCB,fileIndex) == 0) {
             return 0;
         }
         i = 0;
@@ -2584,7 +2587,11 @@ s32 SzModel_Act(s32 index) {
                     func_001F4CB0(snd);
                 }
                 func_0019B648(path, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
+#ifdef DOTR_DREAMCAST
+                dotr_file_queue_camera(path,0,-1,lSzModel_LoadCameraCB,index);
+#else
                 func_001FECB0(0x400, 1, (s32)path, 0, -1, 0, -1, (s32)lSzModel_LoadCameraCB, index);
+#endif
             }
             if (PAD_001EAA60(2, 0x5000) != 0) {
                 if (PAD_001EAA60(2, 0x1000) != 0) {
@@ -2682,7 +2689,11 @@ s32 SzModel_Act(s32 index) {
                 func_001F4E50(0, 0x3E);
                 func_001F4E50(0, 0x3F);
                 func_0019B648(path2, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
+#ifdef DOTR_DREAMCAST
+                dotr_file_queue_camera(path2,0,-1,lSzModel_LoadCameraCB,index);
+#else
                 func_001FECB0(0x400, 1, (s32)path2, 0, -1, 0, -1, (s32)lSzModel_LoadCameraCB, index);
+#endif
             }
             if (PAD_001EAA60(2, 0x5000) != 0) {
                 if (PAD_001EAA60(2, 0x1000) != 0) {
@@ -4767,7 +4778,7 @@ s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 off
     }
     lSzModel_FreeModel(index);
     obj->bit0 = (address != 0) ? 0 : 1;
-    if (SzFile_ReadRequestParam(index, 0, (s32)path, address, size, offset, readSize, (s32)lSzModel_LoadModelPackCB, index) != 0) {
+    if (MODEL_RANGE(index,path,address,size,offset,readSize,lSzModel_LoadModelPackCB,index) != 0) {
         obj->bit3 = 1;
     }
     return 1;
@@ -4879,7 +4890,11 @@ typedef struct Request_001F0390 {
 } Request_001F0390;
 
 /* A packed model has loaded (`ok`): binds it, or falls back to the single model file. */
+#ifdef DOTR_DREAMCAST
+void lSzModel_LoadModelPackCB(void *request, s32 ok) {
+#else
 void lSzModel_LoadModelPackCB(s32 request, s32 ok) {
+#endif
     MODEL_EE_DECL(extern void func_0019B648();)
     extern void lSzModel_LoadModelCB();
     extern s32 SzFile_ReadRequest();

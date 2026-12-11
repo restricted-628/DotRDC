@@ -15,6 +15,7 @@ static int file_initialized, dotr_file_servicing, movie_owns_disc;
 static u32 checked_name_size[256]; /* same physical index as the legacy queue */
 #endif
 int dotr_file_can_wait(void) { return file_initialized && !dotr_file_servicing; }
+int dotr_file_can_block(void) { return dotr_file_can_wait() && !movie_owns_disc; }
 static _Alignas(32) u8 file_state[0x66a0];
 #define FILE_VIEW(type, name, offset) static type *const view_##name = (type *)(file_state + (offset))
 #define FILE_ARRAY(type, name, offset) FILE_VIEW(type, name, offset)
@@ -233,14 +234,122 @@ static Request_001FECB0 *queue_named_read(const char *path, int owner,
 }
 #endif
 
+#ifdef DOTR_DREAMCAST
+/* A named queue record uses zero for an owned loose path, or 1..97 for
+ * the immutable map row. Neither value is a physical or original LBA. */
+enum { NAMED_ROW_MASK = 255, EXACT_DATA_BYTES = 256, SOUND_GROUP_STRIDE = 0x80800 };
+_Static_assert(sizeof(dotr_disc_files)/sizeof(dotr_disc_files[0]) <= NAMED_ROW_MASK,
+               "mapped filename index must fit the queue handle");
+static const char *asset_leaf(const char *p) {
+    const char *leaf=p;
+    for (; *p; ++p) if (*p=='/' || *p=='\\') leaf=p+1;
+    return leaf;
+}
+static unsigned iso_name_length(const char *s) {
+    unsigned n=__builtin_strlen(s);
+    return n>=2 && s[n-2]==';' && s[n-1]=='1' ? n-2 : n;
+}
+static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
+    int priority, int dst, int size, int offset, int length, int cb, int arg,
+    int exact_bytes, int aliases) {
+    if (!path || !*path || offset<0 || size < -1 || length < -1) return 0;
+    const char *leaf=asset_leaf(path);
+    unsigned n=iso_name_length(leaf), row=0;
+    if (!n) return 0;
+    if (aliases && leaf!=path) {
+        int member = owner==0x1400 && n==8 && (leaf[0]=='M' || leaf[0]=='m') &&
+                     leaf[1]>='0' && leaf[1]<='9' && leaf[2]>='0' && leaf[2]<='9' &&
+                     leaf[3]>='0' && leaf[3]<='9' && !strncasecmp(leaf+4,".GRP",4);
+        const char *match = member ? "SEGRP.MRG" : leaf;
+        if (member) n=sizeof("SEGRP.MRG")-1;
+        for (unsigned i=0;i<sizeof(dotr_disc_files)/sizeof(dotr_disc_files[0]);++i) {
+            const struct dotr_disc_file *f=&dotr_disc_files[i];
+            if (!f->path || !f->sectors) continue;
+            const char *entry=asset_leaf(f->path);
+            if (iso_name_length(entry)!=n || strncasecmp(entry,match,n)) continue;
+            if (f->sectors>0x3fffffffu/2048) return 0;
+            unsigned span=f->sectors*2048u;
+            if (member) {
+                int id=SzDuel_Xax2New((leaf[1]-'0')*100+(leaf[2]-'0')*10+leaf[3]-'0');
+                if (size<0) size=SOUND_GROUP_STRIDE;
+                if (length<0) {
+                    if (offset>size) return 0;
+                    length=size-offset;
+                }
+                if (id<0 || (unsigned)id>=span/SOUND_GROUP_STRIDE ||
+                    (unsigned)offset>SOUND_GROUP_STRIDE ||
+                    (unsigned)length>SOUND_GROUP_STRIDE-(unsigned)offset) return 0;
+                offset+=(unsigned)id*SOUND_GROUP_STRIDE;
+            }
+            if (!exact_bytes && ((offset&2047) || (size>0 && (size&2047)) ||
+                                 (length>0 && (length&2047)))) return 0;
+            if (size<0) size=span;
+            row=i+1;
+            break;
+        }
+    }
+    char *name=NULL;
+    if (!row) {
+        name=SzMem_StrDup((char *)path);
+        if (!name) return 0;
+        lSzFile_StrNormalize((s8 *)name);
+    }
+    r->file=name; r->discFlag=0; r->id=(int)row | (exact_bytes ? EXACT_DATA_BYTES : 0);
+    initialize_001FEDA0(r,owner,priority,dst,size,offset,length,cb,arg);
+    return 1;
+}
+static void *queue_asset(const char *path,int owner,int priority,void *dst,int size,
+                        int offset,int length,dotr_file_owned_complete_t cb,int arg,int exact_bytes) {
+    Queue_001FECB0 *q=(void *)file_state;
+    if (!file_initialized || q->count>=256) return NULL;
+    unsigned slot=(q->head+q->count)%256;
+    Record_001FEDA0 *r=(void *)&q->requests[slot];
+    if (!init_named_asset(r,path,owner,priority,(int)dst,size,offset,length,(int)cb,arg,exact_bytes,1))
+        return NULL;
+#ifdef DOTR_SECTL_AFS
+    checked_name_size[slot]=0;
+#endif
+    ++q->count;
+    return r;
+}
+void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int offset,
+                            int length,dotr_file_owned_complete_t cb,int arg) {
+    return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0);
+}
+void *dotr_file_queue_camera(const char *path,int offset,int bytes,
+                             dotr_file_owned_complete_t cb,int arg) {
+    return queue_asset(path,0x400,1,NULL,bytes,offset,bytes,cb,arg,0);
+}
+void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
+                            dotr_file_owned_complete_t cb) {
+    if (!dst || !cb || bytes<=0 || (unsigned)bytes>0x3ffff000u ||
+        (unsigned)offset>0x3ffff000u-(unsigned)bytes ||
+        (uintptr_t)dst>UINTPTR_MAX-(unsigned)bytes) return NULL;
+    return queue_asset(path,0x1400,2,dst,bytes,offset,bytes,cb,0,1);
+}
+#endif
+
 /* Fills a read request: finds the file (a card picture by number, a disc file, or a name), checks the sector
    alignment. */
 s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileName,
                  s32 address, s32 size, s32 offset, s32 readLength,
                  s32 callback, s32 callbackArg) {
-#ifndef DOTR_DREAMCAST
+#ifdef DOTR_DREAMCAST
+    if (!request || !fileName) return 0;
+    Record_001FEDA0 *record = request;
+    if (!is_sector_001FEDA0(fileName))
+        return init_named_asset(record, fileName, owner, type, address, size,
+                                offset, readLength, callback, callbackArg, 0,
+                                type != DOTR_FILE_EXACT_NAME && FILE_ENV("CDVD"));
+    if (size < 0 || ((size | offset) & 2047) || (readLength > 0 && readLength % 2048))
+        return 0;
+    record->file = NULL;
+    record->discFlag = 1;
+    record->id = (u32)fileName & 0x7fffffffu;
+    initialize_001FEDA0(record, owner, type, address, size, offset, readLength, callback, callbackArg);
+    return 1;
+#else
     char buffer[128];
-#endif
     Record_001FEDA0 *record = request;
 
     if (record == NULL) {
@@ -249,11 +358,7 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
     if (fileName == 0) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
-    if (type != DOTR_FILE_EXACT_NAME && FILE_ENV(D_002D0638) != NULL) {
-#else
     if (FILE_ENV(D_002D0638) != NULL) {
-#endif
         if (!is_sector_001FEDA0(fileName)) {
             s32 name;
             u32 i;
@@ -263,12 +368,7 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
             s32 digit2;
             s32 digit3;
 
-#ifdef DOTR_DREAMCAST
-            /* Only the basename is inspected. The caller still owns the path. */
-            const char *buffer = fileName;
-#else
             func_0019BDD8(buffer, (char *)fileName);
-#endif
             if ((name = (s32)func_0019C478(buffer, '/')) != NULL ||
                 (name = (s32)func_0019C478(buffer, '\\')) != NULL) {
                 length = func_0019BEF0((char *)(name + 1));
@@ -287,32 +387,19 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
                     name = (s32)D_002D063D;
                     length = func_0019BEF0((char *)(name + 1));
                 }
-#ifndef DOTR_DREAMCAST
                 entry = discFileMap;
-#endif
                 i = 0;
                 do {
-#ifdef DOTR_DREAMCAST
-                    const char *path = func_0019C478(dotr_disc_files[i].path, '\\');
-#else
                     char *path = func_0019C478(*entry, '\\');
-#endif
                     if (path != NULL && strncasecmp((char *)(name + 1), path + 1, length) == 0) {
-#ifdef DOTR_DREAMCAST
-                        fileName = (void *)(dotr_disc_files[i].first | 0x80000000u);
-                        if (size < 0) size = dotr_disc_files[i].sectors << 11;
-#else
                         fileName = (void *)((u32)D_00293098[i * 4] | 0x80000000u);
                         if (size < 0) {
                             size = D_002930A8[i * 8] << 11;
                         }
-#endif
                         break;
                     }
                     i++;
-#ifndef DOTR_DREAMCAST
                     entry += 8;
-#endif
                 } while (i < 97U);
             }
         }
@@ -345,6 +432,7 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
     }
     initialize_001FEDA0(record, owner, type, address, size, offset, readLength, callback, callbackArg);
     return 1;
+#endif
 }
 
 static s32 lSzFile_NextRequest(void);
@@ -849,7 +937,7 @@ static void complete_wait(void *request, s32 ok) {
 
 void *SzFile_ReadParam(s32 type, s32 path, s32 dst, s32 size, s32 offset, s32 length) {
     extern void thd_pass(void);
-    if (!dotr_file_can_wait() || movie_owns_disc) return NULL;
+    if (!dotr_file_can_block()) return NULL;
     int status = 0;
     s32 request = SzFile_ReadRequestParam(0x1400, type, path, dst, size, offset,
                                          length, (s32)complete_wait, (s32)&status);

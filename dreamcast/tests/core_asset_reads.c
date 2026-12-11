@@ -1,0 +1,85 @@
+/* Production model queue, SDFS adapter and scheduler. Only storage, the
+ * card-number mapping and the game heap endpoints are controlled. */
+#include "system/szfile.c"
+#include "sound/sdfs_dc.inc"
+volatile unsigned checks, failures;
+#define CHECK(x) do { ++checks; if (!(x)) ++failures; } while(0)
+const struct dotr_disc_file dotr_disc_files[97]={
+    {"\\DATA\\MODEL.MRG;1",17777,3},
+    {"\\SOUND\\BGM\\PCMLIST.BIN;1",55111,2},
+    {"\\SOUND\\MONSTER\\SEGRP.MRG;1",84848,3*(SOUND_GROUP_STRIDE/2048)}
+};
+static _Alignas(32) unsigned char buf[4097];
+static char loose[96];
+static const char *want;
+static unsigned expected_off,expected_bytes,logical_bytes,opens,reads,freed,closes,done,polls;
+static unsigned char *expected_dst;
+static int read_fail;
+static void expect(const char *name,unsigned size,unsigned off,unsigned bytes,void *dst){
+    want=name;logical_bytes=size;expected_off=off;expected_bytes=bytes;expected_dst=dst;
+}
+unsigned char *dotr_disc_env(const char *key){CHECK(!__builtin_strcmp(key,"SDDIR"));return (u8 *)".";}
+s32 SzDuel_Xax2New(s32 n){CHECK(n==7 || n==999);return n==7 ? 2 : -1;}
+char *SzMem_StrDup(char *s){CHECK(__builtin_strlen(s)<sizeof loose);return __builtin_strcpy(loose,s);}
+s32 SzMem_Alloc(s32 n){(void)n;++failures;return 0;}
+void *memalign(unsigned a,unsigned n){(void)a;(void)n;++failures;return NULL;}
+void SzMem_Free(s32 p){CHECK(p==(s32)loose);++freed;}
+s8 *RhMem_FillMemory(s8 *p,s8 v,s32 n){return __builtin_memset(p,v,n);}
+unsigned dotr_disc_time_us(void){return 0;}
+void thd_pass(void){}
+int dotr_disc_open(const char *n){CHECK(!__builtin_strcmp(n,want));++opens;return 7;}
+int dotr_disc_size(int fd){CHECK(fd==7);return logical_bytes;}
+void dotr_disc_close(int fd){CHECK(fd==7);++closes;}
+void *dotr_disc_submit(int fd,unsigned off,void *dst,unsigned n){
+    CHECK(fd==7 && dst==expected_dst && off==expected_off && n==expected_bytes);
+    ++reads;polls=0;return buf;
+}
+int dotr_disc_retire(void *r,unsigned bytes){
+    CHECK(r==buf && bytes==expected_bytes);
+    if (!polls++) return 0;
+    if(read_fail) return -1;
+    for(unsigned i=0;i<bytes;i++)expected_dst[i]=(unsigned char)(expected_off+i);
+    return 1;
+}
+static void model_done(void *req,int ok){
+    Record_001FEDA0 *r=req;
+    CHECK(ok && r->mode==(int)buf && r->arg9==74);++done;
+}
+__attribute__((noinline)) void asset_result(void){__asm__ volatile("");}
+int main(void){
+    SzFile_Init();
+    Record_001FEDA0 member={0};
+    CHECK(init_named_asset(&member,"./M007.GRP",0x1400,2,0,-1,2048,-1,0,0,0,1));
+    CHECK(member.id==3 && member.size==SOUND_GROUP_STRIDE &&
+          member.offset==2*SOUND_GROUP_STRIDE+2048 && member.limit==SOUND_GROUP_STRIDE-2048);
+    CHECK(!dotr_file_queue_sound("./PCMLIST.BIN",buf,0x3ffff000,1,model_done));
+    expect(dotr_disc_files[0].path,6144,2048,2048,buf);
+    CHECK(dotr_file_queue_model("./model.mrg",3,buf,2048,2048,2048,model_done,74));
+    SzFile_DoRequestS();CHECK(reads==1 && !done);SzFile_DoRequestS();CHECK(!done);
+    SzFile_DoRequestS();CHECK(done==1 && !freed && closes==1);
+    CHECK(!dotr_file_queue_model("./model.mrg",3,buf,2048,1,2048,model_done,74));
+    expect(dotr_disc_files[1].path,4096,9,2050,buf+1);
+    __builtin_memset(buf,0xa5,sizeof(buf));
+    CHECK(SDFS_ReadToEE((s32)"BGM/pcmlist.bin",(s32)(buf+1),9,2050)==1);
+    CHECK(SDFS_IsUsingNow() && !SDFS_ReadToEEBlock((s32)"other",(s32)buf,0,1));
+    while(SDFS_IsUsingNow()) SzFile_DoRequestS();
+    CHECK(reads==2 && buf[0]==0xa5 && buf[1]==9 && buf[2050]==(u8)(9+2049) && buf[2051]==0xa5);
+    CHECK(!SDFS_ReadToEEBlock((s32)"BGM/pcmlist.bin",(s32)buf,4095,2) && reads==2);
+    expect(dotr_disc_files[2].path,3*SOUND_GROUP_STRIDE,2*SOUND_GROUP_STRIDE+5,3,buf);
+    CHECK(SDFS_ReadToEEBlock((s32)"amb\\m007.gRp;1",(s32)buf,5,3) && reads==3 && buf[2]==7);
+    CHECK(!SDFS_ReadToEEBlock((s32)"M007.GRP",(s32)buf,SOUND_GROUP_STRIDE-1,2));
+    CHECK(!SDFS_ReadToEEBlock((s32)"M999.GRP",(s32)buf,0,2));
+    CHECK(opens==4 && !freed);
+    expect("./PCMLIST.BI",79,77,2,buf+1); /* prefix must not alias the table */
+    CHECK(SDFS_ReadToEEBlock((s32)"pcmlist.bi",(s32)(buf+1),77,2) && freed==1);
+    CHECK(!SDFS_ReadToEEBlock((s32)"pcmlist.bi",(s32)buf,78,2) && freed==2 && reads==4);
+    read_fail=1;expect(dotr_disc_files[1].path,4096,0,2048,buf);
+    CHECK(!SDFS_ReadToEEBlock((s32)"pcmlist.bin",(s32)buf,0,2048) && reads==5);
+    CHECK(!SDFS_IsUsingNow() && opens==closes && !SzFile_InqRequest(-1));
+    CHECK(!dotr_file_movie_enter() && !SDFS_ReadToEEBlock((s32)"pcmlist.bin",(s32)buf,0,2048));
+    dotr_file_movie_leave();
+    Record_001FEDA0 *cam=dotr_file_queue_camera("./MODEL.MRG",2048,2048,model_done,74);
+    CHECK(cam && cam->id==1 && cam->type==0x400 && cam->count==1 && !cam->mode &&
+          cam->offset==2048 && cam->limit==2048 && cam->arg9==74);
+    asset_result();return !!failures;
+}

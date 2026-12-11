@@ -8,6 +8,7 @@ struct dotr_disc_file { const char *path; unsigned first, sectors; };
 extern const struct dotr_disc_file dotr_disc_files[97];
 int dotr_game_start_environment(void);
 int dotr_file_can_wait(void);
+int dotr_file_can_block(void);
 /* Retire the admitted game read and park queued requests during FMV. */
 int dotr_file_movie_enter(void);
 void dotr_file_movie_leave(void);
@@ -44,6 +45,14 @@ int dotr_file_cancel_exact(uint32_t ticket);
  * destination. A successful callback inherits that allocation through the
  * retired legacy record. Failure carries no transferable allocation. */
 typedef void (*dotr_file_owned_complete_t)(void *request, int ok);
+/* Model reads retain archive padding/queue ownership. Sound byte ranges
+ * must fit the logical file and never extend the caller's destination. */
+void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int offset,
+                            int length,dotr_file_owned_complete_t cb,int arg);
+void *dotr_file_queue_camera(const char *path,int offset,int bytes,
+                             dotr_file_owned_complete_t cb,int arg);
+void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
+                            dotr_file_owned_complete_t cb);
 int dotr_file_read_exact_owned(const char *path, unsigned bytes, int owner,
                                dotr_file_owned_complete_t complete, int argument);
 #ifdef DOTR_SECTL_AFS

@@ -116,6 +116,11 @@ s32 lSzFile_DoRequestMain(s32 index) {
             }
         }
         if (i == 97) goto finish;
+    } else if ((unsigned)e->handle & NAMED_ROW_MASK) {
+        unsigned row=((unsigned)e->handle & NAMED_ROW_MASK)-1;
+        if (row>=sizeof(dotr_disc_files)/sizeof(dotr_disc_files[0])) goto finish;
+        name=dotr_disc_files[row].path;
+        extent=dotr_disc_files[row].sectors*2048u;
     } else {
         name = (const char *)e->name;
     }
@@ -138,6 +143,7 @@ s32 lSzFile_DoRequestMain(s32 index) {
     /* Named I/O has a 16-byte staging size; sector I/O includes the last
      * physical sector's padding. Never extend a caller-supplied destination. */
     available = extent ? extent : ((unsigned)size + 15u) & ~15u;
+    if (!e->length.flag && (e->handle & EXACT_DATA_BYTES)) available=(unsigned)size;
     if (offset > available || length > available-offset) goto finish;
     if (!e->buffer && capacity) {
         extern void *memalign(unsigned alignment, unsigned bytes);

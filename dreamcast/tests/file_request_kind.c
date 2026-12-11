@@ -21,13 +21,18 @@ s32 SzDuel_Xax2New(s32 n){++failures; return -1;}
 static void test(u32 id,int map,int size,int offset,int good,int sector) {
     Record_001FEDA0 r={0}; unsigned old=copied;
     map_enabled=map; want=(void *)id;
-    int ok=lSzFile_SetReadRequestParam(&r,0x800,0,(void *)id,0x4400,size,offset,0x800,0x5500,23);
+    int raw=id==0x80003039u;
+    failures+=!!is_sector_001FEDA0(want)!=raw;
+    /* The simulator cannot dereference P1/P2; use the same named path
+     * after testing the ABI discriminator on the real alias value. */
+    if (id && !raw) want=(void *)"/Merge/CModule.Mrg";
+    int ok=lSzFile_SetReadRequestParam(&r,0x800,0,want,0x4400,size,offset,0x800,0x5500,23);
     ++cases;
     failures+=ok!=good;
     if(!ok || !good) return;
-    failures+=(r.discFlag!=0)!=sector || r.type!=0x800 || r.mode!=0x4400 ||
+    failures+=(r.discFlag!=0)!=raw || r.type!=0x800 || r.mode!=0x4400 ||
               r.arg8!=0x5500 || r.arg9!=23 || r.offset!=(unsigned)offset;
-    if(sector) failures+=r.file!=NULL || r.id!=12345;
+    if(sector) failures+=r.file!=NULL || r.id!=(raw ? 12345 : 1);
     else failures+=r.file!=duplicate || __builtin_strcmp(duplicate,"/MERGE/CMODULE.MRG")!=0;
     failures+=copied!=old+(!sector);
 }

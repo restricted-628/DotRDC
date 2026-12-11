@@ -12,7 +12,7 @@ Queued reads use `fs_iso9660_read_direct_async` for aligned whole sectors and th
 
 ## Remaining boundaries
 
-- **Files:** exact named KOS reads use a typed path directly in the ordinary queue. Model and sound callers still use the legacy basename and tagged-sector interface in `src/system/szfile.c`. Migrate those callers without changing queue, cancel or callback ownership.
+- **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
 - **Game presentation:** battle, duel menus, campaign UI, faces, slots and text still have object-level ordering-table, VIF or GS imports. Separate game state updates from these producers at their callers; do not count an unused function as a live frame path.
 - **Saves:** ordinary Save/Continue have native VMU paths, but `src/campaign/tkmc.c` also compiles old memory-card command sequences. Verify alternate callers before removing them.
 - **Sound:** follow `SDRPC_*` and `SDFS_ReadToEE` to the selected provider. A historical name backed by native code is not evidence of IOP execution; an archived object alone does not establish a live route.

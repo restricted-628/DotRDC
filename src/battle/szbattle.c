@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
+#include "dreamcast/file_disc.h"
 /* The stage code takes byte and structured views of the same storage. */
 extern u8 battleStageBytes[] __asm__("_battleStageParams");
 extern s32 battleStateWords[] __asm__("_battleState");
@@ -370,13 +371,11 @@ void SzBattle_Init(s32 stage) {
     begin = stageCameraOffsets[stage];
     size = D_00292174[stage] - begin;
     func_0019B648(filename, D_002CF730, (s32) SzFile_GetEnv((s32) D_002CF746));
-    SzFile_ReadRequestParam(0x400, 1, (s32)filename, 0, size, begin, size, (s32)lSzBattle_CameraCB,
 #ifdef DOTR_DREAMCAST
-                            camera_request_epoch
+    dotr_file_queue_camera(filename,begin,size,lSzBattle_CameraCB,camera_request_epoch);
 #else
-                            0
+    SzFile_ReadRequestParam(0x400, 1, (s32)filename, 0, size, begin, size, (s32)lSzBattle_CameraCB, 0);
 #endif
-    );
 }
 
 typedef struct {

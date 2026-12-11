@@ -3397,7 +3397,11 @@ void lSzModel_LoadMergeCB(void *req_v, int ok);
 s32 lSzModel_LoadModel(s32 index, void *path);
 void lSzModel_LoadModelCB(void *request, s32 ok);
 s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 offset, s32 readSize);
+#ifdef DOTR_DREAMCAST
+void lSzModel_LoadModelPackCB(void *request, s32 ok);
+#else
 void lSzModel_LoadModelPackCB(s32 request, s32 ok);
+#endif
 s32 lSzModel_LoadMotion(s32 index, s32 motion, s32 path);
 void lSzModel_LoadMotionCB(void *request, s32 ok);
 void lSzModel_LoadTexAnimFileCB(void *request, s32 ok);
