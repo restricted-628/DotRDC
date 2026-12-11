@@ -118,6 +118,27 @@ geometry and projection results and checks each original entry's timing,
 per-triangle short-circuit rejection, colors, order and truncated mean depth.
 It does not compare rendered output, verify retail assets, or run SH-4 code.
 
+### B023 battle gusts
+
+The Dreamcast member only visits its 150 booked particles. The retail draw
+visits 160: the last ten probe the random table and following workspace.
+`DOTR_B023_NATIVE_GUST` captures the live puffs without texture lookups,
+GS packets or an order-table address. The frame supplies one camera and
+lens. Each accepted puff has a depth key and a 96-byte PVR sprite run.
+
+The actual attacker maps to MONSTER physical 102, effect-texture slot 0.
+After verified transfer, bind the eight 32×32 views on its single 8 KiB
+PAL8 surface and reserve the adjusted palette until the last render.
+Its source alpha never exceeds 60/128: scaling it in the palette preserves
+the particle fade above unity without clamping the vertex gain. Submit the
+runs in battle order, not grouped by texture cell. The battle scene still
+needs to own this selection and the actor motion-blur draw. B023 remains
+open; the comparison switch alone does not enable it for gameplay.
+
+Run `sh dreamcast/tests/check_b023_gust.sh` with the selected SDK, and
+`python3 dreamcast/tests/check_b023_asset.py DISC` for the retail counts,
+model lookup and all eight cell views.
+
 ### B272 battle sprites and model-effect textures
 
 B272's `DOTR_B272_NATIVE_SPRITE` branch captures all three spark handlers

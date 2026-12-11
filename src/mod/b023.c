@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_B023_NATIVE_GUST)
+#include "dreamcast/battle_gust.h"
+#define B023_GUST
+#endif
 
 /* shape b023:01E00080 (ShFx_Gus), 580 insns, 1 copy (-O2,p): n gust puffs (0x44-byte emitters): each moves with its
    acceleration and gravity, stops at its floor and grows; its animation frame comes from its age with flag 8; it
@@ -76,18 +80,22 @@ static s32 func_01E00080_b023(Fx_b023_01E00080 *obj, s32 target, s32 n) {
     extern s32 func_00101600(void *);
     extern f32 func_001018E0(f32, f32);
     extern void func_002075F0(void *, s32, s32);
+#ifndef B023_GUST
     f32 m[16];
     Vec_b023_01E00080 a;
     Tex_b023_01E00080 tex;
     Pkt_b023_01E00080 pkt __attribute__((aligned(8)));
     Xyz_b023_01E00080 xy;
     f32 d;
+#endif
     Fx_b023_01E00080 *e;
     s32 age;
     s32 i;
     s32 fr;
+#ifndef B023_GUST
     f32 w;
     s32 texture;
+#endif
 
     e = obj;
     for (i = 0; i < n; i++) {
@@ -97,11 +105,13 @@ static s32 func_01E00080_b023(Fx_b023_01E00080 *obj, s32 target, s32 n) {
         if (func_00101AF0(e) == 0) {
             continue;
         }
+#ifndef B023_GUST
         if (e->flags & 4) {
             texture = func_00202BF0(5, e->texkind);
         } else {
             texture = func_00202BF0(4, 2);
         }
+#endif
         e->vx += e->ax;
         e->vy += e->ay + e->gravity;
         e->vz += e->az;
@@ -112,6 +122,7 @@ static s32 func_01E00080_b023(Fx_b023_01E00080 *obj, s32 target, s32 n) {
         if (e->y < e->floor) {
             e->y = e->floor;
         }
+#ifndef B023_GUST
         a.x = e->x;
         a.y = e->y;
         a.z = e->z;
@@ -124,6 +135,7 @@ static s32 func_01E00080_b023(Fx_b023_01E00080 *obj, s32 target, s32 n) {
         pkt.c.g = e->g;
         pkt.c.b = e->b;
         pkt.c.q = 1.0f;
+#endif
         age = e->total - e->life;
         fr = e->frame;
         if (e->flags & 8) {
@@ -135,6 +147,17 @@ static s32 func_01E00080_b023(Fx_b023_01E00080 *obj, s32 target, s32 n) {
                 fr = 7 - (e->life >> e->shift);
             }
         }
+#ifdef B023_GUST
+        /* Both spawners use the attacking model's slot zero and blend mode one.
+         * An unexpected binding is an error, never a stale texture. */
+        dotr_battle_gust_t gust = {
+            .position={e->x,e->y,e->z}, .width=e->width, .frame=fr,
+            .orientation=(e->flags >> 4) & 3,
+            .model_texture=(e->flags & 4) ? e->texkind : 255, .blend=e->page,
+            .rgba={e->r,e->g,e->b,e->life<16 ? (e->a >> 4)*e->life : e->a},
+        };
+        dotr_battle_gust_record(&gust);
+#else
         tex.page = e->page;
         func_001020B0(&tex, fr, 0);
         dotr_flat_texture_word(&pkt, &tex, texture);
@@ -178,6 +201,7 @@ static s32 func_01E00080_b023(Fx_b023_01E00080 *obj, s32 target, s32 n) {
             break;
         }
         func_002075F0(&pkt, target, (u32)d);
+#endif
     }
     return 1;
 }
@@ -242,7 +266,11 @@ static s32 func_01E00990_b023(Scene_b023_01E00990 *g, s32 code) {
     s32 unit;
     s32 n;
 
+#ifndef B023_GUST
     ot = (s32)func_00207500();
+#else
+    ot = 0;
+#endif
     if (code == -3 || code == -2) {
         return 8;
     }
@@ -251,10 +279,12 @@ static s32 func_01E00990_b023(Scene_b023_01E00990 *g, s32 code) {
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         func_001F6160(g->unitA, g->cam);
+#ifndef B023_GUST
         func_00202BF0(4, 0xF);
         for (i = 0; i < 1; i++) {
             func_00202BF0(5, i);
         }
+#endif
         g->model = func_001F5560(g->unitA, 0x1C, 1);
         g->model2 = func_001F5560(g->unitA, 0x2E, 0);
         func_00102330(g->tbl, 0x100);
@@ -345,7 +375,13 @@ static s32 func_01E00990_b023(Scene_b023_01E00990 *g, s32 code) {
             break;
         }
     }
+#ifdef DOTR_DREAMCAST_MODULE
+    /* Retail scans 160, but only allocates 150. At 0x2814 the random
+     * table starts; neither its bytes nor subsequent work are emitters. */
+    func_01E00080_b023(g->fx, ot, sizeof(g->fx) / sizeof(g->fx[0]));
+#else
     func_01E00080_b023(g->fx, ot, 0xA0);
+#endif
     if (g->t >= 0x12C && g->t <= 0x1C8) {
         return 6;
     }
