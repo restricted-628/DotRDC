@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C615_NATIVE)
+#define DOTR_NATIVE_AFTERIMAGE
+#include "dreamcast/afterimage_draw.h"
+#endif
 
 /* shape c536:01E00330: module copy of main-program func_0027F180 (rules/ta_misc.c): reset every vertex colour to white with the given alpha, then refresh the model. */
 
@@ -41,12 +45,17 @@ static s32 func_01E00080_c615(void *arg0, s32 arg1, f32 *arg2) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = arg1;
     }
+#ifdef DOTR_NATIVE_AFTERIMAGE
+    dotr_practice_afterimage_bind(result ? (const void *)object->field90 : NULL, object);
+    dotr_practice_afterimage_card(object, 0xffffff);
+#else
     if (result != 0) {
         func_001DA7A0(object->field90, (s32) object);
     } else {
         func_001DA7A0(0, (s32) object);
     }
     func_001DBCF0((s32) object);
+#endif
     return 0;
 }
 
@@ -112,6 +121,11 @@ static s32 func_01E00190_c615(Obj_c536_01E00440 *o, s32 alpha, s32 n, Hist_c536_
                 copy.prims[j].a = 0;
             }
         }
+#ifdef DOTR_NATIVE_AFTERIMAGE
+        if (k == n - 1)
+            dotr_practice_afterimage_bind(r ? (const void *)o->f90 : NULL, o);
+        dotr_practice_afterimage_card(&copy, 0xfffffe);
+#else
         if (k == n - 1) {
             if (r) {
                 func_001DA7A0(o->f90, o);
@@ -120,13 +134,18 @@ static s32 func_01E00190_c615(Obj_c536_01E00440 *o, s32 alpha, s32 n, Hist_c536_
             }
         }
         func_001DBCF0(&copy);
+#endif
     }
     func_001D9F00(o, 1);
     for (j = 0; j < o->m.count; j++) {
         o->m.prims[j].z = 0xFFFFFF;
         o->m.prims[j].a = alpha;
     }
+#ifdef DOTR_NATIVE_AFTERIMAGE
+    dotr_practice_afterimage_card(o, 0xffffff);
+#else
     func_001DBCF0(o);
+#endif
     return 0;
 }
 
@@ -203,11 +222,15 @@ static s32 func_01E00420_c615(s32 arg0, s32 code) {
     s32 idB;
     Src_c615_01E00420 *a;
     Src_c615_01E00420 *b;
+#ifndef DOTR_NATIVE_AFTERIMAGE
     s32 ot;
+#endif
     s32 rv;
     s32 i;
 
+#ifndef DOTR_NATIVE_AFTERIMAGE
     (s32)func_00207500();
+#endif
     idA = func_001F53A0();
     idB = func_001F5380();
     a = (Src_c615_01E00420 *)func_001F5B30(idA);
@@ -289,8 +312,12 @@ static s32 func_01E00420_c615(s32 arg0, s32 code) {
     }
     rv = 0;
     func_001038D0(g);
+#ifdef DOTR_NATIVE_AFTERIMAGE
+    dotr_duel_effect_card_session();
+#else
     ot = func_00207F60();
     func_001D99F0();
+#endif
     if (g->code == 0 && a) {
         func_01E00080_c615(&g->a, g->alphaA, NULL);
     }
@@ -311,8 +338,10 @@ static s32 func_01E00420_c615(s32 arg0, s32 code) {
             g->timer = 27;
         }
     }
+#ifndef DOTR_NATIVE_AFTERIMAGE
     func_001D9DD0();
     func_00207FD0(ot, (s32)func_00207500(), 0);
+#endif
     for (i = 3; i >= 0; i--) {
         if (i != 0) {
             g->hist[i].v20 = g->hist[i - 1].v20;

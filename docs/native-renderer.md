@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**14/759 drawing overlays complete (1.84%); 745 open.** B: 0/682, C: 14/76,
+**16/759 drawing overlays complete (2.11%); 743 open.** B: 0/682, C: 16/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -36,9 +36,11 @@ the camera. These three do not need draw conversions and are not earned ports.
 the opening or practice source profile selects it. It does not mean every
 PS2-era setup helper has been removed or every game mode is playable. No
 compile, device test or screenshot is required to count completed source.
-Partial conversions get zero credit. Of the open entries, 743 still submitted
-directly in the last catalog audit; C538 and C615 also need conversion because
-they draw indirectly through the old card writer. B540 remains open.
+Partial conversions get zero credit. C538 and C615 now capture the two units
+and the moving unit’s three older poses in authored order. Each trail reuses
+its first material and retains its per-pose opacity and priority. The Practice
+frame holds the card surfaces through retirement. All 743 remaining entries
+had direct legacy submissions in the last catalog audit; B540 remains open.
 
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all
 762 dispositions. Maintain this sign-off separately from link and runtime

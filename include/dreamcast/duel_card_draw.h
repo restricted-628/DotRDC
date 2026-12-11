@@ -31,7 +31,7 @@ typedef struct {
 } dotr_duel_card_draw_t;
 
 /* One source order-table anchor, positioned within its retained field span. */
-enum { DOTR_EFFECT_CARD_COUNT = 2 };
+enum { DOTR_CLASH_CARD_COUNT = 2, DOTR_EFFECT_CARD_COUNT = 5 };
 typedef struct {
     dotr_duel_card_draw_t cards[DOTR_EFFECT_CARD_COUNT];
     uint32_t offset;
@@ -49,6 +49,8 @@ typedef struct {
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
 /* Effect anchors already wrote their per-vertex colors. */
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
+int dotr_duel_capture_bound_card_draw(const dotr_duel_card_material_t *material, const void *node,
+                                      dotr_duel_card_draw_t *out);
 int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dotr_duel_card_draw_t *out);
 /* Returns two authored cards, zero when the join layer is idle, or an error. */
 int dotr_duel_capture_join_cards(dotr_duel_card_draw_t cards[2]);

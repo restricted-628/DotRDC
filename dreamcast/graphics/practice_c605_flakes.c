@@ -186,7 +186,7 @@ void dotr_practice_c605_card(const void *source, const void *node, const dotr_c6
     dotr_practice_c605_flakes_t *capture = active;
     if(!capture || capture->error)
         return;
-    if(!capture->cards || !node || capture->cards->count >= DOTR_EFFECT_CARD_COUNT) {
+    if(!capture->cards || !node || capture->cards->count >= DOTR_CLASH_CARD_COUNT) {
         capture->error = -ENOTSUP;
         return;
     }

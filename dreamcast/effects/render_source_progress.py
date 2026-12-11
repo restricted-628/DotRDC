@@ -9,10 +9,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # This is a reviewed list, not "found a native flag/import". Add a member
 # only after checking alternate draws, indirect draws and source selection.
 COMPLETE = frozenset("""
-c400 c401 c500 c513 c557 c601 c603 c604 c605 c606 c607 c608 c612 c613
+c400 c401 c500 c513 c538 c557 c601 c603 c604 c605 c606 c607 c608 c612 c613 c615
 """.split())
 NO_DRAW = {"b737": "returns 8", "c000": "returns 8", "c572": "camera movement"}
-INDIRECT = {"c538", "c615"}  # SzDuel_DrawCard -> DrawCard_Pipe -> ExSortNode_Pipe
+INDIRECT = set()  # Known outstanding indirect-only submissions.
 
 
 def inventory():

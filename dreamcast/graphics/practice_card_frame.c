@@ -129,6 +129,8 @@ static int prepare_to(dotr_practice_card_frame_t *frame, const dotr_duel_card_dr
         return 0;
     if(bank->count >= DOTR_PRACTICE_CARD_BATCHES)
         return -ENOSPC;
+    if(count > DOTR_HAND_CARD_COUNT)
+        return -EOVERFLOW;
     if(!frame->pending_count) {
         dotr_duel_hand_draw_t batch = {.count = count};
         uint16_t padded_rows[DOTR_HAND_CARD_COUNT] = {0};
@@ -183,14 +185,23 @@ static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_car
      * completed packet prefix ahead of its already captured tail. */
     const size_t anchor_bytes = frame->used - tail;
     const size_t offset = frame->anchors.offset;
-    _Alignas(32) uint8_t anchor[DOTR_EFFECT_CARD_COUNT *
-                               (sizeof(pvr_poly_hdr_t) + DOTR_CARD_CORNERS * sizeof(pvr_vertex_t))];
-    if(anchor_bytes > sizeof(anchor))
+    enum { CARD_BYTES = sizeof(pvr_poly_hdr_t) + DOTR_CARD_CORNERS * sizeof(pvr_vertex_t) };
+    if(offset > tail || anchor_bytes > DOTR_EFFECT_CARD_COUNT * CARD_BYTES)
         return -EOVERFLOW;
-    uint8_t *packets = frame->packets;
-    memcpy(anchor, packets + tail, anchor_bytes);
-    memmove(packets + offset + anchor_bytes, packets + offset, tail - offset);
-    memcpy(packets + offset, anchor, anchor_bytes);
+    /* An all-card anchor at the tail is already in place. Move mixed anchors
+     * in bounded chunks without putting five cards' packets on the SH-4 stack. */
+    if(offset != tail) {
+        _Alignas(32) uint8_t scratch[DOTR_CLASH_CARD_COUNT * CARD_BYTES];
+        uint8_t *packets = frame->packets;
+        for(size_t done = 0; done < anchor_bytes;) {
+            const size_t left = anchor_bytes - done;
+            const size_t n = left < sizeof(scratch) ? left : sizeof(scratch);
+            memcpy(scratch, packets + tail + done, n);
+            memmove(packets + offset + done + n, packets + offset + done, tail - offset);
+            memcpy(packets + offset + done, scratch, n);
+            done += n;
+        }
+    }
     frame->anchors.count = 0;
     frame->phase = CARD_REQUESTS;
     return 0;

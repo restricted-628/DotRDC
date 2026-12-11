@@ -85,7 +85,7 @@ void dotr_practice_c604_card(const void *source, const void *node) {
     if(!capture || capture->error)
         return;
     dotr_duel_effect_cards_t *cards = capture->cards;
-    if(!cards || cards->count >= DOTR_EFFECT_CARD_COUNT) {
+    if(!cards || cards->count >= DOTR_CLASH_CARD_COUNT) {
         capture->error = -ENOTSUP;
         return;
     }

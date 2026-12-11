@@ -11,15 +11,17 @@ NAME = "practice-effects-v1"
 RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_CLASH",
     "-DDOTR_DREAMCAST_PRACTICE_MARKERS",
+    "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
-    "practice_c603", "practice_c612", "practice_marker",
+    "practice_c603", "practice_c612", "practice_marker", "practice_afterimage",
 )
 MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
+    "c538": ("",), "c615": ("",),
     "c513": ("",),
     "c557": ("",),
     "c601": ("",),
@@ -33,6 +35,7 @@ MEMBER_FLAGS = {
 DRAW_IMPORTS = {
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
+    "c538": {"bind", "card"}, "c615": {"bind", "card"},
     "c513": {"quad"},
     "c557": {"draw"},
     "c601": {"card", "spark", "glow"},
@@ -104,10 +107,16 @@ def validate_imports(rows):
     for member, leaves in DRAW_IMPORTS.items():
         writer = draw_writer(member)
         required = {f"_dotr_practice_{writer}_{leaf}" for leaf in leaves}
-        if member in {"c601", "c603", "c604", "c605"}:
+        if member in {"c538", "c601", "c603", "c604", "c605", "c615"}:
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
+        if writer == "afterimage" and selected[member] & {
+            "_SzDuel_DrawCard", "_SzDuel_SetupCard", "_SzDuel_StartCardSession",
+            "_SzDuel_FinishCardSession", "_ExGetMyOT", "_ExSortAnchor", "_ExSetAnchor",
+            "_ExSortPrim", "_ExSortPrim_Pipe",
+        }:
+            raise ValueError(f"Afterimage retains a legacy card or order-table service: {member}")
         if writer == "marker" and selected[member] & {
             "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignAlpha", "_Ex3d_RotTransPers",
         }:
@@ -124,6 +133,8 @@ def validate_imports(rows):
 
 
 def draw_writer(member):
+    if member in {"c538", "c615"}:
+        return "afterimage"
     if member in {"c606", "c607", "c608"}:
         return "marker"
     return {"c601": "c604", "c613": "c513"}.get(member, member)

@@ -6,6 +6,9 @@
 #include "sha256.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "practice_c604_numeral.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+#include "practice_afterimage.h"
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
 #include "practice_marker.h"
 #endif
@@ -128,6 +131,9 @@ typedef struct {
 #endif
     union {
         dotr_practice_c604_numeral_t c604;
+#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+        dotr_practice_afterimage_t afterimage;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
         dotr_practice_marker_t marker;
 #endif
@@ -219,6 +225,16 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return -ENOTSUP;
 #endif
     int status;
+#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+    if(card == 538 || card == 615) {
+        status = dotr_practice_afterimage_begin(&frame->capture.afterimage, frame->cards, frame->span->bytes);
+        if(!status) {
+            frame->active_card = frame->single_card = card;
+            frame->slot = slot;
+        }
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
     if(card >= 606 && card <= 608) {
         status = dotr_practice_marker_begin(&frame->capture.marker, frame->span, &room.marker, frame->x, frame->y);
@@ -314,6 +330,10 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+    if(card == 538 || card == 615)
+        return dotr_practice_afterimage_finish(&frame->capture.afterimage, invoke_status);
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
     if(card >= 606 && card <= 608)
         return dotr_practice_marker_finish(&frame->capture.marker, invoke_status);

@@ -708,6 +708,9 @@ struct practice_capture_plan {
 
 static unsigned practice_capture_family(unsigned card) {
     switch (card) {
+#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+        case 538: case 615: return card;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
         case 606: case 607: case 608: return card;
 #endif

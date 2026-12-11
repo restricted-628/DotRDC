@@ -2130,7 +2130,7 @@ static unsigned card_rgba8(unsigned value) {
 }
 
 static int capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out,
-                             bool allow_update) {
+                             bool allow_update, const dotr_duel_card_material_t *bound) {
     if (!node || !out)
         return -EINVAL;
     const Data_001DBC40 *data = node;
@@ -2142,9 +2142,13 @@ static int capture_card_draw(const void *source, const void *node, dotr_duel_car
     const DotrCardProjectedNode *vertices = (const void *)data->packets;
     const bool update = allow_update && data->update;
     dotr_duel_card_draw_t next = {.count = (uint8_t)count};
-    const int status = capture_card_material(source, node, &next.material);
-    if (status < 0)
-        return status;
+    if (bound) {
+        next.material = *bound;
+    } else {
+        const int status = capture_card_material(source, node, &next.material);
+        if (status < 0)
+            return status;
+    }
 
     s32 center_x, center_y;
     RhBase_GetScreenCenter(&center_x, &center_y);
@@ -2171,11 +2175,16 @@ static int capture_card_draw(const void *source, const void *node, dotr_duel_car
 }
 
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_card_draw(source, node, out, true);
+    return capture_card_draw(source, node, out, true, NULL);
 }
 
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_card_draw(source, node, out, false);
+    return capture_card_draw(source, node, out, false, NULL);
+}
+
+int dotr_duel_capture_bound_card_draw(const dotr_duel_card_material_t *material, const void *node,
+                                      dotr_duel_card_draw_t *out) {
+    return material ? capture_card_draw(NULL, node, out, false, material) : -EINVAL;
 }
 
 int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dotr_duel_card_draw_t *out) {
