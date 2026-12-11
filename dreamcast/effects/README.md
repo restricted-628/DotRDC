@@ -147,6 +147,15 @@ map and its pack. `sh dreamcast/tests/check_battle_texture_plan.sh <private-dir>
 <sh-elf-gcc>` checks all 5,464 lookups and a restricted selection on the SH-4
 simulator. A missing slot returns NULL, never the previous model's binding.
 
+`battle_texture_transfer` takes that plan, a slot and caller-owned unsampled
+VRAM. It reads one band at a time to the final address, checks the retired bytes
+and sector tail, and reads PAL8 colors separately through the game file queue.
+Only `take` publishes the surface. For compact VQ, sample via the SDK's texture
+address, not the upload address. The caller owns palette activation and the last
+render ticket; this transfer does not install a renderer. Exercise its failure
+and cancellation paths with `sh dreamcast/tests/check_battle_texture_transfer.sh
+<sh-elf-gcc>` and the selected `KOS_BASE`.
+
 ### B540 battle disc (comparison build)
 
 With `DOTR_B540_NATIVE_SPOT` on the Dreamcast B540 member, its additive disc
