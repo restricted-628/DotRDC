@@ -365,6 +365,13 @@ static s32 func_01E009B0_c507(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             e->pts[i].y += vel->y;
         }
         func_00105260(&pkt, e, i);
+#ifdef DOTR_DREAMCAST_MODULE
+        /* The UV step can reset the timer. Check life after it runs. */
+        if (e->pts[i].life < 0) {
+            e->flags &= 0xFF0FFFFF;
+            continue;
+        }
+#endif
         if (func_00104520(e->flags, 0) != 0) {
             if (e->w > e->h) {
                 kx = 1.0f;

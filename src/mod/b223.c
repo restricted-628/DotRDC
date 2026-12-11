@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST_MODULE
+#include "dreamcast/effect_ring_edges.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Module-private calls and slot addresses target this overlay's own functions. */
@@ -660,6 +663,9 @@ static s32 func_01E018E0_b223(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
     extern s32 func_00104540(void *, void *, s32);
     f32 depth[4];
     Pkt_b001_01E03860 pkt;
+#ifdef DOTR_DREAMCAST_MODULE
+    dotr_ring_edges_t edges;
+#endif
     s32 i;
     Pkt_b001_01E03860 *hdr;
 
@@ -681,6 +687,10 @@ static s32 func_01E018E0_b223(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
 #endif
         DOTR_OVERLAY_QUAD_COLOR(func_01E00080_b223, func_01E00080_b223, &pkt, &ring->color);
         func_00104540(&pkt, &ring->u, 2);
+#ifdef DOTR_DREAMCAST_MODULE
+        ring->flags |= dotr_ring_project_section(&edges, i, cam->view, &ring->p0, &ring->p1,
+                &ring->in[i], &ring->out[i], &pkt.v[0].st + 1, sizeof(pkt.v[0]), depth);
+#else
         if (i == 0) {
             if (func_00205440(&ring->p0, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
                 ring->flags |= 0x100000;
@@ -711,6 +721,7 @@ static s32 func_01E018E0_b223(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
                 ring->flags |= 0x800000;
             }
         }
+#endif
         func_00208CB0(&pkt, (u64)0xA | ((u64)ring->u << 4) | ((u64)(ring->u + ring->w - 1) << 14) |
                                 ((u64)ring->v << 24) | ((u64)(ring->v + ring->h - 1) << 34));
         func_00208700(&pkt, ring->texture, 1);
@@ -846,6 +857,13 @@ static s32 func_01E01DD0_b223(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             e->pts[i].y += vel->y;
         }
         func_00105260(&pkt, e, i);
+#ifdef DOTR_DREAMCAST_MODULE
+        /* The UV step can reset the timer. Check life after it runs. */
+        if (e->pts[i].life < 0) {
+            e->flags &= 0xFF0FFFFF;
+            continue;
+        }
+#endif
         if (func_00104520(e->flags, 0) != 0) {
             if (e->w > e->h) {
                 kx = 1.0f;

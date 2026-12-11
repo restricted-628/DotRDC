@@ -259,6 +259,8 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         if (i == e->count - 1)
             e->cur = e->angle;
         func_00105260(&scratch, e, i);
+        if (point->life < 0)
+            continue;
         unsigned visible = 0;
         for (unsigned corner = 0; corner < 4; ++corner) {
             Vec_b001_01E00A30 p = {point->x + dx[corner], point->y + dy[corner], point->z, 0};
@@ -266,7 +268,7 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             if (func_00205440(&p, cam->view, &scratch.v[corner].st + 1, &depth) != 0)
                 visible |= 1u << corner;
         }
-        if (point->life >= 0 && visible == 15) {
+        if (visible == 15) {
             dotr_c605_flame_t flame = {.u = e->u, .v = e->v, .gain = e->color.a};
             for (unsigned corner = 0; corner < 4; ++corner) {
                 flame.x[corner] = scratch.v[corner].x;
@@ -338,6 +340,13 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             e->pts[i].y += vel->y;
         }
         func_00105260(&pkt, e, i);
+#ifdef DOTR_DREAMCAST_MODULE
+        /* The UV step can reset the timer. Check life after it runs. */
+        if (e->pts[i].life < 0) {
+            e->flags &= 0xFF0FFFFF;
+            continue;
+        }
+#endif
         if (func_00104520(e->flags, 0) != 0) {
             if (e->w > e->h) {
                 kx = 1.0f;
@@ -577,7 +586,7 @@ static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
         Vec4f position = {e->pts[i].x, e->pts[i].y, e->pts[i].z, 1.0f};
         struct { u16 x, y; u32 z; } center;
         f32 w;
-        if (func_00205440(&position, cam->view, &center, &w) && func_00101600(&center) && e->pts[i].t >= 0) {
+        if (e->pts[i].t >= 0 && func_00205440(&position, cam->view, &center, &w) && func_00101600(&center)) {
             const f32 half = 20.0f * func_001018E0(e->size, w);
             const dotr_c605_flake_t flake = {
                 .left = (u16)(s32)(center.x - half), .top = (u16)(s32)(center.y - half),

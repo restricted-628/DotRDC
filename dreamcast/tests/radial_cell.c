@@ -3,16 +3,23 @@
 #if defined(DOTR_C513_NATIVE)
 #include "mod/c513.c"
 #define radial func_01E00460_c513
+#define sparks func_01E01040_c513
+#define ring func_01E018E0_c513
+#define rotated func_01E01F30_c513
 #define G 0xd0
 #define B 0x70
 #else
 #include "mod/c613.c"
 #define radial func_01E00460_c613
+#define sparks func_01E01040_c613
+#define ring func_01E018E0_c613
+#define rotated func_01E01F30_c613
 #define G 0x70
 #define B 0xd0
 #endif
 
 static unsigned mask, projected, count, refused, errors, checks;
+static unsigned matrices, transforms;
 static enum dotr_c513_material material;
 static dotr_c513_quad_t captured[4];
 #define CHECK(e) do { ++checks; if(!(e)) ++errors; } while(0)
@@ -26,7 +33,13 @@ s32 func_00205440(void *point, void *view, void *out, f32 *w) {
     *(u64 *)out = (u16)(32768 + (int)v->x) |
                   ((u64)(u16)(32768 + (int)v->y) << 16);
     *w = 1.0f + v->z;
-    return (mask >> n) & 1;
+    return (mask >> (n & 31)) & 1;
+}
+
+s32 func_001A23B0(f32 w) { return (s32)w; }
+void func_0020C630(void *matrix, void *rot) { (void)matrix; (void)rot; ++matrices; }
+void func_0020CDD0(void *out, void *matrix, void *point) {
+    (void)matrix; ++transforms; *(Vec4f *)out = *(Vec4f *)point;
 }
 
 void dotr_practice_c513_quad(enum dotr_c513_material mat, const dotr_c513_quad_t *quad) {
@@ -75,5 +88,28 @@ int main(void) {
         radial(0,&m,&fx,&cam);
         CHECK(refused==1 && !count && !projected && !__builtin_memcmp(&m,&reference,sizeof(m)));
     }
+    dotr_radial_model_t model = {.r={128,0,32,32,176,32,256,256}, .flags=0x80001,
+        .color={B,G,0x60,0}, .h4C=1, .h4E=2, .h52=999};
+    dotr_radial_model_t expected=model;
+    u64 uv[24]={0};
+    LkAssignUVST(uv,&expected);
+    Fx_b013_01E004E0 fx={.type=1}; Cam_b013_01E004E0 cam={0};
+    Spark_b013_01E010C0 sp={.flags=1,.uv.i={176,64,32,32},.color={B,G,0x60,0}};
+    Ring_b001_01E03860 r={.flags=0x20080000,.u=142,.w=32,.h=64,.color={B,G,0x60,0}};
+    Spr_b000_01E03420 rot={.flags=0x80001,.rect.i={142,0,34,64},.color={B,G,0x60,0}};
+    float step[]={3,2,0.5f};
+    for(unsigned i=0;i<60;++i) sp.pts[i]=(Pt_b013_01E010C0){i+1,i+2,i+3};
+    projected=count=refused=0;
+    radial(0,&model,&fx,&cam);
+    sparks(0,&sp,(void *)&cam,(s32)&step);
+    ring(0,&r,(void *)&cam);
+    rotated(0,&rot,(void *)&cam);
+    CHECK(!__builtin_memcmp(&model,&expected,sizeof(model)));
+    CHECK(!matrices && !transforms && !projected && !count && !refused);
+    for(unsigned i=0;i<60;++i)
+        CHECK(sp.pts[i].x==(i+1)*3 && sp.pts[i].y==(i+2)*2 && sp.pts[i].z==(i+3)*0.5f);
+    sp.uv.i.w=0; r.u=0; rot.rect.i.w=0;
+    sparks(0,&sp,(void *)&cam,(s32)&step); ring(0,&r,(void *)&cam); rotated(0,&rot,(void *)&cam);
+    CHECK(refused==3 && sp.pts[0].x==3 && !projected);
     dotr_radial_result(); return errors!=0;
 }

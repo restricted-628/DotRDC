@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST_MODULE
+#include "dreamcast/effect_ring_edges.h"
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C513_NATIVE)
 #include "dreamcast/c513_draw.h"
 #include "dreamcast/effect_radial_cell.h"
@@ -235,6 +238,8 @@ static s32 func_01E00460_c513(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         return 0;
     }
     const enum dotr_c513_material material = m->r[1] == 32 ? DOTR_C513_RADIAL0 : DOTR_C513_RADIAL1;
+    if (!m->color.a)
+        return 0;
     c513_corner_t corners[9] = {0};
     unsigned mask = 0;
     for (unsigned i = 0; i < 8; ++i) {
@@ -496,6 +501,8 @@ static s32 func_01E01040_c513(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
     for (unsigned i = 0; i < 60; ++i) {
         Pt_b013_01E010C0 *point = &sp->pts[i];
         func_001036A0(point, mode);
+        if (!sp->color.a)
+            continue;
         dotr_c513_quad_t quad = {.gain = sp->color.a};
         unsigned visible = 0;
         for (unsigned j = 0; j < 4; ++j) {
@@ -755,6 +762,8 @@ static s32 func_01E018E0_c513(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
         dotr_practice_c513_quad(DOTR_C513_RING, NULL);
         return 0;
     }
+    if (!ring->color.a)
+        return 0;
     struct { c513_corner_t p[2]; unsigned visible; } pairs[30];
     for (unsigned i = 0; i < 30; ++i) {
         Vec_b001_01E03860 *inner = i ? &ring->in[i - 1] : &ring->p0;
@@ -783,6 +792,9 @@ static s32 func_01E018E0_c513(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
     extern s32 func_00104540(void *, void *, s32);
     f32 depth[4];
     Pkt_b001_01E03860 pkt;
+#ifdef DOTR_DREAMCAST_MODULE
+    dotr_ring_edges_t edges;
+#endif
     s32 i;
     Pkt_b001_01E03860 *hdr;
 
@@ -804,6 +816,10 @@ static s32 func_01E018E0_c513(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
 #endif
         DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c513, func_01E00080_c513, &pkt, &ring->color);
         func_00104540(&pkt, &ring->u, 2);
+#ifdef DOTR_DREAMCAST_MODULE
+        ring->flags |= dotr_ring_project_section(&edges, i, cam->view, &ring->p0, &ring->p1,
+                &ring->in[i], &ring->out[i], &pkt.v[0].st + 1, sizeof(pkt.v[0]), depth);
+#else
         if (i == 0) {
             if (func_00205440(&ring->p0, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
                 ring->flags |= 0x100000;
@@ -834,6 +850,7 @@ static s32 func_01E018E0_c513(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
                 ring->flags |= 0x800000;
             }
         }
+#endif
         func_00208CB0(&pkt, (u64)0xA | ((u64)ring->u << 4) | ((u64)(ring->u + ring->w - 1) << 14) |
                                 ((u64)ring->v << 24) | ((u64)(ring->v + ring->h - 1) << 34));
         func_00208700(&pkt, ring->texture, 1);
@@ -977,6 +994,8 @@ static s32 func_01E01F30_c513(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420
         dotr_practice_c513_quad(DOTR_C513_ROTATED, NULL);
         return 0;
     }
+    if (!spr->color.a)
+        return 0;
     for (unsigned i = 0; i < 64; ++i) {
         f32 matrix[16];
         func_0020C630(matrix, &spr->rot[i]);

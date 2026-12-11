@@ -142,6 +142,10 @@ static s32 func_01E00120_c603(Obj_c602_01E01620 *o, Cam_c602_01E01620 *cam, Grid
             g->u = c * 16;
             g->v = r * 16;
             g->col.a = g->alpha[r][c];
+            /* Erase writes even at gain zero. Only additive fragments
+             * are inert; retain the UV and colour state above. */
+            if (!g->col.a && !(g->flags & 0x800))
+                continue;
             const Pt_c602_01E01620 *center = &g->pos[r][c];
             dotr_c603_quad_t quad = {.u = g->u, .v = g->v, .gain = g->col.a};
             unsigned accepted = 0;
