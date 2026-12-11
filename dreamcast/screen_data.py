@@ -35,12 +35,9 @@ def emit(elf, out):
     if symbols["saveProfiles"]-symbols["zSortList"]!=16 or symbols["vecX"]-symbols["abTmpBuf"]!=2048:
         raise ValueError("unexpected sort owner layout")
     screen_views.update((0x32f784,0x32f788,0x32f78c))
-    if symbols["debugState"]-symbols["padStates"]!=0x2c0 or symbols["controllerTwoBuffer"]-symbols["padStates"]!=0x100:
-        raise ValueError("unexpected pad state layout")
-    screen_views.update((0x325c75,0x325c19))
     for owner, size in (("renderFrameState",0x30),("screenState",0x2a0),
                         ("zSortList",16),("abTmpBuf",2048),("frameSkipCounter",4),
-                        ("gameState",0x231),("padStates",0x2c0),("soundState",12)):
+                        ("gameState",0x231),("soundState",12)):
         addr = symbols[owner]
         lines.extend((".balign 16", f".global _{owner}", f"_{owner}:", f".space {size}"))
         names = {name: value for name,value in symbols.items() if addr <= value < addr+size}

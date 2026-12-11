@@ -405,7 +405,9 @@ extern u8 MonsterBlackOutEffect;
 extern s8 blackOutForDuel;
 #endif
 
+#ifndef DOTR_DREAMCAST
 extern u8 padStates[]; /* original: gSzPad_pl */
+#endif
 
 extern s32 D_0032618C;
 extern s32 currentTimingModeValue;

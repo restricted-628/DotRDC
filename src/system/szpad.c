@@ -2,9 +2,8 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
-#include "dreamcast/pad.h"
-static u8 maple_open;
-#endif
+#include "szpad_maple.inc"
+#else
 
 typedef struct {
     s8 low : 4;
@@ -23,34 +22,17 @@ extern Port_002031F0 D_00325C75[];
 /* Starts the two pads. */
 void SzPad_Init(void) {
     RhMem_FillMemory((s8 *) padStates, 0, 0x2C0);
-#ifdef DOTR_DREAMCAST
-    /* Both controller records are inside padStates; don't index backwards
-     * before an extern array declared at the second port's type byte. */
-    for(int port=0;port<2;++port) {
-        padStates[0x259+port*0x5c]=10;
-        padStates[0x25a+port*0x5c]=4;
-    }
-#else
     D_00325C75[-1].type = 0xA;
     D_00325C75[0].type = 0xA;
     D_00325C75[-1].mode.low = 4;
     D_00325C75[0].mode.low = 4;
-#endif
-#ifdef DOTR_DREAMCAST
-    /* Maple is started by KOS. The game owns its state, not a DMA ring. */
-    maple_open=1;
-#else
     scePadInit(0);
     scePadPortOpen(0, 0, padStates);
     scePadPortOpen(1, 0, &controllerTwoBuffer);
-#endif
 }
 
 /* Ends the pads. */
 void SzPad_Term(void) {
-#ifdef DOTR_DREAMCAST
-    maple_open=0;
-#endif
     RhMem_FillMemory4(padStates, 0, 0xB0);
 }
 
@@ -87,10 +69,6 @@ typedef struct Pad_00203320 {
     s8 pressed : 1;
     s8 ready : 1;
 } Pad_00203320;
-#ifdef DOTR_DREAMCAST
-_Static_assert(sizeof(Pad_00203320)==0x5c && __builtin_offsetof(Pad_00203320,press)==0x18,
-               "pad state stride and repeat-counter offset");
-#endif
 
 /* Clears a pad's state. */
 static inline void reset_00203320(Pad_00203320 *pad) {
@@ -114,9 +92,7 @@ static inline void reset_00203320(Pad_00203320 *pad) {
 
 /* Reads both pads' state from libpad: connected, analog or not, buttons, sticks, pressures. */
 void SzPad_Status(void) {
-#ifndef DOTR_DREAMCAST
     extern s32 scePadGetReqState();
-#endif
     s32 port;
     Pad_00203320 *pad;
     u8 *base;
@@ -127,30 +103,6 @@ void SzPad_Status(void) {
     base = padStates;
     for (port = 0; port < 2; port++, base += 0x5C) {
         pad = (Pad_00203320 *)(base + 0x200);
-#ifdef DOTR_DREAMCAST
-        struct dotr_pad_sample sample;
-        if(!maple_open || !dotr_pad_sample(port,&sample)) {
-            reset_00203320(pad);
-            pad->state=0;
-            continue;
-        }
-        /* A different device kind can arrive between two polls even when
-         * the game never observed an empty port. */
-        if(pad->mode!=(sample.analog ? 7 : 4)) pad->state=0;
-        /* Advance the game's attach state once per Status. Maple controllers
-         * report sticks but not a DualShock pressure-button packet. */
-        switch(pad->state) {
-            case 0:
-                reset_00203320(pad);
-                pad->count=sample.analog ? 1 : 0;
-                pad->mode=sample.analog ? 7 : 4;
-                pad->state=sample.analog ? 1 : 5;
-                break;
-            case 1: pad->state=2; break;
-            case 2: pad->pressed=1; pad->state=3; break;
-            case 3: pad->state=5; break;
-        }
-#else
         state = scePadGetState(port, 0);
         if (state == 0) {
             reset_00203320(pad);
@@ -232,7 +184,6 @@ void SzPad_Status(void) {
                 break;
             }
         }
-#endif
     }
 }
 
@@ -303,14 +254,6 @@ s32 SzPad_VSync(void) {
     do {
         pad = entry + 0x200;
         if (((Flags_002038F0 *)(entry + 0x25B))->mode == 5) {
-#ifdef DOTR_DREAMCAST
-            struct dotr_pad_sample s;
-            if(maple_open && dotr_pad_sample(port,&s)) {
-                if(((Flags_002038F0 *)(pad+0x5b))->axes)
-                    __builtin_memcpy(pad+6,s.axes,4);
-                *(u16 *)(pad+4) |= s.buttons;
-            }
-#else
             state = scePadGetState(port, 0);
             if (state == 2 || state == 6) {
                 if (scePadRead(port, 0, data) != 0) {
@@ -335,7 +278,6 @@ s32 SzPad_VSync(void) {
                     *(u16 *)(pad + 4) |= ((data[2] << 8) | data[3]) ^ 0xFFFF;
                 }
             }
-#endif
         }
         port++;
         entry += 0x5C;
@@ -461,3 +403,4 @@ typedef struct {
 u8 SzPad_GetPressInfo(s32 pad, s32 index) {
     return ((Entry_00203CA0 *)(index + (padStates + pad * 0x5C)))->value;
 }
+#endif /* DOTR_DREAMCAST */

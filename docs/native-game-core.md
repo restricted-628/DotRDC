@@ -12,6 +12,10 @@ Queued reads use `fs_iso9660_read_direct_async` for aligned whole sectors and th
 
 The RH2 registry reads the eight original texture archives by disc-relative path (for example, `DATA/PICPACK.MRG`). Their byte ranges still come from the game. Queue-allocated buffers are 32-byte aligned for direct GD-ROM DMA; loose files with the same basename do not select the archive. Completion validates and relocates CPU-side RH2 descriptors. This is not a PVR upload. Ready-to-sample cooked textures have separate VRAM owners.
 
+## Controller input
+
+Controller input uses two native per-port records, not the PS2 pad DMA block. VBlank samples accumulate button bits until the game tick consumes them; repeat delay, analog attach timing and tutorial writes to the stick axes stay on the original game clock. Maple does not advertise DualShock button pressures to the game.
+
 ## Prepared texture and audio transfers
 
 Sector-ready texture extents can go directly from GD-ROM to their reserved VRAM range. When the final texels are in main RAM (for example, a composed card face), the native uploader uses checked, blocking PVR DMA. The source, destination, offset and byte count must be 32-byte aligned. Transfer completion releases the source; the render ticket still governs reuse of the sampled texture.
