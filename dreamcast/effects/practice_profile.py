@@ -14,13 +14,14 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
     "-DDOTR_DREAMCAST_PRACTICE_FIELD_GLOW",
     "-DDOTR_DREAMCAST_PRACTICE_BOARDS",
+    "-DDOTR_DREAMCAST_PRACTICE_C611",
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_field_glow", "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
-    "practice_c603", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
+    "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
 )
 MEMBER_FLAGS = {
     "c501": ("",), "c502": ("",),
@@ -34,7 +35,7 @@ MEMBER_FLAGS = {
     "c604": ("CARDS", "NUMERAL", "SPARKS", "GLOW"),
     "c605": ("CARDS", "FLAKES"),
     "c606": ("",), "c607": ("",), "c608": ("",),
-    "c612": ("",),
+    "c611": ("",), "c612": ("",),
     "c613": ("",),
 }
 DRAW_IMPORTS = {
@@ -49,7 +50,7 @@ DRAW_IMPORTS = {
     "c603": {"card", "quad", "tile8"},
     "c604": {"card", "numeral", "spark", "glow", "slash"},
     "c605": {"card", "flake", "flame"},
-    "c612": {"sprite"},
+    "c611": {"frame"}, "c612": {"sprite"},
     "c613": {"quad"},
 }
 ASSETS = {
@@ -145,11 +146,13 @@ def validate_imports(rows):
             "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
         }:
             raise ValueError("Divided card still carries a legacy packet or scratch dependency")
-        if member in {"c514", "c531", "c532"} and selected[member] & {
+        if member == "c611" and "_LkInitTex2" in selected[member]:
+            raise ValueError("C611 must use the held cloud and slash materials")
+        if member in {"c514", "c531", "c532", "c611"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
             "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp", "_Ex3d_RotTransPers",
         }:
-            raise ValueError(f"Field fan retains a legacy renderer: {member}")
+            raise ValueError(f"Field effect retains a legacy renderer: {member}")
         if member in {"c513", "c613"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"
         }:

@@ -1,4 +1,8 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
+#include "dreamcast/c611_draw.h"
+#define DOTR_C611_FRAME 1
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -73,6 +77,7 @@ static inline void b000_01E00400_tag(Pk_b000_01E00400 *p, s32 size, s32 flags, u
     p->pad4 = 0;
 }
 
+#ifndef DOTR_C611_FRAME
 static s32 func_01E00120_c611(s32 arg0, Src_b000_01E00400 *c) {
     Pk_b000_01E00400 pk;
 
@@ -102,6 +107,7 @@ static s32 func_01E00120_c611(s32 arg0, Src_b000_01E00400 *c) {
     func_002075F0((void *)&pk, arg0, 0);
     return 0;
 }
+#endif
 
 /* shape b025:01E016F0, 509 insns, 17 copies: draws a cloud of sprite quads whose offsets follow a wave table: per point,
    amplitude from |tab[i]| / 10, x/y/z from tab[k], tab[k+1], tab[k+2] (or their absolute values, or 0, per
@@ -156,6 +162,7 @@ typedef struct {
     f32 view[1];
 } Cam_b025_01E016F0;
 
+#ifndef DOTR_C611_FRAME
 static s32 func_01E00280_c611(s32 obj, Wave_b025_01E016F0 *w, Cam_b025_01E016F0 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -394,6 +401,7 @@ static s32 func_01E00A80_c611(s32 obj, Slash_c611_01E00A80 *spr, Cam_c611_01E00A
     spr->flags &= 0xFF0FFFFF;
     return 0;
 }
+#endif
 
 /* shape c611:01E01050 (c611), 207 insns, 1 copy: the c611 scene manager: on a code (>= 0) clears the scene (0x2A0),
    sets up the slash (texture 15, rect 0x8E,0 0x22x0x40, corners = 20 x the module table, z turn -0x3000), a 256-entry
@@ -448,7 +456,11 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
     s32 i;
     void *texp;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x2A0);
         func_00103890(g);
@@ -459,7 +471,11 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
         g->t = 0;
         g->col.b = g->col.g = g->col.r = 0x80;
         g->col.a = 0xFF;
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
+        tex = 0; /* The render bank holds both views of texture 15. */
+#else
         func_00103260(&tex, 15);
+#endif
         g->sl.flags = 0x80001;
         g->sl.u = 0x8E;
         g->sl.v = 0;
@@ -508,6 +524,34 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
     g->sl.color.r = g->w.bA = func_0019A5C8() % 255;
     g->sl.color.g = g->w.b9 = func_0019A5C8() % 255;
     g->sl.color.b = g->w.b8 = func_0019A5C8() % 255;
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
+    dotr_c611_draw_t d = {
+        .red=g->sl.color.r,.green=g->sl.color.g,.blue=g->sl.color.b,
+        .table=g->w.tab,.phase=g->w.phase,.size=g->w.size,.amplitude=g->w.amp,
+        .slash_view=(const u8 *)g->cam2+0x30,.wave_view=g->cam+0x30,
+    };
+    if (g->t >= 5) {
+        d.flash=g->col.a;
+        func_00103470(&g->col.a, 0, 8);
+        func_00103470(&g->sl.color.a, 0, 8);
+        d.frame=g->w.frame++;
+        d.wave_gain=g->w.bB;
+        func_00103470(&g->w.bB, 0, 8);
+    }
+    d.slash_gain=g->sl.color.a;
+    const f32 target=-10.0f*g->sl.scale, step=4.0f*g->sl.scale;
+    func_00103540(&g->sl.p[2].y,target,step);
+    func_00103540(&g->sl.p[3].y,target,step);
+    if(d.slash_gain) {
+        f32 matrix[16];
+        func_0020C630(matrix,g->sl.rot);
+        for(unsigned j=0;j<4;++j) {
+            func_0020CDD0(d.slash[j],matrix,&g->sl.p[j]);
+            d.slash[j][3]=1;
+        }
+    }
+    dotr_practice_c611_frame(&d);
+#else
     if (g->t >= 5) {
         func_01E00120_c611(ot, &g->col);
         func_00103470(&g->col.a, 0, 8);
@@ -516,6 +560,7 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
         func_00103470(&g->w.bB, 0, 8);
     }
     func_01E00A80_c611(ot, (Slash_c611_01E00A80 *)&g->sl, (Cam_c611_01E00A80 *)g->cam2);
+#endif
     g->t++;
     if (--g->timer <= 0) {
         return 8;

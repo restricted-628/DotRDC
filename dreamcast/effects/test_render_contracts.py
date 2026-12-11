@@ -56,12 +56,15 @@ class RenderBoundary(unittest.TestCase):
                 with self.subTest(member=marker["member"], imports=imports), self.assertRaises(ValueError):
                     practice_profile.validate_imports(rows)
             marker["imports"] = saved
-        crest = next(r for r in rows if r["member"] == "c514")
-        for sym in ("_ExSortPrim", "_ExAssignTexture", "_ExGetMyOT", "_LkAssignUVST", "_Ex3d_RotTransPers"):
-            crest["imports"].append({"name": sym})
-            with self.subTest(member="c514", symbol=sym), self.assertRaises(ValueError):
-                practice_profile.validate_imports(rows)
-            crest["imports"].pop()
+        for effect in (r for r in rows if r["member"] in {"c514", "c531", "c532", "c611"}):
+            forbidden = ["_ExSortPrim", "_ExAssignTexture", "_ExGetMyOT", "_LkAssignUVST", "_Ex3d_RotTransPers"]
+            if effect["member"] == "c611":
+                forbidden.append("_LkInitTex2")
+            for sym in forbidden:
+                effect["imports"].append({"name": sym})
+                with self.subTest(member=effect["member"], symbol=sym), self.assertRaises(ValueError):
+                    practice_profile.validate_imports(rows)
+                effect["imports"].pop()
         card = next(r for r in rows if r["member"] == "c603")
         for symbol in ("_ExSortPrim", "_Ex3d_RotTransPersAuto", "_dotr_effect_scratchpad"):
             card["imports"].append({"name": symbol})

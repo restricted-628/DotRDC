@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**24/759 drawing overlays complete (3.16%); 735 open.** B: 0/682, C: 24/76,
+**25/759 drawing overlays complete (3.29%); 734 open.** B: 0/682, C: 25/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -55,7 +55,14 @@ two 32×32 cells occupy 4 KiB of directly loaded ARGB1555, with no palette
 bank. Cook UI/DUELFAN.PVR with `cook_duel_fan.py DISC OUTPUT`. For a
 source/packet comparison run `FAN_MEMBER=531 sh dreamcast/tests/check_field_crest.sh`
 and repeat for 532. Rasterized pixels and hardware timing remain unmeasured.
-All 735 remaining entries had direct legacy submissions in the last catalog
+C611 submits its slash, reverse-ordered cloud sprites and final flash in one
+frame. Both textures reuse held views; their tint follows the original clock.
+The renderer clips crossing triangles instead of publishing stale coordinates.
+Run `sh dreamcast/tests/check_c611.sh` for the source/packet comparison.
+Set `DOTR_GENERATED_HEADERS` to the selected build's generated include directory
+to check palette changes and restoration too.
+
+All 734 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all

@@ -8,6 +8,9 @@
 #include "practice_c604_numeral.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
 #include "practice_field_glow.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_C611
+#include "practice_c611.h"
+#endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
 #include "practice_afterimage.h"
@@ -158,6 +161,9 @@ typedef struct {
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
         dotr_practice_c500_t c500;
+#endif
+#if defined(DOTR_DREAMCAST_PRACTICE_C611) && defined(DOTR_DREAMCAST_PRACTICE_FIELD_GLOW)
+        dotr_practice_c611_t c611;
 #endif
     } capture;
 } clash_frame_t;
@@ -346,6 +352,15 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return status;
     }
 #endif
+#if defined(DOTR_DREAMCAST_PRACTICE_C611) && defined(DOTR_DREAMCAST_PRACTICE_FIELD_GLOW)
+    if(card == 611) {
+        status = dotr_practice_c611_begin(&frame->capture.c611,frame->span,
+            &room.glow[DOTR_C604_QUAD_ROTATED],&room.glow[DOTR_C604_QUAD_SPARK],&room.ring_add,
+            frame->x,frame->y);
+        if(!status) { frame->active_card=frame->single_card=card; frame->slot=slot; }
+        return status;
+    }
+#endif
     if(card != 604 && card != 605 && card != 601)
         return -ENOTSUP;
     if(card == 604 || card == 601) {
@@ -385,6 +400,9 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#if defined(DOTR_DREAMCAST_PRACTICE_C611) && defined(DOTR_DREAMCAST_PRACTICE_FIELD_GLOW)
+    if(card == 611) return dotr_practice_c611_end(&frame->capture.c611,frame->palette,invoke_status);
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
     if(card==501 || card==502) return dotr_field_glow_finish(&frame->capture.field_glow,invoke_status);
 #endif
