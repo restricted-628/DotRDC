@@ -21,4 +21,4 @@ done
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' \
     -ex load -ex 'break *main' -ex 'break *dotr_trail_result' -ex run -ex 'set $r15=0xf0000' \
     -ex continue -ex 'printf "checks=%u failures=%u first_line=%u\n", *(unsigned int*)&checks, *(unsigned int*)&failures, *(unsigned int*)&first_failure' >"$out/run.log" 2>&1
-grep -Fx 'checks=1664 failures=0 first_line=0' "$out/run.log"
+grep -Fx 'checks=1792 failures=0 first_line=0' "$out/run.log"

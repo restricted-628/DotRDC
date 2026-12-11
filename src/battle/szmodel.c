@@ -3995,13 +3995,14 @@ int dotr_szmodel_capture_trail_inputs(const dotr_model_trail_t *pose,
     Transform_001EE6C0 transform;
     _Static_assert(sizeof(transform) == sizeof(pose->transform), "trail placement");
     __builtin_memcpy(&transform, &pose->transform, sizeof(transform));
-    dotr_szmodel_place(&out->placement, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f),
+    const float radius_scale = dotr_szmodel_radius_scale(transform.scale.f);
+    dotr_szmodel_place(&out->placement, obj, &transform, radius_scale,
                        source->root_center, source->center_offset);
-    /* Only model kinds 4/5 can book trails. The original skips its draw for
-     * zero saved alpha or the live no-draw flag, not the live base alpha. */
+    /* The original draw tests the saved radius scale before recentering it.
+     * Alpha belongs to the saved pose, while visibility belongs to the slot. */
     const u8 *state = (const u8 *)obj;
     out->lighting.suppress_base_draw = !pose->rgba[3] || (s8)state[0x1f2] < 0 ||
-        (state[0x20c] & 0x0a) != 2;
+        (state[0x20c] & 0x0a) != 2 || __builtin_fabsf(radius_scale) <= 0.000001f;
     __builtin_memcpy(filter->composite_rgba, pose->rgba, sizeof(pose->rgba));
     filter->composite_mode = pose->blend;
     out->motion = (dotr_model_motion_state_t){.kind=DOTR_MODEL_REST, .clip={-1,-1}, .weight={1,0}};

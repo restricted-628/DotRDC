@@ -78,6 +78,11 @@ int main(void) {
         else live[0x20c]&=~2;
         CHECK(dotr_szmodel_capture_trail_inputs(&t,&model.source,&got,&gf) &&
               got.lighting.suppress_base_draw);
+        live[0x1f2]=7; live[0x20c]=2;
+        t.transform.scale[0]=t.transform.scale[2]=0;
+        t.transform.scale[1]=n&1 ? 0.0000009f : 0.000001f;
+        CHECK(dotr_szmodel_capture_trail_inputs(&t,&model.source,&got,&gf) &&
+              got.lighting.suppress_base_draw==(bool)(n&1));
     }
     return dotr_trail_result();
 }
