@@ -18,14 +18,16 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
     "-DDOTR_DREAMCAST_PRACTICE_C523",
     "-DDOTR_DREAMCAST_PRACTICE_HOMING",
+    "-DDOTR_DREAMCAST_PRACTICE_SEALS",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
-    "practice_homing", "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
+    "practice_seal", "practice_homing", "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_field_glow", "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
     "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
 )
 MEMBER_FLAGS = {
+    "c518": ("",), "c533": ("",),
     "c509": ("",), "c547": ("",),
     "c501": ("",), "c502": ("",),
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
@@ -42,6 +44,7 @@ MEMBER_FLAGS = {
     "c613": ("",),
 }
 DRAW_IMPORTS = {
+    "c518": {"quad"}, "c533": {"quad"},
     "c509": {"quad","trail_group"}, "c547": {"quad","trail_group"},
     "c501": {"frame", "flash"}, "c502": {"frame", "flash"},
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
@@ -58,6 +61,7 @@ DRAW_IMPORTS = {
     "c613": {"quad"},
 }
 ASSETS = {
+    "UI/SEALS.PVR": "00f94405e8c6e785923f7377623f318f628733ca815f8fb8f697fe5f3181cdcf",
     "UI/HOMING.PVR": "1f9035575405ba596b8416c78c5991fdd5443030f4ecd91fbf844af33b138e66",
     "UI/DUELFAN.PVR": "18640e6f64d069583e9fc69d5e1a704cb2b16d9744dd6674700b44bb6155e6a6",
     "UI/DUELMOTE.PVR": "a6cf26cbb95e085547f4ac35526830a65e234ae151a48fb7fbe3a3a373e11fd3",
@@ -133,11 +137,11 @@ def validate_imports(rows):
             "_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
         }:
             raise ValueError(f"Flame emitter retains a legacy renderer: {member}")
-        if writer == "homing" and selected[member] & {
+        if writer in {"homing","seal"} and selected[member] & {
             "_ExGetMyOT","_ExSortAnchor","_ExSetAnchor","_ExSortPrim","_ExSortPrim_Pipe",
-            "_ExAssignAlpha","_ExAssignTexture","_ExAssignClamp","_LkInitTex2","_LkAssignUVST","_LkAssignUVST3",
+            "_ExAssignAlpha","_ExAssignTexture","_ExAssignClamp","_LkInitTex2","_LkAssignUV","_LkAssignUVST","_LkAssignUVST3",
         }:
-            raise ValueError(f"Homing member retains a legacy draw service: {member}")
+            raise ValueError(f"{member} retains a legacy draw service")
         if writer == "field_glow" and selected[member] & {
             "_ExSortPrim", "_ExSortPrim_Pipe", "_ExGetMyOT", "_ExAssignAlpha", "_Ex3d_RotTransPers",
         }:
@@ -173,6 +177,8 @@ def validate_imports(rows):
 
 
 def draw_writer(member):
+    if member in {"c518","c533"}:
+        return "seal"
     if member in {"c531", "c532"}:
         return "board"
     if member in {"c509", "c547"}:

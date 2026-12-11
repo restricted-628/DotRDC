@@ -377,6 +377,12 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
             DOTR_DUEL_BOLT_BYTES,0,DOTR_DUEL_BOLT_SIZE,DOTR_DUEL_BOLT_SIZE,PVR_TXR_SURFACE_PAL8BPP,NULL};
     if(owner->with_glow && n==glow_chunk(owner)) {
         unsigned index = owner->glow_member;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+        if(index==DOTR_DUEL_GLOW_SEAL_BOARDS || index==DOTR_DUEL_GLOW_SEAL_CELLS)
+            return (direct_chunk_t){"/cd/UI/SEALS.PVR",&duel_direct_seals[index-DOTR_DUEL_GLOW_SEAL_BOARDS],
+                &owner->glow[index],49152,0,128,index==DOTR_DUEL_GLOW_SEAL_BOARDS?128u:64u,
+                PVR_TXR_SURFACE_ARGB1555,NULL};
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
         if(index==DOTR_DUEL_GLOW_HOMING)
             return (direct_chunk_t){"/cd/UI/HOMING.PVR",&duel_direct_homing,&owner->glow[index],
@@ -748,6 +754,29 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
     }
 #endif
     const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    /* These two views use the existing spark and slash ramps. Rebuild both
+     * before drawing a held frame, including after a failed second write. */
+    if(palette->seal) {
+        if(palette->seal>2 || !owner->with_activation || !owner->with_sparks ||
+           !owner->panel_palettes_active || palette->slash || palette->curse ||
+           palette->terrain_tint || palette->bolt_tint || palette->crush_tint ||
+           palette->activation_tint || palette->reveal_tint || palette->wave_tint) return -ENOTSUP;
+        if(owner->active_seal==palette->seal) return 0;
+        owner->active_seal=3; /* both ranges require restoration on failure */
+        const bool gold=palette->seal==1;
+        int status=write_effect_tint(owner,base+DOTR_DUEL_SPARK_PALETTE_FIRST,
+                                     gold?224:128,224,gold?144:224);
+        if(!status) status=write_effect_tint(owner,base+SLASH_FIRST,gold?192:128,gold?192:224,gold?128:224);
+        if(!status) owner->active_seal=palette->seal;
+        return status;
+    }
+    if(owner->active_seal) {
+        /* Force both original branches to install the incoming frame's tint. */
+        owner->wave_palette_active=true; owner->slash_palette_active=true;
+        owner->active_seal=0;
+    }
+#endif
     /* C611's RNG can change all three channels on consecutive frames. */
     if(palette->wave_tint || owner->wave_palette_active ||
        owner->terrain_palette_active != palette->terrain_tint ||
@@ -847,6 +876,9 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
             owner->radial_backing = NULL;
         }
         owner->spark_palette_ready = false;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+        owner->active_seal=0;
+#endif
         owner->glow_member = 0;
         owner->with_panels = false;
         owner->with_bases = false;

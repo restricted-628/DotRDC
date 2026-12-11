@@ -26,6 +26,9 @@
 #include "practice_c557.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
 #include "practice_homing.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+#include "practice_seal.h"
+#endif
 #endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
@@ -99,6 +102,9 @@ static struct {
     dotr_practice_c557_materials_t leader_hit;
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     dotr_homing_materials_t homing;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    dotr_seal_materials_t seal;
+#endif
 #endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
@@ -151,6 +157,9 @@ typedef struct {
         dotr_practice_c604_numeral_t c604;
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
         dotr_homing_capture_t homing;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+        dotr_seal_capture_t seal;
+#endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
         dotr_field_glow_t field_glow;
@@ -235,6 +244,9 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     if(!status) status=dotr_homing_bind(&room.homing,&media->glow[DOTR_DUEL_GLOW_HOMING],
                                         &room.numeral,&room.leader_hit);
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    if(!status) status=dotr_seal_bind(&room.seal,media);
+#endif
 #endif
 #endif
 #endif
@@ -293,6 +305,13 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return -ENOTSUP;
 #endif
     int status;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    if(card==518 || card==533) {
+        status=dotr_seal_begin(&frame->capture.seal,frame->span,&room.seal,card,frame->x,frame->y);
+        if(!status) { frame->active_card=frame->single_card=card; frame->slot=slot; }
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     if(card==509 || card==547) {
         status=dotr_homing_begin(&frame->capture.homing,frame->span,&room.homing,frame->x,frame->y);
@@ -457,6 +476,13 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    if(card==518 || card==533) {
+        int status=dotr_seal_finish(&frame->capture.seal,invoke_status);
+        if(!status) frame->palette->seal=card==518?1:2;
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     if(card==509 || card==547) {
         const int status=dotr_homing_finish(&frame->capture.homing,invoke_status);

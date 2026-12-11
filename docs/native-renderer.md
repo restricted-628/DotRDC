@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**28/759 drawing overlays complete (3.69%); 731 open.** B: 0/682, C: 28/76,
+**30/759 drawing overlays complete (3.95%); 729 open.** B: 0/682, C: 30/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -82,7 +82,16 @@ Run `dreamcast/tests/check_homing_members.py ENTRIES` and
 complete member ticks, final packet order, texture placement and mask phases.
 These are controlled source tests, not console timing or gameplay captures.
 
-All 731 remaining entries had direct legacy submissions in the last catalog
+C518 and C533 draw the seal board, sixty glyphs, two rings, outline and
+rotated stars; C533 adds its red background and duel blackout. Prepare
+`UI/SEALS.PVR` with `cook_seals.py DISC OUTPUT`. Two direct reads (32 and
+16 KiB) provide the boards, background and glyphs; both effects reuse held
+DUELGLOW textures and the existing palette ranges. The SH-4 comparison
+(`python3 dreamcast/tests/check_seal_members.py BUILD`) exercises both whole
+members through retirement, final TA vertices, and palette replay/restoration.
+It is not a game run or a measured retail VRAM peak.
+
+All 729 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
 The shared billboard projector handles 18 single-sprite and 48 particle-emitter

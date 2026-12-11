@@ -140,6 +140,9 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     large |= SzEffect_IsUse2(0, 509) | SzEffect_IsUse2(0, 547);
 #endif
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    large |= SzEffect_IsUse2(0, 518) | SzEffect_IsUse2(0, 533);
+#endif
     if(large & 1)
         borrow_effect_packets(frame->stage.spans);
 #endif

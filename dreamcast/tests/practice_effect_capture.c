@@ -10,6 +10,7 @@
 #define DOTR_DREAMCAST_PRACTICE_FLAMES
 #define DOTR_DREAMCAST_PRACTICE_C523
 #define DOTR_DREAMCAST_PRACTICE_HOMING
+#define DOTR_DREAMCAST_PRACTICE_SEALS
 #define DOTR_DREAMCAST_PRACTICE_C601
 #define DOTR_DREAMCAST_PRACTICE_C603
 #define DOTR_DREAMCAST_PRACTICE_C613
@@ -301,13 +302,14 @@ int main(void) {
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     for(unsigned i=0;i<24;i++) book(i,0,0);
-    for(unsigned i=0;i<2;i++) {
-        unsigned card=i?547:509;
+    const unsigned singles[]={509,547,518,533};
+    for(unsigned i=0;i<4;i++) {
+        unsigned card=singles[i];
         expected_slot=5;expected_card=card;play_result=0;
         book(5,card,1);book(7,card,1);
         unsigned prior=invoked;
         CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP && invoked==prior);
-        book(7,i?509:547,2);
+        book(7,singles[i^1],2);
         CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP && invoked==prior);
         book(7,0,0);stale=5;
         CHECK(dotr_practice_effects_draw(&capture)==-ESTALE && invoked==prior);

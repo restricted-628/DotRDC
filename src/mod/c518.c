@@ -170,6 +170,7 @@ typedef struct {
 
 extern void c518_01E00080(void *, void *);
 
+#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C518_NATIVE)
 static s32 func_01E00380_c518(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 *s, Cam_c500_01E00630 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -279,6 +280,7 @@ static s32 func_01E00380_c518(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
     }
     return 0;
 }
+#endif
 
 /* OVL_CFLAGS: -O3,p -sdatathreshold 0 -relax_pointers */
 
@@ -433,6 +435,7 @@ static inline void b013_01E004E0_tag(Pk_b013_01E004E0 *p, s32 size, s32 flags, u
     p->pad4 = 0;
 }
 
+#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C518_NATIVE)
 static s32 func_01E00E10_c518(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     s32 i;
@@ -598,6 +601,7 @@ static s32 func_01E00E10_c518(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
     }
     return 0;
 }
+#endif
 
 typedef struct {
     f32 x, y, z, w;
@@ -744,6 +748,7 @@ static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
     p->pad = 0;
 }
 
+#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C518_NATIVE)
 static s32 func_01E01CB0_c518(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E03860 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -825,6 +830,7 @@ static s32 func_01E01CB0_c518(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
     }
     return 0;
 }
+#endif
 
 typedef struct V4_b000_01E032C0 {
     f32 x, y, z, w;
@@ -942,6 +948,7 @@ typedef struct {
     f32 view[1];
 } Cam_b000_01E03420;
 
+#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C518_NATIVE)
 static s32 func_01E02300_c518(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -1022,6 +1029,7 @@ static s32 func_01E02300_c518(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420
     }
     return 0;
 }
+#endif
 
 /* shape c518:01E02910, 108 insns: lay out a 10 x 6 grid of points from the module's x and y tables, scaled by
    the given size (x mirrored when flip is set); each point gets a random variant 0..7 and a random value 0..4;
@@ -1146,6 +1154,7 @@ typedef struct {
     f32 m[16];
 } Cam_c518_01E02AC0;
 
+#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C518_NATIVE)
 static s32 func_01E02AC0_c518(s32 ot, Text_c518_01E02AC0 *o, Cam_c518_01E02AC0 *cam, f32 scale) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -1231,6 +1240,7 @@ static s32 func_01E02AC0_c518(s32 ot, Text_c518_01E02AC0 *o, Cam_c518_01E02AC0 *
     }
     return 0;
 }
+#endif
 
 /* shape c518:01E031E0 (c518), 424 insns, 1 copy: the c518 module main: on start clears the 0x1330 scene (wait 120,
    timer 100), a dual board (texture 5, size 280), a 10 x 6 text grid (texture 3, scale 4.8), a sprite (scale 15), two
@@ -1328,6 +1338,19 @@ typedef struct {
     u8 pad1321[0xF];
 } Scene_c518_01E031E0;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C518_NATIVE)
+typedef Spr_c518_01E031E0 SealStars;
+typedef Mdl_c518_01E031E0 SealModel;
+#include "dreamcast/seal_member.inc"
+#define SEAL_SURFACE(out,id) (*(out)=(id))
+#define func_01E00380_c518(ot,m,s,c) seal_board(m,s,c)
+#define func_01E00E10_c518(ot,m,s,c) seal_outline((SealModel *)(m),s,c)
+#define func_01E01CB0_c518(ot,s,c) seal_ring(s,c)
+#define func_01E02300_c518(ot,s,c) seal_stars((SealStars *)(s),c)
+#define func_01E02AC0_c518(ot,s,c,scale) seal_glyphs(s,c,scale)
+#else
+#define SEAL_SURFACE func_00103260
+#endif
 static s32 func_01E031E0_c518(s32 arg0, s32 code) {
     Scene_c518_01E031E0 *g = (Scene_c518_01E031E0 *)arg0;
     extern u8 *func_00207500(void);
@@ -1342,7 +1365,9 @@ static s32 func_01E031E0_c518(s32 arg0, s32 code) {
     f32 h;
     f32 y;
 
+#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C518_NATIVE)
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1330);
         g->flags = 0;
@@ -1352,7 +1377,7 @@ static s32 func_01E031E0_c518(s32 arg0, s32 code) {
         g->code = code;
         func_00103890(g);
         func_00103890(&g->cx);
-        func_00103260(&tex, 5);
+        SEAL_SURFACE(&tex, 5);
         g->src.f30 = 1.0f;
         g->src.flags = 0x80080001;
         g->src.r[0] = 0;
@@ -1374,7 +1399,7 @@ static s32 func_01E031E0_c518(s32 arg0, s32 code) {
         g->src.color.g = 0x80;
         g->src.color.b = 0x80;
         g->src.color.a = 0;
-        func_00103260(&tex, 3);
+        SEAL_SURFACE(&tex, 3);
         g->u.text.texture = tex;
         g->u.text.flags = 0x80000;
         g->u.text.color.r = 0x80;
@@ -1396,7 +1421,7 @@ static s32 func_01E031E0_c518(s32 arg0, s32 code) {
         g->u.text.k4 = 8;
         g->u.text.count = 0;
         func_01E02910_c518(&g->u.grid, 1, 4.8f);
-        func_00103260(&tex, 0xF);
+        SEAL_SURFACE(&tex, 0xF);
         g->spr.flags = 0x80001;
         g->spr.u = 0x8E;
         g->spr.v = 0;
