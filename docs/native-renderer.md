@@ -26,6 +26,24 @@ The full shared-window link emits `overlay-render-contracts.json`. Use it to
 find legacy submitters and to check each converted producer; a typed import
 does not prove the absence of an old draw path.
 
+### Source completion across the overlay catalog
+
+**14/759 drawing overlays complete (1.84%); 745 open.** B: 0/682, C: 14/76,
+M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
+the camera. These three do not need draw conversions and are not earned ports.
+
+“Complete” here means every reachable draw has a native submission path and
+the opening or practice source profile selects it. It does not mean every
+PS2-era setup helper has been removed or every game mode is playable. No
+compile, device test or screenshot is required to count completed source.
+Partial conversions get zero credit. Of the open entries, 743 still submitted
+directly in the last catalog audit; C538 and C615 also need conversion because
+they draw indirectly through the old card writer. B540 remains open.
+
+Run `python3 dreamcast/effects/render_source_progress.py --members` for all
+762 dispositions. Maintain this sign-off separately from link and runtime
+results. When a member closes, update its disposition and this count together.
+
 The selected terrain effects C513 and C613 advance their radial atlas cell
 without building a GS primitive. They sample the cell before ticking the
 authored clock, including on fully clipped frames. The existing ordered
