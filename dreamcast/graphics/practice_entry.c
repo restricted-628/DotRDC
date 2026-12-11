@@ -182,9 +182,17 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
         [DOTR_C604_QUAD_SLASH] = &media->glow[DOTR_DUEL_GLOW_SLASH],
         [DOTR_C604_QUAD_ACTIVATION_RING] = media->activation_ring,
         [DOTR_C604_QUAD_CREST] = &media->glow[DOTR_DUEL_GLOW_CREST],
+#ifdef DOTR_DREAMCAST_PRACTICE_BOARDS
+        [DOTR_C604_QUAD_BOARD0] = &media->glow[DOTR_DUEL_GLOW_BOARD0],
+        [DOTR_C604_QUAD_BOARD1] = &media->glow[DOTR_DUEL_GLOW_BOARD1],
+#endif
     };
     int status = dotr_practice_c604_numeral_bind(&room.numeral, media->numerals);
     for(unsigned i = 0; !status && i < DOTR_C604_QUAD_COUNT; ++i) {
+#ifndef DOTR_DREAMCAST_PRACTICE_BOARDS
+        if(i == DOTR_C604_QUAD_BOARD0 || i == DOTR_C604_QUAD_BOARD1)
+            continue;
+#endif
         if(i != DOTR_C604_QUAD_ACTIVATION_RING || surfaces[i])
             status = dotr_practice_c604_glow_bind(&room.glow[i], i, surfaces[i]);
     }
@@ -229,14 +237,14 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
        (card != frame->single_card || (card != 500 && card != 612)))
         return -ENOTSUP;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(card == 513 || card == 514 || card == 613) {
+    if(card == 513 || card == 514 || card == 531 || card == 532 || card == 613) {
         if(frame->crest_invocations || frame->reveal_invocations || (card != 513 && frame->terrain_invocations) ||
            frame->terrain_invocations == 2)
             return -ENOTSUP;
         const int status = dotr_practice_c513_open(&frame->terrain);
         if(status < 0)
             return status;
-        if(card == 514)
+        if(card == 514 || card == 531 || card == 532)
             ++frame->crest_invocations;
         else if(card == 613)
             ++frame->reveal_invocations;
@@ -405,7 +413,7 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
-    if(card == 513 || card == 514 || card == 613)
+    if(card == 513 || card == 514 || card == 531 || card == 532 || card == 613)
         return dotr_practice_c513_close(&frame->terrain, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557

@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**22/759 drawing overlays complete (2.90%); 737 open.** B: 0/682, C: 22/76,
+**24/759 drawing overlays complete (3.16%); 735 open.** B: 0/682, C: 24/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -49,7 +49,13 @@ C514 uses a single 2 KiB PAL8 view of the authored 59×32 crest, with edge
 padding for bilinear filtering. The game advances its original clock and the
 renderer projects nine points once for the four ordered foreground sectors.
 Re-cook DUELGLOW.PVR before packaging; its previous views have unchanged offsets.
-All 737 remaining entries had direct legacy submissions in the last catalog
+C531/C532 reuse the fan projection for the three shrinking/restoring boards,
+but sort by mean view W and depth-test each sector against the scene. Their
+two 32×32 cells occupy 4 KiB of directly loaded ARGB1555, with no palette
+bank. Cook UI/DUELFAN.PVR with `cook_duel_fan.py DISC OUTPUT`. For a
+source/packet comparison run `FAN_MEMBER=531 sh dreamcast/tests/check_field_crest.sh`
+and repeat for 532. Rasterized pixels and hardware timing remain unmeasured.
+All 735 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all

@@ -376,9 +376,16 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
         return (direct_chunk_t){"/cd/UI/DUELBOLT.PVR",&dotr_duel_bolt_extent,&owner->bolts,
             DOTR_DUEL_BOLT_BYTES,0,DOTR_DUEL_BOLT_SIZE,DOTR_DUEL_BOLT_SIZE,PVR_TXR_SURFACE_PAL8BPP,NULL};
     if(owner->with_glow && n==glow_chunk(owner)) {
-        const unsigned index = owner->glow_member;
+        unsigned index = owner->glow_member;
+#ifdef DOTR_DREAMCAST_PRACTICE_BOARDS
+        if(index == DOTR_DUEL_GLOW_BOARD0 || index == DOTR_DUEL_GLOW_BOARD1)
+            return (direct_chunk_t){"/cd/UI/DUELFAN.PVR", &duel_direct_board[index-DOTR_DUEL_GLOW_BOARD0],
+                &owner->glow[index], 4096, 0, 32, 32, PVR_TXR_SURFACE_ARGB1555, NULL};
+#endif
         pvr_txr_surface_t *surface = index < DOTR_DUEL_GLOW_COUNT ?
             &owner->glow[index] : &owner->activation_ring;
+        if(index == DOTR_DUEL_GLOW_COUNT)
+            index = DOTR_DUEL_GLOW_CREST + 1; /* optional activation cell in the original file */
         return (direct_chunk_t){"/cd/UI/DUELGLOW.PVR", &duel_direct_glow[index].extent, surface,
             DUEL_DIRECT_GLOW_BYTES, 0, duel_direct_glow[index].width, duel_direct_glow[index].height,
             PVR_TXR_SURFACE_PAL8BPP, NULL};
@@ -489,9 +496,15 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
         const int status = load_direct(owner, &chunk);
         if(status < 0)
             return status;
-        if(owner->with_glow && owner->chunk == glow_chunk(owner) &&
-           ++owner->glow_member < DOTR_DUEL_GLOW_COUNT + (unsigned)owner->with_activation)
-            return -EAGAIN;
+        if(owner->with_glow && owner->chunk == glow_chunk(owner)) {
+            ++owner->glow_member;
+#ifndef DOTR_DREAMCAST_PRACTICE_BOARDS
+            if(owner->glow_member == DOTR_DUEL_GLOW_BOARD0)
+                owner->glow_member = DOTR_DUEL_GLOW_COUNT;
+#endif
+            if(owner->glow_member < DOTR_DUEL_GLOW_COUNT + (unsigned)owner->with_activation)
+                return -EAGAIN;
+        }
         return advance_chunk(owner);
     }
     if(!owner->transfer) {

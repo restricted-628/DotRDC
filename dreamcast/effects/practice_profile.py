@@ -13,6 +13,7 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_MARKERS",
     "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
     "-DDOTR_DREAMCAST_PRACTICE_FIELD_GLOW",
+    "-DDOTR_DREAMCAST_PRACTICE_BOARDS",
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
@@ -26,7 +27,7 @@ MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
     "c503": ("",), "c540": ("",), "c545": ("",),
     "c538": ("",), "c615": ("",),
-    "c513": ("",), "c514": ("",),
+    "c513": ("",), "c514": ("",), "c531": ("",), "c532": ("",),
     "c557": ("",),
     "c601": ("",),
     "c603": ("",),
@@ -42,7 +43,7 @@ DRAW_IMPORTS = {
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
     "c503": {"emit"}, "c545": {"emit"},
     "c538": {"bind", "card"}, "c540": {"bind", "card"}, "c615": {"bind", "card"},
-    "c513": {"quad"}, "c514": {"fan"},
+    "c513": {"quad"}, "c514": {"fan"}, "c531": {"fan"}, "c532": {"fan"},
     "c557": {"draw"},
     "c601": {"card", "spark", "glow"},
     "c603": {"card", "quad", "tile8"},
@@ -52,6 +53,7 @@ DRAW_IMPORTS = {
     "c613": {"quad"},
 }
 ASSETS = {
+    "UI/DUELFAN.PVR": "18640e6f64d069583e9fc69d5e1a704cb2b16d9744dd6674700b44bb6155e6a6",
     "UI/DUELFX.PVR": "d1e3ddb6ca8f0eee4d438afc867eaed539ed3a753315e85c5aed789de479a46d",
     "UI/DUELNUM.PVR": "607f83eea9670612375362bdb0df443be06c13261094851867bbb7b6f25f4dad",
     "UI/DUELSPRK.PVR": "9943f7cbd0803bc1c29299dc3da30921fdb62b9ed3f733553eb61556c7bdf10b",
@@ -143,11 +145,11 @@ def validate_imports(rows):
             "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
         }:
             raise ValueError("Divided card still carries a legacy packet or scratch dependency")
-        if member == "c514" and selected[member] & {
+        if member in {"c514", "c531", "c532"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
             "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp", "_Ex3d_RotTransPers",
         }:
-            raise ValueError("Field crest retains a legacy renderer")
+            raise ValueError(f"Field fan retains a legacy renderer: {member}")
         if member in {"c513", "c613"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"
         }:
@@ -155,6 +157,8 @@ def validate_imports(rows):
 
 
 def draw_writer(member):
+    if member in {"c531", "c532"}:
+        return "board"
     if member in {"c501", "c502"}:
         return "field_glow"
     if member in {"c503", "c545"}:

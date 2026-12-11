@@ -24,8 +24,8 @@ _Static_assert(sizeof(dotr_radial_model_t) == 0x60 &&
 /* The selected producers use the vertical, integer-cell mode of LkAssignUVST.
  * Sample the current cell BEFORE ticking, even if projection later clips
  * every quad. There is no texture state to serialize on the game side. */
-static inline int dotr_radial_cell_tick_width(dotr_radial_model_t *m, int width) {
-    if(m->flags != 0x80001 || m->r[2] != width || m->r[3] != 32 || m->r[7] < 32)
+static inline int dotr_radial_tick_vertical(dotr_radial_model_t *m, int width, int flags) {
+    if(m->flags != flags || m->r[2] != width || m->r[3] != 32 || m->r[7] < 32)
         return 0;
     const int rows = m->r[7] / 32;
     m->r[0] = m->r[4] + width * (m->h50 / rows);
@@ -40,6 +40,9 @@ static inline int dotr_radial_cell_tick_width(dotr_radial_model_t *m, int width)
         }
     }
     return 1;
+}
+static inline int dotr_radial_cell_tick_width(dotr_radial_model_t *m, int width) {
+    return dotr_radial_tick_vertical(m,width,0x80001);
 }
 static inline int dotr_radial_cell_tick(dotr_radial_model_t *m) {
     return dotr_radial_cell_tick_width(m,32);

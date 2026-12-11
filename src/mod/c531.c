@@ -1,6 +1,9 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
+#ifdef DOTR_C531_NATIVE
+#include "dreamcast/effect_board_fan.h"
+#endif
 #endif
 
 #ifdef DOTR_DREAMCAST_MODULE
@@ -220,6 +223,11 @@ static s32 func_01E00460_c531(s32 id, void *raw_m, void *raw_o, void *raw_cam) {
 #else
 static s32 func_01E00460_c531(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C531_NATIVE)
+    (void)id;
+    dotr_board_frame(raw_m,o->type,o->flags,&o->c,o->v,cam->view);
+    return 0;
+#else
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     s32 i;
     f32 z[4];
@@ -383,6 +391,7 @@ static s32 func_01E00460_c531(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         }
     }
     return 0;
+#endif
 }
 
 /* shape c531:01E01040 (c531), 273 insns, 1 copy: the c531 module's main step: with a code it clears the scene, keeps
@@ -467,7 +476,11 @@ static s32 func_01E01040_c531(s32 arg0, s32 code) {
     s32 i;
     f32 one;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C531_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x480);
         g->timer = 20;
@@ -482,7 +495,11 @@ static s32 func_01E01040_c531(s32 arg0, s32 code) {
                 func_001F53B0(0, &g->crd[i].pos);
             }
         }
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C531_NATIVE)
+        tex = 0; /* The frame owner holds the two native texture views. */
+#else
         func_00103260(&tex, 6);
+#endif
         for (i = 0; i < 3; i++) {
             g->anim[i].w38 = 1;
             g->anim[i].rect[0] = 0;

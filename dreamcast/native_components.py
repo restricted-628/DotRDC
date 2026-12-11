@@ -266,6 +266,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if path.stem in PRACTICE_GRAPHICS:
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
+        if practice_effect_assets is not None and path.stem == "duel_window_media":
+            select.append("-DDOTR_DREAMCAST_PRACTICE_BOARDS")
         if practice_effect_assets is not None and path.stem in (*PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
             select.extend(practice_profile.RESIDENT_FLAGS)
             if path.stem in practice_profile.GRAPHICS:

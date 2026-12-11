@@ -43,6 +43,8 @@ static const enum dotr_c604_glow_kind views[] = {
     [DOTR_C513_RADIAL1] = DOTR_C604_QUAD_RADIAL1,
     [DOTR_C513_ROTATED] = DOTR_C604_QUAD_ROTATED,
     [DOTR_C514_CREST] = DOTR_C604_QUAD_CREST,
+    [DOTR_BOARD_CELL0] = DOTR_C604_QUAD_BOARD0,
+    [DOTR_BOARD_CELL1] = DOTR_C604_QUAD_BOARD1,
 };
 
 void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_quad_t *quad) {
@@ -61,7 +63,7 @@ void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_q
         return;
     }
     const float *w = NULL;
-    if(material == DOTR_C513_SPARK) {
+    if(material == DOTR_C513_SPARK || material == DOTR_BOARD_CELL0 || material == DOTR_BOARD_CELL1) {
         for(unsigned j = 0; j < 4; ++j) {
             if(!(quad->view_w[j] > 0.0f) || !isfinite(quad->view_w[j])) {
                 out->status = -ERANGE;
@@ -82,9 +84,10 @@ void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_q
                                   views[material], &projected, w, out->x, out->y);
 }
 
-void dotr_practice_c514_fan(const void *center, const void *outline, const void *view, unsigned gain) {
+static void emit_fan(const void *center, const void *outline, const void *view,
+                     unsigned gain, enum dotr_c513_material material) {
     if(!center || !outline || !view || gain > 128) {
-        dotr_practice_c513_quad(DOTR_C514_CREST, NULL);
+        dotr_practice_c513_quad(material, NULL);
         return;
     }
     if(!gain) return;
@@ -106,10 +109,34 @@ void dotr_practice_c514_fan(const void *center, const void *outline, const void 
         const unsigned at[]={2*i+1,i<2?2:6,(i==1||i==2)?4:0,8};
         unsigned needed=(1u<<at[0])|(1u<<at[1])|(1u<<at[2])|(1u<<8);
         if((mask&needed)!=needed) continue;
-        dotr_c513_quad_t quad={.gain=gain}; /* fixed foreground, order key zero */
-        for(unsigned j=0;j<4;++j) { quad.x[j]=x[at[j]]; quad.y[j]=y[at[j]]; }
-        dotr_practice_c513_quad(DOTR_C514_CREST,&quad);
+        dotr_c513_quad_t quad={.gain=gain};
+        for(unsigned j=0;j<4;++j) {
+            quad.x[j]=x[at[j]]; quad.y[j]=y[at[j]];
+            quad.view_w[j]=p[at[j]][3];
+        }
+        if(material != DOTR_C514_CREST) {
+            const float *w=quad.view_w;
+            const float depth=(w[0]+w[1]+w[2]+w[3])*0.25f;
+            if(!(depth>=0 && depth<0x1p32f)) {
+                dotr_practice_c513_quad(material,NULL);
+                return;
+            }
+            quad.order_key=(uint32_t)depth;
+        }
+        dotr_practice_c513_quad(material,&quad);
     }
+}
+
+void dotr_practice_c514_fan(const void *center,const void *outline,const void *view,unsigned gain) {
+    emit_fan(center,outline,view,gain,DOTR_C514_CREST);
+}
+
+void dotr_practice_board_fan(const void *center,const void *outline,const void *view,unsigned gain,unsigned cell) {
+    if(cell >= 2) {
+        dotr_practice_c513_quad(DOTR_BOARD_CELL0,NULL);
+        return;
+    }
+    emit_fan(center,outline,view,gain,cell ? DOTR_BOARD_CELL1 : DOTR_BOARD_CELL0);
 }
 
 int dotr_practice_c513_finish(dotr_practice_c513_t *out,

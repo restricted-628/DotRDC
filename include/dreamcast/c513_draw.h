@@ -8,7 +8,7 @@ enum dotr_c513_material {
     DOTR_C513_RING,
     DOTR_C513_RADIAL0,
     DOTR_C513_RADIAL1,
-    DOTR_C513_ROTATED, DOTR_C514_CREST,
+    DOTR_C513_ROTATED, DOTR_C514_CREST, DOTR_BOARD_CELL0, DOTR_BOARD_CELL1,
 };
 
 typedef struct {
@@ -25,4 +25,6 @@ void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_q
 /* Nine authored points, four additive foreground sectors, no GS packet. */
 void dotr_practice_c514_fan(const void *center, const void *outline, const void *view, unsigned gain);
 
+void dotr_practice_board_fan(const void *center, const void *outline, const void *view,
+                             unsigned gain, unsigned cell);
 #endif

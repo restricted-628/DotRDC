@@ -1,6 +1,9 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
+#ifdef DOTR_C532_NATIVE
+#include "dreamcast/effect_board_fan.h"
+#endif
 #endif
 
 #ifdef DOTR_DREAMCAST_MODULE
@@ -220,6 +223,11 @@ static s32 func_01E00460_c532(s32 id, void *raw_m, void *raw_o, void *raw_cam) {
 #else
 static s32 func_01E00460_c532(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C532_NATIVE)
+    (void)id;
+    dotr_board_frame(raw_m,o->type,o->flags,&o->c,o->v,cam->view);
+    return 0;
+#else
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     s32 i;
     f32 z[4];
@@ -383,6 +391,7 @@ static s32 func_01E00460_c532(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         }
     }
     return 0;
+#endif
 }
 
 /* shape c532:01E01040 (c532), 263 insns, 1 copy: c532's scene manager (c514:01E01040 family) with three boards: with
@@ -465,7 +474,11 @@ static s32 func_01E01040_c532(s32 arg0, s32 id) {
     s32 i;
     f32 one;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C532_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x480);
         g->count = 20;
@@ -480,7 +493,11 @@ static s32 func_01E01040_c532(s32 arg0, s32 id) {
                 func_001F53B0(0, &g->obj[i].pos);
             }
         }
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C532_NATIVE)
+        t[0] = 0; /* The frame owner holds the two native texture views. */
+#else
         func_00103260(t, 6);
+#endif
         for (i = 0; i < 3; i++) {
             g->rect[i].w38 = 1;
             g->rect[i].r[0] = 0;

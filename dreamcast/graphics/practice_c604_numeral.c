@@ -112,6 +112,8 @@ static const glow_layout_t layout[DOTR_C604_QUAD_COUNT] = {
     [DOTR_C604_QUAD_ROTATED] = {64, 64, 64, true, false, 0.5f, 0.5f, 33.5f, 63.5f},
     [DOTR_C604_QUAD_RING] = {32, 64, 60, false, true, 0, 0, 32, 64},
     [DOTR_C604_QUAD_CREST] = {64, 32, 4, false, false, 0, 0, 59, 32},
+    [DOTR_C604_QUAD_BOARD0] = {32, 32, 12, false, false, 0, 0, 32, 32},
+    [DOTR_C604_QUAD_BOARD1] = {32, 32, 12, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_RADIAL0] = {32, 32, 4, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_RADIAL1] = {32, 32, 4, false, false, 0, 0, 32, 32},
     [DOTR_C604_QUAD_SLASH] = {64, 64, 1, true, false, 0.5f, 0.5f, 33.5f, 63.5f},
@@ -123,18 +125,20 @@ static int bind_glow(pvr_poly_hdr_t *out, enum dotr_c604_glow_kind kind,
     if(!out || !surface || (unsigned)kind >= DOTR_C604_QUAD_COUNT)
         return -EINVAL;
     const glow_layout_t *view = &layout[kind];
+    const bool board = kind == DOTR_C604_QUAD_BOARD0 || kind == DOTR_C604_QUAD_BOARD1;
     if(!surface->vram || surface->width != view->width || surface->height != view->height ||
-       surface->format != PVR_TXR_SURFACE_PAL8BPP || surface->layout != PVR_TXR_SURFACE_TWIDDLED ||
-       surface->mipmapped || surface->byte_size != view->width * view->height)
+       surface->format != (board ? PVR_TXR_SURFACE_ARGB1555 : PVR_TXR_SURFACE_PAL8BPP) ||
+       surface->layout != PVR_TXR_SURFACE_TWIDDLED || surface->mipmapped ||
+       surface->byte_size != view->width * view->height * (board ? 2u : 1u))
         return -EBADMSG;
     pvr_poly_cxt_t c;
     pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(surface) |
-                    PVR_TXRFMT_8BPP_PAL(DOTR_DUEL_FX_PALETTE_BANK),
+                    (board ? 0 : PVR_TXRFMT_8BPP_PAL(DOTR_DUEL_FX_PALETTE_BANK)),
                     view->width, view->height, surface->vram,
                     view->point ? PVR_FILTER_NONE : PVR_FILTER_BILINEAR);
     c.gen.culling = PVR_CULLING_NONE;
     c.gen.fog_type = PVR_FOG_DISABLE;
-    c.depth.comparison = scene_depth ? PVR_DEPTHCMP_GEQUAL : PVR_DEPTHCMP_ALWAYS;
+    c.depth.comparison = (scene_depth || board) ? PVR_DEPTHCMP_GEQUAL : PVR_DEPTHCMP_ALWAYS;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     c.blend.src = PVR_BLEND_SRCALPHA;
     c.blend.dst = PVR_BLEND_ONE;
