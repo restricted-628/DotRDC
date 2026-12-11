@@ -140,6 +140,12 @@ VRAM reservation. Load only needed slots; keep PAL8 banks and sampled surfaces
 until render retirement. Preserve the distinction between the authored rectangle,
 uploaded pixels, sampler period and padded PowerVR backing. This tool neither
 selects a scene nor reserves a palette bank. Keep the generated pack private.
+Generate the SH-4 lookup with `battle_texture_plan.py <private-dir> <output.inc>`
+in the same tools directory. Repeated `--model N` options restrict the linked
+images and ranges to those physical models. It authenticates both the sampler
+map and its pack. `sh dreamcast/tests/check_battle_texture_plan.sh <private-dir>
+<sh-elf-gcc>` checks all 5,464 lookups and a restricted selection on the SH-4
+simulator. A missing slot returns NULL, never the previous model's binding.
 
 ### B540 battle disc (comparison build)
 

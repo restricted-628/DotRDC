@@ -34,11 +34,12 @@ def extract(path):
                         raise ValueError('unexpected motion')
                     extent(data, pos, size)
                     pos += size
-            if flags & 0x500:
-                extent(data, pos, 32768)
-                pos += 32768
-            for bit in (9, *range(11, 19)):
+            for bit in range(8, 19):
                 if not flags & (1 << bit):
+                    continue
+                if bit in (8, 10):
+                    extent(data, pos, 32768)
+                    pos += 32768
                     continue
                 tag, _, size = words(data, pos, 3)
                 if tag != 0x324852 or size < 96:
