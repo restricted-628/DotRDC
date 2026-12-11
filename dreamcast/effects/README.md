@@ -117,3 +117,22 @@ doubles, not production services. The host witness injects tagged synthetic
 geometry and projection results and checks each original entry's timing,
 per-triangle short-circuit rejection, colors, order and truncated mean depth.
 It does not compare rendered output, verify retail assets, or run SH-4 code.
+
+### B540 battle disc (comparison build)
+
+With `DOTR_B540_NATIVE_SPOT` on the Dreamcast B540 member, its additive disc
+records a native PowerVR run instead of constructing 36 immediate triangles.
+Prepare the material once with `dotr_b540_bind_spot`. The scene owns the
+packet storage and opens and finishes a capture between ordering barriers.
+Other complete native runs can share that capture; equal keys replay in
+reverse insertion order. A rejected wedge ends the pair. A full disc uses
+one header and 72 vertex records (2,336 bytes); 36 independent triangles
+would use 108 vertices with the same header.
+
+Run `sh dreamcast/tests/check_b540_spot.sh /path/to/sh-elf-gcc` with
+`KOS_BASE` set to the selected SDK. It compares the two member branches
+on the SH-4 simulator, including clipping, gain, order and capacity failure.
+The battle scene does not enable this path yet. Its sword trail inserts a
+group at a separate ordering barrier; its billboard, particles and earlier
+framebuffer-sampling draw still need native producers and matching texture
+lifetimes. The test does not establish on-screen blending or hardware speed.

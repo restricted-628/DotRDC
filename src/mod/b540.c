@@ -1,6 +1,9 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_spot_projection.h"
+#ifdef DOTR_B540_NATIVE_SPOT
+#include "dreamcast/b540_draw.h"
+#endif
 #endif
 
 #ifdef DOTR_DREAMCAST_MODULE
@@ -146,6 +149,11 @@ typedef struct {
 } Cam_b540_01E00250;
 
 static s32 func_01E00250_b540(s32 ot, Disc_b540_01E00250 *d, Cam_b540_01E00250 *cam) {
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_B540_NATIVE_SPOT)
+    (void)ot;
+    return dotr_b540_record_spot(d->flags, d->count, d->height, d->radius,
+                                 d->r, d->g, d->b, d->a, cam->view);
+#else
     extern s32 func_00104520(s32, s32);
     extern s32 func_002086D0(void *, s64);
     extern s32 func_00205440(void *, void *, void *, f32 *);
@@ -241,6 +249,7 @@ static s32 func_01E00250_b540(s32 ot, Disc_b540_01E00250 *d, Cam_b540_01E00250 *
         d->flags &= 0xFF8FFFFF;
     }
     return 0;
+#endif
 }
 
 /* shape b000:01E01140, 1595 insns, 70 copies: draws an emitter's particles. Each particle is either a camera-facing
