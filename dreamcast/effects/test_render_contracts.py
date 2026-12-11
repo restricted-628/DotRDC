@@ -29,6 +29,12 @@ class RenderBoundary(unittest.TestCase):
                 names.append("_dotr_duel_effect_card_session")
             rows.append(row(member, *names))
         practice_profile.validate_imports(rows)
+        for r in (r for r in rows if practice_profile.draw_writer(r["member"]) == "flame"):
+            for sym in ("_LkAssignUVST3", "_ExAssignTexture", "_ExSortPrim"):
+                r["imports"].append({"name": sym})
+                with self.subTest(member=r["member"], symbol=sym), self.assertRaises(ValueError):
+                    practice_profile.validate_imports(rows)
+                r["imports"].pop()
         for r in (r for r in rows if practice_profile.draw_writer(r["member"]) == "afterimage"):
             for sym in ("_SzDuel_SetupCard", "_SzDuel_DrawCard", "_ExGetMyOT"):
                 r["imports"].append({"name": sym})

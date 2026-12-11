@@ -198,6 +198,16 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
     return status;
 }
 
+#ifdef DOTR_DREAMCAST_PRACTICE_C557
+static bool uses_hit_materials(unsigned card) {
+#ifdef DOTR_DREAMCAST_PRACTICE_FLAMES
+    if(card == 503 || card == 545)
+        return true;
+#endif
+    return card == 557;
+}
+#endif
+
 static int clash_before(void *context, unsigned slot, unsigned card) {
     clash_frame_t *frame = context;
     if(frame->active_card)
@@ -258,7 +268,7 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
-    if(card == 557) {
+    if(uses_hit_materials(card)) {
         status = dotr_practice_c557_begin(&frame->capture.c557, &room.leader_hit,
                                          frame->span, frame->x, frame->y);
         if(status == 0) {
@@ -353,7 +363,7 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         return dotr_practice_c513_close(&frame->terrain, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
-    if(card == 557)
+    if(uses_hit_materials(card))
         return dotr_practice_c557_finish(&frame->capture.c557, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612

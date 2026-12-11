@@ -12,15 +12,17 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_CLASH",
     "-DDOTR_DREAMCAST_PRACTICE_MARKERS",
     "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
+    "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
     "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
-    "practice_c603", "practice_c612", "practice_marker", "practice_afterimage",
+    "practice_c603", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
 )
 MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
+    "c503": ("",), "c545": ("",),
     "c538": ("",), "c615": ("",),
     "c513": ("",),
     "c557": ("",),
@@ -35,6 +37,7 @@ MEMBER_FLAGS = {
 DRAW_IMPORTS = {
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
+    "c503": {"emit"}, "c545": {"emit"},
     "c538": {"bind", "card"}, "c615": {"bind", "card"},
     "c513": {"quad"},
     "c557": {"draw"},
@@ -111,6 +114,11 @@ def validate_imports(rows):
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
+        if writer == "flame" and selected[member] & {
+            "_LkAssignUVST3", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
+            "_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
+        }:
+            raise ValueError(f"Flame emitter retains a legacy renderer: {member}")
         if writer == "afterimage" and selected[member] & {
             "_SzDuel_DrawCard", "_SzDuel_SetupCard", "_SzDuel_StartCardSession",
             "_SzDuel_FinishCardSession", "_ExGetMyOT", "_ExSortAnchor", "_ExSetAnchor",
@@ -133,6 +141,8 @@ def validate_imports(rows):
 
 
 def draw_writer(member):
+    if member in {"c503", "c545"}:
+        return "flame"
     if member in {"c538", "c615"}:
         return "afterimage"
     if member in {"c606", "c607", "c608"}:

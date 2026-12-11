@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C503_NATIVE)
+#include "dreamcast/flame_emitter.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -114,6 +117,11 @@ static s32 func_01E00120_c503(s32 obj, void *raw_cam, void *raw_e, void *raw_vel
 #else
 static s32 func_01E00120_c503(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C503_NATIVE)
+    (void)obj;
+    dotr_practice_flame_emit(e, cam->view, (const float *)vel);
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -277,6 +285,7 @@ static s32 func_01E00120_c503(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape c503:01E00CB0, 349 insns: the module's main: on start clears the 0x260 context, 90 ticks, the scene camera's
@@ -369,7 +378,11 @@ static s32 func_01E00CB0_c503(s32 arg0, s32 code) {
     s32 l;
     s32 i;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C503_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x260);
         g->timer = 90;
@@ -381,7 +394,11 @@ static s32 func_01E00CB0_c503(s32 arg0, s32 code) {
         g->w258 = 8;
         g->fade = 0;
         func_00103890(g);
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C503_NATIVE)
+        l = 0; /* DUELHIT supplies the retained TEXEFF 15 cells. */
+#else
         func_00103260(&l, 15);
+#endif
         g->light = l;
         g->kind = 0x85;
         g->x = 0.0f;

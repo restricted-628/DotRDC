@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C545_NATIVE)
+#include "dreamcast/flame_emitter.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -114,6 +117,11 @@ static s32 func_01E00120_c545(s32 obj, void *raw_cam, void *raw_e, void *raw_vel
 #else
 static s32 func_01E00120_c545(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C545_NATIVE)
+    (void)obj;
+    dotr_practice_flame_emit(e, cam->view, (const float *)vel);
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -277,6 +285,7 @@ static s32 func_01E00120_c545(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape c545:01E00CB0, 242 insns: the c545 module's main step: with a code it clears the scene, sets up its coordinate,
@@ -342,14 +351,22 @@ static s32 func_01E00CB0_c545(s32 arg0, s32 code) {
     s32 ot;
     s32 i;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C545_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x320);
         g->w318 = 0;
         g->timer = 15;
         g->code = code;
         func_00103890(g);
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C545_NATIVE)
+        tex = 0; /* DUELHIT supplies the retained TEXEFF 15 cells. */
+#else
         func_00103260(&tex, 0xF);
+#endif
         g->e1.texture = tex;
         g->e1.flags = 0x81;
         g->e1.cx = 0.0f;
