@@ -690,7 +690,7 @@ enum effect_capture_route { CAPTURE_CAMPAIGN, CAPTURE_PRACTICE };
 
 struct practice_capture_plan {
     u32 drawable;
-    u32 defeat;
+    u32 defeat, breakup;
     unsigned family;
 };
 
@@ -720,7 +720,11 @@ static unsigned practice_capture_family(unsigned card) {
         case 601: return 601;
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C603
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+        case 603: return 523;
+#else
         case 603: return 603;
+#endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
         case 513: return 513;
@@ -767,7 +771,7 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
     if (SzGame_GetMode(1) != (route == CAPTURE_CAMPAIGN ? 11 : 1))
         return -ENOTSUP;
     const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
-    unsigned family = 0, members = 0, drawable = 0;
+    unsigned family = 0, members = 0, drawable = 0, motes = 0, breakups = 0;
     for (unsigned i = 0; i < 24; ++i) {
         const int status = check_capture_slot(&entry[i], i, route);
         if (status)
@@ -781,7 +785,9 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
         if (family && member != family)
             return -ENOTSUP;
         family = member;
-        const unsigned draw_limit = (family == 612 || family == 500) ? 24u :
+        if (family == 523 && (entry[i].target == 603 ? ++breakups > 1 : ++motes > 22))
+            return -ENOTSUP;
+        const unsigned draw_limit = (family == 612 || family == 500 || family == 523) ? 24u :
                                     family == 513 ? 2u : 1u;
         if (++members > (family == 604 ? 24u : draw_limit))
             return -ENOTSUP;
@@ -790,6 +796,8 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
                 return -ENOTSUP;
             if (plan) {
                 plan->drawable |= 1u << i;
+                if (entry[i].target == 603)
+                    plan->breakup |= 1u << i;
                 if (entry[i].target == 605)
                     plan->defeat |= 1u << i;
             }
@@ -891,7 +899,8 @@ void SzEffect_Draw(s32 group) {
         if (capture) {
             if (route == CAPTURE_PRACTICE) {
                 const u32 bit = 1u << i;
-                const unsigned selected = practice.defeat & bit ? 605u : practice.family;
+                const unsigned selected = practice.defeat & bit ? 605u :
+                    practice.breakup & bit ? 603u : practice.family;
                 /* A close/invoke callback must not let a new body bypass
                  * the full-set admission and the selected frame batch. */
                 if (!(practice.drawable & bit) || card != selected) {

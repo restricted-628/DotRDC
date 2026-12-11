@@ -2,6 +2,7 @@
  * model position and submission endpoints are controlled; real particle clock,
  * UV stepping, RNG schedule, packet sorting and PVR header compiler execute. */
 #include "practice_c557.h"
+#include "practice_c603.h"
 #include <errno.h>
 #include <string.h>
 
@@ -89,6 +90,72 @@ static void examine(const dotr_field_packet_buffer_t *span) {
     }
     CHECK(pos==span->bytes);
 }
+/* C603 is one nested OT at key zero. Equal-depth particles inserted before
+ * the anchor must be drawn after it, even when all three runs subtract. */
+static _Alignas(32) uint8_t cohort[160 * 1024];
+int dotr_duel_capture_card_material(const void *source, const void *node, dotr_duel_card_material_t *out) {
+    CHECK(source == NULL && node == &mat);
+    *out = (dotr_duel_card_material_t){.large = true};
+    return 0;
+}
+static void mixed(unsigned at, unsigned n, size_t cap) {
+    dotr_field_packet_buffer_t span={.packets=cohort,.capacity=cap,.bytes=32};
+    dotr_c557_draw_t q={.gain=128,.w={1,1,1,1}};
+    const size_t card=32+368*128;
+    CHECK(!dotr_practice_c557_begin(&capture,&mat,&span,0,0));
+    for(unsigned i=0;i<=n;++i) {
+        if(i==at) {
+            CHECK(!dotr_practice_c523_anchor_begin(&capture));
+            CHECK(span.capacity-span.bytes>=card);
+            dotr_practice_c603_t breakup;
+            dotr_duel_effect_cards_t loan={0};
+            CHECK(!dotr_practice_c603_begin(&breakup,&span,&loan,0,0));
+            dotr_practice_c603_card(NULL,&mat,1);
+            dotr_c603_quad_t cell={.view_w={1,1,1,1},.gain=128};
+            for(unsigned k=0;k<368;k++) {
+                cell.u=(k%16)*16; cell.v=(k/16)*16; cell.x[0]=k*16;
+                dotr_practice_c603_quad(&cell);
+            }
+            CHECK(!dotr_practice_c603_finish(&breakup,0));
+            CHECK(loan.fragments && loan.count==1 && loan.offset+card==span.bytes);
+            CHECK(!dotr_practice_c523_anchor_end(&capture));
+        }
+        if(i<n) {
+            q.x[0]=i*16; q.order=i&1;
+            dotr_practice_c557_draw(DOTR_C557_FLAME_SUB,&q);
+        }
+    }
+    unsigned after=(at+1)/2;
+    size_t run=32+2*sizeof(mat.invert);
+    size_t prefix=(n-after)*128+(n>after?run:0);
+    size_t expected=32+prefix+card+after*128+(after?run:0);
+    const int status=dotr_practice_c557_finish(&capture,0);
+    if(expected>cap) { CHECK(status==-ENOSPC); return; }
+    CHECK(!status && span.bytes==expected && capture.anchor_offset==32+prefix);
+    if(status || span.bytes!=expected) return;
+    CHECK(!memcmp(cohort+capture.anchor_offset,(uint8_t[32]){0},32));
+    const pvr_vertex_t *cells=(void *)(cohort+capture.anchor_offset+32);
+    for(unsigned k=0;k<368;k++) {
+        unsigned orig=367-k;
+        CHECK(cells[4*k].x==(float)orig && cells[4*k].u==(16*(orig%16)+0.5f)/256 &&
+              cells[4*k].v==(16*(orig/16)+0.5f)/512);
+    }
+    size_t pos=32;
+    for(unsigned side=0;side<2;++side) {
+        if(side) pos+=card;
+        unsigned qty=side?after:n-after;
+        if(!qty) continue;
+        CHECK(!memcmp(cohort+pos,&mat.invert,sizeof(mat.invert)));pos+=sizeof(mat.invert);
+        CHECK(!memcmp(cohort+pos,&mat.flame,32));pos+=32;
+        for(int key=1;key>=0;--key) for(unsigned j=n;j--;) {
+            if((j&1)!=(unsigned)key || (unsigned)(!key && j<at)!=side) continue;
+            CHECK(((pvr_vertex_t *)(cohort+pos))->x==(float)j); pos+=128;
+        }
+        CHECK(!memcmp(cohort+pos,&mat.invert,sizeof(mat.invert)));pos+=sizeof(mat.invert);
+    }
+    CHECK(pos==expected);
+}
+
 __attribute__((noinline)) void c523_result(void) { __asm__ volatile(""); }
 int main(void) {
     pvr_txr_surface_t atlas={.vram=(void *)0xa4040000,.width=128,.height=128,.byte_size=32768,
@@ -112,5 +179,7 @@ int main(void) {
         examine(&span);seed=end;
     }
     CHECK(reads==3 && seen[0]==1023 && seen[1]==255 && seen[2]==63);
+    mixed(0,0,sizeof(cohort)); mixed(0,34,sizeof(cohort)); mixed(34,34,sizeof(cohort));
+    mixed(349,748,sizeof(cohort)); mixed(17,34,32+368*128+34*128+32);
     c523_result();return errors!=0;
 }

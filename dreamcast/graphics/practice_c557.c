@@ -82,6 +82,10 @@ int dotr_practice_c557_begin(dotr_practice_c557_t *out, const dotr_practice_c557
     if(active)
         return -EBUSY;
     out->count = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    out->anchor_bytes = out->anchor_index = 0;
+    out->anchor_offset = span->bytes;
+#endif
     out->error = 0;
     out->materials = materials;
     out->span = span;
@@ -91,6 +95,48 @@ int dotr_practice_c557_begin(dotr_practice_c557_t *out, const dotr_practice_c557
     active = out;
     return 0;
 }
+
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+/* Rotate two adjacent ranges of whole TA records without a second packet arena. */
+static void reverse_records(uint8_t *lo, uint8_t *end) {
+    uint8_t tmp[32];
+    while((size_t)(end - lo) > sizeof(tmp)) {
+        end -= sizeof(tmp);
+        memcpy(tmp, lo, sizeof(tmp));
+        memcpy(lo, end, sizeof(tmp));
+        memcpy(end, tmp, sizeof(tmp));
+        lo += sizeof(tmp);
+    }
+}
+static void swap_runs(uint8_t *begin, size_t a, size_t b) {
+    if(!a || !b) return;
+    reverse_records(begin, begin+a);
+    reverse_records(begin+a, begin+a+b);
+    reverse_records(begin, begin+a+b);
+}
+
+int dotr_practice_c523_anchor_begin(dotr_practice_c557_t *out) {
+    if(!out || active != out || out->span->bytes != out->start || out->anchor_bytes)
+        return -ESTALE;
+    out->anchor_index = out->count;
+    out->span->bytes += out->count * DOTR_EFFECT_QUAD_BYTES;
+    return 0;
+}
+int dotr_practice_c523_anchor_end(dotr_practice_c557_t *out) {
+    if(!out || active != out) return -ESTALE;
+    const size_t raw = out->count * DOTR_EFFECT_QUAD_BYTES;
+    const size_t tail = out->start + raw;
+    if(out->span->bytes < tail || out->span->bytes > out->span->capacity ||
+       ((out->span->bytes - tail) & 31u))
+        return -ESTALE;
+    out->anchor_bytes = out->span->bytes - tail;
+    swap_runs((uint8_t *)out->span->packets + out->start, raw, out->anchor_bytes);
+    out->anchor_offset = out->start;
+    out->start += out->anchor_bytes;
+    out->span->bytes = out->start;
+    return 0;
+}
+#endif
 
 static uint32_t vertex_gain(unsigned gain) {
     return (gain * 255 + 64) >> 7;
@@ -194,13 +240,23 @@ int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation) {
         return 0;
 
     uint16_t order[DOTR_C557_QUADS];
-    uint8_t kinds[DOTR_C557_QUADS];
+    /* The keys are dead after the permutation and anchor split are known. */
+    uint8_t *kinds = (uint8_t *)out->keys;
     dotr_effect_order(out->keys, out->count, order);
+    unsigned cut = out->count;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(out->anchor_bytes) {
+        /* The private C603 OT is inserted as one item at outer key zero.
+         * Only earlier-inserted zero-key particles replay after it. */
+        for(unsigned i = 0; i < out->count; ++i)
+            if(!out->keys[order[i]] && order[i] < out->anchor_index) { cut = i; break; }
+    }
+#endif
     size_t end = out->start + out->count * DOTR_EFFECT_QUAD_BYTES;
     unsigned previous = DOTR_C557_KINDS;
     for(unsigned i = 0; i < out->count; ++i) {
         const unsigned kind = kinds[i] = out->kinds[order[i]];
-        if(kind != previous) {
+        if(i == cut || kind != previous) {
             end += sizeof(pvr_poly_hdr_t);
             if(kind == DOTR_C557_FLAME_SUB)
                 end += 2 * sizeof(sh4der_kos_screen_packet_t);
@@ -221,13 +277,13 @@ int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation) {
     for(unsigned i = out->count; i; --i) {
         const unsigned at = i - 1, kind = kinds[at];
         const bool subtract = kind == DOTR_C557_FLAME_SUB;
-        if(subtract && (i == out->count || kinds[i] != kind)) {
+        if(subtract && (i == out->count || i == cut || kinds[i] != kind)) {
             next -= sizeof(out->materials->invert);
             memcpy(next, &out->materials->invert, sizeof(out->materials->invert));
         }
         next -= DOTR_EFFECT_QUAD_BYTES;
         memmove(next, base + at * DOTR_EFFECT_QUAD_BYTES, DOTR_EFFECT_QUAD_BYTES);
-        if(!at || kinds[at - 1] != kind) {
+        if(!at || at == cut || kinds[at - 1] != kind) {
             next -= sizeof(pvr_poly_hdr_t);
             const pvr_poly_hdr_t *header;
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
@@ -243,6 +299,20 @@ int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation) {
             }
         }
     }
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(out->anchor_bytes) {
+        /* Recount the sorted prefix only on the mixed scene. Its material runs
+         * were closed above, so no subtract blend spans the borrowed card. */
+        size_t prefix = cut * DOTR_EFFECT_QUAD_BYTES;
+        for(unsigned i = 0; i < cut; ++i) {
+            if(!i || kinds[i] != kinds[i-1])
+                prefix += sizeof(pvr_poly_hdr_t) +
+                    (kinds[i] == DOTR_C557_FLAME_SUB ? 2*sizeof(out->materials->invert) : 0);
+        }
+        swap_runs(base - out->anchor_bytes, out->anchor_bytes, prefix);
+        out->anchor_offset += prefix;
+    }
+#endif
     out->span->bytes = end;
     return 0;
 }

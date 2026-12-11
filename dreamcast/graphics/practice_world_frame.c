@@ -133,7 +133,11 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     }
 
 #if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
-    if((SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500)) & 1)
+    int large = SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500);
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    large |= SzEffect_IsUse2(0, 523);
+#endif
+    if(large & 1)
         borrow_effect_packets(frame->stage.spans);
 #endif
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)

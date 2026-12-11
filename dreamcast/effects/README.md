@@ -55,7 +55,10 @@ Campaign mode 11 retains its separate C400/C401 admission.
 `dreamcast/tests/practice_effect_capture.c` exercises the real manager
 with controlled scheduler and device boundaries.
 
-Keep mixed effect cohorts and unsupported member IDs refused. The
+Rule 023 has a separate mixed cohort: up to 22 C523 emitters and one C603
+breakup, rechecked by slot identity after callbacks. Its particles and nested
+card group share the retained field span and may borrow unused opaque space.
+Keep other unaudited mixed cohorts and unsupported member IDs refused. The
 selected build and package checks do not establish the authored
 walkthrough or the separate starter return and packed slot-30 handoff.
 

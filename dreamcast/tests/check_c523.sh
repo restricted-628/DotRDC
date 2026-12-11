@@ -12,7 +12,7 @@ set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -fno-strict-aliasing -ffunct
   -I"$KOS_BASE/addons/include" -I"$KOS_BASE/addons/libkosoverlay" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
 pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
 for src in dreamcast/tests/c523_packets.c dreamcast/graphics/practice_flame.c dreamcast/graphics/practice_c557.c \
-    src/effect_lib/lk.c "$pvr/pvr_prim.c" "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c"; do
+    dreamcast/graphics/practice_c603.c src/effect_lib/lk.c "$pvr/pvr_prim.c" "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c"; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 for build in reference523 native523; do

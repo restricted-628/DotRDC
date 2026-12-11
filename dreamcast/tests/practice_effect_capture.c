@@ -7,6 +7,8 @@
 #define DOTR_DREAMCAST_PRACTICE_C513
 #define DOTR_DREAMCAST_PRACTICE_C500
 #define DOTR_DREAMCAST_PRACTICE_C557
+#define DOTR_DREAMCAST_PRACTICE_FLAMES
+#define DOTR_DREAMCAST_PRACTICE_C523
 #define DOTR_DREAMCAST_PRACTICE_C601
 #define DOTR_DREAMCAST_PRACTICE_C603
 #define DOTR_DREAMCAST_PRACTICE_C613
@@ -50,6 +52,7 @@ static int finish(void *context, unsigned i, unsigned card, int status) {
     phase = 0;
     if (next_cohort_slot < 24) {
         expected_slot = next_cohort_slot;
+        expected_card = slot(expected_slot)->target;
         next_cohort_slot = 24;
     }
     return after_status;
@@ -276,6 +279,24 @@ int main(void) {
     expected_card = 603;
     CHECK(dotr_practice_effects_draw(&capture) == 0 && invoked == previous_invocations + 5);
     CHECK(slot(7)->time == 1);
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    for(unsigned i=0;i<24;++i) book(i,i<22?523:603,i<23);
+    struct practice_capture_plan plan = {0};
+    CHECK(check_effect_capture(CAPTURE_PRACTICE,&plan)==0 && plan.family==523 &&
+          plan.drawable==0x7fffff && plan.breakup==(1u<<22));
+    book(23,603,2);
+    CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP);
+    book(23,523,1);
+    CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP);
+    book(23,605,2);
+    CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP);
+    for(unsigned i=0;i<24;++i) book(i,0,0);
+    book(3,523,1); book(20,603,1);
+    expected_slot=3; expected_card=523; next_cohort_slot=20;
+    CHECK(!dotr_practice_effects_draw(&capture) && slot(20)->time==1);
+    expected_slot=3; expected_card=523; added_on_invoke=523; next_cohort_slot=20;
+    CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP && !slot(20)->time);
 #endif
     CHECK(pushes == pops && !depth && !phase);
     done();

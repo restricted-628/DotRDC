@@ -157,7 +157,12 @@ typedef struct {
         dotr_practice_c612_t c612;
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
-        dotr_practice_c557_t c557;
+        struct {
+            dotr_practice_c557_t c557;
+#if defined(DOTR_DREAMCAST_PRACTICE_C523) && defined(DOTR_DREAMCAST_PRACTICE_C603)
+            dotr_practice_c603_t breakup; /* live beside particles only in rule 023 */
+#endif
+        };
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500
         dotr_practice_c500_t c500;
@@ -246,8 +251,12 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
     clash_frame_t *frame = context;
     if(frame->active_card)
         return -ENOTSUP;
+    unsigned family = card;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(card == 603) family = 523;
+#endif
     if(frame->single_card &&
-       (card != frame->single_card || (card != 500 && card != 612)))
+       (family != frame->single_card || (family != 500 && family != 612 && family != 523)))
         return -ENOTSUP;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(card == 513 || card == 514 || card == 531 || card == 532 || card == 613) {
@@ -326,6 +335,27 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(family == 523) {
+        dotr_practice_c557_t *particles = &frame->capture.c557;
+        if(!frame->single_card) {
+            status = dotr_practice_c557_begin(particles, &room.leader_hit, frame->span, frame->x, frame->y);
+            if(status) return status;
+            frame->single_card = family;
+        }
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+        if(card == 603) {
+            status = dotr_practice_c523_anchor_begin(particles);
+            if(status) return status;
+            status = dotr_practice_c603_begin(&frame->capture.breakup, frame->span, frame->cards, frame->x, frame->y);
+            if(status) return status;
+        }
+#endif
+        frame->active_card = card;
+        frame->slot = slot;
+        return 0;
+    }
+#endif
     if(uses_hit_materials(card)) {
         status = dotr_practice_c557_begin(&frame->capture.c557, &room.leader_hit,
                                          frame->span, frame->x, frame->y);
@@ -442,6 +472,16 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         return dotr_practice_c513_close(&frame->terrain, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(card == 523)
+        return invoke_status ? invoke_status : frame->capture.c557.error;
+#ifdef DOTR_DREAMCAST_PRACTICE_C603
+    if(card == 603) {
+        const int ended = dotr_practice_c603_finish(&frame->capture.breakup, invoke_status);
+        return ended ? ended : dotr_practice_c523_anchor_end(&frame->capture.c557);
+    }
+#endif
+#endif
     if(uses_hit_materials(card))
         return dotr_practice_c557_finish(&frame->capture.c557, invoke_status);
 #endif
@@ -488,6 +528,12 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
     dotr_practice_c513_begin(&frame.terrain, frame.span, frame.x, frame.y);
 #endif
     int draw = dotr_practice_effects_draw(&capture);
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(frame.single_card == 523) {
+        draw = dotr_practice_c557_finish(&frame.capture.c557, draw);
+        if(!draw && anchors->fragments) anchors->offset = frame.capture.c557.anchor_offset;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(draw == 0 && (frame.terrain_invocations || frame.reveal_invocations || frame.crest_invocations)) {
         draw = dotr_practice_c513_finish(&frame.terrain, room.glow, &room.terrain_spark);

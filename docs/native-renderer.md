@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**25/759 drawing overlays complete (3.29%); 734 open.** B: 0/682, C: 25/76,
+**26/759 drawing overlays complete (3.43%); 733 open.** B: 0/682, C: 26/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -67,10 +67,12 @@ ordered buffer. The spark reuses DUELHIT. Cook the other sixteen clamped cells
 with `cook_duel_motes.py DISC UI/DUELMOTE.PVR`: one 32 KiB direct read into
 VRAM, no new palette. Run `sh dreamcast/tests/check_c523.sh` to compare the
 whole 60-tick member with the native packets, including blend changes, sorting,
-and RNG. Rule 023 starts one C523 per selected unit and can overlap a C603
-card breakup. Until that combined scene is supported, C523 remains open.
+and RNG. Rule 023 admits up to 22 targets and one C603 breakup. The particles
+share one depth sort. The nested card group keeps its key-zero insertion point,
+including between same-depth subtractive runs. The SH-4 tests cover 748 quads
+plus a 368-fragment card span, not live game memory or timing.
 
-All 734 remaining entries had direct legacy submissions in the last catalog
+All 733 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all
