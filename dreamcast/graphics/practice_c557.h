@@ -10,6 +10,9 @@ enum { DOTR_C557_QUADS = 2 * 64 + 3 * 60 + 2 * 8 };
 
 typedef struct {
     pvr_poly_hdr_t rain, spark, flame, flame_over;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    pvr_poly_hdr_t motes[16];
+#endif
     _Alignas(32) sh4der_kos_screen_packet_t invert;
 } dotr_practice_c557_materials_t;
 
@@ -25,6 +28,9 @@ typedef struct {
 } dotr_practice_c557_t;
 
 int dotr_practice_c557_bind(dotr_practice_c557_materials_t *out, const pvr_txr_surface_t *atlas);
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+int dotr_practice_c523_bind(dotr_practice_c557_materials_t *out, const pvr_txr_surface_t *atlas);
+#endif
 int dotr_practice_c557_begin(dotr_practice_c557_t *out, const dotr_practice_c557_materials_t *materials,
                               dotr_field_packet_buffer_t *span, float origin_x, float origin_y);
 int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation);

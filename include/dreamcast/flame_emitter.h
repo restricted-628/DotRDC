@@ -1,6 +1,6 @@
 #ifndef DOTR_FLAME_EMITTER_H
 #define DOTR_FLAME_EMITTER_H
-/* Fixed TEXEFF 15 flame cells. The game owns and advances the emitter;
- * the active ordered Practice frame takes a copy of each visible quad. */
+/* Verified fixed-cell Practice emitters (TEXEFF 15 and C523 sheets 0/1).
+ * The game owns the emitter; the frame copies visible quads after advancing it. */
 void dotr_practice_flame_emit(void *emitter, void *view, const float velocity[3]);
 #endif

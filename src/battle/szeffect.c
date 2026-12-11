@@ -704,6 +704,9 @@ static unsigned practice_capture_family(unsigned card) {
 #endif
 #if defined(DOTR_DREAMCAST_PRACTICE_C557) && defined(DOTR_DREAMCAST_PRACTICE_FLAMES)
         case 503: case 545: return card;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+        case 523: return card;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
         case 540: return card;
 #endif

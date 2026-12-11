@@ -13,7 +13,9 @@ static void bind_material(pvr_poly_hdr_t *out, const pvr_txr_surface_t *atlas,
                           uint32_t format, pvr_filter_mode_t filter, bool near_over) {
     pvr_poly_cxt_t c;
     if(atlas) {
-        pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, format | PVR_TXRFMT_8BPP_PAL(DOTR_DUEL_FX_PALETTE_BANK),
+        if(atlas->format == PVR_TXR_SURFACE_PAL8BPP)
+            format |= PVR_TXRFMT_8BPP_PAL(DOTR_DUEL_FX_PALETTE_BANK);
+        pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, format,
                         atlas->width, atlas->height, atlas->vram, filter);
         c.txr.env = PVR_TXRENV_MODULATEALPHA;
         c.txr.uv_clamp = PVR_UVCLAMP_UV;
@@ -52,6 +54,25 @@ int dotr_practice_c557_bind(dotr_practice_c557_materials_t *out, const pvr_txr_s
     bind_material(&out->flame_over, atlas, format, PVR_FILTER_BILINEAR, true);
     return 0;
 }
+
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+int dotr_practice_c523_bind(dotr_practice_c557_materials_t *out, const pvr_txr_surface_t *atlas) {
+    if(!out || !atlas) return -EINVAL;
+    if(!atlas->vram || ((uintptr_t)atlas->vram & 31u) || atlas->width!=128 || atlas->height!=128 ||
+       atlas->layout!=PVR_TXR_SURFACE_TWIDDLED || atlas->format!=PVR_TXR_SURFACE_ARGB1555 ||
+       atlas->mipmapped || atlas->byte_size!=32768 || atlas->capacity<atlas->byte_size)
+        return -EBADMSG;
+    const uint32_t format=pvr_txr_surface_pvr_format(atlas);
+    if(format==UINT32_MAX) return -EBADMSG;
+    pvr_txr_surface_t view=*atlas;
+    view.width=view.height=32;
+    for(unsigned n=0;n<16;n++) {
+        view.vram=(uint8_t *)atlas->vram+n*2048;
+        bind_material(&out->motes[n],&view,format,PVR_FILTER_BILINEAR,false);
+    }
+    return 0;
+}
+#endif
 
 int dotr_practice_c557_begin(dotr_practice_c557_t *out, const dotr_practice_c557_materials_t *materials,
                               dotr_field_packet_buffer_t *span, float origin_x, float origin_y) {
@@ -101,6 +122,7 @@ static void texture_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
     const bool over = kind == DOTR_C557_FLAME_OVER;
     const unsigned u0 = over ? 1 + 34 * (draw->cell % 3) : spark ? 69 : (draw->cell == 7 ? 1 : 103);
     const unsigned v0 = over ? 1 + 34 * (draw->cell / 3) : spark ? 69 : (draw->cell == 7 ? 103 : 1 + 18 * draw->cell);
+    const bool motes = kind >= DOTR_C523_TRAIL0;
     const unsigned edge = spark || over ? 31 : 15;
     const uint32_t color = vertex_gain(draw->gain) << 24 | vertex_gain(draw->r) << 16 |
                            vertex_gain(draw->g) << 8 | vertex_gain(draw->b);
@@ -109,8 +131,10 @@ static void texture_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = draw->x[i] * 0x1p-4f - out->x, .y = draw->y[i] * 0x1p-4f - out->y,
             .z = over ? 0xffffff * 0x1p-24f : 1.0f / draw->w[i],
-            .u = (u0 + (i & 1 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE),
-            .v = (v0 + (i & 2 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE), .argb = color,
+            .u = motes ? (i & 1 ? (kind < DOTR_C523_MOTE0 ? 23 : 31) * 0x1p-5f : 0) :
+                (u0 + (i & 1 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE),
+            .v = motes ? (i & 2 ? 31 * 0x1p-5f : 0) :
+                (v0 + (i & 2 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE), .argb = color,
         };
     }
 }
@@ -120,7 +144,12 @@ void dotr_practice_c557_draw(enum dotr_c557_kind kind, const dotr_c557_draw_t *d
     if(!out || out->error)
         return;
     if(!draw || (unsigned)kind >= DOTR_C557_KINDS || draw->gain > 128 ||
-       (kind != DOTR_C557_RAIN && (draw->r > 128 || draw->g > 128 || draw->b > 128 || draw->cell >= 8))) {
+#ifndef DOTR_DREAMCAST_PRACTICE_C523
+       kind >= DOTR_C523_TRAIL0 ||
+#endif
+       (kind != DOTR_C557_RAIN && (draw->r > 128 || draw->g > 128 || draw->b > 128 ||
+          (kind < DOTR_C523_TRAIL0 ? draw->cell >= 8 :
+           draw->cell != kind - (kind < DOTR_C523_MOTE0 ? DOTR_C523_TRAIL0 : DOTR_C523_MOTE0))))) {
         out->error = -ENOTSUP;
         return;
     }
@@ -200,7 +229,14 @@ int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation) {
         memmove(next, base + at * DOTR_EFFECT_QUAD_BYTES, DOTR_EFFECT_QUAD_BYTES);
         if(!at || kinds[at - 1] != kind) {
             next -= sizeof(pvr_poly_hdr_t);
-            memcpy(next, headers[kind], sizeof(pvr_poly_hdr_t));
+            const pvr_poly_hdr_t *header;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+            if(kind >= DOTR_C523_TRAIL0)
+                header=&out->materials->motes[kind-DOTR_C523_TRAIL0];
+            else
+#endif
+                header=headers[kind];
+            memcpy(next, header, sizeof(pvr_poly_hdr_t));
             if(subtract) {
                 next -= sizeof(out->materials->invert);
                 memcpy(next, &out->materials->invert, sizeof(out->materials->invert));

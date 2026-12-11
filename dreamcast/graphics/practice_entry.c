@@ -215,6 +215,10 @@ static int bind_clash(const dotr_duel_panel_frame_t *media) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C557
     if(!status)
         status = dotr_practice_c557_bind(&room.leader_hit, media->hit);
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(!status)
+        status = dotr_practice_c523_bind(&room.leader_hit,&media->glow[DOTR_DUEL_GLOW_MOTES]);
+#endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
     if(!status)
@@ -230,6 +234,9 @@ static bool uses_hit_materials(unsigned card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_FLAMES
     if(card == 503 || card == 545)
         return true;
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+    if(card == 523) return true;
 #endif
     return card == 557;
 }

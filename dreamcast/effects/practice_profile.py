@@ -16,6 +16,7 @@ RESIDENT_FLAGS = (
     "-DDOTR_DREAMCAST_PRACTICE_BOARDS",
     "-DDOTR_DREAMCAST_PRACTICE_C611",
     "-DDOTR_DREAMCAST_PRACTICE_FLAMES",
+    "-DDOTR_DREAMCAST_PRACTICE_C523",
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
@@ -26,7 +27,7 @@ GRAPHICS = (
 MEMBER_FLAGS = {
     "c501": ("",), "c502": ("",),
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
-    "c503": ("",), "c540": ("",), "c545": ("",),
+    "c503": ("",), "c523": ("",), "c540": ("",), "c545": ("",),
     "c538": ("",), "c615": ("",),
     "c513": ("",), "c514": ("",), "c531": ("",), "c532": ("",),
     "c557": ("",),
@@ -42,7 +43,7 @@ DRAW_IMPORTS = {
     "c501": {"frame", "flash"}, "c502": {"frame", "flash"},
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
-    "c503": {"emit"}, "c545": {"emit"},
+    "c503": {"emit"}, "c523": {"emit"}, "c545": {"emit"},
     "c538": {"bind", "card"}, "c540": {"bind", "card"}, "c615": {"bind", "card"},
     "c513": {"quad"}, "c514": {"fan"}, "c531": {"fan"}, "c532": {"fan"},
     "c557": {"draw"},
@@ -55,6 +56,7 @@ DRAW_IMPORTS = {
 }
 ASSETS = {
     "UI/DUELFAN.PVR": "18640e6f64d069583e9fc69d5e1a704cb2b16d9744dd6674700b44bb6155e6a6",
+    "UI/DUELMOTE.PVR": "a6cf26cbb95e085547f4ac35526830a65e234ae151a48fb7fbe3a3a373e11fd3",
     "UI/DUELFX.PVR": "d1e3ddb6ca8f0eee4d438afc867eaed539ed3a753315e85c5aed789de479a46d",
     "UI/DUELNUM.PVR": "607f83eea9670612375362bdb0df443be06c13261094851867bbb7b6f25f4dad",
     "UI/DUELSPRK.PVR": "9943f7cbd0803bc1c29299dc3da30921fdb62b9ed3f733553eb61556c7bdf10b",
@@ -146,6 +148,8 @@ def validate_imports(rows):
             "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
         }:
             raise ValueError("Divided card still carries a legacy packet or scratch dependency")
+        if member == "c523" and selected[member] & {"_LkInitTex2", "_SzText_LoadRequest", "_LkAssignFrameST"}:
+            raise ValueError("C523 needs the held mote, trail and hit textures")
         if member == "c611" and "_LkInitTex2" in selected[member]:
             raise ValueError("C611 must use the held cloud and slash materials")
         if member in {"c514", "c531", "c532", "c611"} and selected[member] & {
@@ -164,7 +168,7 @@ def draw_writer(member):
         return "board"
     if member in {"c501", "c502"}:
         return "field_glow"
-    if member in {"c503", "c545"}:
+    if member in {"c503", "c523", "c545"}:
         return "flame"
     if member in {"c538", "c540", "c615"}:
         return "afterimage"

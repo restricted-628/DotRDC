@@ -18,7 +18,11 @@ int func_0019A5C8(void) { seed = seed*1664525u + 1013904223u; return seed >> 8; 
 int func_001A23B0(float w) { return (int)w; }
 float RhMath_Cos(float unused) { (void)unused; ++errors; return 1; }
 float RhMath_Sin(float unused) { (void)unused; ++errors; return 0; }
-int ExAssignAlpha(void *p, s64 value) { (void)p; (void)value; return 0; }
+int ExAssignAlpha(void *p, s64 value) {
+    (void)p;
+    CHECK((u32)value==(TEST_FLAGS==0x485 ? 0x42 : TEST_FLAGS==0x81083 ? 0x44 : 0x48));
+    return 0;
+}
 int ExAssignClamp(void *p, s64 value) { (void)p; (void)value; return 0; }
 int ExAssignTexture(void *p, void *tex, int mode) { (void)p; (void)tex; (void)mode; return 0; }
 int Ex3d_RotTransPers(void *point, void *view, void *dest, float *w) {
@@ -39,15 +43,20 @@ void ExSortPrim(void *raw, int ot, int order) {
     d->r=p->v[0].r; d->g=p->v[0].g; d->b=p->v[0].b; d->gain=p->v[0].a;
     d->order=order;
     const unsigned u=(p->v[0].st >> 4) & 1023, v=(p->v[0].st >> 20) & 1023;
-    d->cell = TEST_FLAGS == 0x81083 ? (u-128)/32+4*((v-192)/32) : v/16;
+    d->cell = TEST_FLAGS == 0x81083 ? (u-128)/32+4*((v-192)/32) :
+        TEST_FLAGS==3 ? u/24+5*(v/32) : TEST_FLAGS==0x87 ? u/32+4*(v/32) : v/16;
     for(unsigned j=0; j<4; ++j) {
         d->x[j]=p->v[j].x; d->y[j]=p->v[j].y; d->w[j]=observed_w[j];
     }
 }
 void dotr_practice_c557_draw(enum dotr_c557_kind kind, const dotr_c557_draw_t *d) {
-    CHECK(kind == (TEST_FLAGS == 0x81083 ? DOTR_C557_FLAME_OVER : DOTR_C557_FLAME_ADD) && d && next < submitted);
+    CHECK(d && next < submitted);
     if(d && next < submitted) {
         const dotr_c557_draw_t *e=&expected[next++];
+        CHECK(kind == (TEST_FLAGS==3 ? DOTR_C523_TRAIL0+e->cell :
+                       TEST_FLAGS==0x87 ? DOTR_C523_MOTE0+e->cell :
+                       TEST_FLAGS==0x485 ? DOTR_C557_FLAME_SUB :
+                       TEST_FLAGS==0x81083 ? DOTR_C557_FLAME_OVER : DOTR_C557_FLAME_ADD));
         CHECK(d->r==e->r && d->g==e->g && d->b==e->b && d->gain==e->gain);
         CHECK(d->cell==e->cell && d->order==e->order);
         CHECK(!memcmp(d->x,e->x,sizeof(d->x)) && !memcmp(d->y,e->y,sizeof(d->y)));
@@ -66,6 +75,10 @@ int main(void) {
     }
     s16 *range=(void *)(reference+0x136);
     range[0]=10; range[1]=20; range[3]=1; range[4]=7; range[5]=8;
+    if(TEST_FLAGS==3 || TEST_FLAGS==0x87) {
+        rect[2]=TEST_FLAGS==3 ? 24 : 32; rect[3]=32; rect[4]=0; rect[6]=128; rect[7]=64;
+        range[5]=TEST_FLAGS==3 ? 10 : 6; range[4]=range[5]-1;
+    }
     for(int i=0; i<e->count; ++i) {
         e->pts[i].life=-3*i; e->pts[i].x=i-6; e->pts[i].z=i+1;
     }

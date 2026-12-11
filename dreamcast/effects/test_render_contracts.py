@@ -43,6 +43,12 @@ class RenderBoundary(unittest.TestCase):
                 with self.subTest(member=r["member"], symbol=sym), self.assertRaises(ValueError):
                     practice_profile.validate_imports(rows)
                 r["imports"].pop()
+        motes = next(r for r in rows if r["member"] == "c523")
+        for sym in ("_LkInitTex2", "_SzText_LoadRequest", "_LkAssignFrameST"):
+            motes["imports"].append({"name": sym})
+            with self.subTest(symbol=sym), self.assertRaises(ValueError):
+                practice_profile.validate_imports(rows)
+            motes["imports"].pop()
         for r in (r for r in rows if practice_profile.draw_writer(r["member"]) == "afterimage"):
             for sym in ("_SzDuel_SetupCard", "_SzDuel_DrawCard", "_ExGetMyOT"):
                 r["imports"].append({"name": sym})

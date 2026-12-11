@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+#include "dreamcast/flame_emitter.h"
+#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -88,6 +91,11 @@ static s32 func_01E00120_c523(Trail_b037_01E00280 *o) {
         }
         o->pt[i].z = o->z;
         o->pt[i].delay = -o->step * i;
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+        /* Only the fixed-cell white trail is booked here (flags = 3). */
+        o->pt[i].start = 0;
+        o->end = o->len - 1;
+#else
         if (func_00104520(o->flags, 0) != 0) {
             o->pt[i].start = 0;
             o->end = o->len - 1;
@@ -95,6 +103,7 @@ static s32 func_01E00120_c523(Trail_b037_01E00280 *o) {
             o->pt[i].start = func_00105C40(o->anim);
             o->end = o->pt[i].start + o->len - 1;
         }
+#endif
     }
     return 0;
 }
@@ -158,6 +167,11 @@ typedef struct {
 } Cam_b001_01E00A30;
 
 static s32 func_01E00280_c523(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+    (void)obj;
+    dotr_practice_flame_emit(e,cam->view,(const float *)vel);
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -321,6 +335,7 @@ static s32 func_01E00280_c523(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape c523:01E00E10, 319 insns: the c523 module's main step (c545:01E00CB0 family): with a code it clears the scene,
@@ -396,14 +411,22 @@ static s32 func_01E00E10_c523(s32 arg0, s32 code) {
     s32 ot;
     s32 i;
 
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x470);
         func_00103890(g);
         g->t = 0;
         g->timer = 60;
         g->code = code;
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+        tex = 0; /* The frame holds the cooked source cells. */
+#else
         func_00103260(&tex, 1);
+#endif
         g->e0.texture = tex;
         g->e0.flags = 3;
         g->e0.cx = 0.0f;
@@ -428,7 +451,11 @@ static s32 func_01E00E10_c523(s32 arg0, s32 code) {
         g->e0.color.b = 0x80;
         g->e0.color.a = 0;
         func_01E00120_c523((Trail_b037_01E00280 *)&g->e0);
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+        tex = 0; /* The frame holds the cooked source cells. */
+#else
         func_00103260(&tex, 0xF);
+#endif
         g->e1.texture = tex;
         g->e1.flags = 0x485;
         g->e1.cx = 0.0f;
@@ -460,7 +487,11 @@ static s32 func_01E00E10_c523(s32 arg0, s32 code) {
             g->e1.pt[i].hC = 0;
             g->e1.h13E = g->e1.h140 - 1;
         }
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
+        tex = 0; /* The frame holds the cooked source cells. */
+#else
         func_00103260(&tex, 0);
+#endif
         g->e2.texture = tex;
         g->e2.flags = 0x87;
         g->e2.cx = 0.0f;

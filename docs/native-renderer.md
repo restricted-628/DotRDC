@@ -62,6 +62,14 @@ Run `sh dreamcast/tests/check_c611.sh` for the source/packet comparison.
 Set `DOTR_GENERATED_HEADERS` to the selected build's generated include directory
 to check palette changes and restoration too.
 
+C523 submits both additive emitters and the subtractive spark through the same
+ordered buffer. The spark reuses DUELHIT. Cook the other sixteen clamped cells
+with `cook_duel_motes.py DISC UI/DUELMOTE.PVR`: one 32 KiB direct read into
+VRAM, no new palette. Run `sh dreamcast/tests/check_c523.sh` to compare the
+whole 60-tick member with the native packets, including blend changes, sorting,
+and RNG. Rule 023 starts one C523 per selected unit and can overlap a C603
+card breakup. Until that combined scene is supported, C523 remains open.
+
 All 734 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 

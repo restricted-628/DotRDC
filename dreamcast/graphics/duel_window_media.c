@@ -377,6 +377,11 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
             DOTR_DUEL_BOLT_BYTES,0,DOTR_DUEL_BOLT_SIZE,DOTR_DUEL_BOLT_SIZE,PVR_TXR_SURFACE_PAL8BPP,NULL};
     if(owner->with_glow && n==glow_chunk(owner)) {
         unsigned index = owner->glow_member;
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+        if(index == DOTR_DUEL_GLOW_MOTES)
+            return (direct_chunk_t){"/cd/UI/DUELMOTE.PVR", &duel_direct_motes, &owner->glow[index],
+                32768, 0, 128, 128, PVR_TXR_SURFACE_ARGB1555, NULL};
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_BOARDS
         if(index == DOTR_DUEL_GLOW_BOARD0 || index == DOTR_DUEL_GLOW_BOARD1)
             return (direct_chunk_t){"/cd/UI/DUELFAN.PVR", &duel_direct_board[index-DOTR_DUEL_GLOW_BOARD0],
@@ -500,7 +505,11 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
             ++owner->glow_member;
 #ifndef DOTR_DREAMCAST_PRACTICE_BOARDS
             if(owner->glow_member == DOTR_DUEL_GLOW_BOARD0)
-                owner->glow_member = DOTR_DUEL_GLOW_COUNT;
+                owner->glow_member = DOTR_DUEL_GLOW_MOTES;
+#endif
+#ifndef DOTR_DREAMCAST_PRACTICE_C523
+            if(owner->glow_member == DOTR_DUEL_GLOW_MOTES)
+                ++owner->glow_member;
 #endif
             if(owner->glow_member < DOTR_DUEL_GLOW_COUNT + (unsigned)owner->with_activation)
                 return -EAGAIN;

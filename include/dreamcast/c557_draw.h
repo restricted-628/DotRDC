@@ -9,7 +9,10 @@ enum dotr_c557_kind {
     DOTR_C557_FLAME_ADD,
     DOTR_C557_FLAME_SUB,
     DOTR_C557_FLAME_OVER,  /* 32px horizontal cells, fixed priority */
-    DOTR_C557_KINDS,
+    /* Each cell is its own clamped hardware view. Keep its material with
+     * the quad while ordering by the original depth key. */
+    DOTR_C523_TRAIL0, DOTR_C523_MOTE0 = DOTR_C523_TRAIL0 + 10,
+    DOTR_C557_KINDS = DOTR_C523_MOTE0 + 6,
 };
 
 typedef struct {
