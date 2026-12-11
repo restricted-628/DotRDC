@@ -32,7 +32,7 @@ DRAW_IMPORTS = {
     "c513": {"quad"},
     "c557": {"draw"},
     "c601": {"card", "spark", "glow"},
-    "c603": {"card", "quad"},
+    "c603": {"card", "quad", "tile8"},
     "c604": {"card", "numeral", "spark", "glow", "slash"},
     "c605": {"card", "flake", "flame"},
     "c612": {"sprite"},
@@ -92,6 +92,11 @@ def validate_imports(rows):
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
+        if member == "c603" and selected[member] & {
+            "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignAlpha", "_Ex3d_RotTransPersAuto",
+            "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
+        }:
+            raise ValueError("Divided card still carries a legacy packet or scratch dependency")
         if member in {"c513", "c613"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe"
         }:

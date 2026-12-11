@@ -19,6 +19,12 @@ class RenderBoundary(unittest.TestCase):
                 names.append("_dotr_duel_effect_card_session")
             rows.append(row(member, *names))
         practice_profile.validate_imports(rows)
+        card = next(r for r in rows if r["member"] == "c603")
+        for symbol in ("_ExSortPrim", "_Ex3d_RotTransPersAuto", "_dotr_effect_scratchpad"):
+            card["imports"].append({"name": symbol})
+            with self.subTest(symbol=symbol), self.assertRaises(ValueError):
+                practice_profile.validate_imports(rows)
+            card["imports"].pop()
         for r in rows:
             if r["member"] not in {"c513", "c613"}:
                 continue

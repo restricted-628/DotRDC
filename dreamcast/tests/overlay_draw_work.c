@@ -6,6 +6,7 @@
 #include "dreamcast/projected_xyz.h"
 
 static unsigned checks, errors, projections, seed, grid_mode, cards, erase, emitted;
+static unsigned latched;
 #define CHECK(e) do { ++checks; if (!(e)) ++errors; } while(0)
 
 s32 func_00205440(void *point, void *view, void *xyz, f32 *w) {
@@ -66,6 +67,32 @@ static void compare_ring(void) {
     }
 }
 
+void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) {
+    unsigned id = emitted++;
+    CHECK(view && tile && cards == 1);
+    if (!tile) return;
+    CHECK(tile->u == 32*(id%8) && tile->v == 46*(id/8));
+    CHECK(tile->x == id && tile->half == 1.6f && tile->gain == latched);
+}
+
+static void compare_grid8(void) {
+    static Grid_c603_01E00920 g;
+    Obj_c603_01E00920 o = {.f90=8};
+    Cam_c603_01E00920 cam = {0};
+    g.tw=256; g.th=368; g.half=1.6f;
+    for(unsigned r=0;r<8;++r) for(unsigned c=0;c<8;++c) {
+        g.pos[r][c].x = 8*r+c;
+        g.alpha[r][c] = r+c;
+    }
+    for(erase=0;erase<=1;++erase) for(latched=0;latched<=128;latched+=64) {
+        g.flags=0x40000001 | (erase<<11);
+        g.col.a=latched; emitted=cards=0;
+        func_01E00920_c603(&o,&cam,&g);
+        CHECK(cards==1 && emitted==(erase || latched ? 64u : 0u));
+        CHECK(g.u==224 && g.v==322 && g.col.a==14);
+    }
+}
+
 static Grid_c602_01E01620 grid;
 static void compare_fan(void) {
     Vec4f c={8,20,30,1}, v[8];
@@ -100,6 +127,7 @@ __attribute__((noinline)) void dotr_draw_work_result(void) { __asm__ volatile(""
 int main(void) {
     compare_ring();
     compare_fan();
+    compare_grid8();
     grid_mode=1;
     Obj_c602_01E01620 o={.f90=8};
     Cam_c602_01E01620 cam={0};

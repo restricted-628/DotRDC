@@ -16,4 +16,13 @@ typedef struct {
 void dotr_practice_c603_card(const void *source, const void *node, unsigned erase);
 void dotr_practice_c603_quad(const dotr_c603_quad_t *quad);
 
+/* Alternate card: 8x8 cells on a 256x368 canvas, emitted in row order.
+ * The view and tile are borrowed only until this call returns. */
+typedef struct {
+    float x, y, z, half;
+    uint16_t u, v;
+    uint8_t gain;
+} dotr_c603_tile8_t;
+void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile);
+
 #endif

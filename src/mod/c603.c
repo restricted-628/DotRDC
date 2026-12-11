@@ -360,6 +360,32 @@ static s32 func_01E00920_c603(void *raw_o, void *raw_cam, void *raw_g) {
 #else
 static s32 func_01E00920_c603(Obj_c603_01E00920 *o, Cam_c603_01E00920 *cam MW_ALIGN(16), Grid_c603_01E00920 *g) {
 #endif
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
+    if ((g->flags != 0x40000801 && g->flags != 0x40000001) ||
+        g->u0 || g->v0 || g->tw != 256 || g->th != 368) {
+        dotr_practice_c603_tile8(NULL, NULL);
+        return 0;
+    }
+    const unsigned erase = (g->flags >> 11) & 1;
+    /* Unlike the 16x23 effect, the original 8x8 packet latches its
+     * color once before visiting the cells. Preserve the state writes. */
+    const unsigned gain = g->col.a;
+    const s32 face = func_001D9F00(o, 1);
+    dotr_practice_c603_card(face ? (const void *)(uintptr_t)o->f90 : NULL, o, erase);
+    for (int r = 0; r < 8; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            g->col.a = g->alpha[r][c];
+            g->u = c * 32;
+            g->v = r * 46;
+            if (gain || erase) {
+                const Pt_c603_01E00920 *p = &g->pos[r][c];
+                const dotr_c603_tile8_t tile = {p->x, p->y, p->z, g->half, g->u, g->v, gain};
+                dotr_practice_c603_tile8(cam->view, &tile);
+            }
+        }
+    }
+    return 0;
+#else
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_001D9F00(void *, s32);
@@ -433,6 +459,7 @@ static s32 func_01E00920_c603(Obj_c603_01E00920 *o, Cam_c603_01E00920 *cam MW_AL
         }
     }
     return 0;
+#endif
 }
 
 /* shape c603:01E00E10 (c603), 365 insns, 1 copy: the c603 module main: on start copies the unit's object, sets up a
@@ -571,11 +598,7 @@ static s32 func_01E00E10_c603(s32 arg0, s32 code) {
     if (g->code == 0) {
         func_01E00120_c603((Obj_c602_01E01620 *)&g->obj, (Cam_c602_01E01620 *)g, &g->grid);
     } else {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
-        dotr_practice_c603_quad(NULL);
-#else
         c603_01E00920(&g->obj, g, &g->grid);
-#endif
     }
     for (i = 0; i < g->rows[g->code]; i++) {
         for (j = 0; j < g->cols[g->code]; j++) {
