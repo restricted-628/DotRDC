@@ -3,6 +3,8 @@
 
 /* Initialize the fixed stream geometry selected by the game build. */
 int dotr_sound_stream_init(void);
+/* Initial game boot only, before starting any media session. */
+int dotr_sound_boot_bank(void);
 
 /* Fully native game-thread audio ownership. An admitted movie is left
  * only after its player and field hook are retired. Failure leaves game

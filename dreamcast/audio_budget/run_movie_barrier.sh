@@ -29,7 +29,10 @@ case "$mode" in
         ;;
     *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
-test "$(git -C "$sdk" rev-parse HEAD)" = 0102277a228cbf7e6720285948dc6b199c5d97da
+case "$(git -C "$sdk" rev-parse HEAD)" in
+    0102277a228cbf7e6720285948dc6b199c5d97da|2c9cf53c3cf6616b4155c01498d86c8f67df4514) ;;
+    *) echo "unqualified sound interface revision" >&2; exit 2 ;;
+esac
 out=$(mktemp -d "${TMPDIR:-/tmp}/dotr-movie-barrier.XXXXXX")
 echo "evidence: $out"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -g -ffreestanding \

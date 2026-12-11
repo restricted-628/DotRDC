@@ -21,6 +21,9 @@ int dotr_disc_size(int fd);
  * byte ranges use VFS reads. No fallback after a direct-read error. */
 int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsigned bytes);
 void dotr_disc_close(int fd);
+/* Cold startup only, no other sound/G2 or latency-sensitive service.
+ * Direct whole-sector wave allocation. Only exact success transfers ownership. */
+int dotr_disc_load_wave(int fd,unsigned file_bytes,unsigned offset,unsigned bytes,unsigned *sound_offset);
 void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes);
 /* 0: still owned by driver; 1: retired with the full range; -1: retired error. */
 int dotr_disc_retire(void *request, unsigned expected);

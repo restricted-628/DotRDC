@@ -11,6 +11,8 @@ int dotr_stage_hold_prefill(int hold);
 /* Owned by the game service thread. One incoming bank, four published
  * slots. group is the gameplay ID, member is the resolved archive index. */
 int dotr_sfx_device_begin(unsigned slot,int group,unsigned member);
+/* Main_Init only, before the media executor, BGM or voice service starts. */
+int dotr_sfx_device_begin_boot(void);
 /* Restore the view of an already uploaded matching group/member. Call when
  * the game transfer queue is idle and the selection does not force a reload.
  * Success does no I/O, allocates nothing and leaves any sample loan intact. */

@@ -13,7 +13,8 @@ from disc_map import Iso
 
 def verify(raw, image):
     count, size = struct.unpack_from("<II",raw)
-    assert image[:4] == b"SFB1" and struct.unpack_from("<II",image,4) == (len(image),count)
+    assert image[:4] in (b"SFB1",b"SFB2") and struct.unpack_from("<II",image,4) == (len(image),count)
+    align=2048 if image[:4]==b"SFB2" else 32
     body = raw[2048:2048+size]
     flags = body[1::16]
     ends = [n for n,flag in enumerate(flags) if flag & 1]
@@ -41,14 +42,14 @@ def verify(raw, image):
         records[sample] = (off,n,frames,loop,end)
     ns=len(records)
     assert struct.unpack_from("<I",image,12)[0] == ns
-    cursor=(32+8*count+16*ns+31)&~31
+    cursor=(32+8*count+16*ns+align-1)&-align
     payload=cursor
     for i in range(ns):
         off,n,_,_,_ = records[i]
         assert off==cursor
         cursor=(off+n+31)&~31
         assert cursor<=len(image) and not any(image[off+n:cursor])
-    assert cursor==len(image)
+    assert ((cursor+align-1)&-align)==len(image) and not any(image[cursor:])
     starts=sorted(firsts)
     return (count,ns,sum(r[2]>65535 for r in records.values()),
             sum(r[3]!=0xffffffff for r in records.values()),

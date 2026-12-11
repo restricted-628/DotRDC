@@ -4,6 +4,7 @@
 #include <dc/spu.h>
 #include <stdlib.h>
 #include <string.h>
+#include "dreamcast/file_disc.h"
 #include "dreamcast/sfx_bank.h"
 #include "dreamcast/sfx_device.h"
 #include "dreamcast/sound_transition.h"
@@ -111,9 +112,16 @@ static struct {
     struct dotr_sfx_read read;
     struct bank bank;
     spu_transfer_request_t *dma;
+    enum { BANK_META, BANK_SOFTWARE, BANK_WAVES } phase;
+    struct { unsigned file, bytes, dest; } spans[255];
+    const uint8_t *waves[255];
+    unsigned char software[255];
+    unsigned sample, consumed, completed, chunk;
+    void *io;
+    uint8_t *scratch;
+    int cold;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
     bool waiting_for_primes;
-    uint8_t *compact;
 #endif
 } transfer;
 
@@ -234,12 +242,12 @@ static int begin_read(unsigned slot,int group,unsigned member) {
         return 0;
 #endif
     }
-    if(!dotr_sfx_read_begin(&transfer.read,slot,member)) return 0;
+    if(!dotr_sfx_meta_begin(&transfer.read,slot,member)) return 0;
     transfer.slot=slot;
     transfer.bank.group=group;
     transfer.bank.member=member;
     transfer.active=1;
-    dotr_audio_phase_sample(DOTR_AUDIO_BANK_READ, slot, transfer.read.bytes);
+    dotr_audio_phase_sample(DOTR_AUDIO_BANK_READ, slot, 32);
     return 1;
 }
 
@@ -271,139 +279,224 @@ int dotr_sfx_device_begin(unsigned slot,int group,unsigned member) {
     return begin_read(slot,group,member);
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-enum { SFB_MAX_SAMPLES=255 };
+enum { BANK_CHUNK=32768 };
 
-/* Build an aligned native wave prefix without modifying the original
- * SFB. Both the source installer and cloud owner still need its bytes. */
-static int compact_wave(const struct dotr_sfx_bank *bank,uint32_t *offsets) {
-    struct {
-        const uint8_t *source;
-        unsigned bytes;
-    } native[SFB_MAX_SAMPLES]={0};
-    for(unsigned i=0;i<bank->samples;i++) offsets[i]=UINT32_MAX;
-    for(unsigned i=0;i<bank->cues;i++) {
-        struct dotr_sfx_cue cue;
-        if(!dotr_sfx_bank_cue(bank,i,&cue)) return 0;
-        if(cue.frames<=LONG_SOURCE_LAST_NATIVE_FRAME) {
-            native[cue.sample].source=cue.adpcm;
-            native[cue.sample].bytes=cue.bytes;
-            continue;
-        }
-        /* Reject any long source left outside the checked CPU plan. */
-        unsigned source=0;
-        while(source<transfer.source_plan.count &&
-              transfer.source_plan.entry[source].sample!=cue.sample) ++source;
-        if(source==transfer.source_plan.count) return 0;
-    }
-    unsigned bytes=0;
-    for(unsigned i=0;i<bank->samples;i++) {
-        if(!native[i].source) continue;
-        offsets[i]=bytes;
-        bytes+=(native[i].bytes+31)&~31u;
-    }
-    if(!bytes) return 0;
-    transfer.compact=memalign(32,bytes);
-    if(!transfer.compact) return 0;
-    for(unsigned i=0;i<bank->samples;i++) {
-        if(!native[i].source) continue;
-        unsigned size=(native[i].bytes+31)&~31u;
-        memcpy(transfer.compact+offsets[i],native[i].source,size);
-    }
-    transfer.bytes=bytes;
+int dotr_sfx_device_begin_boot(void) {
+    if(transfer.active) return 0;
+    for(unsigned i=0;i<4;i++) if(slots[i].base) return 0;
+    if(!dotr_sfx_device_begin(0,0,0)) return 0;
+    transfer.cold=1;
     return 1;
+}
+
+/* Select software borrowers by the same cue identities and lengths as their
+ * publishers. No pointer into a pretend whole-file allocation is formed. */
+#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_FLYCAST_CLOUD_SFX)
+static void keep_cue(unsigned cue,unsigned bytes) {
+    struct dotr_sfx_cue c;
+    if(dotr_sfx_bank_cue(&transfer.read.bank,cue,&c) && c.bytes==bytes)
+        transfer.software[c.sample]=1;
 }
 #endif
 
-static int upload(void) {
-    struct dotr_sfx_read *r=&transfer.read;
-    struct bank *b=&transfer.bank, *old=&slots[transfer.slot];
+static int plan_samples(void) {
+    const struct dotr_sfx_bank *bank=&transfer.read.bank;
+    struct bank *b=&transfer.bank;
 #ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
     int side=long_source_side_for_slot(transfer.slot);
-    if(side>=0 && long_source_plan(&r->bank,side,b->group==0 && b->member==0,
-                                   &transfer.source_plan)) return 0;
+    if(side>=0 && long_source_plan(bank,side,b->group==0 && b->member==0,
+                                  &transfer.source_plan)) return 0;
+    for(unsigned i=0;i<transfer.source_plan.count;i++)
+        transfer.software[transfer.source_plan.entry[i].sample]=1;
 #endif
-    /* bank_open checked every table entry and its exact aligned range. */
-    unsigned start=(32+8*r->bank.cues+16*r->bank.samples+31)&~31u;
-    transfer.bytes=r->bytes-start;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-    uint32_t offsets[SFB_MAX_SAMPLES];
-    if(side==LONG_SOURCE_CARD_SIDE && transfer.source_plan.count) {
-        const struct long_source_entry *long_cue=&transfer.source_plan.entry[0];
-        unsigned offset=(unsigned)(long_cue->adpcm-r->storage);
-        /* The finite cue occupies the last aligned sample. Keep its
-         * Yamaha bytes in the CPU cache instead of uploading them twice. */
-        if(offset<=start || ((offset+long_cue->frames/2+31)&~31u)!=r->bytes)
-            return 0;
-        transfer.bytes=offset-start;
-    } else if(transfer.source_plan.count) {
-        if(!compact_wave(&r->bank,offsets)) return 0;
+#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+    if(transfer.slot==0 && b->group==0) {
+        keep_cue(CLOUD_FIRST_CUE,CLOUD_BYTES); keep_cue(CLOUD_FIRST_CUE+1,CLOUD_BYTES);
     }
 #endif
-    b->count=r->bank.cues;
-    b->cues=calloc(b->count,sizeof *b->cues);
-    if(!b->cues) return 0;
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
-    if(transfer.slot>=2) {
-        unsigned side=transfer.slot-2;
-        unsigned capacity=MONSTER_ARENA_BYTES;
+#if defined(DOTR_DC_FLYCAST_STAGE_SFX) || (defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL))
+#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+    if(transfer.slot>=2 && b->member==STAGE_MEMBER) {
+#else
+    if(!transfer.slot && b->group==STAGE_MEMBER) {
+#endif
+        keep_cue(STAGE_CUE_0,STAGE_BYTES_0); keep_cue(STAGE_CUE_1,STAGE_BYTES_1);
+    }
+#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+    if(transfer.slot>=2 && b->member==STAGE_HIGH_MEMBER) keep_cue(STAGE_HIGH_CUE,STAGE_HIGH_BYTES);
+#endif
+#endif
+    for(unsigned i=0;i<bank->samples;i++) {
+        unsigned file,n;
+        if(!dotr_sfx_sample_span(bank,i,&file,&n)) return 0;
+        transfer.spans[i].file=file;
+        transfer.spans[i].bytes=(n+31)&~31u;
+        transfer.spans[i].dest=transfer.bytes;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        capacity-=transfer.source_plan.ring_bytes;
-#endif
-        if(transfer.bytes>capacity) return 0;
-        if(!monster_arena[side]) monster_arena[side]=snd_mem_malloc(MONSTER_ARENA_BYTES);
-        b->base=monster_arena[side];
-    } else
-#endif
-    {
-        b->base=snd_mem_malloc(transfer.bytes);
-        if(!b->base && old->base && !old->lent) {
-            /* Under pressure only reclaim a bank never lent to an AICA voice. */
-            discard(old);
-            b->base=snd_mem_malloc(transfer.bytes);
+        if(transfer.source_plan.count && n*2>LONG_SOURCE_LAST_NATIVE_FRAME) {
+            unsigned j=0;
+            while(j<transfer.source_plan.count && transfer.source_plan.entry[j].sample!=i) ++j;
+            if(j==transfer.source_plan.count) return 0;
+            transfer.spans[i].dest=UINT32_MAX;
+            continue;
         }
+#endif
+        transfer.bytes+=transfer.spans[i].bytes;
     }
-    if(!b->base) return 0;
-    for(unsigned i=0;i<b->count;i++) {
-        struct dotr_sfx_cue c;
-        if(!dotr_sfx_bank_cue(&r->bank,i,&c)) return 0;
-        unsigned offset=(unsigned)(c.adpcm-(r->storage+start));
+    if(!transfer.bytes) return 0;
+    transfer.phase=BANK_SOFTWARE;
+    return 1;
+}
+
+/* Only separately owned software voices retain their source. All other
+ * samples are represented exclusively by offsets and lengths on the SH-4. */
+static int read_software(void) {
+    while(transfer.sample<transfer.read.bank.samples) {
+        unsigned i=transfer.sample;
+        if(transfer.software[i]) {
+            unsigned n=transfer.spans[i].bytes;
+            if(!transfer.io) {
+                uint8_t *p=aligned_alloc(32,n);
+                if(!p) return -1;
+                transfer.waves[i]=p;
+                transfer.io=dotr_disc_submit(transfer.read.fd,transfer.spans[i].file,p,n);
+                return transfer.io ? 0 : -1;
+            }
+            int done=dotr_disc_retire(transfer.io,n);
+            if(!done) return 0;
+            transfer.io=NULL;
+            if(done<0) return -1;
+        }
+        ++transfer.sample;
+    }
+#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+    for(unsigned i=0;i<transfer.source_plan.count;i++) {
+        struct long_source_entry *e=&transfer.source_plan.entry[i];
+        e->adpcm=transfer.waves[e->sample];
+    }
+#endif
+    return 1;
+}
+
+static int reserve_bank(void) {
+    struct bank *b=&transfer.bank,*old=&slots[transfer.slot];
+    const struct dotr_sfx_bank *bank=&transfer.read.bank;
+    b->count=bank->cues;
+    if(!(b->cues=calloc(b->count,sizeof *b->cues))) return 0;
+    /* The boot caller owns this barrier before media/voice service starts.
+     * A sector-cooked hardware prefix can load straight to an unpublished
+     * sound allocation. Never infer a cold phase from an empty slot. */
+    if(transfer.cold && bank->image[3]=='2') {
+        unsigned first=transfer.spans[0].file;
+        for(unsigned i=0;i<bank->samples;i++)
+            if(transfer.spans[i].dest!=UINT32_MAX &&
+               transfer.spans[i].file-first!=transfer.spans[i].dest) return 0;
+        if(!dotr_disc_load_wave(transfer.read.fd,transfer.read.bytes,first,
+                                (transfer.bytes+2047)&~2047u,&b->base)) return 0;
+        transfer.completed=transfer.bytes;
+    } else {
+#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+        if(transfer.slot>=2) {
+            unsigned side=transfer.slot-2;
+            unsigned capacity=MONSTER_ARENA_BYTES;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-        if(transfer.compact) {
-            offset=offsets[c.sample];
-            if(offset!=UINT32_MAX) b->cues[i].address=b->base+offset;
-        } else if(offset>=transfer.bytes) {
-            if(side!=LONG_SOURCE_CARD_SIDE || i!=DOTR_CARD_LONG_CUE ||
-               c.sample!=transfer.source_plan.entry[0].sample) return 0;
+            capacity-=transfer.source_plan.ring_bytes;
+#endif
+            if(transfer.bytes>capacity) return 0;
+            if(!monster_arena[side]) monster_arena[side]=snd_mem_malloc(MONSTER_ARENA_BYTES);
+            b->base=monster_arena[side];
         } else
 #endif
-            b->cues[i].address=b->base+offset;
-        b->cues[i].frames=c.frames;
-        b->cues[i].loop_start=c.loop_start;
+        {
+            b->base=snd_mem_malloc(transfer.bytes);
+            if(!b->base && old->base && !old->lent) {
+                discard(old); b->base=snd_mem_malloc(transfer.bytes);
+            }
+        }
+        if(!b->base) return 0;
+        transfer.scratch=aligned_alloc(32,transfer.bytes<BANK_CHUNK ? transfer.bytes : BANK_CHUNK);
+        if(!transfer.scratch) return 0;
+    }
+    for(unsigned i=0;i<b->count;i++) {
+        struct dotr_sfx_cue c;
+        if(!dotr_sfx_bank_cue(bank,i,&c)) return 0;
+        unsigned dst=transfer.spans[c.sample].dest;
+        if(dst!=UINT32_MAX) b->cues[i].address=b->base+dst;
+        b->cues[i].frames=c.frames; b->cues[i].loop_start=c.loop_start;
+        memcpy(b->cues[i].policy,c.policy,6);
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
         b->cues[i].sample_id=c.sample;
 #endif
-        memcpy(b->cues[i].policy,c.policy,6);
     }
-    if(spu_memload_async(b->base,
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-                         transfer.compact ? transfer.compact : r->storage+start,
-#else
-                         r->storage+start,
-#endif
-                         transfer.bytes,
-                         SPU_TRANSFER_DMA,5000,NULL,NULL,&transfer.dma)<0) return 0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-    dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA, transfer.slot,
-                           r->bytes+(transfer.compact ? transfer.bytes : 0));
-#else
-    dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA, transfer.slot, r->bytes);
-#endif
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
-    /* Once admitted, even a failed DMA can overwrite this view. */
-    if(b->base==old->base) discard(old);
+    transfer.sample=0;
+    transfer.phase=BANK_WAVES;
+#ifdef DOTR_DC_AUDIO_PHASE_TRACE
+    unsigned staging=(transfer.read.directory_bytes+31)&~31u;
+    if(transfer.scratch) staging+=transfer.bytes<BANK_CHUNK ? transfer.bytes : BANK_CHUNK;
+    for(unsigned i=0;i<bank->samples;i++)
+        if(transfer.waves[i]) staging+=transfer.spans[i].bytes;
+    dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA,transfer.slot,staging);
 #endif
     return 1;
+}
+
+static int pump_waves(void) {
+    if(transfer.completed==transfer.bytes) return 1;
+    if(transfer.dma) {
+        spu_transfer_status_t s;
+        if(spu_transfer_get_status(transfer.dma,&s)<0 || s.state==SPU_TRANSFER_QUEUED ||
+           s.state==SPU_TRANSFER_RUNNING || s.callback_pending) return 0;
+        int exact=s.state==SPU_TRANSFER_COMPLETE && !s.result &&
+            s.requested_bytes==transfer.chunk && s.completed_bytes==transfer.chunk;
+        if(spu_transfer_destroy(transfer.dma)<0) return 0;
+        transfer.dma=NULL;
+        if(!exact) return -1;
+        transfer.completed+=transfer.chunk;
+        if(transfer.completed==transfer.bytes) return 1;
+    }
+    if(!transfer.io) {
+        unsigned n=0, first=0;
+        while(transfer.sample<transfer.read.bank.samples && n<BANK_CHUNK) {
+            unsigned i=transfer.sample;
+            if(transfer.spans[i].dest==UINT32_MAX) { ++transfer.sample; continue; }
+            unsigned pos=transfer.spans[i].file+transfer.consumed;
+            if(n && pos!=first+n) break;
+            if(!n) first=pos;
+            unsigned take=transfer.spans[i].bytes-transfer.consumed;
+            if(take>BANK_CHUNK-n) take=BANK_CHUNK-n;
+            n+=take; transfer.consumed+=take;
+            if(transfer.consumed==transfer.spans[i].bytes) {
+                ++transfer.sample; transfer.consumed=0;
+            }
+        }
+        if(!n || n>transfer.bytes-transfer.completed) return -1;
+        transfer.chunk=n;
+        transfer.io=dotr_disc_submit(transfer.read.fd,first,transfer.scratch,n);
+        if(!transfer.io) return -1;
+    }
+    int done=dotr_disc_retire(transfer.io,transfer.chunk);
+    if(!done) return 0;
+    transfer.io=NULL;
+    if(done<0 || spu_memload_async(transfer.bank.base+transfer.completed,transfer.scratch,
+           transfer.chunk,SPU_TRANSFER_DMA,5000,NULL,NULL,&transfer.dma)<0) return -1;
+#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+    if(transfer.bank.base==slots[transfer.slot].base) discard(&slots[transfer.slot]);
+#endif
+    return 0;
+}
+
+static int pump_bank(void) {
+    if(transfer.phase==BANK_META) {
+        int done=dotr_sfx_meta_poll(&transfer.read,transfer.waves);
+        if(done<=0) return done;
+        if(!plan_samples()) return -1;
+    }
+    if(transfer.phase==BANK_SOFTWARE) {
+        int done=read_software();
+        if(done<=0) return done;
+        if(!reserve_bank()) return -1;
+    }
+    return pump_waves();
 }
 
 int dotr_sfx_device_poll(void) {
@@ -438,18 +531,10 @@ int dotr_sfx_device_poll(void) {
         ok=ready>0;
     } else
 #endif
-    if(!transfer.dma) {
-        int disc=dotr_sfx_read_poll(&transfer.read);
-        if(!disc || (disc>0 && upload())) return 0;
-    } else {
-        spu_transfer_status_t s;
-        if(spu_transfer_get_status(transfer.dma,&s)<0 ||
-           s.state==SPU_TRANSFER_QUEUED || s.state==SPU_TRANSFER_RUNNING ||
-           s.callback_pending) return 0;
-        ok=s.state==SPU_TRANSFER_COMPLETE && !s.result &&
-           s.requested_bytes==transfer.bytes && s.completed_bytes==transfer.bytes;
-        if(spu_transfer_destroy(transfer.dma)<0) return 0;
-        transfer.dma=NULL;
+    {
+        int ready=pump_bank();
+        if(!ready) return 0;
+        ok=ready>0;
     }
 #ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
     if(ok && side>=0
@@ -495,10 +580,9 @@ int dotr_sfx_device_poll(void) {
         transfer.bank.published=1;
         slots[transfer.slot]=transfer.bank;
     } else discard(&transfer.bank);
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
-    free(transfer.compact);
-#endif
-    dotr_sfx_read_drop(&transfer.read);
+    free(transfer.scratch);
+    for(unsigned i=0;i<transfer.read.bank.samples;i++) free((void *)transfer.waves[i]);
+    dotr_sfx_meta_close(&transfer.read);
     dotr_audio_phase_sample(ok ? DOTR_AUDIO_BANK_PUBLISHED : DOTR_AUDIO_BANK_FAILED,
                             transfer.slot, 0);
     memset(&transfer,0,sizeof transfer);

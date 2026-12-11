@@ -71,6 +71,23 @@ void SzSound_Init(void) {
     }
 }
 
+#ifdef DOTR_DREAMCAST
+/* Only called at the initial Main_Init barrier, never on mode re-entry.
+ * The ordinary queue still owns the game's subsequent group selection. */
+int dotr_sound_boot_bank(void) {
+#ifdef DOTR_DC_SFX_BANKS
+    extern void thd_sleep(unsigned ms);
+    if(soundState.enabled) {
+        if(!dotr_sfx_device_begin_boot()) return 0;
+        int status;
+        while(!(status=dotr_sfx_device_poll())) thd_sleep(1);
+        return status>0;
+    }
+#endif
+    return 1;
+}
+#endif
+
 typedef struct Flags_002174D0 {
     s8 active : 1;
 } Flags_002174D0;

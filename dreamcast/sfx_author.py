@@ -66,25 +66,61 @@ def encode(blocks, temp, ffmpeg, encoder):
     return encoded
 
 
-def pack(data, temp, ffmpeg, encoder, cache):
-    cues, samples = prepare(data)
+def assemble(cues, samples):
+    """Sector-ready directory and wave area; preserve every cue's bytes and loop."""
+    order = sorted(range(len(samples)), key=lambda i: len(samples[i][0])*2 > 65534)
+    remap = {old: new for new, old in enumerate(order)}
     image = bytearray(32 + 8*len(cues) + 16*len(samples))
-    for i, cue in enumerate(cues):
-        struct.pack_into("<6sH", image, 32+8*i, *cue)
-    for i, (blocks, loop) in enumerate(samples):
-        # Identical encoded source spans decode from identical reset histories.
-        # Reuse host conversion only; policy and residency stay per game bank.
-        key = hashlib.sha256(blocks).digest()
-        if key not in cache:
-            cache[key] = encode(blocks, temp, ffmpeg, encoder)
-        payload = cache[key]
+    for i, (policy, sample) in enumerate(cues):
+        struct.pack_into("<6sH", image, 32+8*i, policy, remap[sample])
+    image.extend(bytes(-len(image) % 2048))
+    for i, old in enumerate(order):
+        payload, loop = samples[old]
         image.extend(bytes(-len(image) % 32))
         struct.pack_into("<4I", image, 32+8*len(cues)+16*i,
                          len(image), len(payload), len(payload)*2, loop)
         image.extend(payload)
-    image.extend(bytes(-len(image) % 32))
-    struct.pack_into("<4sIII", image, 0, b"SFB1", len(image), len(cues), len(samples))
+    image.extend(bytes(-len(image) % 2048))
+    if len(image)>2*1024*1024:
+        raise ValueError("bank exceeds the runtime limit")
+    struct.pack_into("<4sIII", image, 0, b"SFB2", len(image), len(cues), len(samples))
     return image
+
+
+def pack(data, temp, ffmpeg, encoder, cache):
+    cues, samples = prepare(data)
+    encoded = []
+    for blocks, loop in samples:
+        key = hashlib.sha256(blocks).digest()
+        if key not in cache:
+            cache[key] = encode(blocks, temp, ffmpeg, encoder)
+        encoded.append((cache[key], loop))
+    return assemble(cues, encoded)
+
+
+def repack(image):
+    """Upgrade a validated SFB1 without decoding or re-encoding any sample."""
+    if len(image)<32 or len(image)>2*1024*1024:
+        raise ValueError("invalid SFB1 length")
+    magic, total, nc, ns = struct.unpack_from("<4sIII", image)
+    at = 32+8*nc+16*ns
+    if (magic!=b"SFB1" or total!=len(image) or total%32 or any(image[16:32])
+            or not 1<=ns<=nc<=255 or at>total):
+        raise ValueError("invalid SFB1 directory")
+    cues = [struct.unpack_from("<6sH",image,32+i*8) for i in range(nc)]
+    if any(i>=ns for _,i in cues):
+        raise ValueError("invalid SFB1 cue")
+    samples = []
+    for i in range(ns):
+        off,n,frames,loop = struct.unpack_from("<4I",image,32+nc*8+i*16)
+        if (off!=((at+31)&~31) or not n or off+n>total or frames!=2*n or frames%28
+                or (loop!=0xffffffff and (loop>=frames or loop%28))):
+            raise ValueError("invalid SFB1 sample")
+        samples.append((image[off:off+n],loop))
+        at=off+n
+    if ((at+31)&~31)!=total:
+        raise ValueError("invalid SFB1 tail")
+    return assemble(cues,samples)
 
 
 def groups(disc, wanted):
@@ -102,15 +138,42 @@ def groups(disc, wanted):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("iso", type=Path)
+    ap.add_argument("iso", type=Path, help="original disc, or an SFB1 directory with --repack")
     ap.add_argument("fresh_output", type=Path)
     ap.add_argument("--ffmpeg", default="ffmpeg")
-    ap.add_argument("--wav2adpcm", required=True)
+    ap.add_argument("--wav2adpcm")
+    ap.add_argument("--repack", action="store_true", help="reuse existing Yamaha bytes, no encoder needed")
     ap.add_argument("--bank", action="append", help="SYSTEM0, CARD00 or M000..M682 (default all)")
     args = ap.parse_args()
     wanted = set(args.bank or ())
     if wanted - {"SYSTEM0", "CARD00", *(f"M{i:03d}" for i in range(683))}:
         ap.error("unknown bank")
+    if args.repack:
+        inputs = sorted(args.iso.glob("*.SFB"))
+        if wanted:
+            inputs = [p for p in inputs if p.stem in wanted]
+        if not inputs or (wanted and {p.stem for p in inputs}!=wanted):
+            ap.error("missing requested SFB1 input")
+        manifest=args.iso/"manifest.json"
+        pins={row["bank"]:row for row in json.loads(manifest.read_bytes())} if manifest.is_file() else None
+        args.fresh_output.mkdir(parents=True, exist_ok=False)
+        rows=[]
+        for p in inputs:
+            original=p.read_bytes()
+            digest=hashlib.sha256(original).hexdigest()
+            if pins is not None and (p.stem not in pins or
+                    (pins[p.stem]["sha256"],pins[p.stem]["bytes"])!=(digest,len(original))):
+                raise ValueError(f"SFB1 input disagrees with manifest: {p.name}")
+            bank=repack(original)
+            (args.fresh_output/p.name).write_bytes(bank)
+            row=dict(bank=p.stem, bytes=len(bank), source_sfb_sha256=digest, sha256=hashlib.sha256(bank).hexdigest())
+            if pins is not None and "source_sha256" in pins[p.stem]:
+                row["source_sha256"]=pins[p.stem]["source_sha256"]
+            rows.append(row)
+        (args.fresh_output/"manifest.json").write_text(json.dumps(rows,indent=2)+"\n")
+        return
+    if not args.wav2adpcm:
+        ap.error("disc conversion requires --wav2adpcm")
     with args.iso.open("rb") as f:
         disc = Iso(f)
         if hashlib.sha1(disc.read(*disc.find("SLUS_205.15"))).hexdigest() != "bee9fc13d12ab2818822d905d820320fc6427f23":

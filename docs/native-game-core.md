@@ -16,7 +16,11 @@ The RH2 registry reads the eight original texture archives by disc-relative path
 
 Sector-ready texture extents can go directly from GD-ROM to their reserved VRAM range. When the final texels are in main RAM (for example, a composed card face), the native uploader uses checked, blocking PVR DMA. The source, destination, offset and byte count must be 32-byte aligned. Transfer completion releases the source; the render ticket still governs reuse of the sampled texture.
 
-Sound-bank metadata stays on the SH-4. The prepared Yamaha ADPCM payload goes to AICA wave RAM by asynchronous G2 DMA. A bank stays unpublished until the exact byte count completes and the request retires; a refused transfer does not fall back to a CPU copy. This is distinct from ADX music, which still needs decoding.
+For SFB2 sound banks, cold startup reads the SYSTEM0 cue directory and any samples required by software voices, then sends the contiguous hardware waveform region directly from GD-ROM to AICA before starting media playback. The file descriptor must describe a contiguous, non-interleaved ISO extent. The game publishes cues only after the transfer and any software-ring preparation retire. A rejected direct load fails startup; it does not publish or silently retry through the BIOS.
+
+During playback, bank swaps use one reusable, at-most-32-KiB buffer between asynchronous disc reads and G2 DMA. No new read can overwrite it before the preceding DMA retires. SFB1 discs use this bounded route even at startup. The separately owned long-effect sources are retained only when their software voices require them. ADX decoding and music ownership are unchanged.
+
+The SFX cooker writes SFB2. To upgrade previously cooked files without re-encoding, run `python3 dreamcast/sfx_author.py --repack OLD_SFB_DIR NEW_SFB_DIR` and stage the resulting banks under `/cd/SFX` with their new lengths and hashes. Keep old discs paired with their original manifests. Run `sh dreamcast/tests/check_sfx_wave_dma.sh /absolute/path/to/banks` for the pooled SH-4 transport fixture.
 
 ## Remaining boundaries
 

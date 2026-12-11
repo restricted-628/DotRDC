@@ -17,6 +17,7 @@
 
 enum { IMAGE_BYTES=128, PAYLOAD_AT=96, PAYLOAD_BYTES=32 };
 static u8 image[IMAGE_BYTES];
+static _Alignas(32) u8 scratch[PAYLOAD_BYTES];
 static struct dotr_device_sample metadata[5];
 static spu_transfer_status_t dma_status;
 static int dma, uploads, releases, drops, reserved, epoch, commands, stop_posts;
@@ -47,7 +48,8 @@ void *calloc(size_t n, size_t size) {
     __builtin_memset(metadata,0,sizeof(metadata));
     return metadata;
 }
-void free(void *p) { if(p) ++releases; }
+void *aligned_alloc(size_t alignment,size_t bytes) { check(alignment==32 && bytes==sizeof scratch); return scratch; }
+void free(void *p) { if(p && p!=scratch) ++releases; }
 uint32_t snd_mem_malloc(size_t bytes) {
 #ifdef DOTR_TEST_BANK_REUSE
     check(bytes==174816 && !uploads && !dma);
@@ -64,27 +66,34 @@ void snd_mem_free(uint32_t address) {
     ++ram_frees;
 #endif
 }
-int dotr_sfx_read_begin(struct dotr_sfx_read *r, unsigned slot, unsigned member) {
+int dotr_sfx_meta_begin(struct dotr_sfx_read *r, unsigned slot, unsigned member) {
     check(slot==read_slot && member==read_member && !r->storage);
     r->storage=image;
     r->bytes=sizeof(image);
     return 1;
 }
-int dotr_sfx_read_poll(struct dotr_sfx_read *r) {
-    return dotr_sfx_bank_open(&r->bank,r->storage,r->bytes);
+int dotr_sfx_meta_poll(struct dotr_sfx_read *r,const uint8_t *const *waves) {
+    return dotr_sfx_bank_directory(&r->bank,r->storage,PAYLOAD_AT,r->bytes,waves);
 }
-int dotr_sfx_read_drop(struct dotr_sfx_read *r) {
+void dotr_sfx_meta_close(struct dotr_sfx_read *r) {
     check(!dma);
     ++drops;
     *r=(struct dotr_sfx_read){0};
-    return 1;
+}
+void *dotr_disc_submit(int fd,unsigned offset,void *dst,unsigned bytes) {
+    check(!fd && offset==PAYLOAD_AT && dst==scratch && bytes==sizeof scratch);
+    __builtin_memcpy(dst,image+offset,bytes); return scratch;
+}
+int dotr_disc_retire(void *req,unsigned bytes) {check(req==scratch && bytes==sizeof scratch);return 1;}
+int dotr_disc_load_wave(int fd,unsigned file,unsigned off,unsigned n,unsigned *out) {
+    (void)fd;(void)file;(void)off;(void)n;(void)out;check(0);return 0;
 }
 
 int spu_memload_async(uintptr_t dest, const void *src, size_t size,
     spu_transfer_method_t method, uint32_t timeout,
     void (*callback)(spu_transfer_request_t *, const spu_transfer_status_t *, void *),
     void *context, spu_transfer_request_t **out) {
-    check(dest==0x30000 && src==image+PAYLOAD_AT && size==PAYLOAD_BYTES &&
+    check(dest==0x30000 && src==scratch && size==PAYLOAD_BYTES &&
           method==SPU_TRANSFER_DMA && timeout && !callback && !context && !dma);
     dma=1;
 #ifdef DOTR_TEST_BANK_REUSE

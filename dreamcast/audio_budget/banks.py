@@ -10,16 +10,29 @@ import struct
 def measure(path, expected):
     with path.open("rb") as stream:
         magic, total, cues, samples = struct.unpack("<4sIII", stream.read(16))
+        if not 1<=samples<=cues<=255:
+            raise ValueError(f"invalid SFB counts: {path.name}")
+        stream.seek(32+8*cues)
+        spans=list(struct.iter_unpack("<4I", stream.read(16*samples)))
         stream.seek(0)
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     if (expected["bytes"], expected["sha256"]) != (total, digest):
         raise ValueError(f"SFB does not match the authoring manifest: {path.name}")
-    start = (32 + 8 * cues + 16 * samples + 31) & ~31
-    if magic != b"SFB1" or total != path.stat().st_size or total % 32 or start >= total:
+    alignment = 2048 if magic == b"SFB2" else 32
+    start = (32 + 8 * cues + 16 * samples + alignment-1) & -alignment
+    if magic not in (b"SFB1", b"SFB2") or total != path.stat().st_size or total % alignment or start >= total:
         raise ValueError(f"invalid SFB size or header: {path.name}")
+    if len(spans)!=samples or any(n>total or off>total-n or frames!=2*n for off,n,frames,_ in spans):
+        raise ValueError(f"invalid SFB spans: {path.name}")
+    directory=(32+8*cues+16*samples+31)&~31
+    software=sum((n+31)&~31 for _,n,f,_ in spans if f>65534)
     return {
         "file": path.name,
-        "staging": total,
+        "file_bytes": total,
+        # Conservative live bound: software owners may select fewer long cues.
+        # Does not include fixed worker state or the installed software cache.
+        "staging": directory+min(32768,total-start)+software,
+        "cold_sfb2_staging_bound": directory+software if magic==b"SFB2" else None,
         "aram": total - start,
         # 3 uint32_t values, uint8_t[6], and two trailing pad bytes on SH-4.
         "main_metadata": 20 * cues,

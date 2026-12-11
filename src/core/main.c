@@ -7,6 +7,7 @@
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
 #include "dreamcast/file_disc.h"
+#include "dreamcast/sound_transition.h"
 #ifdef DOTR_DATA_AFS
 #include "dreamcast/data_afs.h"
 #endif
@@ -129,6 +130,9 @@ s32 Main_Init(void) {
     SzPad_Init();
 #endif
     SzSound_Init();
+#ifdef DOTR_DREAMCAST
+    if(!dotr_sound_boot_bank()) return 0;
+#endif
     SzModel_Init();
     SzView_Init();
     SzFade_Init();

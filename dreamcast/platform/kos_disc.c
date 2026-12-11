@@ -1,7 +1,9 @@
-/* DotRDC's /cd transport. Original LBAs are translated by szfile before
- * reaching this boundary. This file only ever submits a file-backed read. */
+/* DotRDC's /cd transport. Physical wave DMA uses the open ISO extent,
+ * never a sector number from the original game. */
 #include <dc/fs_iso9660.h>
 #include <dc/cdrom.h>
+#include <dc/gdrom_direct.h>
+#include <dc/sound/sound.h>
 #include <kos/fs.h>
 #include <arch/timer.h>
 #include <fcntl.h>
@@ -94,6 +96,32 @@ int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsi
     return fs_close(fd) == 0 && got == bytes;
 }
 void dotr_disc_close(int fd) { fs_close(fd); }
+
+int dotr_disc_load_wave(int fd,unsigned file_bytes,unsigned offset,unsigned bytes,unsigned *out) {
+    iso9660_file_info_t f,after;
+    gdrom_direct_probe_result_t probe;
+    if(!out || !bytes || ((offset|bytes|file_bytes)&2047u) || offset>file_bytes ||
+       bytes>file_bytes-offset || fs_iso9660_get_backend()!=FS_ISO9660_BACKEND_DIRECT ||
+       fs_iso9660_get_file_info(fd,&f)<0 || f.size!=file_bytes ||
+       f.sector_count!=file_bytes/2048u || !f.extent_lba ||
+       (uint64_t)f.extent_lba+150!=f.extent_fad ||
+       (uint64_t)f.extent_fad+f.sector_count-1>UINT32_MAX ||
+       (f.flags&(ISO9660_FILE_DIRECTORY|ISO9660_FILE_MULTI_EXTENT)) ||
+       f.ext_attr_length || f.file_unit_size || f.interleave_gap) return 0;
+    if(gdrom_direct_probe(&probe,500)<0 || !probe.status_valid || probe.result!=ERR_OK) return 0;
+    gdrom_direct_sector_type_t mode=probe.status.disc_type==CD_CDROM_XA ||
+        probe.status.disc_type==CD_CDI ? GDROM_DIRECT_SECTOR_MODE2_FORM1 : GDROM_DIRECT_SECTOR_MODE1;
+    uint32_t base;
+    if(gdrom_direct_load_aica(&base,f.extent_fad+offset/2048u,bytes/2048u,mode,500,NULL)<0)
+        return 0;
+    if(fs_iso9660_get_file_info(fd,&after)<0 || after.extent_fad!=f.extent_fad ||
+       after.size!=f.size || after.flags!=f.flags || after.sector_count!=f.sector_count ||
+       after.ext_attr_length || after.file_unit_size || after.interleave_gap) {
+        snd_mem_free(base); return 0;
+    }
+    *out=base;
+    return 1;
+}
 unsigned dotr_disc_time_us(void) { return (unsigned)timer_us_gettime64(); }
 void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes) {
     if (fs_seek(fd, offset, SEEK_SET) != (off_t)offset) return NULL;
