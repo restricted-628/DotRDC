@@ -118,7 +118,7 @@ geometry and projection results and checks each original entry's timing,
 per-triangle short-circuit rejection, colors, order and truncated mean depth.
 It does not compare rendered output, verify retail assets, or run SH-4 code.
 
-### B540 battle disc (comparison build)
+### B272 battle sprites and model-effect textures
 
 B272's `DOTR_B272_NATIVE_SPRITE` branch captures all three spark handlers
 as model-texture sprites, with the original rotations, UV flips and depth
@@ -127,6 +127,21 @@ with the selected KOS_BASE. This is not a battle-mode selector: the presenter
 still needs the attacking model's category-five textures 0 and 1 (registered
 by SzModel), and must keep them through the matching rendered frame. The
 category-four initialization request is not a substitute for these images.
+
+Run `python3 dreamcast/graphics/tools/cook_battle_textures.py <usa.iso> <new-private-dir>`
+to produce the shared battle texture pack. Verify it with
+`python3 dreamcast/graphics/tools/check_battle_textures.py <usa.iso> <private-dir>`.
+The range map binds the attacking physical model and effect-texture slot, never
+the B-module number. It covers 1,618 bindings in 683 model records: 234 distinct
+source images, with texture and palette payloads stored separately and shared by
+digest. Each transfer is sector-aligned, at most 32 KiB, and carries its own
+logical length and hash. The complete 5,298,176 bytes are disc storage, not a
+VRAM reservation. Load only needed slots; keep PAL8 banks and sampled surfaces
+until render retirement. Preserve the distinction between the authored rectangle,
+uploaded pixels, sampler period and padded PowerVR backing. This tool neither
+selects a scene nor reserves a palette bank. Keep the generated pack private.
+
+### B540 battle disc (comparison build)
 
 With `DOTR_B540_NATIVE_SPOT` on the Dreamcast B540 member, its additive disc
 records a native PowerVR run instead of constructing 36 immediate triangles.
