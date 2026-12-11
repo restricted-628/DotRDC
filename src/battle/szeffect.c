@@ -13,8 +13,7 @@ extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
 #include "dreamcast/effect_entry.h"
 #ifdef DOTR_SECTL_AFS
 #include "dreamcast/file_disc.h"
-#include "sha256.h"
-#include "sectl_afs.generated.h"
+#include "dreamcast/sectl_archive.h"
 #endif
 #ifdef DOTR_DCO_STOCK_PILOT
 #include "dreamcast/campaign_effect_draw.h"
@@ -37,24 +36,13 @@ static u8 bCachePos;
 static struct { void *request; u8 discarded; } reads[32];
 #ifdef DOTR_SECTL_AFS
 static void *queue_sectl(unsigned card, unsigned slot) {
-    if (card >= SECTL_CARDS)
+    unsigned offset, bytes;
+    if (!dotr_sectl_member(card, &offset, &bytes))
         return NULL;
-    return dotr_file_queue_named_range(sectl_name, SECTL_FILE_BYTES,
-        (unsigned)sectl_sector[card] * SECTL_RECORD_BYTES, SECTL_RECORD_BYTES,
+    return dotr_file_queue_named_range(dotr_sectl_path, dotr_sectl_file_bytes, offset, bytes,
         0xC00, lSzEffect_LoadSECtlCB, slot);
 }
 
-static int verify_sectl(unsigned card, const void *buffer, unsigned offset, unsigned bytes) {
-    if (card >= SECTL_CARDS || !buffer || bytes != SECTL_RECORD_BYTES ||
-        offset != (unsigned)sectl_sector[card] * SECTL_RECORD_BYTES)
-        return 0;
-    ovl_sha256_t hash;
-    unsigned char actual[32];
-    ovl_sha256_init(&hash);
-    ovl_sha256_update(&hash, buffer, bytes);
-    ovl_sha256_final(&hash, actual);
-    return __builtin_memcmp(actual, sectl_digest[sectl_digest_id[card]], sizeof(actual)) == 0;
-}
 #endif
 static void *work_for_slot(s32 group,s32 slot) {
     return group==1 ? dotr_campaign_work : dotr_slot_work+(u32)slot*0x8000;
@@ -501,7 +489,7 @@ void lSzEffect_LoadSECtlCB(void *request, s32 ok) {
        SzFile frees failed requests; only a successful read transfers a buffer. */
     const Entry_001F3910 *key = &MODULES_AS(Entry_001F3910)[input->index];
     if (!ok || key->kind != 0 || entry->state != 1 ||
-        !verify_sectl(key->card, (const void *)input->value, input->offset & 0x7fffffffu,
+        !dotr_sectl_verify(key->card, (const void *)input->value, input->offset & 0x7fffffffu,
                      input->length & 0x7fffffffu)) {
         if (ok && input->value) SzMem_Free(input->value);
         entry->value = 0;

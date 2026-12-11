@@ -42,6 +42,20 @@ int dotr_disc_open(const char *name) {
 }
 
 int dotr_disc_size(int fd) { return fs_total(fd); }
+int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsigned bytes) {
+    if (!dst || !bytes || bytes > file_bytes) return 0;
+    int fd = dotr_disc_open(name);
+    if (fd < 0) return 0;
+    unsigned got = 0;
+    if (fs_total(fd) == file_bytes) {
+        while (got < bytes) {
+            ssize_t n = fs_read(fd, (unsigned char *)dst + got, bytes - got);
+            if (n <= 0 || (size_t)n > bytes - got) break;
+            got += (unsigned)n;
+        }
+    }
+    return fs_close(fd) == 0 && got == bytes;
+}
 void dotr_disc_close(int fd) { fs_close(fd); }
 unsigned dotr_disc_time_us(void) { return (unsigned)timer_us_gettime64(); }
 void *dotr_disc_submit(int fd, unsigned offset, void *dst, unsigned bytes) {

@@ -257,6 +257,10 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),
                 *native_libraries,'-lm','-Wl,--end-group'],
                 cwd=ROOT,env=link_env,stdout=log,stderr=subprocess.STDOUT).returncode
+        if report.get('sectl_afs') and status == 0:
+            symbols = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
+            if not {'_dotr_sectl_mount', '_dotr_sectl_member', '_kosdec_afs_open', '_kosdec_afs_get'} <= symbols:
+                raise ValueError('SECTL selection requires live libAFS directory and ordinal lookup')
         if movie and status == 0:
             names = {line.split()[-1] for line in run([tool('nm'), '--defined-only', image]).splitlines()
                      if line.strip()}

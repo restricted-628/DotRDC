@@ -202,11 +202,18 @@ def run():
             first_practice=args.first_practice_assets, practice_effect_assets=args.practice_effect_assets,
             retail_elf=args.effect_elf)
         if args.sectl_afs:
-            from effects.sectl_afs import emit as emit_sectl
+            from effects.sectl_afs import emit as emit_sectl, build_reader
             generated_sectl = dest / "sectl_afs.generated.h"
             sectl = emit_sectl(args.sectl_afs, generated_sectl)
+            reader, libafs = build_reader(ROOT, args.kos_base, cc, dest)
+            native_scene["objects"].append(reader.name)
+            native_scene["archives"][str(libafs)] = hashlib.sha256(libafs.read_bytes()).hexdigest()
+            for name in ("Makefile", "src/afs.c", "include/kosdec/afs.h"):
+                rel = "addons/libkosdec/libAFS/" + name
+                native_scene["sdk_sha256"][rel] = hashlib.sha256((args.kos_base / rel).read_bytes()).hexdigest()
             native_scene["disc_asset_sha256"][sectl["path"]] = sectl["sha256"]
-            native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl))
+            native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl,
+                                   ROOT / "dreamcast/storage/sectl_archive.c", reader))
         backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
         backends += (("kos_bgm",) if music else ()) + (("kos_movie",) if movie else ()) + media_workers
         for backend in backends:
@@ -304,9 +311,8 @@ def run():
         if args.vmu_file_picker and path.as_posix() in (
                 "src/game/szgame.c", "src/campaign/taku_camp_act.c", "src/core/main.c"):
             flags.append("-DDOTR_DC_VMU_FILE_PICKER")
-        if sectl and path.as_posix() in ("src/battle/szeffect.c", "src/system/szfile.c"):
-            flags.extend(("-DDOTR_SECTL_AFS", "-I" + str(dest),
-                          "-I" + str(args.kos_base / "addons/libkosoverlay")))
+        if sectl and path.as_posix() in ("src/battle/szeffect.c", "src/system/szfile.c", "src/core/main.c"):
+            flags.append("-DDOTR_SECTL_AFS")
         sound_unit = path.parts[1] == "sound" or path.as_posix() == "src/sdk/dreamcast/sound_work.c"
         if args.kos_base and sound_unit:
             flags.extend(("-DDOTR_DC_SFX_BANKS","-DDOTR_DC_SFX_VOICES"))

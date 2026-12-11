@@ -3,12 +3,29 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import subprocess
 
 NAME = "SOUND/CARD/SECTL.AFS"
 SHA256 = "b9eff50c61f75faa6f701c0d5a012fe5801798bb0665d87805ee7af94cc7de60"
 FILE_BYTES = 2056192
 CARDS = 1000
 SECTOR = 2048
+
+
+def build_reader(root, sdk, cc, dest):
+    """Build the SDK add-on privately, never from a host or ambient SDK archive."""
+    afs = sdk.resolve() / "addons/libkosdec/libAFS"
+    flags = ["-ml", "-m4-single", "-Os", "-ffunction-sections", "-fdata-sections"]
+    obj = dest / "sectl_archive.o"
+    build = dest / "kosdec-afs"
+    ar = subprocess.check_output([cc, "-print-prog-name=ar"], text=True).strip()
+    subprocess.run(["make", "-C", afs, "sh4", f"BUILD={build}", f"SH_CC={cc}",
+                    f"SH_AR={ar}", "SH_CFLAGS=" + " ".join(flags)], check=True)
+    subprocess.run([cc, *flags, "-std=gnu17", "-I" + str(afs / "include"),
+                    "-I" + str(sdk.resolve() / "addons/libkosoverlay"),
+                    "-I" + str(root / "include"), "-I" + str(dest), "-c",
+                    root / "dreamcast/storage/sectl_archive.c", "-o", obj], check=True)
+    return obj, build / "sh4/libAFS.a"
 
 
 def emit(archive, output):
@@ -29,17 +46,20 @@ def emit(archive, output):
         idx = hashes.setdefault(digest, len(hashes))
         if idx > 255:
             raise ValueError("SECTL digest index exceeds its packed representation")
-        rows.append((offset // SECTOR, idx))
+        rows.append(idx)
+    prefix = min(occupied)
+    if prefix != 8192:
+        raise ValueError("unexpected SECTL directory footprint")
     lines = [
         "/* Generated from the verified SECTL.AFS directory. Do not edit. */",
         f"enum {{ SECTL_FILE_BYTES = {FILE_BYTES}, SECTL_CARDS = {CARDS}, SECTL_RECORD_BYTES = {SECTOR} }};",
-        f'static const char sectl_name[] = "{NAME}";',
-        "static const unsigned short sectl_sector[SECTL_CARDS] = {",
+        f'const char dotr_sectl_path[] = "{NAME}";',
+        f"enum {{ SECTL_DIRECTORY_BYTES = {prefix} }};",
+        "static const unsigned char sectl_directory_digest[32] = {"
+        + ", ".join(f"0x{b:02x}" for b in hashlib.sha256(data[:prefix]).digest()) + "};",
+        "static const unsigned char sectl_digest_id[SECTL_CARDS] = {",
     ]
-    lines.extend("    " + ", ".join(str(s) for s, _ in rows[i:i + 16]) + ","
-                 for i in range(0, CARDS, 16))
-    lines += ["};", "static const unsigned char sectl_digest_id[SECTL_CARDS] = {"]
-    lines.extend("    " + ", ".join(str(k) for _, k in rows[i:i + 24]) + ","
+    lines.extend("    " + ", ".join(str(k) for k in rows[i:i + 24]) + ","
                  for i in range(0, CARDS, 24))
     lines += ["};", "static const unsigned char sectl_digest[][32] = {"]
     lines.extend("    {" + ", ".join(f"0x{b:02x}" for b in digest) + "}," for digest in hashes)

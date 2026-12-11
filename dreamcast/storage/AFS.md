@@ -34,6 +34,19 @@ prove every game request has been converted.
 
 ## Runtime cutover
 
+With `--sectl-afs`, startup authenticates the four directory sectors of
+`SOUND/CARD/SECTL.AFS` before starting sound. libAFS opens that directory
+and resolves each card ID; the existing named-sector queue reads the selected
+2 KiB record and checks its per-card digest before publication. There is no
+generated sector table or MRG fallback in this profile. Other archives are
+not implicitly converted by this switch.
+
+To verify all 1,000 cue IDs and the failure paths against the selected archive:
+
+```sh
+python3 -B dreamcast/storage/tests/check_sectl_archive.py "$KOS_BASE" /local/staged/SOUND/CARD/SECTL.AFS
+```
+
 Generate bindings from verified manifests: original request identity to the
 new named AFS and exact member/range. Do not reuse an original MRG byte offset
 as an AFS offset or mechanically rename a legacy read. Load only the selected
