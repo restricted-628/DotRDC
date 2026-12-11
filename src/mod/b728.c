@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
+#include "dreamcast/effect_billboard.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 struct Game_b728_01E04270;
 static void func_01E04270_b728(struct Game_b728_01E04270 *g);
@@ -273,6 +276,9 @@ static s32 func_01E003D0_b728(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
     }
     func_01E00080_b728((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&s->color);
     func_00104DC0(&pkt, s);
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
+#include "dreamcast/effect_billboard_single.inc"
+#else
     if (func_00104520(s->flags, 5) == 0) {
         if (func_00104520(s->flags, 0) != 0) {
             if (s->w > s->h) {
@@ -352,6 +358,7 @@ static s32 func_01E003D0_b728(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
             p->flags |= 0x800000;
         }
     }
+#endif
     if (func_00104520(s->flags, 0x18) != 0) {
         func_00208700(&pkt, p->texture, 0);
     } else {
@@ -460,6 +467,10 @@ static s32 func_01E00C60_b728(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
     }
     func_01E00080_b728((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&e->color);
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
+    dotr_billboard_shape_t shape;
+    int shape_ready=0;
+#endif
     for (i = 0; i < e->count; i++) {
         if (e->cur != e->angle) {
             if (func_00104520(e->flags, 0x1F) != 0) {
@@ -499,6 +510,9 @@ static s32 func_01E00C60_b728(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             continue;
         }
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
+#include "dreamcast/effect_billboard_particle.inc"
+#else
         if (func_00104520(e->flags, 0) != 0) {
             if (e->w > e->h) {
                 kx = 1.0f;
@@ -571,6 +585,7 @@ static s32 func_01E00C60_b728(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
                 e->flags |= 0x800000;
             }
         }
+#endif
         if (func_00104520(e->flags, 0x18) != 0) {
             func_00208700(&pkt, e->texture, 0);
         } else {

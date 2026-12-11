@@ -75,6 +75,13 @@ plus a 368-fragment card span, not live game memory or timing.
 All 733 remaining entries had direct legacy submissions in the last catalog
 audit. B272's sprite capture and B540's trail are partial, not completed ports.
 
+The shared billboard projector handles 18 single-sprite and 48 particle-emitter
+routines in 57 open members. It transforms four corners against the explicit
+camera matrix and reuses a rotated emitter’s offsets across visible particles.
+It does not own their texture, blend, draw order or final submission. Test the
+actual wrappers together with `python3 dreamcast/tests/check_billboard_batch.py
+BUILD/entries` (set `KOS_BASE` and put the selected SH-4 tools on `PATH`).
+
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all
 762 dispositions. Maintain this sign-off separately from link and runtime
 results. When a member closes, update its disposition and this count together.

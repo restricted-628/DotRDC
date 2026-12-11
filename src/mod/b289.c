@@ -1,4 +1,7 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
+#include "dreamcast/effect_billboard.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_spot_projection.h"
 #endif
@@ -387,6 +390,9 @@ static s32 func_01E00910_b289(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
     }
     func_01E00080_b289((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&s->color);
     func_00104DC0(&pkt, s);
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
+#include "dreamcast/effect_billboard_single.inc"
+#else
     if (func_00104520(s->flags, 5) == 0) {
         if (func_00104520(s->flags, 0) != 0) {
             if (s->w > s->h) {
@@ -466,6 +472,7 @@ static s32 func_01E00910_b289(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
             p->flags |= 0x800000;
         }
     }
+#endif
     if (func_00104520(s->flags, 0x18) != 0) {
         func_00208700(&pkt, p->texture, 0);
     } else {

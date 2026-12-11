@@ -2,6 +2,8 @@
  * -1 -> 0 transition in the same tick, not against the old life field. */
 #include "mod/b013.c"
 #include "dreamcast/projected_xyz.h"
+#include "dreamcast/geom_transform.h"
+#include "../../src/render/effect_billboard.inc"
 
 static unsigned checks, errors, projections, draws, random_calls;
 #define CHECK(e) do { ++checks; if (!(e)) ++errors; } while(0)
@@ -13,6 +15,19 @@ s32 func_00205440(void *point, void *matrix, void *out, f32 *w) {
     *w=p->z;
     ++projections;
     return 1;
+}
+/* Model the same projector as the scalar stub above at the four-vector
+ * matrix boundary. Count the actual points; invisible particles stay out. */
+void dotr_geom_transform_batch(void *out, const void *view, const void *src, int n) {
+    (void)view;
+    float (*to)[4]=out;
+    const float (*from)[4]=src;
+    CHECK(n==4);
+    for(int i=0;i<n;++i) {
+        float x=from[i][0],y=from[i][1],w=from[i][2];
+        to[i][0]=(100+x)*w/16; to[i][1]=(100+y)*w/16;
+        to[i][2]=123*w; to[i][3]=w; ++projections;
+    }
 }
 s32 ExAssignAlpha(void *p,s64 a) { (void)p; (void)a; return 1; }
 s32 ExAssignClamp(void *p,s64 a) { (void)p; (void)a; return 1; }

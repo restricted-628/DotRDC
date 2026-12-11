@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/geom_transform.h"
+#include "effect_billboard.inc"
 #include "dreamcast/projected_xyz.h"
 #include "dreamcast/overlay_projection_work.h"
 _Alignas(16) dotr_overlay_projection_work_t dotr_overlay_projection_work;
