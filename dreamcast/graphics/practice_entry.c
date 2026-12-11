@@ -129,11 +129,11 @@ typedef struct {
     unsigned terrain_invocations, reveal_invocations;
     dotr_practice_c513_t terrain;
 #endif
+#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+    dotr_practice_afterimage_t afterimage;
+#endif
     union {
         dotr_practice_c604_numeral_t c604;
-#ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
-        dotr_practice_afterimage_t afterimage;
-#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
         dotr_practice_marker_t marker;
 #endif
@@ -236,8 +236,22 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
 #endif
     int status;
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
-    if(card == 538 || card == 615) {
-        status = dotr_practice_afterimage_begin(&frame->capture.afterimage, frame->cards, frame->span->bytes);
+    if(card == 538 || card == 615
+#if defined(DOTR_DREAMCAST_PRACTICE_FLAMES) && defined(DOTR_DREAMCAST_PRACTICE_C557)
+       || card == 540
+#endif
+    ) {
+        /* The card anchor is inserted after the particles at key zero and
+         * replays first. Remember this offset before recording any particles. */
+        status = dotr_practice_afterimage_begin(&frame->afterimage, frame->cards, frame->span->bytes);
+#if defined(DOTR_DREAMCAST_PRACTICE_FLAMES) && defined(DOTR_DREAMCAST_PRACTICE_C557)
+        if(!status && card == 540) {
+            status = dotr_practice_c557_begin(&frame->capture.c557, &room.leader_hit,
+                                              frame->span, frame->x, frame->y);
+            if(status < 0)
+                return dotr_practice_afterimage_finish(&frame->afterimage, status);
+        }
+#endif
         if(!status) {
             frame->active_card = frame->single_card = card;
             frame->slot = slot;
@@ -341,8 +355,14 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     card = frame->active_card;
     frame->active_card = 0;
 #ifdef DOTR_DREAMCAST_PRACTICE_AFTERIMAGES
+#if defined(DOTR_DREAMCAST_PRACTICE_FLAMES) && defined(DOTR_DREAMCAST_PRACTICE_C557)
+    if(card == 540) {
+        const int particles = dotr_practice_c557_finish(&frame->capture.c557, invoke_status);
+        return dotr_practice_afterimage_finish(&frame->afterimage, particles);
+    }
+#endif
     if(card == 538 || card == 615)
-        return dotr_practice_afterimage_finish(&frame->capture.afterimage, invoke_status);
+        return dotr_practice_afterimage_finish(&frame->afterimage, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
     if(card >= 606 && card <= 608)

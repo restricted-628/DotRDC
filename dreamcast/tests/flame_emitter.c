@@ -37,13 +37,15 @@ void ExSortPrim(void *raw, int ot, int order) {
     if(submitted >= 16) return;
     dotr_c557_draw_t *d = &expected[submitted++];
     d->r=p->v[0].r; d->g=p->v[0].g; d->b=p->v[0].b; d->gain=p->v[0].a;
-    d->order=order; d->cell=(p->v[0].st >> 24) & 255;
+    d->order=order;
+    const unsigned u=(p->v[0].st >> 4) & 1023, v=(p->v[0].st >> 20) & 1023;
+    d->cell = TEST_FLAGS == 0x81083 ? (u-128)/32+4*((v-192)/32) : v/16;
     for(unsigned j=0; j<4; ++j) {
         d->x[j]=p->v[j].x; d->y[j]=p->v[j].y; d->w[j]=observed_w[j];
     }
 }
 void dotr_practice_c557_draw(enum dotr_c557_kind kind, const dotr_c557_draw_t *d) {
-    CHECK(kind == DOTR_C557_FLAME_ADD && d && next < submitted);
+    CHECK(kind == (TEST_FLAGS == 0x81083 ? DOTR_C557_FLAME_OVER : DOTR_C557_FLAME_ADD) && d && next < submitted);
     if(d && next < submitted) {
         const dotr_c557_draw_t *e=&expected[next++];
         CHECK(d->r==e->r && d->g==e->g && d->b==e->b && d->gain==e->gain);
@@ -59,6 +61,9 @@ int main(void) {
     e->w=e->h=16; e->color=(Src_b001_01E00A30){64,80,96,112};
     s16 *rect=(void *)(reference+0x20);
     rect[4]=240; rect[6]=rect[7]=256;
+    if(TEST_FLAGS == 0x81083) {
+        rect[2]=rect[3]=32; rect[4]=128; rect[5]=192; rect[6]=128;
+    }
     s16 *range=(void *)(reference+0x136);
     range[0]=10; range[1]=20; range[3]=1; range[4]=7; range[5]=8;
     for(int i=0; i<e->count; ++i) {

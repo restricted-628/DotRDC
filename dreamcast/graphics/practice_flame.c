@@ -26,13 +26,18 @@ _Static_assert(offsetof(flame_state_t, points) == 0x30 &&
                offsetof(flame_state_t, count) == 0x130 &&
                offsetof(flame_state_t, rewind) == 0x140, "authored emitter work offsets");
 
-/* Vertical 16x16 cells. Sample before the clock advances; the timer after
+/* Sample before the clock advances; the timer after
  * advancing determines visibility. Respawn X then Y on exactly the original
  * tick: these draws consume the same RNG as game logic. */
 static unsigned step_cell(flame_state_t *s, flame_point_t *p) {
     const unsigned cell = (unsigned)p->cell;
-    s->u = s->base_u;
-    s->v = s->base_v + (int)cell * 16;
+    if(s->flags & 2) {
+        s->u = s->base_u + (int)(cell % 4) * 32;
+        s->v = s->base_v + (int)(cell / 4) * 32;
+    } else {
+        s->u = s->base_u;
+        s->v = s->base_v + (int)cell * 16;
+    }
     if(++p->timer > s->delay) {
         p->timer = 0;
         if(++p->cell > s->last) {
@@ -54,9 +59,12 @@ static unsigned step_cell(flame_state_t *s, flame_point_t *p) {
 
 void dotr_practice_flame_emit(void *emitter, void *view, const float velocity[3]) {
     flame_state_t *s = emitter;
-    if(!s || !view || !velocity || (s->flags != 0x81 && s->flags != 0x85) ||
-       s->count < 0 || s->count > 16 || s->width != 16 || s->height != 16 ||
-       s->base_u != 240 || s->base_v || s->atlas_w != 256 || s->atlas_h != 256 ||
+    const int over = s && s->flags == 0x81083;
+    const unsigned kind = over ? DOTR_C557_FLAME_OVER : DOTR_C557_FLAME_ADD;
+    if(!s || !view || !velocity || (!over && s->flags != 0x81 && s->flags != 0x85) ||
+       s->count < 0 || s->count > 16 || s->width != (over ? 32 : 16) || s->height != s->width ||
+       s->base_u != (over ? 128 : 240) || s->base_v != (over ? 192 : 0) ||
+       s->atlas_w != (over ? 128 : 256) || s->atlas_h != 256 ||
        s->last != 7 || s->rewind != 8) {
         dotr_practice_c557_draw(DOTR_C557_FLAME_ADD, NULL);
         return;
@@ -88,8 +96,8 @@ void dotr_practice_flame_emit(void *emitter, void *view, const float velocity[3]
             }
         }
         if(visible == 15) {
-            q.order = func_001A23B0((q.w[0]+q.w[1]+q.w[2]+q.w[3]) / 4.0f);
-            dotr_practice_c557_draw(DOTR_C557_FLAME_ADD, &q);
+            q.order = over ? 0 : func_001A23B0((q.w[0]+q.w[1]+q.w[2]+q.w[3]) / 4.0f);
+            dotr_practice_c557_draw(kind, &q);
         }
     }
     if(s->count)

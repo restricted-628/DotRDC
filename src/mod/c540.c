@@ -1,4 +1,9 @@
 #include "common.h"
+#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C540_NATIVE)
+#define DOTR_NATIVE_C540
+#include "dreamcast/afterimage_draw.h"
+#include "dreamcast/flame_emitter.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -142,12 +147,17 @@ static s32 func_01E00330_c540(void *arg0, s32 arg1, f32 *arg2) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = arg1;
     }
+#ifdef DOTR_NATIVE_C540
+    dotr_practice_afterimage_bind(result ? (const void *)object->field90 : NULL, object);
+    dotr_practice_afterimage_card(object, 0xffffff);
+#else
     if (result != 0) {
         func_001DA7A0(object->field90, (s32) object);
     } else {
         func_001DA7A0(0, (s32) object);
     }
     func_001DBCF0((s32) object);
+#endif
     return 0;
 }
 
@@ -219,6 +229,11 @@ static s32 func_01E00440_c540(Obj_c536_01E00440 *o, s32 alpha, s32 n, Hist_c536_
                 copy.prims[j].a = 0;
             }
         }
+#ifdef DOTR_NATIVE_C540
+        if (k == n - 1)
+            dotr_practice_afterimage_bind(r ? (const void *)o->f90 : NULL, o);
+        dotr_practice_afterimage_card(&copy, 0xfffffe);
+#else
         if (k == n - 1) {
             if (r) {
                 func_001DA7A0(o->f90, o);
@@ -227,13 +242,18 @@ static s32 func_01E00440_c540(Obj_c536_01E00440 *o, s32 alpha, s32 n, Hist_c536_
             }
         }
         func_001DBCF0(&copy);
+#endif
     }
     func_001D9F00(o, 1);
     for (j = 0; j < o->m.count; j++) {
         o->m.prims[j].z = 0xFFFFFF;
         o->m.prims[j].a = alpha;
     }
+#ifdef DOTR_NATIVE_C540
+    dotr_practice_afterimage_card(o, 0xffffff);
+#else
     func_001DBCF0(o);
+#endif
     return 0;
 }
 
@@ -296,6 +316,11 @@ typedef struct {
 } Cam_b001_01E00A30;
 
 static s32 func_01E006D0_c540(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
+#ifdef DOTR_NATIVE_C540
+    (void)obj;
+    dotr_practice_flame_emit(e, cam->view, (const float *)vel);
+    return 0;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -459,6 +484,7 @@ static s32 func_01E006D0_c540(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         e->cy += vel->y;
     }
     return 0;
+#endif
 }
 
 /* shape c540:01E01260 (c540), 1025 insns, 1 copy: c540 module main (c536:01E02510's two-unit card form with
@@ -591,7 +617,11 @@ static s32 func_01E01260_c540(s32 arg0, s32 code) {
     s32 tex[4];
     s32 i;
 
+#ifdef DOTR_NATIVE_C540
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     idA = func_001F53A0();
     idB = func_001F5380();
     a = (Src_c540_01E01260 *)func_001F5B30(idA);
@@ -702,7 +732,11 @@ static s32 func_01E01260_c540(s32 arg0, s32 code) {
                 }
             }
         }
+#ifdef DOTR_NATIVE_C540
+        tex[0] = 0; /* Native flame materials belong to the Practice frame. */
+#else
         func_00103260(tex, 0xF);
+#endif
         g->e0.texture = tex[0];
         g->e0.flags = 0x81083;
         g->e0.cx = 0.0f;
@@ -778,8 +812,12 @@ static s32 func_01E01260_c540(s32 arg0, s32 code) {
             func_00103470(&g->e1.color.a, 0, 3);
         }
     }
+#ifdef DOTR_NATIVE_C540
+    dotr_duel_effect_card_session();
+#else
     ot = func_00207F60();
     func_001D99F0();
+#endif
     if (!func_00104520(g->flags, 4)) {
         if (func_00104520(g->flags, 0) && func_00104520(g->flags, 1)) {
             if (g->code < 2) {
@@ -931,8 +969,10 @@ static s32 func_01E01260_c540(s32 arg0, s32 code) {
             }
         }
     }
+#ifndef DOTR_NATIVE_C540
     func_001D9DD0();
     func_00207FD0(ot, (s32)func_00207500(), 0);
+#endif
     for (i = 3; i >= 0; i--) {
         if (i != 0) {
             g->hist[i].v20 = g->hist[i - 1].v20;

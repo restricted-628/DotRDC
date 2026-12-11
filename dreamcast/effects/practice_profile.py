@@ -22,7 +22,7 @@ GRAPHICS = (
 )
 MEMBER_FLAGS = {
     "c500": ("FLASH", "STRIP", "TAIL", "PARTICLES"),
-    "c503": ("",), "c545": ("",),
+    "c503": ("",), "c540": ("",), "c545": ("",),
     "c538": ("",), "c615": ("",),
     "c513": ("",),
     "c557": ("",),
@@ -38,7 +38,7 @@ DRAW_IMPORTS = {
     "c606": {"triangles"}, "c607": {"triangles"}, "c608": {"triangles"},
     "c500": {"flash", "strip_quad", "tail_face", "particle"},
     "c503": {"emit"}, "c545": {"emit"},
-    "c538": {"bind", "card"}, "c615": {"bind", "card"},
+    "c538": {"bind", "card"}, "c540": {"bind", "card"}, "c615": {"bind", "card"},
     "c513": {"quad"},
     "c557": {"draw"},
     "c601": {"card", "spark", "glow"},
@@ -110,11 +110,13 @@ def validate_imports(rows):
     for member, leaves in DRAW_IMPORTS.items():
         writer = draw_writer(member)
         required = {f"_dotr_practice_{writer}_{leaf}" for leaf in leaves}
-        if member in {"c538", "c601", "c603", "c604", "c605", "c615"}:
+        if member == "c540":
+            required.add("_dotr_practice_flame_emit")
+        if member in {"c538", "c540", "c601", "c603", "c604", "c605", "c615"}:
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
-        if writer == "flame" and selected[member] & {
+        if (writer == "flame" or member == "c540") and selected[member] & {
             "_LkAssignUVST3", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
             "_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
         }:
@@ -143,7 +145,7 @@ def validate_imports(rows):
 def draw_writer(member):
     if member in {"c503", "c545"}:
         return "flame"
-    if member in {"c538", "c615"}:
+    if member in {"c538", "c540", "c615"}:
         return "afterimage"
     if member in {"c606", "c607", "c608"}:
         return "marker"

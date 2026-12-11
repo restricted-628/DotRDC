@@ -9,8 +9,8 @@
 
 static dotr_practice_c557_t *active;
 
-static void bind_add(pvr_poly_hdr_t *out, const pvr_txr_surface_t *atlas,
-                     uint32_t format, pvr_filter_mode_t filter) {
+static void bind_material(pvr_poly_hdr_t *out, const pvr_txr_surface_t *atlas,
+                          uint32_t format, pvr_filter_mode_t filter, bool near_over) {
     pvr_poly_cxt_t c;
     if(atlas) {
         pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, format | PVR_TXRFMT_8BPP_PAL(DOTR_DUEL_FX_PALETTE_BANK),
@@ -23,10 +23,10 @@ static void bind_add(pvr_poly_hdr_t *out, const pvr_txr_surface_t *atlas,
     c.gen.culling = PVR_CULLING_NONE;
     c.gen.shading = PVR_SHADE_GOURAUD;
     c.gen.fog_type = PVR_FOG_DISABLE;
-    c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    c.depth.comparison = near_over ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     c.blend.src = PVR_BLEND_SRCALPHA;
-    c.blend.dst = PVR_BLEND_ONE;
+    c.blend.dst = near_over ? PVR_BLEND_INVSRCALPHA : PVR_BLEND_ONE;
     pvr_poly_compile(out, &c);
 }
 
@@ -46,9 +46,10 @@ int dotr_practice_c557_bind(dotr_practice_c557_materials_t *out, const pvr_txr_s
        sh4der_kos_overlay_quad(&overlay, SH4DER_KOS_OVERLAY_INVERT, rect, 0xffffff * 0x1p-24f,
                                 0xffffffff, &out->invert) < 0)
         return errno ? -errno : -EIO;
-    bind_add(&out->rain, NULL, 0, PVR_FILTER_NONE);
-    bind_add(&out->spark, atlas, format, PVR_FILTER_NONE);
-    bind_add(&out->flame, atlas, format, PVR_FILTER_BILINEAR);
+    bind_material(&out->rain, NULL, 0, PVR_FILTER_NONE, false);
+    bind_material(&out->spark, atlas, format, PVR_FILTER_NONE, false);
+    bind_material(&out->flame, atlas, format, PVR_FILTER_BILINEAR, false);
+    bind_material(&out->flame_over, atlas, format, PVR_FILTER_BILINEAR, true);
     return 0;
 }
 
@@ -97,15 +98,17 @@ static void rain_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
 static void texture_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
                              enum dotr_c557_kind kind, const dotr_c557_draw_t *draw) {
     const bool spark = kind == DOTR_C557_SPARK;
-    const unsigned u0 = spark ? 69 : (draw->cell == 7 ? 1 : 103);
-    const unsigned v0 = spark ? 69 : (draw->cell == 7 ? 103 : 1 + 18 * draw->cell);
-    const unsigned edge = spark ? 31 : 15;
+    const bool over = kind == DOTR_C557_FLAME_OVER;
+    const unsigned u0 = over ? 1 + 34 * (draw->cell % 3) : spark ? 69 : (draw->cell == 7 ? 1 : 103);
+    const unsigned v0 = over ? 1 + 34 * (draw->cell / 3) : spark ? 69 : (draw->cell == 7 ? 103 : 1 + 18 * draw->cell);
+    const unsigned edge = spark || over ? 31 : 15;
     const uint32_t color = vertex_gain(draw->gain) << 24 | vertex_gain(draw->r) << 16 |
                            vertex_gain(draw->g) << 8 | vertex_gain(draw->b);
     for(unsigned i = 0; i < 4; ++i) {
         v[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = draw->x[i] * 0x1p-4f - out->x, .y = draw->y[i] * 0x1p-4f - out->y, .z = 1.0f / draw->w[i],
+            .x = draw->x[i] * 0x1p-4f - out->x, .y = draw->y[i] * 0x1p-4f - out->y,
+            .z = over ? 0xffffff * 0x1p-24f : 1.0f / draw->w[i],
             .u = (u0 + (i & 1 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE),
             .v = (v0 + (i & 2 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE), .argb = color,
         };
@@ -181,7 +184,8 @@ int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation) {
     /* Invert, add the subtractive run, invert back. With saturation
      * this is the GS destination minus source times source alpha. */
     const pvr_poly_hdr_t *headers[] = {&out->materials->rain, &out->materials->spark,
-                                      &out->materials->flame, &out->materials->flame};
+                                      &out->materials->flame, &out->materials->flame,
+                                      &out->materials->flame_over};
     uint8_t *base = (uint8_t *)out->span->packets + out->start;
     uint8_t *next = (uint8_t *)out->span->packets + end;
     dotr_effect_permute_quads(base, order, out->count);

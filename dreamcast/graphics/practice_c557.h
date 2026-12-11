@@ -9,7 +9,7 @@
 enum { DOTR_C557_QUADS = 2 * 64 + 3 * 60 + 2 * 8 };
 
 typedef struct {
-    pvr_poly_hdr_t rain, spark, flame;
+    pvr_poly_hdr_t rain, spark, flame, flame_over;
     _Alignas(32) sh4der_kos_screen_packet_t invert;
 } dotr_practice_c557_materials_t;
 

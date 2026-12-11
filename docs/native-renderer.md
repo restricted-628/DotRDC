@@ -28,7 +28,7 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**18/759 drawing overlays complete (2.37%); 741 open.** B: 0/682, C: 18/76,
+**19/759 drawing overlays complete (2.50%); 740 open.** B: 0/682, C: 19/76,
 M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
 the camera. These three do not need draw conversions and are not earned ports.
 
@@ -41,7 +41,8 @@ and the moving unit’s three older poses in authored order. Each trail reuses
 its first material and retains its per-pose opacity and priority. The Practice
 frame holds the card surfaces through retirement. C503 and C545 use the eight
 existing DUELHIT flame cells; the game still owns their particle timers and
-C503’s random respawn. All 741 remaining entries
+C503’s random respawn. C540 combines its card anchor with the two 32-pixel
+flame emitters, replaying the cards before the translucent flames. All 740 remaining entries
 had direct legacy submissions in the last catalog audit; B540 remains open.
 
 Run `python3 dreamcast/effects/render_source_progress.py --members` for all

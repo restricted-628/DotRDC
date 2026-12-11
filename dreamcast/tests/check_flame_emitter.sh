@@ -10,10 +10,14 @@ set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -fno-strict-aliasing \
     -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out"
 "$cc" "$@" -c src/effect_lib/lk.c -o "$out/lk.o"
 "$cc" "$@" -c dreamcast/graphics/practice_flame.c -o "$out/flame.o"
-for member in 503 545; do
-    if [ "$member" = 503 ]; then flags=0x85; count=16; else flags=0x81; count=8; fi
+for member in 503 540 545; do
+    case "$member" in
+        503) flags=0x85; count=16; addr=00120 ;;
+        540) flags=0x81083; count=8; addr=006D0 ;;
+        545) flags=0x81; count=8; addr=00120 ;;
+    esac
     "$cc" "$@" -DDOTR_DREAMCAST_MODULE -DTEST_FLAGS="$flags" -DTEST_COUNT="$count" \
-        -DDOTR_REF_DRAW="func_01E00120_c$member" -DDOTR_TEST_MODULE="\"mod/c$member.c\"" \
+        -DDOTR_REF_DRAW="func_01E${addr}_c$member" -DDOTR_TEST_MODULE="\"mod/c$member.c\"" \
         -c dreamcast/tests/flame_emitter.c -o "$out/reference.o"
     "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
         "$out/reference.o" "$out/flame.o" "$out/lk.o" -lc -lgcc -o "$out/compare.elf"

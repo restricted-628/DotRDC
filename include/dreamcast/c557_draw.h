@@ -8,6 +8,7 @@ enum dotr_c557_kind {
     DOTR_C557_SPARK,
     DOTR_C557_FLAME_ADD,
     DOTR_C557_FLAME_SUB,
+    DOTR_C557_FLAME_OVER,  /* 32px horizontal cells, fixed priority */
     DOTR_C557_KINDS,
 };
 

@@ -25,7 +25,9 @@ class RenderBoundary(unittest.TestCase):
         for member, leaves in practice_profile.DRAW_IMPORTS.items():
             writer = practice_profile.draw_writer(member)
             names = [f"_dotr_practice_{writer}_{leaf}" for leaf in leaves]
-            if member in {"c538", "c601", "c603", "c604", "c605", "c615"}:
+            if member == "c540":
+                names.append("_dotr_practice_flame_emit")
+            if member in {"c538", "c540", "c601", "c603", "c604", "c605", "c615"}:
                 names.append("_dotr_duel_effect_card_session")
             rows.append(row(member, *names))
         practice_profile.validate_imports(rows)
