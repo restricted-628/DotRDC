@@ -13,6 +13,9 @@
 #include <malloc.h>
 #include <errno.h>
 #include "dreamcast/movie.h"
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "dreamcast/movie_workers.h"
+#endif
 #include "dreamcast/pad.h"
 #include "dreamcast/sound_transition.h"
 
@@ -152,6 +155,10 @@ int dotr_movie_play_id(enum dotr_movie_id id,int audio,int allow_skip,bool use_i
     unsigned last=0,skip=0;
     int error=0,hook=0,created=0;
     bool display_owned=false;
+    bool turn_complete=true;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    bool workers=false;
+#endif
     const bool is_opening=id==DOTR_MOVIE_OPENING;
     const unsigned width=is_opening ? 320 : 640;
     const unsigned rows=is_opening ? 224 : 448;
@@ -226,13 +233,20 @@ int dotr_movie_play_id(enum dotr_movie_id id,int audio,int allow_skip,bool use_i
         error=errno ? errno : EIO;
         goto end;
     }
-    /* The playback service already owns the decoder. Run its slices here
-     * instead of dispatching each one to a worker and joining it immediately. */
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    error=dotr_movie_workers_begin(&fields,parts.playback,audio!=0);
+    if(error) goto end;
+    workers=true;
+#endif
     struct dotr_pad_sample pad;
     uint32_t pad_field=fields.field_counter;
     if(allow_skip && dotr_pad_sample(0,&pad)) last=pad.buttons;
-    while(!kosdec_sfd_playback_finished(parts.playback)) {
+    while(!turn_complete || !kosdec_sfd_playback_finished(parts.playback)) {
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        if((error=dotr_movie_workers_service(&turn_complete))) break;
+#else
         if((error=kosdec_sfd_system_service_playback(&fields,parts.playback))) break;
+#endif
         const int display_ready=dotr_display_movie_ready();
         if(display_ready<0 && errno!=EAGAIN) {
             error=errno ? errno : EIO;
@@ -246,7 +260,7 @@ int dotr_movie_play_id(enum dotr_movie_id id,int audio,int allow_skip,bool use_i
                 last=pad.buttons;
             }
         }
-        if(display_ready<0) { thd_pass(); continue; }
+        if(!turn_complete || display_ready<0) { thd_pass(); continue; }
         struct kosdec_sfd_mpeg_frame frame;
         enum kosdec_sfd_present_result r=kosdec_sfd_present_pull(parts.title.present,&frame);
         if(r==KOSDEC_SFD_PRESENT_FRAME || r==KOSDEC_SFD_PRESENT_UNTIMED) {
@@ -267,6 +281,9 @@ int dotr_movie_play_id(enum dotr_movie_id id,int audio,int allow_skip,bool use_i
 end:
     /* Never return to a caller that can restart sound, or free a workspace,
        while a device or field callback can still refer to it. */
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(workers) dotr_movie_workers_finish();
+#endif
     if(created && kosdec_sfd_playback_destroy(&parts,2000))
         arch_panic("DotR: movie playback owner did not retire");
     if(hook && kosdec_sfd_system_finish(&fields))

@@ -22,6 +22,7 @@
 #include "media_executor.h"
 #include "dreamcast/bgm.h"
 #include "dreamcast/bgm_workers.h"
+#include "dreamcast/movie_workers.h"
 #include <stdbool.h>
 
 static struct dotr_media_executor *game_media;
@@ -37,17 +38,22 @@ struct dotr_media_executor *dotr_main_media_start(const struct dotr_media_stack 
 }
 
 static int dotr_start_game_media(void) {
+    static _Alignas(32) uint8_t movie_stack[32768];
     const struct dotr_media_stack stacks[DOTR_MEDIA_SERVICES] = {
+        [DOTR_MEDIA_SFD] = {movie_stack, sizeof(movie_stack)},
         [DOTR_MEDIA_ADX] = dotr_bgm_media_stack()
     };
     struct dotr_media_executor *executor = dotr_main_media_start(stacks);
-    if (!executor || dotr_bgm_set_media_executor(executor) < 0) {
+    if (!executor || dotr_movie_set_media_executor(executor) < 0 ||
+        dotr_bgm_set_media_executor(executor) < 0) {
         return -(errno ? errno : EIO);
     }
     return 0;
 }
 
 static int dotr_drain_game_media(void) {
+    if (dotr_movie_set_media_executor(NULL) < 0)
+        goto pending;
     if (dotr_bgm_stop() < 0 || dotr_bgm_set_media_executor(NULL) < 0)
         goto pending;
     return 1;

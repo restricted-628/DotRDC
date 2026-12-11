@@ -90,8 +90,12 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     extras += [b/report[k]['object'] for k in ('adx_bgm','sfd_movie','module_tables') if report.get(k)]
     extras.extend(b/obj for obj in (report.get("native_scene") or {}).get("objects", []))
     media_workers = report.get("shared_media_executor") or {}
+    if report.get("sfd_movie") and not media_workers:
+        raise ValueError("rebuild the movie profile with the game-owned SFD and ADX services")
+    media_wraps = (['--wrap=kosdec_sfd_mpeg_stream_pull', '--wrap=kosdec_sfd_audio_stream_decode']
+                   if media_workers else [])
     if media_workers:
-        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o"}
+        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o", "kos_movie_workers.o"}
                 or not (report.get("adx_bgm") or {}).get("checked_restart") or not report.get("sfd_movie")):
             raise ValueError("shared executor requires the checked game media objects")
         for name, digest in media_workers.items():
@@ -201,7 +205,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         batch = sorted(needed)
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             selected.update(zip(batch,pool.map(prepare,batch)))
-        run([tool('ld'),'-EL','-r','--gc-sections','-u',target,'-o',linked,*selected.values()])
+        run([tool('ld'),'-EL','-r','--gc-sections',*media_wraps,'-u',target,'-o',linked,*selected.values()])
         # nm -u still includes imports belonging only to discarded code.
         undefined = {l.split()[-1] for l in run([tool('nm'),'-u',linked]).splitlines()}
         missing = collections.defaultdict(set)
@@ -252,6 +256,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         image = out/("overlay-link-probe.elf" if shared and not shared_bindings else "game.elf")
         with (out/'game-link.log').open('w') as log:
             status = subprocess.run([kos_cc,'-Wl,--gc-sections',
+                *('-Wl,' + wrap for wrap in media_wraps),
                 '-Wl,-Map,'+str(out/'game.map'),'-o',image,
                 *(f"-Wl,-u,{name}" for name in shared_roots),
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),
@@ -282,6 +287,10 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
                          '_movieFileNames', '_movie_play', '_readMpeg', '_viBufAddDMA',
                          '_audioDecSendToIOP', '_sceMpegGetPicture', '_sceMpegInit'}
             required = {'_dotr_movie_play_id', '_kosdec_sfd_system_service_playback'}
+            if media_workers:
+                required.update({'___wrap_kosdec_sfd_mpeg_stream_pull',
+                                 '___wrap_kosdec_sfd_audio_stream_decode',
+                                 '_dotr_movie_workers_service', '_dotr_media_take'})
             if required - names or names & forbidden:
                 raise ValueError(f'native movie: missing {sorted(required-names)}, legacy {sorted(names & forbidden)}')
         if split and status == 0:

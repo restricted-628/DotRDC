@@ -69,7 +69,7 @@ def run():
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
-                        help="use the game-owned ADX producer with the checked media bundle")
+                        help="use sibling movie and music services (implied by --sfd-port)")
     parser.add_argument("--flycast-bank-reuse",action="store_true",
                         help="enable same-owner monster SFB reload on the qualified Flycast mixer")
     parser.add_argument("--flycast-monster-pool",action="store_true",
@@ -82,6 +82,9 @@ def run():
     parser.add_argument("--effect-modules", type=Path,
                         help="bind verified numeric overlay tables from your original modules")
     args = parser.parse_args()
+    if args.sfd_port:
+        args.shared_media_executor = True
+        args.checked_bgm_restart = True
     if bool(args.adx_bgm) != bool(args.bgm_volumes):
         parser.error("--adx-bgm and --bgm-volumes must be selected together")
     if args.stock_overlay_pilot and not (args.sections and args.kos_base and args.effect_modules):
@@ -102,7 +105,7 @@ def run():
         parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
     if args.shared_media_executor and not (args.kos_base and args.checked_bgm_restart):
         parser.error("--shared-media-executor requires --kos-base and --checked-bgm-restart")
-    media_workers = ("media_executor", "adx_buffered_input") if args.shared_media_executor else ()
+    media_workers = ("media_executor", "adx_buffered_input", "kos_movie_workers") if args.shared_media_executor else ()
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
     if args.flycast_cloud_sfx:
         compile_flags.append("-DDOTR_DC_FLYCAST_CLOUD_SFX")
