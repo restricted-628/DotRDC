@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST_MODULE
+#include "dreamcast/effect_spot_projection.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -1028,7 +1031,14 @@ static s32 func_01E03180_b556(s32 ot, Disc_b540_01E00250 *d, Cam_b540_01E00250 *
     c[0].y = 0.0f;
     c[0].x = 0.0f;
     c[0].z = c[1].z = c[2].z = 0.1f * d->height;
+#ifdef DOTR_DREAMCAST_MODULE
+    dotr_spot_cache_t projected;
+#endif
     for (i = 0; i < d->count; i++) {
+#ifdef DOTR_DREAMCAST_MODULE
+        d->flags |= dotr_spot_project(&projected, i, d->count, step, d->radius, c[0].z,
+                cam->view, &pkt.v[0].xyz, &pkt.v[1].xyz, &pkt.v[2].xyz, dep);
+#else
         if (func_00205440(&c[0], cam->view, &pkt.v[0].xyz, &dep[0]) != 0) {
             d->flags |= 0x100000;
         }
@@ -1049,6 +1059,7 @@ static s32 func_01E03180_b556(s32 ot, Disc_b540_01E00250 *d, Cam_b540_01E00250 *
         if (func_00205440(&c[2], cam->view, &pkt.v[2].xyz, &dep[2]) != 0) {
             d->flags |= 0x400000;
         }
+#endif
         if (func_00104520(d->flags, 0x14) != 0 && func_00104520(d->flags, 0x15) != 0 &&
             func_00104520(d->flags, 0x16) != 0) {
             if (func_00104520(d->flags, 0x13) != 0) {

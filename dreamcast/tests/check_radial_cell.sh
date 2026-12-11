@@ -8,8 +8,9 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
     -ffunction-sections -fdata-sections -ffp-contract=off -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 "$cc" "$@" -c src/effect_lib/lk.c -o "$out/lk.o"
-for n in 513 613 grid emitter; do
+for n in 513 613 grid emitter spot; do
     case "$n" in
+        spot) src=overlay_spot; flag=; stop=dotr_spot_result ;;
         grid) src=overlay_draw_work; flag=-DDOTR_C603_NATIVE; stop=dotr_draw_work_result ;;
         emitter) src=overlay_particles; flag=; stop=dotr_particle_result ;;
         *) src=radial_cell; flag=-DDOTR_C${n}_NATIVE; stop=dotr_radial_result ;;
