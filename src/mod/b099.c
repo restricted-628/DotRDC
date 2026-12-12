@@ -1391,6 +1391,9 @@ static s32 func_01E03620_b099(void *arg0, s32 ot MW_ALIGN(8), s32 n) {
 /* shape b010:01E02000 (ShFx_Afx04), 903 insns, 15 copies (-O2,p): the -O2 build of b172:01E012E0 (ShFx_Afx04): draws
    n flare entities with a fan of up to 8 triangles per ring */
 
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_AFX04_REFERENCE)
+#include "dreamcast/battle_flare.h"
+#else
 typedef struct {
     u64 x : 16;
     u64 y : 16;
@@ -1421,6 +1424,7 @@ typedef struct {
     Vtx_b010_01E02000 v[4];
     u8 tail[8];
 } Pkt_b010_01E02000;
+#endif
 
 typedef struct {
     f32 x, y, z;
@@ -1450,6 +1454,12 @@ typedef struct {
 
 /* ot aligned: its spill slot, needed for the match */
 static s32 func_01E03E10_b099(Afx_b010_01E02000 *arg0, s32 ot MW_ALIGN(8), s32 n) {
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_AFX04_REFERENCE)
+    _Static_assert(sizeof(*arg0) == 0x38 && __builtin_offsetof(__typeof__(*arg0), pos) == 0x18,
+                   "Afx04 work record");
+    (void)ot;
+    return dotr_battle_flare_draw(arg0, n);
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_001F7060(s32, s32, void *, void *);)
@@ -1673,6 +1683,7 @@ static s32 func_01E03E10_b099(Afx_b010_01E02000 *arg0, s32 ot MW_ALIGN(8), s32 n
         func_00207FD0(list, ot, 0);
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 

@@ -25,7 +25,8 @@ int dotr_practice_shot_record(void *context, const dotr_model_shot_key_t *key);
 
 /* Resolve the overlay's copied fields before sampling. Retry -EAGAIN with
  * the same bank. Zero means clipped, one means COMPLETE. RGB565 has no
- * coverage alpha: sample only inside the retained triangle silhouette.
+ * coverage alpha: outside the silhouette only additive sampling is valid
+ * (the background is black). Never sample the unused target padding.
  * Logical texture coordinates subtract (x, y - 16) before normalization. */
 int dotr_practice_shot_resolve(dotr_practice_model_shot_t *shot, const void *word,
     const void *bits, const pvr_render_ticket_t *preceding, const dotr_practice_tint_t **image);

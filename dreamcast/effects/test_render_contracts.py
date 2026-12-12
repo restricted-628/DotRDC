@@ -10,6 +10,12 @@ def row(member, *names):
 
 
 class RenderBoundary(unittest.TestCase):
+    def test_flare_capture_does_not_hide_remaining_shots_or_packets(self):
+        report = render_contracts([row("b010", "_dotr_battle_flare_draw", "_ExSortPrim"),
+                                   row("b011", "_SzEffect_ModelShotTexture2")])
+        self.assertEqual(set(report["members"]["b010"]), {"native_model_flare", "submit"})
+        self.assertEqual(set(report["members"]["b011"]), {"model_shot"})
+
     def test_projection_work_cannot_be_used_as_general_ee_memory(self):
         good = "func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, z)"
         practice_profile.validate_projection_workspace("draw", good)

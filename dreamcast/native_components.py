@@ -14,9 +14,9 @@ GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
             "title_media", "title_room", "loading_draw", "loading_room",
             "duel_window_assets", "duel_window_media", "duel_window_icon",
             "duel_player_panel_draw", "duel_leader_base_draw",
-            # The shared window can root the four card-session imports even
+            # The shared window roots card sessions and model flares even
             # outside Practice. Only a live draw scope can accept their work.
-            "practice_afterimage")
+            "practice_afterimage", "battle_flare")
 STORAGE = ("card_frame_io", "card_text_io", "model_range", "vram_read",
            "gallery_queue", "gallery_window", "title_io", "starter_portraits",
            "gallery_details", "gallery_reincarnation", "gallery_texture_source",
@@ -42,6 +42,7 @@ STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
 PRACTICE_GRAPHICS = (
+    "battle_flare_pvr",
     "duel_card_cache", "duel_card_canvas", "duel_card_draw_pvr", "duel_field_card_media",
     "duel_hand_media", "duel_large_card_canvas", "duel_large_card_io", "duel_large_card_upload",
     "field_model_bounds", "practice_actor_frame", "practice_actor_game", "practice_actor_mesh",
@@ -270,6 +271,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.stem == "practice_actor_binding" and actor_work == "compact-joint-spans":
             select.append("-DDOTR_COMPACT_JOINT_SPANS")
+        if path.stem == "battle_flare":
+            select.append("-ffp-contract=off")
         if path.parts[:2] == ("dreamcast", "math") or path.stem == "card_frame":
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
         if path in (Path("dreamcast/math/model_point.c"),

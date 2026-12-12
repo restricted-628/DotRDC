@@ -12,6 +12,7 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-s
     -Idreamcast/math -Idreamcast/storage -I"$KOS_BASE/include" \
     -I"$KOS_BASE/kernel/arch/dreamcast/include" -isystem "$KOS_BASE/addons/include"
 for file in src/battle/szeffect.c src/battle/szmodel.c dreamcast/graphics/practice_selection_tint.c \
+            dreamcast/graphics/battle_flare.c dreamcast/graphics/battle_flare_pvr.c \
             dreamcast/graphics/practice_model_shot.c dreamcast/tests/native_model_shot.c; do
     "$cc" "$@" -c "$file" -o "$out/$(basename "$file" .c).o"
 done

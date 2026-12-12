@@ -551,6 +551,9 @@ static s32 func_01E00EF0_b526(Obj_b029_01E00EF0 *obj, u16 frame) {
    with the ring) a fan of up to 8 triangles (flag bits of mask) from the screen centre to the corners and edge
    midpoints, like ShFx_Afx01 */
 
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_AFX04_REFERENCE)
+#include "dreamcast/battle_flare.h"
+#else
 typedef struct {
     u64 x : 16;
     u64 y : 16;
@@ -581,6 +584,7 @@ typedef struct {
     Vtx_b172_01E012E0 v[4];
     u8 tail[8];
 } Pkt_b172_01E012E0;
+#endif
 
 typedef struct {
     f32 x, y, z;
@@ -612,6 +616,12 @@ static s32 func_01E01340_b526(void *raw_arg0, s32 ot, s32 n) {
 #else
 static s32 func_01E01340_b526(Afx_b172_01E012E0 *arg0, s32 ot MW_ALIGN(8), s32 n) {
 #endif
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_AFX04_REFERENCE)
+    _Static_assert(sizeof(*arg0) == 0x38 && __builtin_offsetof(__typeof__(*arg0), pos) == 0x18,
+                   "Afx04 work record");
+    (void)ot;
+    return dotr_battle_flare_draw(arg0, n);
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     DOTR_PS2_IMPORT(extern void func_001F7060(s32, s32, void *, void *);)
@@ -835,6 +845,7 @@ static s32 func_01E01340_b526(Afx_b172_01E012E0 *arg0, s32 ot MW_ALIGN(8), s32 n
         func_00207FD0(list, ot, 0);
     }
     return 1;
+#endif
 }
 
 /* shape b051:01E003A0 (ShFx_Flear01), 660 insns, 39 copies (-O3,p): draws each emitter of a list as a glowing ring: a

@@ -36,6 +36,9 @@ def render_contracts(rows):
                      "_ExFlushTexture", "_ExGetAlphaVal"},
         "scratch_abi": {"_dotr_effect_scratchpad"},
         "native_projection_work": {"_dotr_overlay_projection_work"},
+        "native_model_flare": {"_dotr_battle_flare_draw"},
+        "model_shot": {"_SzEffect_ModelShotTexture2", "_SzEffect_ModelShotTextureWithFunc",
+                       "_SzEffect_ModelShotTextureWithFunc2"},
         "native_vu0_named_math": {"_sceVu0AddVector", "_sceVu0ApplyMatrix",
                                   "_sceVu0ScaleVector", "_sceVu0SubVector", "_sceVu0TransMatrix"},
     }

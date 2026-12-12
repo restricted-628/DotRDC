@@ -12,6 +12,7 @@ typedef struct {
     unsigned x, y, width, height, phase;
     uint32_t additive_rgb;
     uint8_t fog[3];
+    bool snapshot;
     int failure;
 } dotr_practice_tint_t;
 

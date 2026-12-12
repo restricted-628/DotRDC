@@ -1,6 +1,6 @@
 /* Real effect entry, slot inputs, crop, submission and ticket checks.
  * Supply one controlled mesh projection and a delayed PVR endpoint. */
-#include "practice_model_shot.h"
+#include "battle_flare_pvr.h"
 #include <errno.h>
 #include <string.h>
 
@@ -85,7 +85,28 @@ int pvr_list_begin(pvr_list_t list) { CHECK(list == PVR_LIST_OP_POLY); return 0;
 int pvr_list_finish(void) { return 0; }
 int dotr_pvr_enter_ordered_pass(void) { return 0; }
 void pvr_poly_cxt_col(pvr_poly_cxt_t *c, pvr_list_t list) { CHECK(0); }
-void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *c) { CHECK(0); }
+static unsigned backgrounds;
+int pvr_scene_set_background_plane(const pvr_background_plane_t *bg) {
+    CHECK(bg->depth > 0 && !bg->vertices[0].color && !bg->vertices[1].color &&
+          !bg->vertices[2].color && bg->vertices[1].x == 24 && bg->vertices[2].y == 20);
+    ++backgrounds;
+    return 0;
+}
+uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
+    CHECK(s->vram == pixels);
+    return PVR_TXRFMT_RGB565;
+}
+void pvr_poly_cxt_txr(pvr_poly_cxt_t *c, pvr_list_t list, int fmt, int w, int h,
+                      pvr_ptr_t tex, pvr_filter_mode_t filter) {
+    CHECK(list == PVR_LIST_TR_POLY && fmt == PVR_TXRFMT_RGB565 && w == 16 && h == 16 &&
+          tex == pixels && filter == PVR_FILTER_NONE);
+    memset(c, 0, sizeof(*c));
+}
+void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *c) {
+    CHECK(c->depth.write == PVR_DEPTHWRITE_DISABLE && c->blend.src == PVR_BLEND_SRCALPHA &&
+          c->blend.dst == PVR_BLEND_ONE && c->txr.env == PVR_TXRENV_MODULATEALPHA);
+    memset(h, 0, sizeof(*h));
+}
 void pvr_fog_vertex_color(float r, float g, float b) { CHECK(!r && !g && !b); }
 int pvr_prim(const void *data, size_t bytes) {
     ++submitted;
@@ -98,6 +119,61 @@ int pvr_scene_finish_tracked(pvr_render_ticket_t *t) {
     *t = (pvr_render_ticket_t){.id=88, .width=12, .height=10, .stride=16,
                                .target=pixels, .to_texture=!bad_ticket};
     return 0;
+}
+
+int ShFx_isTimer(uint8_t *e) { --*e; return 1; }
+void ShFx_AdjustPoint(void *e, void *p) {}
+void RhView_GetWorldScreenMatrix(void *m) {}
+void *SzView_GetSP(int view) { static float eye[4]; return eye; }
+void ShFx_Vec2Mat(const void *d, void *r) {}
+void RhGeom_MulMatrixVector(void *out, void *r, void *v) { memcpy(out, v, 16); }
+int Ex3d_RotTransPers(void *point, void *m, void *out, float *w) {
+    uint32_t xyz[] = { (27648 + 106*16) | ((29184u + 55*16) << 16), 0x800000 };
+    memcpy(out, xyz, sizeof(xyz));
+    return 1;
+}
+int ShFx_isClipSC(void *p) { return 1; }
+
+static void flare(dotr_practice_shot_source_t *src) {
+    static _Alignas(32) pvr_vertex_t packets[128], replay[128];
+    uint8_t emitter[56] = {10,0,10,0,0,0,0,0,18,2,255,10,10,2,0,0,
+                           0,64,128,64,0,64,128,16};
+    dotr_field_packet_buffer_t out = {packets, sizeof(packets)};
+    dotr_flare_capture_t frame;
+    dotr_flare_fan_t fan;
+    completed = 0;
+    CHECK(!dotr_practice_flare_begin(&frame, &fan, 1, src));
+    CHECK(dotr_battle_flare_draw(emitter, 1) == 1 && emitter[0] == 9);
+    CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &out) == -EBUSY);
+    CHECK(!dotr_flare_finish(&frame, 1) && frame.count == 1);
+    CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &out) == -EAGAIN && !out.bytes);
+    CHECK(dotr_practice_shot_retire(src->shot, true) == -EAGAIN);
+    completed = 1;
+    out.capacity = 256;
+    CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &out) == -ENOSPC && !out.bytes);
+    out.capacity = sizeof(packets);
+    CHECK(!dotr_practice_flare_append(&frame, src->shot, NULL, &out));
+    unsigned strips = 0;
+    for(unsigned i = 1; i < out.bytes/32; ++i) {
+        const pvr_vertex_t v = packets[i];
+        CHECK(v.u >= -0.00001f && v.u <= 0.75001f && v.v >= -0.00001f && v.v <= 0.62501f);
+        CHECK(v.z == 0.5f && (v.argb & 0xffffff) == 0xff8000);
+        if(strips < 8) {
+            const float dx = v.x - 100 - 16*v.u, dy = v.y - 66 - 16*v.v;
+            CHECK(dx > -0.001f && dx < 0.001f && dy > -0.001f && dy < 0.001f);
+        }
+        strips += v.flags == PVR_CMD_VERTEX_EOL;
+    }
+    CHECK(strips == 16);
+    dotr_field_packet_buffer_t again = {replay, sizeof(replay)};
+    CHECK(!dotr_practice_flare_append(&frame, src->shot, NULL, &again));
+    CHECK(again.bytes == out.bytes && !memcmp(packets, replay, out.bytes) && emitter[0] == 9);
+    CHECK(submitted == 2 && backgrounds == 2);
+    fan.blend = 1;
+    CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &again) == -ENOTSUP);
+    fan.blend = 2;
+    CHECK(!dotr_practice_shot_retire(src->shot, false));
+    CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &again) == -ESTALE);
 }
 
 __attribute__((noinline)) int shot_result(void) { return failures != 0; }
@@ -134,6 +210,7 @@ int main(void) {
     CHECK(img && img->x == 100 && img->y == 66 && !img->additive_rgb);
     CHECK(dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) == 1 && submitted == 1);
     CHECK(!dotr_practice_shot_retire(&shot, false) && !released);
+    flare(&src);
     CHECK(!dotr_model_shots_begin(&sink));
     SzEffect_ModelShotTextureWithFunc(1, a, b, 0, 123);
     CHECK(dotr_model_shots_end(&sink) == -ENOTSUP && !memcmp(stale, ids, sizeof(ids)));

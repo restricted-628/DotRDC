@@ -105,8 +105,11 @@ int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
         return -EINVAL;
     if(tint->phase != TINT_IDLE)
         return -EBUSY;
-    return prepare_crop(tint, coverage->packets, coverage->bytes, no_tint,
-                        fog, color_packets, capacity);
+    const int status = prepare_crop(tint, coverage->packets, coverage->bytes, no_tint,
+                                    fog, color_packets, capacity);
+    if(status > 0)
+        tint->snapshot = true;
+    return status;
 }
 
 int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
@@ -225,7 +228,20 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint,
             vertex->y -= tint->y;
         }
     }
-    int status = submit_list(PVR_LIST_OP_POLY, color_packets, tint->bytes);
+    int status = 0;
+    if(tint->snapshot) {
+        /* An additive fan samples the entire crop, including holes in
+         * the model. Black contributes nothing to the destination. */
+        const pvr_background_plane_t bg = {
+            .depth = 0x1p-26f,
+            .vertices = {{0, 0, 0x1p-26f, 0}, {2*tint->width, 0, 0x1p-26f, 0},
+                         {0, 2*tint->height, 0x1p-26f, 0}},
+        };
+        if(pvr_scene_set_background_plane(&bg) < 0)
+            status = pvr_error();
+    }
+    if(!status)
+        status = submit_list(PVR_LIST_OP_POLY, color_packets, tint->bytes);
     if(!status) {
         if(dotr_pvr_enter_ordered_pass() < 0)
             status = pvr_error();
@@ -310,6 +326,7 @@ int dotr_practice_tint_retire(dotr_practice_tint_t *tint, bool close) {
             return status;
     }
     tint->phase = TINT_IDLE;
+    tint->snapshot = false;
     tint->failure = 0;
     tint->coverage = NULL;
     tint->color_packets = NULL;
