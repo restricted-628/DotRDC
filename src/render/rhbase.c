@@ -879,8 +879,8 @@ void RhBase_CopyFrameBuffer(u32 address) {
 }
 #endif
 
-/* Legacy model-shot callbacks still build an offscreen description. The
- * native screen and retained card renderer must not enter this path. */
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+/* GS offscreen pages are only meaningful to the original renderer. */
 typedef struct {
     s32 id;
     s32 value4;
@@ -1271,6 +1271,8 @@ s32 RhBase_GetTextureInfoForRender(void *tex0, void *tex1) {
     }
     return 1;
 }
+
+#endif
 
 typedef struct {
     u64 x : 9;

@@ -44,11 +44,6 @@ s32 RhView_Modify(void *view) {
     ++step;
     return 0;
 }
-s32 RhView_SendViewParameters(s32 cursor) {
-    failures += (step != 2 && step != 4) || cursor != (s32)&stream[step == 2 ? 0 : 1];
-    ++step;
-    return cursor + sizeof(stream[0]);
-}
 
 void *RhBase_MaskFBuffer(void *p, u32 mask) {
     failures += (step != 0 && step != 4) || p != &stream[step == 0 ? 0 : 2];
@@ -82,11 +77,10 @@ void SzEffect_ModelShotTextureWithFunc(s32 size, s32 t0, s32 t1, s32 pre, s32 po
 }
 s32 SzEffect_ModelShotTextureWithFunc2(s32 unit, s32 size, s32 t0, s32 t1, s32 pre, s32 post) {
     failures += unit != 0x20a;
-    if (pre) {
+    if (!post) {
         failures += size != 1 || t0 != (s32)&tex0 || t1 != (s32)&tex1;
-        step = 0;
-        s32 next = ((s32 (*)(s32))pre)((s32)stream);
-        failures += ((DotrModelPacketHook)post)((void *)next) != &stream[2] || step != 5;
+        failures += pre != 0 || step != 2;
+        ++step;
         ++registrations;
         return 1;
     }
@@ -97,14 +91,15 @@ __attribute__((noinline)) int dotr_model_post_result(void) { return failures != 
 int main(void) {
     dotr_model_post_shot(1, &tex0, &tex1, func_01E03BE0_b066);
     failures += dotr_unit_model_post_shot(0x20a, 1, &tex0, &tex1, func_01E03BE0_b066) != 1;
+    step = 0;
     failures += dotr_unit_model_hooks(0x20a, 1, &tex0, &tex1, func_01E02190_b848, func_01E02240_b848) != 1;
-    failures += registrations != 3;
+    failures += registrations != 3 || step != 4;
     const int32_t edge_distances[] = {0, INT32_MIN};
     for (unsigned i = 0; i < sizeof(edge_distances) / sizeof(edge_distances[0]); ++i) {
         D_01E04510_b848 = edge_distances[i];
         step = 0;
-        s32 next = func_01E02190_b848((s32)stream);
-        failures += func_01E02240_b848((void *)next) != &stream[2] || step != 5;
+        failures += dotr_unit_model_hooks(0x20a, 1, &tex0, &tex1, func_01E02190_b848, func_01E02240_b848) != 1;
+        failures += step != 4;
     }
     step = 0;
     failures += dotr_test_b705_backdrop(stream) != &stream[3];

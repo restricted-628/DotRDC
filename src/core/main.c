@@ -445,7 +445,6 @@ void Main_Draw(void) {
             dotr_native_unsupported("model");
         SzModel_SetMaxOT(slot,0);
     }
-    SzModel_SetDrawCache(0);
     int view_status = dotr_apply_game_view(0);
     dotr_text_finish_effect_requests();
     if (loading_mode) {

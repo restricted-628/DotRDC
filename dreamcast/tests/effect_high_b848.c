@@ -3,7 +3,7 @@
 #include "mod/b848.c"
 
 static volatile unsigned failures, shots, step;
-static s32 want, packet[3];
+static s32 want;
 static u8 ot_byte, *saved;
 _Alignas(16) dotr_overlay_projection_work_t dotr_overlay_projection_work;
 #define CHECK(x) do { if (!(x)) ++failures; } while (0)
@@ -27,19 +27,12 @@ s32 RhView_Modify(void *view) {
     ++step;
     return 1;
 }
-s32 RhView_SendViewParameters(s32 p) {
-    CHECK((step == 2 && p == (s32)packet) || (step == 4 && p == (s32)(packet + 1)));
-    ++step;
-    return p + sizeof(*packet);
-}
 s32 SzEffect_ModelShotTextureWithFunc2(s32 image, s32 size, s32 t0, s32 t1, s32 pre, s32 post) {
     CHECK(image == want && size == 1 && t0 != t1 && t0 && t1);
     CHECK(D_01E04510_b848 == (want ? want : -1));
-    CHECK((s32)func_01E02190_b848 == pre && (s32)func_01E02240_b848 == post);
-    s32 next = ((s32 (*)(s32))pre)((s32)packet);
-    CHECK(((void *(*)(void *))post)((void *)next) == packet + 2);
-    CHECK(step == 5);
-    return 1;
+    CHECK(!pre && !post && step == 2);
+    ++step;
+    return shots != 1; /* A refused shot must restore the camera too. */
 }
 s32 LkCheckFlag(s32 flags, s32 bit) { return (flags >> bit) & 1; }
 s32 ExAssignAlpha(void *p, s64 alpha) { (void)p; (void)alpha; return 1; }
@@ -70,7 +63,7 @@ int main(void) {
         s.w = 2; s.h = 3; want = s.image = i == 1 ? 0 : 64 + i;
         step = 0;
         CHECK(func_01E01DD0_b848(0, &s, &cam) == 0);
-        CHECK(step == 5);
+        CHECK(step == 4);
         ++shots;
     }
     return b848_result();

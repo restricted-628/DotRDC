@@ -23,7 +23,7 @@ with (out/'ids.S').open('x') as f:
     for off in range(0,len(data),16): print('.byte '+','.join(map(str,data[off:off+16])),file=f)
 PY
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections \
-    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out"
+    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_LEGACY_SCREEN_TEST -Iinclude -Isrc -I"$out"
 for f in "$out/resident.S" "$out/ids.S" src/battle/szmodel.c src/duel/szduel_state.c src/render/rhmem.c; do
     "$cc" "$@" -c "$f" -o "$out/$(basename "$f").o"
 done

@@ -97,6 +97,18 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
     return 1;
 }
 
+int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
+    const dotr_field_packet_buffer_t *coverage, const uint8_t fog[4],
+    void *color_packets, size_t capacity) {
+    static const uint8_t no_tint[4] = {0};
+    if(!tint || !coverage || !fog || coverage->bytes > coverage->capacity)
+        return -EINVAL;
+    if(tint->phase != TINT_IDLE)
+        return -EBUSY;
+    return prepare_crop(tint, coverage->packets, coverage->bytes, no_tint,
+                        fog, color_packets, capacity);
+}
+
 int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
                                const dotr_practice_selected_tile_t *tile,
                                const uint8_t fog[4], void *color_packets, size_t capacity) {

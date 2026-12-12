@@ -2630,6 +2630,63 @@ s32 SzEffect_GetPlayMotion(s32 flag) {
     return SzDuel_GetPlayMotion(attackerSide, attackerUnit, defenderSide, defenderUnit, x, y, flag);
 }
 
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#include "dreamcast/model_shot.h"
+#include <errno.h>
+
+static const dotr_model_shot_sink_t *shot_sink;
+static u32 shot_serial;
+static int shot_error, shot_recording;
+
+int dotr_model_shots_begin(const dotr_model_shot_sink_t *sink) {
+    if (!sink || !sink->record)
+        return -EINVAL;
+    if (shot_sink)
+        return -EBUSY;
+    shot_error = 0;
+    shot_sink = sink;
+    return 0;
+}
+
+int dotr_model_shots_end(const dotr_model_shot_sink_t *sink) {
+    if (!sink || sink != shot_sink)
+        return -EINVAL;
+    if (shot_recording)
+        return -EBUSY;
+    shot_sink = NULL;
+    return shot_error;
+}
+
+static int record_model_shot(s32 slot, s32 filter, s32 word, s32 bits, s32 pre, s32 post) {
+    _Static_assert(sizeof(dotr_model_shot_key_t) == 16, "model shot ABI");
+    if (!shot_sink || shot_error)
+        return 0;
+    if (shot_recording)
+        shot_error = -EBUSY;
+    else if (!word || !bits || (u32)slot >= 84 ||
+             ((u32)word > (u32)bits ? (u32)word - (u32)bits : (u32)bits - (u32)word) < 8)
+        shot_error = -EINVAL;
+    else if (pre || post || (u32)filter > 1)
+        shot_error = -ENOTSUP; /* Never invoke a packet writer on a TA buffer. */
+    else if (shot_serial == UINT32_MAX)
+        shot_error = -EOVERFLOW;
+    if (shot_error)
+        return 0;
+
+    const dotr_model_shot_key_t key = { ++shot_serial, slot, filter, 0x53484f54u };
+    shot_recording = 1;
+    const int status = shot_sink->record(shot_sink->context, &key);
+    shot_recording = 0;
+    if (status && !shot_error)
+        shot_error = status < 0 ? status : -EIO;
+    if (shot_error)
+        return 0;
+    __builtin_memcpy((void *)word, &key, 8);
+    __builtin_memcpy((void *)bits, (const u8 *)&key + 8, 8);
+    return 1;
+}
+#endif
+
 /* Renders unit `id`'s model into a texture. */
 s32 SzEffect_ModelShotTexture2(s32 id, s32 arg1, s32 arg2, s32 arg3) {
     return SzEffect_ModelShotTextureWithFunc2(id, arg1, arg2, arg3, 0, 0);
@@ -2655,8 +2712,12 @@ s32 SzEffect_ModelShotTextureWithFunc2(s32 id, s32 arg1, s32 arg2, s32 arg3, s32
     if (id < 0) {
         return 0;
     }
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+    return record_model_shot(id, arg1, arg2, arg3, arg4, arg5);
+#else
     SzModel_ShotTextureWithFunc(id, arg1, arg2, arg3, arg4, arg5);
     return 1;
+#endif
 }
 
 #include "effect_motion_blur.inc"

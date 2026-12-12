@@ -15,4 +15,4 @@ awk '/^\/\* shape b848:01E02190,/{take=1} /^\/\* shape b848:01E02240 /{last=1} t
     -ex load -ex 'break *main' -ex 'break *dotr_model_post_result' -ex run \
     -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "registrations=%u failures=%u\n", *(unsigned int*)&registrations, *(unsigned int*)&failures' >"$out/run.log" 2>&1
-grep -Fx 'registrations=3 failures=0' "$out/run.log"
+grep -Fx 'registrations=5 failures=0' "$out/run.log"

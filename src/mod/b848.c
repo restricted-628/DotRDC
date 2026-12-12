@@ -18,8 +18,8 @@ static void func_01E04290_b848(struct Scene_b848_01E04290 *s);
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/model_shot_view.h"
 
-static s32 func_01E02190_b848(s32);
-static void *func_01E02240_b848(void *);
+static void func_01E02190_b848(void);
+static void func_01E02240_b848(void);
 /* Original module BSS: the shot selects the image before the pre-hook;
    the pre-hook snapshots all 0x90 camera bytes before post restores them. */
 static s32 D_01E04510_b848;
@@ -935,9 +935,8 @@ extern Cam_b848_01E02190 D_01E04480_b848;
 extern s32 D_01E04510_b848;
 
 #ifdef DOTR_DREAMCAST
-static s32 func_01E02190_b848(s32 arg) {
+static void func_01E02190_b848(void) {
     dotr_rhview_begin_model_shot(&D_01E04480_b848, D_01E04510_b848);
-    return RhView_SendViewParameters(arg);
 }
 #else
 static void func_01E02190_b848(s32 arg) {
@@ -962,9 +961,8 @@ static void func_01E02190_b848(s32 arg) {
    set up by func_01E02190_b848) as the view and pass the packet on (func_0020EC60) */
 
 #ifdef DOTR_DREAMCAST
-static void *func_01E02240_b848(void *arg) {
+static void func_01E02240_b848(void) {
     dotr_rhview_end_model_shot(&D_01E04480_b848);
-    return (void *)RhView_SendViewParameters((s32)arg);
 }
 #else
 static void func_01E02240_b848(s32 arg) {

@@ -15,6 +15,12 @@ typedef struct {
     int failure;
 } dotr_practice_tint_t;
 
+/* Untinted opaque model snapshot. Same crop, visibility and tracked RTT
+ * lifetime as the selected actor, without the additive pass. */
+int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
+    const dotr_field_packet_buffer_t *coverage, const uint8_t fog[4],
+    void *color_packets, size_t capacity);
+
 /* Borrow the selected tile's already projected opaque packets. The color
  * packet buffer is private workspace of at least tile->model_bytes.
  * The selected model remains held through RTT and the eventual bank's

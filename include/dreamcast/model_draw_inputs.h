@@ -53,6 +53,11 @@ typedef struct {
 int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *out,
                                        const dotr_retained_draw_source_t *source);
 
+/* The texture pass is independent of the ordinary draw's composite alpha.
+ * Capture without altering the slot's matrix-update or history flags. */
+int dotr_szmodel_capture_retained_shot(int slot, dotr_retained_draw_inputs_t *out,
+                                       const dotr_retained_draw_source_t *source);
+
 /* Resolve a saved trail against the held model's current bounds/lighting and
  * asset clip mask at its authored draw boundary. Never install the saved
  * pose in the live slot. Retain the resolved inputs/packets and the matching

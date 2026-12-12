@@ -16,8 +16,8 @@ static s32 func_01E00270_b543(s32 ot, void *raw_o, void *raw_pts, void *raw_cam)
 #include "dreamcast/model_snapshot.h"
 
 #ifdef DOTR_DREAMCAST
-static s32 func_01E04F30_b543(s32);
-static void *func_01E04FF0_b543(void *);
+static void func_01E04F30_b543(void);
+static void func_01E04FF0_b543(void);
 #endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
@@ -1814,10 +1814,9 @@ extern Scene_b543_01E04F30 *D_01E05100_b543;
 #endif
 
 #ifdef DOTR_DREAMCAST
-static s32 func_01E04F30_b543(s32 arg) {
+static void func_01E04F30_b543(void) {
     Scene_b543_01E04F30 *s = (void *)D_01E05100_b543;
     dotr_rhview_begin_model_shot(&s->cam, s->c);
-    return RhView_SendViewParameters(arg);
 }
 #else
 static void func_01E04F30_b543(s32 arg) {
@@ -1844,10 +1843,9 @@ static void func_01E04F30_b543(s32 arg) {
    func_01E04F30_b543's) and pass the packet on (func_0020EC60) */
 
 #ifdef DOTR_DREAMCAST
-static void *func_01E04FF0_b543(void *arg) {
+static void func_01E04FF0_b543(void) {
     Scene_b543_01E04F30 *s = (void *)D_01E05100_b543;
     dotr_rhview_end_model_shot(&s->cam);
-    return (void *)RhView_SendViewParameters((s32)arg);
 }
 #else
 static void func_01E04FF0_b543(s32 arg) {

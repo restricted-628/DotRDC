@@ -3647,6 +3647,7 @@ int dotr_game_title_rose(unsigned side, dotr_title_rose_input_t *out) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the motion blur trails of model `index` (-1: all). */
 void SzModel_DrawMotionBlur(s32 index) {
     RhBase_SetVifPacketArea(SzModel_DrawMotionBlur_Pipe(RhBase_GetVifPacketArea(), index));
@@ -3762,6 +3763,8 @@ void lSzModel_Draw_DefFunc(s32 cursor) {
     RhBase_MaskFBuffer(RhBase_SetZBufferMode(ExSortPrim_Pipe(RhBase_SetZBufferMode(RhBase_MaskFBuffer(RhText_SetTextureFlush(ExFrameBuffer2Texture_Pipe(RhText_SetTextureFlush(cursor), -1, 0, &packet.extra[1], &packet.extra[2])), 0xFF000000), 0), (s32)(&packet.dmatag + 1), 0, 0), 1), 0);
 #endif
 }
+
+#endif
 
 typedef union { __int128 q; f32 f[4]; } Vector_001EE6C0;
 typedef union { __int128 q[4]; f32 f[16]; } Matrix_001EE6C0;
@@ -4004,6 +4007,21 @@ int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *ou
     return 1;
 }
 
+int dotr_szmodel_capture_retained_shot(int slot, dotr_retained_draw_inputs_t *out,
+                                       const dotr_retained_draw_source_t *source) {
+    if (slot < 0 || slot >= 0x54 || !modelSlots[slot])
+        return 0;
+    const u8 *state = (const u8 *)modelSlots[slot];
+    /* As in the offscreen draw, require a present, active, nonpending
+     * slot. Its held Compact asset replaces the legacy RH0 pointer. */
+    if ((s8)state[0x1f2] < 0 || (state[0x20c] & 0x0a) != 0x02 ||
+        !dotr_szmodel_capture_retained_draw(slot, out, source))
+        return 0;
+    out->lighting.suppress_base_draw = false;
+    out->lighting.has_previous_center = false;
+    return 1;
+}
+
 int dotr_szmodel_capture_trail_inputs(const dotr_model_trail_t *pose,
                                      const dotr_retained_draw_source_t *source,
                                      dotr_retained_draw_inputs_t *out,
@@ -4093,6 +4111,7 @@ int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
  * needs shared field: modelSlots +0x20C ObjectFlags_001EE6C0
  */
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Absolute value. */
 static inline f32 abs_001EE6C0(f32 x) {
     return (x >= 0.0f) ? x : -x;
@@ -4606,6 +4625,8 @@ s32 SzModel_DrawWithOutCalc_Pipe(s32 packet, s32 index, s32 pos, s32 rot, s32 sc
     return packet;
 }
 
+#endif
+
 /* Finds node `node` of model slot `index`'s node tree; the tree's depth through `maxDepth`. */
 s32 lSzModel_GetGNode(s32 index, s32 node, s32 *maxDepth) {
     s32 count;
@@ -4676,6 +4697,7 @@ s32 lSzModel_TraceGNode(s32 target, s32 base, s32 node, s32 *index,
     return 0;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Renders model `index` into a texture (SzModel_ShotTextureWithFunc_Pipe). */
 void SzModel_ShotTextureWithFunc(s32 index, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5) {
     RhBase_SetVifPacketArea(SzModel_ShotTextureWithFunc_Pipe(RhBase_GetVifPacketArea(), index, arg1, arg2, arg3, arg4, arg5));
@@ -4731,6 +4753,8 @@ s32 SzModel_ShotTextureWithFunc_Pipe(s32 packet, s32 index, s32 size, s32 outWor
 #endif
     return ret;
 }
+
+#endif
 
 typedef struct Flags_001EFF70 {
     s64 loaded : 1;
