@@ -49,8 +49,8 @@ int dotr_file_cancel_exact(uint32_t ticket);
  * destination. A successful callback inherits that allocation through the
  * retired legacy record. Failure carries no transferable allocation. */
 typedef void (*dotr_file_owned_complete_t)(void *request, int ok);
-/* Model reads retain archive padding/queue ownership. Sound byte ranges
- * must fit the logical file and never extend the caller's destination. */
+/* Merged model archives retain sector padding. Loose models and sidecars
+ * use the full relative path and report logical bytes, not DMA padding. */
 void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int offset,
                             int length,dotr_file_owned_complete_t cb,int arg);
 /* Disc-relative RH2 bytes for the registry; never resolve a basename alias.

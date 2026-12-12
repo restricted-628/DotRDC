@@ -77,6 +77,18 @@ mkdir "$out/routes"
     -ex 'break *main' -ex 'break *routes_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "model routes: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/sim.log" 2>&1
 grep -Ex 'model routes: cases=[1-9][0-9]+ failures=0' "$out/routes/sim.log"
+"$cc" "$@" -c dreamcast/tests/model_sidecars.c -o "$out/routes/sidecars.o"
+"$cc" "$@" -c src/render/rhtext.c -o "$out/routes/rhtext.o"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
+    -Wl,--defsym,_lSzModel_Clean=_model_clean,--defsym,_lSzModel_FreeMotion=_model_free_motion \
+    -Wl,--defsym,_lSzModel_LoadCB=_model_noop,--defsym,_lSzModel_LoadMotionCB=_model_noop \
+    -Wl,--defsym,_lSzModel_LoadTexAnimFileCB=_model_noop \
+    "$out/routes/sidecars.o" "$out/routes/rhtext.o" "$out/szmodel.c.o" "$out/resident.S.o" \
+    -lc -lgcc -lnosys -o "$out/routes/sidecars.elf"
+"${cc%gcc}gdb" -nx -q -batch "$out/routes/sidecars.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+    -ex 'break *main' -ex 'break *sidecars_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'printf "sidecars: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/sidecars.log" 2>&1
+grep -Ex 'sidecars: cases=[1-9][0-9]+ failures=0' "$out/routes/sidecars.log"
 if [ -n "$mkdc" ]; then
     "$cc" "$@" -DDOTR_MODEL_DISC -c dreamcast/tests/model_startup.c -o "$out/disc.o"
     "$cc" "$@" -c src/system/szmem.c -o "$out/szmem.o"

@@ -7,7 +7,8 @@ volatile unsigned checks, failures;
 const struct dotr_disc_file dotr_disc_files[97]={
     {"DATA/MODEL.MRG",17777,3},
     {"SOUND/BGM/PCMLIST.BIN",55111,2},
-    {"SOUND/MONSTER/SEGRP.MRG",84848,3*(SOUND_GROUP_STRIDE/2048)}
+    {"SOUND/MONSTER/SEGRP.MRG",84848,3*(SOUND_GROUP_STRIDE/2048)},
+    {"M008/BODY.RH2",94100,1}
 };
 static _Alignas(32) unsigned char buf[4097];
 static char loose[96];
@@ -46,7 +47,8 @@ int dotr_disc_retire(void *r,unsigned bytes){
 }
 static void model_done(void *req,int ok){
     Record_001FEDA0 *r=req;
-    CHECK(ok && r->mode==(int)buf && r->arg9==74);++done;
+    if(r->arg9==75) CHECK(r->limit==expected_bytes && (r->size==expected_bytes));
+    CHECK(ok && r->mode==(int)buf && (r->arg9==74 || r->arg9==75));++done;
 }
 static void tex_complete(void *req,int ok){
     Record_001FEDA0 *r=req;
@@ -114,6 +116,14 @@ int main(void){
     CHECK(!dotr_file_movie_enter() && !SDFS_ReadToEEBlock((s32)"pcmlist.bin",(s32)buf,0,2048));
     dotr_file_movie_leave();
     textures();
+    allow_alloc=1;
+    for(int i=0;i<2;++i){
+        expect(i ? dotr_disc_files[3].path : "M007/BODY.RH2",97,0,97,buf);
+        buf[97]=0xa5;
+        CHECK(dotr_file_queue_model(i ? "m008/body.rh2" : "m007/body.rh2",3,NULL,-1,0,-1,model_done,75));
+        while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+        CHECK(done==2+i && buf[97]==0xa5 && opens==closes);
+    }
     Record_001FEDA0 *cam=dotr_file_queue_camera("./MODEL.MRG",2048,2048,model_done,74);
     CHECK(cam && cam->id==1 && cam->type==0x400 && cam->count==1 && !cam->mode &&
           cam->offset==2048 && cam->limit==2048 && cam->arg9==74);

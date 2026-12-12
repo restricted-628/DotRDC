@@ -192,7 +192,7 @@ int main(void) {
 #endif
     /* Same callback body as production; do not call the model relocator
      * on this synthetic header. Check exactly who retires a rejected read. */
-    u32 r[9]={0}; r[3]=0x80000000; r[4]=0x54;
+    u32 r[9]={0}; r[3]=0x80000000; r[2]=r[4]=0x54;
     u32 *h=(u32 *)SzMem_Alloc(0x210); check(h!=NULL);
     if(!h) return 1;
     r[5]=(u32)h; h[0]=0x304852;

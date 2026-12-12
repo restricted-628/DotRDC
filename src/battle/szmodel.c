@@ -10,6 +10,7 @@
 #include "dreamcast/model_motion_state.h"
 #include "dreamcast/practice_model_groups.h"
 #include "model_pack_dc.h"
+#include "render/rh2_span.h"
 #include "dreamcast/title_rose.h"
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/title_state.h"
@@ -23,7 +24,6 @@
 #define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
     dotr_file_queue_model((const char *)(path),owner,(void *)(addr),size,offset,length,cb,(s32)(arg))
 #define MODEL_READ(owner,path,addr,size,cb,arg) MODEL_RANGE(owner,path,addr,size,0,-1,cb,arg)
-#define MODEL_FILE_ENV(key) ((char *)SzFile_GetEnv((s32)(key)))
 #define MODEL_FREE_PTR(p) SzMem_Free((s32)(p))
 #define MODEL_EE_DECL(...)
 #else
@@ -1184,8 +1184,10 @@ skip:
     }
     if (obj->kind != 4) if (obj->kind != 5) if (obj->kind != 6) return;
     {
+#ifndef DOTR_DREAMCAST
         MODEL_FILE_ENV(D_002CFA17_1e8bf0);
         MODEL_FILE_ENV(D_002CFA2A);
+#endif
         ((struct DotrModelLoadHeader *)obj->base)->flags &= ~0x400;
 #ifdef DOTR_DREAMCAST
         SzEffect_LoadModule(1, obj->id, 0, NULL);
@@ -1362,6 +1364,33 @@ struct DotrResourceQueueRecord *func_001FEC70_b(int type, char *name, int unknow
 /* Loads model slot `index`'s texture file. */
 int SzModel_LoadTextureFile(int index)
 {
+#ifdef DOTR_DREAMCAST
+    if ((unsigned)index >= 84 || !modelSlots[index]) return 0;
+    struct DotrObjPackView *view = (void *)modelSlots[index];
+    struct DotrLoadObject *obj = (void *)view;
+    if (!view->base || !view->desc->unknown_2c) return 1;
+    char path[64];
+    unsigned dir = model_folder(path, sizeof(path), obj->kind, obj->number);
+    if (!dir || dir + 16 + 5 > sizeof(path)) return 0;
+    u8 *table = (u8 *)view->base + view->desc->unknown_28;
+    unsigned count = *(const u32 *)table;
+    for (unsigned i = 0; i < count; ++i) {
+        struct DotrObjPackEntry *row = (void *)(table + 16 + i * 16);
+        const char *name = (const char *)row;
+        unsigned n = 0;
+        while (n < sizeof(*row) && name[n]) {
+            path[dir + n] = name[n];
+            ++n;
+        }
+        row->a = row->c = row->d = 0;
+        if (!n) continue;
+        __builtin_memcpy(path + dir + n, ".rh2", 5);
+        MODEL_READ(index, path, 0, -1, lSzModel_LoadTextureFileCB, row);
+        __builtin_memcpy(path + dir + n, ".anm", 5);
+        MODEL_READ(index, path, 0, -1, lSzModel_LoadTexAnimFileCB, row);
+    }
+    return 1;
+#else
     char format[128];
     char name[128];
     char anim[128];
@@ -1405,18 +1434,11 @@ int SzModel_LoadTextureFile(int index)
         entry[i].a = 0;
         entry[i].c = 0;
         entry[i].d = 0;
-#ifdef DOTR_DREAMCAST
-        /* Preserve the complete KOS address. The EE completion calculated
-         * base + sign-extended six-bit index * 16; do that before enqueue. */
-        s32 target = (s32)entry + (((i & 63) ^ 32) - 32) * 16;
-        MODEL_READ(index, name, 0, -1, lSzModel_LoadTextureFileCB, target);
-        MODEL_READ(index, anim, 0, -1, lSzModel_LoadTexAnimFileCB, target);
-#else
         func_001FEC70_b(index, name, 0, -1, lSzModel_LoadTextureFileCB, ((unsigned int)(DotrObjectWord)entry & 0x3ffffff) | ((i & 0x3f) << 26));
         func_001FEC70_b(index, anim, 0, -1, lSzModel_LoadTexAnimFileCB, ((unsigned int)(DotrObjectWord)entry & 0x3ffffff) | ((i & 0x3f) << 26));
-#endif
     }
     return 1;
+#endif
 }
 
 typedef struct Object_001E9280 {
@@ -1426,23 +1448,35 @@ typedef struct Object_001E9280 {
     s32 packed;
 } Object_001E9280;
 
+#ifdef DOTR_DREAMCAST
+static void model_texture_complete(u32 *r, int ok) {
+    if (!ok) return; /* Failed transfer: still owned by the queue. */
+    s32 *dest = (s32 *)r[7];
+    if (!dest || !rh2_size((const u32 *)r[5], dotr_model_read_span(r))) {
+        dotr_model_discard_payload(r);
+        return;
+    }
+    RhText_BindAddress((s32)r[5]);
+    *dest = (s32)r[5];
+}
+#endif
+
 /* A texture file has loaded (`ok`): binds it. */
 void lSzModel_LoadTextureFileCB(void *request, s32 ok) {
+#ifdef DOTR_DREAMCAST
+    model_texture_complete(request, ok);
+#else
     Object_001E9280 *object = request;
     s32 packed = object->packed;
-#ifdef DOTR_DREAMCAST
-    s32 *entry = (s32 *)packed;
-    if (ok != 0) {
-#else
     s32 *entry = (s32 *)(packed & 0x03FFFFFF);
 
     packed >>= 26;
     if (ok != 0) {
         entry = (s32 *)((u8 *)entry + packed * 0x10);
-#endif
         *entry = object->value;
         RhText_BindAddress(*entry);
     }
+#endif
 }
 
 typedef struct Slot_001E92C0 {
@@ -1841,6 +1875,29 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
 
 /* Loads model slot `index`'s two effect texture files. */
 s32 SzModel_LoadEffectTextureFile(s32 index) {
+#ifdef DOTR_DREAMCAST
+    if ((unsigned)index >= 84 || !modelSlots[index]) return 0;
+    struct DotrLoadObject *obj = (void *)modelSlots[index];
+    if (!obj->unknown_138) return 1;
+    char path[64];
+    unsigned dir = model_folder(path, sizeof(path), obj->kind, obj->number);
+    if (!dir || dir + sizeof("TEX/B000_0.rh2") > sizeof(path) ||
+        (unsigned)obj->number >= 1000) return 0;
+    char *leaf = path + dir;
+    __builtin_memcpy(leaf, "TEX/M000.rh2", sizeof("TEX/M000.rh2"));
+    unsigned number = obj->number;
+    for (int i = 7; i >= 5; --i, number /= 10) leaf[i] = '0' + number % 10;
+    obj->main_part = 0;
+    MODEL_READ(index, path, 0, -1, lSzModel_LoadEffectTextureFileCB, &obj->main_part);
+    leaf[4] = 'B';
+    __builtin_memcpy(leaf + 8, "_0.rh2", sizeof("_0.rh2"));
+    for (unsigned i = 0; i < 8; ++i) {
+        obj->parts[i] = 0;
+        leaf[9] = '0' + i;
+        MODEL_READ(index, path, 0, -1, lSzModel_LoadEffectTextureFileCB, &obj->parts[i]);
+    }
+    return 1;
+#else
     extern u8 D_002CFA17[];
     extern u8 D_002CFB4F[];
     extern u8 D_002CFB64[];
@@ -1881,10 +1938,14 @@ s32 SzModel_LoadEffectTextureFile(s32 index) {
         obj += 4;
     } while (s0 < 8);
     return 1;
+#endif
 }
 
 /* An effect texture file has loaded (`ok`): binds it. */
 void lSzModel_LoadEffectTextureFileCB(void *request, s32 ok) {
+#ifdef DOTR_DREAMCAST
+    model_texture_complete(request, ok);
+#else
     s32 *dest;
 
     dest = *(s32 **)((u8 *)request + 0x1C);
@@ -1892,6 +1953,7 @@ void lSzModel_LoadEffectTextureFileCB(void *request, s32 ok) {
         *dest = *(s32 *)((u8 *)request + 0x14);
         RhText_BindAddress(*dest);
     }
+#endif
 }
 
 typedef struct {
@@ -4858,10 +4920,18 @@ void lSzModel_LoadModelCB(void *request, s32 ok) {
     Fields_001F01A0 *obj;
 
     index = ((Request_001F01A0 *)request)->index;
+#ifdef DOTR_DREAMCAST
+    obj = (unsigned)index < 84 ? (Fields_001F01A0 *)modelSlots[index] : NULL;
+    if (ok && (!obj || !model_texture_rows(((u32 **)request)[5], dotr_model_read_span(request)))) {
+        dotr_model_discard_payload(request);
+        ok = 0;
+    }
+#else
     if (index < 0 || index >= 0x54) {
         return;
     }
     obj = (Fields_001F01A0 *)modelSlots[index];
+#endif
     if (obj != NULL) {
         if (ok == 0) {
             obj->busy = 0;
@@ -4873,6 +4943,14 @@ void lSzModel_LoadModelCB(void *request, s32 ok) {
         obj->header[1] = 0;
         RhModel_BindAddress(obj->header);
         SzModel_LoadTextureFile(index);
+#ifdef DOTR_DREAMCAST
+        if (obj->kind >= 4 && obj->kind <= 6) {
+            queue_model_motions(index, obj->kind, obj->value, 8);
+            SzModel_LoadEffectTextureFile(index);
+        } else if (obj->kind == 0 || obj->kind == 3 || obj->kind == 7) {
+            queue_model_motions(index, obj->kind, obj->value, 1);
+        }
+#else
         switch (obj->kind) {
         case 4:
         case 5:
@@ -4909,6 +4987,7 @@ void lSzModel_LoadModelCB(void *request, s32 ok) {
             break;
         }
         }
+#endif
         SzFile_EntryGroup(index, (s32)lSzModel_LoadCB);
     }
 }

@@ -148,7 +148,7 @@ s32 lSzFile_DoRequestMain(s32 index) {
     if (!e->buffer && capacity) {
         extern void *memalign(unsigned alignment, unsigned bytes);
         unsigned alloc = (capacity + 15u) & ~15u;
-        int dma_buffer = exact || (!e->length.flag && (e->handle & TEXTURE_READ));
+        int dma_buffer = exact || (!e->length.flag && (e->handle & DMA_ALIGNED_READ));
 #ifdef DOTR_SECTL_AFS
         dma_buffer |= checked_name;
 #endif

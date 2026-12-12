@@ -239,7 +239,7 @@ static Request_001FECB0 *queue_named_read(const char *path, int owner,
 #ifdef DOTR_DREAMCAST
 /* A named queue record uses zero for an owned loose path, or 1..97 for
  * the immutable map row. Neither value is a physical or original LBA. */
-enum { NAMED_ROW_MASK = 255, EXACT_DATA_BYTES = 256, TEXTURE_READ = 512,
+enum { NAMED_ROW_MASK = 255, EXACT_DATA_BYTES = 256, DMA_ALIGNED_READ = 512,
        SOUND_GROUP_STRIDE = 0x80800 };
 _Static_assert(sizeof(dotr_disc_files)/sizeof(dotr_disc_files[0]) <= NAMED_ROW_MASK,
                "mapped filename index must fit the queue handle");
@@ -334,7 +334,15 @@ static void *queue_asset(const char *path,int owner,int priority,void *dst,int s
 }
 void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int offset,
                             int length,dotr_file_owned_complete_t cb,int arg) {
-    return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0,ARCHIVE_ALIAS);
+    if (!path) return NULL;
+    const char *leaf=asset_leaf(path);
+    unsigned n=iso_name_length(leaf);
+    /* Only merged archives use sector padding and the short archive names.
+     * Two model folders can legitimately use the same texture filename. */
+    if (n>=4 && !strncasecmp(leaf+n-4,".MRG",4))
+        return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0,ARCHIVE_ALIAS);
+    return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,
+                       EXACT_DATA_BYTES|DMA_ALIGNED_READ,FULL_MAP_PATH);
 }
 void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
                               int offset,int length,dotr_file_owned_complete_t cb,void *item) {
@@ -342,7 +350,7 @@ void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
         size>0x3ffffff0 || (unsigned)offset>0x3ffffff0 ||
         length>0x3ffffff0-offset || (size>=0 && length>size)) return NULL;
     return queue_asset(path,0x1000|category,0,dst,size,offset,length,cb,(int)item,
-                       EXACT_DATA_BYTES|TEXTURE_READ,FULL_MAP_PATH);
+                       EXACT_DATA_BYTES|DMA_ALIGNED_READ,FULL_MAP_PATH);
 }
 void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg) {
