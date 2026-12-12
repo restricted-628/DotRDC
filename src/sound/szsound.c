@@ -106,7 +106,7 @@ void SzSound_Term(void) {
         if(sound_groups_pending()) return;
 #endif
 #ifdef DOTR_DC_ADX_BGM
-        if(!SD_iStopAutoDMA()) return; /* keep ownership on failed stop */
+        if(!dotr_bgm_stop_cue()) return; /* keep ownership on failed stop */
 #endif
 #ifdef DOTR_DC_SFX_BANKS
 #ifdef DOTR_DC_SFX_RING_WORKER
@@ -209,7 +209,7 @@ int dotr_sound_movie_enter(void) {
     if(soundOutRelated.active) {
         /* Only the checked BGM owner may retire its callbacks and source. */
         errno=0;
-        if(!SD_iStopAutoDMA()) {
+        if(!dotr_bgm_stop_cue()) {
             int error=errno ? errno : EIO;
 #if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES) && defined(DOTR_DC_SFX_RING_WORKER)
             dotr_stage_hold_prefill(0);

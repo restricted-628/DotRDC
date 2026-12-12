@@ -252,11 +252,57 @@ void _vDecodeLPCMThenSendToIOP(s32 buf) {
 
 #endif
 
+#ifdef DOTR_DC_ADX_BGM
+/* This small mailbox is shared with kos_bgm.c. These are game-visible
+ * status words, not pointers to PCM halves or addresses on another CPU. */
+enum {
+    CUE_CURRENT = 0x77, CUE_PHASE = 0x79, CUE_GAIN = 0x7b, CUE_ACTION = 0x7f,
+    CUE_NEXT = 0x892, CUE_PLAYING_ID = 0x895,
+    CUE_LOADING = 0x2000, CUE_ACTIVE = 0x100,
+    CUE_REBIND = 100, CUE_BUFFER = 1, CUE_START = 2, CUE_HELD = 4,
+    CUE_SILENCE = 0x23a7
+};
+
+int dotr_bgm_request_cue(int cue, enum dotr_bgm_action action) {
+    s32 *w = g_SDValue;
+    if (!w || !(w[0] & 1) || !(w[1] & 2)) return 0;
+    if (action != DOTR_BGM_PLAY && action != DOTR_BGM_PREPARE) return 0;
+    if (cue != CUE_SILENCE && !dotr_bgm_has_cue(cue)) return 0;
+
+    w[CUE_NEXT] = cue;
+    if (action == DOTR_BGM_PLAY && cue == w[CUE_CURRENT] && cue != CUE_SILENCE) {
+        if (w[0] & CUE_ACTIVE) {
+            if (w[CUE_GAIN] < 0x7fff || w[CUE_PHASE] == CUE_REBIND)
+                dotr_bgm_fade(0x100, 1);
+            /* A renewed request for the current song cancels a pending
+             * crossfade. Do not leave a rebind armed behind the fade. */
+            w[CUE_PHASE] = w[CUE_ACTION] = 0;
+            w[0] &= ~CUE_LOADING;
+            return 1;
+        }
+        if (w[CUE_ACTION] == CUE_HELD) {
+            w[CUE_ACTION] = CUE_START;
+            return 1;
+        }
+    }
+    dotr_bgm_fade(0x100, 0);
+    w[CUE_ACTION] = CUE_BUFFER | (action == DOTR_BGM_PLAY ? CUE_START : 0);
+    w[CUE_PHASE] = CUE_REBIND;
+    w[0] |= CUE_LOADING;
+    return 1;
+}
+
+int dotr_bgm_stop_cue(void) {
+    s32 *w = g_SDValue;
+    if (!w || !(w[1] & 2) || dotr_bgm_stop() < 0) return 0;
+    w[0] &= ~(CUE_LOADING | CUE_ACTIVE | 0x200);
+    w[CUE_PHASE] = w[CUE_ACTION] = 0;
+    w[CUE_PLAYING_ID] = -1;
+    return 1;
+}
+#else
 /* Keeps the streamed music fed: loads and decodes the next blocks, restarts the stream when it stops. */
 void SD_vAutoDMASequentialWatchDog(void) {
-#ifdef DOTR_DC_ADX_BGM
-    dotr_bgm_watch(g_SDValue);
-#else
     s32 flags;
     s32 input;
     s32 mode;
@@ -361,7 +407,6 @@ void SD_vAutoDMASequentialWatchDog(void) {
             }
         }
     }
-#endif
 }
 
 /* Starts the music stream's automatic DMA on the IOP. */
@@ -382,27 +427,20 @@ s32 SD_iStopAutoDMA(void) {
         return 0;
     }
     temp_v1 = g_SDValue[0];
-#ifdef DOTR_DC_ADX_BGM
-    if(dotr_bgm_stop()<0) return 0;
-    temp_v1&=~0x2000;
-    g_SDValue[0]=temp_v1;
-    g_SDValue[0x79]=g_SDValue[0x7f]=0;
-#endif
     if (temp_v1 & 0x100) {
         g_SDValue[0] = temp_v1 & ~0x100;
         g_SDValue[0] &= ~0x200;
         *(s32 *)((u8 *)g_SDValue + 0x18) = 0;
         *(s32 *)((u8 *)g_SDValue + 0x1C4) = 0;
         *(s32 *)((u8 *)g_SDValue + 0x1C0) = 0;
-#ifndef DOTR_DC_ADX_BGM
         SDRPC_SendCommand(0x1021);
-#endif
         *(s32 *)((u8 *)g_SDValue + 0x1D4) = 0;
         *(s32 *)((u8 *)g_SDValue + 0x1D8) = 0;
         *(s32 *)((u8 *)g_SDValue + 0x2254) = -1;
     }
     return 1;
 }
+#endif
 
 /* Sets up the sound driver's thread state. */
 void SD_vInitSDThread(void) {
@@ -414,19 +452,17 @@ void SD_vInitSDThread(void) {
     }
 }
 
+#ifndef DOTR_DC_ADX_BGM
 /* Sets up the music stream's automatic DMA on the IOP. */
 void SD_vInitializeAutoDMA(void) {
     if (!(g_SDValue[0] & 0x40)) {
-#ifndef DOTR_DC_ADX_BGM
         SDRPC_SendCommand(0x5000);
-#endif
         g_SDValue[0] |= 0x40;
         g_SDValue[0x7A] = -1;
     }
 }
 
 /* The music block entry (of 256) holding `value`, or -1. */
-#ifndef DOTR_DC_ADX_BGM
 static inline s32 find_0010B3C0(s32 *base, s32 value) {
     u8 *entry;
     s32 i;
@@ -439,7 +475,6 @@ static inline s32 find_0010B3C0(s32 *base, s32 value) {
     return -1;
 }
 
-#endif
 
 /* Sends the first block of music `bgm` to the IOP ahead of play. */
 s32 SD_iPreparePreBlockOnIOP(s32 bgm) {
@@ -447,11 +482,7 @@ s32 SD_iPreparePreBlockOnIOP(s32 bgm) {
         return 0;
     }
 
-#ifdef DOTR_DC_ADX_BGM
-    if (!dotr_bgm_has_cue(bgm)) {
-#else
     if (find_0010B3C0(g_SDValue, bgm) < 0) {
-#endif
         if (bgm != 0x23A7) {
             return 0;
         }
@@ -466,7 +497,6 @@ s32 SD_iPreparePreBlockOnIOP(s32 bgm) {
 }
 
 /* The music-file table entry with id `id`, or -1. */
-#ifndef DOTR_DC_ADX_BGM
 static inline s32 find_0010B490(s32 id) {
     s32 *entry;
     s32 i;
@@ -484,37 +514,26 @@ static inline s32 find_0010B490(s32 id) {
     return -1;
 }
 
-#endif
 
 /* Starts music `bgm` streaming by automatic DMA. */
 s32 SD_iPlayBGMByAutoDMA(s32 bgm) {
-#ifndef DOTR_DC_ADX_BGM
     s32 i;
-#endif
     s32 current;
 
     if ((g_SDValue[1] & 2) == 0) {
         return 0;
     }
 
-#ifdef DOTR_DC_ADX_BGM
-    if (!dotr_bgm_has_cue(bgm) && bgm != 0x23A7) return 0;
-#else
     i = find_0010B490(bgm);
     if (i < 0 && bgm != 0x23A7) {
         return 0;
     }
-#endif
 
     g_SDValue[0x892] = bgm;
     current = g_SDValue[0x77];
     if (current == bgm && (g_SDValue[0] & 0x100) != 0) {
         if (g_SDValue[0x7B] < 0x7FFF) {
-#ifdef DOTR_DC_ADX_BGM
-            dotr_bgm_fade(0x100,1);
-#else
             SDRPC_SendCommand(0x5004, 0x100);
-#endif
         }
         if ((g_SDValue[0] & 0x2000) != 0) {
             g_SDValue[0] &= ~0x2000;
@@ -523,32 +542,21 @@ s32 SD_iPlayBGMByAutoDMA(s32 bgm) {
     }
 
     if (g_SDValue[0x7F] == 4 && current == bgm) {
-#ifdef DOTR_DC_ADX_BGM
-        g_SDValue[0x7F]=2;
-        return 1; /* set active only after the checked native START */
-#else
         g_SDValue[0] |= 0x100;
         g_SDValue[0x7F] &= ~4;
         g_SDValue[0x75] = 0;
         g_SDValue[0x895] = g_SDValue[0x77];
         SDRPC_SendCommand(0x1020, g_SDValue[5], 0x40000, 1);
         return 1;
-#endif
     }
 
     if ((g_SDValue[1] & 2) != 0) {
-#ifndef DOTR_DC_ADX_BGM
         s32 j;
-#endif
 
         SD_BGMFadeOut(0x100);
         g_SDValue[0x892] = bgm;
-#ifndef DOTR_DC_ADX_BGM
         j = find_0010B490(bgm);
         if (j >= 0 || bgm == 0x23A7) {
-#else
-        {
-#endif
             g_SDValue[0x7F] = 1;
             g_SDValue[0x79] = 0x64;
             g_SDValue[0] |= 0x2000;
@@ -558,3 +566,4 @@ s32 SD_iPlayBGMByAutoDMA(s32 bgm) {
     g_SDValue[0x7F] |= 2;
     return 1;
 }
+#endif

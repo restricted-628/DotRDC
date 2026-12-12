@@ -3,6 +3,11 @@
 /* Opt-in game-thread pump. The application owns global audio initialization.
  * Stop joins the producer before closing the archive. A played slot is not
  * reclaimable simply because the software stop succeeded. */
+/* Game-thread requests. Only the KOSdec pump can publish playing after
+ * checked START. STOP failure retains the outstanding request and owner. */
+enum dotr_bgm_action { DOTR_BGM_PREPARE, DOTR_BGM_PLAY };
+int dotr_bgm_request_cue(int cue, enum dotr_bgm_action action);
+int dotr_bgm_stop_cue(void);
 void dotr_bgm_watch(int *work);
 int dotr_bgm_has_cue(int id);
 int dotr_bgm_stop(void);

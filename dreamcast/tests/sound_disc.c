@@ -55,7 +55,7 @@ int main(void) {
 #endif
     for(int i=0;i<4096;i++) h=(h^table[i])*16777619u;
     check(h==TABLE_HASH);
-    check(!SD_iPlayBGMByAutoDMA(1) && !SzSound_IsLoadingBGM());
+    check(!SD_BGMPreLoad(1,1) && !SzSound_IsLoadingBGM());
 #ifdef DOTR_DC_ADX_BGM
     check(snd_stream_init_ex(2,16384)==0);
 #endif
@@ -71,7 +71,7 @@ int main(void) {
     check(SzSound_PlayBGM(DOTR_TEST_BGM_ID,1) && g_SDValue[0x7f]==2 && n==16);
     began=dotr_disc_time_us();
     while(st.copied<96000 && !st.error && dotr_disc_time_us()-began<10000000) {
-        SD_vAutoDMASequentialWatchDog();dotr_bgm_status(&st);thd_sleep(3);
+        dotr_bgm_watch(g_SDValue);dotr_bgm_status(&st);thd_sleep(3);
     }
     printf("DOTR music track=%d ready=%d playing=%d rate=%u ch=%u copied=%lu cb=%lu short=%lu err=%d\n",
            st.track,st.ready,st.playing,st.rate,st.channels,(unsigned long)st.copied,
@@ -83,7 +83,7 @@ int main(void) {
     SD_BGMFadeOut(-256);
     for(int t=0;t<4;t++) gain_tick();
     check(SD_BGMGetVolume()==31743);
-    check(SD_iPlayBGMByAutoDMA(DOTR_TEST_BGM_ID));
+    check(dotr_bgm_request_cue(DOTR_TEST_BGM_ID,DOTR_BGM_PLAY));
     for(int t=0;t<4;t++) gain_tick();
     check(SD_BGMGetVolume()==32767);
     SD_BGMSetSourceLevel(0,0);
@@ -93,7 +93,7 @@ int main(void) {
     unsigned long long muted=st.copied;
     began=dotr_disc_time_us();
     while(st.copied<muted+24576 && !st.error && dotr_disc_time_us()-began<4000000) {
-        SD_vAutoDMASequentialWatchDog();dotr_bgm_status(&st);thd_sleep(3);
+        dotr_bgm_watch(g_SDValue);dotr_bgm_status(&st);thd_sleep(3);
     }
     check(st.playing && !st.shortages && st.copied>=muted+24576);
     SD_BGMSetSourceLevel(128,64);
@@ -103,7 +103,7 @@ int main(void) {
     unsigned long long resumed=st.copied;
     began=dotr_disc_time_us();
     while(st.copied<resumed+24576 && !st.error && dotr_disc_time_us()-began<4000000) {
-        SD_vAutoDMASequentialWatchDog();dotr_bgm_status(&st);thd_sleep(3);
+        dotr_bgm_watch(g_SDValue);dotr_bgm_status(&st);thd_sleep(3);
     }
     check(st.source_gain==128 && st.output_volume==255 && !st.shortages && st.copied>=resumed+24576);
     SD_BGMFadeOut(0x100);
@@ -113,7 +113,7 @@ int main(void) {
     dotr_bgm_status(&st);
     check(!st.raw_gain && st.stopped && !(g_SDValue[0]&0x100));
     check(status_polls>=146);
-    int stop=SD_iStopAutoDMA();
+    int stop=dotr_bgm_stop_cue();
     dotr_bgm_status(&st);
     printf("DOTR music stop=%d error=%d stopped=%d flags=%lx\n",stop,st.error,
            st.stopped,(unsigned long)g_SDValue[0]);

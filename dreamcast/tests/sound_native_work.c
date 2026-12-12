@@ -31,7 +31,8 @@ void dotr_bgm_suspend(int a) { resumes++; unexpected+=a!=0; }
 void dotr_bgm_vblank(int *w) { ++bgm_ticks; w[0x7b]=23000; }
 void dotr_bgm_watch(int *w) { ++bgm_polls; unexpected+=w!=g_SDValue; dotr_bgm_vblank(w); }
 int dotr_bgm_has_cue(int id) { return id==2; }
-void dotr_bgm_fade(int step,int up) { (void)step; (void)up; }
+static int last_fade;
+void dotr_bgm_fade(int step,int up) { last_fade=up ? step : -step; }
 int dotr_bgm_stop(void) { return bgm_stop_ok?0:-1; }
 int dotr_sfx_watch(void) { ++voice_ticks; return 1; }
 int dotr_sfx_device_clear(void) { ++clear_calls; return clear_ok; }
@@ -62,6 +63,23 @@ int main(void) {
     check(SzSound_PlayBGM(2,0) && g_SDValue[0x892]==2 && SzSound_IsLoadingBGM());
     check(!SzSound_PlayBGM(1,1) && g_SDValue[0x892]==2 && g_SDValue[0x7f]==1);
     check(SzSound_PlayBGM(0x23a7,1) && g_SDValue[0x892]==0x23a7);
+    /* A held KOSdec stream must not rebind or publish before checked START. */
+    g_SDValue[0]&=~0x2000;
+    g_SDValue[0x77]=2; g_SDValue[0x7f]=4; g_SDValue[0x79]=0;
+    last_fade=0;
+    check(SzSound_PlayBGM(2,1) && g_SDValue[0x7f]==2 && !last_fade &&
+          !(g_SDValue[0]&0x100) && !g_SDValue[0x79]);
+    g_SDValue[0]|=0x300; g_SDValue[0x7b]=32767; g_SDValue[0x895]=2;
+    check(SzSound_PlayBGM(0x23a7,1) && last_fade==-256 && g_SDValue[0x79]==100);
+    check(SzSound_PlayBGM(2,1) && last_fade==256 && !SzSound_IsLoadingBGM() &&
+          !g_SDValue[0x7f] && !g_SDValue[0x79] && (g_SDValue[0]&0x100));
+    check(SzSound_PlayBGM(2,0) && SzSound_IsLoadingBGM() && g_SDValue[0x7f]==1);
+    SD_BGMStop();
+    check((g_SDValue[0]&0x2300)==0x2300 && g_SDValue[0x79]==100 &&
+          g_SDValue[0x7f]==1 && g_SDValue[0x895]==2);
+    bgm_stop_ok=1; SD_BGMStop(); bgm_stop_ok=0;
+    check(!(g_SDValue[0]&0x2300) && !g_SDValue[0x79] &&
+          !g_SDValue[0x7f] && g_SDValue[0x895]==-1);
     g_SDValue[0x2208/4]=1; g_SDValue[0x2218/4]=23;
     SzSound_VSync();
     check(voice_ticks==1 && bgm_ticks==1 && bgm_polls==1 && g_SDValue[0x7b]==23000);

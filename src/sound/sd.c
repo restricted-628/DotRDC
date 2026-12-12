@@ -70,7 +70,12 @@ void SD_InitializeDevice(void) {
         g_SDValue[0] |= 1;
         g_SDValue[1] |= 4; /* KOS banked SFX have no dependency on PCM.LST. */
 #else
+#ifdef DOTR_DC_ADX_BGM
+        g_SDValue[0] |= 0x40;
+        g_SDValue[0x7a] = -1;
+#else
         SD_vInitializeAutoDMA();
+#endif
         g_SDValue[0] |= 1;
         g_SDValue[1] |= 0xE;
 #endif
@@ -105,7 +110,7 @@ s32 SD_Init(s32 work) {
 /* Shuts the sound driver down on the IOP. */
 void SD_Term(void) {
 #ifdef DOTR_DC_ADX_BGM
-    if(!SD_iStopAutoDMA()) return;
+    if(!dotr_bgm_stop_cue()) return;
 #endif
 #if !defined(DOTR_SOUND_EFFECTS_ONLY) && (!defined(DOTR_DC_ADX_BGM) || !defined(DOTR_DC_SFX_BANKS) || !defined(DOTR_DC_SFX_VOICES))
     SDRPC_SendCommand(0xF004, g_SDValue[5]);
@@ -154,7 +159,11 @@ void SD_CallEveryVSync(void) {
         }
 #endif
         SD_vDoFsCommandQueue();
+#ifdef DOTR_DC_ADX_BGM
+        dotr_bgm_watch(g_SDValue);
+#else
         SD_vAutoDMASequentialWatchDog();
+#endif
 #endif
 #ifdef DOTR_DC_SFX_BANKS
         dotr_sfx_service_groups();
@@ -181,8 +190,7 @@ s32 SD_BGMPreLoad(s32 bgm, s32 mode) {
         return 0;
     }
 #ifdef DOTR_DC_ADX_BGM
-    if (!(g_SDValue[1] & 2) || !(g_SDValue[0] & 1)) return 0;
-    return mode ? SD_iPlayBGMByAutoDMA(bgm) : SD_iPreparePreBlockOnIOP(bgm);
+    return dotr_bgm_request_cue(bgm, mode ? DOTR_BGM_PLAY : DOTR_BGM_PREPARE);
 #else
     if (!(g_SDValue[1] & 2)) {
         return 1;
@@ -235,7 +243,11 @@ void SD_BGMStop(void) {
     }
     if (g_SDValue[1] & 2) {
         if (g_SDValue[0] & 1) {
+#ifdef DOTR_DC_ADX_BGM
+            if (!dotr_bgm_stop_cue()) return;
+#else
             SD_iStopAutoDMA();
+#endif
         }
         g_SDValue[0] &= ~0x200;
     }
