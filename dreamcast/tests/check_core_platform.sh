@@ -17,6 +17,18 @@ for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 nm=${cc%gcc}nm
+for unit in szsound sd_queue; do
+    "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_SFX_BANKS \
+        -c "src/sound/$unit.c" -o "$out/$unit.o"
+done
+"$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_SFX_BANKS \
+    -c dreamcast/tests/native_bank_queue.c -o "$out/native_bank_queue.o"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--defsym,_soundOutRelated=_soundState+8 \
+    "$out/native_bank_queue.o" "$out/szsound.o" "$out/sd_queue.o" -lc -lgcc -o "$out/banks.elf"
+"${cc%gcc}gdb" -nx -q -batch "$out/banks.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+    -ex 'break *main' -ex 'break *bank_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'printf "checks=%u failures=%u\n",*(unsigned*)&checks,*(unsigned*)&failures' >"$out/banks.log" 2>&1
+grep -E '^checks=[1-9][0-9]* failures=0$' "$out/banks.log"
 if "$nm" -u "$out/ta_misc.o" | grep -E ' _(SzDuel_(StartCardSession|SetupCard|DrawCard|FinishCardSession)|ExGetMyOT)$'; then exit 1; fi
 "${cc%gcc}ld" -EL -r --gc-sections -u _dotr_native_game_open -u _dotr_native_game_flip -u _SzGame_PlayMovie \
     "$out/rhbase.o" "$out/szgame.o" -o "$out/native-screen.rel"

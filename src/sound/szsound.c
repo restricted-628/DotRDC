@@ -6,6 +6,7 @@
 #endif
 #ifdef DOTR_DC_SFX_BANKS
 #include "dreamcast/sfx_device.h"
+#include "group_queue_dc.h"
 #endif
 #ifdef DOTR_DREAMCAST
 #include <errno.h>
@@ -27,11 +28,6 @@ extern State_00217410 soundState; /* original: gSzSound_sl */
 extern u8 D_002D0930[];
 #ifdef DOTR_DC_SFX_BANKS
 void dotr_sfx_group_failed(s32 slot) { soundState.slots[slot]=-1; }
-
-static int sound_groups_pending(void) {
-    const u8 *queue=(const u8 *)g_SDValue;
-    return queue && (g_SDValue[0x82c] || queue[0x20c4]!=queue[0x20c5]);
-}
 #endif
 
 /* Starts the sound system: the IOP driver, the sound effect groups, the music. */
@@ -253,13 +249,17 @@ void SzSound_VSync(void) {
 
 /* Loads sound effect group `group` into channel `channel` (0..3), unless it is already there (`force` reloads). */
 s32 SzSound_TransferSEGrp(s32 channel, s32 group, s32 force) {
+#ifndef DOTR_DC_SFX_BANKS
     extern char *seGroupFileNames[];
+#endif
 #ifndef DOTR_DREAMCAST
     extern void func_0019B648();
     extern s32 SD_iTransferSEGrpToIop();
 #endif
     State_00217410 *state = &soundState;
+#ifndef DOTR_DC_SFX_BANKS
     char text[0x80];
+#endif
 
     if (!soundOutRelated.active) {
         return 0;
@@ -278,9 +278,12 @@ s32 SzSound_TransferSEGrp(s32 channel, s32 group, s32 force) {
         state->slots[channel]=group;
         return 1;
     }
+    SD_SEStop(channel, -1);
+    if(!dotr_sfx_queue_group(channel,group,member)) return 0;
+    state->slots[channel]=group;
+    return 1;
 #else
     state->slots[channel] = group;
-#endif
     SD_SEStop(channel, -1);
     switch (channel) {
     case 0:
@@ -291,11 +294,6 @@ s32 SzSound_TransferSEGrp(s32 channel, s32 group, s32 force) {
         func_0019B648(text, seGroupFileNames[channel], group, group);
         break;
     }
-#ifdef DOTR_DC_SFX_BANKS
-    if(!SD_iTransferSEGrpToIop(channel,text)) return 0;
-    state->slots[channel]=group;
-    return 1;
-#else
     return SD_iTransferSEGrpToIop(channel, text);
 #endif
 }

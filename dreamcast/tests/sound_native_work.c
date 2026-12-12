@@ -13,15 +13,6 @@ static int probes,has_env,errors,unexpected;
 static void check(int ok) { ++cases; failures+=!ok; }
 #undef func_00198948
 void *func_00198948(void *dst,int c,unsigned bytes) { return __builtin_memset(dst,c,bytes); }
-/* The freestanding simulator does not carry newlib's formatted-I/O heap. */
-s32 func_0019B648(char *dst,const char *fmt,...) {
-    __builtin_va_list args;
-    __builtin_va_start(args,fmt);
-    int id=__builtin_va_arg(args,int);
-    __builtin_va_end(args);
-    unexpected+=__builtin_strcmp(fmt,"env%05d.env")!=0 || id!=23;
-    __builtin_memcpy(dst,"env00023.env",13); return 12;
-}
 unsigned char *dotr_disc_env(const char *k) {
     (void)k; ++unexpected; return NULL;
 }
@@ -77,10 +68,16 @@ int main(void) {
     check(probes==1 && !errors && !g_SDValue[0x2208/4] && !SD_DoesExistAnySIFReq());
     has_env=1; g_SDValue[0x2208/4]=1; SzSound_VSync();
     check(probes==2 && errors==1 && !g_SDValue[0x2208/4] && !SD_DoesExistAnyCDReq());
+    g_SDValue[0x2208/4]=1; g_SDValue[0x204c/4]=1;
+    SzSound_VSync();
+    check(g_SDValue[0x2208/4]==1 && probes==2);
+    g_SDValue[0x204c/4]=0; g_SDValue[0x2218/4]=-1;
+    SzSound_VSync();
+    check(!g_SDValue[0x2208/4] && probes==2 && errors==1);
     SzSound_Term(); check(SzSound_IsStandby() && !clear_calls);
     bgm_stop_ok=1; SzSound_Term(); check(SzSound_IsStandby() && clear_calls==1);
     clear_ok=1; SzSound_Term(); check(!SzSound_IsStandby() && clear_calls==2);
-    SzSound_VSync(); check(voice_ticks==2 && bgm_polls==2);
+    SzSound_VSync(); check(voice_ticks==4 && bgm_polls==4);
     check(!unexpected);
     return dotr_native_result();
 }

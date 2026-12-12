@@ -5,34 +5,46 @@
 #include "dreamcast/sfx_device.h"
 extern void dotr_sfx_group_failed(s32 slot);
 
-/* Decode only names actually emitted by SzSound_TransferSEGrp. The two
- * battle-side banks address the archive through the original model remap. */
-static int begin_native_group(s32 slot,const u8 *name) {
-    if(slot==0 || slot==1) {
-        const char *expected=slot ? "card/card00.grp" : "system/system0.grp";
-        if(__builtin_strncmp((const char *)name,expected,28)) return 0;
-        return dotr_sfx_device_begin(slot,0,0);
-    }
-    if(slot!=2 && slot!=3) return 0;
-    if(name[0]!='m' || name[4]!='/' || name[5]!='m' ||
-       __builtin_memcmp(name+1,name+6,3) || __builtin_memcmp(name+9,".grp",5)) return 0;
-    int group=0;
-    for(int i=1;i<=3;i++) {
-        if((unsigned)(name[i]-'0')>=10) return 0;
-        group=10*group+name[i]-'0';
-    }
-    return dotr_sfx_device_begin(slot,group,SzDuel_Xax2New(group));
+#include "group_queue_dc.h"
+
+int dotr_sfx_queue_group(unsigned slot, int group, unsigned member) {
+    if (!g_SDValue || !(g_SDValue[1] & 4) || !(g_SDValue[0] & 1)) return 0;
+    if (slot >= 4 || member >= 683 || (slot < 2 && (group || member))) return 0;
+    struct dotr_group_queue *q = group_queue();
+    unsigned next = (q->write + 1) & 7;
+    if (next == q->read) return 0;
+    q->entries[q->write] = (struct dotr_group_request){slot, group, member};
+    q->write = next;
+    return 1;
 }
 
-static void finish_native_group(s32 slot,int ok) {
-    if(!ok && (unsigned)slot<4) {
+static void finish_native_group(unsigned slot, int ok) {
+    if (!ok) {
         /* Only the last request for a slot owns its optimistic cache. */
-        unsigned i=((u8 *)g_SDValue)[0x20c5],end=((u8 *)g_SDValue)[0x20c4];
-        while(i!=end && g_SDValue[0x20c8/4+i*8]!=slot) i=(i+1)&7;
-        if(i==end) dotr_sfx_group_failed(slot);
+        const struct dotr_group_queue *q = group_queue();
+        unsigned i = q->read;
+        while (i != q->write && q->entries[i].slot != slot) i = (i + 1) & 7;
+        if (i == q->write) dotr_sfx_group_failed(slot);
     }
-    g_SDValue[0x82c]=0;
-    g_SDValue[0]&=~0x4000;
+    g_SDValue[0x82c] = 0;
+    g_SDValue[0] &= ~0x4000;
+}
+
+void dotr_sfx_service_groups(void) {
+    if (!g_SDValue || !(g_SDValue[1] & 4)) return;
+    if (g_SDValue[0x82c]) {
+        int result = dotr_sfx_device_poll();
+        if (result) finish_native_group(g_SDValue[0x82d], result > 0);
+        return;
+    }
+    struct dotr_group_queue *q = group_queue();
+    if (q->read == q->write) return;
+    struct dotr_group_request r = q->entries[q->read];
+    q->read = (q->read + 1) & 7;
+    g_SDValue[0x82d] = r.slot;
+    g_SDValue[0] |= 0x4000;
+    g_SDValue[0x82c] = 1;
+    if (!dotr_sfx_device_begin(r.slot, r.group, r.member)) finish_native_group(r.slot, 0);
 }
 #endif
 
@@ -43,24 +55,16 @@ s32 s_iHowManyTimesCDAreUsed; /* original zero-initialized disc queue counter */
 #define SD_QUEUE_COPY_NAME func_0019C2B8
 #endif
 
+#ifdef DOTR_DC_SFX_BANKS
+/* Compatibility entry for existing component probes. */
+void SD_vTransferSEGrpToIopProc(void) { dotr_sfx_service_groups(); }
+#else
 /* Moves loaded sound-effect groups from main memory to the IOP, one step per call. */
 void SD_vTransferSEGrpToIopProc(void) {
     u8 request[0x1C];
     s32 command;
 
     if (g_SDValue != NULL && (g_SDValue[1] & 4)) {
-#ifdef DOTR_DC_SFX_BANKS
-        if(!g_SDValue[0x82c]) {
-            if(!SD_FetchFromXferQueue(&command,request)) return;
-            g_SDValue[0x82d]=command;
-            g_SDValue[0]|=0x4000;
-            g_SDValue[0x82c]=1;
-            if(!begin_native_group(command,request)) finish_native_group(command,0);
-        } else {
-            int result=dotr_sfx_device_poll();
-            if(result) finish_native_group(g_SDValue[0x82d],result>0);
-        }
-#else
         switch (g_SDValue[0x82C]) {
         case 1:
             if (SDFS_IsUsingNow() == 0) {
@@ -165,7 +169,6 @@ void SD_vTransferSEGrpToIopProc(void) {
             }
             break;
         }
-#endif
     }
 }
 
@@ -236,10 +239,16 @@ s32 SD_FetchFromXferQueue(s32 *outValue, void *outData) {
     return 1;
 }
 
+#endif /* !DOTR_DC_SFX_BANKS */
+
 /* Empties the transfer queue. */
 void SD_ClearXferQueue(void) {
+#ifdef DOTR_DC_SFX_BANKS
+    group_queue()->read = group_queue()->write = 0;
+#else
     *((s8 *)g_SDValue + 0x20C5) = 0;
     *((s8 *)g_SDValue + 0x20C4) = 0;
+#endif
 }
 
 /* Whether any disc read is waiting. */

@@ -1,11 +1,18 @@
 /* Sound driver, EE side (SD_*): start-up, BGM and sound-effect calls. */
 
 #include "common.h"
+#ifdef DOTR_DC_SFX_BANKS
+#include "group_queue_dc.h"
+#endif
 #ifdef DOTR_DC_SFX_VOICES
 #include "dreamcast/sfx_device.h"
 #endif
 #ifdef DOTR_DC_ADX_BGM
 #include "dreamcast/bgm.h"
+#endif
+#if defined(DOTR_DC_ADX_BGM) && defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
+#define DOTR_NATIVE_AMBIENCE_PROBE
+static void check_ambience_requests(void);
 #endif
 
 #if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES) && !defined(DOTR_DC_ADX_BGM)
@@ -149,14 +156,20 @@ void SD_CallEveryVSync(void) {
         SD_vDoFsCommandQueue();
         SD_vAutoDMASequentialWatchDog();
 #endif
+#ifdef DOTR_DC_SFX_BANKS
+        dotr_sfx_service_groups();
+#else
         SD_vTransferSEGrpToIopProc();
+#endif
 #ifdef DOTR_DC_SFX_VOICES
         dotr_sfx_watch();
 #ifdef DOTR_DC_FLYCAST_CLOUD_SFX
         dotr_sfx_cloud_tick();
 #endif
 #endif
-#ifndef DOTR_SOUND_EFFECTS_ONLY
+#ifdef DOTR_NATIVE_AMBIENCE_PROBE
+        check_ambience_requests();
+#elif !defined(DOTR_SOUND_EFFECTS_ONLY)
         SD_vRunAmbienceOnIopProc();
 #endif
     }
@@ -379,6 +392,33 @@ typedef struct State_0010A4D0 {
     s32 results[2];
 } State_0010A4D0;
 
+#ifdef DOTR_NATIVE_AMBIENCE_PROBE
+/* No ENV streams ship with this data set. Retain the two game requests
+ * and the movie-aware file probe, without entering the IOP DMA machine or
+ * reporting that an unsupported descriptor started playing. */
+static void check_ambience_requests(void) {
+    State_0010A4D0 *state = (void *)g_SDValue;
+    if (!state || !(state->flags4 & 8)) return;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (state->states[i] != 1) {
+            state->states[i] = 0;
+            continue;
+        }
+        if (SD_DoesExistAnyCDReq() || state->busy || state->pending) return;
+        unsigned id = state->values[i];
+        state->states[i] = 0;
+        if (id > 99999) continue;
+        char name[] = "env00000.env";
+        for (int j = 7; j >= 3; --j, id /= 10) name[j] = '0' + id % 10;
+        if (RhFile_ExistFile((s32)name)) {
+            extern int printf(const char *, ...);
+            printf("DotR: unsupported ambience asset %s\n", name);
+            return;
+        }
+    }
+    if (!(state->flags & 0x200000)) state->flags &= ~0x8000;
+}
+#else
 extern u8 D_002B9090[];
 
 /* Stores `value` as result `index` of the sound driver's IOP status block. */
@@ -403,22 +443,12 @@ void SD_vRunAmbienceOnIopProc(void) {
                         ((State_0010A4D0 *)g_SDValue)->states[i] = 0;
                         break;
                     }
-#if defined(DOTR_DC_ADX_BGM) && defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
-                    /* The retail disc has no named ENV descriptors. Do not
-                       publish a successful play or enqueue PS2 DMA if a
-                       different disc introduces one. */
-                    extern int printf(const char *, ...);
-                    printf("DotR: unsupported ambience asset %s\n", ((State_0010A4D0 *)g_SDValue)->buffer);
-                    ((State_0010A4D0 *)g_SDValue)->states[i] = 0;
-#else
                     SD_AddReadToEeReq(((State_0010A4D0 *)g_SDValue)->buffer, (u8 *)(g_SDBuffer + (i << 12)) + 0x101800, 0, 0x1000);
                     slot = (State_0010A4D0 *)g_SDValue;
                     slot = (State_0010A4D0 *)((i << 2) + (s32)slot);
                     slot->states[0]++;
-#endif
                 }
                 return;
-#if !defined(DOTR_DC_ADX_BGM) || !defined(DOTR_DC_SFX_BANKS) || !defined(DOTR_DC_SFX_VOICES)
             case 2:
                 if (SD_DoesExistAnyCDReq() == 0) {
                     slot = (State_0010A4D0 *)g_SDValue;
@@ -447,7 +477,6 @@ void SD_vRunAmbienceOnIopProc(void) {
                     set_result_0010A4D0(slot->indexes[0], slot->values[0]);
                 }
                 return;
-#endif
             default:
                 ((State_0010A4D0 *)g_SDValue)->states[i] = 0;
                 break;
@@ -459,3 +488,4 @@ void SD_vRunAmbienceOnIopProc(void) {
         }
     }
 }
+#endif
