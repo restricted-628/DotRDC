@@ -13,7 +13,10 @@ GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
             "title_draw", "title_rose_mesh", "title_rose_light", "title_rose_layers",
             "title_media", "title_room", "loading_draw", "loading_room",
             "duel_window_assets", "duel_window_media", "duel_window_icon",
-            "duel_player_panel_draw", "duel_leader_base_draw")
+            "duel_player_panel_draw", "duel_leader_base_draw",
+            # The shared window can root the four card-session imports even
+            # outside Practice. Only a live draw scope can accept their work.
+            "practice_afterimage")
 STORAGE = ("card_frame_io", "card_text_io", "model_range", "vram_read",
            "gallery_queue", "gallery_window", "title_io", "starter_portraits",
            "gallery_details", "gallery_reincarnation", "gallery_texture_source",

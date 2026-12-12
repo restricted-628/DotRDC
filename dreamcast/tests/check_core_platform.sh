@@ -13,19 +13,40 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-s
 for unit in kos_disc kos_hsync; do
     "$cc" "$@" -c "dreamcast/platform/$unit.c" -o "$out/$unit.o"
 done
-for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/system/szpad.c; do
+for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/system/szpad.c src/rules/ta_misc.c; do
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 nm=${cc%gcc}nm
+if "$nm" -u "$out/ta_misc.o" | grep -E ' _(SzDuel_(StartCardSession|SetupCard|DrawCard|FinishCardSession)|ExGetMyOT)$'; then exit 1; fi
+"${cc%gcc}ld" -EL -r --gc-sections -u _dotr_native_game_open -u _dotr_native_game_flip -u _SzGame_PlayMovie \
+    "$out/rhbase.o" "$out/szgame.o" -o "$out/native-screen.rel"
+if "${cc%gcc}objdump" -r "$out/native-screen.rel" | grep -E ' _(sceGs|sceVif|sceDma|RhBase_.*RenderFrame|dotr_submit_clear_packet)'; then exit 1; fi
+if "$nm" --defined-only "$out/rhbase.o" "$out/szgame.o" | grep -E ' _(RhBase_Init|RhBase_FlipBuffer|lRhBase_InitScreenVariables|lRhBase_InitGsAndVif|lRhBase_SetRandomDither|SzGame_ClearGsMem|sceGs[^ ]*|dotr_display_open|dotr_display_flip|dotr_submit_clear_packet)$'; then exit 1; fi
 if "$nm" -u "$out/szpad.o" | grep -Ei 'scePad|padStates|controllerTwoBuffer|D_00325C'; then exit 1; fi
 "$nm" -u "$out/talogic.o" | grep -q '_dotr_game_elapsed_us$'
 if "$nm" -u "$out/talogic.o" | grep -q '_SzGame_GetHSyncCount$'; then exit 1; fi
 if "$nm" -u "$out/main.o" | grep -Eq '(_func_0019B0F8|_D_002B8F[0-9A-F]{2}|_RhBase_Init|_SzGame_ClearGsMem|_dotr_set_scanout|_RhBase_GetBufferFormatEx)$'; then exit 1; fi
 if "$nm" -u "$out/szgame.o" | grep -q '_RhText_BindAddress$'; then exit 1; fi
 "$cc" "$@" -c dreamcast/graphics/duel_large_card_upload.c -o "$out/duel_large_card_upload.o"
-for probe in core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads prepared_texture_dma disc_wave_route maple_game_input; do
-    "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "dreamcast/tests/$probe.c" -o "$out/$probe.o"
+"$cc" "$@" -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -c dreamcast/graphics/practice_card_frame.c -o "$out/practice_card_frame.o"
+"$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c src/duel/szduel_cards.c -o "$out/szduel_cards.o"
+"$cc" "$@" -c dreamcast/graphics/practice_afterimage.c -o "$out/practice_afterimage.o"
+# Keep the non-optimized game path honest too. A run-time null capture
+# branch used to pull the entire offscreen renderer back into this link.
+for unit in szduel_act szduel_window; do
+    "$cc" "$@" -O0 -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "src/duel/$unit.c" -o "$out/$unit.o"
+done
+"${cc%gcc}ld" -EL -r --gc-sections -u _dotr_practice_cards_capture -u _TaLib_c615 \
+    -u _SzDuel_StartCardSession -u _SzDuel_SetupCard -u _SzDuel_DrawCard -u _SzDuel_FinishCardSession \
+    "$out/ta_misc.o" "$out/szduel_act.o" "$out/szduel_window.o" "$out/szduel_cards.o" \
+    "$out/practice_afterimage.o" "$out/practice_card_frame.o" -o "$out/native-cards.rel"
+"${cc%gcc}objdump" -r "$out/native-cards.rel" >"$out/native-cards.refs"
+if grep -E ' _(sceGs|sceVif|RhBase_.*(RenderFrame|VifPacketArea|ZBufferMode)|SzDuel_.*Card.*_Pipe)' "$out/native-cards.refs"; then exit 1; fi
+for probe in card_session rule_cards core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads prepared_texture_dma disc_wave_route maple_game_input; do
+    "$cc" "$@" -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "dreamcast/tests/$probe.c" -o "$out/$probe.o"
     if test "$probe" = core_platform; then extra="$out/kos_disc.o $out/kos_hsync.o"; end=core_result
+    elif test "$probe" = card_session; then extra="$out/szduel_cards.o $out/practice_afterimage.o"; end=session_result
+    elif test "$probe" = rule_cards; then extra="$out/ta_misc.o $out/practice_card_frame.o"; end=rules_result
     elif test "$probe" = native_field_wait; then extra="$out/rhbase.o"; end=field_result
     elif test "$probe" = core_disc_wait; then extra=""; end=wait_result
     elif test "$probe" = core_asset_reads; then extra=""; end=asset_result

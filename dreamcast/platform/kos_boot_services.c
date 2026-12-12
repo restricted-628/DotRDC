@@ -737,6 +737,7 @@ int dotr_card_service_end(void) {
     mc_open=0;
     return 1;
 }
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 extern int *sceGsGetGParam(void);
 int sceGsSyncV(int mode) {
     (void)mode; /* original waits regardless of this argument */
@@ -746,6 +747,7 @@ int sceGsSyncV(int mode) {
     if(vid_get_scanout_status(&s)<0) return -1;
     return s.field;
 }
+#endif
 
 #if defined(__sh__) || defined(DOTR_BOOT_FRAME_TEST)
 #include <arch/arch.h>

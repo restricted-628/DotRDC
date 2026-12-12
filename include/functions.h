@@ -352,7 +352,9 @@ void *RhBase_ClearRenderFrame(u8 *packet, u8 *color);
 void RhBase_CopyFrameBuffer(u32 address);
 void *RhBase_DisableRenderFrame(void *packetIn);
 void *RhBase_EnableRenderFrame(void *packetIn);
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 s32 RhBase_FlipBuffer(void);
+#endif
 void RhBase_FreeRenderFrame(void);
 f32 RhBase_GetAspectY(s32 *out);
 s32 RhBase_GetBufferFormatEx(s32 back, s32 *outAddress, s32 *outPsm, s32 *outWidth);
@@ -363,7 +365,9 @@ s32 RhBase_GetUserGsAddress(void);
 s32 RhBase_GetVifPacketArea(void);
 void RhBase_GetZBufInfo(void *out);
 s32 RhBase_GetZMinMax(s32 *outMin, s32 *outMax);
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 s32 RhBase_Init(s32 modeIn, s32 interlace, s32 field, s32 start, s32 end, s32 size, s32 flags);
+#endif
 void *RhBase_MaskFBuffer(void *packetIn, u32 mask);
 void RhBase_ResetGsEnv(s32 field);
 s32 RhBase_SetClearColorEx(u8 r, u8 g, u8 b, u8 a);
@@ -768,13 +772,17 @@ s32 SzDuel_DoCardControl0(void *control);
 void SzDuel_DoUnitRequest(void);
 void SzDuel_Draw3DView(void);
 int SzDuel_Draw3DView_Pipe(int cursor);
+#ifndef DOTR_DREAMCAST
 void SzDuel_DrawAllCard(void);
 s32 SzDuel_DrawAllCard_Pipe(s32 packet);
+#endif
 s32 SzDuel_DrawBoxCursor_Pipe(s32 packet, f32 *position, u8 *color, s32 withTop);
 void SzDuel_DrawBuildDeck(void);
 s32 SzDuel_DrawBuildDeck_Pipe(s32 packet);
 void SzDuel_DrawCard(s32 node);
+#ifndef DOTR_DREAMCAST
 s32 SzDuel_DrawCardRequest_Pipe(s32 packet);
+#endif
 void SzDuel_DrawCardTest(void);
 s32 SzDuel_DrawCard_Pipe(s32 packet, s32 node);
 s32 SzDuel_DrawCursor_Pipe(s32 packet, f32 *position, f32 width, f32 height, s32 alpha, u8 *color, s32 still);
@@ -783,7 +791,9 @@ s32 SzDuel_DrawCustomDuel_Pipe(s32 packet);
 s32 SzDuel_DrawDeck(s32 player);
 void SzDuel_DrawDialog(void);
 s32 SzDuel_DrawDialog_Pipe(s32 packetStart);
+#ifndef DOTR_DREAMCAST
 s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object);
+#endif
 s32 SzDuel_DrawHandCursor_Pipe(s32 packet);
 void SzDuel_DrawJoinCard(void);
 s32 SzDuel_DrawJoinCard_Pipe(s32 packet);
@@ -1168,7 +1178,9 @@ s32 SzFile_ReadRequest(s32 owner, s32 path, s32 address, s32 size, s32 callback,
 s32 SzFile_ReadRequestParam(s32 owner, s32 type, s32 path, s32 address, s32 size, s32 offset, s32 length, s32 callback, s64 callbackArg);
 s32 SzGame_ActMemCardProc(void);
 s32 SzGame_AddFrameCount(void);
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 void SzGame_ClearGsMem(s64 psm, s32 red, s32 green, s64 blue, s64 width, s64 height);
+#endif
 void SzGame_ComInit(void);
 void SzGame_DEBUGMENU(void);
 void SzGame_DrawMenu(void);
@@ -3191,9 +3203,11 @@ void lMain_LoadModel(void);
 s32 lNjaReloc_AdjustMData2(u8 *data, s32 base, s32 count, s32 first);
 s32 lNjaReloc_AdjustMData3(u8 *data, s32 base, s32 count, s32 first);
 s32 lNjaReloc_AdjustMotion(void *motion, s32 base, s32 count, s32 first);
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 s32 lRhBase_InitGsAndVif(s32 mode);
 void lRhBase_InitScreenVariables(void *stateIn, s32 mode, s32 interlace, s32 field);
 s32 lRhBase_SetRandomDither(s32 on);
+#endif
 #ifndef DOTR_DREAMCAST
 void lRhFile_CdCallback(s32 reason);
 void lRhFile_ReadCB(void *request);

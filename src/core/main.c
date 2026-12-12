@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/native_scene.h"
+#include "dreamcast/duel_card_draw.h"
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
@@ -298,8 +299,10 @@ void Main_LoopProc(void) {
     SzSound_VSync();
     SzFile_DoRequest();
 #ifdef DOTR_DREAMCAST
-    if (!loading_draw_pending)
+    if (!loading_draw_pending) {
+        dotr_rule_cards_begin_tick();
         SzGame_ModeAct();
+    }
     dotr_loading_layer_t loading;
     const bool needs_atlas = loading_draw_pending ||
         (dotr_game_cold_loading(&loading) > 0 && loading.draw_atlas);

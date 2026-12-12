@@ -4,7 +4,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum { DOTR_HAND_CARD_COUNT = 6, DOTR_CARD_CORNERS = 10, DOTR_CARD_REQUEST_COUNT = 32 };
+enum { DOTR_HAND_CARD_COUNT = 6, DOTR_CARD_CORNERS = 10, DOTR_CARD_REQUEST_COUNT = 32,
+       DOTR_RULE_CARD_COUNT = 2 };
 enum dotr_duel_card_face {
     DOTR_CARD_BLANK, DOTR_CARD_CONCEALED, DOTR_CARD_BACK, DOTR_CARD_FACE
 };
@@ -59,6 +60,11 @@ int dotr_duel_capture_card_material(const void *source, const void *node, dotr_d
 /* Call once at the original hand draw point after applying the game view.
  * The capture owns its values and borrows no game object or picture. */
 int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out);
+
+/* Hand rules project their pair during ModeAct, before the effect manager.
+ * Per-tick values only: no borrowed source pointers or cache loans. */
+void dotr_rule_cards_begin_tick(void);
+int dotr_rule_cards_snapshot(dotr_duel_card_draw_t out[DOTR_RULE_CARD_COUNT]);
 
 /* Capture in the original request order at the card layer. The authored
  * request supplies its own position or uses the live cell height and

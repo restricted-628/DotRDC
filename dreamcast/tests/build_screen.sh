@@ -9,7 +9,7 @@ out=$(mktemp -d build/dreamcast/"$profile"-start-XXXXXX)
 echo "$out"
 python3 -B dreamcast/screen_data.py "$elf" "$out/screen.S"
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
-    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
+    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DC_LEGACY_SCREEN_TEST -Iinclude -Isrc
 "$KOS_CC" "$@" -c "$out/screen.S" -o "$out/screen.o"
 "$KOS_CC" "$@" -c src/sdk/dreamcast/game_packets.c -o "$out/packets.o"
 "$KOS_CC" "$@" -c src/sdk/libdev.c -o "$out/libdev.o"
@@ -23,7 +23,7 @@ if [ "$profile" = present ]; then
         "$KOS_CC" "$@" -DDOTR_DREAMCAST_GAME -c "$src" -o "$out/$(basename "$src" .c).o"
     done
     for src in dreamcast/platform/kos_display.c dreamcast/platform/kos_boot_services.c dreamcast/platform/kos_disc.c dreamcast/platform/kos_pad.c dreamcast/tests/pad_source.c dreamcast/tests/present_pixels.c; do
-        kos-cc -O2 -ffunction-sections -fdata-sections -Iinclude -c "$src" -o "$out/$(basename "$src" .c).o"
+        kos-cc -O2 -DDOTR_DC_LEGACY_SCREEN_TEST -ffunction-sections -fdata-sections -Iinclude -c "$src" -o "$out/$(basename "$src" .c).o"
     done
     kos-cc -O2 -Iinclude -Ddotr_pad_sample=pad_fixture_sample -Dmaple_enum_dev=pad_fixture_enum -Dcont_get_snapshot=pad_fixture_snapshot -c dreamcast/platform/kos_pad.c -o "$out/scripted-pad.o"
 fi

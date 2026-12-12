@@ -1,6 +1,28 @@
 /* Card rules: odds and ends (Ta_Eff_114, TaLib_*, Ta_Lk*). */
 
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/duel_card_draw.h"
+#include "dreamcast/afterimage_draw.h"
+#include <errno.h>
+
+/* TaLib_c615 is invoked by the hand rules outside the fixed overlay scope.
+ * Copy projected values here, before the next card reuses the node scratch. */
+static dotr_duel_card_draw_t rule_cards[DOTR_RULE_CARD_COUNT];
+static int rule_count;
+
+void dotr_rule_cards_begin_tick(void) {
+    rule_count = 0;
+}
+
+int dotr_rule_cards_snapshot(dotr_duel_card_draw_t out[DOTR_RULE_CARD_COUNT]) {
+    if (!out)
+        return -EINVAL;
+    for (int i = 0; i < rule_count; ++i)
+        out[i] = rule_cards[i];
+    return rule_count;
+}
+#endif
 
 typedef struct State_0027E840 {
     u16 value;
@@ -184,7 +206,9 @@ s32 TaLib_c615(void *pobj, void *eInfo, s32 nID) {
     Record_0027EB00 *second;
     s32 result;
 
+#ifndef DOTR_DREAMCAST
     ExGetMyOT();
+#endif
     firstId = *(s32 *) ((u8 *) eInfo + 4);
     secondId = *(s32 *) ((u8 *) eInfo + 8);
     first = (Record_0027EB00 *) SzEffect_GetCardRequest2(firstId);
@@ -281,7 +305,11 @@ s32 TaLib_c615(void *pobj, void *eInfo, s32 nID) {
         }
         result = 0;
         Ta_LkSetCoordinate((u8 *) state);
+#ifdef DOTR_DREAMCAST
+        dotr_duel_effect_card_session();
+#else
         SzDuel_StartCardSession();
+#endif
         if (state->mode == 0 && first != 0) {
             Ta_LkPrim_DrawCard(&state->first, state->firstAlpha, 0);
         }
@@ -302,7 +330,9 @@ s32 TaLib_c615(void *pobj, void *eInfo, s32 nID) {
                 state->timer = 27;
             }
         }
+#ifndef DOTR_DREAMCAST
         SzDuel_FinishCardSession();
+#endif
         {
             History_0027EB00 *history;
             s32 i;
@@ -391,27 +421,48 @@ typedef struct Object_0027F180 {
 s32 Ta_LkPrim_DrawCard(void *pCardReq, s32 fade, f32 *scrpnt) {
     Object_0027F180 *object = pCardReq;
     s32 result;
+#ifndef DOTR_DREAMCAST
     s32 i;
+#endif
 
     if (scrpnt != NULL) {
         result = SzDuel_GetCardNodeOnScreen(object, 0, scrpnt[0], scrpnt[1]);
     } else {
         result = SzDuel_GetCardNode(object, 1);
     }
+#ifdef DOTR_DREAMCAST
+    if (rule_count < 0)
+        return rule_count;
+    if (rule_count == DOTR_RULE_CARD_COUNT)
+        return rule_count = -ENOSPC;
+    dotr_duel_card_draw_t *draw = &rule_cards[rule_count];
+    const int status = dotr_duel_capture_effect_card_draw(
+        result ? (const void *)object->field90 : NULL, object, draw);
+    if (status < 0)
+        return rule_count = status;
+    if (status) {
+        /* The old 24-bit write is the Z field of XYZ, not vertex RGB. */
+        const unsigned opacity = (u8)fade;
+        const unsigned alpha = opacity < 128 ? (opacity * 255u + 64u) >> 7 : 255;
+        draw->mode = DOTR_CARD_EFFECT_DRAW;
+        for (unsigned i = 0; i < draw->count; ++i) {
+            draw->corners[i].reciprocal_w = 0xffffff * 0x1p-24f;
+            draw->corners[i].argb = (draw->corners[i].argb & 0xffffff) | (alpha << 24);
+        }
+        ++rule_count;
+    }
+#else
     for (i = 0; i < object->field82.count; i++) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = fade;
     }
-#ifdef DOTR_DREAMCAST
-    SzDuel_SetupCard(result ? (void *)object->field90 : NULL, object);
-#else
     if (result != 0) {
         SzDuel_SetupCard(object->field90, (s32) object);
     } else {
         SzDuel_SetupCard(0, (s32) object);
     }
-#endif
     SzDuel_DrawCard((s32) object);
+#endif
     return 0;
 }
 

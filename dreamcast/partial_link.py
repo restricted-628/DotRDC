@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
+from core_sources import verify_core_providers
 from effect_catalog import emit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def link(build, cc, with_runtime):
     report = json.loads((build / "report.json").read_text())
+    verify_core_providers(report)
     rows = [u for u in report["units"] if u["state"] == "object"]
     run = lambda cmd: subprocess.check_output(cmd, text=True, cwd=ROOT)
     if run([cc, "--version"]).splitlines()[0] != report["compiler"]:

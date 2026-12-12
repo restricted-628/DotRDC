@@ -1,5 +1,6 @@
 #include "practice_afterimage.h"
 #include "dreamcast/afterimage_draw.h"
+#include "dreamcast/native_scene.h"
 #include <errno.h>
 
 /* The fixed member runs synchronously between the manager's before/after calls. */
@@ -44,11 +45,50 @@ void dotr_practice_afterimage_card(const void *pose, unsigned depth) {
     ++cards->count;
 }
 
+static int in_session(void) {
+    if(!active)
+        dotr_native_unsupported("card draw outside effect capture");
+    if(!active->session && !active->error)
+        active->error = -EINVAL;
+    return !active->error;
+}
+
+void dotr_overlay_card_start(void) {
+    if(!active)
+        dotr_native_unsupported("card session outside effect capture");
+    if(active->session && !active->error)
+        active->error = -EBUSY;
+    if(active->error)
+        return;
+    active->session = true;
+    active->bound = false;
+    dotr_duel_effect_card_session();
+}
+
+void dotr_overlay_card_setup(const void *source, const void *pose) {
+    if(in_session())
+        dotr_practice_afterimage_bind(source, pose);
+}
+
+void dotr_overlay_card_draw(const void *pose, unsigned depth) {
+    if(in_session())
+        dotr_practice_afterimage_card(pose, depth);
+}
+
+void dotr_overlay_card_finish(void) {
+    if(in_session()) {
+        active->session = false;
+        active->bound = false;
+    }
+}
+
 int dotr_practice_afterimage_finish(dotr_practice_afterimage_t *scope, int status) {
     if(!scope || scope != active)
         return -ESTALE;
     if(!status)
         status = scope->error;
+    if(!status && scope->session)
+        status = -EINVAL;
     if(status)
         scope->cards->count = 0;
     scope->cards = NULL;

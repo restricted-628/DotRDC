@@ -748,10 +748,13 @@ s32 SzDuel_ClearDrawCard(void *draw) {
     return 1;
 }
 
+#ifndef DOTR_DREAMCAST
 /* Draws every card on screen. */
 void SzDuel_DrawAllCard(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawAllCard_Pipe(RhBase_GetVifPacketArea()));
 }
+
+#endif
 
 typedef struct Vec4_001CD710 {
     f32 x, y, z, w;
@@ -780,6 +783,7 @@ typedef struct Object_001CD710 {
     Flags_001CD710 flags;
 } Object_001CD710;
 
+#ifndef DOTR_DREAMCAST
 /* Draws every card on screen: requested cards, the leaders' bases, the cards in hand and those on the board. */
 s32 SzDuel_DrawAllCard_Pipe(s32 packet) {
     ACT_EE_DECL(extern s32 SzDuel_DrawHandCard_Pipe(s32);)
@@ -844,18 +848,14 @@ s32 SzDuel_DrawAllCard_Pipe(s32 packet) {
                 }
             }
         }
-#ifdef DOTR_DREAMCAST
-        final_value = SzDuel_FinishCardSession_Pipe(SzDuel_DrawHandCard_Pipe(value, NULL));
-#else
         final_value = SzDuel_FinishCardSession_Pipe(SzDuel_DrawHandCard_Pipe(value));
-#endif
         return ExSortAnchor_Pipe(final_value, original, (s32)ExGetMyOT(), 0xFFFFFF);
     default:
         return original;
     }
 }
 
-#ifdef DOTR_DREAMCAST
+#else
 int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) {
     if(!out)
         return -EINVAL;
@@ -1015,8 +1015,14 @@ extern f32 D_002914D8;
 
 /* Draws the cards that were requested (cards shown flying or held up). */
 #ifdef DOTR_DREAMCAST
-static s32 draw_card_requests(s32 packet, dotr_duel_card_draw_t *cards, unsigned capacity,
-                              unsigned *card_count) {
+int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capacity,
+                                    unsigned *card_count) {
+    if(!cards || !card_count)
+        return -EINVAL;
+    if((u32)SzGame_GetMode(1) >= 2u || SzModel_GetDrawFlag(0) == 0) {
+        *card_count = 0;
+        return 0;
+    }
     unsigned used = 0;
 #else
 s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
@@ -1052,7 +1058,7 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                     draw.position.value.z += (f32)unit->z;
                 }
 #ifdef DOTR_DREAMCAST
-                if(cards) {
+                {
                     const void *source = SzDuel_GetCardNode(&draw, 1) ? unit : NULL;
                     dotr_duel_card_draw_t received;
                     const int status = dotr_duel_capture_card_draw(source, &draw, &received);
@@ -1063,14 +1069,12 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                             return -ENOSPC;
                         cards[used++] = received;
                     }
-                } else {
-#endif
+                }
+#else
                     packet = SzDuel_SetupCard2_Pipe(packet, (s32)(SzDuel_GetCardNode(&draw, 1) ? unit : NULL), &draw);
                     packet = RhBase_SetZBufferMode(packet, 1);
                     packet = SzDuel_DrawCard_Pipe(packet, (s32)&draw);
                     packet = RhBase_SetZBufferMode(packet, 0);
-#ifdef DOTR_DREAMCAST
-                }
 #endif
             }
         }
@@ -1078,28 +1082,12 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
         entry++;
     } while (i < 32);
 #ifdef DOTR_DREAMCAST
-    if(card_count)
-        *card_count = used;
-#endif
+    *card_count = used;
+    return 0;
+#else
     return packet;
-}
-
-#ifdef DOTR_DREAMCAST
-s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
-    return draw_card_requests(packet, NULL, 0, NULL);
-}
-
-int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capacity,
-                                   unsigned *count) {
-    if(!cards || !count)
-        return -EINVAL;
-    if((u32)SzGame_GetMode(1) >= 2u || SzModel_GetDrawFlag(0) == 0) {
-        *count = 0;
-        return 0;
-    }
-    return draw_card_requests(0, cards, capacity, count);
-}
 #endif
+}
 
 /* Clears the six card control records. */
 void SzDuel_InitCardControl(void) {

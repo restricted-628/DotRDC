@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
+#include "dreamcast/afterimage_draw.h"
 #include "dreamcast/campaign_starter.h"
 #include "dreamcast/c605_card.h"
 #include "dreamcast/duel_leader_base.h"
@@ -981,7 +982,11 @@ void SzDuel_InitTurn(s32 unused, s32 side) {
 
 /* Starts drawing cards (palette 2). */
 void SzDuel_StartCardSession(void) {
+#ifdef DOTR_DREAMCAST
+    dotr_overlay_card_start();
+#else
     RhBase_SetVifPacketArea(SzDuel_StartCardSession_Pipe(RhBase_GetVifPacketArea()));
+#endif
 }
 
 /* Starts drawing cards with palette 2. */
@@ -1129,7 +1134,11 @@ s32 lSzDuel_SetupCardTexture(s32 packet, s32 index) {
 
 /* Ends drawing cards. */
 void SzDuel_FinishCardSession(void) {
+#ifdef DOTR_DREAMCAST
+    dotr_overlay_card_finish();
+#else
     RhBase_SetVifPacketArea(SzDuel_FinishCardSession_Pipe(RhBase_GetVifPacketArea()));
+#endif
 }
 
 /* Ends drawing cards and frees their render frame and fonts. */
@@ -1572,7 +1581,7 @@ s32 SzDuel_GetCardNodeUnitOnScreen(s32 large, f32 x, f32 y, void *vertices, void
 /* Draws card `card` as described by `draw`. */
 #ifdef DOTR_DREAMCAST
 void SzDuel_SetupCard(void *card, void *draw) {
-    RhBase_SetVifPacketArea(SzDuel_SetupCard_Pipe(RhBase_GetVifPacketArea(), (s32)card, (Draw_001DA7F0 *)draw));
+    dotr_overlay_card_setup(card, draw);
 #else
 void SzDuel_SetupCard(s32 card, s32 draw) {
     RhBase_SetVifPacketArea(SzDuel_SetupCard_Pipe(RhBase_GetVifPacketArea(), card, (Draw_001DA7F0 *)draw));
@@ -2267,7 +2276,20 @@ s32 SzDuel_SetupCard2_Pipe(s32 packet, s32 card, void *draw) {
 
 /* Draws a card node. */
 void SzDuel_DrawCard(s32 node) {
+#ifdef DOTR_DREAMCAST
+    const Data_001DBC40 *data = (const void *)node;
+    unsigned depth = 0xffffff;
+    if(data && data->packets && data->count >= 3 && data->count <= DOTR_CARD_CORNERS) {
+        const DotrCardProjectedNode *vertices = (const void *)data->packets;
+        depth = (vertices[0].xyz >> 32) & 0xffffff;
+        for(int i = 1; i < data->count; ++i)
+            if(((vertices[i].xyz >> 32) & 0xffffff) != depth)
+                depth = 0; /* Reject mixed depths at the uniform-depth anchor. */
+    }
+    dotr_overlay_card_draw(data, depth);
+#else
     RhBase_SetVifPacketArea(SzDuel_DrawCard_Pipe(RhBase_GetVifPacketArea(), node));
+#endif
 }
 
 typedef struct {

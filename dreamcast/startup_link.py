@@ -58,12 +58,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
           compare_c400_direct_xy=False):
     b = build.resolve()
     report = json.loads((b / 'report.json').read_text())
-    if report.get('sfd_movie'):
-        sony = [u['source'] for u in report['units'] if u['state'] == 'object' and
-                (u['source'].startswith('src/movie/') or
-                 u['source'] in ('src/sdk/libmpeg_1.c', 'src/sdk/libmpeg_2.c'))]
-        if sony:
-            raise ValueError(f'rebuild native movie profile without Sony movie objects: {sony}')
+    verify_core_providers(report)
     split = bool(pilot or shared)
     if bool(report.get("stock_overlay_pilot")) != split:
         raise ValueError("overlay projects require a matching --stock-overlay-pilot compile")
@@ -82,7 +77,6 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     for f, h in report['input_sha256'].items():
         if hashlib.sha256((ROOT/f).read_bytes()).hexdigest() != h:
             raise ValueError(f'build inputs changed: {f}')
-    verify_core_providers(report)
     rows = {b/Path(u['source']).with_suffix('.o'): u for u in report['units'] if u['state'] == 'object'}
     if split:
         rows = {path: unit for path, unit in rows.items()

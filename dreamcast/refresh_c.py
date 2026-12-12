@@ -15,8 +15,7 @@ import struct
 import subprocess
 import tempfile
 from effect_entries import ROOT, generate
-from core_sources import (PS2_BOOT_SOURCES, PS2_VU_SOURCES, PS2_DEVICE_SOURCES, PS2_LIBC_SOURCES,
-                          ps2_movie_sources, verify_core_providers)
+from core_sources import ps2_sources, verify_core_providers
 
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -51,7 +50,7 @@ def refresh(base,cc,elf,force,jobs,rebuild_resident=False,effect_modules=None):
         for p in (ROOT/folder).rglob('*'):
             if p.suffix in ('.h','.inc'): require(str(p.relative_to(ROOT)) in inputs,'new header '+str(p))
     paths={p.relative_to(ROOT) for p in (ROOT/'src').rglob('*.c')}
-    sources=paths - PS2_BOOT_SOURCES - PS2_VU_SOURCES - PS2_DEVICE_SOURCES - PS2_LIBC_SOURCES - ps2_movie_sources(paths)
+    sources=paths - ps2_sources(paths)
     require(sources=={Path(u['source']) for u in r['units']},'different source list')
     require(set(force)<={u['source'] for u in r['units']},'unknown forced source')
     out=Path(tempfile.mkdtemp(prefix='refresh-',dir=base.parent))

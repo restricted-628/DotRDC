@@ -10,7 +10,8 @@ import struct
 import subprocess
 import tempfile
 from resident_names import emit
-from core_sources import PS2_BOOT_SOURCES, PS2_DEVICE_SOURCES, PS2_LIBC_SOURCES, PS2_VU_SOURCES, ps2_movie_sources
+from core_sources import (PS2_BOOT_SOURCES, PS2_DEVICE_SOURCES, PS2_LIBC_SOURCES,
+                          PS2_VU_SOURCES, ps2_movie_sources, ps2_sources)
 from native_components import build as build_native_components
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -179,7 +180,7 @@ def run():
     # The Sony player contains direct EE DMAC/IPU register accesses even in
     # units which compile successfully as SH-4 C. Never offer it as a provider.
     excluded_ps2_movie = ps2_movie_sources(all_sources)
-    sources = sorted(all_sources - PS2_BOOT_SOURCES - PS2_VU_SOURCES - excluded_ps2_movie - PS2_DEVICE_SOURCES - PS2_LIBC_SOURCES)
+    sources = sorted(all_sources - ps2_sources(all_sources))
     if args.shared_overlay_window:
         sources = [p for p in sources if p.parts[1] != "mod"]
     elif args.stock_overlay_pilot:

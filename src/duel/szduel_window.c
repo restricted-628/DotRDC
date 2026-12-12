@@ -155,7 +155,9 @@ extern u16 D_00318118;
 
 /* Draws one card of the hand as the 3D card it is on screen. */
 #ifdef DOTR_DREAMCAST
-static s32 draw_hand_cards(s32 packet, CardNode_001AF180 *object, dotr_duel_hand_draw_t *capture) {
+static int draw_hand_cards(dotr_duel_hand_draw_t *capture) {
+    CardNode_001AF180 *object;
+    const int packet = 0;
 #else
 s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
 #endif
@@ -214,17 +216,15 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                     }
                     if (actor->flags9F.bit2) {
                         func_001DA2B0(object, 1, object->x, object->y);
-#ifdef DOTR_DREAMCAST
-                        if (!capture)
-#endif
+#ifndef DOTR_DREAMCAST
                         packet = func_001DBC40(packet, resource, object);
+#endif
                     } else {
                         s32 result = func_001D9F00(object, 1);
                         resource = result ? resource : 0;
-#ifdef DOTR_DREAMCAST
-                        if (!capture)
-#endif
+#ifndef DOTR_DREAMCAST
                         packet = func_001DBC40(packet, resource, object);
+#endif
                         if (0 != id) {
                             if (state[0xD47] != 0) {
                                 if (((Flags_001AF180 *)(state + 0xD67))->bit4) {
@@ -242,15 +242,16 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                         }
                     }
 #ifdef DOTR_DREAMCAST
-                    if (capture) {
+                    {
                         const int status = dotr_duel_capture_card_draw((const void *)resource, object,
                                                                        &capture->cards[capture->count]);
                         if (status < 0)
                             return status;
                         capture->count += status;
-                    } else
-#endif
+                    }
+#else
                     packet = func_0020A0B0(func_001DBD30(func_0020A0B0(packet, 1), (s32)object), 0);
+#endif
                 }
             }
         }
@@ -260,15 +261,11 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
 }
 
 #ifdef DOTR_DREAMCAST
-s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
-    return draw_hand_cards(packet, object, NULL);
-}
-
 int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out) {
     if (!out)
         return -EINVAL;
     out->count = 0;
-    const int status = draw_hand_cards(0, NULL, out);
+    const int status = draw_hand_cards(out);
     if (status < 0)
         out->count = 0;
     return status;

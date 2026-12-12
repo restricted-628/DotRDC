@@ -13,16 +13,24 @@ PS2_VU_SOURCES = {Path("src/sdk/libvu0_1.c"), Path("src/sdk/libvu0_2.c")}
 PS2_DEVICE_SOURCES = {Path("src/sdk") / name for name in (
     "kernel_glue.c", "kernel_sif.c", "kernel_syscalls_1.c", "kernel_syscalls_2.c",
     "kernel_syscalls_3.c", "sif_fileio.c", "libcdvd_1.c", "libcdvd_2.c",
-    "libmc.c", "libgraph.c")}
+    "libmc.c", "libgraph.c", "libdev.c")}
 
 
 def ps2_movie_sources(paths):
-    return {p for p in paths if p.parent == Path("src/movie") or
+    return {p for p in paths if Path("src/movie") in p.parents or
             p in (Path("src/sdk/libmpeg_1.c"), Path("src/sdk/libmpeg_2.c"))}
 
 
+def ps2_sources(paths):
+    providers = PS2_BOOT_SOURCES | PS2_LIBC_SOURCES | PS2_VU_SOURCES | PS2_DEVICE_SOURCES
+    return (paths & providers) | ps2_movie_sources(paths)
+
+
 def verify_core_providers(report):
-    forbidden = sorted(str(path) for path in PS2_BOOT_SOURCES | PS2_LIBC_SOURCES
-                       if any(Path(row["source"]) == path for row in report["units"]))
+    paths = {Path(row["source"]) for row in report["units"]}
+    if any(path.is_absolute() or ".." in path.parts for path in paths):
+        raise ValueError("expected repository-relative game sources; rebuild")
+    forbidden = sorted(ps2_sources(paths))
     if forbidden:
-        raise ValueError("retail startup/libc in Dreamcast source selection; rebuild: " + ", ".join(forbidden))
+        raise ValueError("PS2 providers in Dreamcast source selection; rebuild: " +
+                         ", ".join(map(str, forbidden)))

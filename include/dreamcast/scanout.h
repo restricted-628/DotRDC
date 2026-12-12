@@ -13,8 +13,8 @@ int dotr_hsync_count(void);
 void dotr_hsync_reset(int crt_mode);
 void dotr_wait_vblank(void);
 
-/* Single renderer owner. An open consumes the real initialization list;
- * the game and display test share the same arena/layout initialization. */
+/* The packet-driven open is for the legacy screen fixture. The game
+ * uses dotr_native_display_open and shares the checked close path. */
 int dotr_display_open(const void *packet, unsigned bytes);
 int dotr_display_close(void);
 /* Game-thread close: 1 released, 0 awaiting retirement, negative fatal. */
@@ -27,9 +27,11 @@ int dotr_display_present(int width, int height, int base, int psm, int blend);
 int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel);
 
 int dotr_card_service_ready(void);
-int dotr_start_screen(int mode,int color,int depth,int size,int flags);
 int dotr_stop_screen(void);
 
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+int dotr_start_screen(int mode,int color,int depth,int size,int flags);
 /* Initialize the logical screen record only, without starting a device. */
 int dotr_init_screen_layout(int mode, int color_format, int depth_format);
+#endif
 #endif

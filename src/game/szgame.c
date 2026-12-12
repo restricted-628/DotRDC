@@ -856,6 +856,7 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef union {
     u32 words[4];
     u64 halves[2];
@@ -906,6 +907,7 @@ void SzGame_ClearGsMem(s64 psm, s32 red, s32 green, s64 blue, s64 width, s64 hei
     sceGsSyncPath(0, 0);
 #endif
 }
+#endif
 
 /* The auto-blur level. */
 s8 SzGame_InqAutoBlur(void) {

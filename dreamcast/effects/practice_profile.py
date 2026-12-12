@@ -24,7 +24,7 @@ RESIDENT_FLAGS = (
 GRAPHICS = (
     "practice_seal", "practice_homing", "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_field_glow", "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
-    "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_afterimage", "practice_flame",
+    "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_flame",
 )
 MEMBER_FLAGS = {
     "c518": ("",), "c533": ("",),

@@ -48,12 +48,17 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
     if(frame->anchors.count > DOTR_EFFECT_CARD_COUNT ||
        (frame->anchors.count && (frame->anchors.offset > used || (frame->anchors.offset & 31u))))
         return -EINVAL;
-    frame->requests_count = 0;
+    const int rules = dotr_rule_cards_snapshot(frame->requests);
+    if(rules < 0)
+        return rules;
+    frame->requests_count = (unsigned)rules;
     frame->leaders.count = frame->leaders.selected.count = frame->hand.count = 0;
     frame->phase = CARD_DONE;
     if((uint64_t)SzGame_GetMode(1) < 2u && SzModel_GetDrawFlag(0)) {
-        int status = dotr_duel_capture_card_requests(frame->requests, DOTR_CARD_REQUEST_COUNT,
-                                                    &frame->requests_count);
+        unsigned requested = 0;
+        int status = dotr_duel_capture_card_requests(frame->requests + rules, DOTR_CARD_REQUEST_COUNT,
+                                                    &requested);
+        frame->requests_count += requested;
         if(!status)
             status = dotr_duel_capture_leader_layer(&frame->leaders);
         if(!status)
@@ -66,11 +71,18 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
         /* Match native picture readiness at this draw boundary. An
          * alternate admitted after a retry affects the next capture. */
         dotr_gallery_cache_t *gallery = media->pictures->cache;
-        status = select_rows(gallery, media->field.open, frame->requests, frame->requests_count, frame->request_rows);
-        if(!status && frame->leaders.selected.count)
+        if(frame->leaders.selected.count)
             status = select_rows(gallery, media->field.open, &frame->leaders.selected, 1, &frame->selected_row);
         if(!status)
             status = select_rows(gallery, false, frame->hand.cards, frame->hand.count, frame->hand_rows);
+        if(status < 0)
+            return status;
+        frame->phase = CARD_REQUESTS;
+    }
+
+    if(frame->requests_count) {
+        int status = select_rows(media->pictures->cache, media->field.open,
+                                 frame->requests, frame->requests_count, frame->request_rows);
         if(status < 0)
             return status;
         frame->phase = CARD_REQUESTS;

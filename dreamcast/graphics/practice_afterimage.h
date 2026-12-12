@@ -6,7 +6,7 @@
 typedef struct {
     dotr_duel_effect_cards_t *cards;
     dotr_duel_card_material_t material;
-    bool bound;
+    bool bound, session;
     int error;
 } dotr_practice_afterimage_t;
 
