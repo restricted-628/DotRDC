@@ -394,39 +394,17 @@ int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
                               basis, &state->motion, NULL))
         return -EINVAL;
 
-    float view_to_gs[16];
-    memcpy(view_to_gs, view->view.view_to_gs, sizeof(view_to_gs));
+    float view_to_screen[16];
+    memcpy(view_to_screen, view->view.view_to_screen, sizeof(view_to_screen));
     float (*positions)[16] = work->project.joint_storage;
     if(!dotr_model_prepare_alpha_palette(positions, model->joint_count, work->project.pose,
-                                        asset->skeleton, asset->node_count, view_to_gs))
+                                        asset->skeleton, asset->node_count, view_to_screen))
         return -EINVAL;
-    const dotr_model_alpha_view_t alpha =
-        dotr_model_alpha_from_view(&view->view, state->lighting.light.depth_fog);
-    for(size_t i = 0; i < model->mesh.projected_count; ++i) {
-        const retained_sample_t *sample = &work->samples[i];
-        dotr_model_material_record_t material = {.alpha = sample->material->alpha};
-        memcpy(material.ambient, sample->material->ambient, sizeof(material.ambient));
-        memcpy(material.diffuse, sample->material->diffuse, sizeof(material.diffuse));
-        dotr_model_alpha_vertex_t corner;
-        uint32_t rgba;
-        /* The Compact corner already owns the raw UV. The PVR interpolates
-         * that normalized UV with reciprocal depth. */
-        const bool accepted = retained_model_alpha(&alpha, positions, model->joint_count,
-            sample->influences, sample->influence_count, &material, 0, 0, &corner, &rgba);
-        work->project.accepted[i] = accepted;
-        if(accepted) {
-            dotr_model_vertex_t *vertex = &work->project.vertices[i];
-            vertex->screen[0] = corner.xy[0] * (1.0f / 16.0f) - view->view.gs_origin_x;
-            vertex->screen[1] = corner.xy[1] * (1.0f / 16.0f) - view->view.gs_origin_y;
-            vertex->q = corner.q;
-            vertex->fog = corner.fog;
-            const unsigned opacity = rgba >> 24;
-            vertex->rgba[0] = rgba & 255u;
-            vertex->rgba[1] = (rgba >> 8) & 255u;
-            vertex->rgba[2] = (rgba >> 16) & 255u;
-            vertex->rgba[3] = opacity >= 128u ? 255u : (opacity * 255u + 64u) >> 7;
-        }
-    }
+    const retained_alpha_view_t alpha =
+        retained_alpha_view(&view->view, state->lighting.light.depth_fog);
+    for(size_t i = 0; i < model->mesh.projected_count; ++i)
+        work->project.accepted[i] = retained_model_alpha(&alpha, positions, model->joint_count,
+                                                        &work->samples[i], &work->project.vertices[i]);
     return dotr_retained_field_emit_prepared(&model->mesh, work->project.vertices, work->project.accepted,
                                             model->materials, viewport_y, packets, capacity, written);
 }

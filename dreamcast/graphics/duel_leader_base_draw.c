@@ -114,9 +114,9 @@ int dotr_duel_leader_append(const dotr_duel_leader_material_t *material,
     memcpy(world_to_view, view->world_to_view, sizeof(world_to_view));
     pvr_frustum_t frustum;
     if(dotr_practice_projection(&frustum, &world_to_view,
-                                 view->view_to_gs[0][0], view->view_to_gs[1][1],
-                                 view->view_to_gs[2][0] - view->gs_origin_x,
-                                 view->view_to_gs[2][1] - view->gs_origin_y + 16.0f,
+                                 view->view_to_screen[0][0], view->view_to_screen[1][1],
+                                 view->view_to_screen[2][0],
+                                 view->view_to_screen[2][1] + 16.0f,
                                  0.0f, 16.0f, view->width, view->height + 16.0f,
                                  view->near_depth, view->far_depth) < 0)
         return -errno;

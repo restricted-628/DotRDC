@@ -81,12 +81,16 @@ int retained_model_project(const retained_model_t *model, const retained_instanc
 int retained_model_project_packed(const retained_packed_model_t *model, const retained_instance_t *instance,
                                   retained_model_work_t *work, dotr_model_draw_plan_t *selected);
 
-/* Use the prepared GS-space position palette and the already adjusted
- * material. A clipped/refused corner leaves position/color outputs intact. */
-bool retained_model_alpha(const dotr_model_alpha_view_t *view,
+/* Direct translucent projection. UVs remain in the Compact cache; the
+ * returned vertex owns viewport XY, reciprocal depth, color and fog. */
+typedef struct {
+    float far_depth, half_width, half_height;
+    float fog_offset, fog_slope;
+} retained_alpha_view_t;
+
+retained_alpha_view_t retained_alpha_view(const dotr_model_view_t *view, bool depth_fog);
+bool retained_model_alpha(const retained_alpha_view_t *view,
                           const float (*positions)[16], size_t joint_count,
-                          const dotr_model_influence_t *influences, size_t count,
-                          const dotr_model_material_record_t *material, int u, int v,
-                          dotr_model_alpha_vertex_t *corner, uint32_t *rgba);
+                          const retained_sample_t *sample, dotr_model_vertex_t *out);
 
 #endif

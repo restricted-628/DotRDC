@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <string.h>
 
+extern int RhBase_GetScreenCenter(int *x, int *y);
 extern int SzModel_IsModelDisp(int slot);
 extern int SzModel_IsModelLoading(int slot);
 
@@ -74,6 +75,11 @@ int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     int status = dotr_practice_draw_capture_view(&capture.view);
     if(status < 0)
         return status;
+    /* Only authored overlay coordinates still need the packet origin. */
+    int x, y;
+    RhBase_GetScreenCenter(&x, &y);
+    capture.frame.gs_origin_x = x - 0.5f * capture.view.view.width;
+    capture.frame.gs_origin_y = y - 0.5f * capture.view.view.height;
     dotr_campaign_cloud_t cloud;
     status = dotr_campaign_capture_opening(draw_stone, &capture, &cloud);
     if(status < 0)
@@ -81,8 +87,6 @@ int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     status = dotr_campaign_cloud_append(&cloud, &capture.frame.ordered);
     if(status < 0)
         return status;
-    capture.frame.gs_origin_x = capture.view.view.gs_origin_x;
-    capture.frame.gs_origin_y = capture.view.view.gs_origin_y;
     *frame = capture.frame;
     return 0;
 }

@@ -16,6 +16,10 @@ case "$scope" in
     *) exit 2 ;;
 esac
 for src in $units; do "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"; done
+if [ "$scope" = geometry ]; then
+    headers=${SH4ZAM_HEADERS:-${KOS_BASE:?select KOS Experimental}/addons/libsh4zam/upstream/include}
+    "$cc" "$@" -ffp-contract=off -isystem "$headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vectors.o"
+fi
 for entry in model_slot_color unit_model_color; do
     "$cc" "$@" -include common.h -x c -c "src/battle/$entry.inc" -o "$out/$entry.o"
 done

@@ -20,12 +20,6 @@ dotr_model_alpha_view_t dotr_model_alpha_view(float far_depth, float fog_near,
     return view;
 }
 
-dotr_model_alpha_view_t dotr_model_alpha_from_view(const dotr_model_view_t *view, int depth_fog)
-{
-    return dotr_model_alpha_view(view->far_depth, view->base_fog.depth[0],
-                                 view->base_fog.depth[1], depth_fog, 0.0f, 0.0f);
-}
-
 void dotr_model_alpha_accumulate(float sum[4], const float position[4],
                                   const float local_to_screen[16], uint16_t weight)
 {

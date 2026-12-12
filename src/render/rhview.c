@@ -616,54 +616,41 @@ int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
         return 0;
 
     const Entry_0020DDB0 *view = &viewStack[viewStackIndex];
-    /* RhGeom_InvertMatrix leaves its output untouched on a zero determinant. */
-    _Alignas(16) f32 inverse[16] = {[1] = __builtin_nanf(""), [5] = __builtin_nanf(""),
-                                  [9] = __builtin_nanf(""), [13] = __builtin_nanf("")};
-    RhGeom_InvertMatrix(inverse, (void *)view);
+    const float fx = view->unk160 * view->unk158;
+    const float fy = view->unk160 * (view->unk15C * RhBase_GetAspectY(NULL));
+    const float cx = view->centerX, cy = view->centerY;
+    if (!(fx > 0 && fy > 0 && view->width > 0 && view->height > 0 &&
+          view->unk16C > 0 && view->farZ > view->unk16C) ||
+        !__builtin_isfinite(fx) || !__builtin_isfinite(fy))
+        return 0;
+
+    /* Invert only the applied camera, never the packed-depth projection.
+     * The global inverse can refer to the popped mirror rather than this
+     * stack entry. InvertMatrix leaves its destination alone on failure. */
+    _Alignas(16) f32 inverse[16] = {[1] = __builtin_nanf("")};
+    _Alignas(16) f32 camera[4][4];
+    RhView_GetWorldViewMatrix(camera);
+    RhGeom_InvertMatrix(inverse, camera);
+    const float x = inverse[1] / fx, y = inverse[5] / fy;
+    const float row[] = {x, y, inverse[13], (inverse[9] - cx * x) - cy * y};
     for (int col = 0; col < 4; ++col)
-        if (!__builtin_isfinite(inverse[4*col+1]))
+        if (!__builtin_isfinite(row[col]))
             return 0;
 
-    s32 gs_x, gs_y;
-    RhBase_GetScreenCenter(&gs_x, &gs_y);
-    RhView_GetWorldViewMatrix(out->world_to_view);
-    RhView_GetViewScreenMatrix(out->view_to_gs);
-    for (int col = 0; col < 4; ++col)
-        out->gs_to_world_y[col] = inverse[4*col+1];
-    out->gs_origin_x = (f32)gs_x - view->width / 2.0f;
-    out->gs_origin_y = (f32)gs_y - view->height / 2.0f;
-    out->width = view->width;
-    out->height = view->height;
-    out->focal_distance = view->unk160;
-    out->near_depth = view->unk16C;
-    out->far_depth = view->farZ;
-    const u8 *bytes = (const u8 *)view;
-    __builtin_memcpy(&out->base_fog, bytes + 0x174, sizeof(out->base_fog));
-    __builtin_memcpy(out->base_fog_rgba, bytes + 0x184, sizeof(out->base_fog_rgba));
+    *out = (dotr_model_view_t){
+        .view_to_screen = {{fx, 0, 0, 0}, {0, fy, 0, 0}, {cx, cy, 0, 1}, {0, 0, 1, 0}},
+        .width = view->width, .height = view->height, .focal_distance = view->unk160,
+        .near_depth = view->unk16C, .far_depth = view->farZ,
+        .base_fog = {{view->range, view->unk178}, {view->unk17C, view->nearZ}},
+        .base_fog_rgba = {view->r, view->g, view->b, view->a},
+    };
+    __builtin_memcpy(out->world_to_view, camera, sizeof(camera));
+    __builtin_memcpy(out->screen_to_world_y, row, sizeof(row));
     return 1;
 }
 
 int dotr_rhview_capture_practice(dotr_practice_camera_state_t *out) {
-    s32 gs_x, gs_y;
-    f32 inverse[4][4];
-    if (!out || viewStackIndex != 0)
-        return 0;
-
-    const Entry_0020DDB0 *view = &viewStack[0];
-    RhView_GetWorldViewMatrix(out->world_to_view);
-    RhView_GetViewScreenMatrix(out->view_to_gs);
-    __builtin_memcpy(inverse, InvertView, sizeof(inverse));
-    for (int col = 0; col < 4; ++col)
-        out->view_to_world_y[col] = inverse[col][1];
-    RhBase_GetScreenCenter(&gs_x, &gs_y);
-    out->gs_origin_x = (f32)gs_x - view->width / 2.0f;
-    out->gs_origin_y = (f32)gs_y - view->height / 2.0f;
-    out->width = view->width;
-    out->height = view->height;
-    out->focal_distance = view->unk160;
-    out->near_z = view->unk16C;
-    out->far_z = view->farZ;
-    return 1;
+    return viewStackIndex == 0 && dotr_rhview_capture_model_view(out);
 }
 #endif
 

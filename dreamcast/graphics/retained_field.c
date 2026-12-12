@@ -19,11 +19,11 @@ int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
 }
 
 static pvr_vertex_t make_vertex(const pvr_vertex_t *base, const dotr_model_vertex_t *projection,
-                                float gs_x, float viewport_offset, unsigned flags) {
+                                float viewport_y, unsigned flags) {
     const uint8_t *color = projection->rgba;
     return (pvr_vertex_t){
-        .flags = flags, .x = projection->screen[0] - gs_x,
-        .y = projection->screen[1] + viewport_offset, .z = projection->q,
+        .flags = flags, .x = projection->screen[0],
+        .y = projection->screen[1] + viewport_y, .z = projection->q,
         .u = base->u, .v = base->v,
         .argb = (uint32_t)color[3] << 24 | (uint32_t)color[0] << 16 |
                 (uint32_t)color[1] << 8 | color[2],
@@ -58,13 +58,12 @@ static bool buffer_valid(const dotr_field_packet_buffer_t *buffer) {
 static int emit_bound(const pvr_chunk_model_cache_t *cache,
                       const dotr_model_vertex_t *vertices, const bool *visible,
                       const pvr_poly_hdr_t *const *materials,
-                      float gs_x, float gs_y, float viewport_y,
+                      float viewport_y,
                       dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
     _Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "32-byte TA packet");
     field_writer_t writers[2] = {{.buffer = *opaque}};
     if(cutout)
         writers[1].buffer = *cutout;
-    const float viewport_offset = viewport_y - gs_y;
 
     for(size_t strip = 0; strip < cache->strip_count; ++strip) {
         const pvr_chunk_cached_strip_t *record = &cache->strips[strip];
@@ -98,7 +97,7 @@ static int emit_bound(const pvr_chunk_model_cache_t *cache,
                 for(size_t corner = begin - parity; corner < end; ++corner) {
                     const size_t source = corner < begin ? begin : corner;
                     pvr_vertex_t packet = make_vertex(&cache->vertices[first + source],
-                        &vertices[indices[source]], gs_x, viewport_offset,
+                        &vertices[indices[source]], viewport_y,
                         corner + 1 == end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
                     memcpy(packets + buffer->bytes, &packet, sizeof(packet));
                     buffer->bytes += sizeof(packet);
@@ -116,12 +115,12 @@ static int emit_bound(const pvr_chunk_model_cache_t *cache,
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
                              const dotr_model_vertex_t *vertices, const bool *visible,
                              const pvr_poly_hdr_t *const *materials,
-                             float gs_x, float gs_y, float viewport_y,
+                             float viewport_y,
                              void *output, size_t capacity, size_t *written) {
     if(!frame_valid(mesh, vertices, visible, materials, output, capacity, written))
         return -EINVAL;
     dotr_field_packet_buffer_t span = {output, capacity, *written};
-    const int status = emit_bound(mesh->cache, vertices, visible, materials, gs_x, gs_y, viewport_y,
+    const int status = emit_bound(mesh->cache, vertices, visible, materials, viewport_y,
                                   &span, NULL);
     if(!status)
         *written = span.bytes;
@@ -149,14 +148,14 @@ int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
                                    dotr_field_packet_buffer_t *cutout) {
     if(!buffer_valid(opaque) || (cutout && !buffer_valid(cutout)))
         return -EINVAL;
-    return emit_bound(mesh->cache, vertices, visible, materials, 0.0f, 0.0f, viewport_y, opaque, cutout);
+    return emit_bound(mesh->cache, vertices, visible, materials, viewport_y, opaque, cutout);
 }
 
 int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned slot,
                                 const pvr_poly_hdr_t *const *materials,
                                 dotr_field_project_t project, void *context,
                                 dotr_model_vertex_t *projected, bool *visible,
-                                float gs_x, float gs_y, float viewport_y,
+                                float viewport_y,
                                 void *output, size_t capacity, size_t *written) {
     if(!project || !frame_valid(mesh, projected, visible, materials, output, capacity, written))
         return -EINVAL;
@@ -174,7 +173,7 @@ int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned
         int status = project(&placements[i], projected, visible, context);
         if(status < 0)
             return status;
-        status = emit_bound(mesh->cache, projected, visible, materials, gs_x, gs_y,
+        status = emit_bound(mesh->cache, projected, visible, materials,
                             viewport_y, &span, NULL);
         if(status < 0)
             return status;

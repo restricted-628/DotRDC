@@ -137,7 +137,7 @@ int dotr_normal_field_capture_live(const dotr_normal_field_draw_t *field,
         .joint_count = NORMAL_JOINT_COUNT, .samples = samples, .sample_count = count};
     const size_t initial_bytes = *written;
     const int result = dotr_retained_field_capture(field->mesh, NORMAL_SLOT, field->materials,
-        project_cell, &state, projected, visible, 0.0f, 0.0f, 16.0f, output, capacity, written);
+        project_cell, &state, projected, visible, 16.0f, output, capacity, written);
     if(result == 0 && *written != initial_bytes)
         memcpy(fog_rgba, light->fog_rgba, sizeof(light->fog_rgba));
     return result;

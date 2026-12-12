@@ -20,6 +20,6 @@ bool dotr_model_prepare_palette(dotr_model_joint_t *joint, dotr_model_point_join
 bool dotr_model_prepare_alpha_palette(float (*positions)[16], size_t joint_count,
                                        const dotr_model_pose_t *pose,
                                        const dotr_model_pose_node_t *nodes, size_t count,
-                                       const float view_to_gs[16]);
+                                       const float view_to_screen[16]);
 
 #endif

@@ -70,8 +70,8 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
     const size_t n = a->model.sample_count;
     const float light[3][3] = {{90, 4, 10}, {5, 76, 20}, {25, 10, 50}};
     dotr_model_view_t view = {
-        .view_to_gs = {{320}, {0, 320}, {320, 240, 0, 1}, {0, 0, 1, 0}},
-        .gs_to_world_y = {0, 0.003f, 0, -0.75f},
+        .view_to_screen = {{320}, {0, 320}, {320, 240, 0, 1}, {0, 0, 1, 0}},
+        .screen_to_world_y = {0, 0.003f, 0, -0.75f},
         .focal_distance = 320, .near_depth = 1, .far_depth = 100,
         .base_fog = {{1, 100}, {-50, 50}},
     };

@@ -66,12 +66,12 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
     if(!dotr_model_prepare_fog(&fog, ranges->depth, ranges->height,
                               instance->use_depth_fog, instance->use_height_fog))
         return -EINVAL;
-    float gs_projection[16];
-    memcpy(gs_projection, view->view_to_gs, sizeof(gs_projection));
+    float projection[16];
+    memcpy(projection, view->view_to_screen, sizeof(projection));
     if(!instance->reuse_view_pose) {
         const bool posed = project_root ?
             dotr_model_pose_build_fast(work->pose, model->nodes, model->node_count,
-                                       instance->object_to_view, gs_projection) :
+                                       instance->object_to_view, projection) :
             dotr_model_pose_build(work->pose, model->nodes, model->node_count,
                                   instance->object_to_view, instance->motion, NULL);
         if(!posed)
@@ -84,7 +84,7 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
         point_joints = work->joint_storage;
     else
         directional = work->joint_storage;
-    const float *post = plan.projection == DOTR_MODEL_PROJECT_JOINTS ? gs_projection : NULL;
+    const float *post = plan.projection == DOTR_MODEL_PROJECT_JOINTS ? projection : NULL;
     if(!dotr_model_prepare_palette(directional, point_joints, model->joint_count,
                                   work->pose, model->nodes, model->node_count, instance->light_rgb, post))
         return -EINVAL;
@@ -98,12 +98,12 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
     if(point) {
         method.point = (dotr_model_point_t){.clipped = clipped, .clip = clip, .fog = fog,
                                            .light = *instance->point_in_range};
-        memcpy(method.point.view_to_screen, view->view_to_gs, sizeof(view->view_to_gs));
+        memcpy(method.point.view_to_screen, view->view_to_screen, sizeof(view->view_to_screen));
     } else {
         method.directional = (dotr_model_nonpoint_t){.clipped = clipped, .clip = clip, .fog = fog,
                                                    .height_fog = instance->use_height_fog};
-        memcpy(method.directional.view_to_screen, view->view_to_gs, sizeof(view->view_to_gs));
-        memcpy(method.directional.screen_to_world_y, view->gs_to_world_y, sizeof(view->gs_to_world_y));
+        memcpy(method.directional.view_to_screen, view->view_to_screen, sizeof(view->view_to_screen));
+        memcpy(method.directional.screen_to_world_y, view->screen_to_world_y, sizeof(view->screen_to_world_y));
     }
 #if SHZ_BACKEND == SHZ_SH4
     shz_mat4x4_t saved_xmtrx;
@@ -166,10 +166,6 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
                                            sample->influences, sample->influence_count, sample->weighted,
                                            sample->material, vertex);
             work->accepted[i] = accepts;
-            if(accepts) {
-                vertex->screen[0] -= view->gs_origin_x;
-                vertex->screen[1] -= view->gs_origin_y;
-            }
         }
     }
 #if SHZ_BACKEND == SHZ_SH4
@@ -190,23 +186,52 @@ int retained_model_project_packed(const retained_packed_model_t *model, const re
     return project_model(&model->model, model, instance, work, selected);
 }
 
-bool retained_model_alpha(const dotr_model_alpha_view_t *view,
+retained_alpha_view_t retained_alpha_view(const dotr_model_view_t *view, bool depth_fog) {
+    /* The transparent pass uses the applied camera's base fog, even if
+     * opaque lighting selected an override. Preserve the divide order. */
+    retained_alpha_view_t result = {view->far_depth, view->width * 0.5f, view->height * 0.5f,
+                                    255.0f, 0.0f};
+    if(depth_fog) {
+        const float *depth = view->base_fog.depth;
+        const float span = depth[1] - depth[0];
+        result.fog_offset = 255.0f * depth[1] / span;
+        result.fog_slope = 255.0f / span;
+    }
+    return result;
+}
+
+bool retained_model_alpha(const retained_alpha_view_t *view,
                           const float (*positions)[16], size_t joint_count,
-                          const dotr_model_influence_t *influences, size_t count,
-                          const dotr_model_material_record_t *material, int u, int v,
-                          dotr_model_alpha_vertex_t *corner, uint32_t *rgba) {
-    if(!count)
-        return false;
+                          const retained_sample_t *sample, dotr_model_vertex_t *out) {
     float projected[4] = {0};
-    for(size_t i = 0; i < count; ++i) {
-        const dotr_model_influence_t *input = &influences[i];
+    for(size_t i = 0; i < sample->influence_count; ++i) {
+        const dotr_model_influence_t *input = &sample->influences[i];
         if(input->joint >= joint_count)
             return false;
         const float xyz[4] = {input->xyz[0], input->xyz[1], input->xyz[2], 1.0f};
         dotr_model_alpha_accumulate(projected, xyz, positions[input->joint], input->weight);
     }
-    if(!dotr_model_alpha_finish(corner, view, projected, u, v))
+
+    const float w = projected[3];
+    if(!(w >= 1.0f && w < view->far_depth))
         return false;
-    *rgba = dotr_model_alpha_color(material);
+    const float q = 1.0f / w;
+    const float x = projected[0] * q, y = projected[1] * q;
+    /* Preserve the authored wide strip guard, not a viewport scissor:
+     * triangles with an offscreen corner can still cover visible tiles. */
+    if(!(__builtin_fabsf(x - view->half_width) < 2047.0f &&
+         __builtin_fabsf(y - view->half_height) < 2047.0f))
+        return false;
+
+    const float fog = view->fog_offset - view->fog_slope * w;
+    const dotr_model_material_t *m = sample->material;
+    const unsigned opacity = (uint8_t)(uint32_t)m->alpha;
+    *out = (dotr_model_vertex_t){
+        .screen = {x, y, q}, .q = q,
+        .fog = fog <= 0.0f ? 0 : !(fog < 255.0f) ? 255 : (uint8_t)(int)fog,
+    };
+    for(unsigned c = 0; c < 3; ++c)
+        out->rgba[c] = (uint8_t)(uint32_t)(m->diffuse[c] * 0.5f + m->ambient[c]);
+    out->rgba[3] = opacity >= 128u ? 255u : (opacity * 255u + 64u) >> 7;
     return true;
 }

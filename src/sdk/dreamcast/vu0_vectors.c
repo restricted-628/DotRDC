@@ -99,8 +99,18 @@ void sceVu0TransMatrix(void *out, void *src, void *translation) {
 
 void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3])
 {
+    /* Preserve exact axis alignment, including zero rotation, when the
+     * target's FSCA approximation leaves a residual at a quarter turn. */
+    static const dotr_geom_sincos_t axes[4] = {
+        {.sin=0, .cos=1}, {.sin=1, .cos=0}, {.sin=0, .cos=-1}, {.sin=-1, .cos=0}
+    };
     for (int axis = 0; axis < 3; ++axis) {
-        const shz_sincos_t pair = shz_sincosu16((uint16_t)angles[axis]);
+        const uint16_t phase = (uint16_t)angles[axis];
+        if (!(phase & 0x3fff)) {
+            out[axis] = axes[phase >> 14];
+            continue;
+        }
+        const shz_sincos_t pair = shz_sincosu16(phase);
         out[axis] = (dotr_geom_sincos_t){.sin = pair.sin, .cos = pair.cos};
     }
 }

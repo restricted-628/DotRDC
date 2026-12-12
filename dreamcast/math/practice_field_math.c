@@ -9,48 +9,29 @@ bool dotr_practice_field_camera_prepare(dotr_practice_field_camera_t *out,
     if (!out || !state)
         return false;
 
-    const float (*gs)[4] = state->view_to_gs;
-    const float *inverse_y = state->view_to_world_y;
-    const float fx = gs[0][0], fy = gs[1][1];
-    const float cx = gs[2][0] - state->gs_origin_x;
-    const float cy = gs[2][1] - state->gs_origin_y;
-    const float depth_z = gs[2][2], depth_w = gs[3][2];
+    const float (*screen)[4] = state->view_to_screen;
+    const float fx = screen[0][0], fy = screen[1][1];
+    const float cx = screen[2][0], cy = screen[2][1];
     if (!(state->focal_distance > 0.0f) || !__builtin_isfinite(state->focal_distance) ||
-        !__builtin_isfinite(depth_z) || !__builtin_isfinite(depth_w) || depth_w == 0.0f ||
         !__builtin_isfinite(fx) || !__builtin_isfinite(fy) || !(fx > 0.0f && fy > 0.0f))
         return false;
 
     dotr_practice_field_camera_t result;
-    result.strip_clip = dotr_model_prepare_clip(state->focal_distance, state->near_z, state->far_z);
+    result.strip_clip = dotr_model_prepare_clip(state->focal_distance, state->near_depth, state->far_depth);
     if (!__builtin_isfinite(result.strip_clip.lateral_scale) ||
         result.strip_clip.near_z >= result.strip_clip.far_z)
         return false;
-
-    /* Undo native projection to reconstruct the homogeneous world Y used
-     * by height fog. In view space Z = projected W. */
-    float *row = result.screen_to_world_y;
-    row[0] = inverse_y[0] / fx;
-    row[1] = inverse_y[1] / fy;
-    row[2] = inverse_y[3] / depth_w;
-    row[3] = ((inverse_y[2] - cx * row[0]) - cy * row[1]) - depth_z * row[2];
     for (int col = 0; col < 4; ++col) {
-        if (!__builtin_isfinite(row[col]))
+        if (!__builtin_isfinite(state->screen_to_world_y[col]))
             return false;
+        result.screen_to_world_y[col] = state->screen_to_world_y[col];
     }
-
     __builtin_memcpy(result.world_to_view, state->world_to_view, sizeof(matrix_t));
     if (dotr_practice_projection(&result.frustum, &result.world_to_view,
                                  fx, fy, cx, cy, 0.0f, 0.0f, state->width, state->height,
-                                 state->near_z, state->far_z) != 0)
+                                 state->near_depth, state->far_depth) != 0)
         return false;
-
-    const matrix_t projection = {
-        {fx, 0.0f, 0.0f, 0.0f},
-        {0.0f, fy, 0.0f, 0.0f},
-        {cx, cy, depth_z, 1.0f},
-        {0.0f, 0.0f, depth_w, 0.0f},
-    };
-    __builtin_memcpy(result.view_to_screen, projection, sizeof(projection));
+    __builtin_memcpy(result.view_to_screen, screen, sizeof(matrix_t));
     *out = result;
     return true;
 }

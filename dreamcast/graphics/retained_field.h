@@ -24,13 +24,13 @@ int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
  * visible have projected_count entries. The caller supplies one prepared
  * header per strip in the intended list, indexed as the cache's strip table.
  * Neighboring strips using the same header reuse its state. Keep projected
- * depth and the cached per-corner UVs. GS origin is subtracted from XY, then
+ * depth and the cached per-corner UVs. XY is viewport-local and
  * viewport_y places the clip rectangle within the render target.
  * On failure the original published byte count remains unchanged. */
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
                              const dotr_model_vertex_t *vertices, const bool *visible,
                              const pvr_poly_hdr_t *const *materials,
-                             float gs_x, float gs_y, float viewport_y,
+                             float viewport_y,
                              void *output, size_t capacity, size_t *written);
 
 /* The asset owner has validated and pinned every header and the bound mesh.
@@ -62,7 +62,7 @@ int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned
                                 const pvr_poly_hdr_t *const *materials,
                                 dotr_field_project_t project, void *context,
                                 dotr_model_vertex_t *projected, bool *visible,
-                                float gs_x, float gs_y, float viewport_y,
+                                float viewport_y,
                                 void *output, size_t capacity, size_t *written);
 
 #endif
