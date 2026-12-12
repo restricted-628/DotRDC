@@ -45,10 +45,30 @@ typedef struct {
     uint8_t count;
 } dotr_duel_hand_draw_t;
 
-/* Scene-thread capture. Source is the authored card resource (or NULL),
- * node is the result of the authored card-pose and clip routines. */
+/* Card work is borrowed until the next pose on this game thread. A
+ * convex quad clipped by six planes has at most ten corners. The 48-byte
+ * stride is shared with the remaining module ABI, not a TA packet. */
+typedef struct {
+    float position[4];
+    uint32_t reserved[2];
+    uint8_t rgba[4];
+    float weight, u, v;
+    uint32_t padding[2];
+} dotr_card_vertex_t;
+
+int dotr_card_clip(int count, void *vertices, void *scratch);
+typedef struct {
+    float fx, fy, x, y;
+} dotr_card_lens_t;
+int dotr_rhview_card_lens(dotr_card_lens_t *lens);
+int dotr_duel_card_world(void *node, int clip);
+int dotr_duel_card_screen(void *node, int clip, float x, float y);
+
+/* Capture view-space corners immediately after the pose. Only the
+ * resulting draw survives reuse of the shared clip buffers. */
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
-/* Effect anchors already wrote their per-vertex colors. */
+int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_card_draw_t *out);
+/* Compatibility boundary for already projected module vertices. */
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
 int dotr_duel_capture_bound_card_draw(const dotr_duel_card_material_t *material, const void *node,
                                       dotr_duel_card_draw_t *out);

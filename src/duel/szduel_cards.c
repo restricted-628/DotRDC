@@ -1240,26 +1240,32 @@ extern Vec_001D9F00 D_00291580;
 
 /* Builds the 3D card `card` (its corners on screen) for drawing; `withShadow` adds its shadow node. Returns 0 if
    off screen. */
+#ifdef DOTR_DREAMCAST
+int dotr_duel_card_world(void *card, int withShadow) {
+#else
 s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
+#endif
     Vec_001D9F00 point;
     Vec_001D9F00 transformed;
     __int128 matrix[4];
     __int128 projection[4];
+#ifndef DOTR_DREAMCAST
     u8 *state = duelState.b;
     s32 mode;
+#endif
     Object_001D9F00 *object = card;
+#ifndef DOTR_DREAMCAST
     s32 i;
     s32 offset;
-#ifndef DOTR_DREAMCAST
     extern s64 SzDuel_GetCardNodeUnit();
-#endif
-#ifndef DOTR_DREAMCAST
     extern s64 Ex3d_NodeL2V(void *, s32, void *, s32, s32, s32, s32);
 #endif
 
     point = D_00291540;
+#ifndef DOTR_DREAMCAST
     mode = withShadow ? 15 : -1;
     RhGeom_PushMatrix(0);
+#endif
     if (object->control80.bytes.flags.split) {
         __int128 rotationMatrix[4];
         __int128 translationMatrix[4];
@@ -1301,6 +1307,7 @@ s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
     RhGeom_MulMatrix((s32)projection, matrix);
 #endif
     RhGeom_MulMatrixVector(&point, projection, &point);
+#ifndef DOTR_DREAMCAST
     object->field4A = 0x35;
     object->field48 = 0;
     object->field50 = 0;
@@ -1311,13 +1318,19 @@ s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
     } else {
         ExAssignClamp(&object->field48, 0x2D0001E000ALL);
     }
+#endif
     object->count82.value = (s16)SzDuel_GetCardNodeUnit(object->control80.bytes.flags.mode, object->vertices);
 #ifdef DOTR_DREAMCAST
-    object->count82.value = (s16)Ex3d_NodeL2V(projection, object->count82.value, object->vertices, object->control80.count.value, (void *)object->field7C, mode, 0);
+    Ex3d_NodeL2V(projection, object->count82.value, object->vertices, 0, NULL, -1, NULL);
+    if (withShadow)
+        object->count82.value = dotr_card_clip(object->count82.value, object->vertices, (void *)object->field7C);
+    if (object->count82.value < 3)
+        return 0;
 #else
     object->count82.value = (s16)Ex3d_NodeL2V(projection, object->count82.value, object->vertices, object->control80.count.value, object->field7C, mode, 0);
 #endif
     Ex3d_GetViewVectorForNode(NULL, object->count82.value, object->vertices, transformed.f);
+#ifndef DOTR_DREAMCAST
     Ex3d_NodeV2S(NULL, object->count82.value, object->vertices);
     if (*(s32 *)(state + 0xC54) != 0) {
         for (i = 0, offset = 0; i < object->count82.value; i++, offset += 0x30) {
@@ -1325,6 +1338,7 @@ s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
         }
     }
     RhGeom_PopMatrix();
+#endif
     return RhGeom_InnerProduct(transformed.f, point.f) <= 0.0f ? 0 : 1;
 }
 
@@ -1372,14 +1386,23 @@ typedef struct {
 } Vertex_001DA2B0;
 
 /* Builds card `card` as a flat card on screen at (x, y); `large` draws the big version. */
+#ifdef DOTR_DREAMCAST
+int dotr_duel_card_screen(void *card, int large, float fparg0, float fparg1) {
+#else
 s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 fparg0, f32 fparg1) {
+#endif
     Object_001DA2B0 *object;
     void *temp_s1;
+#ifndef DOTR_DREAMCAST
     u8 *global;
+#endif
 
     object = card;
+#ifndef DOTR_DREAMCAST
     global = duelState.b;
+#endif
     temp_s1 = (object->field80.bytes.flags.flag6 == 0) ? NULL : ((u8 *) object + 0x30);
+#ifndef DOTR_DREAMCAST
     object->field4A = 0x35;
     object->field48 = 0;
     object->field50 = 0;
@@ -1390,12 +1413,17 @@ s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 fparg0, f32 fparg1) {
     } else {
         ExAssignClamp(&object->field48, ((s64) 0x2D0 << 32) | 0x1E000A);
     }
+#endif
     object->field82.count = (s16) SzDuel_GetCardNodeUnitOnScreen(
             object->field80.bytes.flags.flag4,
             fparg0,
             fparg1,
             object->vertices,
             temp_s1);
+#ifdef DOTR_DREAMCAST
+    if (large)
+        object->field82.count = dotr_card_clip(object->field82.count, object->vertices, (void *)object->field7C);
+#else
     if (large != 0) {
 #ifndef DOTR_DREAMCAST
         extern s32 Ex3d_ViewClip();
@@ -1419,8 +1447,38 @@ s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 fparg0, f32 fparg1) {
             ((Vertex_001DA2B0 *) object->vertices)[i].color = *(s32 *) (global + 0xC54);
         }
     }
+#endif
     return 1;
 }
+
+#ifdef DOTR_DREAMCAST
+/* Only the existing module ABI consumes packed XYZ and a priority override.
+ * Core card rendering uses the clipped pose directly. */
+static void project_module_card(Object_001DA2B0 *node) {
+    const int count = node->field82.count;
+    if (count < 0) {
+        node->field82.count = 0;
+        return;
+    }
+    Ex3d_NodeV2S(NULL, count, node->vertices);
+    const u32 priority = *(u32 *)(duelState.b + 0xC54);
+    if (priority)
+        for (int i = 0; i < count; ++i)
+            ((Vertex_001DA2B0 *)node->vertices)[i].color = priority;
+}
+
+s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
+    const int facing = dotr_duel_card_world(card, withShadow);
+    project_module_card(card);
+    return facing;
+}
+
+s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 x, f32 y) {
+    const int status = dotr_duel_card_screen(card, large, x, y);
+    project_module_card(card);
+    return status;
+}
+#endif
 
 /* The corners of a card shape (`mode` picks small, large, or the shadow) into `dst`. */
 s32 SzDuel_GetCardNodeUnit(s32 mode, void *dst) {
@@ -2138,8 +2196,51 @@ static unsigned card_rgba8(unsigned value) {
     return value < 128 ? (value * 255u + 64u) >> 7 : 255;
 }
 
-static int capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out,
-                             bool allow_update, const dotr_duel_card_material_t *bound) {
+/* Project the clipped polygon once, directly into ordered PVR corners.
+ * The original card has one uniform color and UVs in 512-unit space.
+ * Keep signed off-screen positions and the actual reciprocal camera depth. */
+static int capture_view_card(const void *source, const void *node, dotr_duel_card_draw_t *out,
+                             bool allow_update) {
+    if (!node || !out)
+        return -EINVAL;
+    const Data_001DBC40 *data = node;
+    const int count = data->count;
+    if (count < 3)
+        return count < 0 ? -EBADMSG : 0;
+    if (!data->packets || count > DOTR_CARD_CORNERS)
+        return -EBADMSG;
+    dotr_card_lens_t lens;
+    if (!dotr_rhview_card_lens(&lens))
+        return -ERANGE;
+    dotr_duel_card_draw_t next = {.count = count};
+    const dotr_card_vertex_t *vertices = (const void *)data->packets;
+    const bool update = allow_update && data->update;
+    const unsigned argb = !update ? 0xffffffffu :
+        (card_rgba8(data->alpha) << 24) | (card_rgba8(data->red) << 16) |
+        (card_rgba8(data->green) << 8) | card_rgba8(data->blue);
+    for (int i = 0; i < count; ++i) {
+        const dotr_card_vertex_t *v = &vertices[i];
+        const float z = v->position[2];
+        if (!(z > 0.0f) || !__builtin_isfinite(z))
+            return -ERANGE;
+        const float q = 1.0f / z;
+        const float x = lens.x + v->position[0] * lens.fx * q;
+        const float y = lens.y + v->position[1] * lens.fy * q;
+        const float u = v->u * 512.0f, t = v->v * 512.0f;
+        if (!__builtin_isfinite(q) || !__builtin_isfinite(x) || !__builtin_isfinite(y) ||
+            !__builtin_isfinite(u) || !__builtin_isfinite(t))
+            return -ERANGE;
+        next.corners[i] = (dotr_duel_card_corner_t){x, y, q, u, t, argb};
+    }
+    const int status = capture_card_material(source, node, &next.material);
+    if (status < 0)
+        return status;
+    *out = next;
+    return 1;
+}
+
+static int capture_module_card(const void *source, const void *node, dotr_duel_card_draw_t *out,
+                               const dotr_duel_card_material_t *bound) {
     if (!node || !out)
         return -EINVAL;
     const Data_001DBC40 *data = node;
@@ -2149,7 +2250,6 @@ static int capture_card_draw(const void *source, const void *node, dotr_duel_car
     if (!data->packets || count > DOTR_CARD_CORNERS)
         return -EBADMSG;
     const DotrCardProjectedNode *vertices = (const void *)data->packets;
-    const bool update = allow_update && data->update;
     dotr_duel_card_draw_t next = {.count = (uint8_t)count};
     if (bound) {
         next.material = *bound;
@@ -2166,10 +2266,10 @@ static int capture_card_draw(const void *source, const void *node, dotr_duel_car
         if (!(v->clip[3] > 0.0f) || !__builtin_isfinite(v->clip[3]) ||
             !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
             return -ERANGE;
-        const unsigned r = card_rgba8(update ? data->red : v->rgba[0]);
-        const unsigned g = card_rgba8(update ? data->green : v->rgba[1]);
-        const unsigned b = card_rgba8(update ? data->blue : v->rgba[2]);
-        const unsigned a = card_rgba8(update ? data->alpha : v->rgba[3]);
+        const unsigned r = card_rgba8(v->rgba[0]);
+        const unsigned g = card_rgba8(v->rgba[1]);
+        const unsigned b = card_rgba8(v->rgba[2]);
+        const unsigned a = card_rgba8(v->rgba[3]);
         /* GS screen X/Y are unsigned 12.4 fields. */
         next.corners[i] = (dotr_duel_card_corner_t){
             .x = (u16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
@@ -2184,30 +2284,34 @@ static int capture_card_draw(const void *source, const void *node, dotr_duel_car
 }
 
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_card_draw(source, node, out, true, NULL);
+    return capture_view_card(source, node, out, true);
+}
+
+int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+    return capture_view_card(source, node, out, false);
 }
 
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_card_draw(source, node, out, false, NULL);
+    return capture_module_card(source, node, out, NULL);
 }
 
 int dotr_duel_capture_bound_card_draw(const dotr_duel_card_material_t *material, const void *node,
                                       dotr_duel_card_draw_t *out) {
-    return material ? capture_card_draw(NULL, node, out, false, material) : -EINVAL;
+    return material ? capture_module_card(NULL, node, out, material) : -EINVAL;
 }
 
 int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dotr_duel_card_draw_t *out) {
     if (!source || !out || alpha > 128)
         return -EINVAL;
     _Alignas(16) u8 draw[0x90] = {0};
-    _Alignas(16) DotrCardProjectedNode projected[4];
+    _Alignas(16) dotr_card_vertex_t projected[4];
     Object_001DA2B0 *object = (void *)draw;
     Data_001DBC40 *node = (void *)draw;
     SzDuel_ClearDrawCard(draw);
     draw[0x81] &= ~0x40u; /* The authored join cards clear colored. */
     node->alpha = alpha;
     object->vertices = projected;
-    SzDuel_GetCardNodeOnScreen(draw, 0, x, 0.0f);
+    dotr_duel_card_screen(draw, 0, x, 0.0f);
     if (node->count != 4)
         return -EBADMSG;
     const int status = dotr_duel_capture_card_draw(source, draw, out);
@@ -2224,7 +2328,7 @@ int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_car
     if (!out || row >= 871)
         return -EINVAL;
     _Alignas(16) s32 input[24], draw[36] = {0};
-    _Alignas(16) DotrCardProjectedNode projected[4];
+    _Alignas(16) dotr_card_vertex_t projected[4];
     Object_001DA2B0 *node = (void *)draw;
     SzDuel_ClearDrawCard(draw);
     /* Exact scale words from Taku_DECK_CARD_DISP. Its zero parameter
@@ -2238,7 +2342,6 @@ int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_car
                                                        x, y, projected, scale);
     if (node->field82.count != 4)
         return -EBADMSG;
-    Ex3d_NodeV2S(NULL, node->field82.count, projected);
     const int status = dotr_duel_capture_card_draw(input, draw, out);
     if(status > 0) {
         for(unsigned i = 0; i < out->count; ++i)
@@ -2610,9 +2713,7 @@ int dotr_duel_capture_leader_base(unsigned side, const float position[3], uint8_
     SzModel_GetRot(leader->modelId, rotation);
     rotation[2] = rotation[0] = 0;
     RhGeom_GetRotXYZMatrix(&matrix, rotation);
-    RhGeom_PushMatrix((s32)&matrix);
-    RhGeom_MulMatrixVectorArray(&points, 0, &points, 4);
-    RhGeom_PopMatrix();
+    RhGeom_MulMatrixVectorArray(&points, &matrix, &points, 4);
 
     dotr_duel_leader_base_t result = {
         .outline_rgb = {(tile->BorderOutline.r * gain) >> 7,

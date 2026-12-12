@@ -14,12 +14,12 @@ static dotr_gallery_queue_t pictures = { .cache = &cache };
 static _Alignas(32) unsigned char packets[256];
 
 int Ta_LkPrim_DrawCard(void *, int, float *);
-int SzDuel_GetCardNode(void *node, int shadow) { CHECK(shadow == 1); return 1; }
-int SzDuel_GetCardNodeOnScreen(void *node, int large, float x, float y) {
+int dotr_duel_card_world(void *node, int shadow) { CHECK(shadow == 1); return 1; }
+int dotr_duel_card_screen(void *node, int large, float x, float y) {
     CHECK(!large && x == 42 && y == 8);
     return 0;
 }
-int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_card_draw_t *out) {
     if(projected == 1) {
         *out = (dotr_duel_card_draw_t){.count = 3, .material.picture = (uintptr_t)source};
         out->corners[2].argb = 0x55112233;

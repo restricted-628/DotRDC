@@ -193,6 +193,9 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                             object->color.a = 0;
                         }
                     }
+#ifndef DOTR_DREAMCAST
+                    /* Only the packet path reads the priority override.
+                     * The retained hand uses each projected corner's 1/W. */
                     if (actor->flags9F.bit6) {
                         s32 phase;
                         f32 difference = actor->scale - 0.1f;
@@ -201,11 +204,7 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                         WINDOW_EE(extern u32 Ex3d_GetSampleZ(f32, void *);)
                         difference = difference >= 0.0f ? difference : -difference;
                         phase = difference <= 0.000001f ? 0 : 1;
-#ifdef DOTR_DREAMCAST
-                        color = Ex3d_GetSampleZ(actor->tracks[phase], 30.0f);
-#else
                         color = Ex3d_GetSampleZ(30.0f, actor->tracks[phase]);
-#endif
                         progress = (f32)(u32)actor->timer / (f32)(u32)actor->duration;
                         if (phase != 0) {
                             progress = 1.0f - progress;
@@ -214,13 +213,20 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                     } else {
                         func_001D9ED0(0xFFFFFA);
                     }
+#endif
                     if (actor->flags9F.bit2) {
+#ifdef DOTR_DREAMCAST
+                        dotr_duel_card_screen(object, 1, object->x, object->y);
+#else
                         func_001DA2B0(object, 1, object->x, object->y);
-#ifndef DOTR_DREAMCAST
                         packet = func_001DBC40(packet, resource, object);
 #endif
                     } else {
+#ifdef DOTR_DREAMCAST
+                        s32 result = dotr_duel_card_world(object, 1);
+#else
                         s32 result = func_001D9F00(object, 1);
+#endif
                         resource = result ? resource : 0;
 #ifndef DOTR_DREAMCAST
                         packet = func_001DBC40(packet, resource, object);

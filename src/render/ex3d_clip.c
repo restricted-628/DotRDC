@@ -8,6 +8,7 @@ typedef struct Vec4_00205E70 {
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/matrix_math.h"
+#include "dreamcast/duel_card_draw.h"
 #else
 extern Vec4_00205E70 D_00293D60;
 extern Vec4_00205E70 D_00293D70;
@@ -379,8 +380,13 @@ typedef struct {
 } UV_00206D30;
 
 /* Clips a polygon of `count` vertices against `planeCount` planes into `outputArg`; returns the new count. */
+#ifdef DOTR_DREAMCAST
+static s32 clip_nodes(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
+                      s32 outputArg, s32 flags, u32 capacity) {
+#else
 s32 Ex3d_Clipping(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
                   s32 unused, s32 outputArg, s32 flags) {
+#endif
     f32 *plane = planeArg;
     Vertex_00206D30 intersection;
     UV_00206D30 saved;
@@ -413,6 +419,12 @@ s32 Ex3d_Clipping(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
             if (distance < 0.0f && nextDistance < 0.0f) {
                 continue;
             }
+#ifdef DOTR_DREAMCAST
+            /* An exiting edge emits its start AND the intersection.
+             * Refuse a malformed ring before touching either buffer. */
+            if (capacity && outputCount + 1u + (!(distance < 0) && nextDistance < 0) > capacity)
+                return -1;
+#endif
             if (!(distance < 0.0f) && !(nextDistance < 0.0f)) {
                 ((Vertex_00206D30 *)outputArg)[outputCount++] = *current;
             } else {
@@ -443,6 +455,18 @@ s32 Ex3d_Clipping(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
     }
     return count;
 }
+
+#ifdef DOTR_DREAMCAST
+s32 Ex3d_Clipping(s32 planes, void *data, s32 n, s32 vertices, s32 unused, s32 scratch, s32 flags) {
+    return clip_nodes(planes, data, n, vertices, scratch, flags, 0);
+}
+
+int dotr_card_clip(int count, void *vertices, void *scratch) {
+    if (!vertices || !scratch || vertices == scratch || (unsigned)count > DOTR_CARD_CORNERS)
+        return -1;
+    return clip_nodes(6, viewClipPlanes, count, (s32)vertices, (s32)scratch, 15, DOTR_CARD_CORNERS);
+}
+#endif
 
 typedef struct Vertex_002070F0 {
     f32 position[4];

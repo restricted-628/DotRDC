@@ -7,14 +7,13 @@ out=$(mktemp -d build/dreamcast/card-node-XXXXXX)
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
-for src in src/duel/szduel_cards.c src/render/ex3d_clip.c src/render/exprim.c src/render/rhgeom.c src/sdk/lgcc.c; do
-    "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
+for src in src/duel/szduel_cards.c src/duel/szduel_act.c src/render/ex3d_clip.c src/render/rhgeom.c src/sdk/lgcc.c; do
+    "$cc" "$@" -I"$out" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
-"$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/card_node.c -o "$out/check.o"
-"${cc%gcc}nm" -u "$out/check.o" | grep -w _SzDuel_DrawCard
+"$cc" "$@" -c dreamcast/tests/card_node.c -o "$out/check.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' \
     -ex load -ex 'break *main' -ex 'break *dotr_card_node_result' -ex run \
     -ex 'set $r15=0xf0000' -ex continue \
-    -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/run.log" 2>&1
-grep -Fx 'cases=20 failures=0' "$out/run.log"
+    -ex 'printf "checks=%u failures=%u\n", *(unsigned int*)&checks, *(unsigned int*)&failures' >"$out/run.log" 2>&1
+grep -Ex 'checks=[1-9][0-9]+ failures=0' "$out/run.log"

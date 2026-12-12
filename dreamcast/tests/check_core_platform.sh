@@ -42,6 +42,7 @@ done
     "$out/practice_afterimage.o" "$out/practice_card_frame.o" -o "$out/native-cards.rel"
 "${cc%gcc}objdump" -r "$out/native-cards.rel" >"$out/native-cards.refs"
 if grep -E ' _(sceGs|sceVif|RhBase_.*(RenderFrame|VifPacketArea|ZBufferMode)|SzDuel_.*Card.*_Pipe)' "$out/native-cards.refs"; then exit 1; fi
+if grep -E ' _(ExAssignAlpha|ExAssignClamp|Ex3d_NodeV2S|dotr_effect_scratchpad|SzDuel_SetCardDefPrioZ|SzDuel_GetCardNode(OnScreen)?|RhGeom_(Push|Pop)Matrix)$' "$out/native-cards.refs"; then exit 1; fi
 for probe in card_session rule_cards core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads prepared_texture_dma disc_wave_route maple_game_input; do
     "$cc" "$@" -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "dreamcast/tests/$probe.c" -o "$out/$probe.o"
     if test "$probe" = core_platform; then extra="$out/kos_disc.o $out/kos_hsync.o"; end=core_result

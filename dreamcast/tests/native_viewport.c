@@ -26,6 +26,10 @@ static void check_camera(int i) {
     __builtin_memcpy(entry->pad0 + 64, camera, sizeof(camera));
     __builtin_memset(entry->pad0 + 128, 0xff, 64);
     dotr_model_view_t v;
+    dotr_card_lens_t lens;
+    CHECK(dotr_rhview_card_lens(&lens));
+    CHECK(lens.fx == 320 && lens.fy == 240);
+    CHECK(lens.x == entry->centerX && lens.y == entry->centerY + 16);
     CHECK(dotr_rhview_capture_model_view(&v));
     CHECK(v.base_fog.depth[0] == 10 && v.base_fog.depth[1] == 90);
     CHECK(v.base_fog.height[0] == -10 && v.base_fog.height[1] == 20);

@@ -730,13 +730,25 @@ s32 SzDuel_ClearDrawCard(void *draw) {
     p->g45 = 0;
     p->g44 = 0;
     p->g47 = 0;
+#ifdef DOTR_DREAMCAST
+    p->h4A = 0;
+#else
     p->h4A = 7;
+#endif
     p->h48 = 0;
     p->d50 = 0;
     p->f4C = 0;
+#ifdef DOTR_DREAMCAST
+    static _Alignas(16) dotr_card_vertex_t work[2][DOTR_CARD_CORNERS];
+    _Static_assert(sizeof(work[0][0]) == 48, "card clip stride");
+    p->p78 = (s32)work[0];
+    p->p7C = (s32)work[1];
+    p->a80 = DOTR_CARD_CORNERS;
+#else
     p->p78 = SCRATCHPAD_ADDR + 0x2000;
     p->p7C = SCRATCHPAD_ADDR;
     p->a80 = 0xAA;
+#endif
     p->a82 = 0;
     p->b83a = 1;
     p->horizontal = 1;
@@ -894,7 +906,7 @@ int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) {
                 Command_001CD710 command = *object->command;
                 command.flags = ((s32)command.flags << 6) >> 7;
                 *(__int128 *)&command = *(__int128 *)&position;
-                const void *source = SzDuel_GetCardNode(&command, 1) ? object : NULL;
+                const void *source = dotr_duel_card_world(&command, 1) ? object : NULL;
                 const int status = dotr_duel_capture_card_draw(source, &command, &next.selected);
                 if(status < 0)
                     return status;
@@ -1059,7 +1071,7 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                 }
 #ifdef DOTR_DREAMCAST
                 {
-                    const void *source = SzDuel_GetCardNode(&draw, 1) ? unit : NULL;
+                    const void *source = dotr_duel_card_world(&draw, 1) ? unit : NULL;
                     dotr_duel_card_draw_t received;
                     const int status = dotr_duel_capture_card_draw(source, &draw, &received);
                     if(status < 0)

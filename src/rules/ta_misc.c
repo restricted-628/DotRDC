@@ -425,18 +425,23 @@ s32 Ta_LkPrim_DrawCard(void *pCardReq, s32 fade, f32 *scrpnt) {
     s32 i;
 #endif
 
+#ifdef DOTR_DREAMCAST
+    result = scrpnt ? dotr_duel_card_screen(object, 0, scrpnt[0], scrpnt[1])
+                    : dotr_duel_card_world(object, 1);
+#else
     if (scrpnt != NULL) {
         result = SzDuel_GetCardNodeOnScreen(object, 0, scrpnt[0], scrpnt[1]);
     } else {
         result = SzDuel_GetCardNode(object, 1);
     }
+#endif
 #ifdef DOTR_DREAMCAST
     if (rule_count < 0)
         return rule_count;
     if (rule_count == DOTR_RULE_CARD_COUNT)
         return rule_count = -ENOSPC;
     dotr_duel_card_draw_t *draw = &rule_cards[rule_count];
-    const int status = dotr_duel_capture_effect_card_draw(
+    const int status = dotr_duel_capture_rule_card(
         result ? (const void *)object->field90 : NULL, object, draw);
     if (status < 0)
         return rule_count = status;

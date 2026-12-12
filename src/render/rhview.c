@@ -4,6 +4,7 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/model_view.h"
+#include "dreamcast/duel_card_draw.h"
 #include "dreamcast/model_volume.h"
 #include "dreamcast/practice_camera_state.h"
 #endif
@@ -611,6 +612,23 @@ void RhView_GetViewScreenMatrix(void *dst) {
 }
 
 #ifdef DOTR_DREAMCAST
+int dotr_rhview_card_lens(dotr_card_lens_t *lens) {
+    if (!lens || (u32)viewStackIndex >= 2)
+        return 0;
+    const Entry_0020DDB0 *v = &viewStack[viewStackIndex];
+    const float fx = v->unk160 * v->unk158;
+    const float fy = v->unk160 * (v->unk15C * RhBase_GetAspectY(NULL));
+    /* The centered 640x448 board has a 16-line top border on scanout. */
+    const float x = v->centerX + (640.0f - v->width) * 0.5f;
+    const float y = v->centerY + (480.0f - v->height) * 0.5f;
+    if (!(v->width > 0 && v->height > 0 && fx > 0 && fy > 0) ||
+        !__builtin_isfinite(x) || !__builtin_isfinite(y) ||
+        !__builtin_isfinite(fx) || !__builtin_isfinite(fy))
+        return 0;
+    *lens = (dotr_card_lens_t){fx, fy, x, y};
+    return 1;
+}
+
 int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
     if (!out || (u32)viewStackIndex >= 2)
         return 0;
