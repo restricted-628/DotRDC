@@ -250,12 +250,23 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
               sdk / "include", sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
               overlay, dest):
         flags.append("-I" + str(d))
+    sdk_inputs = {f"addons/libkosoverlay/sha256.{ext}": digest(overlay / f"sha256.{ext}")
+                  for ext in ("c", "h")}
+    actor_work = None
+    if first_practice is not None:
+        work_header = "kernel/arch/dreamcast/include/dc/pvr_chunk_work.h"
+        actor_work = "sequential"
+        if (sdk / work_header).is_file():
+            sdk_inputs[work_header] = digest(sdk / work_header)
+            actor_work = "compact-joint-spans"
     objects = []
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_STAGED_CARD_ATLAS=1"] if not direct and path.stem == "boot_card_room" else []
         if vmu_picker and path.stem == "boot_card_room":
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
+        if path.stem == "practice_actor_binding" and actor_work == "compact-joint-spans":
+            select.append("-DDOTR_COMPACT_JOINT_SPANS")
         if path.parts[:2] == ("dreamcast", "math") or path.stem == "card_frame":
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
         if path in (Path("dreamcast/math/model_point.c"),
@@ -283,11 +294,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 vmu_file_picker=vmu_picker,
                 campaign_opening=opening_sha if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,
+                actor_work=actor_work,
                 practice_effects=practice_profile.NAME if practice_effect_assets is not None else None,
                 archives=native_archives,
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,
                 duel_base_ranges_sha256=base_ranges_hash,
-                sdk_sha256={"addons/libkosoverlay/sha256.c": digest(overlay / "sha256.c"),
-                            "addons/libkosoverlay/sha256.h": digest(overlay / "sha256.h")}), [*generated, *sources]
+                sdk_sha256=sdk_inputs), [*generated, *sources]

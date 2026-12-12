@@ -22,6 +22,7 @@ struct dotr_practice_actor_mesh {
     const pvr_poly_hdr_t **strip_headers;
     dotr_practice_model_asset_t asset;
     dotr_practice_actor_binding_t packed;
+    retained_skin_run_t *skin_runs;
     dotr_practice_model_draw_t draw;
     dotr_model_material_t material;
     float pivot[3];
@@ -110,6 +111,7 @@ int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
         dotr_practice_actor_mesh_close(mesh);
         return result;
     }
+    mesh->skin_runs = dotr_practice_actor_schedule(&mesh->packed.topology);
     *out = mesh;
     return 0;
 }
@@ -129,6 +131,7 @@ void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) {
             free(mesh->alternate);
         }
         free(mesh->strip_headers);
+        free(mesh->skin_runs);
         free(mesh->geometry_storage);
         free(mesh);
     }

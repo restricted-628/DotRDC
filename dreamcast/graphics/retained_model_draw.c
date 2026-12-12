@@ -7,6 +7,32 @@
 #include <errno.h>
 #include <string.h>
 
+/* Native lighting and projection decisions, independent of packet encoding. */
+dotr_model_method_t dotr_model_select_method(int clipped, int height_fog, int point) {
+    if (point)
+        return clipped ? DOTR_MODEL_POINT_CLIPPED : DOTR_MODEL_POINT;
+    if (height_fog)
+        return clipped ? DOTR_MODEL_DIRECT_CLIPPED_HEIGHT : DOTR_MODEL_DIRECT_HEIGHT;
+    return clipped ? DOTR_MODEL_DIRECT_CLIPPED : DOTR_MODEL_DIRECT;
+}
+
+dotr_model_draw_plan_t dotr_model_plan_draw(dotr_model_route_t route, int volume_flags,
+                                           int height_fog, int point) {
+    if (route == DOTR_MODEL_CULLED || !(volume_flags & DOTR_MODEL_VOLUME_VISIBLE))
+        return (dotr_model_draw_plan_t) {DOTR_MODEL_NO_METHOD, DOTR_MODEL_VIEW_SPACE};
+
+    if (route == DOTR_MODEL_FAST)
+        return (dotr_model_draw_plan_t) {
+            dotr_model_select_method(0, height_fog, 0), DOTR_MODEL_PROJECT_ROOT,
+        };
+
+    const int guarded = volume_flags & DOTR_MODEL_VOLUME_GUARD;
+    return (dotr_model_draw_plan_t) {
+        dotr_model_select_method(guarded, height_fog, point),
+        guarded || point ? DOTR_MODEL_VIEW_SPACE : DOTR_MODEL_PROJECT_JOINTS,
+    };
+}
+
 static int project_model(const retained_model_t *model, const retained_packed_model_t *packed,
                           const retained_instance_t *instance,
                           retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
@@ -84,58 +110,66 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
     size_t active_joint = model->joint_count;
     size_t previous_joint = model->joint_count;
 #endif
-    const uint8_t *cursor = packed ? packed->skin : NULL;
-    for(size_t i = 0; i < model->sample_count; ++i) {
-        retained_sample_t current;
-        const retained_sample_t *sample;
-        if(packed) {
-            const dotr_packed_skin_row_t *row = (const void *)cursor;
-            current = (retained_sample_t){
-                .influences = row->influences, .influence_count = row->count,
-                .weighted = dotr_packed_skin_uses_weights(row), .material = &packed->materials[row->material],
-            };
-            cursor += dotr_packed_skin_row_bytes(row);
-            sample = &current;
-        } else {
-            sample = &model->samples[i];
-        }
-#if SHZ_BACKEND == SHZ_SH4
-        /* A second consecutive rigid vertex pays for one palette load.
-         * Keep that matrix through isolated or weighted vertices, whose
-         * register-local FIPR path leaves XMTRX available for the next hit. */
-        bool use_xmtrx = false;
-        if (!sample->weighted && sample->influence_count == 1 &&
-            sample->influences[0].joint < model->joint_count) {
-            const size_t joint = sample->influences[0].joint;
-            if (joint != active_joint && joint == previous_joint) {
-                if (active_joint == model->joint_count)
-                    shz_xmtrx_store_4x4(&saved_xmtrx);
-                const float (*matrix)[4] = point ? point_joints[joint].joint.position :
-                                                  directional[joint].position;
-                shz_xmtrx_load_4x4((const void *)matrix);
-                active_joint = joint;
+    const size_t run_count = packed ? packed->run_count : 0;
+    for(size_t r = 0; r < (run_count ? run_count : 1); ++r) {
+        const retained_skin_run_t *run = run_count ? &packed->runs[r] : NULL;
+        const size_t first = run ? run->first : 0;
+        const size_t end = run ? first + run->count : model->sample_count;
+        const uint8_t *cursor = packed ? packed->skin : NULL;
+        if(run)
+            cursor += run->byte_offset;
+        for(size_t i = first; i < end; ++i) {
+            retained_sample_t current;
+            const retained_sample_t *sample;
+            if(packed) {
+                const dotr_packed_skin_row_t *row = (const void *)cursor;
+                current = (retained_sample_t){
+                    .influences = row->influences, .influence_count = row->count,
+                    .weighted = dotr_packed_skin_uses_weights(row), .material = &packed->materials[row->material],
+                };
+                cursor += dotr_packed_skin_row_bytes(row);
+                sample = &current;
+            } else {
+                sample = &model->samples[i];
             }
-            use_xmtrx = joint == active_joint;
-            previous_joint = joint;
-        } else {
-            previous_joint = model->joint_count;
-        }
-        if (point)
-            method.point.joint_in_xmtrx = use_xmtrx;
-        else
-            method.directional.joint_in_xmtrx = use_xmtrx;
+#if SHZ_BACKEND == SHZ_SH4
+            /* A second consecutive rigid vertex pays for one palette load.
+             * Keep that matrix through isolated or weighted vertices, whose
+             * register-local FIPR path leaves XMTRX available for the next hit. */
+            bool use_xmtrx = false;
+            if (!sample->weighted && sample->influence_count == 1 &&
+                sample->influences[0].joint < model->joint_count) {
+                const size_t joint = sample->influences[0].joint;
+                if (joint != active_joint && joint == previous_joint) {
+                    if (active_joint == model->joint_count)
+                        shz_xmtrx_store_4x4(&saved_xmtrx);
+                    const float (*matrix)[4] = point ? point_joints[joint].joint.position :
+                                                      directional[joint].position;
+                    shz_xmtrx_load_4x4((const void *)matrix);
+                    active_joint = joint;
+                }
+                use_xmtrx = joint == active_joint;
+                previous_joint = joint;
+            } else {
+                previous_joint = model->joint_count;
+            }
+            if (point)
+                method.point.joint_in_xmtrx = use_xmtrx;
+            else
+                method.directional.joint_in_xmtrx = use_xmtrx;
 #endif
-        dotr_model_vertex_t *vertex = &work->vertices[i];
-        const bool accepts = point ?
-            dotr_model_point_vertex(&method.point, point_joints, model->joint_count, sample->influences,
-                                    sample->influence_count, sample->weighted, sample->material, vertex) :
-            dotr_model_nonpoint_vertex(&method.directional, directional, model->joint_count,
-                                       sample->influences, sample->influence_count, sample->weighted,
-                                       sample->material, vertex);
-        work->accepted[i] = accepts;
-        if(accepts) {
-            vertex->screen[0] -= view->gs_origin_x;
-            vertex->screen[1] -= view->gs_origin_y;
+            dotr_model_vertex_t *vertex = &work->vertices[i];
+            const bool accepts = point ?
+                dotr_model_point_vertex(&method.point, point_joints, model->joint_count, sample->influences,
+                                        sample->influence_count, sample->weighted, sample->material, vertex) :
+                dotr_model_nonpoint_vertex(&method.directional, directional, model->joint_count,
+                                           sample->influences, sample->influence_count, sample->weighted,
+                                           sample->material, vertex);
+            work->accepted[i] = accepts;
+            if(accepts) {
+                vertex->screen[0] -= view->gs_origin_x;
+                vertex->screen[1] -= view->gs_origin_y;
+            }
         }
     }
 #if SHZ_BACKEND == SHZ_SH4

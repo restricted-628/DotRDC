@@ -24,6 +24,13 @@ typedef struct {
     size_t sample_count;
 } retained_model_t;
 
+/* One contiguous span of admitted skin rows. Work order may differ from
+ * strip order; first always indexes the original projected vertex table. */
+typedef struct {
+    uint32_t byte_offset;
+    uint16_t first, count;
+} retained_skin_run_t;
+
 /* Alternate topology for a verified sequential MONSTER skin stream.
  * The influence/material views are derived while visiting vertices. This
  * keeps the file bytes authoritative and avoids one pointer table per model. */
@@ -31,6 +38,8 @@ typedef struct {
     retained_model_t model;
     const void *skin;
     const dotr_model_material_t *materials;
+    const retained_skin_run_t *runs;
+    size_t run_count;
 } retained_packed_model_t;
 
 typedef struct {

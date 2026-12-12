@@ -1,34 +1,6 @@
 /* The VU1 drawing program's settings: lights, fog, draw method (RhVu1Mac_*). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
-#include "dreamcast/model_method.h"
-
-dotr_model_method_t dotr_model_select_method(int clipped, int height_fog, int point) {
-    if (point)
-        return clipped ? DOTR_MODEL_POINT_CLIPPED : DOTR_MODEL_POINT;
-    if (height_fog)
-        return clipped ? DOTR_MODEL_DIRECT_CLIPPED_HEIGHT : DOTR_MODEL_DIRECT_HEIGHT;
-    return clipped ? DOTR_MODEL_DIRECT_CLIPPED : DOTR_MODEL_DIRECT;
-}
-
-dotr_model_draw_plan_t dotr_model_plan_draw(dotr_model_route_t route, int volume_flags,
-                                           int height_fog, int point) {
-    if (route == DOTR_MODEL_CULLED || !(volume_flags & DOTR_MODEL_VOLUME_VISIBLE))
-        return (dotr_model_draw_plan_t) {DOTR_MODEL_NO_METHOD, DOTR_MODEL_VIEW_SPACE};
-
-    if (route == DOTR_MODEL_FAST)
-        return (dotr_model_draw_plan_t) {
-            dotr_model_select_method(0, height_fog, 0), DOTR_MODEL_PROJECT_ROOT,
-        };
-
-    const int guarded = volume_flags & DOTR_MODEL_VOLUME_GUARD;
-    return (dotr_model_draw_plan_t) {
-        dotr_model_select_method(guarded, height_fog, point),
-        guarded || point ? DOTR_MODEL_VIEW_SPACE : DOTR_MODEL_PROJECT_JOINTS,
-    };
-}
-#endif
 
 /* Picks the VU1 microprogram for draw `flags` (lit, fogged, clipped...) in the packet. */
 void *RhVu1Mac_ChangeDrawMethod(void *packetIn, s32 flags) {
@@ -38,10 +10,6 @@ void *RhVu1Mac_ChangeDrawMethod(void *packetIn, s32 flags) {
     packet[1] = 0;
     packet[2] = 0x10000000;
     packet[3] = 0x68014000;
-#ifdef DOTR_DREAMCAST
-    packet[4] = dotr_model_select_method(flags & 0x20, flags & 0x40,
-                                          (flags & 2) && D_00325E2C);
-#else
     if (!(flags & 2) || !D_00325E2C) {
         if (flags & 0x40) {
             if (flags & 0x20) {
@@ -67,7 +35,6 @@ void *RhVu1Mac_ChangeDrawMethod(void *packetIn, s32 flags) {
             packet[4] = 0x580;
         }
     }
-#endif
     packet[5] = 0;
     packet[6] = 0;
     packet[7] = 0x10000000;

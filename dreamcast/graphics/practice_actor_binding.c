@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -104,4 +105,89 @@ int dotr_practice_actor_bind(dotr_practice_actor_binding_t *out,
         .spheres = bounds->spheres, .translation_factor = bounds->translation_factor,
     };
     return 0;
+}
+
+#ifdef DOTR_COMPACT_JOINT_SPANS
+#include <dc/pvr_chunk_work.h>
+
+/* MONSTER uses variable joint-local XYZ and 12-bit fractional weights,
+ * not Skin4. Only an exact unit influence can join a rigid work group.
+ * Bound temporary space independently of the vertex count. */
+enum { WORK_BATCH = 64 };
+typedef struct {
+    size_t *next;
+    size_t weighted, total;
+    retained_skin_run_t *runs;
+    pvr_chunk_vertex_work_t keys[WORK_BATCH];
+    uint32_t offsets[WORK_BATCH];
+} actor_schedule_t;
+
+static int skin_span(void *context, uint32_t group,
+                     const pvr_chunk_vertex_work_t *vertices, size_t count) {
+    actor_schedule_t *s = context;
+    size_t bucket = group == PVR_CHUNK_WORK_WEIGHTED ? s->weighted : group;
+    size_t at = s->next[bucket]++;
+    if(s->runs)
+        s->runs[at] = (retained_skin_run_t){
+            s->offsets[vertices - s->keys], vertices->index, (uint16_t)count
+        };
+    else
+        ++s->total;
+    return 0;
+}
+
+static int visit_skin(const retained_packed_model_t *packed, actor_schedule_t *s) {
+    const uint8_t *base = packed->skin, *cursor = base;
+    for(size_t i = 0; i < packed->model.sample_count;) {
+        size_t n = 0;
+        while(n < WORK_BATCH && i < packed->model.sample_count) {
+            const dotr_packed_skin_row_t *row = (const void *)cursor;
+            s->offsets[n] = (uint32_t)(cursor - base);
+            s->keys[n++] = (pvr_chunk_vertex_work_t){
+                dotr_packed_skin_uses_weights(row) ? PVR_CHUNK_WORK_WEIGHTED : row->influences[0].joint,
+                (uint16_t)i++
+            };
+            cursor += dotr_packed_skin_row_bytes(row);
+        }
+        if(pvr_chunk_vertex_work_visit(s->keys, n, skin_span, s))
+            return -1;
+    }
+    return 0;
+}
+#endif
+
+retained_skin_run_t *dotr_practice_actor_schedule(retained_packed_model_t *packed) {
+#ifdef DOTR_COMPACT_JOINT_SPANS
+    if(packed->runs || packed->model.sample_count > UINT16_MAX + 1u)
+        return NULL;
+    actor_schedule_t s = {.weighted = packed->model.joint_count};
+    s.next = calloc(s.weighted + 1, sizeof(*s.next));
+    if(!s.next)
+        return NULL;
+    if(!visit_skin(packed, &s)) {
+        /* Stable counting sort on spans, not on individual influences. */
+        size_t offset = 0, groups = 0;
+        for(size_t j = 0; j <= s.weighted; ++j) {
+            size_t count = s.next[j];
+            groups += count != 0;
+            s.next[j] = offset;
+            offset += count;
+        }
+        if(groups > 1 && groups < s.total) {
+            s.runs = malloc(s.total * sizeof(*s.runs));
+            if(s.runs && !visit_skin(packed, &s)) {
+                packed->runs = s.runs;
+                packed->run_count = s.total;
+            } else {
+                free(s.runs);
+                s.runs = NULL;
+            }
+        }
+    }
+    free(s.next);
+    return s.runs;
+#else
+    (void)packed;
+    return NULL;
+#endif
 }

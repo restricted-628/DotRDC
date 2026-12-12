@@ -1,0 +1,166 @@
+/* Exercise the actual packed draw on private, admitted MONSTER rows.
+ * Use controlled view-space poses; animation and target timing are separate. */
+#include "practice_actor_binding.h"
+#include "retained_skin.h"
+#include "practice_actor_plan.inc"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int dotr_model_pose_build(dotr_model_pose_t *p, const dotr_model_pose_node_t *n,
+                          size_t count, const float m[16], const dotr_model_pose_motion_t *motion,
+                          float t[3]) { abort(); }
+int dotr_model_pose_build_fast(dotr_model_pose_t *p, const dotr_model_pose_node_t *n,
+                               size_t count, const float m[16], const float v[16]) { abort(); }
+void dotr_model_pose_joint(const dotr_model_pose_t *p, float position[4][4], float normal[3][3]) {
+    memcpy(position, p->position_basis, sizeof(p->position_basis));
+    memcpy(normal, p->normal_basis, sizeof(p->normal_basis));
+}
+
+static void *member(FILE *file, unsigned id, size_t *bytes) {
+    assert(id < sizeof(dotr_actor_extents) / sizeof(*dotr_actor_extents));
+    const dotr_model_extent_t *e = &dotr_actor_extents[id];
+    *bytes = e->logical_bytes;
+    void *data = malloc(*bytes);
+    assert(data && fseek(file, e->offset, SEEK_SET) == 0);
+    assert(fread(data, 1, *bytes, file) == *bytes);
+    return data;
+}
+
+static size_t accepted, rejected, scheduled, plan_bytes, loads[2], hits[2];
+
+static void check_order(const retained_packed_model_t *p, const size_t *offsets, int arm) {
+    size_t n = p->model.sample_count, seen_count = 0;
+    bool *seen = calloc(n, sizeof(*seen));
+    size_t active = SIZE_MAX, previous = SIZE_MAX;
+    unsigned last_key = 0;
+    for(size_t r = 0; r < (p->run_count ? p->run_count : 1); ++r) {
+        size_t first = p->run_count ? p->runs[r].first : 0;
+        size_t count = p->run_count ? p->runs[r].count : n;
+        size_t offset = p->run_count ? p->runs[r].byte_offset : 0;
+        for(size_t i = first; i < first + count; ++i) {
+            assert(i < n && !seen[i] && offsets[i] == offset);
+            seen[i] = true;
+            ++seen_count;
+            const dotr_packed_skin_row_t *row = (const void *)((const char *)p->skin + offset);
+            unsigned key = dotr_packed_skin_uses_weights(row) ? UINT16_MAX + 1u : row->influences[0].joint;
+            if(p->run_count)
+                assert(key >= last_key);
+            last_key = key;
+            if(key > UINT16_MAX)
+                previous = SIZE_MAX;
+            else {
+                if(active != key && previous == key) {
+                    active = key;
+                    ++loads[arm];
+                }
+                hits[arm] += active == key;
+                previous = key;
+            }
+            offset += dotr_packed_skin_row_bytes(row);
+        }
+    }
+    assert(seen_count == n);
+    free(seen);
+}
+
+static void compare(const retained_packed_model_t *a, const retained_packed_model_t *b) {
+    const size_t n = a->model.sample_count;
+    const float light[3][3] = {{90, 4, 10}, {5, 76, 20}, {25, 10, 50}};
+    dotr_model_view_t view = {
+        .view_to_gs = {{320}, {0, 320}, {320, 240, 0, 1}, {0, 0, 1, 0}},
+        .gs_to_world_y = {0, 0.003f, 0, -0.75f},
+        .focal_distance = 320, .near_depth = 1, .far_depth = 100,
+        .base_fog = {{1, 100}, {-50, 50}},
+    };
+    const dotr_model_point_light_t point = {{1, 3, 15}, {50, 70, 90}, 1, -0.01f, 100};
+    retained_model_work_t w = {
+        .pose_capacity = a->model.node_count,
+        .pose = calloc(a->model.node_count, sizeof(*w.pose)),
+        .joint_bytes = a->model.joint_count * sizeof(dotr_model_point_joint_t),
+        .vertex_capacity = n,
+    };
+    w.joint_storage = malloc(w.joint_bytes);
+    dotr_model_vertex_t *v = calloc(2*n, sizeof(*v));
+    bool *ok = calloc(2*n, sizeof(*ok));
+    for(unsigned m = 0; m < 6; ++m) {
+        for(size_t j = 0; j < w.pose_capacity; ++j) {
+            dotr_model_pose_t *p = &w.pose[j];
+            for(int c = 0; c < 3; ++c) {
+                p->position_basis[5*c] = 0.001f;
+                p->normal_basis[c][c] = 1.0f/32760;
+            }
+            p->position_basis[12] = j * 0.01f;
+            p->position_basis[14] = (m & 1) ? 2 : 50;
+            p->position_basis[15] = 1;
+        }
+        retained_instance_t instance = {
+            .view = &view, .reuse_view_pose = true, .light_rgb = light,
+            .point_in_range = m >= 4 ? &point : NULL, .route = DOTR_MODEL_NORMAL,
+            .volume_flags = DOTR_MODEL_VOLUME_VISIBLE | ((m & 1) ? DOTR_MODEL_VOLUME_GUARD : 0),
+            .use_depth_fog = true, .use_height_fog = (m / 2) == 1,
+        };
+        dotr_model_draw_plan_t plan[2];
+        for(unsigned k = 0; k < 2; ++k) {
+            w.vertices = v + k*n;
+            w.accepted = ok + k*n;
+            assert(retained_model_project_packed(k ? b : a, &instance, &w, &plan[k]) == 0);
+        }
+        assert(plan[0].method == plan[1].method && plan[0].projection == plan[1].projection);
+        for(size_t i = 0; i < n; ++i) {
+            assert(ok[i] == ok[i+n]);
+            assert(!memcmp(v+i, v+i+n, offsetof(dotr_model_vertex_t, fog) + sizeof(v->fog)));
+            if(ok[i]) ++accepted;
+            else ++rejected;
+        }
+    }
+    free(v);
+    free(ok);
+    free(w.pose);
+    free(w.joint_storage);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    FILE *file = fopen(argv[1], "rb");
+    assert(file);
+    size_t plans = sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans);
+    for(size_t i = 0; i < plans; ++i) {
+        const dotr_practice_actor_plan_t *p = &dotr_actor_plans[i];
+        dotr_practice_actor_source_t src = {.node_count = p->node_count};
+        src.skeleton = member(file, p->body[DOTR_ACTOR_SKELETON], &src.skeleton_bytes);
+        src.skin = member(file, p->body[DOTR_ACTOR_SKIN], &src.skin_bytes);
+        src.bounds_bytes = 4 + p->node_count * sizeof(dotr_model_node_sphere_t);
+        src.bounds = p->inline_bounds ? p->inline_bounds :
+                     member(file, p->body[DOTR_ACTOR_BOUNDS], &src.bounds_bytes);
+        size_t *offsets = calloc(src.skin_bytes / sizeof(dotr_packed_skin_row_t), sizeof(*offsets));
+        for(size_t off = 0; off < src.skin_bytes;) {
+            assert(src.skin_bytes - off >= sizeof(dotr_packed_skin_row_t));
+            const dotr_packed_skin_row_t *row = (const void *)((const char *)src.skin + off);
+            offsets[src.sample_count++] = off;
+            off += dotr_packed_skin_row_bytes(row);
+        }
+        dotr_practice_actor_binding_t binding;
+        const dotr_model_material_t mat = {{15, 12, 8}, {1, 1, 1}, {255, 255, 255}, 255};
+        assert(!dotr_practice_actor_bind(&binding, &src, &mat, 1));
+        retained_packed_model_t sorted = binding.topology;
+        retained_skin_run_t *runs = dotr_practice_actor_schedule(&sorted);
+        scheduled += runs != NULL;
+        plan_bytes += sorted.run_count * sizeof(*runs);
+        check_order(&binding.topology, offsets, 0);
+        check_order(&sorted, offsets, 1);
+        compare(&binding.topology, &sorted);
+        if(i == 1 || i+1 == plans)
+            printf("%zu plans: %zu grouped, %zu run bytes; %zu accepted %zu rejected; modeled loads %zu -> %zu, hits %zu -> %zu\n",
+                   i+1, scheduled, plan_bytes, accepted, rejected, loads[0], loads[1], hits[0], hits[1]);
+        free(runs);
+        free(offsets);
+        free((void *)src.skeleton);
+        free((void *)src.skin);
+        if(!p->inline_bounds) free((void *)src.bounds);
+    }
+    fclose(file);
+    assert(scheduled && accepted && rejected && loads[1] < loads[0] && hits[1] > hits[0]);
+}
