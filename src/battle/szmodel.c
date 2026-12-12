@@ -1234,6 +1234,15 @@ void lSzModel_LoadCameraCB(void *request, s32 arg1) {
 
     index = req->bits & 0x7F;
     second = req->bits & 0x80;
+#ifdef DOTR_DREAMCAST
+    obj = index < 84 ? (Obj_001E8E90 *)modelSlots[index] : NULL;
+    if (!obj || !obj->sub || (arg1 && (!req->res ||
+        dotr_model_read_span(request) < sizeof(*req->res) || !req->res->count))) {
+        if (arg1) dotr_model_discard_payload(request);
+        if (!obj) return;
+        arg1 = 0;
+    }
+#else
     if (index < 0 || index >= 0x54) {
         return;
     }
@@ -1245,6 +1254,7 @@ void lSzModel_LoadCameraCB(void *request, s32 arg1) {
         SzMem_Free((s32)req->res);
         arg1 = 0;
     }
+#endif
     if (arg1 == 0) {
         if (second) {
             obj->res1 = NULL;
@@ -2599,7 +2609,9 @@ s32 SzModel_Act(s32 index) {
         }
         if (page == 3) {
             Digits4_001EAA60 dig;
+#ifndef DOTR_DREAMCAST
             char path[0x80];
+#endif
 
             sub = index - 0x1E;
             num = obj->num;
@@ -2660,10 +2672,10 @@ s32 SzModel_Act(s32 index) {
                 if (snd >= 0) {
                     func_001F4CB0(snd);
                 }
-                func_0019B648(path, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
 #ifdef DOTR_DREAMCAST
-                dotr_file_queue_camera(path,0,-1,lSzModel_LoadCameraCB,index);
+                dotr_file_queue_camera_number(num,lSzModel_LoadCameraCB,index);
 #else
+                func_0019B648(path, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
                 func_001FECB0(0x400, 1, (s32)path, 0, -1, 0, -1, (s32)lSzModel_LoadCameraCB, index);
 #endif
             }
@@ -2710,7 +2722,9 @@ s32 SzModel_Act(s32 index) {
         }
         if (page == 4) {
             Digits4_001EAA60 dig2;
+#ifndef DOTR_DREAMCAST
             char path2[0x80];
+#endif
             s32 num;
             s32 i;
             s32 flag;
@@ -2762,10 +2776,10 @@ s32 SzModel_Act(s32 index) {
                 func_001F4E50(0, 0x3D);
                 func_001F4E50(0, 0x3E);
                 func_001F4E50(0, 0x3F);
-                func_0019B648(path2, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
 #ifdef DOTR_DREAMCAST
-                dotr_file_queue_camera(path2,0,-1,lSzModel_LoadCameraCB,index);
+                dotr_file_queue_camera_number(num,lSzModel_LoadCameraCB,index);
 #else
+                func_0019B648(path2, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
                 func_001FECB0(0x400, 1, (s32)path2, 0, -1, 0, -1, (s32)lSzModel_LoadCameraCB, index);
 #endif
             }

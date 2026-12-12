@@ -59,6 +59,10 @@ void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
                               int offset,int length,dotr_file_owned_complete_t cb,void *item);
 void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg);
+/* Loose camera files share the game queue and the same four-digit name.
+ * A successful blocking read transfers the allocation, never the queue slot. */
+void *dotr_file_queue_camera_number(unsigned number,dotr_file_owned_complete_t cb,int arg);
+void *dotr_file_read_camera(unsigned number,unsigned *bytes);
 void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
                             dotr_file_owned_complete_t cb);
 int dotr_file_read_exact_owned(const char *path, unsigned bytes, int owner,

@@ -13,7 +13,7 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-s
 for unit in kos_disc kos_hsync; do
     "$cc" "$@" -c "dreamcast/platform/$unit.c" -o "$out/$unit.o"
 done
-for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/system/szpad.c src/rules/ta_misc.c; do
+for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/game/szview_look.c src/system/szpad.c src/rules/ta_misc.c; do
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 nm=${cc%gcc}nm
@@ -50,7 +50,7 @@ for probe in card_session rule_cards core_platform native_field_wait core_textur
     elif test "$probe" = rule_cards; then extra="$out/ta_misc.o $out/practice_card_frame.o"; end=rules_result
     elif test "$probe" = native_field_wait; then extra="$out/rhbase.o"; end=field_result
     elif test "$probe" = core_disc_wait; then extra=""; end=wait_result
-    elif test "$probe" = core_asset_reads; then extra=""; end=asset_result
+    elif test "$probe" = core_asset_reads; then extra="$out/szview_look.o"; end=asset_result
     elif test "$probe" = prepared_texture_dma; then extra="$out/duel_large_card_upload.o"; end=dma_result
     elif test "$probe" = disc_wave_route; then extra="$out/kos_disc.o"; end=wave_result
     elif test "$probe" = maple_game_input; then extra="$out/szpad.o"; end=pad_result

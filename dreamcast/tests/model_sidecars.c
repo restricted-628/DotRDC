@@ -86,6 +86,29 @@ int main(void) {
     ++req[4];
     lSzModel_LoadEffectTextureFileCB(req,1);
     CHECK(*(u32 *)effects[8]==(u32)image && image[3]==(u32)image && !*(u32 *)effects[7]);
+    /* Failed requests belong to the queue, including an unloaded model.
+     * A successful stale response instead belongs to this callback. */
+    req[3]=0x80000000u; req[7]=30;
+    *(u32 *)(slot+0x138)=0;
+    lSzModel_LoadCameraCB(req,0);
+    CHECK(freed==3 && req[5]==(u32)image);
+    lSzModel_LoadCameraCB(req,1);
+    CHECK(freed==4 && !req[5]);
+    req[5]=(u32)image; req[7]=29;
+    lSzModel_LoadCameraCB(req,1);
+    CHECK(freed==5 && !req[5]);
+    req[5]=(u32)image; req[7]=30; req[4]=13;
+    *(u32 *)(slot+0x138)=(u32)body;
+    lSzModel_LoadCameraCB(req,1);
+    CHECK(freed==6 && !req[5] && !*(u32 *)(slot+0x16c));
+    req[5]=(u32)image; req[4]=sizeof(image); image[3]=27;
+    body[1]=0x180000;
+    lSzModel_LoadCameraCB(req,1);
+    CHECK(*(u32 *)(slot+0x16c)==(u32)image && body[1]==0x100000);
+    CHECK(*(u16 *)(slot+0x202)==26 && *(u16 *)(slot+0x204)==26);
+    req[7]|=0x80;
+    lSzModel_LoadCameraCB(req,1);
+    CHECK(*(u32 *)(slot+0x170)==(u32)image && !body[1] && freed==6);
     sidecars_result();
     return failures!=0;
 }

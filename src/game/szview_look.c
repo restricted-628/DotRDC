@@ -3,6 +3,7 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/file_disc.h"
 extern f32 identityMatrix[4]; /* gSzView_vecUnit is (0, 0, 1, 0). */
 #else
 extern f32 identityMatrix[4][4]; /* original: gSzView_vecUnit */
@@ -668,24 +669,30 @@ s32 SzView_InitCamera(s32 mode) {
     extern void func_0019B648();
     extern void *SzFile_ReadParam();
 #endif
+#ifndef DOTR_DREAMCAST
     char path[128];
     Entry_001FC9B0 *entry;
+#endif
     Data_001FC9B0 *data;
 
     SzView_TermCamera();
-    func_0019B648(path, D_002CFC50, SzFile_GetEnv((s32)D_002CFC67), mode, mode);
 #ifdef DOTR_DREAMCAST
-    /* Request word 1 carries the filename pointer for this read mode. */
-    entry = SzFile_ReadParam(1, (s32)path, 0, -1, 0, -1);
+    unsigned bytes;
+    data = dotr_file_read_camera(mode, &bytes);
+    if (!data || bytes < sizeof(*data)) {
+        if (data) SzMem_Free((s32)data);
+        return 0;
+    }
 #else
+    func_0019B648(path, D_002CFC50, SzFile_GetEnv((s32)D_002CFC67), mode, mode);
     entry = SzFile_ReadParam(1, path, 0, -1, 0, -1);
-#endif
     if (entry == NULL) {
         return 0;
     }
     if (entry->size == 0 || (data = entry->data) == NULL) {
         return 0;
     }
+#endif
     gSzView_pCamera = (s32)data;
     gSzView_wFrame = data->unkC;
     return 1;

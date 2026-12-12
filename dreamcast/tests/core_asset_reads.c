@@ -16,6 +16,9 @@ static const char *want;
 static unsigned expected_off,expected_bytes,logical_bytes,opens,reads,freed,closes,done,polls;
 static unsigned char *expected_dst;
 static int read_fail,allow_alloc,texture_ok,texture_done;
+s32 gSzView_pCamera;
+u16 gSzView_wFrame;
+static int camera_frees;
 static void expect(const char *name,unsigned size,unsigned off,unsigned bytes,void *dst){
     want=name;logical_bytes=size;expected_off=off;expected_bytes=bytes;expected_dst=dst;
 }
@@ -27,7 +30,10 @@ void *memalign(unsigned a,unsigned n){
     CHECK(allow_alloc && a==32 && n==((expected_bytes+15)&~15u));
     return allow_alloc ? buf : NULL;
 }
-void SzMem_Free(s32 p){CHECK(p==(s32)loose);++freed;}
+void SzMem_Free(s32 p){
+    if(p==(s32)buf) { ++camera_frees; return; }
+    CHECK(p==(s32)loose);++freed;
+}
 s8 *RhMem_FillMemory(s8 *p,s8 v,s32 n){return __builtin_memset(p,v,n);}
 unsigned dotr_disc_time_us(void){return 0;}
 void thd_pass(void){}
@@ -124,6 +130,19 @@ int main(void){
         while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
         CHECK(done==2+i && buf[97]==0xa5 && opens==closes);
     }
+    unsigned before=opens;
+    CHECK(!SzView_InitCamera(-1) && !SzView_InitCamera(10000) && opens==before);
+    CHECK(!dotr_file_movie_enter() && !SzView_InitCamera(7) && opens==before);
+    dotr_file_movie_leave();
+    expect("CAM0007/CAM0007.CAM",97,0,97,buf);
+    CHECK(SzView_InitCamera(7) && gSzView_pCamera==(s32)buf && gSzView_wFrame==0x0d0c);
+    CHECK(!camera_frees && !SzFile_InqRequest(-1));
+    expect("CAM9999/CAM9999.CAM",13,0,13,buf);
+    CHECK(!SzView_InitCamera(9999) && !gSzView_pCamera && camera_frees==2);
+    read_fail=1;
+    expect("CAM1234/CAM1234.CAM",97,0,97,buf);
+    CHECK(!SzView_InitCamera(1234) && !gSzView_pCamera && camera_frees==3);
+    CHECK(opens==before+3 && opens==closes && !SzFile_InqRequest(-1));
     Record_001FEDA0 *cam=dotr_file_queue_camera("./MODEL.MRG",2048,2048,model_done,74);
     CHECK(cam && cam->id==1 && cam->type==0x400 && cam->count==1 && !cam->mode &&
           cam->offset==2048 && cam->limit==2048 && cam->arg9==74);

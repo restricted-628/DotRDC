@@ -284,7 +284,9 @@ void SzBattle_Init(s32 stage) {
     f32 * vecC;
     s32 size;
     f32 * vecB8;
+#ifndef DOTR_DREAMCAST
     char filename[128];
+#endif
     s32 i;
     s64 enabled;
     u8 * base;
@@ -370,10 +372,10 @@ void SzBattle_Init(s32 stage) {
     }
     begin = stageCameraOffsets[stage];
     size = D_00292174[stage] - begin;
-    func_0019B648(filename, D_002CF730, (s32) SzFile_GetEnv((s32) D_002CF746));
 #ifdef DOTR_DREAMCAST
-    dotr_file_queue_camera(filename,begin,size,lSzBattle_CameraCB,camera_request_epoch);
+    dotr_file_queue_camera("DATA/STAGECAM.MRG",begin,size,lSzBattle_CameraCB,camera_request_epoch);
 #else
+    func_0019B648(filename, D_002CF730, (s32) SzFile_GetEnv((s32) D_002CF746));
     SzFile_ReadRequestParam(0x400, 1, (s32)filename, 0, size, begin, size, (s32)lSzBattle_CameraCB, 0);
 #endif
 }

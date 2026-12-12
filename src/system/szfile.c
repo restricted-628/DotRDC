@@ -356,6 +356,13 @@ void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg) {
     return queue_asset(path,0x400,1,NULL,bytes,offset,bytes,cb,arg,0,ARCHIVE_ALIAS);
 }
+void *dotr_file_queue_camera_number(unsigned number,dotr_file_owned_complete_t cb,int arg) {
+    if (number>9999 || !cb) return NULL;
+    char path[]="cam0000/cam0000.cam";
+    for (int i=6;i>=3;--i,number/=10) path[i]=path[i+8]='0'+number%10;
+    return queue_asset(path,0x400,1,NULL,-1,0,-1,cb,arg,
+                       EXACT_DATA_BYTES|DMA_ALIGNED_READ,FULL_MAP_PATH);
+}
 void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
                             dotr_file_owned_complete_t cb) {
     if (!dst || !cb || bytes<=0 || (unsigned)bytes>0x3ffff000u ||
@@ -969,6 +976,37 @@ static void complete_wait(void *request, s32 ok) {
     int *status = (int *)r->arg9;
     r->arg8 = r->arg9 = 0;
     *status = ok ? 1 : -1;
+}
+
+struct camera_wait {
+    void *data;
+    unsigned bytes;
+    int done;
+};
+static void complete_camera(void *request, int ok) {
+    Record_001FEDA0 *r=request;
+    struct camera_wait *result=(void *)r->arg9;
+    r->arg8=r->arg9=0;
+    if (ok) {
+        result->data=(void *)r->mode;
+        result->bytes=r->limit;
+    }
+    result->done=1;
+}
+
+void *dotr_file_read_camera(unsigned number,unsigned *bytes) {
+    extern void thd_pass(void);
+    if (!bytes) return NULL;
+    *bytes=0;
+    struct camera_wait result={0};
+    if (!dotr_file_can_block() ||
+        !dotr_file_queue_camera_number(number,complete_camera,(int)&result)) return NULL;
+    while (!result.done) {
+        SzFile_DoRequestS();
+        if (!result.done) thd_pass();
+    }
+    *bytes=result.bytes;
+    return result.data;
 }
 
 void *SzFile_ReadParam(s32 type, s32 path, s32 dst, s32 size, s32 offset, s32 length) {
