@@ -1,12 +1,18 @@
 #include "duel_hand_media.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <string.h>
 
 #include "duel_card_skin_ranges.inc"
 #include "duel_card_back_ranges.inc"
+#include "hand_base_ranges.inc"
 
 enum { PALETTE_BYTES = 256 * sizeof(uint32_t) };
+
+_Static_assert(sizeof(hand_base_ranges) / sizeof(hand_base_ranges[0]) == 5 &&
+               HAND_BASE_FILE_BYTES == 5 * DOTR_SMALL_CARD_WORDS * sizeof(uint16_t),
+               "one blank, two concealed and two campaign backs");
 
 int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
                               uint32_t medium, dotr_gallery_queue_t *pictures,
@@ -168,6 +174,73 @@ static int prepare_field_card(dotr_duel_hand_media_t *owner, const dotr_duel_car
     return released < 0 ? released : status;
 }
 
+/* Only the immutable source combinations from capture_card_material.
+ * Borrowed backs belong to a different source even with the same skin ID. */
+static int direct_base(const dotr_duel_card_material_t *m, bool campaign_backs) {
+    if(m->tint_mode > 3 || (m->tint_mode && m->tint[3]) || m->level > 12 ||
+       m->attack > 9999 || m->defense > 9999)
+        return -1;
+    if(m->face == DOTR_CARD_BLANK && m->skin == 7)
+        return 0;
+    if(m->skin == 8 || m->skin == 9) {
+        const int side = m->skin - 8;
+        if(m->face == DOTR_CARD_CONCEALED)
+            return 1 + side;
+        if(m->face == DOTR_CARD_BACK && campaign_backs)
+            return 3 + side;
+    }
+    return -1;
+}
+
+static int drop_base(dotr_duel_hand_media_t *owner) {
+    if(!owner->reserved)
+        return 0;
+    int rc = dotr_ready_texture_drain(&owner->direct);
+    if(rc < 0)
+        return rc;
+    if(pvr_txr_residency_abort(&owner->cache.cache, owner->reservation) < 0) {
+        owner->cache.unknown = true;
+        return -EIO;
+    }
+    owner->reserved = NULL;
+    return 0;
+}
+
+/* The immutable capture and pending.count identify one card until both
+ * halves have retired and matched their digests. Never expose a partial slot. */
+static int prepare_base(dotr_duel_hand_media_t *owner, unsigned base,
+                        const dotr_duel_card_material_t *m, uint32_t source,
+                        dotr_duel_small_card_loan_t *loan) {
+    dotr_duel_small_card_cache_t *cache = &owner->cache;
+    if(!owner->reserved) {
+        if(cache->next_id == UINT32_MAX)
+            return -EOVERFLOW;
+        pvr_txr_surface_t *surface;
+        if(pvr_txr_residency_reserve(&cache->cache, cache->next_id + 1, &owner->reservation, &surface) < 0)
+            return errno ? -errno : -EIO;
+        ++cache->next_id;
+        owner->reserved = surface;
+        owner->band = 0;
+    }
+    while(owner->band < 2) {
+        const dotr_model_extent_t *extent = &hand_base_ranges[base][owner->band];
+        int rc = dotr_ready_texture_step(&owner->direct, "/cd/UI/HANDBASE.PVR", HAND_BASE_FILE_BYTES,
+                                         extent, owner->reserved, owner->band * DOTR_CARD_SKIN_BYTES);
+        if(rc < 0)
+            return rc;
+        ++owner->band;
+    }
+    if(pvr_txr_residency_publish(&cache->cache, owner->reservation) < 0)
+        return errno ? -errno : -EIO;
+    cache->keys[owner->reservation.slot] = dotr_duel_card_make_key(m, source, UINT16_MAX);
+    *loan = (dotr_duel_small_card_loan_t){
+        .surface = owner->reserved, .handle = owner->reservation, .session = cache->session,
+    };
+    owner->reserved = NULL;
+    ++owner->pending.count;
+    return 0;
+}
+
 static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *m,
                         uint16_t row, const dotr_duel_card_skin_view_t backs[2],
                         dotr_duel_small_card_loan_t *loan) {
@@ -184,6 +257,9 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
             ++owner->pending.count;
         return status;
     }
+    const int base = direct_base(m, owner->campaign_backs);
+    if(base >= 0)
+        return prepare_base(owner, base, m, source, loan);
     status = dotr_duel_field_card_hand_canvas(&owner->field);
     if(status < 0)
         return status;
@@ -299,6 +375,11 @@ int dotr_duel_hand_media_release(dotr_duel_hand_media_t *owner,
 int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner) {
     if(!owner)
         return -EINVAL;
+    if(owner->cache.unknown)
+        return -EBUSY;
+    const int dropped = drop_base(owner);
+    if(dropped < 0)
+        return dropped;
     if(owner->reading_picture) {
         const int cancel = dotr_gallery_queue_cancel(owner->pictures);
         if(cancel < 0 && cancel != -EALREADY && cancel != -EINVAL &&

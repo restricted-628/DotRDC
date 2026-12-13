@@ -73,6 +73,16 @@ def deck_inputs(root, dest, disc_image, digest, disc):
     return generated
 
 
+def hand_inputs(bundle, dest, digest, disc):
+    from graphics.tools import cook_hand_bases
+    pack, header = cook_hand_bases.cook(bundle / "files/UI", dest)
+    expected = "2f579d0c3cb34e1497432b2004cc101c520e06af9cafc10f30038de467296c18"
+    if digest(pack) != expected or disc.get(cook_hand_bases.PATH, expected) != expected:
+        raise ValueError("unexpected hand-card base textures")
+    disc[cook_hand_bases.PATH] = expected
+    return [Path("dreamcast/graphics/tools/cook_hand_bases.py"), pack, header]
+
+
 def selected_inputs(bundle, dest, digest, expected_hash, profile):
     manifest = bundle / "inputs.json"
     if digest(manifest) != expected_hash:
@@ -236,6 +246,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             disc[name] = sha256
         generated.extend(practice_headers)
         generated.extend(deck_inputs(root, dest, original_disc, digest, disc))
+        generated.extend(hand_inputs(first_practice, dest, digest, disc))
         # The archived preview header predates inline Maple prompts. Rebuild
         # it for both Practice selections, even without the overlay profile.
         generated.extend(practice_profile.lesson_header(root, dest, retail_elf or original_disc,

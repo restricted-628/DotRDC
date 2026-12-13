@@ -9,6 +9,10 @@ typedef struct {
     dotr_duel_small_card_cache_t cache;
     dotr_duel_field_card_media_t field;
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
+    pvr_txr_residency_handle_t reservation;
+    pvr_txr_surface_t *reserved;
+    unsigned band;
     dotr_gallery_queue_t *pictures;
     dotr_model_verify_t verify;
     dotr_duel_hand_draw_t capture;
