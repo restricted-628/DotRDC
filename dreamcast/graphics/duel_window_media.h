@@ -7,6 +7,8 @@
 #include "duel_hud_io.h"
 #include "vram_read.h"
 
+enum { DOTR_DUEL_LESSON_BANK = 50 };
+
 enum {
     DOTR_DUEL_FX_SURFACE_CLASH,
     DOTR_DUEL_FX_SURFACE_DEFEAT,
@@ -54,12 +56,8 @@ typedef struct {
     bool closing, cancel_requested, reader_leased, spark_palette_ready;
     bool with_panels, panel_materials_ready, panel_palettes_active, with_bases, with_banner_font;
     bool with_effects, with_clash_atlas, with_curse, with_numerals, with_sparks, with_glow;
-    bool with_activation, activation_palette_active, reveal_palette_active, wave_palette_active;
-#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
-    uint8_t active_seal;
-#endif
-    bool positive_numeral_active;
-    bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active, crush_palette_active;
+    bool with_activation, positive_numeral_active, with_bolts, with_hit;
+    uint32_t spark_tint, slash_tint;
     unsigned digit_bank, button_bank, base_bank;
     bool deck_font;
     int16_t portrait_rows[2];

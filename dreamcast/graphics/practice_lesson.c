@@ -1,10 +1,11 @@
 #include "practice_lesson.h"
+#include "duel_window_media.h"
 #include "dreamcast/maple_controls.h"
 
 #include <errno.h>
 #include <string.h>
 
-enum { PAGE_PALETTE = 50, FIRST_PAGE = 0x9dc, LAST_PAGE = 0xb0b, HAND_ANGLE = 0x800 };
+enum { FIRST_PAGE = 0x9dc, LAST_PAGE = 0xb0b, HAND_ANGLE = 0x800 };
 
 typedef struct {
     uint16_t message, offset, count, text_width, text_height;
@@ -67,7 +68,7 @@ int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_win
     pvr_poly_compile(&owner->add, &context);
 
     pvr_sprite_cxt_t font;
-    pvr_sprite_cxt_txr(&font, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(PAGE_PALETTE),
+    pvr_sprite_cxt_txr(&font, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(DOTR_DUEL_LESSON_BANK),
                        LESSON_ATLAS_W, LESSON_ATLAS_H, glyphs->vram, PVR_FILTER_NONE);
     font.gen.culling = PVR_CULLING_NONE;
     font.depth.comparison = PVR_DEPTHCMP_GEQUAL;
@@ -75,7 +76,13 @@ int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_win
     font.txr.env = PVR_TXRENV_MODULATEALPHA;
     font.txr.uv_clamp = PVR_UVCLAMP_UV;
     pvr_sprite_compile(&owner->text, &font);
-    return pvr_set_pal_entries(PAGE_PALETTE * 16, lesson_palette, 16) < 0 ? -errno : 0;
+    return 0;
+}
+
+int dotr_practice_lesson_activate(void) {
+    if(pvr_set_pal_entries(DOTR_DUEL_LESSON_BANK * 16, lesson_palette, 16) < 0)
+        return errno ? -errno : -EIO;
+    return 0;
 }
 
 typedef struct { float x, y, width, height; } rect_t;

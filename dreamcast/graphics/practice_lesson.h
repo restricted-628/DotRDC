@@ -13,6 +13,8 @@ typedef struct {
     int16_t hand_subpixel[8][2];
 } dotr_practice_lesson_t;
 
+int dotr_practice_lesson_activate(void);
+
 /* The window media generation owns the atlas through the last panel frame. */
 int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_window_view_t *windows,
                               const pvr_txr_surface_t *glyphs);

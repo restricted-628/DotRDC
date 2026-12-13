@@ -46,6 +46,18 @@ int main(void) {
     CHECK(!dotr_duel_window_media_activate_effect_palette(&m,&p));
     CHECK(!memcmp(ramps[0],m.spark_palette,sizeof ramps[0]) && !memcmp(ramps[1],m.curse_palette,sizeof ramps[1]));
     unsigned prev=writes;p.seal=2;p.curse=true;
+    m.with_numerals=true;p.positive_numeral=true;
     CHECK(dotr_duel_window_media_activate_effect_palette(&m,&p)==-ENOTSUP && prev==writes);
+    CHECK(!m.positive_numeral_active);
+    p=(dotr_duel_effect_palette_t){.activation_tint=true};fail=prev+2;
+    CHECK(dotr_duel_window_media_activate_effect_palette(&m,&p)==-EIO && writes==prev+2);
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&m,&p) && writes==prev+3);
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&m,&p) && writes==prev+3);
+    p=(dotr_duel_effect_palette_t){.slash=true,.rgb={224,224,128}};
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&m,&p) && writes==prev+4);
+    CHECK(!memcmp(ramps[0],m.spark_palette,sizeof ramps[0]));
+    ++p.rgb[2];
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&m,&p) && writes==prev+5);
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&m,&p) && writes==prev+5);
     seal_palette_done();return 0;
 }

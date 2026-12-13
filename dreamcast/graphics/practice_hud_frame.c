@@ -1,4 +1,5 @@
 #include "practice_hud_frame.h"
+#include "practice_lesson.h"
 
 #include <errno.h>
 
@@ -98,7 +99,17 @@ int dotr_practice_hud_frame_activate(const dotr_practice_hud_frame_t *frame) {
         return -EINVAL;
     if(!frame->ready)
         return -EAGAIN;
-    return dotr_duel_window_media_activate_panels(frame->windows, &frame->media);
+    dotr_duel_window_media_t *windows = frame->windows;
+    if(!windows)
+        return -EINVAL;
+    const bool bind_lesson = windows->lesson.vram && !windows->panel_palettes_active;
+    int status = dotr_duel_window_media_activate_panels(windows, &frame->media);
+    if(!status && bind_lesson) {
+        status = dotr_practice_lesson_activate();
+        if(status < 0)
+            windows->panel_palettes_active = false;
+    }
+    return status;
 }
 
 int dotr_practice_hud_frame_retire(dotr_practice_hud_frame_t *frame, bool close) {

@@ -54,6 +54,9 @@ typedef struct {
     int (*before_view)(int mode);
     /* Only a complete mode-6 renderer with a resumable deck may opt in. */
     struct dotr_viewer_host *viewer;
+    /* Non-world presentation can overwrite the CLUT even without producing
+     * a ticket. Forget cached colors only; never touch the device here. */
+    void (*invalidate_palette)(void);
 } dotr_native_world_renderer_t;
 
 enum dotr_world_list {

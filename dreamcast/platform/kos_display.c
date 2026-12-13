@@ -1012,8 +1012,11 @@ int dotr_native_present(unsigned bank) {
     if(pvr_wait_ready()<0) return -1;
     /* Invalidate before the other owner can touch the CLUT, even if it
      * fails before producing a ticket. Recording a future bank is harmless. */
-    if(bank_kind[bank] != FRAME_WORLD)
+    if(bank_kind[bank] != FRAME_WORLD) {
         world_palette_live = false;
+        if(world_renderer && world_renderer->invalidate_palette)
+            world_renderer->invalidate_palette();
+    }
     if (bank_kind[bank] != FRAME_LOADING) {
         int status = dotr_loading_room_close();
         if (status < 0) return reject(-status);

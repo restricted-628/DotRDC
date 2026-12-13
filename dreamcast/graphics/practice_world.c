@@ -150,9 +150,18 @@ static int close_world(void) {
     return owner->finish_close ? owner->finish_close() : 0;
 }
 
+static void invalidate_palette(void) {
+    if(installed && installed->sources.windows) {
+        /* Actor coverage may need the first two banks before HUD submit. */
+        installed->sources.windows->assets.active = false;
+        installed->sources.windows->panel_palettes_active = false;
+    }
+}
+
 static const dotr_native_world_renderer_t renderer = {
     .accepts = accepts, .prepare = prepare, .capture = capture, .submit = submit, .release = release,
     .tile_major = true, .close = close_world,
+    .invalidate_palette = invalidate_palette,
 };
 
 int dotr_practice_world_install(dotr_practice_world_t *owner) {

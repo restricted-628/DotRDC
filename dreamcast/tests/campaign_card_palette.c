@@ -69,7 +69,12 @@ static int draw(const void *frame, const dotr_fade_color_t *fades, size_t count,
     return 0;
 }
 
+static unsigned invalidations, attempts;
+static void invalidate(void) { ++invalidations; }
+
 int dotr_boot_card_present(const dotr_boot_layer_t *layer, pvr_render_ticket_t *ticket) {
+    ++attempts;
+    CHECK(invalidations == attempts);
     CHECK(layer->layer.pick && !dotr_native_world_palette_retained());
     if(!card_open) {
         CHECK(!dotr_card_text_open(&modal, 0, font));
@@ -90,7 +95,7 @@ int dotr_boot_card_close(void) {
 
 __attribute__((noinline)) void palette_result(void) { __asm__ volatile(""); }
 int main(void) {
-    static const dotr_native_world_renderer_t renderer = {.submit = draw};
+    static const dotr_native_world_renderer_t renderer = {.submit = draw, .invalidate_palette = invalidate};
     world_renderer = &renderer;
     native_active = 1;
     waiting_bank = -1;
@@ -108,6 +113,7 @@ int main(void) {
     clut[174] = 42; /* Spark range may change without changing the stone indices. */
     for(unsigned i = 0; i < 60; ++i) CHECK(!dotr_native_present(0));
     CHECK(writes == 1 && clut[174] == 42);
+    CHECK(!invalidations);
     CHECK(dotr_campaign_stone_textures_activate(&owner, 8, true) == -ESTALE);
     stones.closing = true;
     CHECK(dotr_campaign_stone_textures_activate(&owner, 7, true) == -ENOENT);

@@ -5,7 +5,8 @@
 #include <errno.h>
 #include <string.h>
 
-static unsigned checks,errors,writes;
+static volatile unsigned checks,errors;
+static unsigned writes;
 static uint32_t captured[31];
 #define CHECK(x) do { ++checks; if(!(x)) ++errors; } while(0)
 int pvr_set_pal_entries(uint32_t first,const uint32_t *values,size_t count) {
@@ -26,6 +27,7 @@ int main(void) {
     for(unsigned t=0;t<32;++t) {
         p.rgb[0]=t*7; p.rgb[1]=255-t*3; p.rgb[2]=t*5;
         CHECK(!dotr_duel_window_media_activate_effect_palette(&media,&p));
+        CHECK(!dotr_duel_window_media_activate_effect_palette(&media,&p) && writes==t+1);
         for(unsigned i=0;i<31;++i)
             CHECK(captured[i]==(0xff000000u|scaled(i*8,p.rgb[0])<<16|
                                  scaled(240-i*7,p.rgb[1])<<8|scaled(i*3,p.rgb[2])));
@@ -37,5 +39,9 @@ int main(void) {
     CHECK(!dotr_duel_window_media_activate_effect_palette(&media,&p) && writes==33 &&
           !memcmp(captured,media.spark_palette,sizeof(captured)));
     CHECK(!dotr_duel_window_media_activate_effect_palette(&media,&p) && writes==33);
+    p=(dotr_duel_effect_palette_t){.wave_tint=true};
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&media,&p) && writes==34);
+    for(unsigned i=0;i<31;++i) CHECK(captured[i]==0xff000000u);
+    CHECK(!dotr_duel_window_media_activate_effect_palette(&media,&p) && writes==34);
     c611_palette_result(); return errors!=0;
 }

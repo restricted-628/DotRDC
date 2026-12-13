@@ -64,6 +64,7 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
                                          const dotr_practice_palette_t *profile) {
     if(!portrait_rows || !profile || !profile->hud || first_bank != 0 ||
        memcmp(portrait_rows, profile->leaders, sizeof(profile->leaders)) ||
+       digit_bank == DOTR_DUEL_LESSON_BANK || button_bank == DOTR_DUEL_LESSON_BANK ||
        digit_bank > 63 || button_bank > 63 ||
        digit_bank == button_bank || button_bank / 16 == first_bank ||
        button_bank / 16 == first_bank + 1 ||
@@ -103,7 +104,8 @@ int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
         return -EINVAL;
     if(owner->closing || owner->transfer || owner->chunk || owner->with_bases)
         return -EBUSY;
-    if(owner->with_effects && bank == DOTR_DUEL_FX_PALETTE_BANK)
+    if((owner->assets.practice && bank == DOTR_DUEL_LESSON_BANK / 16) ||
+       (owner->with_effects && bank == DOTR_DUEL_FX_PALETTE_BANK))
         return -EINVAL;
     owner->with_bases = true;
     owner->base_bank = bank;
@@ -726,17 +728,25 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
         pvr_set_pal_entries(DOTR_DUEL_FX_PALETTE_BANK * 256 + DOTR_DUEL_SPARK_PALETTE_FIRST,
                             owner->spark_palette, DOTR_DUEL_SPARK_PALETTE_COUNT) < 0))
         return errno ? -errno : -EIO;
+    owner->spark_tint = owner->slash_tint = 0;
+    owner->positive_numeral_active = false;
     owner->panel_palettes_active = true;
     return 0;
 }
 
 enum { SLASH_FIRST = 81, SLASH_COUNT = 31 };
 _Static_assert(SLASH_FIRST == (unsigned)DOTR_DUEL_CURSE_PALETTE_FIRST &&
+               SLASH_COUNT == (unsigned)DOTR_DUEL_SPARK_COLORS &&
                SLASH_COUNT <= (unsigned)DOTR_DUEL_CURSE_COLORS, "shared effect palette range");
 
 static unsigned tint_channel(unsigned texel, unsigned color) {
     const unsigned value = texel * color >> 7;
     return value > 255 ? 255 : value;
+}
+
+/* Reserve zero for the original ramp. Tinted black needs a distinct key. */
+static uint32_t tint_key(unsigned r, unsigned g, unsigned b) {
+    return 0x01000000u | r << 16 | g << 8 | b;
 }
 
 static int write_effect_tint(const dotr_duel_window_media_t *owner, unsigned start,
@@ -750,6 +760,20 @@ static int write_effect_tint(const dotr_duel_window_media_t *owner, unsigned sta
         entries[i] = (src & 0xff000000) | red << 16 | green << 8 | blue;
     }
     return pvr_set_pal_entries(start, entries, SLASH_COUNT) < 0 ? (errno ? -errno : -EIO) : 0;
+}
+
+static int apply_tint(const dotr_duel_window_media_t *owner, unsigned start,
+                      const uint32_t *original, uint32_t key, uint32_t *current) {
+    if(*current == key)
+        return 0;
+    int status = 0;
+    if(key)
+        status = write_effect_tint(owner, start, (key >> 16) & 255, (key >> 8) & 255, key & 255);
+    else if(original && pvr_set_pal_entries(start, original, SLASH_COUNT) < 0)
+        status = errno ? -errno : -EIO;
+    /* An uncertain write cannot stand in for either the old or new ramp. */
+    *current = status < 0 ? UINT32_MAX : key;
+    return status;
 }
 
 int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *owner,
@@ -775,6 +799,13 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
                               palette->terrain_tint || palette->bolt_tint || palette->crush_tint ||
                               palette->activation_tint || palette->reveal_tint || palette->slash || palette->curse))
         return -ENOTSUP;
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    if(palette->seal && (palette->seal > 2 || !owner->with_activation || !owner->with_sparks ||
+                         !owner->panel_palettes_active || palette->slash || palette->curse ||
+                         palette->terrain_tint || palette->bolt_tint || palette->crush_tint ||
+                         palette->activation_tint || palette->reveal_tint || palette->wave_tint))
+        return -ENOTSUP;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_HOMING
     if(palette->positive_numeral != owner->positive_numeral_active) {
         if(!owner->with_numerals || !owner->panel_palettes_active) return -ENOTSUP;
@@ -793,76 +824,39 @@ int dotr_duel_window_media_activate_effect_palette(dotr_duel_window_media_t *own
         owner->positive_numeral_active=palette->positive_numeral;
     }
 #endif
-    const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
-#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
-    /* These two views use the existing spark and slash ramps. Rebuild both
-     * before drawing a held frame, including after a failed second write. */
-    if(palette->seal) {
-        if(palette->seal>2 || !owner->with_activation || !owner->with_sparks ||
-           !owner->panel_palettes_active || palette->slash || palette->curse ||
-           palette->terrain_tint || palette->bolt_tint || palette->crush_tint ||
-           palette->activation_tint || palette->reveal_tint || palette->wave_tint) return -ENOTSUP;
-        if(owner->active_seal==palette->seal) return 0;
-        owner->active_seal=3; /* both ranges require restoration on failure */
-        const bool gold=palette->seal==1;
-        int status=write_effect_tint(owner,base+DOTR_DUEL_SPARK_PALETTE_FIRST,
-                                     gold?224:128,224,gold?144:224);
-        if(!status) status=write_effect_tint(owner,base+SLASH_FIRST,gold?192:128,gold?192:224,gold?128:224);
-        if(!status) owner->active_seal=palette->seal;
-        return status;
+    /* The two ranges can change independently. Match the actual RGB, not
+     * just the effect ID: C611 can change channels on adjacent frames. */
+    uint32_t spark = 0, slash = 0;
+    if(palette->wave_tint)
+        spark = tint_key(palette->rgb[0], palette->rgb[1], palette->rgb[2]);
+    else if(palette->terrain_tint)
+        spark = tint_key(0x60, 0xd0, 0x70);
+    else if(palette->reveal_tint)
+        spark = tint_key(0x60, 0x70, 0xd0);
+    else if(palette->bolt_tint)
+        spark = tint_key(0xa0, 0xa0, 0x60);
+    else if(palette->crush_tint)
+        spark = tint_key(0x90, 0x70, 0x40);
+    else if(palette->activation_tint) {
+        spark = tint_key(0x80, 0x80, 0xe0);
+        slash = tint_key(0xe0, 0xe0, 0x80);
     }
-    if(owner->active_seal) {
-        /* Force both original branches to install the incoming frame's tint. */
-        owner->wave_palette_active=true; owner->slash_palette_active=true;
-        owner->active_seal=0;
+    if(palette->slash)
+        slash = tint_key(palette->rgb[0], palette->rgb[1], palette->rgb[2]);
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+    if(palette->seal) {
+        const bool gold = palette->seal == 1;
+        spark = gold ? tint_key(224, 224, 144) : tint_key(128, 224, 224);
+        slash = gold ? tint_key(192, 192, 128) : tint_key(128, 224, 224);
     }
 #endif
-    /* C611's RNG can change all three channels on consecutive frames. */
-    if(palette->wave_tint || owner->wave_palette_active ||
-       owner->terrain_palette_active != palette->terrain_tint ||
-       owner->bolt_palette_active != palette->bolt_tint ||
-       owner->crush_palette_active != palette->crush_tint ||
-       owner->activation_palette_active != palette->activation_tint ||
-       owner->reveal_palette_active != palette->reveal_tint) {
-        /* The selected manager keeps terrain, clash and curse in separate
-         * cohorts. Switch the retained frame's shared tint after retirement. */
-        const unsigned start = base + DOTR_DUEL_SPARK_PALETTE_FIRST;
-        int status = 0;
-        if(palette->wave_tint)
-            status = write_effect_tint(owner, start, palette->rgb[0], palette->rgb[1], palette->rgb[2]);
-        else if(palette->terrain_tint)
-            status = write_effect_tint(owner, start, 0x60, 0xd0, 0x70);
-        else if(palette->reveal_tint)
-            status = write_effect_tint(owner, start, 0x60, 0x70, 0xd0);
-        else if(palette->bolt_tint)
-            status = write_effect_tint(owner, start, 0xa0, 0xa0, 0x60);
-        else if(palette->crush_tint)
-            status = write_effect_tint(owner, start, 0x90, 0x70, 0x40);
-        else if(palette->activation_tint)
-            status = write_effect_tint(owner, start, 0x80, 0x80, 0xe0);
-        else if(pvr_set_pal_entries(start, owner->spark_palette, DOTR_DUEL_SPARK_COLORS) < 0)
-            status = errno ? -errno : -EIO;
-        if(status < 0)
-            return status;
-        owner->wave_palette_active = palette->wave_tint;
-        owner->terrain_palette_active = palette->terrain_tint;
-        owner->bolt_palette_active = palette->bolt_tint;
-        owner->crush_palette_active = palette->crush_tint;
-        owner->reveal_palette_active = palette->reveal_tint;
-        owner->activation_palette_active = palette->activation_tint;
-    }
-    const unsigned start = base + SLASH_FIRST;
-    if(palette->activation_tint || palette->slash) {
-        const int status = palette->activation_tint ? write_effect_tint(owner, start, 0xe0, 0xe0, 0x80) :
-                           write_effect_tint(owner, start, palette->rgb[0], palette->rgb[1], palette->rgb[2]);
-        if(status < 0)
-            return status;
-    } else if(owner->slash_palette_active && owner->with_curse &&
-              pvr_set_pal_entries(start, owner->curse_palette, SLASH_COUNT) < 0) {
-        return errno ? -errno : -EIO;
-    }
-    owner->slash_palette_active = palette->slash || palette->activation_tint;
-    return 0;
+    const unsigned base = DOTR_DUEL_FX_PALETTE_BANK * 256;
+    int status = apply_tint(owner, base + DOTR_DUEL_SPARK_PALETTE_FIRST,
+                            owner->spark_palette, spark, &owner->spark_tint);
+    if(status < 0)
+        return status;
+    return apply_tint(owner, base + SLASH_FIRST, owner->with_curse ? owner->curse_palette : NULL,
+                      slash, &owner->slash_tint);
 }
 
 int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
@@ -908,8 +902,8 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         pvr_txr_surface_release(&owner->bolts);
         pvr_txr_surface_release(&owner->hit);
         pvr_txr_surface_release(&owner->activation_ring);
-        owner->with_activation = owner->activation_palette_active = owner->reveal_palette_active = false;
-        owner->wave_palette_active = owner->positive_numeral_active = false;
+        owner->with_activation = owner->positive_numeral_active = false;
+        owner->spark_tint = owner->slash_tint = 0;
         for(unsigned i = 0; i < DOTR_DUEL_GLOW_COUNT; ++i)
             pvr_txr_surface_release(&owner->glow[i]);
         if(owner->radial_backing) {
@@ -917,9 +911,6 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
             owner->radial_backing = NULL;
         }
         owner->spark_palette_ready = false;
-#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
-        owner->active_seal=0;
-#endif
         owner->glow_member = 0;
         owner->with_panels = false;
         owner->with_bases = false;
@@ -929,8 +920,8 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_curse = false;
         owner->with_numerals = false;
         owner->with_sparks = false;
-        owner->with_hit = owner->with_bolts = owner->bolt_palette_active = owner->crush_palette_active = false;
-        owner->with_glow = owner->slash_palette_active = owner->terrain_palette_active = false;
+        owner->with_hit = owner->with_bolts = false;
+        owner->with_glow = false;
         owner->panel_palettes_active = false;
         owner->panel_materials_ready = false;
         owner->generation = 0;
