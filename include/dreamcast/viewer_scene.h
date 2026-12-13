@@ -13,4 +13,8 @@ typedef struct {
 /* No camera or game clock updates; safe to retry into an empty bank. */
 int dotr_viewer_visit_scene(const dotr_viewer_scene_sink_t *sink);
 
+/* Once per new viewer draw, before applying view 0. NULL denotes no
+ * previously captured animated center. Does not walk a legacy model. */
+int dotr_viewer_apply_camera(unsigned xax, const float pivot[3], const float *previous_y);
+
 #endif

@@ -1,6 +1,7 @@
 /* Real libAFS, SHA, CPU queue owner and PVR layout. Controlled I/O and VRAM. */
 #include "viewer_slot.h"
 #include "viewer_room.h"
+#include "dreamcast/viewer_scene.h"
 #include "dreamcast/data_afs.h"
 #include "dreamcast/file_disc.h"
 #include "sha256.h"
@@ -211,6 +212,40 @@ static int loading, selected;
 int SzModel_IsModelLoading(int id) { return id == loading; }
 int SzModel_IsModelDisp(int id) { return id == 29 || (id >= 34 && id <= 38); }
 int16_t SzModel_GetModelNo(int id) { CHECK(id == 29); return selected; }
+#ifdef TEST_VIEWER_ROOM
+uint8_t duelState[0xd36];
+const float D_00291480[4] = {99, 1, 2, 3};
+float cardViewerLight[12];
+static float target[4] = {12, 5, 17, 1}, origin[4] = {8, 9, 10, 1};
+static unsigned fits, follows;
+int SzDuel_Xax2New(int xax) { CHECK(xax == 0); return 123; }
+int SzDuel_GetCamDist(int card) { CHECK(card == 123); return 450; }
+int SzModel_SetPos(int id, const float *pos) {
+    CHECK(id == 29 && pos[3] == 1);
+    for(int i = 0; i < 3; ++i)
+        CHECK(pos[i] == -slot.assets.skeleton[1].translation[i] / slot.assets.translation_factor);
+    ++fits;
+    return 1;
+}
+int SzView_SetLookSP(int id, const float *p) {
+    CHECK(!id && p[0] == 450 && p[1] == 1 && p[2] == 2 && p[3] == 3);
+    return 1;
+}
+int SzView_GetSP(int id) { CHECK(!id); return (int)origin; }
+int SzView_SetPointLight(int id, int index, int p) {
+    CHECK(!id && index == 4 && p == (int)cardViewerLight);
+    CHECK(!memcmp(cardViewerLight + 4, origin, sizeof(origin)));
+    CHECK(cardViewerLight[8] == 450 && cardViewerLight[9] == 900);
+    return 1;
+}
+int SzView_GetCP(int id) { CHECK(!id); return (int)target; }
+int SzView_SetCP(int id, const float *cp) {
+    CHECK(!id && cp[0] == 12 && cp[2] == 17 && cp[3] == 1);
+    ++follows;
+    memcpy(target, cp, sizeof(target));
+    return 1;
+}
+#endif
 int __wrap_dotr_practice_model_capture(dotr_practice_model_state_t *out,
         const dotr_practice_model_draw_t *model, const dotr_practice_draw_view_t *view,
         dotr_practice_model_work_t *work) {
@@ -218,6 +253,8 @@ int __wrap_dotr_practice_model_capture(dotr_practice_model_state_t *out,
     CHECK(view && work && prepared < 6 && model->asset->slot == order[prepared]);
     ++prepared;
     *out = (dotr_practice_model_state_t){.model=model};
+    if(model->asset->slot == 29 && work->project.pose)
+        out->motion.kind = DOTR_MODEL_FLOAT;
     return 0;
 }
 int __wrap_dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
@@ -239,6 +276,10 @@ int __wrap_dotr_practice_opaque_append_split(const dotr_practice_model_state_t *
             CHECK(id == 34 + n-149 && pos[1] == -500 && !rot);
     } else {
         CHECK(n == 151 && id == 29 && state->model == slot.assets.draw && !pos && !rot);
+        if(work->project.pose) {
+            float *center = work->project.pose[1].position_basis + 12;
+            center[0] = 2; center[1] = 4; center[2] = 8; center[3] = 1;
+        }
     }
     op->bytes += 32;
     return placements == refuse ? -ENOSPC : 0;
@@ -362,10 +403,58 @@ static void room_test(void) {
         CHECK(vtx->u == 0.0f || vtx->u == 1.0f);
         CHECK(vtx->v >= 0.0f && vtx->v <= 1.0f);
     }
-    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && !released);
     CHECK(!dotr_viewer_slot_release(&slot, frame.lease));
     CHECK(!dotr_viewer_room_release(&room_owner, v.lease));
     CHECK(dotr_viewer_room_release(&room_owner, v.lease) == -ESTALE);
+
+    static dotr_model_pose_t pose[2];
+    work.project.pose = pose;
+    work.project.pose_capacity = 2;
+    view.view = (dotr_model_view_t){
+        .view_to_screen={{2,0,0,0},{0,4,0,0},{3,5,0,1},{0,0,1,0}},
+        .screen_to_world_y={0,0.25f,6,-1.25f}
+    };
+    dotr_viewer_bank_t a = {0}, b = {0};
+    unsigned cells[2] = {1,0};
+    dotr_field_packet_buffer_t lists[] = {{storage[0],65536,0},{storage[1],65536,0},
+                                          {storage[2],32,0}};
+    selected = 1;
+    CHECK(dotr_viewer_bank_begin(&a,&room_owner,&slot,0,7,cells,NULL) == -ESTALE);
+    selected = 0;
+    loading = 29;
+    CHECK(dotr_viewer_bank_begin(&a,&room_owner,&slot,0,7,cells,NULL) == -EAGAIN);
+    loading = 0;
+    CHECK(!fits && !duelState[0xd35] && !a.view.lease);
+    CHECK(!dotr_viewer_bank_begin(&a,&room_owner,&slot,0,7,cells,NULL));
+    CHECK(fits == 1 && duelState[0xd35] && !follows);
+    CHECK(dotr_viewer_bank_begin(&a,&room_owner,&slot,0,7,cells,NULL) == -EBUSY);
+    CHECK(dotr_viewer_bank_record(&a,8,lists,&view,&work) == -ESTALE);
+    placements = prepared = 0;
+    CHECK(dotr_viewer_bank_record(&a,7,lists,&view,&work) == -ENOSPC);
+    CHECK(!a.frame.lease && a.monster_lease && a.view.lease);
+    CHECK(dotr_viewer_bank_begin(&b,&room_owner,&slot,0,7,cells,&a) == -ESTALE);
+    lists[2].capacity = 32768;
+    placements = prepared = 0;
+    CHECK(!dotr_viewer_bank_record(&a,7,lists,&view,&work));
+    CHECK(a.frame.has_center && a.frame.center_y == 10 && fits == 1 && !follows);
+    CHECK(dotr_viewer_bank_record(&a,7,lists,&view,&work) == -EBUSY);
+    CHECK(!dotr_viewer_bank_begin(&b,&room_owner,&slot,0,7,cells,&a));
+    CHECK(fits == 1 && follows == 1 && target[1] == 6);
+    for(int i = 0; i < 3; ++i)
+        lists[i] = (dotr_field_packet_buffer_t){storage[i]+32768,32768,0};
+    placements = prepared = 0;
+    CHECK(!dotr_viewer_bank_record(&b,7,lists,&view,&work));
+    CHECK(a.frame.lease != b.frame.lease && a.view.lease != b.view.lease);
+    const float down = -20, near = 5.25f;
+    CHECK(!dotr_viewer_apply_camera(0,slot.assets.draw->source.center_offset,&down) && target[1] == 5);
+    CHECK(!dotr_viewer_apply_camera(0,slot.assets.draw->source.center_offset,&near) && target[1] == near);
+    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && !released);
+    CHECK(dotr_viewer_slot_close(&slot) == -EAGAIN && !released);
+    CHECK(!dotr_viewer_bank_release(&b));
+    CHECK(dotr_viewer_bank_release(&b) == -EINVAL);
+    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && !released);
+    CHECK(dotr_viewer_slot_close(&slot) == -EAGAIN && !released);
+    CHECK(!dotr_viewer_bank_release(&a));
     CHECK(!dotr_viewer_room_close(&room_owner) && released == 7);
 }
 #endif

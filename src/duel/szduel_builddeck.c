@@ -4009,6 +4009,48 @@ extern int func_001EE4B0_b(int cursor, int index, int c, void *d, int e, int f, 
 #define VIEW3D_MAX(a, b) (((a) > (b)) ? (a) : (b))
 #define VIEW3D_MIN(a, b) (((a) < (b)) ? (a) : (b))
 
+#ifdef DOTR_DREAMCAST
+int dotr_viewer_apply_camera(unsigned xax, const float pivot[3], const float *previous_y) {
+    if (!pivot || xax >= 0x356 || (previous_y && !__builtin_isfinite(*previous_y)))
+        return -EINVAL;
+    if (SzModel_IsModelLoading(29) || !SzModel_IsModelDisp(29))
+        return -EAGAIN;
+    if (SzModel_GetModelNo(29) != (int)xax)
+        return -ESTALE;
+    if (duelState.b[0xd35]) {
+        if (!previous_y)
+            return 0;
+        const void *target = (const void *)SzView_GetCP(0);
+        if (!target)
+            return -ENODATA;
+        struct DotrView3dVector cp;
+        __builtin_memcpy(&cp, target, sizeof(cp));
+        cp.y += VIEW3D_MIN(VIEW3D_MAX(*previous_y - cp.y, -1.0f), 1.0f);
+        return SzView_SetCP(0, &cp) ? 0 : -EIO;
+    }
+
+    const int distance = SzDuel_GetCamDist(SzDuel_Xax2New(xax));
+    if (distance <= 0 || !__builtin_isfinite(pivot[0]) || !__builtin_isfinite(pivot[1]) ||
+        !__builtin_isfinite(pivot[2]))
+        return -EBADMSG;
+    struct DotrView3dVector centre = {-pivot[0], -pivot[1], -pivot[2], 1.0f};
+    struct DotrView3dVector look = D_00291480;
+    look.x = (float)distance;
+    if (!SzModel_SetPos(29, &centre) || !SzView_SetLookSP(0, &look.x))
+        return -EIO;
+    const void *origin = (const void *)SzView_GetSP(0);
+    if (!origin)
+        return -ENODATA;
+    cardViewerLight.unknown_20 = look.x;
+    cardViewerLight.unknown_24 = 2.0f * look.x;
+    __builtin_memcpy(&cardViewerLight.position, origin, sizeof(cardViewerLight.position));
+    if (!SzView_SetPointLight(0, 4, (s32)&cardViewerLight))
+        return -EIO;
+    duelState.b[0xd35] = 1;
+    return 0;
+}
+#endif
+
 /* Draws the 3D card viewer: the monster model fitted to the view, and its name. */
 int SzDuel_Draw3DView_Pipe(int cursor)
 {

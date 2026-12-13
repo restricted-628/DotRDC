@@ -80,6 +80,8 @@ typedef struct {
     /* Cell selected by the slot's own texture-load clock, never by placement. */
     unsigned cell[2];
     dotr_viewer_fade_t fades[DOTR_VIEWER_FADE_BOARDS];
+    float center_y;
+    bool has_center;
     uint32_t lease;
 } dotr_viewer_frame_t;
 

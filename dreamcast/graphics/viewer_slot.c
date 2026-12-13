@@ -1,4 +1,5 @@
 #include "viewer_slot.h"
+#include "viewer_room.h"
 #include "ready_texture_read.h"
 #include "dreamcast/viewer_scene.h"
 
@@ -395,8 +396,30 @@ static int record_model(void *context, unsigned id, const float pos[4], const in
     }
     if(model->animated_cells)
         return record_mixed(capture, pos, rot);
-    return dotr_practice_opaque_append_split(&capture->state, capture->view, pos, rot,
+    int result = dotr_practice_opaque_append_split(&capture->state, capture->view, pos, rot,
         capture->work, 16.0f, &capture->frame.opaque, &capture->frame.cutout);
+    /* MOT0 bounds already built node 1 in view space. Consume it before
+     * scratch reuse. A rest draw can instead contain a projected pose,
+     * and a suppressed draw didn't populate scratch at all. */
+    if(result < 0 || id != 29 || capture->state.lighting.suppress_base_draw ||
+       capture->state.motion.kind == DOTR_MODEL_REST)
+        return result;
+    if(model->asset->node_count < 2 || !capture->work->project.pose ||
+       capture->work->project.pose_capacity < 2)
+        return -ENODATA;
+    const float *p = capture->work->project.pose[1].position_basis + 12;
+    const dotr_model_view_t *camera = &capture->view->view;
+    const float (*m)[4] = camera->view_to_screen;
+    const float *row = camera->screen_to_world_y;
+    /* Same undivided projection and inverse row as retained height fog. */
+    float x = m[0][0]*p[0] + m[2][0]*p[2];
+    float y = m[1][1]*p[1] + m[2][1]*p[2];
+    float world_y = ((row[0]*x + row[1]*y) + row[2]) + row[3]*p[2];
+    if(!isfinite(world_y))
+        return -EBADMSG;
+    capture->frame.center_y = world_y;
+    capture->frame.has_center = true;
+    return 0;
 }
 
 static int record_fade(void *context, const float pos[4], unsigned alpha, float width, float depth) {
@@ -409,11 +432,11 @@ static int record_fade(void *context, const float pos[4], unsigned alpha, float 
     return 0;
 }
 
-int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
-                        unsigned xax, uint32_t medium,
+static int capture_pinned(dotr_viewer_frame_t *frame, const dotr_viewer_assets_t *assets,
+                        unsigned xax, uint32_t lease,
                         const dotr_practice_model_draw_t *const room[DOTR_VIEWER_ROOM_MODELS],
                         const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work) {
-    if(!frame || !slot || !room || !view || !work)
+    if(!frame || !assets || !room || !view || !work)
         return -EINVAL;
     if(frame->lease)
         return -EBUSY;
@@ -445,19 +468,101 @@ int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
                   .cell={frame->cell[0], frame->cell[1]}},
         .room=room, .view=view, .work=work,
     };
-    const dotr_viewer_assets_t *assets;
-    int status = dotr_viewer_slot_acquire(slot, medium, &assets, &capture.frame.lease);
-    if(status < 0)
-        return status;
+    capture.frame.lease = lease;
     capture.monster = assets->draw;
     const dotr_viewer_scene_sink_t sink = {record_model, record_fade, &capture};
-    status = assets->xax == xax ? dotr_viewer_visit_scene(&sink) : -ESTALE;
+    int status = assets->xax == xax ? dotr_viewer_visit_scene(&sink) : -ESTALE;
     if(!status && capture.fades != DOTR_VIEWER_FADE_BOARDS)
         status = -EBADMSG;
-    if(status < 0) {
-        dotr_viewer_slot_release(slot, capture.frame.lease);
+    if(status < 0)
         return status;
-    }
     *frame = capture.frame;
     return 0;
+}
+
+int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
+                        unsigned xax, uint32_t medium,
+                        const dotr_practice_model_draw_t *const room[DOTR_VIEWER_ROOM_MODELS],
+                        const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work) {
+    if(!frame || !slot || !room || !view || !work)
+        return -EINVAL;
+    if(frame->lease)
+        return -EBUSY;
+    const dotr_viewer_assets_t *assets;
+    uint32_t lease;
+    int rc = dotr_viewer_slot_acquire(slot, medium, &assets, &lease);
+    if(rc < 0)
+        return rc;
+    rc = capture_pinned(frame, assets, xax, lease, room, view, work);
+    if(rc < 0)
+        dotr_viewer_slot_release(slot, lease);
+    return rc;
+}
+
+int dotr_viewer_bank_release(dotr_viewer_bank_t *bank) {
+    if(!bank || !bank->view.lease)
+        return -EINVAL;
+    if(bank->monster_lease) {
+        int rc = dotr_viewer_slot_release(bank->slot, bank->monster_lease);
+        if(rc < 0)
+            return rc;
+        bank->monster_lease = 0;
+    }
+    int rc = dotr_viewer_room_release(bank->room, bank->view.lease);
+    if(!rc)
+        *bank = (dotr_viewer_bank_t){0};
+    return rc;
+}
+
+int dotr_viewer_bank_begin(dotr_viewer_bank_t *bank, dotr_viewer_room_t *room,
+                           dotr_viewer_slot_t *slot, unsigned xax, uint32_t medium,
+                           const unsigned cells[2], const dotr_viewer_bank_t *previous) {
+    if(!bank || !room || !slot || !medium || !cells || cells[0] >= 4 || cells[1] >= 4)
+        return -EINVAL;
+    if(bank->view.lease)
+        return -EBUSY;
+    if(previous && (!previous->monster_lease || previous->frame.lease != previous->monster_lease ||
+                    previous->room != room || previous->slot != slot))
+        return -ESTALE;
+    for(int i = 34; i <= 38; ++i)
+        if(SzModel_IsModelLoading(i) || !SzModel_IsModelDisp(i))
+            return -EAGAIN;
+    dotr_viewer_bank_t next = {.room=room, .slot=slot, .cells={cells[0],cells[1]}};
+    int rc = dotr_viewer_room_acquire(room, medium, &next.view);
+    if(rc < 0)
+        return rc;
+    rc = dotr_viewer_slot_acquire(slot, medium, &next.assets, &next.monster_lease);
+    if(!rc && next.assets->xax != xax)
+        rc = -ESTALE;
+    if(!rc) {
+        const float *y = previous && previous->frame.has_center ? &previous->frame.center_y : NULL;
+        rc = dotr_viewer_apply_camera(xax, next.assets->draw->source.center_offset, y);
+    }
+    if(rc < 0) {
+        dotr_viewer_bank_release(&next);
+        return rc;
+    }
+    *bank = next;
+    return 0;
+}
+
+int dotr_viewer_bank_record(dotr_viewer_bank_t *bank, uint32_t medium,
+                            const dotr_field_packet_buffer_t lists[3],
+                            const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work) {
+    if(!bank || !bank->monster_lease || !lists)
+        return -EINVAL;
+    if(bank->frame.lease)
+        return -EBUSY;
+    if(bank->slot->phase != READY || bank->assets->medium != medium)
+        return -ESTALE;
+    int rc = dotr_viewer_room_poll(bank->room, medium);
+    if(rc < 0)
+        return rc;
+    dotr_viewer_frame_t frame = {.opaque=lists[0], .cutout=lists[1], .translucent=lists[2],
+                                 .cell={bank->cells[0],bank->cells[1]}};
+    rc = capture_pinned(&frame, bank->assets, bank->assets->xax, bank->monster_lease,
+                        bank->view.models, view, work);
+    if(!rc)
+        bank->frame = frame;
+    return rc;
 }

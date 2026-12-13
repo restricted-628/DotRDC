@@ -25,4 +25,28 @@ int dotr_viewer_room_close(dotr_viewer_room_t *room);
  * use the original base cell without consuming the counted cycle. */
 int dotr_viewer_room_texture_load(dotr_viewer_room_t *room, unsigned slot, unsigned animation,
                                   int paused_or_stoned, unsigned *cell);
+
+/* One zero-initialized bank per in-flight draw. Begin once before applying
+ * view 0, using the previous accepted bank's center (if any) and the two
+ * admitted texture cells. Record after applying the view. On a short buffer
+ * retry record only, without advancing the game or loading textures again.
+ * A recorded bank is immutable through replay. Release an unsubmitted bank
+ * on abandonment, or a submitted bank only after its final COMPLETE. */
+typedef struct {
+    dotr_viewer_room_t *room;
+    dotr_viewer_slot_t *slot;
+    dotr_viewer_room_view_t view;
+    const dotr_viewer_assets_t *assets;
+    uint32_t monster_lease;
+    unsigned cells[2];
+    dotr_viewer_frame_t frame;
+} dotr_viewer_bank_t;
+
+int dotr_viewer_bank_begin(dotr_viewer_bank_t *bank, dotr_viewer_room_t *room,
+                           dotr_viewer_slot_t *slot, unsigned xax, uint32_t medium,
+                           const unsigned cells[2], const dotr_viewer_bank_t *previous);
+int dotr_viewer_bank_record(dotr_viewer_bank_t *bank, uint32_t medium,
+                            const dotr_field_packet_buffer_t lists[3],
+                            const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work);
+int dotr_viewer_bank_release(dotr_viewer_bank_t *bank);
 #endif
