@@ -35,10 +35,20 @@ typedef struct {
     dotr_native_picture_t picture;
     uint32_t depth;
     int16_t scroll, detail_card;
-    uint16_t deck_cost;
+    uint16_t deck_cost, bag_total;
+    int16_t portrait_row; /* PICMINI identity, -1 for an empty leader slot */
+    uint8_t pulse;
+    bool can_reincarnate;
     uint8_t player, deck, deck_count, mode, ghost_count, detail_page;
     bool library, has_picture, show_hints, shortcuts;
 } dotr_deck_frame_t;
+
+enum { DOTR_DECK_PORTRAIT_X = 245, DOTR_DECK_PORTRAIT_WIDTH = 54 };
+static inline bool dotr_deck_portrait_visible(const dotr_deck_frame_t *frame) {
+    const int left=frame->columns[1].x-8+DOTR_DECK_PORTRAIT_X;
+    return frame->columns[1].visible && frame->portrait_row>=0 &&
+           left<640 && left+DOTR_DECK_PORTRAIT_WIDTH>0;
+}
 
 /* Capture once at the authored draw edge, not on media or packet retries.
  * secondary_sort is the current pad 0 held 0x100 bit. The resulting value
@@ -46,4 +56,6 @@ typedef struct {
 int dotr_deck_capture(dotr_deck_frame_t *out, bool secondary_sort);
 /* Production capture samples the modifier and sort selector with the rows. */
 int dotr_deck_capture_live(dotr_deck_frame_t *out);
+/* Reject a missing visible leader before advancing the flying cards. */
+int dotr_deck_capture_panels(dotr_deck_frame_t *out, const int16_t portrait_rows[2]);
 #endif

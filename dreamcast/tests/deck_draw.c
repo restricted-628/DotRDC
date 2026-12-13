@@ -116,6 +116,62 @@ int pvr_set_pal_entries(uint32_t first, const uint32_t *values, size_t count) {
     return 0;
 }
 
+static void check_chrome(const dotr_deck_frame_t *frame, void (*check)(int)) {
+    dotr_duel_panel_materials_t hud={.icons=icons,.portrait_rows={60,853}};
+    memset(&hud.guide_buttons,0xab,32);
+    memset(&hud.portraits,0xcd,32);
+    dotr_deck_frame_t f=*frame;
+    f.can_reincarnate=true;
+    f.pulse=64;
+    for(unsigned side=0;side<2;++side) {
+        f.mode=side ? 4 : 3;
+        for(unsigned i=0;i<21;++i) {
+            bool footer=i==20;
+            f.columns[side].sort=i%10;
+            f.columns[side].secondary=i>=10;
+            size_t used=0, retry=0;
+            check(!dotr_deck_chrome_append(&hud,&f,side,footer,rows,sizeof(rows),&used) && used);
+            unsigned guides=0, pics=0, mirrored=0, inversions=0;
+            const unsigned keys[]={158,78,218};
+            bool guide=false,pic=false,match=true;
+            for(size_t at=0;at<used;) {
+                const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+at);
+                if(v->flags!=PVR_CMD_VERTEX) {
+                    guide=!memcmp(v,&hud.guide_buttons,32);
+                    pic=!memcmp(v,&hud.portraits,32);
+                    at+=32;
+                    continue;
+                }
+                if(v->x<0 || v->y<16 || v[3].x>640 || v[3].y>464) match=false;
+                if(guide) {
+                    if(guides>=3 || v->u*256!=(footer ? keys[guides] : 138)) match=false;
+                    ++guides;
+                }
+                if(pic) {
+                    if(v->x!=565 || v->y!=37 || v->u*2048!=1032 || v[3].u*2048!=1672) match=false;
+                    ++pics;
+                }
+                if(v->x==(side ? 522 : 282) && v->y==85 && v->u>v[1].u) ++mirrored;
+                if(v->y==110 && v[3].x-v->x==240) ++inversions;
+                at+=128;
+            }
+            check(match && guides==(footer ? 2+side : 1) && pics==(!footer && side) && mirrored==!footer);
+            check(inversions==(!footer && i>=10 ? 2 : 0) && !memcmp(&hud.icons,&icons,sizeof(icons)));
+            check(used && dotr_deck_chrome_append(&hud,&f,side,footer,rows,used-1,&retry)==-ENOSPC && !retry);
+        }
+    }
+    size_t used=0;
+    f.portrait_row=-1;
+    check(!dotr_deck_chrome_append(&hud,&f,1,false,rows,sizeof(rows),&used) && used);
+    for(int x=-320;x<=640;x+=80) {
+        used=0;
+        f.scroll=x;
+        /* At +400 the left edge of the title is still on screen; by +480
+         * the entire bar, decorations included, is beyond the viewport. */
+        check(!dotr_deck_title_append(&hud,&f,rows,sizeof(rows),&used) && (x>=480 ? !used : used));
+    }
+}
+
 static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
     static _Alignas(32) uint8_t span[245760];
     dotr_field_packet_buffer_t ui={span,sizeof(span),0};
@@ -125,6 +181,7 @@ static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
     media.digit_bank=32;
     media.button_bank=33;
     media.panel_materials.icons=icons;
+    media.panel_materials.portrait_rows[1]=853;
     media.banner_font=*font;
     check(dotr_gallery_bank_capture(&bank,6,&media,7,31)==-EINVAL);
     check(dotr_gallery_bank_capture(&bank,6,&media,7,48)==-EAGAIN && !bank.owner);
@@ -134,6 +191,10 @@ static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
     media.banner_font.capacity++;
     check(!dotr_gallery_bank_capture(&bank,6,&media,7,48) && media.assets.frames[0]);
     check(dotr_gallery_bank_capture(&bank,6,&media,7,48)==-EBUSY);
+    check_chrome(&bank.view.deck,check);
+    media.panel_materials.portrait_rows[1]=-1;
+    check(dotr_gallery_bank_lists(&bank,&ui)==-ENOENT && !ui.bytes);
+    media.panel_materials.portrait_rows[1]=853;
     check(!dotr_gallery_bank_lists(&bank,&ui) && ui.bytes);
     size_t lists=ui.bytes;
     check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes>lists);

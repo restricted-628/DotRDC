@@ -35,14 +35,33 @@ static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leade
     return 0;
 }
 
+static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16_t *portraits);
+
 int dotr_deck_capture_live(dotr_deck_frame_t *out) {
-    const int rc = dotr_deck_capture(out,SzPad_Check(0,1,0x100)!=0);
-    if(!rc)
+    return dotr_deck_capture_panels(out,NULL);
+}
+
+int dotr_deck_capture_panels(dotr_deck_frame_t *out, const int16_t portrait_rows[2]) {
+    const int rc = capture_deck(out,SzPad_Check(0,1,0x100)!=0,portrait_rows);
+    if(!rc) {
         out->shortcuts = dotr_pad_gallery_held(0)!=0;
+        if(out->mode==2 || out->mode==3) {
+            const dotr_deck_column_t *bag=&out->columns[0];
+            const dotr_deck_card_t *card=&bag->cards[bag->selected];
+            out->can_reincarnate=bag->visible && !card->empty && card->copies[3] &&
+                !SzFile_InqRequestEx() && Taku_Get_Duel5_flg()>=5 &&
+                (lSzDuel_IsDeckReady(out->player,0) || lSzDuel_IsDeckReady(out->player,1) ||
+                 lSzDuel_IsDeckReady(out->player,2));
+        }
+    }
     return rc;
 }
 
 int dotr_deck_capture(dotr_deck_frame_t *out, bool secondary_sort) {
+    return capture_deck(out,secondary_sort,NULL);
+}
+
+static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16_t *portraits) {
     const DuelState *d = &duelState.s;
     if(!out || !d->pick || !d->trunkList || !d->deckList)
         return -EINVAL;
@@ -59,7 +78,7 @@ int dotr_deck_capture(dotr_deck_frame_t *out, bool secondary_sort) {
         .player=d->player, .deck=deck, .mode=d->mode, .scroll=d->scroll,
         .depth=(unsigned)d->depth & 0xffffff, .library=d->scroll > 320,
         .deck_cost=SzData_GetDeckCost(d->player,deck), .deck_count=SzData_GetDeckCount(d->player,deck),
-        .show_hints=!d->idleTimer, .detail_card=-1,
+        .show_hints=!d->idleTimer, .detail_card=-1, .portrait_row=-1, .pulse=d->wave2>>8,
     };
     for(unsigned side = 0; side < 2; ++side) {
         dotr_deck_column_t *column = &frame.columns[side];
@@ -73,6 +92,20 @@ int dotr_deck_capture(dotr_deck_frame_t *out, bool secondary_sort) {
         column->secondary = secondary_sort && (side ? d->mode == 4 || d->mode == 5 :
                                                        d->mode == 2 || d->mode == 3);
         column->sort = (side ? d->sort2 : d->sort)[column->secondary];
+        if(column->sort>=10) return -ERANGE;
+        if(side) {
+            const int leader=SzData_GetLeader(d->player,deck);
+            if(leader!=999) {
+                const int replacement=SzData_ExchSpecial(d->player,leader);
+                frame.portrait_row=replacement==leader ? leader : replacement-0xab;
+                if(portraits && dotr_deck_portrait_visible(&frame) &&
+                   frame.portrait_row!=portraits[0] && frame.portrait_row!=portraits[1])
+                    return -ENOENT;
+            }
+        } else {
+            if(deck_bag_total<0) deck_bag_total=SzData_GetBagCountAll(d->player);
+            frame.bag_total=deck_bag_total;
+        }
         const u16 *list = side ? d->deckList : d->trunkList;
         for(unsigned row = 0; row < DOTR_DECK_ROWS; ++row) {
             unsigned index = column->first + row;

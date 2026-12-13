@@ -26,6 +26,14 @@ int dotr_deck_content_append(const dotr_duel_icon_materials_t *windows,
                              unsigned deck, int x, int y, uint32_t depth,
                              void *packets, size_t capacity, size_t *written);
 
+int dotr_deck_title_append(const dotr_duel_panel_materials_t *materials,
+                           const dotr_deck_frame_t *frame, void *packets,
+                           size_t capacity, size_t *used);
+/* Emit the column header before its rows, then its footer. */
+int dotr_deck_chrome_append(const dotr_duel_panel_materials_t *materials,
+                            const dotr_deck_frame_t *frame, unsigned side, bool footer,
+                            void *packets, size_t capacity, size_t *used);
+
 /* The cursor precedes the button guide, using the same window lease.
  * No pad reads during packet generation or replay. */
 int dotr_deck_cursor_append(const dotr_duel_panel_materials_t *materials,

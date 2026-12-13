@@ -99,7 +99,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
-    if test -n "$headers"; then expected=19374; fi
+    if test -n "$headers"; then expected=19563; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \

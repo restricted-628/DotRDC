@@ -56,8 +56,26 @@ static void hint_label(deck_writer_t *w, const char *label) {
 
 /* Frame style 6 and decoration 4 are shared by both deck lists and both
  * trade ports. Keep the arrows rotated/mirrored even on clipped slides. */
+static void deck_wings(deck_writer_t *w,int x,int y,int span,unsigned kind) {
+    extern const uint8_t windowDecoOffsets[];
+    const deck_cell_t c=deck_cell(duelIcons,47+kind);
+    const int width=c.v1-c.v0, height=c.u1-c.u0, shift=windowDecoOffsets[kind];
+    for(unsigned right=0; !w->status && right<2; ++right) {
+        const int dx=x+(right ? span+shift-width-1 : 1-shift);
+        size_t before=w->writer.used;
+        deck_tile(w,c,dx,y+1,width,height,0xffffffffu,0);
+        if(w->status || before==w->writer.used) continue;
+        pvr_vertex_t *v=(pvr_vertex_t *)(w->writer.packets+w->writer.used-4*sizeof(*v));
+        for(unsigned k=0; k<4; ++k) {
+            float offset=v[k].x-(w->x+dx);
+            v[k].u=(k&2 ? c.u0 : c.u1)*0x1p-8f;
+            v[k].v=(right ? c.v1-offset : c.v0+offset)*0x1p-8f;
+        }
+    }
+}
+
 static void list_cursor(deck_writer_t *w) {
-    extern const uint8_t windowFrameOffsets[], windowDecoOffsets[];
+    extern const uint8_t windowFrameOffsets[];
     const uint8_t *margin = windowFrameOffsets+6*4;
     const unsigned base = 59+6*9;
     const deck_cell_t tl=deck_cell(duelIcons,base), br=deck_cell(duelIcons,base+8);
@@ -70,21 +88,7 @@ static void list_cursor(deck_writer_t *w) {
             if(i!=1 || j!=1)
                 deck_tile(w,deck_cell(duelIcons,base+3*j+i),x[i],y[j],
                           x[i+1]-x[i],y[j+1]-y[j],0xffffffffu,0);
-
-    const deck_cell_t c=deck_cell(duelIcons,47+4);
-    const int width=c.v1-c.v0, height=c.u1-c.u0, shift=windowDecoOffsets[4];
-    for(unsigned right=0; !w->status && right<2; ++right) {
-        const int dx=right ? 304+shift-width-1 : 1-shift;
-        size_t before=w->writer.used;
-        deck_tile(w,c,dx,1,width,height,0xffffffffu,0);
-        if(w->status || before==w->writer.used) continue;
-        pvr_vertex_t *v=(pvr_vertex_t *)(w->writer.packets+w->writer.used-4*sizeof(*v));
-        for(unsigned k=0; k<4; ++k) {
-            float offset=v[k].x-(w->x+dx);
-            v[k].u=(k&2 ? c.u0 : c.u1)*0x1p-8f;
-            v[k].v=(right ? c.v1-offset : c.v0+offset)*0x1p-8f;
-        }
-    }
+    deck_wings(w,0,0,304,4);
 }
 
 int dotr_deck_cursor_append(const dotr_duel_panel_materials_t *materials,

@@ -1,15 +1,16 @@
 /* SH-4 game capture, KOS headers and packet builders. The device endpoints
  * below model one outstanding RTT, not a live screen or a pixel oracle. */
 #include "gallery_bank.h"
+#include "gallery_window.h"
 #include "native_pvr.h"
 #include <errno.h>
 #include <string.h>
 
 extern int start_gallery_flights(void);
 extern unsigned flight_time(void);
-static dotr_gallery_cache_t cache;
+static dotr_gallery_flight_cache_t cache;
 static dotr_gallery_bank_t a,b,c;
-static _Alignas(32) uint8_t scratch[DOTR_GALLERY_ROW_BYTES], out[1056], saved[1056];
+static _Alignas(32) uint8_t scratch[DOTR_GALLERY_FLIGHT_ROW_BYTES], out[1056], saved[1056];
 static unsigned starts, frees, busy, bad, calls, reject, rows, high, malformed;
 static pvr_render_ticket_t pending;
 static pvr_render_stage_t stage;
@@ -77,6 +78,9 @@ static int capture(dotr_gallery_bank_t *bank, dotr_duel_window_media_t *owner) {
 void check_gallery_ghosts(dotr_duel_window_media_t *owner,void (*check)(int)) {
     dotr_field_packet_buffer_t ui={out,sizeof(out),0};
     check(start_gallery_flights() && flight_time()==128);
+    owner->panel_materials.portrait_rows[1]=-1;
+    check(capture(&a,owner)==-ENOENT && !a.owner && !owner->assets.frames[0] && flight_time()==128);
+    owner->panel_materials.portrait_rows[1]=853;
     check(!capture(&a,owner) && flight_time()==112 && a.view.deck.ghost_count==8);
     check(dotr_gallery_bank_ghosts(&a,&ui)==-EAGAIN && !ui.bytes);
     check(dotr_gallery_bank_prepare_ghosts(&a,&cache,scratch,sizeof(scratch)-1)==-ENOSPC);

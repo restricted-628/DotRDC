@@ -19,7 +19,7 @@ typedef struct {
 
 typedef struct {
     dotr_gallery_page_t pages[DOTR_DUEL_WINDOWS_FRAMES];
-} dotr_gallery_cache_t;
+} dotr_gallery_flight_cache_t;
 
 /* One per retained frame. Zero initialize; never copy a live loan. */
 typedef struct {
@@ -37,7 +37,8 @@ typedef struct {
 } dotr_gallery_bank_t;
 
 /* Acquire the view before committing the game's draw clocks. A pending
- * acquisition is retryable. Packet retries use only the frozen bank. */
+ * acquisition is retryable. Missing visible leader art returns -ENOENT
+ * without consuming a tick. Packet retries use only the frozen bank. */
 int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
                               dotr_duel_window_media_t *owner, uint32_t medium,
                               unsigned first_ink);
@@ -47,8 +48,8 @@ int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_b
 /* Before beginning display, after preceding palette readers complete. Only
  * a miss needs aligned one-row scratch. Poll the same bank on -EAGAIN.
  * Scratch can be reused on return. Append after detail and before controls. */
-enum { DOTR_GALLERY_ROW_BYTES=32768 };
-int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *bank, dotr_gallery_cache_t *cache,
+enum { DOTR_GALLERY_FLIGHT_ROW_BYTES=32768 };
+int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *bank, dotr_gallery_flight_cache_t *cache,
                                      void *scratch, size_t capacity);
 int dotr_gallery_bank_ghosts(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui);
 int dotr_gallery_bank_controls(const dotr_gallery_bank_t *bank, unsigned port,

@@ -11,6 +11,9 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/trade_frame.h"
 static unsigned buttons[2]={DOTR_KEY_START|DOTR_KEY_UP,0};
+static int pending_files, since_reincarnation=5;
+s32 SzFile_InqRequestEx(void) { return pending_files; }
+s32 Taku_Get_Duel5_flg(void) { return since_reincarnation; }
 int start_gallery_flights(void) {
     for(int i=0;i<8;++i)
         if(!lSzDuel_ReqGhostCard(300+i,i%5,i&1,(i>>1)&1,0)) return 0;
@@ -178,6 +181,19 @@ int main(void) {
             dotr_deck_frame_t frame;
             duelState.s.trunkTop=0;
             duelState.s.trunkCount=854;
+            duelState.s.trunkList[0]=42;
+            duelState.s.trunkRow=0;
+            duelState.s.mode=3;
+            duelState.s.wave2=0x5800;
+            expect(!dotr_deck_capture_live(&frame) && frame.can_reincarnate &&
+                   frame.pulse==88 && frame.portrait_row==853 && frame.bag_total==4);
+            pending_files=1;
+            expect(!dotr_deck_capture_live(&frame) && !frame.can_reincarnate);
+            pending_files=0;
+            since_reincarnation=4;
+            expect(!dotr_deck_capture_live(&frame) && !frame.can_reincarnate);
+            since_reincarnation=5;
+            duelState.s.mode=4;
             SzPad_Init();
             SzPad_Status();
             dotr_pad_select_context(0,dotr_gallery_context(6,0,duelState.s.mode));
@@ -191,6 +207,9 @@ int main(void) {
                 expect(!dotr_deck_capture(&frame,false));
                 check_deck_catalogue(&frame,first,expect);
             }
+            expect(SzData_AddBag2(side,17,4001,42));
+            lSzDuel_ReBuildBag();
+            expect(!dotr_deck_capture(&frame,false) && frame.bag_total==5);
         }
 #endif
     }

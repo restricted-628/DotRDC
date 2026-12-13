@@ -108,7 +108,7 @@ static int render_rows(dotr_gallery_bank_t *b, dotr_gallery_page_t *p, void *scr
     return -EAGAIN;
 }
 
-int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *b, dotr_gallery_cache_t *cache,
+int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *b, dotr_gallery_flight_cache_t *cache,
                                      void *scratch, size_t capacity) {
     if(!b || b->mode!=6 || !b->owner || !cache) return -EINVAL;
     if(b->page) {
@@ -131,7 +131,7 @@ int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *b, dotr_gallery_cache_
     }
     if(!p) return -ENOSPC;
     if(!scratch || ((uintptr_t)scratch&31u)) return -EINVAL;
-    if(capacity<DOTR_GALLERY_ROW_BYTES) return -ENOSPC;
+    if(capacity<DOTR_GALLERY_FLIGHT_ROW_BYTES) return -ENOSPC;
     uint8_t source[DOTR_DECK_GHOSTS];
     p->count=0;
     for(unsigned i=0;i<f->ghost_count;++i) {
@@ -232,7 +232,7 @@ int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
         status=dotr_deck_text_bind(&bank->text,&owner->banner_font,first_ink);
         if(!status) {
             dotr_deck_materials(&bank->colors);
-            status=dotr_deck_capture_live(&bank->view.deck);
+            status=dotr_deck_capture_panels(&bank->view.deck,bank->media.materials->portrait_rows);
         }
     } else {
         status=dotr_trade_prompts_capture(&bank->view.trade);
@@ -250,10 +250,18 @@ int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_b
     const dotr_deck_frame_t *frame=&bank->view.deck;
     dotr_field_packet_buffer_t next=*ui;
     int status=dotr_deck_base_append(&bank->colors,frame,&next);
-    for(unsigned side=0;!status && side<2;++side)
+    if(!status)
+        status=dotr_deck_title_append(bank->media.materials,frame,next.packets,next.capacity,&next.bytes);
+    for(unsigned side=0;!status && side<2;++side) {
+        status=dotr_deck_chrome_append(bank->media.materials,frame,side,false,
+                                       next.packets,next.capacity,&next.bytes);
         for(unsigned row=0;!status && row<DOTR_DECK_ROWS;++row)
             status=dotr_deck_row_append(&bank->colors,&bank->media.materials->icons,
                                         &bank->text,frame,side,row,&next);
+        if(!status)
+            status=dotr_deck_chrome_append(bank->media.materials,frame,side,true,
+                                           next.packets,next.capacity,&next.bytes);
+    }
     if(!status) ui->bytes=next.bytes;
     return status;
 }

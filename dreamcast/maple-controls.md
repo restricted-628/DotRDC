@@ -31,9 +31,14 @@ other player's offer list is read-only. Each trade port has its own idle
 timer and shortcut guide, including while the other player is ready.
 
 The gallery frame helpers are not a complete mode-6/8 screen. Capture
-once with `dotr_gallery_bank_capture` after input. For deck building, poll
+once with `dotr_gallery_bank_capture` after input. For deck building, the
+panel lease must contain the visible leader's PICMINI row. A missing row
+returns `-ENOENT` before the flying cards advance. The Practice portrait
+pairs alone do not cover general deck editing. Poll
 `dotr_gallery_bank_prepare_ghosts` before opening the display scene. Append
-`dotr_gallery_bank_ghosts` after lists and detail, before controls. For trade draw each
+`dotr_gallery_bank_lists` for the title, counts, sortable panels, rows and
+Maple paging prompts, then detail and `dotr_gallery_bank_ghosts` before
+controls. For trade draw each
 side's controls before its detail/ready fade. Retry packets from that same
 bank; activate before submission and retire only after render completion
 and last replay. See `check_core_platform.sh` and the generated-header

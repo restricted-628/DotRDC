@@ -38,6 +38,9 @@
 
 #ifdef DOTR_DREAMCAST
 struct DotrView3dLight;
+/* The two visible columns belong to a single deck editor. Recount the
+ * 854 x 9 inventory slots only at entry or after a possible edit. */
+static int deck_bag_total = -1;
 #endif
 
 /* Opens deck building for side `side`: lists the cards in the trunk and the current deck, and sorts them. */
@@ -57,6 +60,9 @@ void SzDuel_InitBuildDeck(s32 side) {
 
     state = duelState.b;
     deckNo = SzData_GetCurrentDeck(side);
+#ifdef DOTR_DREAMCAST
+    deck_bag_total = -1;
+#endif
     /* the card lists live in the campaign work area, borrowed as scratch */
     bag = (s16 *)CAMPAIGN_WORK_ADDR;
     deck = (s16 *)(CAMPAIGN_WORK_ADDR + 0x6AC);
@@ -142,6 +148,9 @@ void lSzDuel_ReBuildBag(void) {
     card = 0;
     entry = duelState.s.trunkList;
     duelState.s.trunkCount = 0;
+#ifdef DOTR_DREAMCAST
+    deck_bag_total = -1;
+#endif
     do {
         if (SzData_GetBagCount(player, card, -1) > 0) {
             *entry = card;
@@ -422,6 +431,9 @@ void SzDuel_ActBuildDeck(void) {
                 if (SzPad_Check(0, 0, 0x800) != 0) {
                     if (SzData_GetRank((s32) player, (s32) card) > 0) {
                         if (SzData_GetBagCount((s32) player, (s32) card, 3) > 0) {
+#ifdef DOTR_DREAMCAST
+                            deck_bag_total = -1;
+#endif
                             if (*d->deckList != 0x3E7) {
                                 SzData_PullDeckLeader((s32) player, slot);
                                 *d->deckList = 0x3E7;
@@ -440,6 +452,9 @@ void SzDuel_ActBuildDeck(void) {
                         SzSound_PlaySE(0, 6);
                     }
                 } else if (SzPad_Check(0, 2, 0xC0) != 0) {
+#ifdef DOTR_DREAMCAST
+                    deck_bag_total = -1;
+#endif
                     if (SzPad_Check(0, 2, 0x80) != 0) {
                         if (SzData_PullDeck((s32) player, slot, info) != 0) {
                             for (k = 0; k < 0x28; k++) {
@@ -596,6 +611,9 @@ void SzDuel_ActBuildDeck(void) {
                 d->dirty = 1U;
                 SzSound_PlaySE(0, 9);
             } else if (SzPad_Check(0, 2, 0xC0) != 0) {
+#ifdef DOTR_DREAMCAST
+                deck_bag_total = -1;
+#endif
                 if (index > 0) {
                     if (card2 == 0x3E7) {
                         SzSound_PlaySE(0, 6);
@@ -740,6 +758,9 @@ void SzDuel_ActBuildDeck(void) {
                 ids[1] = Ta_GetReincarnation((s32) player, (s32) pickCard);
                 ids[2] = Ta_GetReincarnation((s32) player, (s32) pickCard);
                 SzData_DelBag((s32) player, (s32) pickCard);
+#ifdef DOTR_DREAMCAST
+                deck_bag_total = -1;
+#endif
                 d->step = 0;
                 d->sel = 0;
                 d->mode = 8;
