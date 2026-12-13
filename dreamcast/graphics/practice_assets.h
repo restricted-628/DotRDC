@@ -56,13 +56,8 @@ int dotr_practice_assets_release(dotr_practice_assets_t *owner, uint32_t lease);
  * file descriptor and frame leases retire. Call before PVR shutdown. */
 int dotr_practice_assets_close(dotr_practice_assets_t *owner);
 
-/* Prepare authored bounds and motion clocks from the held asset lease.
- * The setup owner keeps destination slots hidden and without RH0 backing
- * until this succeeds, then publishes game admission for the selected slots.
- * Clear clocks before replacing the slots or releasing their final owner.
- */
+/* Publish the full selected board from one held scene lease. */
 int dotr_practice_prepare_slots(const dotr_practice_assets_t *owner, uint32_t lease);
-void dotr_practice_clear_slot_clocks(const dotr_practice_assets_t *owner, uint32_t lease);
 
 /* Prepare an owned draw cache from authenticated Compact streams. Free the
  * returned memory after the last CPU draw uses it. The prepared cache owns

@@ -610,6 +610,9 @@ static int reserve_practice_merge(void *context) {
 }
 
 static const unsigned practice_merge_groups[] = {6, 0};
+static bool board_reserved;
+static unsigned board_live;
+static s16 board_leaders[2];
 
 int dotr_szmodel_practice_actor_hooks(void) {
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
@@ -621,6 +624,8 @@ int dotr_szmodel_practice_actor_hooks(void) {
 
 int dotr_szmodel_prepare_practice_groups(const int leaders[2]) {
     extern Table_001E7F70 D_00292C40, D_00292C70;
+    if (board_reserved || board_live)
+        return -EBUSY;
     if (!leaders || (unsigned)leaders[0] > 32767u || (unsigned)leaders[1] > 32767u)
         return -EINVAL;
 
@@ -652,12 +657,16 @@ int dotr_szmodel_prepare_practice_groups(const int leaders[2]) {
         if (!SzModel_Preset(slot, -1, leaders[i]))
             return -EIO;
         ((Flags_001E7E70 *)&modelSlots[slot]->lv[0x2C])->pending = 0;
+        board_leaders[i] = leaders[i];
     }
+    board_reserved = true;
     return 0;
 }
 
 void dotr_szmodel_retire_practice_groups(void) {
     extern Table_001E7F70 D_00292C40, D_00292C70;
+    dotr_szmodel_retire_board();
+    board_reserved = false;
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned group = practice_merge_groups[i];
         const unsigned start = D_00292C70.values[group];
@@ -1097,6 +1106,63 @@ int dotr_szmodel_publish_retained_bounds(int slot, const dotr_model_node_sphere_
         return 0;
     dotr_szmodel_set_load_bounds(obj, root->center, root->radius);
     return 1;
+}
+
+int dotr_szmodel_publish_board(const dotr_board_slot_t board[DOTR_PRACTICE_BOARD_COUNT]) {
+    extern u8 gSzDuel_DuelData[], gSzDuel_FieldData[];
+    if (!board || !board_reserved || board_live)
+        return -ESTALE;
+
+    /* The game thread must see either the complete scene or no scene.
+     * A pending ordinary booking must never acquire a Compact identity. */
+    for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i) {
+        const unsigned slot = dotr_board_slot_number(i);
+        const struct DotrModelLoadObject *obj = (const void *)modelSlots[slot];
+        const int kind = i < 5 ? 0 : i < 7 ? 1 : 8;
+        const int id = i < 5 ? ((const s16 *)gSzDuel_DuelData)[i] :
+                       i < 7 ? board_leaders[i - 5] : ((const s16 *)gSzDuel_FieldData)[i - 7];
+        if (!obj || obj->base || obj->loading || obj->index >= 0 ||
+            obj->kind != kind || obj->id != id || SzModel_IsModelReady(slot))
+            return -ESTALE;
+        if (!board[i].root || !(board[i].root->radius > 0.0f) ||
+            !board[i].nodes || board[i].nodes > 255)
+            return -EBADMSG;
+    }
+    for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i) {
+        const unsigned slot = dotr_board_slot_number(i);
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        const dotr_model_node_sphere_t *root = board[i].root;
+        bool animated = false;
+        lSzModel_Clean(slot);
+        dotr_szmodel_set_load_bounds(obj, root->center, root->radius);
+        obj->node = NULL;
+        obj->desc = NULL;
+        obj->level = board[i].nodes;
+        for (unsigned j = 0; j < 8; ++j)
+            animated |= board[i].frames[j] != 0;
+        dotr_szmodel_set_retained_motion(slot, animated ? board[i].frames : NULL);
+        obj->index = slot;
+        board_live |= 1u << i;
+    }
+    return 0;
+}
+
+static void retire_board_slot(unsigned slot) {
+    if (slot >= 7 && (slot < 74 || slot >= 84))
+        return;
+    const unsigned i = slot < 7 ? slot : slot - 74 + 7;
+    if (!(board_live & (1u << i)))
+        return;
+    struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+    if (obj)
+        obj->index = -1;
+    dotr_szmodel_set_retained_motion(slot, NULL);
+    board_live &= ~(1u << i);
+}
+
+void dotr_szmodel_retire_board(void) {
+    for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i)
+        retire_board_slot(dotr_board_slot_number(i));
 }
 
 enum { OPENING_STONE_FIRST = 34, OPENING_EVENT_SLOTS = 40 };
@@ -5485,6 +5551,7 @@ s32 lSzModel_FreeModel(s32 index) {
     /* A queued first read has a live callback but no bound data yet. */
     if (busy_001F08D0(obj)) return 0;
     retire_opening_stone(index);
+    retire_board_slot(index);
 #endif
     if (data == NULL) {
         return 1;

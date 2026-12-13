@@ -1,3 +1,4 @@
+#include "dreamcast/practice_model_groups.h"
 #include "practice_scene_owner.h"
 
 #include <errno.h>
@@ -154,16 +155,13 @@ int dotr_practice_scene_close(dotr_practice_scene_owner_t *owner) {
     if(!owner)
         return -EINVAL;
     practice_bindings_t *binding = owner->bindings;
-    if(!owner->closing) {
-        owner->closing = true;
-        if(binding)
-            dotr_practice_clear_slot_clocks(&owner->assets, binding->assets_lease);
-    }
+    owner->closing = true;
     if(binding) {
         for(unsigned i = 0; i < PRACTICE_FRAME_BANKS; ++i) {
             if(binding->frame_generations[i])
                 return -EAGAIN;
         }
+        dotr_szmodel_retire_board();
         const int status = dotr_practice_assets_release(&owner->assets, binding->assets_lease);
         if(status < 0)
             return status;

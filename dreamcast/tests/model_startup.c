@@ -3,6 +3,8 @@
 #include "common.h"
 #include "battle/model_pack_dc.h"
 #include "dreamcast/viewer_models.h"
+#include "dreamcast/practice_model_groups.h"
+#include "dreamcast/model_frame.h"
 #include "dreamcast/file_disc.h"
 #include <errno.h>
 extern int motionBlurMode;
@@ -85,7 +87,8 @@ extern u16 AlternateCardIds[]; /* linked from the generated retail catalogue */
 extern void dotr_model_merge_finish(void *,int,s32 (*)(s32,void *));
 #if !defined(DOTR_MODEL_RETAIL) && !defined(DOTR_MODEL_DISC)
 static unsigned frees, deleted, effects;
-void *SzText_GetItem(s32 a,s32 b) { check(0); return NULL; }
+void *SzText_GetItem(s32 a,s32 b) { check(!a && !b); return NULL; }
+u8 SzGame_GetFrameSpeed(void) { return 2; }
 s32 SzText_Free(s32 a,s32 b) {
     static const int category[]={0,0,7,8}, item[]={5,6,-1,-1};
     check(a==category[frees%4] && b==item[frees%4]); ++frees; return 1;
@@ -157,6 +160,48 @@ static void viewer_bookings(void) {
         check(!SzModel_IsModelStandby(slots[i]) && SzModel_GetModelNo(slots[i])==999 &&
               !SzModel_SetAnimDirect(slots[i],0));
     check(SzModel_Preset(29,-1,1) && SzModel_GetModelNo(29)==1);
+}
+
+static void board_bookings(void) {
+    const int leaders[2] = {1,100};
+    const dotr_model_node_sphere_t root = {.center={1,2,3},.radius=45};
+    dotr_board_slot_t board[DOTR_PRACTICE_BOARD_COUNT] = {0};
+    check(dotr_szmodel_publish_board(board)==-ESTALE);
+    merge_test=1;
+    check(!dotr_szmodel_prepare_practice_groups(leaders));
+    check(dotr_szmodel_prepare_practice_groups(leaders)==-EBUSY);
+    for(unsigned i=0;i<DOTR_PRACTICE_BOARD_COUNT;++i) {
+        const unsigned id=dotr_board_slot_number(i);
+        check(!SzModel_IsModelReady(id) && !SzModel_IsModelStandby(id));
+        SzModel_SetDrawFlag(id,1);
+        board[i].root=&root;
+        board[i].nodes=id==83?4:id>=2 && id<=4?2:1;
+        if(board[i].nodes>1) board[i].frames[0]=id==2?1001:201;
+    }
+    board[16].root=NULL;
+    check(dotr_szmodel_publish_board(board)==-EBADMSG);
+    check(!SzModel_IsModelStandby(0) && !SzModel_IsModelDisp(2));
+    board[16].root=&root;
+    check(!dotr_szmodel_publish_board(board));
+    check(dotr_szmodel_publish_board(board)==-ESTALE);
+    for(unsigned i=0;i<DOTR_PRACTICE_BOARD_COUNT;++i) {
+        const unsigned id=dotr_board_slot_number(i);
+        check(SzModel_IsModelStandby(id) && SzModel_IsModelDisp(id));
+        check(SzModel_GetRefNum(id)==board[i].nodes && SzModel_GetRadius(id)==45);
+        check(SzModel_SetAnimDirect(id,0)==(board[i].frames[0]!=0));
+    }
+    dotr_szmodel_advance_all();
+    float frame;
+    __builtin_memcpy(&frame,&modelSlots[2]->slots[9],4);
+    check(frame==3.0f);
+    dotr_szmodel_retire_board();
+    dotr_szmodel_retire_practice_groups();
+    for(unsigned i=0;i<DOTR_PRACTICE_BOARD_COUNT;++i) {
+        const unsigned id=dotr_board_slot_number(i);
+        check(!SzModel_IsModelStandby(id) && !SzModel_IsModelDisp(id));
+        check(SzModel_GetModelNo(id)==999 && !SzModel_SetAnimDirect(id,0));
+    }
+    merge_test=0;
 }
 #endif
 #ifdef DOTR_MODEL_RETAIL
@@ -312,6 +357,7 @@ int main(void) {
     }
 #if !defined(DOTR_MODEL_RETAIL) && !defined(DOTR_MODEL_DISC)
     viewer_bookings();
+    board_bookings();
 #endif
     for(int i=0;i<84;i++)
         check(SzModel_Destroy(i)==1 && !modelSlots[i] && !SzModel_Destroy(i));
