@@ -17,8 +17,10 @@ void dotr_campaign_opening_request_narration(void);
 int dotr_campaign_opening_mode_begin(void);
 int dotr_campaign_opening_mode_poll(void);
 
-/* Clear the same incoming texture and model slots as merge 14. The
- * retained opening supplies its own cooked effect surfaces. */
+/* Reset the incoming model slots once before booking the opening. */
 void dotr_text_prepare_native_opening(void);
+/* Retire superseded pictures after the outgoing display owner has left.
+ * A pending callback returns -EAGAIN without removing any registry items. */
+int dotr_text_retire_opening_pictures(void);
 
 #endif

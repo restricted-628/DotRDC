@@ -9,8 +9,9 @@ int dotr_text_retire_legacy_gallery(void);
 
 /* Enter a native deck or trade mode once the display owner has selected it.
  * Prepare the original model/unit context and retire the old gallery without
- * queueing the nine pack reads. The ordinary set-0 loader remains available
- * for legacy modes. The display owner tracks completed mode preparation. */
+ * queueing the nine pack reads or the two player portraits. The ordinary
+ * set-0 loader remains available for legacy modes. The display owner tracks
+ * completed mode preparation. */
 int dotr_text_prepare_native_gallery(void);
 
 /* Practice already owns the models and units. Retire just the old duel

@@ -170,13 +170,18 @@ void TkCamp_Init(int mode)
     case 0:
         func_00195108_b(board, 332);
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-        if(dotr_campaign_opening_mode_selected())
+        const bool selected = dotr_campaign_opening_mode_selected();
+        if(selected)
             dotr_campaign_opening_request_narration();
         load_opening_stones();
+        /* Only the selected title entry has retired the old picture slots.
+         * Its starter scene reads the three name-derived rows on demand. */
+        if(SzGame_GetMode(-1) != 10 || !selected)
+            SzText_LoadMerge(10, 0);
 #else
         SzModel_LoadMerge(3, 4, 0);
-#endif
         SzText_LoadMerge(10, 0);
+#endif
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;

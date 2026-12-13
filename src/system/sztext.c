@@ -230,12 +230,15 @@ static void prepare_gallery_context(int legacy) {
     SzText_Free(8, -1);
 }
 
-int dotr_text_prepare_native_gallery(void) {
-    int status = dotr_text_retire_legacy_gallery();
-    if(status < 0)
-        return status;
-    prepare_gallery_context(0);
-    return 0;
+/* Set 14 resets the incoming model slots before TkCamp_Init books the
+ * stones. Never repeat this on a texture retirement retry. */
+void dotr_text_prepare_native_opening(void) {
+    for(s32 i = 0; i < 20; ++i)
+        SzModel_Preset(i, -1, 999);
+    for(s32 i = 32; i < 34; ++i)
+        SzModel_Preset(i, -1, 999);
+    for(s32 i = 74; i < 84; ++i)
+        SzModel_Preset(i, -1, 999);
 }
 
 static void clear_starter_textures(void) {
@@ -254,21 +257,7 @@ static void clear_title_textures(void) {
 
 /* Loads the merged texture set `set` for game mode `mode` (card pictures of both decks, portraits, windows),
    unless already loaded. */
-#ifdef DOTR_DREAMCAST
-static s32 load_merge(s32 set, s32 mode, bool native_opening);
-
 s32 SzText_LoadMerge(s32 set, s32 mode) {
-    return load_merge(set, mode, false);
-}
-
-void dotr_text_prepare_native_opening(void) {
-    (void)load_merge(14, 1, true);
-}
-
-static s32 load_merge(s32 set, s32 mode, bool native_opening) {
-#else
-s32 SzText_LoadMerge(s32 set, s32 mode) {
-#endif
 #ifdef DOTR_DREAMCAST
     char *name;
 #define MERGE_PATH(archive, retail_name) (name = "DATA/" archive ".MRG")
@@ -593,6 +582,9 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         if (mode == 0) {
             return 1;
         }
+#ifdef DOTR_DREAMCAST
+        dotr_text_prepare_native_opening();
+#else
         for (i = 0; i < 5; i++) {
             SzModel_Preset(i, -1, 999);
         }
@@ -611,15 +603,12 @@ s32 SzText_LoadMerge(s32 set, s32 mode) {
         for (i = 0; i < 10; i++) {
             SzModel_Preset(i + 0x4A, -1, 999);
         }
+#endif
         SzText_Free(0, 0);
         SzText_Free(0, 1);
         SzText_Free(0, 6);
         SzText_Free(1, -1);
         SzText_Free(8, -1);
-#ifdef DOTR_DREAMCAST
-        if (native_opening)
-            return 1;
-#endif
         result = SzText_LoadFileEx(0, 6, name, MERGE_DEST(0xCCDD40), 0x47F000, 0, -1);
         break;
     case 15:
@@ -1161,32 +1150,62 @@ int dotr_text_retire_legacy_gallery(void) {
     return 0;
 }
 
-/* Match the picture resets of sets 4 and 1, including the high-numbered
- * set-0 parents. Do not run prepare_gallery_context: it deletes live units. */
-static bool practice_picture(const Slot_002029B0 *slot) {
+/* Deck portraits now come from DECKFACE. The old set 4 replaced only the
+ * two player views, not the extra portraits used by the custom duel menu. */
+int dotr_text_prepare_native_gallery(void) {
+    const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
+    for(unsigned i = 0; i < 1024; ++i) {
+        if(!item_pending[i]) continue;
+        if((slots[i].category == 0 && (slots[i].id & 15) == 2) ||
+           (slots[i].category == 2 && slots[i].id < 2))
+            return -EAGAIN;
+    }
+    int status = dotr_text_retire_legacy_gallery();
+    if(status < 0)
+        return status;
+    SzText_Free(2, 0);
+    SzText_Free(2, 1);
+    prepare_gallery_context(0);
+    return 0;
+}
+
+/* Practice replaces both players' portraits. The opening replaces only
+ * player 0 and also supersedes the TEXETC range (set 16). Both retire
+ * pictures and animation/event packs without deleting any live units. */
+static bool scene_picture(const Slot_002029B0 *slot, bool opening) {
     switch(slot->category) {
     case 0: {
         const unsigned kind = slot->id & 15;
         /* A whole PICMINI parent may still supply non-player portraits.
          * Wait for its publication, but remove only the two player views. */
-        return kind <= 1 || (kind == 2 && *pending_for(slot)) || kind == 5 || kind == 6;
+        return kind <= 1 || (kind == 2 && *pending_for(slot)) || kind == 5 || kind == 6 ||
+               (opening && kind >= 7 && kind <= 9);
     }
     case 2:
-        return slot->id == 0 || slot->id == 1;
+        return slot->id == 0 || (!opening && slot->id == 1);
     default:
-        return slot->category == 1 || slot->category == 7 || slot->category == 8;
+        return slot->category == 1 || slot->category == 7 || slot->category == 8 ||
+               (opening && slot->category == 9);
     }
 }
 
-int dotr_text_prepare_native_practice(void) {
+static int retire_scene_pictures(bool opening) {
     const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
     for(unsigned i = 0; i < 1024; ++i)
-        if(item_pending[i] && practice_picture(&slots[i]))
+        if(item_pending[i] && scene_picture(&slots[i], opening))
             return -EAGAIN;
     for(unsigned i = 0; i < 1024; ++i)
-        if(slots[i].data && practice_picture(&slots[i]))
+        if(slots[i].data && scene_picture(&slots[i], opening))
             release_texture_slot(i);
     return 0;
+}
+
+int dotr_text_prepare_native_practice(void) {
+    return retire_scene_pictures(false);
+}
+
+int dotr_text_retire_opening_pictures(void) {
+    return retire_scene_pictures(true);
 }
 
 int dotr_text_prepare_native_starter(void) {

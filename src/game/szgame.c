@@ -1014,6 +1014,18 @@ extern Tail_001A87C0 CurrentInputMenu;
 static int native_practice_requested;
 static int native_practice_init;
 static bool native_practice_return_loading;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
+static bool opening_pictures_pending;
+
+static bool opening_pictures_ready(void) {
+    const int status = dotr_text_retire_opening_pictures();
+    if (status == -EAGAIN)
+        return false;
+    if (status)
+        dotr_native_unsupported("opening picture retirement");
+    return true;
+}
+#endif
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 static struct dotr_viewer_host *viewer_request, *viewer_parent;
 static unsigned viewer_xax;
@@ -1524,8 +1536,8 @@ void SzGame_ModeInit(int index)
         SzData_SetRoseFlag(0);
 #ifndef DOTR_DREAMCAST_DECK_EDIT
         func_002009E0_b(11, 0);
-#endif
         func_002009E0_b(4, 1);
+#endif
         SzDuel_InitBuildDeck(state->menu_nums[index]);
         break;
     }
@@ -1596,23 +1608,26 @@ void SzGame_ModeInit(int index)
         D_00317250_1a8db0.menu_nums[28] = 3;
         D_00317250_1a8db0.menu_nums[29] = 3;
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        const int previous = SzGame_GetMode(-1);
         const bool native_opening =
-            ((SzGame_GetMode(-1) == 10 && state->menu_nums[index] == 0) ||
-             native_practice_return_loading) && dotr_campaign_opening_mode_selected();
-        if (!native_opening)
-            SzText_LoadMerge(11, 0);
-#else
-        func_002009E0_b(11, 0);
+            ((previous == 10 && state->menu_nums[index] == 0) ||
+             (previous == 1 && native_practice_return_loading)) && dotr_campaign_opening_mode_selected();
+        opening_pictures_pending = false;
+        if (native_opening) {
+            /* Stone, face, card and window media are supplied by the
+             * retained scene. Reset models before TkCamp_Init books them. */
+            dotr_text_prepare_native_opening();
+            opening_pictures_pending = !opening_pictures_ready();
+        } else {
 #endif
+        func_002009E0_b(11, 0);
         func_002009E0_b(16, 0);
         func_002009E0_b(13, 0);
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-        if (native_opening)
-            dotr_text_prepare_native_opening();
-        else
-#endif
             func_002009E0_b(14, 0);
         func_002009E0_b(5, 1);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        }
+#endif
         SzDuel_Initialize();
         SzDuel_AddUnit(0, 3, 6, 0, 1);
         func_001E1E70_b(0, 0, 4, 1);
@@ -2329,6 +2344,11 @@ void SzGame_ModeAct(void) {
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         if (event == 11) {
+            if (opening_pictures_pending) {
+                if (!opening_pictures_ready())
+                    return;
+                opening_pictures_pending = false;
+            }
             const int stone_status = dotr_campaign_opening_mode_poll();
             if (stone_status == -EAGAIN)
                 return;

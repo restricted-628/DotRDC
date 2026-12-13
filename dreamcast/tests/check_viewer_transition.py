@@ -29,7 +29,7 @@ def run(elf, compiler, effects, startup=False):
         return subprocess.check_output(args, cwd=ROOT, text=True, timeout=45)
 
     objects = []
-    scene = ["dreamcast/tests/native_ui_modes.c"] if startup else [
+    scene = ["src/campaign/tkcamp.c", "dreamcast/tests/native_ui_modes.c"] if startup else [
         "src/duel/szduel_builddeck.c", "src/duel/szduel_state.c", "dreamcast/tests/viewer_transition.c"]
     for src in [out / "screen.S", out / "resident.S", out / "ids.S", "src/game/szgame.c", *scene]:
         obj = out / (Path(src).stem + ".o")
@@ -38,6 +38,10 @@ def run(elf, compiler, effects, startup=False):
               "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME", "-DDOTR_DREAMCAST_FIRST_PRACTICE",
               "-DDOTR_DREAMCAST_DECK_EDIT", *effects,
               "-Iinclude", "-Isrc", "-c", src, "-o", obj])
+        if src == "src/campaign/tkcamp.c":
+            # Run the real campaign entry, but isolate unrelated map/camera setup.
+            call([prefix+"objcopy", "--weaken-symbol=_Taku_Camp_Data_Init",
+                  "--weaken-symbol=_Taku_Screen_Init", obj])
         objects.append(obj)
     core = out / "path.o"
     call([prefix+"ld", "-EL", "-r", "--gc-sections", "-u", "_main", "-u", "_unexpected",
@@ -54,10 +58,11 @@ def run(elf, compiler, effects, startup=False):
         SzEffect_SetBlackOutForMonster SzEffect_SetBlackOutForDuel SzEffect_SetBlackOutForBattle
     """.split())
     if startup:
-        harmless = set("""
+        harmless.update("""
             SzModel_SetDrawFlag SzModel_LoadMerge SzSound_TransferSEGrp SzData_SetRoseFlag
             SzDuel_Initialize SzDuel_AddUnit SzDuel_SetUnitStatus SzDuel_SetUnitOpenRate
-            SzDuel_SetUnitCtlRateM SzEvent_Init ShFace_Init
+            SzDuel_SetUnitCtlRateM SzEvent_Init ShFace_Init SzDuel_Term
+            Taku_spline_init Taku_Camp_3D_Poly_Init Taku_Camp_CINEMA_Init
         """.split())
     options = []
     for line in call([prefix+"nm", "-u", core]).splitlines():
@@ -83,6 +88,7 @@ if __name__ == "__main__":
     from effects.practice_profile import RESIDENT_FLAGS
     image = Path(sys.argv[1]).resolve()
     compiler = sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc"
-    run(image, compiler, ["-DDOTR_DREAMCAST_CAMPAIGN_OPENING"], startup=True)
+    run(image, compiler, ["-DDOTR_DREAMCAST_CAMPAIGN_OPENING",
+                          "-DDOTR_DREAMCAST_CAMPAIGN_STARTER"], startup=True)
     for flags in ((), RESIDENT_FLAGS):
         run(image, compiler, flags)
