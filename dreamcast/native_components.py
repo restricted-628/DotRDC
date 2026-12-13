@@ -50,7 +50,7 @@ PRACTICE_GRAPHICS = (
     "practice_field_preview", "practice_hud_frame", "practice_lesson", "practice_opaque_stage", "practice_scene_owner",
     "practice_model_shot", "practice_selection_tint", "practice_slot_inputs", "practice_stage_frame", "practice_stage_walls",
     "practice_world", "practice_world_frame", "viewer_slot", "viewer_room", "viewer_draw",
-    "viewer_world",
+    "viewer_world", "deck_draw",
 )
 PRACTICE_INPUTS_SHA256 = "250f541a8ddc6f607555a47c6f2dde333c43ae1dd2878077f3cb3a82df122b29"
 

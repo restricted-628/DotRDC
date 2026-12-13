@@ -1,0 +1,26 @@
+#ifndef DOTR_DECK_DRAW_H
+#define DOTR_DECK_DRAW_H
+
+#include "dreamcast/deck_frame.h"
+#include "duel_window_icon.h"
+#include "retained_field.h"
+
+typedef struct {
+    pvr_poly_hdr_t solid, invert, add;
+} dotr_deck_materials_t;
+
+void dotr_deck_materials(dotr_deck_materials_t *out);
+
+/* Ordered, read-only operations on one capture. The caller retains the
+ * window view through replay. Insert row text and icons between begin/end;
+ * end darkens only an unavailable trunk row, including its contents. */
+int dotr_deck_base_append(const dotr_deck_materials_t *materials,
+                          const dotr_deck_frame_t *frame, dotr_field_packet_buffer_t *ordered);
+int dotr_deck_row_begin(const dotr_deck_materials_t *materials,
+                        const dotr_duel_icon_materials_t *windows,
+                        const dotr_deck_frame_t *frame, unsigned side, unsigned row,
+                        dotr_field_packet_buffer_t *ordered);
+int dotr_deck_row_end(const dotr_deck_materials_t *materials,
+                      const dotr_deck_frame_t *frame, unsigned side, unsigned row,
+                      dotr_field_packet_buffer_t *ordered);
+#endif

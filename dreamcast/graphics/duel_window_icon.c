@@ -47,10 +47,18 @@ int dotr_duel_window_icon_bind(dotr_duel_icon_materials_t *out,
 int dotr_duel_window_icon_append(const dotr_duel_icon_materials_t *materials,
                                  const dotr_duel_window_icon_t *icon, void *packets,
                                  size_t capacity, size_t *written, unsigned *last_texture) {
+    if(!icon || icon->width > 256)
+        return -EINVAL;
+    return dotr_duel_window_edge_append(materials, icon, packets, capacity, written, last_texture);
+}
+
+int dotr_duel_window_edge_append(const dotr_duel_icon_materials_t *materials,
+                                 const dotr_duel_window_icon_t *icon, void *packets,
+                                 size_t capacity, size_t *written, unsigned *last_texture) {
     if(!materials || !icon || !packets || !written || !last_texture || *written > capacity ||
        (((uintptr_t)packets | *written) & 31u) || icon->slot < 6 || icon->slot >= 8 ||
        icon->opacity > 128 || icon->intensity > 128 || icon->depth > 0xffffffu ||
-       icon->width < 0 || icon->width > 256 || icon->height < 0 || icon->height > 256)
+       icon->width < 0 || icon->width > 640 || icon->height < 0 || icon->height > 256)
         return -EINVAL;
     if(!icon->opacity || !icon->width || !icon->height)
         return 0;

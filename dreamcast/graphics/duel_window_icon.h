@@ -20,4 +20,10 @@ int dotr_duel_window_icon_append(const dotr_duel_icon_materials_t *materials,
                                  const dotr_duel_window_icon_t *icon, void *packets,
                                  size_t capacity, size_t *written, unsigned *last_texture);
 
+/* Frame edges can stretch a single atlas cell beyond the 256px icon limit.
+ * Same clipping, material and extent contract as icon_append. */
+int dotr_duel_window_edge_append(const dotr_duel_icon_materials_t *materials,
+                                 const dotr_duel_window_icon_t *edge, void *packets,
+                                 size_t capacity, size_t *written, unsigned *last_texture);
+
 #endif

@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 elf=${1:?original NTSC-U executable}; cc=$(command -v "${2:-sh-elf-gcc}")
+sdk=${3:-}
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/builddeck-XXXXXX); echo "$out"
 python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
@@ -49,10 +50,23 @@ for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src
     case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
 done
+expected=8442
+if test -n "$sdk"; then
+    for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
+        dreamcast/tests/deck_draw.c "$sdk/kernel/arch/dreamcast/hardware/pvr/pvr_prim.c"; do
+        "$cc" "$@" -Os -ffp-contract=off -fno-keep-static-functions -D_arch_dreamcast \
+            -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$sdk/include" \
+            -I"$sdk/addons/include" -I"$sdk/kernel/arch/dreamcast/include" \
+            -isystem "$sdk/addons/libsh4zam/upstream/include" \
+            -c "$f" -o "$out/$(basename "$(dirname "$f")")-$(basename "$f").o"
+    done
+    set -- "$@" -DDECK_DRAW_CHECK
+    expected=8500
+fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \
     "$out"/*.o -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
-grep -Fx 'cases=8442 failures=0 first_bad=0' "$out/run.log"
+grep -Fx "cases=$expected failures=0 first_bad=0" "$out/run.log"

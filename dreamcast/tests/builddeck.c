@@ -3,6 +3,9 @@
 #include "common.h"
 #include "deck_oracle.h"
 #include "dreamcast/deck_frame.h"
+#ifdef DECK_DRAW_CHECK
+void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
+#endif
 
 static volatile unsigned cases, failures, first_bad;
 static void expect(int ok) {
@@ -31,6 +34,10 @@ static void check_frame(u8 *ghosts) {
         expect(frame.ghost_count==8 && frame.depth==0xfffff8);
         expect(frame.deck==2 && frame.player==1 && frame.deck_cost==fixture_cost);
         expect(frame.columns[0].secondary && !frame.columns[1].secondary);
+#ifdef DECK_DRAW_CHECK
+        if(progress==128)
+            check_deck_packets(&frame,expect);
+#endif
         for(int i=0;i<8;++i) {
             const dotr_deck_ghost_t *g=&frame.ghosts[i];
             expect(g->card.card==300+i && g->card.leader==!!(i&2));
