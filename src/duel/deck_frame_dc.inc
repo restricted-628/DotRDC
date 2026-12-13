@@ -35,7 +35,70 @@ static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leade
     return 0;
 }
 
+static unsigned deck_ability_flags(int player,int card);
 static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16_t *portraits);
+
+static int deck_overlay(dotr_deck_frame_t *f,const DuelState *d) {
+    if(f->library) {
+        if(d->digit[0]>76 || d->digit[1]>9 || d->digit[2]>9) return -ERANGE;
+        for(unsigned i=0;i<3;++i) f->digits[i]=d->digit[i];
+        for(unsigned i=0;i<100;++i) {
+            unsigned id=10*d->digit[0]+i;
+            if(id>=854) break;
+            if(id==671) {
+                if(SzData_GetLookFlag(d->player,id)) f->cells[i]=0x81;
+                continue;
+            }
+            const CardConstInfo *card=SzDuel_GetCardConstInfo(id);
+            if(!card) continue;
+            int n=SzData_GetBagCount(d->player,id,-1);
+            if(n<0 || (!n && !SzData_GetLookFlag(d->player,id))) continue;
+            unsigned kind=SzDuel_Kind2Type(card->kind>>5);
+            if(!kind && card->effectId!=0xffff) kind=4;
+            f->cells[i]=(1+kind) | (n ? 0 : 0x80);
+        }
+    }
+    int id=f->detail_card;
+    if(id>=0 && id!=999) {
+        if(f->detail_page>3 || id>=854) return -ERANGE;
+        int rc=deck_row(&f->detail,d->player,id,false,false);
+        if(rc) return rc;
+        if(id<683 && !f->detail.empty) {
+            if(f->detail_page==2) {
+                int n=TaEnc_GetEnchantLst(id,f->equip);
+                if((unsigned)n>12) return -EBADMSG;
+                f->equip_count=n;
+            } else if(f->detail_page==3) f->abilities=deck_ability_flags(d->player,id);
+        }
+    }
+    if(d->mode<7) return 0;
+    f->selection=d->sel;
+    f->step=d->step;
+    if(d->mode==7) {
+        unsigned card=d->trunkList[d->trunkTop+d->trunkRow];
+        if(card>=854 || d->sel>1) return -EBADMSG;
+        f->rewards[0]=(dotr_native_picture_t){.row=card,.extent=128,.depth=f->depth,.left=256,.top=132};
+    } else if(d->mode==8) {
+        if(d->step>3 || d->sel>128 || dotr_native_reincarnation_pictures(0,0,f->rewards))
+            return -EBADMSG;
+        for(unsigned i=0;i<3;++i) if(f->rewards[i].row>=854) return -EBADMSG;
+    } else if(d->mode==9) {
+        if(d->sel>=8) return -EBADMSG;
+        for(unsigned i=0;i<8;++i) {
+            char c=d->code[i];
+            if(!(c>='0' && c<='9') && !(c>='a' && c<='z')) return -EBADMSG;
+            f->password[i]=c;
+        }
+    } else {
+        f->prompt=((unsigned)SzGame_GetFrameCount()/5)%3;
+        if(d->mode==10) {
+            if(d->pick->ids[0]>=854) return -EBADMSG;
+            f->rewards[0]=(dotr_native_picture_t){.row=d->pick->ids[0],.extent=128,
+                                                 .depth=f->depth,.left=256,.top=181};
+        }
+    }
+    return 0;
+}
 
 int dotr_deck_capture_live(dotr_deck_frame_t *out) {
     return dotr_deck_capture_panels(out,NULL);
@@ -80,6 +143,8 @@ static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16
         .deck_cost=SzData_GetDeckCost(d->player,deck), .deck_count=SzData_GetDeckCount(d->player,deck),
         .show_hints=!d->idleTimer, .detail_card=-1, .portrait_row=-1, .pulse=d->wave2>>8,
     };
+    if(deck_bag_total<0) deck_bag_total=SzData_GetBagCountAll(d->player);
+    frame.bag_total=deck_bag_total;
     for(unsigned side = 0; side < 2; ++side) {
         dotr_deck_column_t *column = &frame.columns[side];
         column->visible = side ? d->scroll < 320 : d->scroll > -320 && d->scroll < 640;
@@ -102,9 +167,6 @@ static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16
                    frame.portrait_row!=portraits[0] && frame.portrait_row!=portraits[1])
                     return -ENOENT;
             }
-        } else {
-            if(deck_bag_total<0) deck_bag_total=SzData_GetBagCountAll(d->player);
-            frame.bag_total=deck_bag_total;
         }
         const u16 *list = side ? d->deckList : d->trunkList;
         for(unsigned row = 0; row < DOTR_DECK_ROWS; ++row) {
@@ -121,6 +183,8 @@ static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16
         frame.has_picture = dotr_native_basic_detail_picture(frame.detail_card, d->scroll,
                                                             side, &frame.picture) != 0;
     }
+    int overlay=deck_overlay(&frame,d);
+    if(overlay) return overlay;
     /* The eight entries share scratch with the reward IDs immediately
      * following them. Commit their draw clocks only after all rows validate. */
     _Static_assert(sizeof(Entry_001BA520) * DOTR_DECK_GHOSTS == sizeof(d->pick->pad00),

@@ -113,6 +113,26 @@ int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
     return 0;
 }
 
+/* Deck owns the two ordinary PAL8 banks and PAL4 slots 32/33. The first
+ * seventy cells match DUELFONT; the remaining text is Deck Edit only. */
+static const dotr_model_extent_t deck_font_extent={
+    .logical_bytes=32768,.stored_bytes=32768,
+    .sha256={0x12,0xfd,0x73,0x91,0x28,0x93,0xd4,0xad,0x5d,0x06,0x73,0x6b,0x12,0x37,0x12,0xa7,
+             0x28,0xa9,0xb3,0xfb,0x46,0xe6,0x3c,0x29,0x4d,0xf6,0x86,0x48,0x72,0x9e,0xeb,0x8b}
+};
+
+int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *owner,uint32_t medium) {
+    int rc=dotr_duel_window_media_begin(owner,medium,0);
+    if(rc) return rc;
+    owner->with_panels=true;
+    owner->with_banner_font=true;
+    owner->deck_font=true;
+    owner->digit_bank=32;
+    owner->button_bank=33;
+    memcpy(owner->portrait_rows,practice_portrait_rows,sizeof(owner->portrait_rows));
+    return 0;
+}
+
 int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner) {
     if(!owner || !owner->with_panels)
         return -EINVAL;
@@ -453,7 +473,8 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
             dotr_duel_fx_destination_offsets[member],256,256,PVR_TXR_SURFACE_PAL8BPP,NULL};
     }
     if(owner->with_banner_font && n==banner_font_chunk(owner))
-        return (direct_chunk_t){"/cd/UI/DUELFONT.PVR",&dotr_duel_banner_font_extent,&owner->banner_font,
+        return (direct_chunk_t){owner->deck_font?"/cd/UI/DECKFONT.PVR":"/cd/UI/DUELFONT.PVR",
+            owner->deck_font?&deck_font_extent:&dotr_duel_banner_font_extent,&owner->banner_font,
             DOTR_DUEL_BANNER_FONT_BYTES,0,DOTR_DUEL_BANNER_FONT_WIDTH,DOTR_DUEL_BANNER_FONT_HEIGHT,
             PVR_TXR_SURFACE_PAL4BPP,NULL};
     if(n==DUEL_BASE_FIRST_CHUNK+DUEL_BASE_SURFACE)
@@ -899,6 +920,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_panels = false;
         owner->with_bases = false;
         owner->with_banner_font = false;
+        owner->deck_font = false;
         owner->with_effects = owner->with_clash_atlas = false;
         owner->with_curse = false;
         owner->with_numerals = false;

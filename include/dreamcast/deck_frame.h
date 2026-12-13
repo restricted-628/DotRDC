@@ -31,6 +31,13 @@ typedef struct {
 
 typedef struct {
     dotr_deck_column_t columns[2];
+    /* 10x10 library window, then only the selected detail and modal. */
+    uint8_t digits[3], cells[100];
+    dotr_deck_card_t detail;
+    uint16_t equip[12], abilities;
+    uint8_t equip_count, selection, step, prompt;
+    char password[8];
+    dotr_native_picture_t rewards[3];
     dotr_deck_ghost_t ghosts[DOTR_DECK_GHOSTS];
     dotr_native_picture_t picture;
     uint32_t depth;

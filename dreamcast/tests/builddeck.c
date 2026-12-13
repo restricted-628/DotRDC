@@ -29,10 +29,14 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     return 1;
 }
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int));
+void check_deck_layers(unsigned mode,unsigned page,void (*check)(int));
 void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int));
 #endif
 
 static volatile unsigned cases, failures, first_bad;
+s32 SzGame_GetFrameCount(void) { return 10; }
+static void expect(int ok);
+s32 SzGame_GetMenuNum(s32 item) { (void)item; expect(0); return 0; }
 static void expect(int ok) {
     ++cases;
     if (!ok) { if (!failures) first_bad = cases; ++failures; }
@@ -210,6 +214,34 @@ int main(void) {
             expect(SzData_AddBag2(side,17,4001,42));
             lSzDuel_ReBuildBag();
             expect(!dotr_deck_capture(&frame,false) && frame.bag_total==5);
+            DuelState *s=&duelState.s;
+            s->trunkTop=s->trunkRow=s->deckTop=s->deckRow=0;
+            s->trunkList[0]=42;
+            s->deckList[0]=42;
+            for(unsigned page=0;page<4;++page) {
+                s->sort3=s->sort4=page;
+                s->scroll=320;
+                s->mode=1;
+                check_deck_layers(1,page,expect);
+                s->scroll=-320;
+                s->mode=6;
+                check_deck_layers(6,page,expect);
+            }
+            s->sort3=0;
+            s->scroll=640;
+            s->mode=0;
+            s->digit[0]=76;
+            s->digit[1]=s->digit[2]=9;
+            check_deck_layers(0,0,expect);
+            s->scroll=320;
+            for(unsigned i=0;i<3;++i) s->pick->ids[i]=50+i;
+            for(unsigned i=0;i<8;++i) s->code[i]="az09w3hj"[i];
+            for(unsigned mode=7;mode<=13;++mode) {
+                s->mode=mode;
+                s->sel=mode==8 ? 79 : mode==9 ? 7 : 1;
+                s->step=2;
+                check_deck_layers(mode,0,expect);
+            }
         }
 #endif
     }

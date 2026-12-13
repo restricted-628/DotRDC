@@ -1,4 +1,5 @@
 #include "gallery_bank.h"
+#include "gallery_texture_source.h"
 #include "native_pvr.h"
 #include <stddef.h>
 #include <errno.h>
@@ -209,6 +210,10 @@ int dotr_gallery_bank_retire(dotr_gallery_bank_t *bank) {
         int rc=settle(page);
         if(rc) return rc;
     }
+    if(bank->art.frame) {
+        if(dotr_picture_discard(bank->art.frame)<0) return device_error();
+        bank->art=(dotr_deck_art_t){0};
+    }
     int status=dotr_duel_windows_release(&bank->owner->assets,bank->media.windows.generation);
     if(!status && page && !--page->refs) {
         pvr_txr_surface_release(&page->target);
@@ -245,6 +250,29 @@ int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
     return 0;
 }
 
+int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,dotr_gallery_queue_t *queue,
+                                  dotr_picture_frame_t *cache) {
+    if(!bank || bank->mode!=6 || !queue || !cache) return -EINVAL;
+    dotr_deck_art_t *art=&bank->art;
+    if(art->frame ? art->frame!=cache : cache->count!=0) return -EBUSY;
+    const dotr_deck_frame_t *f=&bank->view.deck;
+    for(unsigned i=0;i<4;++i) {
+        const dotr_native_picture_t *p=i ? &f->rewards[i-1] : &f->picture;
+        if(!p->extent || p->left>=640 || p->left+p->extent<=0 || (art->ready&(1u<<i))) continue;
+        art->frame=cache;
+        int rc=dotr_gallery_bind(queue,cache,p->row,&art->pins[i]);
+        if(rc) return rc;
+        art->ready|=1u<<i;
+    }
+    return 0;
+}
+
+static int layer(const dotr_gallery_bank_t *b,unsigned kind,dotr_field_packet_buffer_t *ui) {
+    if(!b->owner->deck_font) return -ENOENT;
+    return dotr_deck_layer_append(b->media.materials,&b->text,&b->view.deck,&b->art,kind,
+                                  ui->packets,ui->capacity,&ui->bytes);
+}
+
 int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui) {
     if(!bank || bank->mode!=6 || !ui) return -EINVAL;
     const dotr_deck_frame_t *frame=&bank->view.deck;
@@ -252,6 +280,8 @@ int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_b
     int status=dotr_deck_base_append(&bank->colors,frame,&next);
     if(!status)
         status=dotr_deck_title_append(bank->media.materials,frame,next.packets,next.capacity,&next.bytes);
+    if(!status && frame->library) status=layer(bank,DOTR_DECK_LIBRARY,&next);
+    if(!status && frame->scroll>0) status=layer(bank,DOTR_DECK_DETAIL,&next);
     for(unsigned side=0;!status && side<2;++side) {
         status=dotr_deck_chrome_append(bank->media.materials,frame,side,false,
                                        next.packets,next.capacity,&next.bytes);
@@ -262,6 +292,7 @@ int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_b
             status=dotr_deck_chrome_append(bank->media.materials,frame,side,true,
                                            next.packets,next.capacity,&next.bytes);
     }
+    if(!status && frame->scroll<0) status=layer(bank,DOTR_DECK_DETAIL,&next);
     if(!status) ui->bytes=next.bytes;
     return status;
 }
@@ -273,6 +304,7 @@ int dotr_gallery_bank_controls(const dotr_gallery_bank_t *bank, unsigned port,
         return dotr_trade_prompts_append(bank->media.materials,&bank->view.trade,port,
                                           ui->packets,ui->capacity,&ui->bytes);
     if(bank->mode!=6 || port) return -EINVAL;
+    if(bank->view.deck.mode>=7) return layer(bank,DOTR_DECK_DIALOG,ui);
     size_t used=ui->bytes;
     int status=dotr_deck_cursor_append(bank->media.materials,&bank->view.deck,
                                        ui->packets,ui->capacity,&used);
@@ -281,6 +313,16 @@ int dotr_gallery_bank_controls(const dotr_gallery_bank_t *bank, unsigned port,
                                       ui->packets,ui->capacity,&used);
     if(!status) ui->bytes=used;
     return status;
+}
+
+int dotr_gallery_bank_compose(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui) {
+    if(!bank || !bank->owner || !ui || bank->mode!=6) return -EINVAL;
+    dotr_field_packet_buffer_t next=*ui;
+    int rc=dotr_gallery_bank_lists(bank,&next);
+    if(!rc) rc=dotr_gallery_bank_ghosts(bank,&next);
+    if(!rc) rc=dotr_gallery_bank_controls(bank,0,&next);
+    if(!rc) ui->bytes=next.bytes;
+    return rc;
 }
 
 int dotr_gallery_bank_activate(const dotr_gallery_bank_t *bank) {

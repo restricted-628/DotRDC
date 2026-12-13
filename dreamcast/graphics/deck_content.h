@@ -5,6 +5,13 @@
 #include "dreamcast/trade_frame.h"
 #include "duel_window_icon.h"
 #include "duel_player_panel_draw.h"
+#include "picture_draw.h"
+
+typedef struct {
+    dotr_picture_frame_t *frame;
+    dotr_picture_binding_t pins[4]; /* basic detail, then three rewards */
+    unsigned ready;
+} dotr_deck_art_t;
 
 enum { DOTR_DECK_INKS = 3 };
 typedef struct {
@@ -13,6 +20,12 @@ typedef struct {
     unsigned first_bank;
     bool bound;
 } dotr_deck_text_t;
+
+enum { DOTR_DECK_LIBRARY, DOTR_DECK_DETAIL, DOTR_DECK_DIALOG };
+int dotr_deck_layer_append(const dotr_duel_panel_materials_t *materials,
+                           const dotr_deck_text_t *text, const dotr_deck_frame_t *frame,
+                           const dotr_deck_art_t *art, unsigned layer,
+                           void *packets, size_t capacity, size_t *used);
 
 /* Borrow DUELFONT from the window owner. The caller reserves three adjacent
  * PAL4 banks, activates the returned palettes and retains the view and banks

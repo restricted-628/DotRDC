@@ -61,6 +61,7 @@ typedef struct {
     bool positive_numeral_active;
     bool with_bolts, with_hit, slash_palette_active, terrain_palette_active, bolt_palette_active, crush_palette_active;
     unsigned digit_bank, button_bank, base_bank;
+    bool deck_font;
     int16_t portrait_rows[2];
     const dotr_model_extent_t *later_portraits;
     pvr_filter_mode_t base_filter;
@@ -107,6 +108,7 @@ int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
 /* Select banner text before the first poll. It shares the digit palette
  * and stays with the same render-retired window generation. */
 int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner);
+int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *owner, uint32_t medium);
 /* Select staged DUELFX before the first poll. Its two surfaces and palette
  * share the same named reader, staging allocation and render frame loan. */
 int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner);

@@ -93,6 +93,29 @@ volatile unsigned deck_bank_bytes;
 static dotr_duel_window_media_t media;
 static dotr_gallery_bank_t bank;
 static unsigned palette_writes;
+static unsigned unpinned,attempts;
+int pvr_txr_residency_unpin(pvr_txr_residency_t *cache,pvr_txr_residency_handle_t handle) {
+    (void)cache; (void)handle;
+    ++unpinned;
+    return 0;
+}
+uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
+    (void)s;
+    return PVR_TXRFMT_VQ_ENABLE|PVR_TXRFMT_ARGB1555;
+}
+/* Alternate a pending and a ready row, recording which pins survive retry. */
+int dotr_gallery_bind(dotr_gallery_queue_t *queue,dotr_picture_frame_t *frame,
+                      unsigned row,dotr_picture_binding_t *pin) {
+    (void)queue;
+    if(++attempts&1) return -EAGAIN;
+    unsigned i=frame->count;
+    if(i>=4 || row>=871) return -EINVAL;
+    frame->surfaces[i].vram=(pvr_ptr_t)(0xa4100000+i*32768);
+    *pin=frame->held[i]=(dotr_picture_binding_t){.row=row,.session=frame->session,
+        .handle={.slot=i,.generation=1}};
+    frame->count++;
+    return 0;
+}
 void check_gallery_ghosts(dotr_duel_window_media_t *owner, void (*check)(int));
 
 int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint32_t medium,
@@ -172,12 +195,64 @@ static void check_chrome(const dotr_deck_frame_t *frame, void (*check)(int)) {
     }
 }
 
+static _Alignas(32) uint8_t dialog[327680];
+static unsigned long packet_hash(size_t size) {
+    unsigned long sum=0;
+    for(size_t i=0;i<size;i+=4) sum=sum*33+*(const uint32_t *)(dialog+i);
+    return sum;
+}
+void check_deck_layers(unsigned mode,unsigned page,void (*check)(int)) {
+    static dotr_picture_frame_t cache={.state=1,.session=15};
+    dotr_gallery_queue_t queue={0};
+    dotr_field_packet_buffer_t ui={dialog,sizeof(dialog),0};
+    attempts=unpinned=0;
+    check(!dotr_gallery_bank_capture(&bank,6,&media,7,48));
+    const dotr_deck_frame_t *f=&bank.view.deck;
+    check(f->mode==mode && (!f->scroll || f->detail_page==page));
+    if(mode==9) check(f->selection==7 && !memcmp(f->password,"az09w3hj",8));
+    if(mode==8) check(f->step==2 && f->rewards[2].extent==79 && f->rewards[0].extent==128);
+    if(mode==0) check(f->library && f->digits[0]==76 && f->cells[99]==0);
+    int rc;
+    unsigned polls=0;
+    do {
+        rc=dotr_gallery_bank_prepare_art(&bank,&queue,&cache);
+        ++polls;
+    } while(rc==-EAGAIN && polls<6);
+    check(!rc && attempts==cache.count*2 && polls==cache.count+1);
+    if(mode==8) check(cache.count==4);
+    if(cache.count) {
+        ++cache.session;
+        int stale=dotr_gallery_bank_lists(&bank,&ui);
+        if(!stale) stale=dotr_gallery_bank_controls(&bank,0,&ui);
+        check(stale==-ESTALE);
+        --cache.session;
+        ui.bytes=0;
+    }
+    check(!dotr_gallery_bank_lists(&bank,&ui) && ui.bytes);
+    size_t lists=ui.bytes;
+    check(!dotr_gallery_bank_controls(&bank,0,&ui) && (mode<7 || ui.bytes>lists));
+    size_t size=ui.bytes;
+    unsigned long hash=packet_hash(size);
+    if(mode>=7) {
+        ui.bytes=lists;
+        ui.capacity=size-1;
+        ui.bytes=0;
+        check(dotr_gallery_bank_compose(&bank,&ui)==-ENOSPC && !ui.bytes);
+    }
+    ui.bytes=0;
+    ui.capacity=size;
+    check(!dotr_gallery_bank_compose(&bank,&ui) &&
+          ui.bytes==size && packet_hash(size)==hash);
+    check(!dotr_gallery_bank_retire(&bank) && !cache.count && unpinned==polls-1);
+}
+
 static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
     static _Alignas(32) uint8_t span[245760];
     dotr_field_packet_buffer_t ui={span,sizeof(span),0};
     media.assets.medium=7;
     media.assets.phase=1; /* LOADING */
     media.with_banner_font=true;
+    media.deck_font=true;
     media.digit_bank=32;
     media.button_bank=33;
     media.panel_materials.icons=icons;

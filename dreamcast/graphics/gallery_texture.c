@@ -101,9 +101,9 @@ int dotr_picture_begin(dotr_picture_frame_t *frame) {
     return 0;
 }
 
-const pvr_txr_surface_t *dotr_picture_surface(const dotr_picture_frame_t *frame,
-                                              dotr_picture_binding_t binding) {
-    if(frame && frame->state == ISSUING && frame->session == binding.session) {
+static const pvr_txr_surface_t *held_surface(const dotr_picture_frame_t *frame,
+                                              dotr_picture_binding_t binding, unsigned state) {
+    if(frame && frame->state == state && frame->session == binding.session) {
         for(unsigned i = 0; i < frame->count; ++i) {
             const dotr_picture_binding_t *held = &frame->held[i];
             if(held->row == binding.row && held->handle.slot == binding.handle.slot &&
@@ -113,6 +113,16 @@ const pvr_txr_surface_t *dotr_picture_surface(const dotr_picture_frame_t *frame,
     }
     errno = ESTALE;
     return NULL;
+}
+
+const pvr_txr_surface_t *dotr_picture_surface(const dotr_picture_frame_t *frame,
+                                              dotr_picture_binding_t binding) {
+    return held_surface(frame,binding,ISSUING);
+}
+
+const pvr_txr_surface_t *dotr_picture_prepared(const dotr_picture_frame_t *frame,
+                                               dotr_picture_binding_t binding) {
+    return held_surface(frame,binding,PREPARING);
 }
 
 int dotr_picture_finish(dotr_picture_frame_t *frame, pvr_render_ticket_t *ticket) {

@@ -1406,6 +1406,7 @@ static s32 deck_detail_card(const DuelState *state, unsigned side) {
         return state->trunkList[state->trunkTop + state->trunkRow];
 
     s32 card = state->digit[1] + (state->digit[0] + state->digit[2]) * 10;
+    if(card >= 854) return -1;
     s32 count = SzData_GetBagCount(DeckBuildingSide, card, -1);
     s32 seen = SzData_GetLookFlag(DeckBuildingSide, card);
     return count > 0 || seen ? card : -1;
@@ -3159,6 +3160,19 @@ typedef struct State_001BF470 {
 } State_001BF470;
 extern Point_001BF470 D_002C3338[][5];
 extern char gSzDuel_aicolMsg[];
+
+#ifdef DOTR_DREAMCAST
+static unsigned deck_ability_flags(int player,int card) {
+    State_001BF470 state = {0};
+    SzDuel_InitCardInfo(&state,card);
+    state.flag=player;
+    for(unsigned j=0;j<5;++j) state.points[j]=D_002C3338[card][j];
+    unsigned flags=0;
+    for(unsigned i=4;i<17;++i)
+        if(SzDuel_GetUnitLeaderAbility3(&state,i,NULL,1)) flags|=1u<<(i-4);
+    return flags;
+}
+#endif
 
 /* Draws the leader-ability page of the card-detail window. */
 s32 lSzDuel_DrawBuildDeck_Detail_Ability_Pipe(s32 packet, s32 card, s32 left, s32 top, s32 rightSide, s32 color) {

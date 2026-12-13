@@ -37,6 +37,10 @@ int dotr_picture_upload(dotr_picture_frame_t *frame, unsigned row,
 /* The display owner may discard prepared pins until it begins the scene.
  * Begin only after pvr_wait_ready. It owns the sole PVR scene and list calls. */
 int dotr_picture_discard(dotr_picture_frame_t *frame);
+/* Retained UI only: hold all pins until matching completion and last replay.
+ * The display, not this cache, owns begin/finish in that case. */
+const pvr_txr_surface_t *dotr_picture_prepared(const dotr_picture_frame_t *frame,
+                                               dotr_picture_binding_t binding);
 int dotr_picture_begin(dotr_picture_frame_t *frame);
 const pvr_txr_surface_t *dotr_picture_surface(const dotr_picture_frame_t *frame,
                                               dotr_picture_binding_t binding);

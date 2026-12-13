@@ -3,6 +3,7 @@
 
 #include "deck_draw.h"
 #include "duel_window_media.h"
+#include "gallery_queue.h"
 
 /* One zero-initialized cache per gallery owner. Each live, distinct page
  * uses 512 x (64,128,256,512) RGB565 according to the unique visible rows.
@@ -27,6 +28,7 @@ typedef struct {
     dotr_duel_panel_frame_t media;
     dotr_deck_materials_t colors;
     dotr_deck_text_t text;
+    dotr_deck_art_t art;
     dotr_gallery_page_t *page;
     uint8_t tile[DOTR_DECK_GHOSTS];
     union {
@@ -42,9 +44,15 @@ typedef struct {
 int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
                               dotr_duel_window_media_t *owner, uint32_t medium,
                               unsigned first_ink);
-/* Deck list layer only. Other panes/ghosts precede the cursor. For trade
+/* Supply one idle four-slot cache per retained bank, opened once per scene.
+ * Poll after capture with the same queue and cache. Keep both through retirement. */
+int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,dotr_gallery_queue_t *queue,
+                                  dotr_picture_frame_t *cache);
+/* Deck title, library, detail and lists. Ghosts precede cursor/dialogs. For trade
  * call controls once per side, before its detail fade and ready overlay. */
 int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui);
+/* Publish only a complete Deck Edit frame, in authored layer order. */
+int dotr_gallery_bank_compose(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui);
 /* Before beginning display, after preceding palette readers complete. Only
  * a miss needs aligned one-row scratch. Poll the same bank on -EAGAIN.
  * Scratch can be reused on return. Append after detail and before controls. */

@@ -8,7 +8,7 @@ from resident_graphics_data import TABLES as GRAPHICS_TABLES, emit_pointer_table
 from resident_scratch_data import BSS as LIGHT_FOG_BSS
 
 RESIDENT_SOURCES = ("dreamcast/resident_data.py", "dreamcast/resident_graphics_data.py",
-                    "dreamcast/resident_scratch_data.py")
+                    "dreamcast/resident_scratch_data.py", "dreamcast/graphics/tools/cook_deck_font.py")
 
 
 # Window, deck and card drawers refer to particular 10-byte atlas records
@@ -421,6 +421,8 @@ def emit(elf, dest):
                     raise ValueError(f'expected zero-initialized {sym}')
                 lines.extend('.byte '+','.join(map(str,data[i:i+16])) for i in range(0,size,16))
             lines.append(f'.size _{sym},{size}')
+    from graphics.tools.cook_deck_font import emit as emit_deck
+    emit_deck(lines, span)
     emit_pointer_tables(lines, span)
     # Native pointers to the nine model folder formats, including three
     # references to the same monster format. Never store EE addresses here.

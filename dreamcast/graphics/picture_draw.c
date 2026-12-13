@@ -1,5 +1,6 @@
 #include "picture_draw.h"
 #include <errno.h>
+#include <string.h>
 
 typedef struct {
     unsigned split;
@@ -10,8 +11,9 @@ static const picture_span_t spans[] = {
 #include "picture_spans.inc"
 };
 
-int dotr_picture_draw(const dotr_picture_frame_t *frame, dotr_picture_binding_t binding,
-                      const dotr_native_picture_t *picture, bool depth_write) {
+static int emit_picture(const dotr_picture_frame_t *frame, dotr_picture_binding_t binding,
+                        const dotr_native_picture_t *picture, bool depth_write,
+                        uint8_t *packets, size_t capacity, size_t *used) {
     if(!picture || picture->extent > 128 || picture->depth > 0xffffff ||
        (!picture->reveal && picture->extent != 128 && picture->extent != 0)) {
         errno = EINVAL;
@@ -22,7 +24,8 @@ int dotr_picture_draw(const dotr_picture_frame_t *frame, dotr_picture_binding_t 
         errno = ESTALE;
         return -1;
     }
-    const pvr_txr_surface_t *surface = dotr_picture_surface(frame, binding);
+    const pvr_txr_surface_t *surface = packets ? dotr_picture_prepared(frame,binding)
+                                              : dotr_picture_surface(frame,binding);
     if(!surface) return -1;
     pvr_poly_cxt_t context;
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(surface),
@@ -35,13 +38,19 @@ int dotr_picture_draw(const dotr_picture_frame_t *frame, dotr_picture_binding_t 
     context.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     context.depth.write = depth_write ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
 
-    _Alignas(32) pvr_poly_hdr_t header;
+    /* The compiler need not write the unused header words. Retained
+     * packets must not depend on what was on the preparation stack. */
+    _Alignas(32) pvr_poly_hdr_t header = {0};
     pvr_poly_compile(&header, &context);
-    if(pvr_prim(&header, sizeof(header)) < 0) return -1;
-
     const picture_span_t *span = &spans[picture->extent];
     float pos[3] = {0, span->split, picture->extent};
     unsigned intervals = span->split == picture->extent ? 1 : 2;
+    if(packets) {
+        size_t bytes=sizeof(header)+intervals*intervals*4*sizeof(pvr_vertex_t);
+        if(bytes>capacity-*used) { errno=ENOSPC; return -1; }
+        memcpy(packets+*used,&header,sizeof(header));
+        *used+=sizeof(header);
+    } else if(pvr_prim(&header,sizeof(header))<0) return -1;
     const float uv0[2] = {span->start, span->edge};
     const float uv1[2] = {span->middle, span->edge};
     const float z = (picture->depth + 1u) * 0x1p-24f;
@@ -57,8 +66,22 @@ int dotr_picture_draw(const dotr_picture_frame_t *frame, dotr_picture_binding_t 
                     .v = n & 2 ? uv1[y] : uv0[y], .argb = 0xffffffff
                 };
             }
-            if(pvr_prim(corners, sizeof(corners)) < 0) return -1;
+            if(packets) {
+                memcpy(packets+*used,corners,sizeof(corners));
+                *used+=sizeof(corners);
+            } else if(pvr_prim(corners,sizeof(corners))<0) return -1;
         }
     }
     return 0;
+}
+
+int dotr_picture_draw(const dotr_picture_frame_t *frame,dotr_picture_binding_t binding,
+                      const dotr_native_picture_t *picture,bool depth_write) {
+    return emit_picture(frame,binding,picture,depth_write,NULL,0,NULL);
+}
+
+int dotr_picture_append(const dotr_picture_frame_t *frame,dotr_picture_binding_t binding,
+                        const dotr_native_picture_t *picture,void *packets,size_t capacity,size_t *used) {
+    if(!packets || !used || *used>capacity || (((uintptr_t)packets|*used)&31)) return -EINVAL;
+    return emit_picture(frame,binding,picture,false,packets,capacity,used)<0 ? -errno : 0;
 }

@@ -47,6 +47,7 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
 for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src/duel/szduel_board.c \
+    src/duel/szduel_unit.c src/rules/ta_enchant.c \
     src/duel/szduel_state.c src/duel/szduel_trade.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
     case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
@@ -86,7 +87,8 @@ PY
         set -- "$@" -DDECK_CONTENT_CHECK -I"$out" -I"$headers"
         panel="dreamcast/graphics/duel_player_panel_draw.c dreamcast/graphics/practice_lesson.c"
         panel="$panel dreamcast/graphics/gallery_bank.c dreamcast/graphics/duel_window_assets.c"
-        panel="$panel dreamcast/tests/gallery_ghosts.c"
+        panel="$panel dreamcast/tests/gallery_ghosts.c dreamcast/graphics/picture_draw.c"
+        panel="$panel dreamcast/graphics/gallery_texture.c"
         peak='printf "largest catalog row=%u bytes; composed sample=%u bytes\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes'
     fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
@@ -99,12 +101,12 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
-    if test -n "$headers"; then expected=19563; fi
+    if test -n "$headers"; then expected=19695; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \
     "$out"/*.o -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
-    -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0x300000' -ex continue \
     -ex "$peak" -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
 grep -Fx "cases=$expected failures=0 first_bad=0" "$out/run.log"
