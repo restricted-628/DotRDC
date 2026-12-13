@@ -34,24 +34,49 @@ static bool buffers_valid(const dotr_practice_frame_buffers_t *buffers) {
 
 #if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
 extern int SzEffect_IsUse2(int group, int card);
+#endif
 
-static void borrow_effect_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS]) {
+static void borrow_ordered_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS]) {
     dotr_field_packet_buffer_t *opaque = &spans[DOTR_WORLD_OPAQUE];
     dotr_field_packet_buffer_t *field = &spans[DOTR_WORLD_ORDERED_FIELD];
     uint8_t *const opaque_base = opaque->packets;
-    const size_t unused = opaque->capacity - opaque->bytes;
-
-    if(!unused || opaque_base + opaque->capacity != field->packets)
+    if(opaque->bytes >= opaque->capacity || field->bytes > field->capacity)
         return;
-    /* Actor capture is the last opaque writer. The moved field prefix
-     * keeps all existing relative offsets, including the tint holes.
-     * Combined vertex and packet capacity stays the same. */
+    const size_t unused = opaque->capacity - opaque->bytes;
+    if(opaque_base + opaque->capacity != field->packets ||
+       field->capacity > SIZE_MAX - unused)
+        return;
+    /* Actor capture is the last opaque writer. Move only the existing
+     * field prefix before reserving any actor silhouettes. Stage offsets
+     * are relative to this span; the combined TA budget does not change. */
     memmove(opaque_base + opaque->bytes, field->packets, field->bytes);
     field->packets = opaque_base + opaque->bytes;
     field->capacity += unused;
     opaque->capacity = opaque->bytes;
 }
-#endif
+
+static int reserve_actor_tints(dotr_practice_world_frame_t *frame,
+                               const dotr_practice_frame_buffer_t *scratch) {
+    dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
+    frame->actor_offset = field->bytes;
+    size_t total = 0;
+    for(unsigned i = 0; i < frame->actors.count; ++i) {
+        dotr_practice_tint_t *tint = &frame->actor_tint[i];
+        int status = dotr_practice_tint_prepare_actor(tint, &frame->actors.layer[i],
+                                                      scratch->packets, scratch->capacity);
+        if(status < 0)
+            return status;
+        if(tint->bytes > SIZE_MAX - total)
+            return -ENOSPC;
+        total += tint->bytes;
+    }
+    if(total)
+        borrow_ordered_packets(frame->stage.spans);
+    if(field->bytes > field->capacity || total > field->capacity - field->bytes)
+        return -ENOSPC;
+    field->bytes += total;
+    return 0;
+}
 
 int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
                                      const dotr_practice_frame_sources_t *sources,
@@ -119,18 +144,10 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(status < 0)
         return refuse(frame, status);
 
+    status = reserve_actor_tints(frame, &buffers->tint);
+    if(status < 0)
+        return refuse(frame, status);
     dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
-    frame->actor_offset = field->bytes;
-    for(unsigned i = 0; i < frame->actors.count; ++i) {
-        dotr_practice_tint_t *tint = &frame->actor_tint[i];
-        status = dotr_practice_tint_prepare_actor(tint, &frame->actors.layer[i],
-                                                  buffers->tint.packets, buffers->tint.capacity);
-        if(status < 0)
-            return refuse(frame, status);
-        if(tint->bytes > field->capacity - field->bytes)
-            return refuse(frame, -ENOSPC);
-        field->bytes += tint->bytes;
-    }
 
 #if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
     int large = SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500);
@@ -144,7 +161,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     large |= SzEffect_IsUse2(0, 518) | SzEffect_IsUse2(0, 533);
 #endif
     if(large & 1)
-        borrow_effect_packets(frame->stage.spans);
+        borrow_ordered_packets(frame->stage.spans);
 #endif
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
         spans[i] = frame->stage.spans[i];
@@ -236,6 +253,8 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         status = dotr_practice_tint_append(tint, &field);
         if(status < 0)
             return refuse(frame, status);
+        if(field.bytes != frame->actor_offset + tint->bytes)
+            return refuse(frame, -EIO);
         frame->actor_offset = field.bytes;
         ++frame->next_actor_tint;
     }
