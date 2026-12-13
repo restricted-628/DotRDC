@@ -24,6 +24,12 @@ int dotr_practice_actor_bind(dotr_practice_actor_binding_t *out,
                               const dotr_practice_actor_source_t *source,
                               const dotr_model_material_t *materials, size_t material_count);
 
+/* Once, immediately after a successful bind and before scheduling. The
+ * caller owns the writable skeleton and skin exclusively. No pose, track,
+ * material, node or sample order changes. Joint zero remains reserved. */
+int dotr_practice_actor_compact_joints(retained_packed_model_t *packed,
+                                       void *skeleton, void *skin);
+
 /* Once after binding. The mesh owns the returned allocation, shared by
  * both texture variants. NULL keeps native sequential evaluation. */
 retained_skin_run_t *dotr_practice_actor_schedule(retained_packed_model_t *packed);

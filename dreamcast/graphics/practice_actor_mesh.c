@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The two admitted board meshes use a small set of repeated opaque state
+/* The admitted board meshes use a small set of repeated opaque state
  * records. Keep the header pool bounded at admission and index per strip. */
 enum { ACTOR_HEADERS = 32 };
 
@@ -24,7 +24,7 @@ struct dotr_practice_actor_mesh {
     dotr_practice_actor_binding_t packed;
     retained_skin_run_t *skin_runs;
     dotr_practice_model_draw_t draw;
-    dotr_model_material_t material;
+    dotr_model_material_t materials[2];
     float pivot[3];
     _Alignas(32) pvr_poly_hdr_t headers[ACTOR_HEADERS];
 };
@@ -35,8 +35,11 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
     const dotr_practice_span_t *spans = view->body;
     const dotr_practice_span_t bounds = spans[DOTR_ACTOR_BOUNDS];
     const size_t nodes = view->plan->node_count;
+    const size_t material_bytes = spans[DOTR_ACTOR_MATERIAL].bytes;
+    const size_t materials = material_bytes / sizeof(dotr_model_material_record_t);
     if(nodes < 2 || !bounds.data || bounds.bytes != sizeof(float) + nodes * sizeof(dotr_model_node_sphere_t)
-       || spans[DOTR_ACTOR_MATERIAL].bytes != sizeof(dotr_model_material_record_t)
+       || !materials || materials > sizeof(mesh->materials)/sizeof(*mesh->materials)
+       || material_bytes % sizeof(dotr_model_material_record_t)
        || !spans[DOTR_ACTOR_MATERIAL].data)
         return -EBADMSG;
 
@@ -58,7 +61,11 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
         .skin = spans[DOTR_ACTOR_SKIN].data, .skin_bytes = spans[DOTR_ACTOR_SKIN].bytes,
         .bounds = bounds.data, .bounds_bytes = bounds.bytes, .node_count = nodes, .sample_count = samples,
     };
-    result = dotr_practice_actor_bind(&mesh->packed, &source, &mesh->material, 1);
+    result = dotr_practice_actor_bind(&mesh->packed, &source, mesh->materials, materials);
+    if(result < 0)
+        return result;
+    result = dotr_practice_actor_compact_joints(&mesh->packed.topology,
+                                                (void *)source.skeleton, (void *)source.skin);
     if(result < 0)
         return result;
 

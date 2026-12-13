@@ -6,9 +6,10 @@
 
 typedef struct dotr_practice_actor_mesh dotr_practice_actor_mesh_t;
 
-/* Compile the immutable base draw from the current verified asset view.
- * Hold the slot asset lease through mesh close and every frame that can
- * sample the bound surfaces. Failed admission leaves *out untouched. */
+/* The slot must own private writable skeleton and skin spans exclusively.
+ * Compact their joint indices in place before publishing the immutable draw.
+ * Hold all inputs through mesh close and every referencing frame. Failed
+ * admission leaves *out untouched; discard the private spans on failure. */
 int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
                                   const dotr_practice_actor_view_t *view,
                                   const pvr_poly_cxt_t *base);

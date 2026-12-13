@@ -107,6 +107,41 @@ int dotr_practice_actor_bind(dotr_practice_actor_binding_t *out,
     return 0;
 }
 
+int dotr_practice_actor_compact_joints(retained_packed_model_t *packed,
+                                       void *skeleton, void *skin) {
+    if(!packed || !skeleton || !skin || packed->model.nodes != skeleton ||
+       packed->skin != skin || packed->runs)
+        return -EINVAL;
+    /* The verified binding guarantees each influence names an exported
+       joint. Keep numeric order so grouping and evaluation are unchanged. */
+    const size_t count = packed->model.joint_count;
+    if(!count || count > UINT16_MAX + 1u)
+        return -EINVAL;
+    uint16_t *map = calloc(count, sizeof(*map));
+    if(!map)
+        return -ENOMEM;
+    dotr_model_pose_node_t *nodes = skeleton;
+    for(size_t i = 0; i < packed->model.node_count; ++i)
+        map[nodes[i].joint] = 1;
+    map[0] = 0;
+    size_t next = 1;
+    for(size_t i = 1; i < count; ++i)
+        if(map[i])
+            map[i] = next++;
+    for(size_t i = 0; i < packed->model.node_count; ++i)
+        nodes[i].joint = map[nodes[i].joint];
+    uint8_t *cursor = skin;
+    for(size_t i = 0; i < packed->model.sample_count; ++i) {
+        dotr_packed_skin_row_t *row = (void *)cursor;
+        for(size_t j = 0; j < row->count; ++j)
+            row->influences[j].joint = map[row->influences[j].joint];
+        cursor += dotr_packed_skin_row_bytes(row);
+    }
+    packed->model.joint_count = next;
+    free(map);
+    return 0;
+}
+
 #ifdef DOTR_COMPACT_JOINT_SPANS
 #include <dc/pvr_chunk_work.h>
 

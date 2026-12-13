@@ -1,10 +1,12 @@
 /* Exercise the actual packed draw on private, admitted MONSTER rows.
  * Use controlled view-space poses; animation and target timing are separate. */
 #include "practice_actor_binding.h"
+#include "dreamcast/model_material.h"
 #include "retained_skin.h"
 #include "practice_actor_plan.inc"
 
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,7 +84,9 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
         .joint_bytes = a->model.joint_count * sizeof(dotr_model_point_joint_t),
         .vertex_capacity = n,
     };
-    w.joint_storage = malloc(w.joint_bytes);
+    const size_t sizes[2] = {w.joint_bytes, 132 * sizeof(dotr_model_point_joint_t)};
+    void *buffers[2] = {malloc(sizes[0]), malloc(sizes[1])};
+    assert(buffers[0] && buffers[1]);
     dotr_model_vertex_t *v = calloc(2*n, sizeof(*v));
     bool *ok = calloc(2*n, sizeof(*ok));
     for(unsigned m = 0; m < 6; ++m) {
@@ -104,8 +108,12 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
         };
         dotr_model_draw_plan_t plan[2];
         for(unsigned k = 0; k < 2; ++k) {
+            w.joint_storage = buffers[k];
+            w.joint_bytes = sizes[k];
             w.vertices = v + k*n;
             w.accepted = ok + k*n;
+            if(k && m >= 4 && a->model.joint_count > 132)
+                assert(retained_model_project_packed(a, &instance, &w, &plan[k]) == -ENOSPC);
             assert(retained_model_project_packed(k ? b : a, &instance, &w, &plan[k]) == 0);
         }
         assert(plan[0].method == plan[1].method && plan[0].projection == plan[1].projection);
@@ -119,7 +127,8 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
     free(v);
     free(ok);
     free(w.pose);
-    free(w.joint_storage);
+    free(buffers[0]);
+    free(buffers[1]);
 }
 
 int main(int argc, char **argv) {
@@ -127,6 +136,7 @@ int main(int argc, char **argv) {
     FILE *file = fopen(argv[1], "rb");
     assert(file);
     size_t plans = sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans);
+    size_t max_before = 0, max_after = 0;
     for(size_t i = 0; i < plans; ++i) {
         const dotr_practice_actor_plan_t *p = &dotr_actor_plans[i];
         dotr_practice_actor_source_t src = {.node_count = p->node_count};
@@ -143,9 +153,27 @@ int main(int argc, char **argv) {
             off += dotr_packed_skin_row_bytes(row);
         }
         dotr_practice_actor_binding_t binding;
-        const dotr_model_material_t mat = {{15, 12, 8}, {1, 1, 1}, {255, 255, 255}, 255};
-        assert(!dotr_practice_actor_bind(&binding, &src, &mat, 1));
-        retained_packed_model_t sorted = binding.topology;
+        const dotr_model_material_t mat[] = {
+            {{15, 12, 8}, {1, 1, 1}, {255, 255, 255}, 255},
+            {{32, 16, 4}, {2, 1, 1}, {200, 200, 200}, 170},
+        };
+        size_t bytes = dotr_actor_extents[p->body[DOTR_ACTOR_MATERIAL]].logical_bytes;
+        size_t materials = bytes / sizeof(dotr_model_material_record_t);
+        assert(bytes == materials * sizeof(dotr_model_material_record_t) && materials <= 2);
+        assert(!dotr_practice_actor_bind(&binding, &src, mat, materials));
+        dotr_practice_actor_source_t copy = src;
+        copy.skeleton = memcpy(malloc(src.skeleton_bytes), src.skeleton, src.skeleton_bytes);
+        copy.skin = memcpy(malloc(src.skin_bytes), src.skin, src.skin_bytes);
+        dotr_practice_actor_binding_t dense;
+        assert(!dotr_practice_actor_bind(&dense, &copy, mat, materials));
+        retained_packed_model_t sorted = dense.topology;
+        assert(dotr_practice_actor_compact_joints(&sorted, (void *)src.skeleton, (void *)copy.skin) < 0);
+        assert(!dotr_practice_actor_compact_joints(&sorted, (void *)copy.skeleton, (void *)copy.skin));
+        assert(!dotr_practice_actor_bind(&dense, &copy, mat, materials));
+        assert(dense.topology.model.joint_count == sorted.model.joint_count);
+        assert(sorted.model.joint_count <= 132 && sorted.model.node_count <= 132 && src.sample_count <= 7040);
+        if(binding.topology.model.joint_count > max_before) max_before = binding.topology.model.joint_count;
+        if(sorted.model.joint_count > max_after) max_after = sorted.model.joint_count;
         retained_skin_run_t *runs = dotr_practice_actor_schedule(&sorted);
         scheduled += runs != NULL;
         plan_bytes += sorted.run_count * sizeof(*runs);
@@ -156,11 +184,14 @@ int main(int argc, char **argv) {
             printf("%zu plans: %zu grouped, %zu run bytes; %zu accepted %zu rejected; modeled loads %zu -> %zu, hits %zu -> %zu\n",
                    i+1, scheduled, plan_bytes, accepted, rejected, loads[0], loads[1], hits[0], hits[1]);
         free(runs);
+        free((void *)copy.skin);
+        free((void *)copy.skeleton);
         free(offsets);
         free((void *)src.skeleton);
         free((void *)src.skin);
         if(!p->inline_bounds) free((void *)src.bounds);
     }
     fclose(file);
+    printf("largest joint table %zu -> %zu (game capacity 132)\n", max_before, max_after);
     assert(scheduled && accepted && rejected && loads[1] < loads[0] && hits[1] > hits[0]);
 }
