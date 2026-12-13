@@ -38,7 +38,7 @@ The compact check, save, load, trade and custom-duel jobs poll VMUFS on A1 or B1
 
 Native frames use the game snapshots for title, loading and dialogs and the native fade layer. The legacy mode, event, title and fade packet writers are available only to the original build and explicit `DOTR_DC_LEGACY_SCREEN_TEST` comparisons. Event setup and teardown remain game-owned. The castle packet comparison is not a native mode-12 renderer.
 
-The native opening captures stone transforms and animated face parts without issuing GS commands. The original face writer, `TkCamp_Draw` dispatcher and model GS texture uploads are comparison-only on Dreamcast. The RH2 registry and loose model texture reads validate descriptor spans before relocation, and a pack must pass in full before its first child is published. Embedded model textures still use the original binder.
+The native opening captures stone transforms and animated face parts without issuing GS commands. The original face writer, `TkCamp_Draw` dispatcher and model GS texture uploads are comparison-only on Dreamcast. Loose and packed RH0 reads bound relocation entries, texture rows and motion channels before binding. A merged model ends at the next member offset, not the allocation end. Embedded RH2 textures use the same CPU relocation as the texture registry. These checks cover the original game catalogue, not arbitrary model formats.
 
 The practice board, wall, cursor, leader-base, card, panel and join layers use retained captures. The old stage, card-session, dialog and join dispatchers are comparison-only. Native card setup resets the draw priority and clears only bit 5 of the card state byte. The campaign starter records its three cards before advancing the slide; the native build does not open a card render target.
 
@@ -54,10 +54,12 @@ The practice board, wall, cursor, leader-base, card, panel and join layers use r
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
 - **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. Removing unused writers does not install complete map, map editor, custom duel, trade or full battle renderers.
-- **Native providers with historical names:** `g.c` uses the SH4ZAM vector provider, `sd.c` enters native sound initialization, and `sd_queue.c` reads to the caller through the sound queue. In `szmodel.c`, `RhText_BindAddress` relocates CPU descriptors; it does not upload to GS. Embedded model texture bounds still need separate verification.
+- **Native providers with historical names:** `g.c` uses the SH4ZAM vector provider, `sd.c` enters native sound initialization, and `sd_queue.c` reads to the caller through the sound queue.
 - **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 
 ## Checks
+
+Run `python3 -B dreamcast/tests/check_model_spans.py <NTSC-U ISO>` for the 297 scene/leader and 683 monster members. Run `sh dreamcast/tests/check_model_startup.sh <NTSC-U ELF> sh-elf-gcc '' <NTSC-U ISO>` for the real merged pair, load requests and motion callbacks under SH simulation.
 
 Run `sh dreamcast/tests/check_campaign_map.sh <NTSC-U ELF>` to compare native and original model order, transforms and travel state over five destinations. It uses controlled math, effect and leader endpoints, not a rendered frame.
 

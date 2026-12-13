@@ -219,6 +219,12 @@ static s32 observe_member(s32 slot,void *data) {
     *(void **)(obj+0x13c)=(u8 *)data+16;
     return 1;
 }
+static void make_member(u32 *h) {
+    __builtin_memset(h, 0, 192);
+    h[0]=0x304852; h[2]=h[3]=192;
+    h[4]=112; h[5]=64; h[20]=176; h[21]=16;
+    h[44]=0xffffffffu;
+}
 static void check_shared_read(void) {
     static u8 obj[2][0x210] __attribute__((aligned(16)));
     u32 req[9]={0};
@@ -233,12 +239,12 @@ static void check_shared_read(void) {
     if(!merge_data) { merge_test=0; return; }
     __builtin_memset(merge_data,0,28672);
     for(unsigned i=0;i<2;i++) {
-        *(u32 *)(merge_data+(i?14016:0))=0x304852;
+        make_member((u32 *)(merge_data+(i?14016:0)));
         modelSlots[34+i]=(void *)obj[i];
         *(s32 *)(obj[i]+0x1ec)=-1;
         obj[i][0x20c]=9; /* Pending, prior ownership bit set. */
     }
-    req[3]=0x80000000u; req[4]=28672; req[5]=(u32)merge_data; req[7]=36;
+    req[3]=0x80000000u; req[2]=req[4]=28672; req[5]=(u32)merge_data; req[7]=36;
     dotr_model_merge_finish(req,0,observe_member);
     check(!merge_binds && req[5]==(u32)merge_data && !merge_frees &&
           !(obj[0][0x20c]&8) && !(obj[1][0x20c]&8));
@@ -316,17 +322,17 @@ int main(void) {
 #endif
     /* Same callback body as production; do not call the model relocator
      * on this synthetic header. Check exactly who retires a rejected read. */
-    u32 r[9]={0}; r[3]=0x80000000; r[2]=r[4]=0x54;
+    u32 r[9]={0}; r[3]=0x80000000; r[2]=r[4]=192;
     u32 *h=(u32 *)SzMem_Alloc(0x210); check(h!=NULL);
     if(!h) return 1;
-    r[5]=(u32)h; h[0]=0x304852;
+    r[5]=(u32)h; make_member(h);
     check(dotr_model_accept_pack(r,1,1) && r[5]==(u32)h);
     check(!dotr_model_accept_pack(r,0,1) && r[5]==(u32)h);
     r[3]=0;h[0]=0;
     check(!dotr_model_accept_pack(r,1,1) && r[5]==(u32)h);
-    h[0]=0x304852;r[4]=0x53;
+    h[0]=0x304852;r[4]=191;
     check(!dotr_model_accept_pack(r,1,1) && r[5]==(u32)h);
-    r[3]=0x80000000;r[4]=0x54;
+    r[3]=0x80000000;r[4]=192;
     check(!dotr_model_accept_pack(r,1,0) && !r[5]);
     check(!dotr_model_accept_pack(r,1,1) && !r[5]);
 #ifndef DOTR_MODEL_DISC

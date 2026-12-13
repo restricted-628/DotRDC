@@ -1,3 +1,5 @@
+#include "model_span_dc.h"
+
 /* The SzFile queue has settled I/O before handing this record to the
  * callback. On I/O failure the queue still owns its allocation; on success
  * the consumer must either keep it or free it before requesting fallback. */
@@ -17,8 +19,7 @@ static inline int dotr_model_accept_pack(void *request, int io_ok, int owner) {
     u32 *r = request;
     u32 *header = (void *)r[5];
     if (!io_ok) return 0;
-    if (owner && header && !((u32)header & 3) && dotr_model_read_span(r) >= 0x54 &&
-        header[0] == 0x304852) return 1;
+    if (owner && model_pack_span(header, dotr_model_read_span(r))) return 1;
     dotr_model_discard_payload(r);
     return 0;
 }

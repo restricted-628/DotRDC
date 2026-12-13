@@ -22,17 +22,6 @@ static int model_file_name(char *path, unsigned capacity, int kind, int number, 
     return 1;
 }
 
-/* A loose RH0 stores the basename inside the 16 bytes later reused for
- * pointers. Capture it before clearing the row. No EE formatter or packed
- * pointer/index: each callback receives the exact address of its own row. */
-static int model_texture_rows(const u32 *body, unsigned bytes) {
-    if (!body || ((u32)body & 3) || bytes < 0x54 || body[0] != 0x304852) return 0;
-    unsigned at = body[14], size = body[15];
-    if (!size) return 1;
-    if (at < 0x54 || (at & 3) || at > bytes || size < 16 || size > bytes - at) return 0;
-    return body[at / 4] <= (size - 16) / 16;
-}
-
 static void queue_model_motions(int slot, int kind, int number, unsigned count) {
     char path[64];
     unsigned dir = model_folder(path, sizeof(path), kind, number);

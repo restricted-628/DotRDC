@@ -12,7 +12,6 @@
 #include "dreamcast/model_frame.h"
 #include "dreamcast/practice_model_groups.h"
 #include "model_pack_dc.h"
-#include "render/rh2_span.h"
 #include "dreamcast/title_rose.h"
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/title_state.h"
@@ -742,7 +741,7 @@ static void merge_detach(int slot) {
  * the exact member addresses without interpreting a synthetic RH0. */
 void dotr_model_merge_finish(void *request, int ok, s32 (*bind)(s32, void *)) {
     u32 *record = request;
-    unsigned row = record[7], len = record[4] & 0x7fffffffu;
+    unsigned row = record[7], len = dotr_model_read_span(record);
     u8 *data = (void *)record[5];
     extern s32 modelFileOffsets[];
     struct DotrMergeOwner *owner = NULL;
@@ -768,8 +767,11 @@ void dotr_model_merge_finish(void *request, int ok, s32 (*bind)(s32, void *)) {
         if (!owner || merge_slot_owner[slot] || (unsigned)p->kind >= 9 ||
             p->number >= gSzModel_awIgnore[(int)p->kind] || j >= D_00292DE0.v[row])
             continue;
-        u8 *member = data+D_00292E80.v[row][j];
-        if (*(u32 *)member != 0x304852) continue;
+        unsigned start = D_00292E80.v[row][j];
+        unsigned end = j + 1 < D_00292DE0.v[row] ? (unsigned)D_00292E80.v[row][j+1] : len;
+        if (start >= end || end > len) continue;
+        u8 *member = data + start;
+        if (!model_pack_span((const u32 *)member, end - start)) continue;
         lSzModel_Clean(slot);
         p->bits.bit_0 = 0; /* Never individually free an interior pointer. */
         merge_slot_owner[slot] = owner;
@@ -1554,11 +1556,18 @@ s32 SzModel_BindTextureFile(s32 index) {
     entry = (Entry_001E8FA0 *)(table + 0x10);
     for (; i < count; i++, entry++) {
         if (entry->data != 0) {
+#ifdef DOTR_DREAMCAST
+            /* This member passed model_pack_span before any relocation. */
+            entry->data = (u32)base + (u32)entry->data;
+            rh2_bind_validated((u32 *)entry->data);
+            if (entry->additional) entry->additional = (u32)base + (u32)entry->additional;
+#else
             entry->data = *(s32 *)&obj->pad040[0xF8] + entry->data;
             RhText_BindAddress(entry->data);
             if (entry->additional != 0) {
                 entry->additional = *(s32 *)&obj->pad040[0xF8] + entry->additional;
             }
+#endif
             entry->resolved = 0;
         }
     }
@@ -5217,7 +5226,7 @@ void lSzModel_LoadModelCB(void *request, s32 ok) {
     index = ((Request_001F01A0 *)request)->index;
 #ifdef DOTR_DREAMCAST
     obj = (unsigned)index < 84 ? (Fields_001F01A0 *)modelSlots[index] : NULL;
-    if (ok && (!obj || !model_texture_rows(((u32 **)request)[5], dotr_model_read_span(request)))) {
+    if (ok && (!obj || !model_body_span(((u32 **)request)[5], dotr_model_read_span(request), 0))) {
         dotr_model_discard_payload(request);
         ok = 0;
     }
@@ -5408,7 +5417,11 @@ s32 lSzModel_BindModelByAddr(s32 index, void *address) {
         *(u8 **)((u8 *)obj + 0x164) = NULL;
     }
     if (*(s32 *)(*(u8 **)&obj->pad040[0xF8] + 4) & 0x200) {
+#ifdef DOTR_DREAMCAST
+        rh2_bind_validated((u32 *)motionData);
+#else
         RhText_BindAddress((s32) motionData);
+#endif
         *(u8 **)((u8 *)obj + 0x140) = motionData;
         motionData += *(s32 *)(motionData + 8);
     } else {
@@ -5424,7 +5437,11 @@ s32 lSzModel_BindModelByAddr(s32 index, void *address) {
     cur = obj;
     do {
         if (*(s32 *)(*(u8 **)&obj->pad040[0xF8] + 4) & (1 << (i + 0xB))) {
+#ifdef DOTR_DREAMCAST
+            rh2_bind_validated((u32 *)motionData);
+#else
             RhText_BindAddress((s32) motionData);
+#endif
             *(u8 **)((u8 *)cur + 0x144) = motionData;
             motionData += *(s32 *)(motionData + 8);
         } else {
@@ -5488,6 +5505,14 @@ void lSzModel_LoadMotionCB(void *request, s32 ok) {
     v = a->f1C;
     idx = v >> 8;
     sub = v & 0xFF;
+#ifdef DOTR_DREAMCAST
+    if (!ok) return; /* Failed transfer: the queue still owns the payload. */
+    if ((unsigned)idx >= 84 || sub >= 8 || !modelSlots[idx] ||
+        !model_motion_span((const u32 *)a->f14, dotr_model_read_span(request))) {
+        dotr_model_discard_payload(request);
+        return;
+    }
+#endif
     if (idx < 0 || idx >= 0x54) {
         return;
     }
