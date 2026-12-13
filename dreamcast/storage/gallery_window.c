@@ -8,18 +8,31 @@ _Static_assert(DOTR_GALLERY_WINDOW_COUNT == 2, "two-window replacement order");
 
 enum { invalid_window = 1u << DOTR_GALLERY_WINDOW_ROWS };
 
-static uint32_t row_crc32(const uint8_t *row) {
+static inline uint32_t crc_byte(uint32_t crc, uint8_t byte) {
     static const uint32_t nibble[16] = {
         0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac,
         0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c,
         0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c,
         0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c,
     };
+    crc ^= byte;
+    crc = (crc >> 4) ^ nibble[crc & 15];
+    return (crc >> 4) ^ nibble[crc & 15];
+}
+
+static uint32_t row_crc32(const uint8_t *row) {
     uint32_t crc = UINT32_MAX;
-    for(unsigned i = 0; i < DOTR_GALLERY_ROW_BYTES; ++i) {
-        crc ^= row[i];
-        crc = (crc >> 4) ^ nibble[crc & 15];
-        crc = (crc >> 4) ^ nibble[crc & 15];
+    for(unsigned i = 0; i < DOTR_GALLERY_ROW_BYTES; ++i)
+        crc = crc_byte(crc, row[i]);
+    return ~crc;
+}
+
+uint32_t dotr_gallery_vram_crc32(const volatile uint32_t *row) {
+    uint32_t crc = UINT32_MAX;
+    for(unsigned i = 0; i < DOTR_GALLERY_ROW_BYTES / sizeof(*row); ++i) {
+        uint32_t word = row[i];
+        for(unsigned j = 0; j < 4; ++j, word >>= 8)
+            crc = crc_byte(crc, word);
     }
     return ~crc;
 }

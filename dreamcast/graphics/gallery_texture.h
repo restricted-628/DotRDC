@@ -2,6 +2,7 @@
 #define DOTR_GRAPHICS_GALLERY_TEXTURE_H
 
 #include <dc/pvr.h>
+#include "../storage/vram_read.h"
 
 /* Serialized display-owner context. Zero initialize, and keep at its address
  * through close. Only the prepared NTSC-U picture pack uses this cache. */
@@ -18,6 +19,8 @@ typedef struct {
     pvr_txr_residency_slot_t slots[DOTR_PICTURE_MAX_SLOTS];
     pvr_txr_surface_t surfaces[DOTR_PICTURE_MAX_SLOTS];
     dotr_picture_binding_t held[DOTR_PICTURE_MAX_SLOTS];
+    dotr_picture_binding_t pending;
+    dotr_vram_read_t read;
     unsigned count, state;
     uint64_t session;
     pvr_render_ticket_t ticket;
@@ -34,6 +37,12 @@ int dotr_picture_acquire(dotr_picture_frame_t *frame, unsigned row,
 int dotr_picture_upload(dotr_picture_frame_t *frame, unsigned row,
                         const void *aligned_source, size_t bytes,
                         dotr_picture_binding_t *binding);
+/* Deck art is already hardware VQ. Retry the same row on -EAGAIN; on
+ * shutdown drain its writer before discarding any prepared frame pins.
+ * Unlike the PVR wrappers these return negative errno directly. */
+int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
+                      const uint32_t *checksums, dotr_picture_binding_t *binding);
+int dotr_picture_cancel(dotr_picture_frame_t *frame);
 /* The display owner may discard prepared pins until it begins the scene.
  * Begin only after pvr_wait_ready. It owns the sole PVR scene and list calls. */
 int dotr_picture_discard(dotr_picture_frame_t *frame);

@@ -47,7 +47,12 @@ int dotr_duel_window_media_poll(dotr_duel_window_media_t *w,uint32_t m,dotr_mode
     return ++polls==1 ? -EAGAIN : 0;
 }
 int dotr_duel_window_media_close(dotr_duel_window_media_t *w) { w->medium=0; return 0; }
-int dotr_gallery_queue_cancel(dotr_gallery_queue_t *q) { (void)q; CHECK(0); return -1; }
+static unsigned draining;
+int dotr_picture_cancel(dotr_picture_frame_t *p) {
+    CHECK(p==&scene->pending->pictures);
+    if(draining) { --draining; return -EAGAIN; }
+    return 0;
+}
 int dotr_picture_open_count(dotr_picture_frame_t *p,unsigned n) {
     CHECK(n==4 && !p->state); p->state=1; return 0;
 }
@@ -62,8 +67,8 @@ int dotr_gallery_bank_freeze_deck(dotr_gallery_bank_t *b,dotr_duel_window_media_
     ++ticks;
     return 0;
 }
-int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *b,dotr_gallery_queue_t *q,dotr_picture_frame_t *p) {
-    CHECK(b->owner && q->cache && p->state);
+int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *b,const uint32_t *crc,dotr_picture_frame_t *p) {
+    CHECK(b->owner && crc==gallery_native_crc32 && p->state);
     if(art_delay) { --art_delay; return -EAGAIN; }
     return 0;
 }
@@ -118,6 +123,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verifier) {
 int main(void) {
     const void *a=NULL,*b=NULL,*c=NULL;
     CHECK(!dotr_deck_enter() && driver && !driver->accepts(6));
+    CHECK(used==((sizeof(scene_t)+31u)&~31u));
     CHECK(dotr_deck_poll()==-EAGAIN && !driver->accepts(6));
     CHECK(!dotr_deck_poll() && driver->accepts(6) && !driver->accepts(8));
     desired=2;
@@ -145,8 +151,13 @@ int main(void) {
     driver->release(c);
     CHECK(!dotr_deck_leave() && !driver && released==2);
     CHECK(!dotr_deck_enter() && !dotr_deck_poll());
+    art_delay=draining=1;
+    CHECK(driver->prepare(6)==-EAGAIN && driver->prepare(6)==-EAGAIN);
+    CHECK(dotr_deck_leave()==-EAGAIN && scene->pending->bank.owner && allocated==released+1);
+    CHECK(!dotr_deck_leave() && !driver && allocated==released);
+    CHECK(!dotr_deck_enter() && !dotr_deck_poll());
     damage=1;
-    CHECK(driver->prepare(6)==-EAGAIN && driver->prepare(6)==-EBADMSG && ticks==5);
+    CHECK(driver->prepare(6)==-EAGAIN && driver->prepare(6)==-EBADMSG && ticks==6);
     CHECK(!dotr_deck_leave() && allocated==released);
     CHECK(!dotr_deck_enter() && !dotr_deck_poll());
     CHECK(driver->prepare(6)==-EAGAIN);

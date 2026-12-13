@@ -54,6 +54,9 @@ typedef struct {
     dotr_gallery_lease_t leases[DOTR_GALLERY_LEASE_COUNT];
 } dotr_gallery_cache_t;
 
+/* One retired, aligned PICTURE.VQ row, read as little-endian VRAM words. */
+uint32_t dotr_gallery_vram_crc32(const volatile uint32_t *row);
+
 /* Use one serialized game-thread owner and an immutable, retained PICTURE.MRG
  * source. Zero-initialize the cache before its first open. Close it after
  * its reads and leases retire. Reopen preserves the ticket sequence. */

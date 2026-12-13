@@ -104,9 +104,9 @@ uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
     return PVR_TXRFMT_VQ_ENABLE|PVR_TXRFMT_ARGB1555;
 }
 /* Alternate a pending and a ready row, recording which pins survive retry. */
-int dotr_gallery_bind(dotr_gallery_queue_t *queue,dotr_picture_frame_t *frame,
-                      unsigned row,dotr_picture_binding_t *pin) {
-    (void)queue;
+int __wrap_dotr_picture_read(dotr_picture_frame_t *frame,unsigned row,
+                             const uint32_t *checksums,dotr_picture_binding_t *pin) {
+    (void)checksums;
     if(++attempts&1) return -EAGAIN;
     unsigned i=frame->count;
     if(i>=4 || row>=871) return -EINVAL;
@@ -203,7 +203,7 @@ static unsigned long packet_hash(size_t size) {
 }
 void check_deck_layers(unsigned mode,unsigned page,void (*check)(int)) {
     static dotr_picture_frame_t cache={.state=1,.session=15};
-    dotr_gallery_queue_t queue={0};
+    static const uint32_t checksums[DOTR_PICTURE_COUNT];
     dotr_field_packet_buffer_t ui={dialog,sizeof(dialog),0};
     attempts=unpinned=0;
     check(!dotr_gallery_bank_capture(&bank,6,&media,7,48));
@@ -215,7 +215,7 @@ void check_deck_layers(unsigned mode,unsigned page,void (*check)(int)) {
     int rc;
     unsigned polls=0;
     do {
-        rc=dotr_gallery_bank_prepare_art(&bank,&queue,&cache);
+        rc=dotr_gallery_bank_prepare_art(&bank,checksums,&cache);
         ++polls;
     } while(rc==-EAGAIN && polls<6);
     check(!rc && attempts==cache.count*2 && polls==cache.count+1);

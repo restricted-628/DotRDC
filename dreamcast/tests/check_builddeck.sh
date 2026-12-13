@@ -104,7 +104,7 @@ PY
     if test -n "$headers"; then expected=19695; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
-"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput,--wrap=dotr_picture_read \
     "$out"/*.o -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0x300000' -ex continue \

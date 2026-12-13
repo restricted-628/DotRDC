@@ -1,7 +1,8 @@
-/* Deck Edit owns one media queue and three independent replay generations.
+/* Deck Edit owns three independent replay generations.
  * Only prepare may advance game draw clocks. Replay submits frozen UI only. */
 #include "dreamcast/deck_entry.h"
 #include "gallery_bank.h"
+#include "gallery_window.h"
 #include "native_world.h"
 #include "ready_texture_read.h"
 #include "viewer_world.h"
@@ -34,14 +35,13 @@ typedef struct {
 
 typedef struct {
     dotr_duel_window_media_t windows;
-    dotr_gallery_queue_t queue;
     dotr_gallery_flight_cache_t flights;
     dotr_vram_read_t read;
     portrait_t portraits[BANKS];
     frame_t frames[BANKS], *pending;
     uint32_t epoch;
     int fault;
-    bool ready,closing,cancelling;
+    bool ready,closing;
 } scene_t;
 
 static scene_t *scene;
@@ -144,7 +144,7 @@ static int prepare(int mode) {
         if(rc) return rc;
     }
     if((rc=prepare_portrait(f))) return rc;
-    if((rc=dotr_gallery_bank_prepare_art(&f->bank,&scene->queue,&f->pictures))) return rc;
+    if((rc=dotr_gallery_bank_prepare_art(&f->bank,gallery_native_crc32,&f->pictures))) return rc;
     pvr_render_ticket_t prior;
     if((rc=dotr_native_world_preceding_ticket(&prior))) return rc;
     if(prior.id) {
@@ -229,17 +229,10 @@ static void release(const void *frame) {
 static int close_scene(void) {
     if(!scene) return 0;
     scene->closing=true;
-    if(scene->queue.file_ticket) {
-        if(!scene->cancelling) {
-            int rc=dotr_gallery_queue_cancel(&scene->queue);
-            if(rc && rc!=-EALREADY) return rc;
-            scene->cancelling=true;
-        }
-        return -EAGAIN;
-    }
     int rc=dotr_ready_texture_drain(&scene->read);
     if(rc) return rc;
     if(scene->pending) {
+        if((rc=dotr_picture_cancel(&scene->pending->pictures))) return rc;
         if((rc=retire(scene->pending))) return rc;
         scene->pending=NULL;
     }
@@ -254,11 +247,6 @@ static int close_scene(void) {
         f->packets=NULL;
     }
     if(scene->windows.medium && (rc=dotr_duel_window_media_close(&scene->windows))) return rc;
-    if(scene->queue.cache) {
-        if((rc=dotr_gallery_close(scene->queue.cache))) return rc;
-        free(scene->queue.cache);
-        scene->queue.cache=NULL;
-    }
     if(listener>=0 && cdrom_media_event_handler_remove(listener)<0) return failed();
     listener=-1;
     for(int i=0;i<BANKS;++i)
@@ -280,21 +268,12 @@ int dotr_deck_enter(void) {
     scene_t *next=aligned_alloc(32,(sizeof(*next)+31u)&~(size_t)31);
     if(!next) return -ENOMEM;
     memset(next,0,sizeof(*next));
-    dotr_gallery_cache_t *cache=aligned_alloc(32,sizeof(*cache));
-    if(!cache) { free(next); return -ENOMEM; }
-    memset(cache,0,sizeof(*cache));
-    rc=dotr_gallery_init_native_queued(cache,DOTR_GALLERY_FILE_BYTES,
-                                       gallery_native_crc32,DOTR_GALLERY_ROWS);
-    if(rc) { free(cache); free(next); return rc; }
     listener=cdrom_media_event_handler_add(changed,NULL);
     if(listener<0) {
         rc=failed();
-        dotr_gallery_close(cache);
-        free(cache);
         free(next);
         return rc;
     }
-    next->queue.cache=cache;
     next->epoch=medium();
     scene=next;
     return 0;

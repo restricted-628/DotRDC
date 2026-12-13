@@ -1,9 +1,13 @@
 #include "gallery_texture.h"
+#include "../storage/gallery_window.h"
 
 #include <errno.h>
 
 
-enum picture_state { CLOSED, PREPARING, ISSUING, SUBMITTED, UNKNOWN };
+enum picture_state { CLOSED, PREPARING, ISSUING, SUBMITTED, UNKNOWN, READING };
+
+_Static_assert((unsigned)DOTR_PICTURE_COUNT == DOTR_GALLERY_ROWS &&
+               (unsigned)DOTR_PICTURE_BYTES == DOTR_GALLERY_ROW_BYTES, "native picture extent");
 
 static int fail(int error) {
     errno = error;
@@ -75,6 +79,67 @@ int dotr_picture_upload(dotr_picture_frame_t *frame, unsigned row,
     frame->held[frame->count++] = next;
     *binding = next;
     return 0;
+}
+
+static int abort_read(dotr_picture_frame_t *frame, int error) {
+    if(pvr_txr_residency_abort(&frame->cache, frame->pending.handle) < 0) {
+        frame->state = UNKNOWN;
+        return -EIO;
+    }
+    frame->state = PREPARING;
+    return error;
+}
+
+int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
+                      const uint32_t *checksums, dotr_picture_binding_t *binding) {
+    if(!frame || !checksums || !binding || row >= DOTR_PICTURE_COUNT)
+        return -EINVAL;
+    if(frame->state != READING) {
+        if(!dotr_picture_acquire(frame, row, binding))
+            return 0;
+        if(errno != ENOENT)
+            return -errno;
+        pvr_txr_surface_t *surface;
+        frame->pending = (dotr_picture_binding_t){.row = row, .session = frame->session};
+        if(pvr_txr_residency_reserve(&frame->cache, row, &frame->pending.handle, &surface) < 0)
+            return -errno;
+        if(surface->byte_size != DOTR_PICTURE_BYTES)
+            return abort_read(frame, -ERANGE);
+        int rc = dotr_vram_read_range_begin(&frame->read, "/cd/DATA/PICTURE.VQ",
+                                           DOTR_GALLERY_FILE_BYTES, row * DOTR_PICTURE_BYTES,
+                                           surface->vram, DOTR_PICTURE_BYTES, surface->capacity);
+        if(rc < 0)
+            return abort_read(frame, rc == -EBUSY ? -EAGAIN : rc);
+        frame->state = READING;
+        return -EAGAIN;
+    }
+    if(frame->pending.row != row)
+        return -EBUSY;
+    const volatile uint32_t *pixels = frame->read.destination;
+    int rc = dotr_vram_read_poll(&frame->read, NULL);
+    if(rc == -EAGAIN)
+        return rc;
+    if(rc < 0)
+        return abort_read(frame, rc);
+    if(dotr_gallery_vram_crc32(pixels) != checksums[row])
+        return abort_read(frame, -EBADMSG);
+    if(pvr_txr_residency_publish(&frame->cache, frame->pending.handle) < 0)
+        return abort_read(frame, -errno);
+    frame->state = PREPARING;
+    frame->held[frame->count++] = frame->pending;
+    *binding = frame->pending;
+    return 0;
+}
+
+int dotr_picture_cancel(dotr_picture_frame_t *frame) {
+    if(!frame)
+        return -EINVAL;
+    if(frame->state != READING)
+        return frame->state == UNKNOWN ? -EIO : 0;
+    dotr_vram_read_cancel(&frame->read);
+    if(dotr_vram_read_poll(&frame->read, NULL) == -EAGAIN)
+        return -EAGAIN;
+    return abort_read(frame, 0);
 }
 
 static int release_all(dotr_picture_frame_t *frame) {
