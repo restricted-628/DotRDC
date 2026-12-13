@@ -9,6 +9,7 @@
 #include "dreamcast/viewer_models.h"
 #include "dreamcast/model_placement.h"
 #include "dreamcast/model_motion_state.h"
+#include "dreamcast/model_frame.h"
 #include "dreamcast/practice_model_groups.h"
 #include "model_pack_dc.h"
 #include "render/rh2_span.h"
@@ -43,6 +44,7 @@
 #ifdef DOTR_DREAMCAST
 #include "model_blur_pool.inc"
 #include "model_trail_capture.inc"
+static u32 order_hints[(0x54 + 31) / 32];
 #else
 typedef struct Entry_001E7A60 {
     u8 padding[0x68];
@@ -74,6 +76,7 @@ s32 SzModel_Init(void) {
     }
 #ifdef DOTR_DREAMCAST
     reset_model_blurs();
+    order_hints[0] = order_hints[1] = order_hints[2] = 0;
 #else
     entry = motionBlurs;
     for (j = 0; j < 0x20; j++) {
@@ -242,6 +245,19 @@ typedef struct {
     s8 busy : 1;
     s8 unused4 : 4;
 } Flags_001E7E70;
+
+#ifdef DOTR_DREAMCAST
+/* Inspect the live pending bit used by Preset and the native reservations.
+ * Don't build a second list that would need synchronizing with callbacks. */
+int dotr_szmodel_next_pending(int first) {
+    for (unsigned i = (unsigned)first; i < 0x54; ++i) {
+        const Obj_0031ABB0 *obj = modelSlots[i];
+        if (obj && ((const Flags_001E7E70 *)((const u8 *)obj + 0x20C))->pending)
+            return (int)i;
+    }
+    return -1;
+}
+#endif
 
 /* Whether a model slot is still loading. */
 static inline s64 busy_001E7E70(Obj_0031ABB0 *obj) {
@@ -3405,15 +3421,22 @@ static int dotr_szmodel_clip_ready(const Obj_0031ABB0 *obj, int clip, int mask) 
 
 /* Advances model slot `index`'s animation by one game frame (speed, blending, loops, the end of a one-shot
    motion). */
+#ifdef DOTR_DREAMCAST
+static s32 step_motion(s32 index, Obj_0031ABB0 *obj, f32 ticks)
+#else
 s32 SzModel_Motion(s32 index)
+#endif
 {
     Fields_001ED4A0 *fields;
+#ifndef DOTR_DREAMCAST
     Obj_0031ABB0 *obj;
+#endif
     Animation_001ED4A0 *animation;
     Animation_001ED4A0 *previous;
     s8 *current_slot;
     s8 *previous_slot;
     s8 *next_slot;
+#ifndef DOTR_DREAMCAST
     f32 ticks;
     MODEL_EE_DECL(extern s32 SzGame_GetFrameSpeed();)
 
@@ -3424,16 +3447,19 @@ s32 SzModel_Motion(s32 index)
     if (obj == NULL) {
         return 0;
     }
+#endif
     fields = (Fields_001ED4A0 *)obj;
     animation = (Animation_001ED4A0 *)&obj->slots[8];
     previous = (Animation_001ED4A0 *)&obj->slots[11];
     current_slot = &obj->lv[0];
     previous_slot = &obj->lv[1];
     next_slot = &obj->lv[3];
+#ifndef DOTR_DREAMCAST
     ticks = (f32)SzGame_GetFrameSpeed();
     if (fields->status < 0) {
         return 0;
     }
+#endif
 #ifdef DOTR_DREAMCAST
     const int clip_mask = dotr_szmodel_motion_mask(index, obj);
     if (clip_mask < 0 && ((s32 *)obj)[0x138 / 4] == 0) {
@@ -3561,6 +3587,29 @@ s32 SzModel_Motion(s32 index)
     }
     return 1;
 }
+
+#ifdef DOTR_DREAMCAST
+/* No callbacks in step_motion: all slots see the same game-frame clock.
+ * A retained Compact clip can be live without a legacy model pointer. */
+static inline int motion_bound(const Obj_0031ABB0 *obj) {
+    return obj && ((const Fields_001ED4A0 *)obj)->status >= 0;
+}
+
+s32 SzModel_Motion(s32 index) {
+    if ((unsigned)index >= 0x54 || !motion_bound(modelSlots[index]))
+        return 0;
+    return step_motion(index, modelSlots[index], (f32)SzGame_GetFrameSpeed());
+}
+
+void dotr_szmodel_advance_all(void) {
+    const f32 ticks = (f32)SzGame_GetFrameSpeed();
+    for (int i = 0; i < 0x54; ++i) {
+        Obj_0031ABB0 *obj = modelSlots[i];
+        if (motion_bound(obj))
+            step_motion(i, obj, ticks);
+    }
+}
+#endif
 
 struct DotrObjectVector3 {
     float x, y, z;
@@ -6991,8 +7040,28 @@ s32 SzModel_SetMaxOT(s32 index, s16 value) {
         return 0;
     }
     *(s16 *)((u8 *)obj + 0x20A) = value;
+#ifdef DOTR_DREAMCAST
+    if (value)
+        order_hints[index / 32] |= 1u << (index % 32);
+#endif
     return 1;
 }
+
+#ifdef DOTR_DREAMCAST
+void dotr_szmodel_clear_order_hints(void) {
+    for (unsigned word = 0; word < sizeof(order_hints) / sizeof(*order_hints); ++word) {
+        u32 bits = order_hints[word];
+        if (!bits)
+            continue;
+        order_hints[word] = 0;
+        /* Resolve slots now; a model may have retired since the effect ran. */
+        for (unsigned i = word * 32; bits; ++i, bits >>= 1) {
+            if ((bits & 1) && modelSlots[i])
+                *(s16 *)((u8 *)modelSlots[i] + 0x20A) = 0;
+        }
+    }
+}
+#endif
 
 /* Model slot `index`'s deepest draw-order level. */
 s32 SzModel_GetMaxOT(s32 index) {

@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/native_scene.h"
+#include "dreamcast/model_frame.h"
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/save_presentation.h"
@@ -384,11 +385,16 @@ void lMain_LoadModel(void) {
     s32 i;
     s32 type;
 
+#ifdef DOTR_DREAMCAST
+    for (i = dotr_szmodel_next_pending(0); i >= 0; i = dotr_szmodel_next_pending(i + 1)) {
+        type = SzModel_GetModelType(i);
+#else
     for (i = 0; i < 0x54; i++) {
         type = SzModel_GetModelType(i);
         if (SzModel_IsModelReady(i) == 0) {
             continue;
         }
+#endif
         if (type == 4 || type == 5) {
             if (SzDuel_GetUnit(-1, i) == 0) {
                 continue;
@@ -453,13 +459,13 @@ void Main_Draw(void) {
         dotr_native_unsupported("mode, effect or blur");
     if(title_mode && active && !vmu_mode && (dotr_game_card_popups(&popups)<0 || popups.count))
         dotr_native_unsupported("title dialog overlay");
-    for(int slot=0;slot<84;slot++) {
-        /* Title owns the event slots. An authored loading frame owns
-         * presentation while the incoming world's model flags are set. */
-        if(!loading_mode && !title_mode && !world_mode && !vmu_mode && SzModel_GetDrawFlag(slot))
-            dotr_native_unsupported("model");
-        SzModel_SetMaxOT(slot,0);
+    /* A loading frame owns presentation while incoming model flags are set. */
+    if(!loading_mode && !title_mode && !world_mode && !vmu_mode) {
+        for(int slot=0;slot<84;slot++)
+            if(SzModel_GetDrawFlag(slot))
+                dotr_native_unsupported("model");
     }
+    dotr_szmodel_clear_order_hints();
     if(world_mode && dotr_native_world_before_view(mode) != 0)
         dotr_native_unsupported("native world camera");
     int view_status = dotr_apply_game_view(0);

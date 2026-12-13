@@ -9,6 +9,7 @@
 #ifdef DOTR_DREAMCAST
 #include <errno.h>
 #include "dreamcast/scanout.h"
+#include "dreamcast/model_frame.h"
 #include "dreamcast/card_popup.h"
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
@@ -2418,11 +2419,15 @@ void SzGame_ModeAct(void) {
         }
         SzEffect_ReqSE();
     }
+#ifdef DOTR_DREAMCAST
+    dotr_szmodel_advance_all();
+#else
     i = 0;
     do {
         SzModel_Motion(i);
         i++;
     } while (i < 0x54);
+#endif
     SzEffect_TrimModule();
     if (SzFade_IsDoing(1) != 0) {
         return;
