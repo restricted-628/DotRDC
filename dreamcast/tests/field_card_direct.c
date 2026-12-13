@@ -10,7 +10,9 @@ volatile unsigned checks, failures, first_failure;
 #define CHECK(v) do { ++checks; if(!(v)) { if(!failures++) first_failure = __LINE__; } } while(0)
 _Alignas(32) unsigned char pack[DUEL_FIELD_FILE_BYTES];
 static _Alignas(32) uint16_t texture[DOTR_FIELD_CARD_WORDS], reference[DOTR_FIELD_CARD_WORDS];
-static _Alignas(32) uint8_t scratch[32768];
+static _Alignas(32) uint8_t scratch[65536], details[13792];
+static size_t live, peak, target_bytes;
+static unsigned refuse_growth;
 static pvr_txr_surface_t surface;
 static pvr_txr_residency_slot_t slot;
 static dotr_duel_small_card_key_t key;
@@ -21,7 +23,27 @@ static void *target;
 int *__errno(void) { static int value; return &value; }
 void *aligned_alloc(size_t align, size_t bytes) {
     CHECK(align == 32 && bytes <= sizeof(scratch));
-    return bytes <= sizeof(scratch) ? scratch : NULL;
+    if(refuse_growth && bytes == sizeof(scratch)) return NULL;
+    if(bytes == sizeof(details)) {
+        live += bytes;
+        if(live > peak) peak = live;
+        return details;
+    }
+    CHECK(bytes == 18528 || bytes == sizeof(scratch));
+    live += bytes;
+    if(live > peak) peak = live;
+    return scratch;
+}
+void free(void *p) {
+    if(!p || p == &slot || p == &surface || p == &key) return;
+    CHECK(p == scratch || p == details);
+    live -= p == scratch ? owner.scratch_bytes : sizeof(details);
+}
+
+int pvr_txr_residency_destroy(pvr_txr_residency_t *cache) {
+    CHECK(cache == &owner.cache && !owner.direct.request);
+    if(slot.pin_count) { errno = EBUSY; return -1; }
+    return 0;
 }
 
 int pvr_txr_residency_reserve(pvr_txr_residency_t *cache, uint32_t id,
@@ -80,15 +102,22 @@ static int verify(const void *ptr, size_t bytes, const uint8_t digest[32]) { ret
 int dotr_model_begin(dotr_model_reader_t *r, const char *path, uint32_t bytes,
                      const dotr_model_extent_t *extent, void *dest, size_t size,
                      dotr_model_verify_t check, uint32_t *ticket) {
-    CHECK(!strcmp(path, "UI/DUELFLD.PVR") && size == sizeof(texture));
-    memcpy(dest, pack + extent->offset, size);
+    target_bytes = extent->logical_bytes;
+    CHECK(target_bytes <= size);
+    if(!strcmp(path, "UI/DUELFLD.PVR")) {
+        CHECK(size == sizeof(texture));
+        memcpy(dest, pack + extent->offset, size);
+    } else {
+        CHECK(!strcmp(path, "UI/DUELLARG.PVR"));
+        memset(dest, 0x42, target_bytes);
+    }
     target = dest;
     *ticket = ++staged;
     return 0;
 }
 int dotr_model_poll(dotr_model_reader_t *r, uint32_t id) { return 0; }
 int dotr_model_acquire(dotr_model_reader_t *r, uint32_t id, const void **data, size_t *n) {
-    *data = target; *n = sizeof(texture); return 0;
+    *data = target; *n = target_bytes; return 0;
 }
 int dotr_model_release(dotr_model_reader_t *r, uint32_t id) { return 0; }
 int dotr_model_cancel(dotr_model_reader_t *r, uint32_t id) { return 0; }
@@ -101,7 +130,7 @@ int pvr_txr_surface_upload(const pvr_txr_surface_t *s, const void *data, size_t 
 }
 
 static int prepare(const dotr_duel_card_material_t *m) {
-    dotr_duel_small_card_key_t k = dotr_duel_card_make_key(m, 4, UINT16_MAX);
+    dotr_duel_small_card_key_t k = dotr_duel_card_make_key(m, 4, m->picture);
     return dotr_duel_field_card_prepare(&owner, &k, m, true, verify);
 }
 __attribute__((noinline,used)) void field_card_result(void) { __asm__ volatile(""); }
@@ -121,7 +150,8 @@ int main(void) {
         m.skin = role < 10 ? role : role - 2;
         memcpy(reference, pack + duel_field_ranges[duel_field_roles[role]].offset, sizeof(reference));
         CHECK(!dotr_duel_field_card_finish(reference, DOTR_FIELD_CARD_WORDS, &m, NULL, NULL));
-        CHECK(prepare(&m) == -EAGAIN && !owner.buffers && owner.direct.request);
+        CHECK(prepare(&m) == -EAGAIN && !owner.buffers && !owner.scratch && owner.direct.request);
+        CHECK(dotr_duel_field_card_hand_canvas(&owner) == -EBUSY);
         CHECK(dotr_duel_field_card_publish(&owner, &m, NULL, &loan) < 0 && !loan.surface);
         stalled = 1;
         CHECK(prepare(&m) == -EAGAIN && !owner.base_ready);
@@ -157,10 +187,39 @@ int main(void) {
     m.tint[3] = 128;
     memcpy(reference, pack + duel_field_ranges[duel_field_roles[10]].offset, sizeof(reference));
     CHECK(!dotr_duel_field_card_finish(reference, DOTR_FIELD_CARD_WORDS, &m, NULL, NULL));
-    CHECK(!prepare(&m) && owner.buffers && !owner.direct.request);
+    CHECK(!prepare(&m) && !owner.buffers && !owner.direct.request && live == 18528);
     CHECK(!dotr_duel_field_card_publish(&owner, &m, NULL, &loan));
     CHECK(!memcmp(reference, texture, sizeof(reference)) && staged == 1 && uploads == 1 && reads == 8);
     CHECK(!dotr_duel_field_card_release(&owner, &loan));
+    m = (dotr_duel_card_material_t){.large=true, .face=DOTR_CARD_FACE, .skin=0,
+                                   .name=320, .show_stats=true, .level=1};
+    const dotr_duel_card_art_view_t art = {pack, DOTR_CARD_ART_BYTES, 0};
+    CHECK(!prepare(&m) && staged == 5 && live == 32320);
+    CHECK(dotr_duel_field_card_hand_canvas(&owner) == -EBUSY);
+    CHECK(!dotr_duel_field_card_publish(&owner, &m, &art, &loan));
+    memcpy(reference, texture, sizeof(reference));
+    refuse_growth = 1;
+    CHECK(dotr_duel_field_card_hand_canvas(&owner) == -ENOMEM && !owner.scratch);
+    CHECK(owner.badges_ready && owner.digits_ready && live == sizeof(details));
+    refuse_growth = 0;
+    CHECK(!dotr_duel_field_card_hand_canvas(&owner) && owner.scratch_bytes == sizeof(scratch));
+    const dotr_duel_card_material_t small = {.face=DOTR_CARD_CONCEALED, .skin=8};
+    static const uint16_t palette[256] = {[0xab]=0x8234};
+    const dotr_duel_card_skin_view_t skin = {owner.scratch, palette, small.face, small.skin};
+    memset(owner.scratch, 0xab, DOTR_CARD_SKIN_BYTES);
+    CHECK(!dotr_duel_small_card_canvas((uint16_t *)owner.scratch, DOTR_SMALL_CARD_WORDS,
+                                      &small, &skin, NULL));
+    CHECK(((uint16_t *)owner.scratch)[DOTR_SMALL_CARD_WORDS-1] == 0x8234);
+    CHECK(!memcmp(texture, reference, sizeof(texture)) && slot.pin_count == 1);
+    CHECK(!dotr_duel_field_card_release(&owner, &loan));
+    CHECK(!prepare(&m) && staged == 7 && peak == 79328);
+    CHECK(!dotr_duel_field_card_publish(&owner, &m, &art, &loan));
+    CHECK(!memcmp(texture, reference, sizeof(texture)) && uploads == 3);
+    CHECK(dotr_duel_field_card_close(&owner) == -EAGAIN && owner.open && !owner.scratch);
+    CHECK(!dotr_duel_field_card_release(&owner, &loan));
+    CHECK(!dotr_duel_field_card_close(&owner) && !owner.open && !live);
+    CHECK(!dotr_duel_field_card_hand_canvas(&owner) && live == sizeof(scratch));
+    CHECK(!dotr_duel_field_card_close(&owner) && !live);
     field_card_result();
     return !!failures;
 }

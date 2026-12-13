@@ -15,6 +15,8 @@ typedef struct {
     pvr_txr_surface_t *reserved;
     dotr_duel_small_card_key_t *keys;
     struct dotr_duel_field_card_buffers *buffers;
+    uint8_t *scratch;
+    size_t scratch_bytes;
     dotr_duel_large_card_plan_t plan;
     dotr_duel_small_card_key_t pending;
     uint64_t session;
@@ -26,6 +28,9 @@ typedef struct {
 /* The scene budgets the number of unique ready or render-pinned faces.
  * A full slot is 16 KiB. Use one stable owner across capture and retirement. */
 int dotr_duel_field_card_media_open(dotr_duel_field_card_media_t *owner, unsigned capacity);
+/* The serialized hand owner may expand this workspace between field
+ * compositions, even in a hand-only scene. Close after all readers drain. */
+int dotr_duel_field_card_hand_canvas(dotr_duel_field_card_media_t *owner);
 int dotr_duel_field_card_find(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
                               dotr_duel_small_card_loan_t *loan);
 

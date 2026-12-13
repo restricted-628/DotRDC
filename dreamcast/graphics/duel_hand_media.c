@@ -1,14 +1,12 @@
 #include "duel_hand_media.h"
 
 #include <errno.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "duel_card_skin_ranges.inc"
 #include "duel_card_back_ranges.inc"
 
-enum { PALETTE_BYTES = 256 * sizeof(uint32_t),
-       SCRATCH_BYTES = DOTR_SMALL_CARD_WORDS * sizeof(uint16_t) };
+enum { PALETTE_BYTES = 256 * sizeof(uint32_t) };
 
 int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
                               uint32_t medium, dotr_gallery_queue_t *pictures,
@@ -68,7 +66,7 @@ static int try_member(dotr_duel_hand_media_t *owner, bool back, const dotr_model
         const char *path = back ? "UI/DUELBACK.PVR" : "UI/CARDSKIN.PVR";
         const unsigned file_bytes = back ? DUEL_CARD_BACK_FILE_BYTES : DUEL_CARD_SKIN_FILE_BYTES;
         const int status = dotr_model_begin(&owner->reader, path, file_bytes, extent,
-                                   owner->scratch, DOTR_CARD_SKIN_BYTES, owner->verify, &owner->transfer);
+                                   owner->field.scratch, DOTR_CARD_SKIN_BYTES, owner->verify, &owner->transfer);
         if(status < 0)
             return status;
     }
@@ -186,11 +184,9 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
             ++owner->pending.count;
         return status;
     }
-    if(!owner->scratch) {
-        owner->scratch = aligned_alloc(32, SCRATCH_BYTES);
-        if(!owner->scratch)
-            return -ENOMEM;
-    }
+    status = dotr_duel_field_card_hand_canvas(&owner->field);
+    if(status < 0)
+        return status;
 
     dotr_duel_card_skin_view_t skin;
     if(back && !owner->campaign_backs) {
@@ -212,7 +208,7 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
             owner->skin_ready = true;
         }
         const uint16_t *palette = back ? owner->back_palette : owner->palette;
-        skin = (dotr_duel_card_skin_view_t){owner->scratch, palette, m->face, m->skin};
+        skin = (dotr_duel_card_skin_view_t){owner->field.scratch, palette, m->face, m->skin};
     }
 
     dotr_gallery_row_t picture;
@@ -234,7 +230,7 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
         owner->skin_ready = false;
     }
     status = dotr_duel_small_card_cache_acquire(&owner->cache, m, source, row,
-                        &skin, face ? &art : NULL, (uint16_t *)owner->scratch, loan);
+                        &skin, face ? &art : NULL, (uint16_t *)owner->field.scratch, loan);
     if(!status)
         ++owner->pending.count;
     const int released_picture = release_picture(owner);
@@ -357,8 +353,6 @@ int dotr_duel_hand_media_close(dotr_duel_hand_media_t *owner) {
     status = dotr_duel_small_card_cache_close(&owner->cache);
     if(status < 0)
         return status;
-    free(owner->scratch);
-    owner->scratch = NULL;
     owner->medium = 0;
     owner->palette_ready = false;
     owner->back_palette_ready = false;

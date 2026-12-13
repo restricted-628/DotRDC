@@ -13,12 +13,34 @@ enum {
 };
 
 struct dotr_duel_field_card_buffers {
-    _Alignas(32) uint16_t base[DOTR_FIELD_CARD_WORDS];
     _Alignas(32) uint16_t badges[DOTR_LARGE_CARD_BADGE_WORDS];
     _Alignas(32) uint8_t digits[DOTR_LARGE_CARD_DIGIT_BYTES];
+};
+
+/* Base and name die at the blocking texture upload; badges and digits
+ * remain cached even after a hand skin overwrites the entire canvas. */
+struct field_canvas {
+    _Alignas(32) uint16_t base[DOTR_FIELD_CARD_WORDS];
     _Alignas(32) uint8_t name[FIELD_NAME_BYTES];
     uint16_t name_width, name_bytes;
 };
+
+static int fit_canvas(dotr_duel_field_card_media_t *owner, size_t bytes) {
+    if(owner->scratch_bytes >= bytes)
+        return 0;
+    free(owner->scratch);
+    owner->scratch = aligned_alloc(32, bytes);
+    owner->scratch_bytes = owner->scratch ? bytes : 0;
+    return owner->scratch ? 0 : -ENOMEM;
+}
+
+int dotr_duel_field_card_hand_canvas(dotr_duel_field_card_media_t *owner) {
+    if(!owner)
+        return -EINVAL;
+    if(owner->loading || owner->transfer || owner->reserved || owner->unknown)
+        return -EBUSY;
+    return fit_canvas(owner, DOTR_SMALL_CARD_WORDS * sizeof(uint16_t));
+}
 
 static int transfer_error(void) {
     return errno ? -errno : -EIO;
@@ -135,10 +157,11 @@ static int load_direct(dotr_duel_field_card_media_t *owner, unsigned role) {
 }
 
 static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_model_verify_t verify) {
+    struct field_canvas *canvas = (void *)owner->scratch;
     if(!owner->transfer) {
         const dotr_model_extent_t *extent = &duel_field_ranges[duel_field_roles[role]];
         const int status = dotr_model_begin(&owner->reader, "UI/DUELFLD.PVR", DUEL_FIELD_FILE_BYTES, extent,
-                                          owner->buffers->base, sizeof(owner->buffers->base),
+                                          canvas->base, sizeof(canvas->base),
                                           verify, &owner->transfer);
         if(status < 0)
             return status;
@@ -147,7 +170,7 @@ static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_mo
     const int status = finish_read(owner, &bytes);
     if(status < 0)
         return status;
-    if(bytes != sizeof(owner->buffers->base))
+    if(bytes != sizeof(canvas->base))
         return -EIO;
     owner->base_ready = true;
     return 0;
@@ -180,7 +203,12 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
         const int status = dotr_duel_large_card_plan(material, campaign_backs, &owner->plan);
         if(status < 0)
             return status;
-        if(!direct && !owner->buffers) {
+        if(!direct) {
+            const int fit = fit_canvas(owner, sizeof(struct field_canvas));
+            if(fit < 0)
+                return fit;
+        }
+        if(key->face == DOTR_CARD_FACE && !owner->buffers) {
             owner->buffers = aligned_alloc(32, sizeof(*owner->buffers));
             if(!owner->buffers)
                 return -ENOMEM;
@@ -221,13 +249,15 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
                     owner->digits_ready = !status;
                 }
                 break;
-            case DOTR_LARGE_CARD_NAME:
-                status = load_detail(owner, buffers->name, sizeof(buffers->name), verify, &bytes);
+            case DOTR_LARGE_CARD_NAME: {
+                struct field_canvas *canvas = (void *)owner->scratch;
+                status = load_detail(owner, canvas->name, sizeof(canvas->name), verify, &bytes);
                 if(!status) {
-                    buffers->name_bytes = bytes;
-                    buffers->name_width = read->name_width;
+                    canvas->name_bytes = bytes;
+                    canvas->name_width = read->name_width;
                 }
                 break;
+            }
             default:
                 return -EINVAL;
         }
@@ -255,14 +285,17 @@ int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr
         status = reserve_slot(owner);
         if(status < 0)
             return status;
-        struct dotr_duel_field_card_buffers *buffers = owner->buffers;
-        const dotr_duel_large_card_detail_t detail = {
-            .badge_words = buffers->badges, .digit_masks = buffers->digits, .name_mask = buffers->name,
-            .name_bytes = material->face == DOTR_CARD_FACE ? buffers->name_bytes : 0,
-            .name_message = material->name, .name_width = material->face == DOTR_CARD_FACE ? buffers->name_width : 0,
-        };
-        status = dotr_duel_field_card_finish(buffers->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
-        if(!status && pvr_txr_surface_upload(owner->reserved, buffers->base, sizeof(buffers->base),
+        struct field_canvas *canvas = (void *)owner->scratch;
+        dotr_duel_large_card_detail_t detail = {0};
+        if(material->face == DOTR_CARD_FACE) {
+            detail = (dotr_duel_large_card_detail_t){
+                .badge_words = owner->buffers->badges, .digit_masks = owner->buffers->digits,
+                .name_mask = canvas->name, .name_bytes = canvas->name_bytes,
+                .name_message = material->name, .name_width = canvas->name_width,
+            };
+        }
+        status = dotr_duel_field_card_finish(canvas->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
+        if(!status && pvr_txr_surface_upload(owner->reserved, canvas->base, sizeof(canvas->base),
                                              PVR_TXR_TRANSFER_DMA) < 0)
             status = transfer_error();
     }
@@ -325,8 +358,13 @@ int dotr_duel_field_card_discard(dotr_duel_field_card_media_t *owner) {
 
 int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner) {
     const int status = dotr_duel_field_card_discard(owner);
-    if(status < 0 || !owner->open)
+    if(status < 0)
         return status;
+    free(owner->scratch);
+    owner->scratch = NULL;
+    owner->scratch_bytes = 0;
+    if(!owner->open)
+        return 0;
     pvr_txr_residency_slot_t *slots = owner->cache.slots;
     pvr_txr_surface_t *surfaces = owner->cache.surfaces;
     if(pvr_txr_residency_destroy(&owner->cache) < 0)

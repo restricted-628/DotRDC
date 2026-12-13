@@ -15,7 +15,6 @@ typedef struct {
     dotr_duel_hand_frame_t pending;
     uint16_t picture_rows[DOTR_HAND_CARD_COUNT];
     uint16_t palette[256], back_palette[256];
-    uint8_t *scratch;
     void *packets;
     size_t capacity, written;
     uint32_t medium, transfer, picture_ticket, back_generation;
