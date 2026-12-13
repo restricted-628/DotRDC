@@ -21,6 +21,25 @@ int dotr_viewer_room_acquire(dotr_viewer_room_t *room, uint32_t medium, dotr_vie
 int dotr_viewer_room_release(dotr_viewer_room_t *room, uint32_t lease);
 int dotr_viewer_room_close(dotr_viewer_room_t *room);
 
+/* Exclusive, game-thread mode owner. All three objects start zeroed and
+ * stay at fixed addresses until close returns 0. Begin only after the
+ * previous mode drains. Poll once per update outside SzFile. A poll error
+ * other than -EAGAIN requires close; never fall through to packed reads. */
+typedef struct {
+    dotr_viewer_room_t *room;
+    dotr_viewer_slot_t *monster;
+    unsigned xax;
+    uint32_t medium;
+    int failure;
+    bool published, closing;
+} dotr_viewer_mode_t;
+
+int dotr_viewer_mode_begin(dotr_viewer_mode_t *mode, dotr_viewer_room_t *room,
+                           dotr_viewer_slot_t *monster, unsigned xax, uint32_t medium,
+                           dotr_model_verify_t verify);
+int dotr_viewer_mode_poll(dotr_viewer_mode_t *mode, uint32_t medium);
+int dotr_viewer_mode_close(dotr_viewer_mode_t *mode);
+
 /* Once per admitted texture load, not per draw or replay. Paused loads
  * use the original base cell without consuming the counted cycle. */
 int dotr_viewer_room_texture_load(dotr_viewer_room_t *room, unsigned slot, unsigned animation,

@@ -1,4 +1,5 @@
 #include "viewer_room.h"
+#include "dreamcast/viewer_models.h"
 #include "ready_texture_read.h"
 #include "model_texture_motion.h"
 #include <errno.h>
@@ -327,4 +328,85 @@ int dotr_viewer_room_close(dotr_viewer_room_t *owner) {
     free(s);
     owner->state = NULL;
     return 0;
+}
+
+int dotr_viewer_mode_begin(dotr_viewer_mode_t *mode, dotr_viewer_room_t *room,
+                           dotr_viewer_slot_t *monster, unsigned xax, uint32_t medium,
+                           dotr_model_verify_t verify) {
+    if(!mode || !room || !monster || !medium || !verify)
+        return -EINVAL;
+    if(mode->monster || room->state)
+        return -EBUSY;
+    /* No I/O before the game confirms the XAX -> physical zero mapping. */
+    int rc = dotr_viewer_slot_begin(monster, xax, 0, medium, verify);
+    if(rc)
+        return rc < 0 ? rc : -EBUSY;
+    rc = dotr_szmodel_viewer_reserve(xax);
+    if(rc < 0) {
+        dotr_viewer_slot_close(monster);
+        return rc;
+    }
+    *mode = (dotr_viewer_mode_t){.room=room, .monster=monster, .xax=xax, .medium=medium};
+    return 0;
+}
+
+static int prepare_viewer(dotr_viewer_mode_t *mode) {
+    /* Serialize through one named reader. Drop the raw monster mesh
+     * before allocating room scratch or admitting a second GD owner. */
+    int rc;
+    if(!mode->room->state) {
+        rc = dotr_viewer_slot_poll(mode->monster, mode->medium);
+        if(rc < 0)
+            return rc;
+        rc = dotr_viewer_room_begin(mode->room, mode->medium, mode->monster->verify);
+        return rc < 0 ? rc : -EAGAIN;
+    }
+    rc = dotr_viewer_room_poll(mode->room, mode->medium);
+    if(rc < 0)
+        return rc;
+    const dotr_viewer_assets_t *actor = &mode->monster->assets;
+    const room_t *room = mode->room->state;
+    const dotr_model_node_sphere_t *roots[DOTR_VIEWER_VISIBLE] = {actor->node_bounds};
+    uint32_t nodes[DOTR_VIEWER_VISIBLE] = {actor->node_count};
+    uint32_t frames[DOTR_VIEWER_VISIBLE] = {actor->draw->asset->motion[0].frames};
+    _Static_assert(DOTR_VIEWER_VISIBLE == COUNT(plans) + 1, "viewer publication order");
+    for(unsigned i = 0; i < COUNT(plans); ++i) {
+        roots[i+1] = room->draws[i]->spheres;
+        nodes[i+1] = room->draws[i]->asset->node_count;
+        frames[i+1] = room->draws[i]->asset->motion[0].frames;
+    }
+    return dotr_szmodel_viewer_publish(mode->xax, actor->draw->source.center_offset, roots, nodes, frames);
+}
+
+int dotr_viewer_mode_poll(dotr_viewer_mode_t *mode, uint32_t medium) {
+    if(!mode || !mode->monster || mode->closing)
+        return -EINVAL;
+    if(mode->failure)
+        return mode->failure;
+    if(mode->medium != medium)
+        return mode->failure = -ESTALE;
+    if(mode->published)
+        return 0;
+    int rc = prepare_viewer(mode);
+    if(!rc)
+        mode->published = true;
+    else if(rc != -EAGAIN)
+        mode->failure = rc;
+    return rc;
+}
+
+int dotr_viewer_mode_close(dotr_viewer_mode_t *mode) {
+    if(!mode)
+        return -EINVAL;
+    if(!mode->monster)
+        return 0;
+    mode->closing = true;
+    int rc = dotr_viewer_room_close(mode->room);
+    if(!rc)
+        rc = dotr_viewer_slot_close(mode->monster);
+    if(!rc)
+        rc = dotr_szmodel_viewer_retire(mode->xax);
+    if(!rc)
+        *mode = (dotr_viewer_mode_t){0};
+    return rc;
 }

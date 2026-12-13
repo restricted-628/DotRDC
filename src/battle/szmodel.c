@@ -6,6 +6,7 @@
 #include "dreamcast/file_disc.h"
 #include "dreamcast/model_draw_inputs.h"
 #include "dreamcast/campaign_opening_slots.h"
+#include "dreamcast/viewer_models.h"
 #include "dreamcast/model_placement.h"
 #include "dreamcast/model_motion_state.h"
 #include "dreamcast/practice_model_groups.h"
@@ -247,9 +248,22 @@ static inline s64 busy_001E7E70(Obj_0031ABB0 *obj) {
     return (s64) ((u64) obj->lv[0x2C] << 60) >> 63;
 }
 
+#ifdef DOTR_DREAMCAST
+static unsigned viewer_claim; /* XAX + 1, including card zero */
+static float viewer_pivot[3];
+static int viewer_owns(int slot) {
+    return viewer_claim && (slot == 29 || (slot >= 34 && slot < 74));
+}
+#endif
+
 /* Frees model slot `index`'s model (waiting for its load) and books what it will hold: `kind` and `number`. */
 s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
     Obj_0031ABB0 *obj;
+
+#ifdef DOTR_DREAMCAST
+    if (viewer_owns(index))
+        return 0;
+#endif
 
     if ((index < 0) || (index >= 0x54)) {
         return 0;
@@ -354,6 +368,10 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     s16 *commonSource;
     s32 i;
 
+#ifdef DOTR_DREAMCAST
+    if (viewer_claim)
+        return native_begin ? -EBUSY : 0;
+#endif
     if (group < 0 || group >= 7) {
         return 0;
     }
@@ -867,6 +885,10 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
     if (slotIndex < 0 || slotIndex >= 0x54) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    if (viewer_owns(slotIndex))
+        return 0;
+#endif
     obj = (Fields_001E8780 *)modelSlots[slotIndex];
     if (obj == NULL) {
         return 0;
@@ -1063,6 +1085,113 @@ int dotr_szmodel_publish_retained_bounds(int slot, const dotr_model_node_sphere_
 
 enum { OPENING_STONE_FIRST = 34, OPENING_EVENT_SLOTS = 40 };
 static unsigned opening_stones;
+
+/* Group 4/set 1 resets only nine ordinary actors (20..28). The viewer
+ * monster is a separate booking. Keep the non-drawn sixth room number
+ * and the other empty event slots hidden from lMain_LoadModel too. */
+static const int viewer_slots[DOTR_VIEWER_VISIBLE] = {29,34,35,36,37,38};
+
+int dotr_szmodel_viewer_reserve(unsigned xax) {
+    if (xax >= 0x356 || model_physical_id(xax) != 0)
+        return -ENOENT;
+    if (viewer_claim || opening_stones)
+        return -EBUSY;
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    if (dotr_practice_mode_active())
+        return -EBUSY;
+#endif
+    /* Check the full merge mask before any registry or model changes.
+     * Don't enter Preset's synchronous file pump on a pending model. */
+    for (int i = 0; i < 84; ++i) {
+        if (i >= 30 && i < 34)
+            continue;
+        if (!modelSlots[i] || busy_001E7E70(modelSlots[i]))
+            return -EAGAIN;
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+        if (dotr_practice_actor_game_owns(i))
+            return -EBUSY;
+#endif
+    }
+    if (SzModel_GetModelType(29) != 4)
+        return -ESTALE;
+    int rc = load_model_merge(4, 1, 1, reserve_practice_merge, NULL);
+    if (rc || !SzModel_Preset(29, -1, xax))
+        return rc < 0 ? rc : -EIO;
+    viewer_claim = xax + 1;
+    for (int i = 29; i < 74; ++i)
+        if (viewer_owns(i))
+            ((Flags_001E7E70 *)&modelSlots[i]->lv[0x2C])->pending = 0;
+    return 0;
+}
+
+int dotr_szmodel_viewer_publish(unsigned xax, const float pivot[3],
+                                const dotr_model_node_sphere_t *const roots[DOTR_VIEWER_VISIBLE],
+                                const uint32_t nodes[DOTR_VIEWER_VISIBLE],
+                                const uint32_t frames[DOTR_VIEWER_VISIBLE]) {
+    static const uint32_t expected[] = {61,0,601,151,4001,601};
+    static const uint32_t references[] = {131,1,2,11,3,2};
+    if (!viewer_claim || viewer_claim - 1 != xax)
+        return -ESTALE;
+    if (!pivot || !roots || !nodes || !frames)
+        return -EINVAL;
+    for (int i = 0; i < 3; ++i)
+        if (!__builtin_isfinite(pivot[i]))
+            return -EBADMSG;
+    for (int i = 0; i < DOTR_VIEWER_VISIBLE; ++i) {
+        const struct DotrModelLoadObject *obj = (const void *)modelSlots[viewer_slots[i]];
+        if (!obj || obj->base || obj->loading || obj->index >= 0 ||
+            obj->kind != (i ? 7 : 4) || obj->id != (i ? 99 + i : (int)xax))
+            return -ESTALE;
+        if (!roots[i] || !(roots[i]->radius > 0) || !__builtin_isfinite(roots[i]->radius) ||
+            nodes[i] != references[i] || frames[i] != expected[i])
+            return -EBADMSG;
+        for (int j = 0; j < 3; ++j)
+            if (!__builtin_isfinite(roots[i]->center[j]))
+                return -EBADMSG;
+    }
+    /* This is the same module prefetch as the packed kind-4 callback.
+     * No standby bit is visible if its owner refuses the request. */
+    if (!SzEffect_LoadModule(1, xax, 0, NULL))
+        return -EIO;
+    __builtin_memcpy(viewer_pivot, pivot, sizeof(viewer_pivot));
+    for (int i = 0; i < DOTR_VIEWER_VISIBLE; ++i) {
+        const int slot = viewer_slots[i];
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        lSzModel_Clean(slot);
+        dotr_szmodel_set_load_bounds(obj, roots[i]->center, roots[i]->radius);
+        obj->node = NULL;
+        obj->desc = NULL;
+        obj->level = (s8)nodes[i]; /* SzModel_GetRefNum reads this byte unsigned. */
+        if (!i) {
+            obj->loaded_id = obj->id;
+            obj->look = gSzDuel_Camera[AlternateCardIds[xax]] & 0x3fff;
+        }
+        const uint32_t clips[8] = {frames[i]};
+        dotr_szmodel_set_retained_motion(slot, frames[i] ? clips : NULL);
+        obj->index = slot;
+    }
+    return 0;
+}
+
+int dotr_szmodel_viewer_retire(unsigned xax) {
+    if (!viewer_claim || viewer_claim - 1 != xax)
+        return -ESTALE;
+    viewer_claim = 0;
+    for (int i = 0; i < DOTR_VIEWER_VISIBLE; ++i) {
+        int slot = viewer_slots[i];
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        if (obj->index >= 0) {
+            obj->index = -1;
+            dotr_szmodel_set_retained_motion(slot, NULL);
+            if (!i)
+                SzView_FreeRequest(0, 1);
+        }
+    }
+    SzModel_Preset(29, -1, 999);
+    for (int slot = 34; slot < 74; ++slot)
+        SzModel_Preset(slot, -1, 999);
+    return 0;
+}
 static const s16 opening_ids[DOTR_OPENING_STONE_SLOTS] = {400,401,402,404,405,407,408,409};
 
 int dotr_szmodel_opening_publish(const dotr_model_node_sphere_t *const roots[DOTR_OPENING_STONE_SLOTS],
@@ -4749,6 +4878,10 @@ s32 lSzModel_GetGNode(s32 index, s32 node, s32 *maxDepth) {
         *maxDepth = 1;
     }
     root = *(s32 *)((u8 *)obj + 0x134);
+#ifdef DOTR_DREAMCAST
+    if (!root)
+        return 0; /* Compact owners have no relocatable RH0 tree. */
+#endif
     return lSzModel_TraceGNode(node, root, root, &count, 0, maxDepth, 0);
 }
 
@@ -5279,6 +5412,10 @@ s32 lSzModel_FreeModel(s32 index) {
     u8 *data;
     Obj_0031ABB0 *obj;
 
+#ifdef DOTR_DREAMCAST
+    if (viewer_owns(index))
+        return 0;
+#endif
     if (index < 0 || index >= 0x54) {
         return 0;
     }
@@ -6310,6 +6447,17 @@ s32 SzModel_GetCenterOfs(s32 index, f32 *out) {
     if ((s32)*(u8 *)((u8 *)obj + 0x1FE) <= 0) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    if (viewer_owns(index)) {
+        if (index != 29 || !out)
+            return 0;
+        __builtin_memcpy(out, viewer_pivot, sizeof(viewer_pivot));
+        out[3] = 1.0f;
+        return 1;
+    }
+    if (!*(const void *const *)((const u8 *)obj + 0x134))
+        return 0;
+#endif
     sp3C = 0;
     if ((index < 0) || (index >= 0x54)) {
         traceGNode = 0;

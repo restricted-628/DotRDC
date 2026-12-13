@@ -2,6 +2,7 @@
 #include "viewer_slot.h"
 #include "viewer_room.h"
 #include "dreamcast/viewer_scene.h"
+#include "dreamcast/viewer_models.h"
 #include "dreamcast/data_afs.h"
 #include "dreamcast/file_disc.h"
 #include "sha256.h"
@@ -342,9 +343,33 @@ static void scene(void) {
     CHECK(!dotr_viewer_slot_release(&slot, frame.lease));
 }
 #ifdef TEST_VIEWER_ROOM
+static dotr_viewer_mode_t mode;
+static unsigned reserved, published, retired;
+int dotr_szmodel_viewer_reserve(unsigned xax) {
+    if(xax) return -ENOENT;
+    CHECK(reserved == retired);
+    ++reserved;
+    return 0;
+}
+int dotr_szmodel_viewer_publish(unsigned xax, const float pivot[3], const dotr_model_node_sphere_t *const roots[6],
+                                const uint32_t nodes[6], const uint32_t frames[6]) {
+    const unsigned references[] = {131,1,2,11,3,2};
+    const unsigned expected[] = {61,0,601,151,4001,601};
+    CHECK(!xax && reserved == retired + 1 && !published && !callback && raw_freed == 2);
+    CHECK(pivot == slot.assets.draw->source.center_offset);
+    for(int i = 0; i < 6; ++i)
+        CHECK(roots[i] && roots[i]->radius > 0 && nodes[i] == references[i] && frames[i] == expected[i]);
+    ++published;
+    return 0;
+}
+int dotr_szmodel_viewer_retire(unsigned xax) {
+    CHECK(!xax && !live && reserved == retired + 1);
+    ++retired;
+    return 0;
+}
 static int room_pump(int stop) {
     for(unsigned n = 0; n < 300; ++n) {
-        int rc = dotr_viewer_room_poll(&room_owner, 7);
+        int rc = mode.monster ? dotr_viewer_mode_poll(&mode, 7) : dotr_viewer_room_poll(&room_owner, 7);
         if(callback) {
             if(stop) return -EAGAIN;
             dotr_file_exact_complete_t cb = callback;
@@ -363,12 +388,23 @@ static void room_test(void) {
     dotr_viewer_frame_t frame = {.opaque={storage[0],65536,0}, .cutout={storage[1],65536,0},
                                  .translucent={storage[2],32,0}};
     dotr_viewer_room_view_t v;
-    CHECK(!dotr_viewer_room_begin(&room_owner, 7, verify));
+    CHECK(!dotr_viewer_mode_begin(&mode,&room_owner,&slot,0,7,verify));
+    CHECK(dotr_viewer_mode_begin(&mode,&room_owner,&slot,0,7,verify) == -EBUSY);
+    for(int i = 0; i < 80 && !room_owner.state; ++i) {
+        CHECK(dotr_viewer_mode_poll(&mode,7) == -EAGAIN && !published);
+        if(callback) {
+            dotr_file_exact_complete_t cb = callback;
+            callback = NULL;
+            cb(context,1,pending);
+        }
+    }
+    CHECK(room_owner.state && raw_freed == 2 && reads == 4);
     CHECK(dotr_viewer_room_poll(&room_owner, 8) == -ESTALE);
     CHECK(dotr_viewer_room_acquire(&room_owner, 7, &v) == -EAGAIN);
     room_result = room_pump(0);
     CHECK(!room_result);
     if(room_result) return;
+    CHECK(!dotr_viewer_mode_poll(&mode,7) && published == 1);
     CHECK(room_reads == 7 && room_bytes == 507904);
     /* CPU reads split full sectors from the final authenticated tail. */
     CHECK(room_cpu == 42);
@@ -448,14 +484,13 @@ static void room_test(void) {
     const float down = -20, near = 5.25f;
     CHECK(!dotr_viewer_apply_camera(0,slot.assets.draw->source.center_offset,&down) && target[1] == 5);
     CHECK(!dotr_viewer_apply_camera(0,slot.assets.draw->source.center_offset,&near) && target[1] == near);
-    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && !released);
-    CHECK(dotr_viewer_slot_close(&slot) == -EAGAIN && !released);
+    CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
+    CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
     CHECK(!dotr_viewer_bank_release(&b));
     CHECK(dotr_viewer_bank_release(&b) == -EINVAL);
-    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && !released);
-    CHECK(dotr_viewer_slot_close(&slot) == -EAGAIN && !released);
+    CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
     CHECK(!dotr_viewer_bank_release(&a));
-    CHECK(!dotr_viewer_room_close(&room_owner) && released == 7);
+    CHECK(!dotr_viewer_mode_close(&mode) && released == 11 && retired == 2);
 }
 #endif
 __attribute__((noinline)) void viewer_result(void) { __asm__ volatile(""); }
@@ -510,8 +545,12 @@ int main(void) {
     CHECK(!dotr_viewer_slot_close(&slot) && !live && released == 1);
 #ifdef TEST_VIEWER_ROOM
     corrupt = 0;
-    start();
-    CHECK(!pump(0));
+    allocated = released = reads = cpu_checks = raw_freed = 0;
+    CHECK(dotr_viewer_mode_begin(&mode,&room_owner,&slot,1,7,verify) == -ENOENT);
+    CHECK(!reserved && !live && !callback);
+    CHECK(!dotr_viewer_mode_begin(&mode,&room_owner,&slot,0,7,verify));
+    CHECK(dotr_viewer_mode_poll(&mode,8) == -ESTALE && dotr_viewer_mode_poll(&mode,7) == -ESTALE);
+    CHECK(!dotr_viewer_mode_close(&mode) && retired == 1);
     room_test();
     CHECK(!dotr_viewer_slot_close(&slot) && !live && released == 11);
     CHECK(!dotr_viewer_room_begin(&room_owner, 7, verify));

@@ -2,6 +2,9 @@
  * their boundary; no unit/board, disk or renderer is simulated by these hooks. */
 #include "common.h"
 #include "battle/model_pack_dc.h"
+#include "dreamcast/viewer_models.h"
+#include "dreamcast/file_disc.h"
+#include <errno.h>
 extern int motionBlurMode;
 extern u8 motionBlurs[],gMain_ModelData[];
 extern Obj_0031ABB0 *D_0031ABB0_1e90b0[];
@@ -80,6 +83,80 @@ s32 SzView_FreeRequest(s32 a,s32 b) { check(merge_test && a==0 && b==1);return 0
 s32 SzEffect_Destroy(s32 a) { check(0);return 0; }
 extern u16 AlternateCardIds[]; /* linked from the generated retail catalogue */
 extern void dotr_model_merge_finish(void *,int,s32 (*)(s32,void *));
+#if !defined(DOTR_MODEL_RETAIL) && !defined(DOTR_MODEL_DISC)
+static unsigned frees, deleted, effects;
+void *SzText_GetItem(s32 a,s32 b) { check(0); return NULL; }
+s32 SzText_Free(s32 a,s32 b) {
+    static const int category[]={0,0,7,8}, item[]={5,6,-1,-1};
+    check(a==category[frees%4] && b==item[frees%4]); ++frees; return 1;
+}
+s32 SzDuel_DelUnit(s32 side,s32 unit) {
+    check(side==deleted%2 && unit==1+(deleted%20)/2); ++deleted; return 1;
+}
+s32 SzEffect_LoadModule(s32 k,s32 c,s32 m,void *p) {
+    check(k==1 && !c && !m && !p);
+    return ++effects>1;
+}
+void *dotr_file_queue_model(const char *path,int owner,void *dst,int cap,int off,
+                            int bytes,dotr_file_owned_complete_t cb,int arg) {
+    check(0); return NULL;
+}
+int dotr_file_read_exact_owned(const char *p,unsigned n,int group,dotr_file_owned_complete_t cb,int arg) {
+    check(0); return -EIO;
+}
+int dotr_title_state_matches(const void *p,size_t n) { check(0); return 0; }
+s32 unexpected_legacy_bind(s32 i,void *p) { check(0); return 0; }
+static void viewer_bookings(void) {
+    static const dotr_model_node_sphere_t root = {.center={1,2,3},.radius=45};
+    const dotr_model_node_sphere_t *roots[] = {&root,&root,&root,&root,&root,&root};
+    uint32_t frames[] = {61,0,601,151,4001,601};
+    uint32_t nodes[] = {131,1,2,11,3,2};
+    float pivot[3] = {1, 2, -3}, center[4];
+    const int slots[] = {29,34,35,36,37,38};
+    check(dotr_szmodel_viewer_reserve(1)==-ENOENT);
+    u8 *last=(u8 *)modelSlots[73];
+    last[0x20c]|=8;
+    check(dotr_szmodel_viewer_reserve(0)==-EAGAIN && !frees && !deleted);
+    last[0x20c]&=~8;
+    check(!dotr_szmodel_viewer_reserve(0) && frees==4 && deleted==20);
+    check(!SzModel_Preset(29,-1,1) && !SzModel_Destroy(37) && !SzModel_LoadMerge(4,1,0));
+    check(!SzModel_IsModelStandby(29) && !SzModel_GetModelNo(29));
+    for(int i=34;i<74;++i) {
+        check(SzModel_GetModelNo(i)==(i<40?i+66:999));
+        check(!SzModel_IsModelStandby(i) && !(((u8 *)modelSlots[i])[0x20c]&4));
+    }
+    check(dotr_szmodel_viewer_retire(1)==-ESTALE);
+    check(!dotr_szmodel_viewer_retire(0));
+    check(!dotr_szmodel_viewer_reserve(0));
+    frames[5]--;
+    check(dotr_szmodel_viewer_publish(0,pivot,roots,nodes,frames)==-EBADMSG && !effects);
+    frames[5]++;
+    nodes[0]--;
+    check(dotr_szmodel_viewer_publish(0,pivot,roots,nodes,frames)==-EBADMSG && !effects);
+    nodes[0]++;
+    check(dotr_szmodel_viewer_publish(0,pivot,roots,nodes,frames)==-EIO && effects==1);
+    for(int i=0;i<6;++i) check(!SzModel_IsModelStandby(slots[i]));
+    check(!dotr_szmodel_viewer_publish(0,pivot,roots,nodes,frames) && effects==2);
+    pivot[0]=77;
+    check(SzModel_GetCenterOfs(29,center) && center[0]==1 && center[1]==2 && center[2]==-3 && center[3]==1);
+    check(!SzModel_GetCenterOfs(35,center) && !lSzModel_GetGNode(29,1,NULL));
+    for(int i=0;i<6;++i) {
+        int id=slots[i];
+        check(SzModel_IsModelStandby(id) && SzModel_GetRadius(id)==45);
+        check(SzModel_GetRefNum(id)==nodes[i]);
+        check(SzModel_SetAnimDirect(id,0)==(frames[i]!=0));
+        if(frames[i]) check(modelSlots[id]->vals[0]==frames[i]);
+    }
+    check(!SzModel_IsModelStandby(39));
+    merge_test=1;
+    check(!dotr_szmodel_viewer_retire(0));
+    merge_test=0;
+    for(int i=0;i<6;++i)
+        check(!SzModel_IsModelStandby(slots[i]) && SzModel_GetModelNo(slots[i])==999 &&
+              !SzModel_SetAnimDirect(slots[i],0));
+    check(SzModel_Preset(29,-1,1) && SzModel_GetModelNo(29)==1);
+}
+#endif
 #ifdef DOTR_MODEL_RETAIL
 extern const u8 dotr_pair[];
 /* Event models don't request a card-effect overlay. */
@@ -230,8 +307,12 @@ int main(void) {
         check(SzModel_GetModelType(i)==r[0] && SzModel_GetModelNo(i)==r[1]);
         check(*(int *)(o+0x1ec)==-1 && *(s16 *)(o+0x1f0)==0x7fff &&
               o[0x1f2]==255 && (o[0x20c]&15)==7);
-        check(SzModel_Destroy(i)==1 && !modelSlots[i] && !SzModel_Destroy(i));
     }
+#if !defined(DOTR_MODEL_RETAIL) && !defined(DOTR_MODEL_DISC)
+    viewer_bookings();
+#endif
+    for(int i=0;i<84;i++)
+        check(SzModel_Destroy(i)==1 && !modelSlots[i] && !SzModel_Destroy(i));
 #ifdef DOTR_MODEL_DISC
     printf("DOTR model-startup %s cases=%u failures=%u\n",failures?"FAIL":"PASS",cases,failures);
 #endif

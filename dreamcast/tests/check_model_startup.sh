@@ -28,7 +28,9 @@ for f in "$out/resident.S" "$out/ids.S" src/battle/szmodel.c src/duel/szduel_sta
     "$cc" "$@" -c "$f" -o "$out/$(basename "$f").o"
 done
 extra=
+bind_control=-Wl,--defsym,_lSzModel_BindModelByAddr=_unexpected_legacy_bind
 if [ -n "$disc" ]; then
+    bind_control=
     # Optional real packed pair. The source bytes remain in the ignored build.
     python3 -B - "$disc" "$out" <<'PY'
 from pathlib import Path
@@ -58,7 +60,7 @@ PY
 fi
 "$cc" "$@" -Dmain=dotr_game_main -c src/core/main.c -o "$out/game.o"
 "$cc" "$@" -c dreamcast/tests/model_startup.c -o "$out/test.o"
-"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lc -lgcc -o "$out/sim.elf"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections $bind_control "$out"/*.o -lc -lgcc -o "$out/sim.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/sim.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *dotr_model_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/sim.log" 2>&1
