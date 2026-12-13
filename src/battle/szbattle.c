@@ -716,6 +716,7 @@ s32 lSzBattle_DrawStage_Pipe(s32 packet) {
 #ifdef DOTR_NATIVE_STAGE
 }
 #include "native_stage.inc"
+#include "native_mirror.inc"
 #undef DOTR_NATIVE_STAGE
 #else
     for (i = 0; i < 12; i++) {

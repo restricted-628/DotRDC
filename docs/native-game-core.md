@@ -76,6 +76,8 @@ These callbacks are a pair. The abbreviated tutorial owner does not install them
 
 `dotr_battle_capture_stage` runs the original light, sound and animation updates once. Consume each placement immediately, including the water parts' temporary animation frames. Keep mirror and shadow requests in sequence. Replaying a submitted frame must not repeat this callback. Compact models use their admitted clip mask and frame counts for speed, frame, and maximum-frame access, without installing dummy MOT pointers.
 
+For Sea, regenerate the resident data: the reflection plane at 0x292310 needs all four corners. The scene's mirror request carries a reflected camera, water mask, visible actors with alpha overrides, ring, sky light, and five ordered samples of one image. The first four samples move; the last is fixed. Copy the request during capture. Never advance the ripple history or RNG on replay. `check_stage_capture.sh` compares the sequence with the original draw using controlled view and packet endpoints. The render target and its sampling lifetime are still presenter responsibilities.
+
 ## Campaign map
 
 `dotr_campaign_capture_map` visits the ground, castles, route markers and ship in the original order. Copy the optional XYZ and rotation values during each visit. The game still advances travel, requests the departure effect, records arrival and updates the leader. Capture once per game tick; a visitor failure is fatal to that capture. Replay retained data, never the state update.

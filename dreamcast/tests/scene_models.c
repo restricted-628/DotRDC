@@ -68,9 +68,15 @@ int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
     *written+=32;
     return 0;
 }
+int dotr_battle_capture_mirror(dotr_battle_mirror_t *out) {
+    *out=(dotr_battle_mirror_t){.count=3,.slots={15,7,16}};
+    return 1;
+}
 static int special(void *ctx,const dotr_stage_draw_t *draw,const dotr_practice_draw_view_t *view,
                    dotr_scene_model_frame_t *f) {
     CHECK(ctx==&work && view && f && draw->kind!=DOTR_STAGE_MODEL);
+    if(draw->kind==DOTR_STAGE_MIRROR)
+        CHECK(draw->mirror && draw->mirror->slots[0]==draw->slot && draw->mirror->count==3);
     ++specials[draw->kind];
     return 0;
 }

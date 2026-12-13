@@ -79,6 +79,14 @@ static int battle_model(void *arg,const dotr_stage_draw_t *draw) {
     if(draw->kind!=DOTR_STAGE_MODEL) {
         scene->cached=NULL;
         if(!scene->models->special) return -ENOTSUP;
+        if(draw->kind==DOTR_STAGE_MIRROR) {
+            dotr_battle_mirror_t mirror;
+            int rc=dotr_battle_capture_mirror(&mirror);
+            if(rc<=0) return rc;
+            dotr_stage_draw_t request=*draw;
+            request.mirror=&mirror;
+            return scene->models->special(scene->models->context,&request,&scene->view,&scene->frame);
+        }
         return scene->models->special(scene->models->context,draw,&scene->view,&scene->frame);
     }
     /* Only the normal arena has a scale, constant for the entire batch.

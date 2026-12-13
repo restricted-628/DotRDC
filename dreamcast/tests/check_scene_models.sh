@@ -13,7 +13,8 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 "$cc" -ml -m4-single -c "$out/resident.S" -o "$out/data.o"
 set -- -ml -m4-single -std=gnu17 -ffreestanding -fno-strict-aliasing -ffp-contract=off \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out" -ffunction-sections -fdata-sections
-"$cc" "$@" -O0 -c src/battle/szbattle.c -o "$out/battle.o"
+"$cc" "$@" -O0 -c src/battle/szbattle.c -o "$out/battle.obj"
+"${cc%gcc}objcopy" --weaken-symbol=_dotr_battle_capture_mirror "$out/battle.obj" "$out/battle.o"
 "$cc" "$@" -O0 -c src/campaign/taku_camp.c -o "$out/campaign.obj"
 "${cc%gcc}objcopy" --weaken-symbol=_Taku_Camp_3D_LeaderModel "$out/campaign.obj" "$out/campaign.o"
 "$cc" "$@" -O0 -Dmain=stage_control -c dreamcast/tests/stage_capture.c -o "$out/stage_edges.o"
