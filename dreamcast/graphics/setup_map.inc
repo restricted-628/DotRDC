@@ -2,15 +2,15 @@
  * graph and the field/command guides, but the actual board is a world draw. */
 extern const char D_002BF06E[], D_002BF074[];
 
-static void setup_base(deck_writer_t *w,int x,int y,int width,int height) {
-    const uint8_t *p=sideColors;
+static void setup_panel(deck_writer_t *w,int x,int y,int width,int height,unsigned side,unsigned style) {
+    const uint8_t *p=sideColors+side*8;
     uint32_t a=0xff000000u|(p[2]<<16)|(p[1]<<8)|p[0];
     uint32_t b=0xff000000u|(p[6]<<16)|(p[5]<<8)|p[4];
     for(int i=0;i<2 && !w->status;++i) {
         panel_quad_t q={x,y+i*height/2,width,height/2,{0},i?b:a,i?a:b,0};
         w->status=emit_quad(&w->writer,q,&w->writer.materials->solid,0,0);
     }
-    deck_border(w,x,y,width,height,11,0xffffffffu);
+    deck_border(w,x,y,width,height,style,0xffffffffu);
 }
 
 static void setup_choices(deck_writer_t *w,const dotr_deck_text_t *text,
@@ -22,7 +22,7 @@ static void setup_choices(deck_writer_t *w,const dotr_deck_text_t *text,
     deck_border(w,left,224,title_width,32,4,0xffffffffu);
     deck_wings(w,left,224,title_width,3);
     deck_message(w,text,f->edit_map?136:137,320,229,title_width,true);
-    setup_base(w,30,256,580,170);
+    setup_panel(w,30,256,580,170,0,11);
 
     deck_flash(w,125,279,236,124,shadow,true);
     panel_quad_t selected={123,329,240,24,{0},0xff800000u,0xff800000u,0};
@@ -77,7 +77,7 @@ static void setup_preview(deck_writer_t *w,const dotr_terrain_grid_t *grid) {
 static void setup_graph(deck_writer_t *w,const dotr_terrain_grid_t *grid,
                         const dotr_editor_frame_t *editor) {
     const int x=editor?27:521, y=editor?149:261;
-    if(editor) setup_base(w,6,144,110,170);
+    if(editor) setup_panel(w,6,144,110,170,0,11);
     /* Backgrounds don't overlap. Batch like materials before drawing all
      * borders and counts, avoiding ten invert/add/invert changes. */
     for(int i=0;i<10;++i) deck_icon(w,duelIcons,270+i,x-16,y+i*16);

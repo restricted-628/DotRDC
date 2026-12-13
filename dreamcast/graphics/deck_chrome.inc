@@ -39,7 +39,9 @@ static void deck_border(deck_writer_t *w,int x,int y,int width,int height,unsign
     int ys[]={0,tl.v1-tl.v0,height-(br.v1-br.v0),height};
     for(unsigned j=0;j<3;++j)
         for(unsigned i=0;i<3;++i)
-            if(i!=1 || j!=1)
+            /* Custom Duel's 24 px focus frame is exactly two 12 px
+             * corners tall. Omit collapsed strips, not inverted ones. */
+            if((i!=1 || j!=1) && xs[i+1]!=xs[i] && ys[j+1]!=ys[j])
                 deck_tile(w,deck_cell(duelIcons,base+j*3+i),x+xs[i],y+ys[j],
                           xs[i+1]-xs[i],ys[j+1]-ys[j],tint,0);
 }

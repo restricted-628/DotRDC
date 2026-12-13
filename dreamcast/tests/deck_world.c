@@ -90,8 +90,9 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,const dotr_duel_window
         const pvr_txr_surface_t *d,unsigned bank,const pvr_txr_surface_t *p,const int16_t rows[2],
         const pvr_txr_surface_t *g,unsigned gb) {
     (void)w; (void)d; (void)bank; (void)g; (void)gb;
-    CHECK(p->vram && rows[0]==(int)(desired&~1u));
-    CHECK(!memcmp(p->vram,pairs+(desired==698 ? 8192 : 0),8192));
+    CHECK(p->vram && (scene->mode==9 ? rows[0]==2 || rows[0]==698 :
+                      rows[0]==(int)(desired&~1u)));
+    CHECK(!memcmp(p->vram,pairs+(rows[0]==698 ? 8192 : 0),8192));
     memcpy(out->portrait_rows,rows,sizeof(out->portrait_rows));
     return 0;
 }
@@ -123,11 +124,22 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verifier) {
 }
 
 #include "editor_board.inc"
+int dotr_custom_append(const dotr_duel_panel_materials_t *m,const dotr_deck_text_t *t,
+                       const dotr_custom_frame_t *f,const dotr_duel_panel_materials_t *const faces[6],
+                       void *dst,size_t cap,size_t *used_bytes) {
+    CHECK(m && t && dst && cap>=32);
+    for(int i=0;i<6;++i) {
+        int row=f->players[i/3].portraits[i%3];
+        CHECK(faces[i] && faces[i]->portrait_rows[row&1]==row);
+    }
+    *used_bytes=32;
+    return 0;
+}
 
 int main(void) {
     const void *a=NULL,*b=NULL,*c=NULL;
     CHECK(!dotr_deck_enter() && driver && !driver->accepts(6));
-    CHECK(used==((sizeof(scene_t)+31u)&~31u));
+    CHECK(used==((sizeof(scene_t)+BANKS*sizeof(portrait_t)+31u)&~31u));
     CHECK(dotr_deck_poll()==-EAGAIN && !driver->accepts(6));
     CHECK(!dotr_deck_poll() && driver->accepts(6) && !driver->accepts(8));
     desired=2;
@@ -137,14 +149,14 @@ int main(void) {
     CHECK(!driver->prepare(6) && !driver->capture(6,&a) && ticks==1 && attempts==2);
     desired=3;
     CHECK(!driver->prepare(6) && !driver->capture(6,&b) && reads==1 && ticks==2);
-    CHECK(lookup(b)->portrait==lookup(a)->portrait && lookup(a)->portrait->refs==2);
+    CHECK(lookup(b)->loans[0]==lookup(a)->loans[0] && lookup(a)->loans[0]->refs==2);
     desired=698;
     CHECK(driver->prepare(6)==-EAGAIN && reads==2);
     CHECK(!driver->prepare(6) && !driver->capture(6,&c) && ticks==3 && attempts==6);
-    CHECK(lookup(c)->portrait!=lookup(a)->portrait && lookup(c)->bank.leader->portrait_rows[1]==-1);
+    CHECK(lookup(c)->loans[0]!=lookup(a)->loans[0] && lookup(c)->bank.leader->portrait_rows[1]==-1);
     CHECK(!driver->submit(a,NULL,0,NULL) && !driver->submit(a,NULL,0,NULL) && submits==2);
     driver->release(a);
-    CHECK(driver->submit(a,NULL,0,NULL)==-ESTALE && lookup(b)->portrait->refs==1);
+    CHECK(driver->submit(a,NULL,0,NULL)==-ESTALE && lookup(b)->loans[0]->refs==1);
     unsigned before=used;
     CHECK(!driver->prepare(6) && !driver->capture(6,&a) && ticks==4 && attempts==7);
     CHECK(used==before && reads==2);
@@ -173,16 +185,31 @@ int main(void) {
     desired=698;
     CHECK(driver->prepare(6)==-EAGAIN && scene->read.request);
     void *target=scene->read.destination;
-    CHECK(target!=lookup(a)->portrait->surface.vram);
+    CHECK(target!=lookup(a)->loans[0]->surface.vram);
     driver->release(a);
     CHECK(!driver->prepare(6) && !driver->capture(6,&b));
-    CHECK(lookup(b)->portrait->surface.vram==target);
+    CHECK(lookup(b)->loans[0]->surface.vram==target);
     driver->release(b);
     CHECK(!dotr_deck_leave() && allocated==released);
     CHECK(!dotr_deck_enter() && !dotr_deck_poll());
     CHECK(driver->prepare(6)==-EAGAIN);
     CHECK(dotr_deck_leave()==-EAGAIN && cancelled==1 && allocated==released+1);
     CHECK(!dotr_deck_leave() && allocated==released && !driver);
+    used=cancelled=0;
+    unsigned was=ticks, io=reads;
+    CHECK(!dotr_custom_enter() && !dotr_deck_poll());
+    CHECK(driver->accepts(9) && !driver->accepts(6) && !driver->accepts(13));
+    desired=2;
+    CHECK(driver->prepare(9)==-EAGAIN);
+    desired=698;
+    CHECK(driver->prepare(9)==-EAGAIN);
+    CHECK(!driver->prepare(9) && !driver->capture(9,&a));
+    CHECK(ticks==was+1 && reads==io+2 && lookup(a)->loans[0]->refs==4);
+    CHECK(!driver->prepare(9) && !driver->capture(9,&b) && reads==io+2);
+    driver->release(a);
+    CHECK(lookup(b)->loans[2]->refs==2);
+    driver->release(b);
+    CHECK(!dotr_deck_leave() && allocated==released);
     editor_checks();
     return deck_result();
 }

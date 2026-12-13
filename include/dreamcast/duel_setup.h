@@ -15,6 +15,10 @@ typedef struct {
     uint8_t cursor, menu, deck, charge, pending_charge;
     uint8_t duelist, active_deck;
     uint16_t name_message, leader, cost;
+    uint16_t leader_message;
+    int16_t portraits[3]; /* deck index, -1 for an empty slot */
+    uint8_t kind, playable;
+    bool can_edit;
     int16_t rank;
     uint16_t life, pending_life;
     bool leader_ability, pending_ability, show_cards, pending_cards;
@@ -23,6 +27,7 @@ typedef struct {
 typedef struct {
     dotr_setup_player_t players[2];
     uint8_t opponent;
+    uint8_t items[2][5];
     bool choose_map, edit_map, exit, yes;
     uint16_t choices[5];
     dotr_terrain_grid_t preview;

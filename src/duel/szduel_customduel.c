@@ -162,9 +162,11 @@ void SzDuel_InitCustomDuel(int mode)
         deck = 23;
         break;
     }
+#ifndef DOTR_DREAMCAST_DECK_EDIT
     SzText_Free(0, 1);
     SzText_Free(0, 0);
     SzText_Free(1, -1);
+#endif
     if (mode >= 0) {
         c->side[0].deck = 100;
         c->side[0].lp = 4000;
@@ -220,8 +222,10 @@ void SzDuel_InitCustomDuel(int mode)
         c->side[1].deck = deck;
         c->side[1].lp = DOTR_CUSTOM_DUEL->lp2[1];
     }
+#ifndef DOTR_DREAMCAST_DECK_EDIT
     SzText_LoadMerge(4, 1);
     SzText_LoadMerge(7, 1);
+#endif
     c->a = 0;
     c->b = 0;
 }
@@ -329,11 +333,13 @@ static int valid_map_key(unsigned key) {
 }
 
 int dotr_custom_capture(dotr_custom_frame_t *out) {
+    extern unsigned char D_002BEAC0_1c6170[2][2][5];
     extern u8 gSzDuel_MapData[][7][7];
     if (!out) return -EINVAL;
     const struct DotrCustomProc *c = DOTR_CUSTOM_PROC;
     if (c->mode > 4) return -ERANGE;
     dotr_custom_frame_t frame = {.opponent = c->mode, .yes = c->yes != 0};
+    __builtin_memcpy(frame.items,D_002BEAC0_1c6170[c->mode != 0],sizeof frame.items);
     for (unsigned i = 0; i < 2; ++i) {
         /* The panel describes the committed deck, not the pending cursor. */
         unsigned active = SzData_GetCurrentDeck(i);
@@ -344,12 +350,28 @@ int dotr_custom_capture(dotr_custom_frame_t *out) {
             .duelist = duelState.s.players[i].duelistId, .active_deck = active,
             .name_message = !i ? 3 : c->mode ? 0x8c + c->mode : 4,
             .leader = leader, .cost = SzData_GetDeckCost(i, active),
-            .rank = SzData_GetRank(i, leader),
+            .rank = leader==999 ? -1 : SzData_GetRank(i, leader),
+            .portraits = {-1,-1,-1}, .can_edit = SzData_GetMapEditFlag(i) != 0,
             .charge = SzDuel_GetSummonCharge(i), .pending_charge = c->charge[i],
             .life = SzDuel_GetLP(i), .pending_life = c->lp[i],
             .leader_ability = c->fa[i], .pending_ability = c->f8[i],
             .show_cards = c->fe[i], .pending_cards = c->fc[i]
         };
+        dotr_setup_player_t *p = &frame.players[i];
+        if (leader != 999) {
+            const CardConstInfo *card = SzDuel_GetCardConstInfo(leader);
+            if (!card) return -ERANGE;
+            p->kind = card->kind & 31;
+            p->leader_message = SzDuel_GetMsgName(leader);
+        }
+        for (unsigned j=0;j<3;++j) {
+            if (j!=active && (p->menu!=0x10 || (i && c->mode))) continue;
+            int id = j==active ? leader : SzData_GetLeader(i,j);
+            if (id==999) continue;
+            int replacement = SzData_ExchSpecial(i,id);
+            p->portraits[j] = replacement==id ? id : replacement-0xab;
+            if (SzData_GetDeckCount(i,j)>=40) p->playable |= 1u<<j;
+        }
         frame.choose_map |= (c->menu[i] & 0xf0) == 0x40;
         frame.exit |= (c->menu[i] & 0xf0) == 0x30;
     }
@@ -415,7 +437,9 @@ int lSzDuel_ActCustomDuelProc(int side)
 {
     struct DotrCustomProcControl *c = (struct DotrCustomProcControl *)D_00317490_b;
     int deck = SzData_GetCurrentDeck(side);
+#ifndef DOTR_DREAMCAST_DECK_EDIT
     unsigned char *reload = side ? &c->reload[1] : &c->reload[0];
+#endif
     
 
     struct DotrCustomProcAt *w = DOTR_CUSTOM_PROC_BYTES_AT(side);
@@ -427,6 +451,7 @@ int lSzDuel_ActCustomDuelProc(int side)
     int v;
     int row;
 
+#ifndef DOTR_DREAMCAST_DECK_EDIT
     if (SzFile_InqRequestEx() == 0 && *reload) {
         SzText_LoadMerge(side + 5, 1);
         *reload = 0;
@@ -434,6 +459,7 @@ int lSzDuel_ActCustomDuelProc(int side)
             SzText_LoadMerge(6, 1);
         }
     }
+#endif
     
 
     m = w->menu;
@@ -454,11 +480,15 @@ int lSzDuel_ActCustomDuelProc(int side)
                     if (deck != w->deck) {
                         SzSound_PlaySE(0, 4);
                         func_00215920_b(side, w->deck);
+#ifndef DOTR_DREAMCAST_DECK_EDIT
                         func_002029B0_b(2, side);
                         *reload = 1;
+#endif
                         if (DOTR_CUSTOM_PROC->mode == 1) {
                             func_00215920_b(1, w->deck);
+#ifndef DOTR_DREAMCAST_DECK_EDIT
                             func_002029B0_b(2, 1);
+#endif
                         }
                     }
                 } else {

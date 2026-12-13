@@ -22,6 +22,12 @@ typedef struct {
     bool bound;
 } dotr_deck_text_t;
 
+/* One binding per player/deck. Null entries use the built-in panel atlas. */
+int dotr_custom_append(const dotr_duel_panel_materials_t *materials,
+                       const dotr_deck_text_t *text,const dotr_custom_frame_t *frame,
+                       const dotr_duel_panel_materials_t *const faces[6],
+                       void *packets,size_t capacity,size_t *used);
+
 int dotr_terrain_bars_append(const pvr_poly_hdr_t *solid, const dotr_terrain_grid_t *grid,
                              int x, int y, uint32_t depth, void *packets,
                              size_t capacity, size_t *used);

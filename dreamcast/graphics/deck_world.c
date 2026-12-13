@@ -1,4 +1,4 @@
-/* Deck Edit and Map Edit share the window owner and three replay banks.
+/* Deck Edit, Custom Duel and Map Edit share the window owner and three replay banks.
  * Only prepare may advance game draw clocks. */
 #include "dreamcast/deck_entry.h"
 #include "gallery_bank.h"
@@ -29,7 +29,7 @@ typedef struct {
     dotr_gallery_bank_t bank;
     dotr_editor_bank_t board;
     dotr_picture_frame_t pictures;
-    portrait_t *portrait;
+    portrait_t *loans[6];
     void *packets;
     size_t bytes,capacity;
     bool open;
@@ -40,11 +40,12 @@ typedef struct {
     dotr_editor_board_t *editor;
     dotr_gallery_flight_cache_t flights;
     dotr_vram_read_t read;
-    portrait_t portraits[BANKS];
+    int mode, slots;
     frame_t frames[BANKS], *pending;
     uint32_t epoch;
     int fault;
     bool ready,closing;
+    portrait_t portraits[];
 } scene_t;
 
 static scene_t *scene;
@@ -70,7 +71,7 @@ static int verify(const void *data,size_t bytes,const uint8_t expected[32]) {
 }
 
 static bool accepts(int mode) {
-    return scene && scene->ready && !scene->closing && mode==(scene->editor ? 13 : 6);
+    return scene && scene->ready && !scene->closing && mode==scene->mode;
 }
 
 int dotr_deck_poll(void) {
@@ -88,16 +89,14 @@ int dotr_deck_poll(void) {
     return rc;
 }
 
-static int prepare_portrait(frame_t *f) {
-    const dotr_deck_frame_t *deck=&f->bank.view.deck;
-    if(f->portrait || !dotr_deck_portrait_visible(deck)) return 0;
-    int row=deck->portrait_row;
+static int prepare_portrait(frame_t *f,unsigned index,int row) {
+    if(f->loans[index] || row==-1) return 0;
     const int16_t *loaded=f->bank.media.materials->portrait_rows;
     if(row==loaded[0] || row==loaded[1]) return 0;
-    if(row>=FACE_ROWS) return -ERANGE;
+    if(row<0 || row>=FACE_ROWS) return -ERANGE;
     const int first=row&~1;
     portrait_t *p=NULL;
-    for(int i=0;i<BANKS;++i) {
+    for(int i=0;i<scene->slots;++i) {
         portrait_t *candidate=&scene->portraits[i];
         /* Replay retirement can change the free list between polls. Only
          * the surface the pending DMA actually wrote may be published. */
@@ -131,8 +130,8 @@ static int prepare_portrait(frame_t *f) {
         p->first=first;
     }
     ++p->refs;
-    f->portrait=p;
-    f->bank.leader=&p->materials;
+    f->loans[index]=p;
+    if(scene->mode==6) f->bank.leader=&p->materials;
     return 0;
 }
 
@@ -148,6 +147,22 @@ static int prepare(int mode) {
     frame_t *f=scene->pending;
     if(scene->editor)
         return dotr_editor_board_prepare(scene->editor,&f->board,&f->bank,&scene->windows,scene->epoch);
+    if(mode==9) {
+        if(!f->bank.owner) {
+            rc=dotr_gallery_bank_capture(&f->bank,mode,&scene->windows,scene->epoch,48);
+            if(rc) return rc;
+        }
+        for(unsigned i=0;i<6;++i) {
+            int row=f->bank.view.custom.players[i/3].portraits[i%3];
+            if((rc=prepare_portrait(f,i,row))) return rc;
+        }
+        if(!f->packets) {
+            f->capacity=INITIAL_BYTES;
+            f->packets=aligned_alloc(32,f->capacity);
+            if(!f->packets) return -ENOMEM;
+        }
+        return 0;
+    }
     if(!f->open) {
         if(dotr_picture_open_count(&f->pictures,DOTR_PICTURE_MAX_SLOTS)<0) return failed();
         f->open=true;
@@ -156,7 +171,8 @@ static int prepare(int mode) {
         rc=dotr_gallery_bank_freeze_deck(&f->bank,&scene->windows,scene->epoch);
         if(rc) return rc;
     }
-    if((rc=prepare_portrait(f))) return rc;
+    if(dotr_deck_portrait_visible(&f->bank.view.deck) &&
+       (rc=prepare_portrait(f,0,f->bank.view.deck.portrait_row))) return rc;
     if((rc=dotr_gallery_bank_prepare_art(&f->bank,gallery_native_crc32,&f->pictures))) return rc;
     pvr_render_ticket_t prior;
     if((rc=dotr_native_world_preceding_ticket(&prior))) return rc;
@@ -188,7 +204,14 @@ static int capture(int mode,const void **out) {
     /* Grow only for the actual layer count. No game or media tick on retry. */
     for(;;) {
         dotr_field_packet_buffer_t ui={f->packets,f->capacity,0};
-        int rc=dotr_gallery_bank_compose(&f->bank,&ui);
+        int rc;
+        if(mode==9) {
+            const dotr_duel_panel_materials_t *bindings[6]={0};
+            for(unsigned i=0;i<6;++i)
+                if(f->loans[i]) bindings[i]=&f->loans[i]->materials;
+            rc=dotr_custom_append(f->bank.media.materials,&f->bank.text,&f->bank.view.custom,
+                                  bindings,f->packets,f->capacity,&ui.bytes);
+        } else rc=dotr_gallery_bank_compose(&f->bank,&ui);
         if(rc==-ENOSPC && f->capacity<PACKET_LIMIT) {
             free(f->packets);
             f->capacity=f->capacity>PACKET_LIMIT/2 ? PACKET_LIMIT : f->capacity*2;
@@ -234,8 +257,10 @@ static int retire(frame_t *f) {
         int rc=dotr_gallery_bank_retire(&f->bank);
         if(rc) return rc;
     }
-    if(f->portrait) --f->portrait->refs;
-    f->portrait=NULL;
+    for(unsigned i=0;i<6;++i) {
+        if(f->loans[i]) --f->loans[i]->refs;
+        f->loans[i]=NULL;
+    }
     /* Reuse the common size. Drop an exceptional high-water allocation
      * after a small frame or at shutdown, never on a replayable bank. */
     if(f->capacity>INITIAL_BYTES && f->bytes<=INITIAL_BYTES) {
@@ -265,7 +290,7 @@ static int close_scene(void) {
     }
     for(int i=0;i<BANKS;++i) {
         frame_t *f=&scene->frames[i];
-        if(f->bytes || scene->portraits[i].refs) return scene->fault ? scene->fault : -EBUSY;
+        if(f->bytes) return scene->fault ? scene->fault : -EBUSY;
         if(scene->editor && (rc=dotr_editor_bank_retire(scene->editor,&f->board,true))) return rc;
         if(f->open) {
             if(dotr_picture_close(&f->pictures)<0) return failed();
@@ -274,18 +299,20 @@ static int close_scene(void) {
         free(f->packets);
         f->packets=NULL;
     }
+    for(int i=0;i<scene->slots;++i)
+        if(scene->portraits[i].refs) return -EBUSY;
     if((rc=dotr_editor_board_close(&scene->editor))) return rc;
     if(scene->windows.medium && (rc=dotr_duel_window_media_close(&scene->windows))) return rc;
     if(listener>=0 && cdrom_media_event_handler_remove(listener)<0) return failed();
     listener=-1;
-    for(int i=0;i<BANKS;++i)
+    for(int i=0;i<scene->slots;++i)
         if(scene->portraits[i].surface.vram) pvr_txr_surface_release(&scene->portraits[i].surface);
     free(scene);
     scene=NULL;
     return 0;
 }
 
-static int enter(bool editor) {
+static int enter(int mode) {
     static const dotr_native_world_renderer_t renderer={
         .accepts=accepts,.prepare=prepare,.capture=capture,.submit=submit,.release=release,
         .close=close_scene,.tile_major=true,.vertex_buffer_bytes=DOTR_VIEWER_TA_BYTES,
@@ -294,9 +321,13 @@ static int enter(bool editor) {
     if(scene) return -EBUSY;
     int rc=dotr_native_world_switch(&renderer);
     if(rc) return rc;
-    scene_t *next=aligned_alloc(32,(sizeof(*next)+31u)&~(size_t)31);
+    const int slots=mode==9 ? 6*BANKS : mode==6 ? BANKS : 0;
+    const size_t bytes=sizeof(scene_t)+slots*sizeof(portrait_t);
+    scene_t *next=aligned_alloc(32,(bytes+31u)&~(size_t)31);
     if(!next) return -ENOMEM;
-    memset(next,0,sizeof(*next));
+    memset(next,0,bytes);
+    next->mode=mode;
+    next->slots=slots;
     listener=cdrom_media_event_handler_add(changed,NULL);
     if(listener<0) {
         rc=failed();
@@ -305,11 +336,12 @@ static int enter(bool editor) {
     }
     next->epoch=medium();
     scene=next;
-    return editor ? dotr_editor_board_open(&next->editor,next->epoch,verify) : 0;
+    return mode==13 ? dotr_editor_board_open(&next->editor,next->epoch,verify) : 0;
 }
 
-int dotr_deck_enter(void) { return enter(false); }
-int dotr_editor_enter(void) { return enter(true); }
+int dotr_deck_enter(void) { return enter(6); }
+int dotr_custom_enter(void) { return enter(9); }
+int dotr_editor_enter(void) { return enter(13); }
 
 int dotr_deck_leave(void) {
     return scene ? dotr_native_world_switch(NULL) : 0;

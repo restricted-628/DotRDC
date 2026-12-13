@@ -6,9 +6,18 @@ mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/duel-setup-XXXXXX); echo "$out"
 python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
+python3 -B - "$elf" "$out/ids.S" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0,"dreamcast")
+from effect_entries import image_reader
+ids = image_reader(Path(sys.argv[1]).read_bytes())(0x2cd8a0,1708)
+Path(sys.argv[2]).write_text(".data\n.balign 2\n.global _AlternateCardIds\n_AlternateCardIds:\n.byte " +
+                             ",".join(map(str,ids))+"\n")
+PY
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -I"$out" -Iinclude -Isrc
-for f in "$out/resident.S" src/duel/szduel_trade.c src/duel/szduel_customduel.c \
+for f in "$out/resident.S" "$out/ids.S" src/duel/szduel_trade.c src/duel/szduel_customduel.c \
     src/duel/szduel_main.c src/duel/szduel_board.c src/duel/szduel_unit.c \
     src/duel/szduel_act.c src/duel/szduel_state.c src/duel/szduel_map.c src/duel/szduel_cards.c \
     src/system/szdata.c src/render/rhmem.c dreamcast/tests/duel_setup.c; do

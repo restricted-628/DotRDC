@@ -31,6 +31,7 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
 }
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int));
 void check_map_packets(int mode, unsigned selection, void (*check)(int));
+void check_custom_packets(void (*check)(int));
 void check_deck_layers(unsigned mode,unsigned page,void (*check)(int));
 void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int));
 #endif
@@ -311,6 +312,15 @@ int main(void) {
     expect(dotr_trade_prompts_capture(&f)<0 && f.ports[1].group==2);
     u8 *work=dotr_custom_duel;
     __builtin_memset(work,0,0xa0);
+    for(int i=0;i<2;++i) {
+        work[0x88]=i;
+        for(int m=0;m<8;++m) {
+            work[2]=m<5 ? 0x10+m : m==5 ? 0x20 : m==6 ? 0x30 : 0;
+            work[3]=m==6 ? 0x30 : m==5 ? 0 : work[2];
+            check_custom_packets(expect);
+        }
+    }
+    work[0x88]=work[3]=0;
     work[2]=0x40;
     work[0x8a]=34;
     for(unsigned i=0;i<34;++i) {

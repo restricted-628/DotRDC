@@ -29,6 +29,11 @@ struct dotr_viewer_host *dotr_viewer_deck_host(void) { return has_host ? host : 
 int dotr_szmodel_viewer_supported(unsigned xax) { return xax == 0; }
 static unsigned deck_polls,retirements;
 static unsigned editor_opens, editor_polls, editor_leaves, editor_init;
+static unsigned custom_opens,custom_leaves,custom_polls;
+int dotr_custom_enter(void) {
+    CHECK(SzGame_GetMode(1)==9 && editor_leaves==2);
+    return ++custom_opens==1 ? -EAGAIN : 0;
+}
 int dotr_editor_enter(void) {
     CHECK(SzGame_GetMode(1)==13 && !editor_init);
     return ++editor_opens==1 ? -EAGAIN : 0;
@@ -39,6 +44,10 @@ void SzDuel_InitMapEdit(s32 keep) {
 }
 void SzDuel_TermMapEdit(void) { CHECK(editor_leaves==2); }
 int dotr_deck_poll(void) {
+    if(SzGame_GetMode(1)==9) {
+        CHECK(custom_opens==2 && !busy);
+        return ++custom_polls==1 ? -EAGAIN : 0;
+    }
     if(SzGame_GetMode(1)==13) {
         CHECK(editor_init==1 && !busy);
         return ++editor_polls==1 ? -EAGAIN : 0;
@@ -51,6 +60,7 @@ int dotr_text_prepare_native_gallery(void) {
     return ++retirements==1 ? -EAGAIN : 0;
 }
 int dotr_deck_leave(void) {
+    if(SzGame_GetMode(1)==9) return ++custom_leaves==1 ? -EAGAIN : 0;
     if(SzGame_GetMode(1)==13) return ++editor_leaves==1 ? -EAGAIN : 0;
     CHECK(!entered && SzGame_GetMode(1)==6);
     return 0;
@@ -246,6 +256,12 @@ static void editor(void) {
     SzGame_Pop();
     SzGame_SetMode(9,-1);
     CHECK(editor_leaves==2 && SzGame_GetMode(1)==9 && !loads && !merges);
+    CHECK(custom_opens==2 && custom_leaves==2);
+    CHECK(dotr_game_cold_loading(&loading)==1 && !loading.draw_atlas);
+    SzGame_ModeAct();
+    CHECK(custom_polls==1 && ((g[0x22c]>>4)&3)==3);
+    SzGame_ModeAct();
+    CHECK(custom_polls==2 && !dotr_game_cold_loading(&loading));
 }
 static void enter(void) {
     dotr_card_popups_t empty;

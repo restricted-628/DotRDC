@@ -51,7 +51,11 @@ for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src
     src/duel/szduel_customduel.c src/duel/szduel_act.c src/duel/szduel_map.c src/duel/szduel_cards.c \
     src/duel/szduel_unit.c src/rules/ta_enchant.c \
     src/duel/szduel_state.c src/duel/szduel_trade.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
-    case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
+    case $f in
+        src/sdk/*) game="";;
+        src/duel/szduel_customduel.c) game="-DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_DECK_EDIT";;
+        *) game=-DDOTR_DREAMCAST_GAME;;
+    esac
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
 done
 expected=8442
@@ -91,7 +95,7 @@ PY
         panel="$panel dreamcast/graphics/gallery_bank.c dreamcast/graphics/duel_window_assets.c"
         panel="$panel dreamcast/tests/gallery_ghosts.c dreamcast/graphics/picture_draw.c"
         panel="$panel dreamcast/graphics/gallery_texture.c"
-        peak='printf "largest catalog row=%u bytes; composed sample=%u bytes; map layer=%u bytes\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes, *(unsigned int*)&map_peak'
+        peak='printf "largest catalog row=%u bytes; composed sample=%u bytes; map layer=%u bytes; custom=%u bytes error=%u\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes, *(unsigned int*)&map_peak, *(unsigned int*)&custom_peak, *(unsigned int*)&custom_error'
     fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
         $panel dreamcast/tests/deck_draw.c "$sdk/kernel/arch/dreamcast/hardware/pvr/pvr_prim.c"; do
@@ -103,7 +107,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8514
-    if test -n "$headers"; then expected=20114; fi
+    if test -n "$headers"; then expected=20226; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput,--wrap=dotr_picture_read \

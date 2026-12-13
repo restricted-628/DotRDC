@@ -50,7 +50,9 @@ For modes 9 and 13, acquire a gallery bank with the deck font, then call `dotr_g
 
 With Deck Edit enabled, the gallery renderer also accepts Map Edit (13). It reserves the 15 Compact stage and terrain slots without leader assets. Phase 3 waits for both the board and windows. Each frame captures the base, editor cross and rotating piece, then the walls and marks. The left preview uses player one's colors. Its render ticket must complete before the HUD samples it. Replay keeps the board, window and preview leases until display retirement.
 
-Trade still needs both panel and card-detail layers composed with the dialogs. Custom Duel (9) needs the player panels and other setup menus before the full route into and out of Map Edit can be played.
+Custom Duel (9) uses the same renderer with Deck Edit enabled. It freezes the two player panels, menu choices, pending settings, Ready and exit state before reading portraits. Each player can preview three decks. A matching resident portrait needs no read; otherwise the frame borrows a verified 8 KiB pair from `DECKFACE.PVR` until final replay retirement. The Map Edit return reopens mode 9 without resetting the selections. Rebuild `DECKFONT.PVR` with its resident text records: the new labels use 91 cells in the same 32 KiB texture. The opponent policy below is unchanged.
+
+Trade still needs both panel and card-detail layers composed with the dialogs. The Custom Duel save modal, entry into an ordinary duel, and visual comparison with both controllers still need end-to-end verification.
 
 ### Custom Duel opponent selection — planned, not implemented
 

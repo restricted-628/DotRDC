@@ -52,6 +52,18 @@ int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *f,
 }
 int dotr_gallery_bank_capture(dotr_gallery_bank_t *b,unsigned mode,dotr_duel_window_media_t *w,
                               uint32_t m,unsigned ink) {
+    if(mode==9) {
+        CHECK(ink==48 && m==w->medium);
+        b->mode=mode;
+        b->owner=w;
+        b->media.materials=&w->panel_materials;
+        for(int i=0;i<2;++i) {
+            dotr_setup_player_t *p=&b->view.custom.players[i];
+            p->portraits[0]=2; p->portraits[1]=3; p->portraits[2]=698;
+        }
+        ++ticks;
+        return 0;
+    }
     CHECK(mode==13 && ink==48 && m==w->medium && bases==crosses+1);
     if(wait_hud) { --wait_hud; return -EAGAIN; }
     b->owner=w;

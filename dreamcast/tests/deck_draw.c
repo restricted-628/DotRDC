@@ -304,6 +304,48 @@ static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
 }
 
 volatile unsigned map_peak;
+volatile unsigned custom_peak,custom_error,custom_cases;
+void check_custom_packets(void (*check)(int)) {
+    size_t n=32;
+    int rc=dotr_gallery_bank_capture(&bank,9,&media,7,48);
+    check(!rc);
+    if(rc) return;
+    const dotr_custom_frame_t *f=&bank.view.custom;
+    dotr_duel_panel_materials_t binding[6]={0};
+    const dotr_duel_panel_materials_t *faces[6];
+    for(int i=0;i<6;++i) {
+        int row=f->players[i/3].portraits[i%3];
+        binding[i].portrait_rows[0]=row&~1;
+        binding[i].portrait_rows[1]=row|1;
+        faces[i]=&binding[i];
+    }
+    memset(dialog,0x77,32);
+    ++custom_cases;
+    rc=dotr_custom_append(bank.media.materials,&bank.text,f,faces,dialog,sizeof(dialog),&n);
+    if(rc && !custom_error) custom_error=custom_cases*1000-rc;
+    check(!rc && n>32 && dialog[0]==0x77);
+    if(!rc) {
+        const pvr_vertex_t *v=(const pvr_vertex_t *)dialog;
+        check(v[2].x==0 && v[3].x==320 && v[4].x==0 && v[5].x==320 &&
+              v[2].argb==v[4].argb && v[3].argb==v[5].argb && v[2].argb!=v[3].argb);
+        if(n-32>custom_peak) custom_peak=n-32;
+        unsigned long hash=packet_hash(n);
+        size_t retry=32;
+        check(dotr_custom_append(bank.media.materials,&bank.text,f,faces,dialog,n-1,&retry)==-ENOSPC &&
+              retry==32);
+        check(!dotr_custom_append(bank.media.materials,&bank.text,f,faces,dialog,n,&retry) &&
+              retry==n && packet_hash(n)==hash);
+        dotr_custom_frame_t wrong=*f;
+        wrong.players[0].leader=42;
+        wrong.players[0].portraits[wrong.players[0].active_deck]=42;
+        binding[wrong.players[0].active_deck].portrait_rows[0]=40;
+        binding[wrong.players[0].active_deck].portrait_rows[1]=41;
+        retry=32;
+        check(dotr_custom_append(bank.media.materials,&bank.text,&wrong,faces,dialog,n,&retry)==-ENOENT &&
+              retry==32);
+    }
+    check(!dotr_gallery_bank_retire(&bank) && !media.assets.frames[0]);
+}
 void check_map_packets(int mode,unsigned selection,void (*check)(int)) {
     dotr_field_packet_buffer_t ui={dialog,sizeof(dialog),32};
     memset(dialog,0x77,32);
