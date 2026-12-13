@@ -3,6 +3,11 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
+#ifndef DOTR_DC_LEGACY_SCREEN_TEST
+#define DOTR_NATIVE_SLOT_CAPTURE
+#include "dreamcast/slot_frame.h"
+#include <errno.h>
+#endif
 #define SLOT_EE(decl)
 #define SLOT_VIEW(type,local,symbol) extern type local __asm__("_" #symbol)
 #define SLOT_SORT(p,prim,ot,z) ExSortPrim_Pipe(p,(s32)(prim),ot,z)
@@ -34,6 +39,7 @@
 #define reelBytes slotReelCards
 #endif
 
+#ifndef DOTR_NATIVE_SLOT_CAPTURE
 typedef struct Constants_00280060 {
     f32 values[6];
 } Constants_00280060;
@@ -65,6 +71,7 @@ typedef struct Packet_00280060 {
     Vertex_00280060 vertex[3];
     u64 padding;
 } Packet_00280060;
+#endif
 
 typedef struct Particle_00280060 {
     u8 age;
@@ -83,6 +90,7 @@ typedef struct Particle_00280060 {
     u8 padding28[8];
 } Particle_00280060;
 
+#ifndef DOTR_NATIVE_SLOT_CAPTURE
 extern Constants_00280060 D_002B8760;
 extern s32 slotPacket; /* original: gSh_pbVif1_Slot */
 #pragma optimization_level 0
@@ -168,6 +176,7 @@ s32 ShSlot_Flear(void *particles, s32 count) {
     }
     return 1;
 }
+#endif
 
 typedef struct {
     u8 state;
@@ -231,8 +240,13 @@ void ShSlot_Start(void) {
         slotFlares[i].field0A = 0x40;
         slotFlares[i].field09 = 0x10;
         slotFlares[i].field08 = 0x80;
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+        slotFlares[i].x = (f32)(206 + i * 112);
+        slotFlares[i].y = 425.0f;
+#else
         slotFlares[i].x = (f32) (i * 0x70 + 0x78E);
         slotFlares[i].y = 2249.0f;
+#endif
     }
     CanStillGet3InARow = D_00351241;
     D_00351246 = 0;
@@ -525,6 +539,7 @@ s32 ShSlot_IsFlashStop(void) {
     return 1;
 }
 
+#ifndef DOTR_NATIVE_SLOT_CAPTURE
 typedef struct {
     s16 count;
     u16 flags;
@@ -1310,6 +1325,8 @@ void ShSlot_DrawReel(s32 reel) {
     }
 }
 
+#endif
+
 typedef struct Timers_00284D30 {
     s32 enabled;
     u8 counters[5];
@@ -1322,8 +1339,52 @@ extern u8 nextSlotDropNumber;
 extern u16 nextSlotDrop;
 extern s16 D_00351248;
 
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+static void capture_reel(dotr_slot_reel_t *out, const Flags_00280670 *reel, unsigned count) {
+    unsigned first = reel->position / 112;
+    int scroll = reel->position % 112;
+    out->angle = reel->angle;
+    out->spinning = reel->enabled != 4;
+    for (unsigned i = 0; i < 4; ++i) {
+        int y = scroll + 288 - (int)i * 112;
+        int start = y < 48 ? 48 : y;
+        int end = y + 96 > 400 ? 400 : y + 96;
+        dotr_slot_card_t *card = &out->cards[i];
+        card->card = reel->symbols[(first + i) % count];
+        if (end <= start) continue;
+        card->y = start;
+        card->height = end - start;
+        card->top = (start - y) * 128 / 96;
+        card->bottom = (end - y) * 128 / 96;
+    }
+}
+
+static void capture_flare(dotr_slot_flare_t *out, Particle_00280060 *p) {
+    if (!ShFx_isTimer(p)) return;
+    p->radius += p->speed;
+    unsigned alpha = p->alpha;
+    if (!(p->flags & 0x40)) {
+        unsigned elapsed = (u8)(p->duration - p->age);
+        if (p->age < 8) alpha = (alpha >> 3) * p->age;
+        else if (elapsed < 8) alpha = (alpha >> 3) * elapsed;
+    }
+    *out = (dotr_slot_flare_t){
+        .x=p->x, .y=p->y, .radius=p->radius, .alpha=alpha,
+        .red=p->centerR, .green=p->centerG, .blue=p->centerB,
+        .edge_red=p->r, .edge_green=p->g, .edge_blue=p->b,
+        .divisions=p->divisions > 9 ? 9 : p->divisions,
+        .foreground=(p->flags & 0x80) != 0
+    };
+}
+
+int dotr_slot_capture(dotr_slot_frame_t *out) {
+    SLOT_VIEW(u8 *, reelBytes, slotReelCards);
+    if (!out || !reelBytes || !*reelBytes || *reelBytes > 16) return -EINVAL;
+    *out = (dotr_slot_frame_t){0};
+#else
 /* Draws the slot machine: frame, reels, eye, flash and flares. */
 s32 ShSlot_Draw_Pipe(s32 packet) {
+#endif
     SLOT_VIEW(Timers_00284D30, flashTimers, slotFlash);
     s32 i;
     s32 j;
@@ -1397,6 +1458,19 @@ s32 ShSlot_Draw_Pipe(s32 packet) {
             break;
         }
     }
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+    {
+        out->tick = D_00351246;
+        out->state = slotReels[0].state;
+        out->available = D_00351241;
+        out->possible = CanStillGet3InARow;
+        for (j = 0; j < 3; ++j)
+            capture_reel(&out->reels[j], &slotReels[j], *reelBytes);
+        if (flashTimers.enabled != 0) {
+            out->flashing = 1;
+            __builtin_memcpy(out->lines, flashTimers.counters, sizeof(out->lines));
+            __builtin_memcpy(out->cells, flashTimers.grid, sizeof(out->cells));
+#else
     slotPacket = packet;
     if (slotPacket != 0) {
         ShSlot_DrawParts(0);
@@ -1407,6 +1481,7 @@ s32 ShSlot_Draw_Pipe(s32 packet) {
         if (flashTimers.enabled != 0) {
             ShSlot_FlashBox();
             ShSlot_DrawParts(2);
+#endif
             for (i = 0; i < 5; i++) {
                 if (flashTimers.counters[i] > 1) {
                     flashTimers.counters[i]--;
@@ -1420,7 +1495,9 @@ s32 ShSlot_Draw_Pipe(s32 packet) {
                 }
             }
         }
+#ifndef DOTR_NATIVE_SLOT_CAPTURE
         ShSlot_DrawParts(1);
+#endif
         if (slotReels[0].state == 3) {
             switch (gSh_DlgInfo) {
             case 1:
@@ -1445,10 +1522,19 @@ s32 ShSlot_Draw_Pipe(s32 packet) {
                 break;
             }
         }
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+        for (j = 0; j < 3; ++j)
+            capture_flare(&out->flares[j], (Particle_00280060 *)&slotFlares[j]);
+#else
         ShSlot_Flear(slotFlares, 3);
+#endif
     }
     D_00351246++;
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+    return 0;
+#else
     return slotPacket;
+#endif
 }
 
 typedef struct Deck_00285880 {
@@ -1508,6 +1594,13 @@ void ShSlot_Init(s32 useTestReels) {
         deck->cards[0][deck->count >> 1] = 0x334;
         deck->flags = 2;
     }
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+    /* Input rows hold 21 IDs, but the three live reels have only 16 each. */
+    if (!slotReelCards->count || slotReelCards->count > 16) {
+        slotReelCards = NULL;
+        return;
+    }
+#endif
     slotReelCards->extra[0] = 0xFFFE;
     D_00351241 = CanStillGet3InARow = 0;
     for (i = 0; i < 5; i++) {
@@ -1560,12 +1653,14 @@ void ShSlot_Init(s32 useTestReels) {
     }
 }
 
+#ifndef DOTR_NATIVE_SLOT_CAPTURE
 s32 ShSlot_Draw_Pipe(s32);                             /* extern */
 
 /* Draws the slot machine. */
 void ShSlot_Draw(void) {
     RhBase_SetVifPacketArea(ShSlot_Draw_Pipe(RhBase_GetVifPacketArea()));
 }
+#endif
 
 /* A slot-machine reel object. */
 static inline Object_00280670 *object_00285F20(s32 index) {
@@ -1592,6 +1687,9 @@ void ShSlot_Act(void) {
     s32 remainder2;
     s32 remainder3;
 
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+    if (!slotReelCards) return;
+#endif
     if (DeveloperMode) {
         if (SzPad_Check(0, 0, 0x800) != 0) {
             SzDuel_CloseMsgPopup();

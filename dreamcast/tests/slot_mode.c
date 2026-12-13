@@ -2,7 +2,10 @@
  * tables/workspace. Controllers, GS texture/packet services, popup and sound
  * are the measurement boundaries, not hardware or a rendered-frame claim. */
 #include "common.h"
+#include "dreamcast/slot_frame.h"
+#include <errno.h>
 #include "fever_cases.h"
+static volatile u32 trace=2166136261u;
 extern u8 slotReels[], slotFlares[], slotFlash[], gSh_DlgInfo, CanStillGet3InARow;
 extern void *slotReelCards;
 extern u8 DeveloperMode, nextSlotDropNumber, VisualDelayTimer;
@@ -33,6 +36,7 @@ void SzDuel_OpenMsgPopup(s32 kind,s32 x,s32 y,s32 id) {
     ++opened;
 }
 void SzDuel_CloseMsgPopup(void) { ++closed; }
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 s32 RhBase_GetVifPacketArea(void) { ++frames; cursor=0x20000; return cursor; }
 void RhBase_SetVifPacketArea(s32 p) { expect(p==cursor); }
 s32 RhBase_GetUserGsAddress(void) { return 16; }
@@ -70,6 +74,51 @@ s32 __wrap_ExSortPrim_Pipe(s32 p,s32 primitive,s32 ot,s32 z) {
     return cursor+=16;
 }
 
+#endif
+
+static void mix(unsigned v) { trace=(trace^v)*16777619u; }
+static void draw(void) {
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+    ShSlot_Draw();
+#else
+    dotr_slot_frame_t f;
+    expect(dotr_slot_capture(&f)==0);
+    expect(f.tick==frames && f.state==slotReels[0] && f.available==3);
+    ++frames;
+    for (int r=0;r<3;r++) {
+        expect(f.reels[r].spinning==(reel(r)[10]!=4));
+        expect(f.reels[r].angle==*(u16 *)(reel(r)+20));
+        for (int j=0;j<4;j++) {
+            const dotr_slot_card_t *c=&f.reels[r].cards[j];
+            expect(c->card==60);
+            if (c->height) expect(c->y>=48 && c->y+c->height<=400 &&
+                                 c->top<c->bottom && c->bottom<=128);
+        }
+        if (f.flares[r].divisions) {
+            expect(f.flares[r].divisions==9 && f.flares[r].foreground &&
+                   f.flares[r].x==206+112*r && f.flares[r].y==425);
+            expect(f.flares[r].radius==*(float *)(slotFlares+48*r+16));
+        }
+    }
+    if(f.flashing) {
+        for(int i=0;i<5;i++) expect(f.lines[i]-(f.lines[i]>1)==slotFlash[4+i]);
+        for(int i=0;i<9;i++) {
+            int v=f.cells[i/3][i%3];
+            expect(v-(v>1)==slotFlash[9+i]);
+        }
+    }
+#endif
+    /* Compare every tick, including stop timing, lamp decay and award order. */
+    for(unsigned i=0;i<3*0x3a;i++) mix(slotReels[i]);
+    for(unsigned i=0;i<18;i++) mix(slotFlash[i]);
+    for(int i=0;i<3;i++) {
+        mix(slotFlares[48*i]);
+        mix(*(u32 *)(slotFlares+48*i+16));
+    }
+    mix(gSh_DlgInfo); mix(nextSlotDropNumber); mix(nextSlotDrop); mix(VisualDelayTimer);
+    mix(starts); mix(stops); mix(brakes); mix(opened); mix(closed);
+}
+
 static void play(void) {
     u8 *d=dotr_campaign_work;
     d[0]=8; d[1]=1; /* distinct direct reels, same symbol to prove duplicate handling */
@@ -82,23 +131,27 @@ static void play(void) {
         expect(reel(j)[10]==1 && slotFlares[48*j]==40);
         for (int i=0;i<8;i++) expect(((u16 *)(reel(j)+26))[i]==60);
     }
-    for(int tick=0;tick<33;tick++) expect(!ShSlot_Draw_Pipe(0));
+    for(int tick=0;tick<33;tick++) draw();
     for(int r=0;r<3;r++) expect(reel(r)[10]==2 && *(s16 *)(reel(r)+22)==32);
     buttons=0xb0; ShSlot_Act(); buttons=0;
     for(int r=0;r<3;r++) expect(reel(r)[10]==3 && reel(r)[11]>=5 && slotFlares[48*r]==16);
     expect(brakes==3);
-    for(int i=0;i<12 && reel(2)[10]!=4;i++) expect(!ShSlot_Draw_Pipe(0));
+    for(int i=0;i<12 && reel(2)[10]!=4;i++) draw();
     for(int r=0;r<3;r++) expect(reel(r)[10]==4 && *(u16 *)(reel(r)+24)==60);
     ShSlot_Act(); expect(slotReels[0]==2 && stops==1 && CanStillGet3InARow==3);
-    for(int i=0;i<45 && slotReels[0]!=3;i++) { ShSlot_Act(); ShSlot_Draw(); }
+    for(int i=0;i<45 && slotReels[0]!=3;i++) { ShSlot_Act(); draw(); }
     expect(slotReels[0]==3 && !CanStillGet3InARow && slotFlash[4]==1 && slotFlash[5]==1);
     for(int i=0;i<80 && slotReels[0]!=4;i++) {
-        buttons=gSh_DlgInfo==2?0x80:0; ShSlot_Act(); ShSlot_Draw();
+        buttons=gSh_DlgInfo==2?0x80:0; ShSlot_Act(); draw();
     }
     expect(opened==3 && result_kind[0]==2 && result_card[0]==60);
     expect(result_kind[1]==3 && result_card[1]==87 && result_kind[2]==3 && result_card[2]==400);
     expect(slotReels[0]==4 && closed==1 && nextSlotDropNumber==8 && nextSlotDrop==0xffff);
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
     expect(packets>0 && assigned>0 && ready==12*frames && pictures==ready);
+#else
+    expect(!packets && !assigned && !ready && !pictures);
+#endif
     buttons=0; ShSlot_Act(); ShSlot_Term(); expect(pops==1);
 }
 __attribute__((noinline)) int slot_mode_result(void) { return failures!=0; }
@@ -126,5 +179,34 @@ int main(void) {
     buttons=0x4000; ShSlot_Act(); expect(starts==2 && slotReels[0]==1);
     buttons=0x100; ShSlot_Act(); expect(pops==2);
     fever_awards();
+#ifndef DOTR_DC_LEGACY_SCREEN_TEST
+    dotr_slot_frame_t f={.tick=65535};
+    expect(dotr_slot_capture(NULL)==-EINVAL);
+    /* Distinct IDs across the wrap; every scroll position, including the
+     * invisible fourth picture and the one-pixel sliver at the bottom. */
+    ShSlot_Init(1);
+    for (int r=0;r<3;r++)
+        for (int j=0;j<16;j++) ((u16 *)(reel(r)+26))[j]=100*r+j;
+    for (int scroll=0; scroll<112; ++scroll) {
+        for(int r=0;r<3;r++) *(s16 *)(reel(r)+18)=15*112+scroll;
+        expect(dotr_slot_capture(&f)==0 && f.tick==scroll);
+        for (int r=0;r<3;r++) {
+            const dotr_slot_card_t *c=f.reels[r].cards;
+            for(int j=0;j<4;j++) expect(c[j].card==100*r+((15+j)&15));
+            expect(c[0].y==288+scroll && c[0].height==(scroll>16 ? 112-scroll : 96));
+            expect(!c[0].top && c[0].bottom==c[0].height*128/96);
+            expect(c[1].height==96 && c[2].height==96);
+            expect(c[3].height==(scroll<96 ? scroll : 96));
+            if(scroll) expect(c[3].bottom==128 && c[3].top==(96-c[3].height)*128/96);
+        }
+    }
+    f.tick=65535;
+    dotr_campaign_work[0]=17;
+    ShSlot_Init(0);
+    expect(!slotReelCards && dotr_slot_capture(&f)==-EINVAL && f.tick==65535);
+    dotr_campaign_work[0]=0;
+    ShSlot_Init(0);
+    expect(!slotReelCards && dotr_slot_capture(&f)==-EINVAL && f.tick==65535);
+#endif
     return slot_mode_result();
 }

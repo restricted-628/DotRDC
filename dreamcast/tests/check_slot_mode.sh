@@ -35,14 +35,27 @@ PY
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
     -DDOTR_DREAMCAST -Iinclude -Isrc -ffunction-sections -fdata-sections
-for f in src/game/shslot.c src/battle/szeffect.c src/effect_lib/shfx.c src/rules/ta_util.c src/duel/szduel_board.c src/render/exprim.c \
-    src/sdk/lgcc.c src/sdk/dreamcast/game_runtime.c dreamcast/tests/slot_mode.c; do
+for f in src/battle/szeffect.c src/effect_lib/shfx.c src/rules/ta_util.c src/duel/szduel_board.c src/render/exprim.c \
+    src/sdk/lgcc.c src/sdk/dreamcast/game_runtime.c; do
     case $f in src/sdk/*) game=;; *) game=-DDOTR_DREAMCAST_GAME;; esac
     "$cc" "$@" $game -I"$out" -c "$f" -o "$out/$(basename "$f").o"
 done
-"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=ExSortPrim_Pipe \
-    "$out"/*.o -lm -lc -lgcc -o "$out/check.elf"
-"${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
-    -ex 'break *main' -ex 'break *slot_mode_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
-    -ex 'printf "checks=%u failures=%u first_bad=%u frames=%u packets=%u\n", *(unsigned int*)&checks, *(unsigned int*)&failures, *(unsigned int*)&first_bad, *(unsigned int*)&frames, *(unsigned int*)&packets' >"$out/run.log" 2>&1
-grep -Ex 'checks=[1-9][0-9]* failures=0 first_bad=0 frames=[1-9][0-9]* packets=[1-9][0-9]*' "$out/run.log"
+for variant in native legacy; do
+    extra=
+    if [ "$variant" = legacy ]; then extra=-DDOTR_DC_LEGACY_SCREEN_TEST; fi
+    for f in src/game/shslot.c dreamcast/tests/slot_mode.c; do
+        "$cc" "$@" -DDOTR_DREAMCAST_GAME $extra -I"$out" -c "$f" -o "$out/$(basename "$f").o"
+    done
+    if [ "$variant" = native ]; then
+        "${cc%gcc}nm" "$out/shslot.c.o" >"$out/native.symbols"
+        grep -q ' T _dotr_slot_capture$' "$out/native.symbols"
+        if grep -E ' _(ShSlot_Draw|ExAssign|ExSort|SzText_|RhBase_|RhText_|slotPacket)' "$out/native.symbols"; then exit 1; fi
+    fi
+    "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=ExSortPrim_Pipe \
+        "$out"/*.o -lm -lc -lgcc -o "$out/$variant.elf"
+    "${cc%gcc}gdb" -nx -q -batch "$out/$variant.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+        -ex 'break *main' -ex 'break *slot_mode_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
+        -ex 'printf "checks=%u failures=%u first_bad=%u frames=%u packets=%u trace=%u\n", *(unsigned int*)&checks, *(unsigned int*)&failures, *(unsigned int*)&first_bad, *(unsigned int*)&frames, *(unsigned int*)&packets, *(unsigned int*)&trace' >"$out/$variant.log" 2>&1
+    grep -Ex 'checks=[1-9][0-9]* failures=0 first_bad=0 frames=[1-9][0-9]* packets=[0-9]+ trace=[0-9]+' "$out/$variant.log"
+done
+test "$(grep '^checks=' "$out/native.log" | cut -d' ' -f4,6)" = "$(grep '^checks=' "$out/legacy.log" | cut -d' ' -f4,6)"
