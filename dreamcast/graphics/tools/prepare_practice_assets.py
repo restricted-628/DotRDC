@@ -160,6 +160,11 @@ def generate(plan_path, catalogue_path, archive_path, leader_plan=None):
         node_bytes = archive[skeleton["offset"]:skeleton["offset"] + skeleton["logical"]]
         joints = {joint for _, _, joint, *_ in struct.iter_unpack("<iHH3f3i3f", node_bytes) if joint}
         material_count = roles["material"]["logical"] // 48
+        # Map Edit binds only this prefix. Keep its smaller projection
+        # workspace checked here, before an oversized board can ship.
+        fail_if(not leader and (row["vertices"] > 2048 or material_count > 8 or
+                                max(joints, default=0) >= 16),
+                f"editor workspace exceeded at slot {slot}")
         for material, influence_count, joint, weight, *_ in struct.iter_unpack(
                 "<4H6h", archive[skin["offset"]:skin["offset"] + skin["logical"]]):
             fail_if(material >= material_count or influence_count != 1 or joint not in joints or weight != 4096,

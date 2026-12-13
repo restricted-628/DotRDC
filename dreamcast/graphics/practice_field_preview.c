@@ -89,7 +89,7 @@ int dotr_practice_preview_capture(dotr_practice_preview_t *preview,
     preview_recorder_t recorder = {
         .stage = stage->stage, .work = work,
         .opaque = {packets, capacity, 0}, .cutout = {cutout, cutout_capacity, 0},
-        .capture = {.side = hud->side, .slide = hud->slide, .stage_generation = stage->generation},
+        .capture = {.left = hud->side != 0, .slide = hud->slide, .stage_generation = stage->generation},
     };
     const int status = dotr_duel_capture_field_preview(hud, capture_piece, &recorder);
     if(status < 0)
@@ -219,7 +219,7 @@ int dotr_practice_preview_append(const dotr_practice_preview_t *preview,
                                   const dotr_practice_preview_capture_t *capture,
                                   void *packets, size_t capacity, size_t *written) {
     if(!preview || !capture || !packets || !written || *written > capacity ||
-       (((uintptr_t)packets | *written) & 31u) || capture->side > 1 || capture->slide >= 128)
+       (((uintptr_t)packets | *written) & 31u) || capture->slide >= 128)
         return -EINVAL;
     if(!capture->bytes && !capture->cutout_bytes)
         return 0;
@@ -231,7 +231,7 @@ int dotr_practice_preview_append(const dotr_practice_preview_t *preview,
     if(preview->failure)
         return preview->failure;
 
-    const float x = (capture->side ? 6 : 538) + 2.5f;
+    const float x = (capture->left ? 6 : 538) + 2.5f;
     const float y = 338.5f + capture->slide;
     if(y >= 448)
         return 0;

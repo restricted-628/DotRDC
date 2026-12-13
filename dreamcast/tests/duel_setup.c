@@ -2,6 +2,8 @@
 #include "dreamcast/duel_setup.h"
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/trade_frame.h"
+#include "../graphics/field_marks.h"
+#include "../graphics/field_stage_models.h"
 
 extern u8 gSzDuel_MapData[][7][7];
 static volatile unsigned cases, failures, first_bad;
@@ -73,6 +75,57 @@ static void editor_actions(void) {
     SzDuel_ActMapEdit();
     expect(popped == 6 && cue == 5 && maps[2*49] == 8);
     held = 0;
+}
+
+s64 SzGame_GetMode(s32 which) { (void)which; return 13; }
+s32 SzModel_GetDrawFlag(s32 slot) { return slot<5 || (slot>=74 && slot<84); }
+s32 SzModel_IsModelDisp(s32 slot) { return SzModel_GetDrawFlag(slot); }
+u8 SzEffect_GetBlackOutForDuel(void) { return 128; }
+/* Battle selection tint is not part of the editor. */
+s32 SzModel_GetIntensityOnly(s32 slot, f32 *gain) { (void)slot; (void)gain; expect(0); return 0; }
+s32 func_001A23B0(f32 value) { (void)value; expect(0); return 0; }
+void SzEffect_SetIntensityOnly(s32 slot, f32 gain) {
+    expect((slot==0 || slot==1 || slot==8) && gain==1.0f);
+}
+
+static void editor_stage(void) {
+    dotr_field_placement_t cells[49];
+    dotr_stage_model_placement_t models[DOTR_STAGE_MODEL_CAPACITY];
+    dotr_field_selection_t tile;
+    dotr_editor_frame_t view;
+    dotr_duel_mark_t marks[DOTR_DUEL_MARK_CAPACITY];
+    expect(dotr_duel_capture_stage_models(models,7)==3);
+    expect(models[0].slot==0 && models[1].slot==1 && models[2].slot==2);
+    expect(dotr_duel_capture_stage_walls(models,4)==4);
+    expect(models[0].slot==3 && models[1].slot==3 && models[2].slot==4 && models[3].slot==4);
+    for(unsigned i=0;i<49;++i) {
+        MapInfo *cell=&boardSquares[i/7][i%7];
+        __builtin_memset(cell,0,sizeof(*cell));
+        cell->field=i%10;
+    }
+    dotr_custom_duel[0x8f]=2;
+    dotr_custom_duel[0x90]=4;
+    for(unsigned pass=0;pass<2;++pass) {
+        /* A single edit must invalidate the cached group and elevation. */
+        boardSquares[4][2].field=pass ? 9 : 0;
+        boardSquares[4][2].fieldRate=pass ? 64 : 0;
+        expect(dotr_duel_capture_practice_stage(cells,49,&tile)==49 && !tile.active);
+        unsigned at=0;
+        for(unsigned kind=0;kind<10;++kind) for(int i=0;i<49;++i) {
+            MapInfo *cell=&boardSquares[i/7][i%7];
+            if(cell->field!=kind) continue;
+            expect(cells[at].model_slot==74+kind && cells[at].height==cell->fieldRate);
+            expect(cells[at].position[0]==(i%7-3)*50 && cells[at].position[2]==(i/7-3)*50);
+            expect(cells[at].position[1]==(pass && i==30 ? 17.5f : 0.0f));
+            ++at;
+        }
+        for(int i=0;i<16;++i) expect(!dotr_editor_capture(&view));
+        expect(view.selected==(pass ? 9 : 0));
+        expect(dotr_duel_capture_field_marks(marks,DOTR_DUEL_MARK_CAPACITY)==13);
+        for(int i=0;i<13;++i)
+            expect(marks[i].kind==DOTR_DUEL_MARK_HIGHLIGHT &&
+                   (marks[i].position[0]==-50 || marks[i].position[2]==50));
+    }
 }
 
 static void editor(void) {
@@ -202,5 +255,6 @@ int main(void) {
     custom();
     trade();
     editor_actions();
+    editor_stage();
     return setup_result();
 }

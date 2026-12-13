@@ -201,6 +201,23 @@ static void board_bookings(void) {
         check(!SzModel_IsModelStandby(id) && !SzModel_IsModelDisp(id));
         check(SzModel_GetModelNo(id)==999 && !SzModel_SetAnimDirect(id,0));
     }
+    check(dotr_szmodel_prepare_practice_groups(NULL)==-EINVAL);
+    check(!dotr_szmodel_prepare_editor_groups());
+    check(dotr_szmodel_prepare_practice_groups(leaders)==-EBUSY);
+    check(dotr_szmodel_publish_board(board)==-ESTALE);
+    board[5]=(dotr_board_slot_t){0};
+    check(dotr_szmodel_publish_board(board)==-ESTALE);
+    board[6]=(dotr_board_slot_t){0};
+    check(!dotr_szmodel_publish_board(board));
+    for(unsigned i=0;i<DOTR_PRACTICE_BOARD_COUNT;++i) {
+        const unsigned id=dotr_board_slot_number(i);
+        check(!!SzModel_IsModelStandby(id)==(id!=5 && id!=6));
+    }
+    dotr_szmodel_retire_practice_groups();
+    check(!dotr_szmodel_prepare_practice_groups(leaders));
+    check(dotr_szmodel_publish_board(board)==-EBADMSG);
+    check(!SzModel_IsModelStandby(0));
+    dotr_szmodel_retire_practice_groups();
     merge_test=0;
 }
 #endif

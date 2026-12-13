@@ -28,7 +28,21 @@ void dotr_native_unsupported(const char *operation) {
 struct dotr_viewer_host *dotr_viewer_deck_host(void) { return has_host ? host : NULL; }
 int dotr_szmodel_viewer_supported(unsigned xax) { return xax == 0; }
 static unsigned deck_polls,retirements;
+static unsigned editor_opens, editor_polls, editor_leaves, editor_init;
+int dotr_editor_enter(void) {
+    CHECK(SzGame_GetMode(1)==13 && !editor_init);
+    return ++editor_opens==1 ? -EAGAIN : 0;
+}
+void SzDuel_InitMapEdit(s32 keep) {
+    CHECK(!keep && editor_opens==2 && !editor_init);
+    ++editor_init;
+}
+void SzDuel_TermMapEdit(void) { CHECK(editor_leaves==2); }
 int dotr_deck_poll(void) {
+    if(SzGame_GetMode(1)==13) {
+        CHECK(editor_init==1 && !busy);
+        return ++editor_polls==1 ? -EAGAIN : 0;
+    }
     CHECK(resumes==2 && SzGame_GetMode(1)==6 && !busy);
     return ++deck_polls==1 ? -EAGAIN : 0;
 }
@@ -36,7 +50,11 @@ int dotr_text_prepare_native_gallery(void) {
     CHECK(deck_polls==2 && !loads && !merges);
     return ++retirements==1 ? -EAGAIN : 0;
 }
-int dotr_deck_leave(void) { CHECK(!entered && SzGame_GetMode(1)==6); return 0; }
+int dotr_deck_leave(void) {
+    if(SzGame_GetMode(1)==13) return ++editor_leaves==1 ? -EAGAIN : 0;
+    CHECK(!entered && SzGame_GetMode(1)==6);
+    return 0;
+}
 int dotr_deck_open_viewer(struct dotr_viewer_host *h, unsigned xax) {
     CHECK(h == host && !xax && !loads && !merges && g[0x222] == 1);
     return ++entered == 1 ? -EAGAIN : 0;
@@ -208,6 +226,27 @@ static void loading_clock(int mode, int previous) {
     }
     CHECK(!dotr_game_cold_loading(&layer));
 }
+static void editor(void) {
+    dotr_loading_layer_t loading;
+    deck();
+    g[0x1f2]=g[0x21f]=9;
+    SzGame_Push(13,2);
+    SzGame_SetMode(13,1);
+    CHECK(editor_opens==2 && editor_init==1 && !loads && !merges);
+    CHECK(dotr_game_cold_loading(&loading)==1 && !loading.draw_atlas);
+    busy=1;
+    SzGame_ModeAct();
+    CHECK(!editor_polls);
+    busy=0;
+    SzGame_ModeAct();
+    CHECK(editor_polls==1 && ((g[0x22c]>>4)&3)==3);
+    SzGame_ModeAct();
+    CHECK(editor_polls==2 && ((g[0x22c]>>4)&3)==2);
+    CHECK(!dotr_game_cold_loading(&loading));
+    SzGame_Pop();
+    SzGame_SetMode(9,-1);
+    CHECK(editor_leaves==2 && SzGame_GetMode(1)==9 && !loads && !merges);
+}
 static void enter(void) {
     dotr_card_popups_t empty;
     deck();
@@ -235,6 +274,7 @@ int main(void) {
     }
     loading_clock(11,10);
     loading_clock(6,11);
+    editor();
     deck();
     g[0x1f2]=g[0x21f]=11;
     practice(0,1);

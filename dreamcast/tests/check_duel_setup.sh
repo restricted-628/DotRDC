@@ -9,6 +9,7 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -I"$out" -Iinclude -Isrc
 for f in "$out/resident.S" src/duel/szduel_trade.c src/duel/szduel_customduel.c \
+    src/duel/szduel_main.c src/duel/szduel_board.c src/duel/szduel_unit.c \
     src/duel/szduel_act.c src/duel/szduel_state.c src/duel/szduel_map.c src/duel/szduel_cards.c \
     src/system/szdata.c src/render/rhmem.c dreamcast/tests/duel_setup.c; do
     "$cc" "$@" -c "$f" -o "$out/$(basename "$f").o"
@@ -18,4 +19,4 @@ done
     -ex 'break *main' -ex 'break *setup_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
     -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
 grep '^cases=' "$out/run.log"
-grep -Fxq 'cases=8720 failures=0 first_bad=0' "$out/run.log"
+grep -Fxq 'cases=9088 failures=0 first_bad=0' "$out/run.log"

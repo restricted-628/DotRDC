@@ -707,6 +707,12 @@ int dotr_duel_capture_practice_stage(dotr_field_placement_t *out, size_t capacit
         return 0;
 
     const s64 mode = SzGame_GetMode(1);
+    /* Map Edit has no active duel player. Its cursor cross is applied by
+     * ModeDraw, after this base pass and before the field marks. */
+    if (mode == 13) {
+        apply_stage_map_color(apply_stage_intensity(), mode);
+        return capture_base_field(out, FIELD_CELLS);
+    }
     const u8 *state = duelState.b;
     const u8 *player = duelState.b + duelState.s.turnOwner * 0x350;
     const unsigned col = player[0x33D], row = player[0x33E];

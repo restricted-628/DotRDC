@@ -1,6 +1,7 @@
 /* Run the real deck owner against controlled display, file and game edges.
  * Texture verification uses the actual SHA routine and two cooked pairs. */
 #include "../graphics/deck_world.c"
+#include "../graphics/practice_field_preview.c"
 
 extern const unsigned char pairs[];
 static unsigned checks,errors,line,used,allocated,released,reads,polls,ticks,attempts,submits;
@@ -121,6 +122,8 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verifier) {
     return cancelled ? -ECANCELED : 0;
 }
 
+#include "editor_board.inc"
+
 int main(void) {
     const void *a=NULL,*b=NULL,*c=NULL;
     CHECK(!dotr_deck_enter() && driver && !driver->accepts(6));
@@ -180,5 +183,6 @@ int main(void) {
     CHECK(driver->prepare(6)==-EAGAIN);
     CHECK(dotr_deck_leave()==-EAGAIN && cancelled==1 && allocated==released+1);
     CHECK(!dotr_deck_leave() && allocated==released && !driver);
+    editor_checks();
     return deck_result();
 }

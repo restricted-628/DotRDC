@@ -24,6 +24,8 @@ subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-I", sdk/"kernel/arch/dreamcast/include", "-I", sdk/"addons/include",
                 "-isystem", sdk/"addons/libsh4zam/upstream/include",
                 "dreamcast/tests/deck_world.c", "dreamcast/storage/gallery_window.c",
+                "dreamcast/graphics/editor_board.c",
+                "-Wl,--wrap=dotr_practice_preview_capture,--wrap=dotr_practice_preview_render",
                 overlay/"sha256.c", data, "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
                 "-Wl,--wrap=aligned_alloc,--wrap=free", "-lc", "-lgcc", "-o", guest], check=True)
 log = subprocess.check_output([cc[:-3]+"gdb", "-nx", "-q", "-batch", guest,

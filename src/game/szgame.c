@@ -1260,7 +1260,7 @@ void SzGame_SetMode(int mode, int depthChange)
         viewer_loading = true;
     }
 #ifdef DOTR_DREAMCAST_DECK_EDIT
-    if(practice_from==6 && !viewer_parent)
+    if((practice_from==6 && !viewer_parent) || practice_from==13)
         viewer_wait(dotr_deck_leave, "deck renderer retirement");
 #endif
     viewer_request = NULL;
@@ -1652,8 +1652,12 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 13: {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_DECK_EDIT)
+        viewer_wait(dotr_editor_enter, "map editor entry");
+#else
         SzModel_LoadMerge(6, 0, 0);
         SzModel_LoadMerge(0, 0, 0);
+#endif
         SzDuel_InitMapEdit(state->menu_nums[index]);
         break;
     }
@@ -2039,7 +2043,7 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
 #endif
     const bool deck =
 #ifdef DOTR_DREAMCAST_DECK_EDIT
-        current==6;
+        current==6 || current==13;
 #else
         false;
 #endif
@@ -2047,7 +2051,13 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
         return 0;
     /* This describes demand, not residency. Main_LoopProc holds the draw
      * until LOADING.PVR is verified, without ticking the mode again. */
-    return loading_snapshot(layer);
+    int status = loading_snapshot(layer);
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+    /* Push(13,2) can leave the atlas disabled. The incoming board flags
+     * are already set, but phase 3 still owns a black frame in that case. */
+    if(!status && current==13 && CurrentMode.state==3) return 1;
+#endif
+    return status;
 }
 
 void dotr_game_loading_advance(void) {
@@ -2335,7 +2345,7 @@ void SzGame_ModeAct(void) {
         }
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #ifdef DOTR_DREAMCAST_DECK_EDIT
-        if(event == 6) {
+        if(event == 6 || event == 13) {
             const int status = dotr_deck_poll();
             if(status == -EAGAIN) return;
             if(status) dotr_native_unsupported("deck window readiness");

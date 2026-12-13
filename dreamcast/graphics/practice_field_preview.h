@@ -8,7 +8,8 @@ typedef struct {
     const void *packets, *cutout;
     size_t bytes, cutout_bytes;
     uint32_t background, stage_generation;
-    uint8_t side, slide, fog_rgba[4];
+    uint8_t slide, fog_rgba[4];
+    bool left;
 } dotr_practice_preview_capture_t;
 
 typedef struct {

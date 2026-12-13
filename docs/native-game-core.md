@@ -48,7 +48,9 @@ The gallery bank snapshots both Trade lists, offer counts, slides, dialog state 
 
 For modes 9 and 13, acquire a gallery bank with the deck font, then call `dotr_gallery_bank_map` for the active map selector or editor HUD. The selector draws five numbered choices, a 7×7 preview, counts and Maple controls. L/R pages through the shared choices. In the editor, L/R cycles terrain; A, X or Start copies the validated board into the selected in-memory save slot, and B exits without copying. These are not VMU writes. Reuse the bank on packet retries; activate its palettes before replay and release it after the last sampling ticket.
 
-The deck world still accepts mode 6 only. Trade needs both panel and card-detail layers composed with the dialogs. Custom Duel needs the player panels and other setup menus. Map Edit needs the 3D stage, cursor highlights and selected terrain model behind the HUD. Neither map layer by itself is a complete mode renderer.
+With Deck Edit enabled, the gallery renderer also accepts Map Edit (13). It reserves the 15 Compact stage and terrain slots without leader assets. Phase 3 waits for both the board and windows. Each frame captures the base, editor cross and rotating piece, then the walls and marks. The left preview uses player one's colors. Its render ticket must complete before the HUD samples it. Replay keeps the board, window and preview leases until display retirement.
+
+Trade still needs both panel and card-detail layers composed with the dialogs. Custom Duel (9) needs the player panels and other setup menus before the full route into and out of Map Edit can be played.
 
 ### Custom Duel opponent selection — planned, not implemented
 
@@ -67,13 +69,15 @@ For the public release, K is always available. Unlock S after finishing the Lanc
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
-- **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. Removing unused writers does not install complete map, map editor, custom duel, trade or full battle renderers.
+- **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. Removing unused writers does not install complete campaign map, custom duel, trade or full battle renderers.
 - **Native providers with historical names:** `g.c` uses the SH4ZAM vector provider, `sd.c` enters native sound initialization, and `sd_queue.c` reads to the caller through the sound queue.
 - **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 
 ## Checks
 
 Run `sh dreamcast/tests/check_duel_setup.sh <NTSC-U ELF>` for the 49 cursor positions, both saved profiles, map confirmation, editor controls and Trade state. Pass the SH compiler, KOS tree and generated headers after the ELF to `sh dreamcast/tests/check_builddeck.sh` for the retained gallery bank and PVR packet checks, including all 34 map selections, five editable slots and ten terrain types.
+
+`python3 dreamcast/tests/check_viewer_transition.py <NTSC-U ELF>` checks the Map Edit push, readiness and pop. `python3 dreamcast/tests/check_deck_world.py <KOS> <headers> <deck-assets>` checks three-bank replay, preview placement and delayed retirement with controlled game and device endpoints.
 
 Run `python3 -B dreamcast/tests/check_model_spans.py <NTSC-U ISO>` for the 297 scene/leader and 683 monster members. Run `sh dreamcast/tests/check_model_startup.sh <NTSC-U ELF> sh-elf-gcc '' <NTSC-U ISO>` for the real merged pair, load requests and motion callbacks under SH simulation.
 

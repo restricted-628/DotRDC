@@ -13,9 +13,12 @@ int dotr_szmodel_practice_actor_hooks(void);
  * Leave the slots hidden for that owner's publication and keep the main
  * loop's ordinary per-slot loader from starting a second read. */
 int dotr_szmodel_prepare_practice_groups(const int leaders[2]);
+/* Map Edit reserves the stage and terrain only; no leader presets. */
+int dotr_szmodel_prepare_editor_groups(void);
 
 /* Entries 0..6 are board and leaders, 7..16 are terrain slots 74..83.
- * Only copied metadata is published; the scene retains all Compact data. */
+ * Map Edit must leave 5 and 6 empty. Only copied metadata is published;
+ * the scene retains all Compact data. */
 enum { DOTR_PRACTICE_BOARD_COUNT = 17 };
 typedef struct {
     const dotr_model_node_sphere_t *root;

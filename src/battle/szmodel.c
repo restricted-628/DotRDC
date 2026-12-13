@@ -609,7 +609,7 @@ static int reserve_practice_merge(void *context) {
 }
 
 static const unsigned practice_merge_groups[] = {6, 0};
-static bool board_reserved;
+static enum { BOARD_FREE, BOARD_DUEL, BOARD_EDITOR } board_reserved;
 static unsigned board_live;
 static s16 board_leaders[2];
 
@@ -621,18 +621,18 @@ int dotr_szmodel_practice_actor_hooks(void) {
 #endif
 }
 
-int dotr_szmodel_prepare_practice_groups(const int leaders[2]) {
+static int reserve_board_groups(const int *leaders) {
     extern Table_001E7F70 D_00292C40, D_00292C70;
     if (board_reserved || board_live)
         return -EBUSY;
-    if (!leaders || (unsigned)leaders[0] > 32767u || (unsigned)leaders[1] > 32767u)
+    if (leaders && ((unsigned)leaders[0] > 32767u || (unsigned)leaders[1] > 32767u))
         return -EINVAL;
 
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned group = practice_merge_groups[i];
         const unsigned start = D_00292C70.values[group];
         const unsigned count = D_00292C40.values[group];
-        if (start >= 84 || !count || count > 84 - start || !modelSlots[5 + i])
+        if (start >= 84 || !count || count > 84 - start || (leaders && !modelSlots[5 + i]))
             return -EINVAL;
         for (unsigned slot = start; slot < start + count; ++slot)
             if (!modelSlots[slot])
@@ -651,21 +651,30 @@ int dotr_szmodel_prepare_practice_groups(const int leaders[2]) {
         for (unsigned slot = start; slot < start + count; ++slot)
             ((Flags_001E7E70 *)&modelSlots[slot]->lv[0x2C])->pending = 0;
     }
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; leaders && i < 2; ++i) {
         const unsigned slot = 5 + i;
         if (!SzModel_Preset(slot, -1, leaders[i]))
             return -EIO;
         ((Flags_001E7E70 *)&modelSlots[slot]->lv[0x2C])->pending = 0;
         board_leaders[i] = leaders[i];
     }
-    board_reserved = true;
+    board_reserved = leaders ? BOARD_DUEL : BOARD_EDITOR;
     return 0;
+}
+
+int dotr_szmodel_prepare_practice_groups(const int leaders[2]) {
+    return leaders ? reserve_board_groups(leaders) : -EINVAL;
+}
+
+int dotr_szmodel_prepare_editor_groups(void) {
+    return reserve_board_groups(NULL);
 }
 
 void dotr_szmodel_retire_practice_groups(void) {
     extern Table_001E7F70 D_00292C40, D_00292C70;
+    if (!board_reserved)
+        return;
     dotr_szmodel_retire_board();
-    board_reserved = false;
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned group = practice_merge_groups[i];
         const unsigned start = D_00292C70.values[group];
@@ -673,8 +682,10 @@ void dotr_szmodel_retire_practice_groups(void) {
         if (start < 84 && count <= 84 - start)
             for (unsigned slot = start; slot < start + count; ++slot)
                 SzModel_Preset(slot, -1, 999);
-        SzModel_Preset(5 + i, -1, 999);
+        if (board_reserved == BOARD_DUEL)
+            SzModel_Preset(5 + i, -1, 999);
     }
+    board_reserved = BOARD_FREE;
 }
 #endif
 
@@ -1119,6 +1130,11 @@ int dotr_szmodel_publish_board(const dotr_board_slot_t board[DOTR_PRACTICE_BOARD
      * A pending ordinary booking must never acquire a Compact identity. */
     for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i) {
         const unsigned slot = dotr_board_slot_number(i);
+        if (board_reserved == BOARD_EDITOR && (slot == 5 || slot == 6)) {
+            if (board[i].root || board[i].nodes)
+                return -ESTALE;
+            continue;
+        }
         const struct DotrModelLoadObject *obj = (const void *)modelSlots[slot];
         const int kind = i < 5 ? 0 : i < 7 ? 1 : 8;
         const int id = i < 5 ? ((const s16 *)gSzDuel_DuelData)[i] :
@@ -1132,6 +1148,8 @@ int dotr_szmodel_publish_board(const dotr_board_slot_t board[DOTR_PRACTICE_BOARD
     }
     for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i) {
         const unsigned slot = dotr_board_slot_number(i);
+        if (board_reserved == BOARD_EDITOR && (slot == 5 || slot == 6))
+            continue;
         struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
         const dotr_model_node_sphere_t *root = board[i].root;
         bool animated = false;
