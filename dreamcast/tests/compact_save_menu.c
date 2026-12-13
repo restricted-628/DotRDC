@@ -12,14 +12,14 @@ void free(void *p) { if(p==trade_tmp) allocated=0; }
 static int blocks=1, pending, writes, damage;
 static volatile unsigned cases, failures, fresh_payload;
 static void check(int ok) { ++cases; failures+=!ok; }
-int func_00194380(int port,int slot,int *type,int *space,int *fmt) {
-    (void)port; (void)slot; *type=2; *space=blocks/2; *fmt=1; return 0;
+static dotr_vms_status_t media[2]={DOTR_VMS_READY,DOTR_VMS_READY};
+static int probes[2];
+void dotr_vms_probe_reset(void) {}
+dotr_vms_status_t dotr_vms_probe(int port) {
+    if((unsigned)port>=2) { check(0); return DOTR_VMS_ERROR; }
+    ++probes[port];
+    return media[port];
 }
-int func_00194248(int poll,int *cmd,int *result) {
-    (void)poll; *cmd=1; *result=0; return 1;
-}
-int func_001948A8(int port,int slot) { (void)port;(void)slot;check(0);return -1; }
-int func_00194E90(int port,int slot) { (void)port;(void)slot;check(0);return -1; }
 int dotr_vms_exists(int port) { return (unsigned)port<2 && disk_len[port]>0; }
 int dotr_vms_load(int port,u8 *p) {
     if((unsigned)port>1 || !dotr_save_decode(disk[port],disk_len[port],p)) return 0;
@@ -53,6 +53,13 @@ int main(void) {
     SzData_Initialize(); SzData_SetRoseFlag(0);
     u8 *active=SzData_GetData(0), *peer=SzData_GetData(1);
     __builtin_memset(campaign_bytes,0,0x14c);
+    media[0]=DOTR_VMS_PENDING;
+    check(TkMc_Save_Main(1)==0 && TkMc_Save_Main(0)==0 && writes==0);
+    media[0]=DOTR_VMS_ABSENT;
+    check(TkMc_Save_Main(0)==2 && probes[1]==0);
+    media[0]=DOTR_VMS_UNFORMATTED;
+    check(save_until(4)==4 && writes==0 && probes[1]==0);
+    media[0]=DOTR_VMS_READY;
     check(load_until(7)==7);
     blocks=0; check(save_until(5)==5 && writes==0);
     blocks=1; check(save_until(0x100)==0x100 && writes==1);
@@ -80,6 +87,13 @@ int main(void) {
         check(r==0x100 && active[53]==0xa6 && peer[53]==0x3f && campaign_bytes[0x14b]==0xf3);
     }
     active[53]=0x3f; peer[53]=0xa6;
+    media[1]=DOTR_VMS_PENDING;
+    TkMc_Trade_Save_Main(1);
+    TkMc_Trade_Save_Main(0);
+    check(writes==2 && !pending);
+    media[1]=DOTR_VMS_ABSENT;
+    check(TkMc_Trade_Save_Main(0)==(2|0x80) && writes==2);
+    media[1]=DOTR_VMS_READY;
     int r=TkMc_Trade_Save_Main(1);
     for(int i=0;i<30 && r!=0x100;i++) r=TkMc_Trade_Save_Main(0);
     check(r==0x100 && writes==4 && !allocated);

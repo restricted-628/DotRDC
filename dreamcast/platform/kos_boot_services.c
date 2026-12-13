@@ -25,15 +25,21 @@
 KOS_INIT_FLAGS(INIT_DEFAULT & ~INIT_MMU);
 #endif
 
-/* Taku uses one outstanding memory-card command on its game thread. Map
- * controller port 0/1, slot 0 to A1/B1, never to "first VMU found". */
+/* VMUFS borrows the service's volume record, never game-state pointers. */
 static struct {
-    int active, cmd, result;
-    int *type, *free_kib, *formatted;
+    int port;
     vmufs_request_t *req;
     vmufs_volume_info_t volume;
 } mc;
 static int mc_open;
+static dotr_vms_status_t finish_probe(int wait);
+
+void dotr_vms_probe_reset(void) {
+    if(mc.req) {
+        mc.port=-1;
+        finish_probe(0);
+    }
+}
 static vmufs_request_t *save_req;
 static uint8_t *save_file;
 static const char save_name[]="DOTR-SAVE", save_id[]="DotRDC";
@@ -518,7 +524,8 @@ void dotr_vmu_save_step(const struct dotr_vmu_save_input *input,
     switch(picker.stage) {
     case DOTR_VMU_SAVE_CLOSED:
         if(action!=DOTR_VMU_SAVE_BEGIN) break;
-        if(!mc_open || save_req || mc.active || picker.load_stage!=DOTR_VMU_LOAD_CLOSED) {
+        dotr_vms_probe_reset();
+        if(!mc_open || save_req || mc.req || picker.load_stage!=DOTR_VMU_LOAD_CLOSED) {
             picker.stage=DOTR_VMU_SAVE_FAILED;
             break;
         }
@@ -614,7 +621,8 @@ void dotr_vmu_load_step(const struct dotr_vmu_load_input *input,
     switch(picker.load_stage) {
     case DOTR_VMU_LOAD_CLOSED:
         if(action!=DOTR_VMU_LOAD_BEGIN) break;
-        if(!mc_open || save_req || mc.active || picker.stage!=DOTR_VMU_SAVE_CLOSED) {
+        dotr_vms_probe_reset();
+        if(!mc_open || save_req || mc.req || picker.stage!=DOTR_VMU_SAVE_CLOSED) {
             picker.load_stage=DOTR_VMU_LOAD_FAILED;
             break;
         }
@@ -678,58 +686,39 @@ int dotr_card_service_ready(void) {
     return 1;
 }
 
-int func_00194380(int port,int slot,int *type,int *space,int *formatted) {
-    if(mc.active) return -200;
-    if(!mc_open) return -100;
-    if((unsigned)port>1 || slot!=0) return -210;
-    mc.result=0;
-    maple_device_t *dev=maple_enum_dev(port,slot+1);
-    if(dev && (dev->info.functions&MAPLE_FUNC_MEMCARD)) {
-        mc.req=vmufs_get_volume_info_async(dev,&mc.volume,NULL,NULL);
-        if(!mc.req) {
-            /* The game consumes card errors through mcSync. */
-            mc.result=-5;
-        }
+static dotr_vms_status_t finish_probe(int wait) {
+    vmufs_request_status_t s;
+    int r=wait ? vmufs_request_wait(mc.req,0,&s) : vmufs_request_get_status(mc.req,&s);
+    if(r<0 || s.state==VMUFS_REQUEST_QUEUED || s.state==VMUFS_REQUEST_RUNNING)
+        return DOTR_VMS_PENDING;
+    if(vmufs_request_destroy(mc.req)<0) return DOTR_VMS_PENDING;
+    mc.req=NULL;
+    if(s.state!=VMUFS_REQUEST_COMPLETE || s.result) return DOTR_VMS_ERROR;
+    switch(mc.volume.state) {
+    case VMUFS_VOLUME_UNFORMATTED: return DOTR_VMS_UNFORMATTED;
+    case VMUFS_VOLUME_READY:
+    case VMUFS_VOLUME_DEGRADED: return DOTR_VMS_READY;
+    default: return DOTR_VMS_ERROR;
     }
-    mc.active=1; mc.cmd=1;
-    mc.type=type; mc.free_kib=space; mc.formatted=formatted;
-    return 0;
 }
 
-static int finish_info(int poll,int publish,int *cmd,int *result) {
-    if(!mc.active) return -1;
-    int type=0,kib=0,formatted=0;
-    if(cmd) *cmd=mc.cmd;
+dotr_vms_status_t dotr_vms_probe(int port) {
+    if(!mc_open || (unsigned)port>1) return DOTR_VMS_ERROR;
     if(mc.req) {
-        vmufs_request_status_t s;
-        int r=poll?vmufs_request_get_status(mc.req,&s):vmufs_request_wait(mc.req,0,&s);
-        if(r<0 || s.state==VMUFS_REQUEST_QUEUED || s.state==VMUFS_REQUEST_RUNNING)
-            return 0;
-        if(vmufs_request_destroy(mc.req)<0) return 0;
-        mc.req=NULL;
-        if(s.state!=VMUFS_REQUEST_COMPLETE || s.result!=0) mc.result=-5;
-        else if(mc.volume.state==VMUFS_VOLUME_UNFORMATTED) {
-            /* Use the game's unusable-card notice. DotRDC cannot format a VMU. */
-            type=1;
-        } else if(mc.volume.state==VMUFS_VOLUME_READY || mc.volume.state==VMUFS_VOLUME_DEGRADED) {
-            type=2; formatted=1; kib=(int)(mc.volume.validation.free_blocks/2);
-        } else mc.result=-5; /* Do not offer to format a corrupt/unknown volume. */
+        dotr_vms_status_t result=finish_probe(0);
+        /* A port change drains the previous request without publishing it. */
+        return mc.port==port ? result : DOTR_VMS_PENDING;
     }
-    if(publish) {
-        if(mc.type) *mc.type=type;
-        if(mc.free_kib) *mc.free_kib=kib;
-        if(mc.formatted) *mc.formatted=formatted;
-        if(result) *result=mc.result;
-    }
-    mc.active=0; mc.type=mc.free_kib=mc.formatted=NULL;
-    return 1;
+    maple_device_t *dev=save_device(port);
+    if(!dev) return DOTR_VMS_ABSENT;
+    mc.port=port;
+    mc.req=vmufs_get_volume_info_async(dev,&mc.volume,NULL,NULL);
+    return mc.req ? finish_probe(0) : DOTR_VMS_ERROR;
 }
-int func_00194248(int mode,int *cmd,int *result) {
-    return finish_info(mode!=0,1,cmd,result);
-}
+
 int dotr_card_service_end(void) {
     if(save_req && dotr_vms_finish(1)==0) return 0;
-    if(mc.active && finish_info(0,0,NULL,NULL)!=1) return 0;
+    if(mc.req && finish_probe(1)==DOTR_VMS_PENDING) return 0;
     picker_discard();
     picker.submitted=0;
     picker.stage=DOTR_VMU_SAVE_CLOSED;

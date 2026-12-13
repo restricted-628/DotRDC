@@ -9,10 +9,13 @@ set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing -DDOTR_
     -ffunction-sections -fdata-sections -Iinclude -Isrc
 "$cc" "$@" -c dreamcast/tests/compact_save_menu.c -o "$out/test.o"
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/campaign/tkmc.c -o "$out/tkmc.o"
+"$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/campaign/taku_camp_act.c -o "$out/taku_camp_act.o"
+"${cc%gcc}nm" -u "$out/tkmc.o" "$out/taku_camp_act.o" >"$out/imports"
+if grep -E 'sceMc|func_00194(248|380)|arch_dcache_wback_all_indexed' "$out/imports"; then exit 1; fi
 "$cc" "$@" -c src/sdk/dreamcast/save.c -o "$out/save.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     "$out/test.o" "$base/resident_data.o" "$out/tkmc.o" \
-    "$base/src/campaign/taku_camp_act.o" "$out/save.o" \
+    "$out/taku_camp_act.o" "$out/save.o" \
     "$base/src/sdk/dreamcast/game_runtime.o" "$base/src/system/szdata.o" \
     "$base/src/render/rhmem.o" "$base/src/battle/szeffect.o" -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \

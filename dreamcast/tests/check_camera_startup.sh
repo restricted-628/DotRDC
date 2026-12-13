@@ -8,10 +8,18 @@ python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
 python3 -B dreamcast/screen_data.py "$elf" "$out/screen.S"
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
-objs=""
+headers=${SH4ZAM_HEADERS:-${KOS_BASE:+$KOS_BASE/addons/libsh4zam/upstream/include}}
+test -f "$headers/sh4zam/shz_vector.h" || { echo "Set SH4ZAM_HEADERS or KOS_BASE" >&2; exit 2; }
+"$cc" "$@" -Wa,--isa=sh4 -isystem "$headers" -ffp-contract=off -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vectors.o"
+"$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/game/szfade.c -o "$out/native-fade.o"
+"${cc%gcc}nm" "$out/native-fade.o" >"$out/fade-symbols"
+grep -q ' U _dotr_native_fade$' "$out/fade-symbols"
+if grep -E 'SzFade_Draw_Pipe|ExSortPrim|RhBase_.*Vif' "$out/fade-symbols"; then exit 1; fi
+objs="$out/vectors.o"
 for f in "$out/resident.S" "$out/screen.S" src/game/szview.c src/game/szfade.c src/render/rhgeom.c \
     src/render/rhmem.c src/render/rhmath.c src/render/exprim.c src/render/rhbase.c src/sdk/lgcc.c; do
     case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
+    if [ "$f" = src/game/szfade.c ]; then game="$game -DDOTR_DC_LEGACY_SCREEN_TEST"; fi
     o="$out/$(basename "$f").o"; "$cc" "$@" $game -c "$f" -o "$o"; objs="$objs $o"
 done
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c dreamcast/tests/camera_startup.c -o "$out/test.o"

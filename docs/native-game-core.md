@@ -32,12 +32,17 @@ During playback, bank swaps use one reusable, at-most-32-KiB buffer between asyn
 
 The SFX cooker writes SFB2. To upgrade previously cooked files without re-encoding, run `python3 dreamcast/sfx_author.py --repack OLD_SFB_DIR NEW_SFB_DIR` and stage the resulting banks under `/cd/SFX` with their new lengths and hashes. Keep old discs paired with their original manifests. Run `sh dreamcast/tests/check_sfx_wave_dma.sh /absolute/path/to/banks` for the pooled SH-4 transport fixture.
 
+## VMU and screen ownership
+
+The compact check, save, load, trade and custom-duel jobs poll VMUFS on A1 or B1. The service owns the volume record until request destruction. Restarting a job invalidates its pending result; a changed port cannot consume it. The game checks the encoded VMS size in blocks, never a PS2 KiB quota. The numbered Save/Continue picker keeps its own attachment and overwrite checks.
+
+Native frames use the game snapshots for title, loading and dialogs and the native fade layer. The legacy mode, event, title and fade packet writers are available only to the original build and explicit `DOTR_DC_LEGACY_SCREEN_TEST` comparisons. Event setup and teardown remain game-owned. The castle packet comparison is not a native mode-12 renderer.
+
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
 - **Game presentation:** battle, duel menus, campaign UI, faces, slots and text still have object-level ordering-table, VIF or GS imports. Separate game state updates from these producers at their callers; do not count an unused function as a live frame path.
 - **Texture uploads:** `SzText_DoRequest_Pipe` and `SzText_Load_Pipe` still assemble GS packets. Check callers in the duel card/window, slot, face and campaign paths against their native PVR owners before removing these APIs.
-- **Saves:** ordinary Save/Continue have native VMU paths, but `src/campaign/tkmc.c` also compiles old memory-card command sequences. Verify alternate callers before removing them.
 - **Sound:** follow `SDRPC_*` and `SDFS_ReadToEE` to the selected provider. A historical name backed by native code is not evidence of IOP execution; an archived object alone does not establish a live route.
 
 ## Checks

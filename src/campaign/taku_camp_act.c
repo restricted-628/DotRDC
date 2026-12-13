@@ -5,6 +5,7 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/practice_mode.h"
+#include "dreamcast/save.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
 #include "dreamcast/campaign_opening_mode.h"
 #endif
@@ -2892,12 +2893,17 @@ s32 TakuCard_init(s32 mode) {
     extern void *WhiteSaveData;
     extern s8 saveFileHeader;
     extern State_0023C170 D_0034FB00;
+#ifndef DOTR_DREAMCAST
     extern s32 func_00194248(s32, s32 *, s32 *);
     extern s32 func_00194380(s32, s32, s32 *, s32 *, s32 *);
     s32 found[2];
     State_0023C170 *state = &D_0034FB00;
     s16 i;
     s32 *out;
+#else
+    (void)mode; /* The VMU watchers probe only the ports the job needs. */
+    dotr_vms_probe_reset();
+#endif
 
     memCardTrunkData = SzData_GetData(0);
     WhiteSaveData = SzData_GetData(1);
@@ -2949,6 +2955,7 @@ s32 TakuCard_init(s32 mode) {
     D_0034FB00.field2B6 = 0;
     D_0034FB00.field2B8 = 0;
 
+#ifndef DOTR_DREAMCAST
     out = found;
     for (i = 0; i < 2; i++) {
         func_00194380(i, state->field0C, &state->field10, &state->field14, &state->field18);
@@ -2959,6 +2966,7 @@ s32 TakuCard_init(s32 mode) {
     if (mode == 1 && (found[0] != 0 || found[1] != 0)) {
         return 1;
     }
+#endif
     return 0;
 }
 

@@ -10,13 +10,18 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -D_arch_dreamcast -D_arch_sub_pristine -D__DREAMCAST__ -Iinclude -Isrc -I"$out" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/include"
-for unit in kos_disc kos_hsync; do
+for unit in kos_disc kos_hsync kos_boot_services; do
     "$cc" "$@" -c "dreamcast/platform/$unit.c" -o "$out/$unit.o"
 done
-for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/game/szview_look.c src/system/szpad.c src/rules/ta_misc.c; do
+for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/battle/szevent.c src/game/szview_look.c src/system/szpad.c src/rules/ta_misc.c; do
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 nm=${cc%gcc}nm
+"$nm" "$out/szgame.o" "$out/szevent.o" >"$out/screen-symbols"
+for sym in dotr_game_boot_dialogs dotr_game_title_snapshot dotr_game_cold_loading dotr_game_loading_advance SzEvent_Init SzEvent_Term; do
+    grep -q " T _${sym}$" "$out/screen-symbols"
+done
+if grep -E ' _(SzGame_ModeDraw|SzGame_DrawMenu|lSzGame_(DrawTitle|TEXTURE_TEST)|SzEvent_Draw|RhBase_.*(Vif|Gs)|ExSortPrim)' "$out/screen-symbols"; then exit 1; fi
 for unit in szsound sd_queue; do
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_SFX_BANKS \
         -c "src/sound/$unit.c" -o "$out/$unit.o"
@@ -55,9 +60,10 @@ done
 "${cc%gcc}objdump" -r "$out/native-cards.rel" >"$out/native-cards.refs"
 if grep -E ' _(sceGs|sceVif|RhBase_.*(RenderFrame|VifPacketArea|ZBufferMode)|SzDuel_.*Card.*_Pipe)' "$out/native-cards.refs"; then exit 1; fi
 if grep -E ' _(ExAssignAlpha|ExAssignClamp|Ex3d_NodeV2S|dotr_effect_scratchpad|SzDuel_SetCardDefPrioZ|SzDuel_GetCardNode(OnScreen)?|RhGeom_(Push|Pop)Matrix)$' "$out/native-cards.refs"; then exit 1; fi
-for probe in card_session rule_cards core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads prepared_texture_dma disc_wave_route maple_game_input; do
+for probe in vmu_probe card_session rule_cards core_platform native_field_wait core_texture_requests core_disc_wait disc_dma_route core_asset_reads prepared_texture_dma disc_wave_route maple_game_input; do
     "$cc" "$@" -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "dreamcast/tests/$probe.c" -o "$out/$probe.o"
     if test "$probe" = core_platform; then extra="$out/kos_disc.o $out/kos_hsync.o"; end=core_result
+    elif test "$probe" = vmu_probe; then extra="$out/kos_boot_services.o"; end=probe_result
     elif test "$probe" = card_session; then extra="$out/szduel_cards.o $out/practice_afterimage.o"; end=session_result
     elif test "$probe" = rule_cards; then extra="$out/ta_misc.o $out/practice_card_frame.o"; end=rules_result
     elif test "$probe" = native_field_wait; then extra="$out/rhbase.o"; end=field_result

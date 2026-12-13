@@ -160,6 +160,7 @@ void SzFade_Draw(s32 alpha, s32 color, s32 z) {
 #endif
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u64 x : 16;
     u64 y : 16;
@@ -219,6 +220,7 @@ s32 SzFade_Draw_Pipe(s32 cursor, s32 alpha, s32 color, s32 z) {
     packet.vertices[1].reserved = 0;
     return ExSortPrim_Pipe(cursor, (s32)&packet, 0, 0);
 }
+#endif
 
 /* Makes fade `fade` stop by itself when it is done. */
 s32 SzFade_SetKillFlag(s32 fade) {

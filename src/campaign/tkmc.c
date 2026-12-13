@@ -7,20 +7,8 @@
 #include "dreamcast/vmu_save_menu.h"
 #endif
 
-/* These five read/write sites use only the EE data-writeback operation.
- * Use the game SDK's indexed, OCRAM-aware writeback; it is not an I/O fence. */
-#ifdef DOTR_DREAMCAST
-extern void arch_dcache_wback_all_indexed(void);
-#define MC_WRITEBACK() arch_dcache_wback_all_indexed()
-#else
+#ifndef DOTR_DREAMCAST
 #define MC_WRITEBACK() FlushCache(0)
-#endif
-#ifdef DOTR_DREAMCAST
-#define func_00193D18 sceMcClose
-#define MC_READ_BUFFER(p) ((s32 *)(p))
-/* The fourth compatibility word is not read by the 0x193dd0 seek leaf. */
-#define MC_SEEK3(fd,pos,whence) func_00193DD0(fd,pos,whence,0)
-#else
 #define MC_READ_BUFFER(p) (p)
 #define MC_SEEK3 func_00193DD0
 #endif
@@ -613,6 +601,52 @@ s16 TkMc_Custom_Main(s32 start) {
     return *(s16 *)(state + 0x2BE);
 }
 
+#ifdef DOTR_DREAMCAST
+/* Keep the game's menu statuses, not libmc command words or KiB quotas.
+ * Pair loads change ports in dc_pair_load. A trade must see both VMUs
+ * before dc_trade_write can submit either existing file. */
+enum dc_card_job { DC_SAVE, DC_CHECK, DC_LOAD, DC_CUSTOM, DC_TRADE };
+
+static s32 dc_watch(enum dc_card_job job) {
+    State_0023C170 *s = (void *)&D_0034FB00;
+    int load = job == DC_LOAD || job == DC_CUSTOM;
+    dotr_vms_status_t status = s->field0C ? DOTR_VMS_ERROR : dotr_vms_probe(s->field08);
+    if (status == DOTR_VMS_PENDING) return 0;
+    s->field40 = 0;
+    if (status != DOTR_VMS_READY) {
+        int silent = job == DC_CHECK && s->field30 == 14;
+        s->field30 = load ? 3 : 14;
+        s->field34 = 0;
+        if (status == DOTR_VMS_UNFORMATTED)
+            return job == DC_CUSTOM && s->field08 == 1 ? 0x400 : 4;
+        if (status == DOTR_VMS_ERROR && job == DC_TRADE) {
+            ((State_0023CA10 *)(void *)s)->field58 = 1;
+            return 0x600;
+        }
+        return silent ? 0 : 2;
+    }
+    if (s->field30 == 11) return 14;
+    if (s->field30 == 13) return 1;
+    if (s->field30 != 0) return 0;
+    if (job == DC_TRADE) {
+        if (!s->field08) {
+            s->field08 = 1;
+            return 0;
+        }
+        s->field08 = 0;
+        s->field30 = 5;
+        return 9;
+    }
+    s->field30 = 1;
+    if (load) s->field34 = 0;
+    return load ? 0x10 : 0;
+}
+
+s32 TakuSave_card_watch(s32 checkOnly) { return dc_watch(checkOnly ? DC_CHECK : DC_SAVE); }
+s32 TakuLoad_card_watch(s32 mode) { (void)mode; return dc_watch(DC_LOAD); }
+s32 TakuCustom_card_watch(s32 mode) { (void)mode; return dc_watch(DC_CUSTOM); }
+s32 TakuTrade_Save_card_watch(s32 mode) { (void)mode; return dc_watch(DC_TRADE); }
+#else
 typedef struct State_0023CE40 {
     s32 result;
     s32 status;
@@ -1276,6 +1310,8 @@ typedef struct Data_0023DE90 {
     s16 format1;
 } Data_0023DE90;
 
+#endif
+
 typedef struct Pair_0023DE90 {
     s32 first;
     s32 second;
@@ -1480,6 +1516,7 @@ fail:
 }
 #endif
 
+#ifndef DOTR_DREAMCAST
 /* Writes the save file to the memory card. (original: TakuSave_card_file_kakikomi) */
 s32 TakuSave_card_file_write(void) {
     extern struct State_0023E610 D_0034FB00;
@@ -1714,6 +1751,8 @@ s32 TakuSave_card_file_write(void) {
     return 0;
 }
 
+#endif
+
 extern State_0023E610 D_0034FB00;
 extern s32 D_0034FB04;
 extern s32 D_0034FB08;
@@ -1772,6 +1811,7 @@ s32 TakuSave_card_unformat(void) {
 #endif
 }
 
+#ifndef DOTR_DREAMCAST
 typedef struct State_0023E7A0 {
     s32 ret;
     s32 sync;
@@ -2361,14 +2401,10 @@ typedef struct Pair_0023F5A0 {
     s32 second;
 } Pair_0023F5A0;
 
-#ifdef DOTR_DREAMCAST
-typedef Header_0023DE90 Header_0023F5A0;
-#else
 typedef struct Header_0023F5A0 {
     s16 first;
     s16 second;
 } Header_0023F5A0;
-#endif
 
 typedef struct Save_0023F5A0 {
     Header_0023F5A0 header;
@@ -2380,11 +2416,7 @@ typedef struct Tail_0023F5A0 {
     s32 words[0x53];
 } Tail_0023F5A0;
 extern s32 *memCardTrunkData; /* original: p_kaban_data */
-#ifdef DOTR_DREAMCAST
-extern Header_0023DE90 saveFileHeader;
-#else
 extern Header_0023F5A0 saveFileHeader; /* original: Taku_card_info */
-#endif
 
 /* Reads the save file from the memory card and checks it. */
 s32 TakuLoad_card_file_open(void) {
@@ -2580,6 +2612,8 @@ s32 TakuLoad_card_file_open(void) {
     }
 }
 
+#endif
+
 /* Copies the loaded player name into side `side`'s profile. */
 void TakuLoad_Name_Set(s32 side) {
     extern volatile s32 playerNameOffset;
@@ -2622,6 +2656,7 @@ void TakuLoad_Name_Set(s32 side) {
     }
 }
 
+#ifndef DOTR_DREAMCAST
 typedef struct State_0023FCE0 {
     s32 field_0;
     s32 field_4;
@@ -2658,11 +2693,7 @@ s32 TakuCustom_card_watch(s32 mode) {
     s32 status;
     s32 status2;
 
-#ifdef DOTR_DREAMCAST
-    state->field_0 = func_00194380(D_0034FB08, D_0034FB0C, &D_0034FB10, &D_0034FB14, &D_0034FB18);
-#else
     *(s32 *)0x0034FB00 = func_00194380(D_0034FB08, D_0034FB0C, &D_0034FB10, &D_0034FB14, &D_0034FB18);
-#endif
     D_0034FB04 = func_00194248(1, &D_0034FB20, &D_0034FB24);
     if (D_0034FB04 == 1) {
         if (state->field_20 == 1) {
@@ -3419,6 +3450,8 @@ s32 TakuTrade_Save_card_file_write_Ver2(void) {
     }
     return 0;
 }
+
+#endif
 
 /* Checks a save file's checksum. */
 s32 LkCheckData(u16 *data) {

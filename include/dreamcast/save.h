@@ -16,6 +16,15 @@ int dotr_save_matches(const uint8_t *src,size_t length,const uint8_t *record);
 /* One VMS file on the selected controller's first VMU. Caller serializes
  * ordinary save/load menu operations. The old record is the one presented
  * for overwrite confirmation, or NULL for exclusive creation. */
+/* Poll A1/B1 once per menu tick. No output pointers survive a call.
+ * Capacity is checked against the encoded file by dotr_vms_fits. */
+typedef enum {
+    DOTR_VMS_PENDING, DOTR_VMS_ABSENT, DOTR_VMS_UNFORMATTED,
+    DOTR_VMS_READY, DOTR_VMS_ERROR
+} dotr_vms_status_t;
+dotr_vms_status_t dotr_vms_probe(int port);
+/* Invalidate a previous job's result without freeing its in-flight storage. */
+void dotr_vms_probe_reset(void);
 int dotr_vms_exists(int port);
 int dotr_vms_load(int port,uint8_t *scratch);
 unsigned dotr_vms_blocks(const uint8_t *record);

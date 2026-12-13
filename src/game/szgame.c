@@ -192,6 +192,7 @@ void SzGame_Init(void) {
     *(s32 *)(data + 0x218) = 0;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
 struct DotrDigitEntry {
@@ -301,6 +302,7 @@ void SzGame_DrawMenu(void)
         SzMsg_Free(row);
     }
 }
+#endif
 
 typedef struct Flags_001A7380 {
     s8 reserved0 : 5;
@@ -1713,6 +1715,7 @@ extern Flags_001A9800 CurrentMode;
 
 
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct Xyzf_001A9590 {
     u64 x:16;
     u64 y:16;
@@ -1734,6 +1737,7 @@ typedef struct Sprite_001A9590 {
 } Sprite_001A9590;
 #pragma conditional_move off
 #pragma opt_propagation off
+#endif
 
 #ifdef DOTR_DREAMCAST
 bool dotr_duel_player_panels_mode_draw(void) {
@@ -1742,6 +1746,7 @@ bool dotr_duel_player_panels_mode_draw(void) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the current game mode. */
 void SzGame_ModeDraw(void) {
     u8 *data = (u8 *)&gameState;
@@ -1857,6 +1862,7 @@ void SzGame_ModeDrawAfter(void) {
         }
     }
 }
+#endif
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
 int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
@@ -1886,6 +1892,7 @@ int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef int DotrDrawWord;
 #ifdef DOTR_DREAMCAST
 /* EE long is a GS doubleword; SH-4 long is not. */
@@ -1927,6 +1934,7 @@ struct DotrCursorSlotRectVertex {
     DotrGsWord uv;
     struct DotrCursorSlotXyz xyz;
 };
+#endif
 struct DotrModeLastView {
     unsigned char unknown_000[12];
     unsigned int counter;
@@ -1941,6 +1949,7 @@ struct DotrModeLastView {
     signed char unknown_22e_bits : 4;
     signed char enabled : 1;
 };
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 struct DotrModeLastPacket {
     DotrGsWord header[2];
     unsigned char colour[4];
@@ -1958,6 +1967,7 @@ _Static_assert(sizeof(struct DotrCursorPacketHeader)==16 &&
                __builtin_offsetof(struct DotrModeLastPacket, unknown_38)==0x38 &&
                __builtin_offsetof(struct DotrModeLastPacket, tex1)==0x48 &&
                sizeof(struct DotrModeLastPacket)==0x58, "mode last GS packet");
+#endif
 #endif
 struct DotrModeLastColour {
     unsigned char b[4];
@@ -1988,6 +1998,7 @@ int dotr_game_boot_dialogs(dotr_card_popups_t *popups) {
 }
 #endif
 extern struct DotrModeLastColour D_0028FF20;
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 extern char D_002BE815[];
 #ifdef DOTR_DREAMCAST
 #define func_001AAF60_b SzGame_GetMode
@@ -1995,6 +2006,7 @@ extern char D_002BE815[];
 #else
 extern int func_001AAF60_b(int a);
 extern int *func_001AF140_b(int index);
+#endif
 #endif
 #ifdef DOTR_DREAMCAST
 static int loading_snapshot(dotr_loading_layer_t *layer) {
@@ -2047,6 +2059,7 @@ void dotr_game_loading_advance(void) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Adds the packet words first..end to the draw packet (a helper of SzGame_ModeDrawLast). */
 static inline DotrDrawWord Cells(DotrDrawWord cursor, struct DotrModeLastPacket *packet, int *first, int end)
 {
@@ -2247,6 +2260,7 @@ void lSzGame_TEXTURE_TEST(void *tex, s32 posX, s32 posY, s32 doubleSize) {
     sprite.xyz1.fog = 0;
     ExSortPrim(&sprite, 0, 0);
 }
+#endif
 
 typedef struct {
     u8 unused0 : 4;
@@ -3981,6 +3995,7 @@ void lSzGame_ActTitle(void)
     }
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the title screen. */
 void lSzGame_DrawTitle(void) {
     RhBase_SetVifPacketArea(lSzGame_DrawTitle_Pipe(RhBase_GetVifPacketArea()));
@@ -4029,6 +4044,7 @@ typedef struct {
     Color_001ACC80 color;
     Vertex_001ACC80 vertex[4];
 } Texture_001ACC80;
+#endif
 
 typedef struct {
     s8 reserved : 1;
@@ -4063,6 +4079,7 @@ int dotr_game_title_snapshot(dotr_title_state_t *out) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef union {
     s64 value;
     u8 edge[8];
@@ -4421,3 +4438,4 @@ s32 lSzGame_DrawTitle_Rose_Pipe(s32 packet, s32 id, s32 x, s32 y, s32 width, s32
     }
     return packet;
 }
+#endif

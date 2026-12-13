@@ -45,6 +45,11 @@ trade save. Whole-card format/unformat report failure and never erase a VMU.
 The SH-4 simulator fixture (`check_compact_menu.sh`) uses the real menu and
 profile initializer with in-memory media. With a zero campaign tail and
 initialized profile, the payload is 13 bytes (141 packaged, one block).
-The fixture also checks changed media before the first write, removal after
+The fixture also checks pending, missing and unformatted media, a missing
+second trade VMU, changed media before the first write, removal after
 the first commit, and refusal to format. These are simulator results, not
 a measurement of a played campaign or physical media.
+
+`check_core_platform.sh` runs the real service with controlled Maple and VMUFS
+requests. It checks port changes, same-port restarts, refused submission and
+destruction, volume states and shutdown while the request is still active.

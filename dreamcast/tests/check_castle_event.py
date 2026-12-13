@@ -20,8 +20,9 @@ def check(build, elf, cc):
     out = Path(tempfile.mkdtemp(prefix="castle-", dir=build.parent))
     src = build/"src/battle"
     subprocess.run([cc,"-ml","-m4-single","-std=gnu17","-O0","-ffreestanding","-DDOTR_DREAMCAST",
-        "-DDOTR_DREAMCAST_GAME","-I"+str(ROOT/"include"),ROOT/"dreamcast/tests/castle_event.c",
-        src/"szevent.o",src/"szmodel.o",build/"resident_data.o","-nostdlib",
+        "-DDOTR_DREAMCAST_GAME","-DDOTR_DC_LEGACY_SCREEN_TEST","-ffunction-sections",
+        "-I"+str(ROOT/"include"),"-I"+str(ROOT/"src"),ROOT/"dreamcast/tests/castle_event.c",
+        ROOT/"src/battle/szevent.c",src/"szmodel.o",build/"resident_data.o","-nostdlib",
         "-Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzModel_DrawWithOutCalc_Pipe",
         "-lc","-lgcc","-o","test.elf"],cwd=out,check=True)
     commands = ["set endian little","target sim","load","break *main","break *castle_done",
