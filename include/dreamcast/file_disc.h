@@ -57,8 +57,12 @@ void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int of
  * A NULL destination requests a DMA-aligned CPU backing, not a VRAM texture. */
 void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
                               int offset,int length,dotr_file_owned_complete_t cb,void *item);
+#ifdef DOTR_DATA_AFS
+void *dotr_file_queue_stage_camera(unsigned stage, dotr_file_owned_complete_t cb, int arg);
+#else
 void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg);
+#endif
 /* Loose camera files share the game queue and the same four-digit name.
  * A successful blocking read transfers the allocation, never the queue slot. */
 void *dotr_file_queue_camera_number(unsigned number,dotr_file_owned_complete_t cb,int arg);

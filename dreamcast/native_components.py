@@ -280,6 +280,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     data_catalog = {}
     if campaign_opening is not None:
         from storage.tools.bind_afs_recipes import generate
+        from storage.tools import cook_stage_camera
         files = {name: campaign_opening / "files" / name for name in opening_disc
                  if name.endswith(".AFS")}
         actor_plan = None
@@ -305,6 +306,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                               Path("dreamcast/graphics/tools/cook_actor_atlas.py"),
                               dest / "practice_palette.inc", pack))
             generated.extend((cooker, actor_plan, Path("dreamcast/graphics/tools/cook_practice_actor_plan.py")))
+        camera = cook_stage_camera.cook(original_disc, dest)
+        if disc.get(cook_stage_camera.PATH, cook_stage_camera.ARCHIVE) != cook_stage_camera.ARCHIVE:
+            raise ValueError("conflicting battle camera input")
+        files[cook_stage_camera.PATH] = camera
+        disc[cook_stage_camera.PATH] = cook_stage_camera.ARCHIVE
+        generated.extend((Path("dreamcast/storage/tools/cook_stage_camera.py"),
+                          Path("dreamcast/storage/tools/pack_data_afs.py"), camera))
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan)
         generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
         sources.append(Path("dreamcast/storage/data_afs.c"))

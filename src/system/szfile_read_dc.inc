@@ -28,7 +28,7 @@ static int queue_exact(const char *path, unsigned file_bytes, unsigned offset,
     if(exact_read.issued == UINT32_MAX)
         return -EOVERFLOW;
 
-    Request_001FECB0 *request = queue_named_read(path, owner, (s32)destination,
+    Request_001FECB0 *request = queue_named_read(path, owner, 0, (s32)destination,
                                                 offset, bytes, NULL, argument);
     if(!request)
         return -EAGAIN;
@@ -128,7 +128,7 @@ s32 lSzFile_DoRequestMain(s32 index) {
     size = dotr_disc_size(disc_op.fd);
     if (size < 0 || e->offset.value < 0) goto finish;
     if (exact && (unsigned)size != exact_read.file_bytes) goto finish;
-#ifdef DOTR_SECTL_AFS
+#ifdef DOTR_CHECKED_NAME
     const int checked_name = checked_name_size[index] != 0;
     if (checked_name && (extent || (unsigned)size != checked_name_size[index])) goto finish;
 #endif
@@ -149,7 +149,7 @@ s32 lSzFile_DoRequestMain(s32 index) {
         extern void *memalign(unsigned alignment, unsigned bytes);
         unsigned alloc = (capacity + 15u) & ~15u;
         int dma_buffer = exact || (!e->length.flag && (e->handle & DMA_ALIGNED_READ));
-#ifdef DOTR_SECTL_AFS
+#ifdef DOTR_CHECKED_NAME
         dma_buffer |= checked_name;
 #endif
         e->buffer = dma_buffer ? (s32)memalign(32, alloc) : SzMem_Alloc(alloc);

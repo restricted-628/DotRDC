@@ -25,6 +25,22 @@ int dotr_data_afs_mount(void) {
     return 0;
 }
 
+int dotr_data_afs_member(const char *path, unsigned ordinal, unsigned *file_bytes,
+                         unsigned *offset, unsigned *bytes) {
+    if (!mounted || !path || !file_bytes || !offset || !bytes) return -EINVAL;
+    for (unsigned i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
+        const struct data_archive *a = archives+i;
+        if (strcmp(path, a->path)) continue;
+        if (a->keep != a->count || ordinal >= a->keep || a->ordinals[ordinal] != ordinal)
+            return -ERANGE;
+        *file_bytes = a->bytes;
+        *offset = a->rows[ordinal].offset;
+        *bytes = a->rows[ordinal].bytes;
+        return 0;
+    }
+    return -ENOENT;
+}
+
 int dotr_data_afs_resolve(const char *path, uint32_t bytes, uint32_t ref,
                           uint32_t logical, uint32_t stored, uint32_t *offset) {
     if (!path || !offset) return -EINVAL;

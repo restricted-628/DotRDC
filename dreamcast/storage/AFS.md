@@ -46,8 +46,8 @@ same-link package sizes and rejects duplicate, missing or unexpected slots.
 The one 56 KiB execution window, package digest check and render loans are
 unchanged. Directory lookup does not load or execute a module.
 
-The selected campaign/Practice build mounts six more archives:
-`MODEL`, `MONSTER`, `CAMSTONE`, `CAMDIAL`, `POSTDIAL` and `CAMSTAT`.
+The selected campaign/Practice build mounts seven more archives:
+`MODEL`, `MONSTER`, `CAMSTONE`, `CAMDIAL`, `POSTDIAL`, `CAMSTAT` and `STAGECAM`.
 The build authenticates the cooker headers and matches each extent to its
 AFS ordinal and sector within that member. On boot libAFS resolves only the
 needed ordinals from the authenticated directories. The existing CPU and
@@ -55,14 +55,19 @@ direct-to-VRAM readers take the resulting ranges; no directory I/O is needed
 on a draw, even when two texture bands belong to one member. Loose textures
 retain their original file-relative reads.
 
-For the current full selection the six archives retain 651 offset/length
-pairs (5,208 bytes), and overlays retain 762 offsets (3,048 bytes). The
+The build repacks the ten NTSC-U battle camera tracks unchanged into
+`files/DATA/STAGECAM.AFS` (26 KiB). Stage IDs 0–9 select whole members.
+The camera queue reads one or two sectors, retains priority 1 and discards
+obsolete completions. The extra light preset has no camera.
+
+For the current full selection the seven archives retain 661 offset/length
+pairs (5,288 bytes), and overlays retain 762 offsets (3,048 bytes). The
 largest temporary directory prefix is 90,112 bytes for MONSTER and is freed
 at mount. These are source allocation sizes, not measured game peaks.
 
-That is ten staged AFS archives, not seventeen converted MRG families:
-four are supplemental scene archives. The nine original UI families,
-STAGECAM and SEGRP still need their own cooked media and live caller cutovers
+That is eleven staged AFS archives, not seventeen converted MRG families:
+four are supplemental scene archives. The nine original UI families
+and SEGRP still need their own cooked media and live caller cutovers
 for a full-game release. This selection does not rename or delete legacy files.
 
 To verify all 1,000 cue IDs and the failure paths against the selected archive:
@@ -70,6 +75,7 @@ To verify all 1,000 cue IDs and the failure paths against the selected archive:
 ```sh
 python3 -B dreamcast/storage/tests/check_sectl_archive.py "$KOS_BASE" /local/staged/SOUND/CARD/SECTL.AFS
 python3 -B dreamcast/storage/tests/check_data_afs_runtime.py "$KOS_BASE" /local/staged /local/sealed-build-headers
+python3 -B dreamcast/tests/check_stage_camera.py "$DOTR_ISO" "$KOS_BASE" sh-elf-gcc
 ```
 
 Generate bindings from verified manifests: original request identity to the

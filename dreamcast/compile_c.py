@@ -305,10 +305,11 @@ def run():
                 "src/core/main.c", "src/game/szgame.c", "src/render/rhbase.c",
                 "src/campaign/tkcamp.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_OPENING")
-            if path.as_posix() == "src/core/main.c":
-                flags.append("-DDOTR_DATA_AFS")
             if args.practice_effect_assets:
                 flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
+        if args.campaign_opening_assets and path.as_posix() in (
+                "src/core/main.c", "src/system/szfile.c", "src/battle/szbattle.c"):
+            flags.append("-DDOTR_DATA_AFS")
         if args.campaign_opening_assets and args.practice_effect_assets and path.as_posix() in (
                 "src/campaign/taku_camp.c", "src/campaign/taku_camp_act.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")

@@ -4,6 +4,9 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/file_disc.h"
+#ifdef DOTR_DATA_AFS
+#include "dreamcast/data_afs.h"
+#endif
 /* Use newlib error constants without importing its conflicting __errno ABI. */
 #define __errno dotr_newlib_errno_declaration
 #include <errno.h>
@@ -11,7 +14,8 @@
 #define DOTR_FILE_EXACT_NAME (-1)
 #define FILE_ENV(key) dotr_disc_env((const char *)(key))
 static int file_initialized, dotr_file_servicing, movie_owns_disc;
-#ifdef DOTR_SECTL_AFS
+#if defined(DOTR_SECTL_AFS) || defined(DOTR_DATA_AFS)
+#define DOTR_CHECKED_NAME
 static u32 checked_name_size[256]; /* same physical index as the legacy queue */
 #endif
 int dotr_file_can_wait(void) { return file_initialized && !dotr_file_servicing; }
@@ -67,7 +71,7 @@ void SzFile_Init(void) {
 #ifdef DOTR_DREAMCAST
     if (file_initialized && (dotr_file_servicing || SzFile_InqRequest(-1))) return;
     file_initialized = 1;
-#ifdef DOTR_SECTL_AFS
+#ifdef DOTR_CHECKED_NAME
     __builtin_memset(checked_name_size, 0, sizeof(checked_name_size));
 #endif
 #endif
@@ -125,7 +129,7 @@ s32 SzFile_ReadRequestParam(s32 owner, s32 type, s32 path, s32 address, s32 size
     if (lSzFile_SetReadRequestParam(request, owner, type, (void *)path, address, size, offset, length, callback, callbackArg) == 0) {
         return 0;
     }
-#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+#ifdef DOTR_CHECKED_NAME
     checked_name_size[request - queue->requests] = 0;
 #endif
     queue->count++;
@@ -133,14 +137,14 @@ s32 SzFile_ReadRequestParam(s32 owner, s32 type, s32 path, s32 address, s32 size
 }
 
 #ifdef DOTR_DREAMCAST
-static Request_001FECB0 *queue_named_read(const char *path, int owner,
+static Request_001FECB0 *queue_named_read(const char *path, int owner, int priority,
     s32 destination, unsigned offset, unsigned bytes,
     dotr_file_owned_complete_t complete, int argument);
 #endif
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
-void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
-                                 unsigned offset, unsigned bytes, int owner,
+#ifdef DOTR_CHECKED_NAME
+static void *queue_checked_range(const char *path, unsigned file_bytes,
+                                 unsigned offset, unsigned bytes, int owner, int priority,
                                  dotr_file_owned_complete_t complete, int argument) {
     /* Queuing is nonblocking and may occur from a preceding read callback. */
     if (!file_initialized || !path || !*path || !complete || !bytes ||
@@ -148,12 +152,19 @@ void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
         offset >= file_bytes || bytes > file_bytes - offset)
         return NULL;
     Queue_001FECB0 *queue = (void *)file_state;
-    Request_001FECB0 *request = queue_named_read(path, owner, 0, offset, bytes,
+    Request_001FECB0 *request = queue_named_read(path, owner, priority, 0, offset, bytes,
                                                 complete, argument);
     if (request)
         checked_name_size[request - queue->requests] = file_bytes;
     return request;
 }
+#ifdef DOTR_SECTL_AFS
+void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
+                                 unsigned offset, unsigned bytes, int owner,
+                                 dotr_file_owned_complete_t complete, int argument) {
+    return queue_checked_range(path, file_bytes, offset, bytes, owner, 0, complete, argument);
+}
+#endif
 #endif
 
 #ifndef DOTR_DREAMCAST
@@ -211,7 +222,7 @@ static inline void initialize_001FEDA0(Record_001FEDA0 *record,
 #ifdef DOTR_DREAMCAST
 /* Native callers have a filename, never a tagged retail sector number.
  * Keep the ordinary queue slot, priority, completion, and cancellation. */
-static Request_001FECB0 *queue_named_read(const char *path, int owner,
+static Request_001FECB0 *queue_named_read(const char *path, int owner, int priority,
     s32 destination, unsigned offset, unsigned bytes,
     dotr_file_owned_complete_t complete, int argument) {
     Queue_001FECB0 *queue = (void *)file_state;
@@ -226,9 +237,9 @@ static Request_001FECB0 *queue_named_read(const char *path, int owner,
     record->file = name;
     record->discFlag = 0;
     record->id = 0;
-    initialize_001FEDA0(record, owner, 0, destination, bytes, offset, bytes,
+    initialize_001FEDA0(record, owner, priority, destination, bytes, offset, bytes,
                         (s32)complete, argument);
-#ifdef DOTR_SECTL_AFS
+#ifdef DOTR_CHECKED_NAME
     checked_name_size[index] = 0;
 #endif
     queue->count++;
@@ -326,7 +337,7 @@ static void *queue_asset(const char *path,int owner,int priority,void *dst,int s
     Record_001FEDA0 *r=(void *)&q->requests[slot];
     if (!init_named_asset(r,path,owner,priority,(int)dst,size,offset,length,(int)cb,arg,flags,lookup))
         return NULL;
-#ifdef DOTR_SECTL_AFS
+#ifdef DOTR_CHECKED_NAME
     checked_name_size[slot]=0;
 #endif
     ++q->count;
@@ -352,10 +363,21 @@ void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
     return queue_asset(path,0x1000|category,0,dst,size,offset,length,cb,(int)item,
                        EXACT_DATA_BYTES|DMA_ALIGNED_READ,FULL_MAP_PATH);
 }
+#ifdef DOTR_DATA_AFS
+void *dotr_file_queue_stage_camera(unsigned stage, dotr_file_owned_complete_t cb, int arg) {
+    static const char path[] = "DATA/STAGECAM.AFS";
+    unsigned file_bytes, offset, bytes;
+    if (stage >= 10 ||
+        dotr_data_afs_member(path, stage, &file_bytes, &offset, &bytes) < 0 ||
+        (bytes != 2048 && bytes != 4096)) return NULL;
+    return queue_checked_range(path, file_bytes, offset, bytes, 0x400, 1, cb, arg);
+}
+#else
 void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg) {
     return queue_asset(path,0x400,1,NULL,bytes,offset,bytes,cb,arg,0,ARCHIVE_ALIAS);
 }
+#endif
 void *dotr_file_queue_camera_number(unsigned number,dotr_file_owned_complete_t cb,int arg) {
     if (number>9999 || !cb) return NULL;
     char path[]="cam0000/cam0000.cam";
@@ -867,7 +889,7 @@ void lSzFile_TermRequest(s32 index, s32 ok) {
 
     state = &FILE_AT(fileQueue_2);
     entry = &FILE_AT(fileQueue_2).entries[index];
-#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+#ifdef DOTR_CHECKED_NAME
     checked_name_size[index] = 0;
 #endif
     if (entry->callback != NULL) {

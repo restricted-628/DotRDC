@@ -270,8 +270,10 @@ typedef struct Vec3_001E4F00 {
 void SzBattle_Init(s32 stage) {
     BATTLE_EE_DECL(extern u8 battleStageParams[];)
     extern s32 battleLoadedStage;
+#ifndef DOTR_DATA_AFS
     extern s32 stageCameraOffsets[];
     extern s32 D_00292174[];
+#endif
     extern Vec3_001E4F00 D_002921A0;
     extern Vec3_001E4F00 D_002921B0;
     extern char D_002CF730[];
@@ -279,12 +281,16 @@ void SzBattle_Init(s32 stage) {
     BATTLE_EE_DECL(extern s32 battleState[];)
     BATTLE_EE_DECL(extern s32 SzFile_ReadRequestParam(s32, s32, char *, s32, s32, s32, s32, void *, s64);)
     s32 * state;
+#ifndef DOTR_DATA_AFS
     s32 begin;
+#endif
     f32 * vec20;
     s32 j;
     f32 * range;
     f32 * vecC;
+#ifndef DOTR_DATA_AFS
     s32 size;
+#endif
     f32 * vecB8;
 #ifndef DOTR_DREAMCAST
     char filename[128];
@@ -372,6 +378,9 @@ void SzBattle_Init(s32 stage) {
         camera_owned = 0;
 #endif
     }
+#ifdef DOTR_DATA_AFS
+    dotr_file_queue_stage_camera(stage, lSzBattle_CameraCB, camera_request_epoch);
+#else
     begin = stageCameraOffsets[stage];
     size = D_00292174[stage] - begin;
 #ifdef DOTR_DREAMCAST
@@ -379,6 +388,7 @@ void SzBattle_Init(s32 stage) {
 #else
     func_0019B648(filename, D_002CF730, (s32) SzFile_GetEnv((s32) D_002CF746));
     SzFile_ReadRequestParam(0x400, 1, (s32)filename, 0, size, begin, size, (s32)lSzBattle_CameraCB, 0);
+#endif
 #endif
 }
 

@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import struct
+from storage.tools import cook_stage_camera
 
 PLANS = {
     "DATA/MONSTER.AFS": ("practice_actor_plan.inc", "monster_viewer_ranges.inc"),
@@ -27,7 +28,7 @@ def generate(root, dest, files, *, actor_plan=None):
     output.mkdir()
     generated, lines, descriptors, stats = [], [], [], {}
     for name, file in sorted(files.items()):
-        if name not in PLANS:
+        if name not in PLANS and name != cook_stage_camera.PATH:
             raise ValueError(f"no member binding for {name}")
         file_bytes = file.stat().st_size
         with file.open("rb") as stream:
@@ -47,7 +48,13 @@ def generate(root, dest, files, *, actor_plan=None):
                     raise ValueError(f"invalid data range: {name}")
                 next_byte = start + ((size+2047) & ~2047)
             plans, used = [], set()
-            headers = PLANS[name]
+            headers = PLANS.get(name, ())
+            if name == cook_stage_camera.PATH:
+                # A stage selects a complete CMOT by ordinal, never a slice.
+                if (count != 10 or file_bytes != 26624 or
+                        sha256(file.read_bytes()).hexdigest() != cook_stage_camera.ARCHIVE):
+                    raise ValueError("wrong stage camera archive")
+                used.update(range(count))
             if name == "DATA/MODEL.AFS":
                 headers += tuple(h for h in ("viewer_room.inc", "duel_leaders.inc")
                                  if (dest / h).is_file())
