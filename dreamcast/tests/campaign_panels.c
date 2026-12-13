@@ -1,6 +1,7 @@
 /* Use the actual game clock snapshot, retained panel loader and packet writer.
  * Only the drive, surface allocator and header compiler are controlled. */
 #include "campaign_narration.h"
+#include "dreamcast/campaign_window.h"
 #include <errno.h>
 #include <string.h>
 
@@ -82,8 +83,43 @@ static void capture(dotr_campaign_opening_after_t *frame, int event, int zoom) {
     memset(frame,0,sizeof(*frame));
     dotr_campaign_departure_panels_capture(frame);
 }
+/* The crest and both reflected frame pieces are one texel per pixel.
+   Sample the emitted UVs at pixel centres, including the last column. */
+s16 trim_uv[10] __asm__("_campaignSprites");
+static int save_trim(void *user, const dotr_campaign_ui_quad_t *quad) {
+    *(dotr_campaign_ui_quad_t *)user = *quad;
+    return 0;
+}
+static void trim(unsigned width, unsigned height, int u, int v, int du, int dv) {
+    s16 sprite[19] = {0};
+    for(unsigned i = 0; i < 4; ++i) {
+        sprite[2*i] = (i & 1) ? width : 0;
+        sprite[2*i+1] = ((i >> 1) ^ (dv < 0)) ? height : 0;
+        trim_uv[2*i] = u + (i & 1 ? du * (int)width : 0);
+        trim_uv[2*i+1] = v + (i & 2 ? height : 0);
+    }
+    dotr_campaign_ui_quad_t quad;
+    dotr_campaign_ui_sink_t sink = {save_trim, &quad};
+    CHECK(!dotr_campaign_ui_ft4(&sink, sprite, 48, 301, dv < 0));
+    CHECK(quad.corners[0].x == 48 && quad.corners[0].y == 301);
+    CHECK(quad.corners[3].x == 48 + (int)width && quad.corners[3].y == 301 + (int)height);
+    for(int i = 0; i < (int)width; ++i) {
+        int start = quad.corners[0].u, delta = quad.corners[1].u - start;
+        CHECK((start + (2*i+1)*delta/(2*(int)width))/16 == u + i*du);
+    }
+    for(int i = 0; i < (int)height; ++i) {
+        int start = quad.corners[0].v, delta = quad.corners[2].v - start;
+        CHECK((start + (2*i+1)*delta/(2*(int)height))/16 == v + (dv > 0 ? i : (int)height-1-i));
+    }
+}
 __attribute__((noinline)) void panel_result(void) { for(;;) {} }
 int main(void) {
+    trim(64,23,0,0,1,1);
+    trim(64,21,0,23,1,1);
+    for(int dy = -1; dy <= 1; dy += 2) {
+        trim(56,12,69,116,1,dy);
+        trim(56,12,124,116,-1,dy);
+    }
     dotr_campaign_opening_after_t frame;
     dotr_field_packet_buffer_t ui = {packets,sizeof(packets),0};
     capture(&frame,0x2724,100);
@@ -115,6 +151,21 @@ int main(void) {
     for(unsigned i = 0; i < 16; ++i)
         CHECK(dotr_campaign_departure_panels_poll(&owner,1,true) == (i == 15 ? 0 : -EAGAIN));
     CHECK(!dotr_campaign_departure_panels_append(&owner,1,&frame,&ui) && v[0].x == 64 && v[3].x == 576);
+    /* The signed pan passes through an empty midpoint in both directions. */
+    for(int step = 0; step <= 40; ++step) {
+        const int zoom = step <= 20 ? 100 - 10*step : -100 + 10*(step-20);
+        capture(&frame,0x2760,zoom);
+        ui.bytes = 0;
+        CHECK(!dotr_campaign_departure_panels_poll(&owner,1,zoom < 0));
+        CHECK(!dotr_campaign_departure_panels_append(&owner,1,&frame,&ui));
+        if(!zoom)
+            CHECK(!ui.bytes);
+        else {
+            CHECK(ui.bytes == sizeof(packets));
+            CHECK(v[0].x == (zoom > 0 ? -256+448*zoom/100 : 640+576*zoom/100));
+            CHECK(v[3].x - v[0].x == (zoom > 0 ? 256 : 512));
+        }
+    }
     CHECK(!dotr_campaign_departure_panels_poll(&owner,1,false) && reads == 12 && allocations == 2);
     campaignWork.unk546E = 1;
     campaignWork.unk5470 = 98;

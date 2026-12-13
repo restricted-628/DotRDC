@@ -1567,11 +1567,18 @@ int dotr_campaign_ui_ft4(const dotr_campaign_ui_sink_t *sink, const void *object
     /* Opposite-vertical screen corners in the lower plaque are reflected
      * by its source geometry. Normalize row order for the window writer. */
     const unsigned row_swap = sprite.y2 < sprite.y0 ? 2 : 0;
+    /* These 1:1 speaker ornaments specify the first texel, not the
+     * first PVR edge. A second half-texel bias samples the neighbouring
+     * gold column at the crest's right edge. Reversed runs start at
+     * the far edge of their first texel instead. */
+    const int u_edge = texture->u1 < texture->u0;
+    const int v_edge = uv[2*(row_swap ^ 2)+1] < uv[2*row_swap+1];
     for(unsigned i = 0; i < 4; ++i) {
         const unsigned j = i ^ row_swap;
         quad.corners[i] = (dotr_campaign_ui_corner_t){
             .x = xy[2*j] + dx, .y = xy[2*j+1] + dy,
-            .u = 16 * uv[2*j] + 8, .v = 16 * (uv[2*j+1] - flip_v) + 8,
+            .u = 16 * (uv[2*j] + u_edge),
+            .v = 16 * (uv[2*j+1] - flip_v + v_edge),
             .r = sprite.r, .g = sprite.g, .b = sprite.b, .a = sprite.a,
         };
     }
