@@ -43,6 +43,11 @@ def main():
     (args.out / "DECKFACE.PVR").write_bytes(payload)
     (args.out.parent / "deck_faces.inc").write_text(
         "".join("{" + ",".join(map(str, h)) + "},\n" for h in hashes))
+    # Each twiddled 128x32 pair is two consecutive 64x32 faces. The
+    # unused second half of the last pair is not an addressable row.
+    rows = (bytes.fromhex(digest(payload[i*4096:(i+1)*4096])) for i in range(699))
+    (args.out.parent / "duel_portrait_rows.inc").write_text(
+        "".join("{" + ",".join(map(str, h)) + "},\n" for h in rows))
     print(f"DECKFACE.PVR {len(hashes)} pairs {len(payload)} bytes {digest(payload)}")
 
 

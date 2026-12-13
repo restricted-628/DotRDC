@@ -23,6 +23,13 @@ _Static_assert(DOTR_DUEL_SPARK_COLORS == (unsigned)DOTR_DUEL_SPARK_PALETTE_COUNT
 
 static const char duel_base_path[] = "UI/DUELBASE.PVR";
 static const int16_t practice_portrait_rows[2] = {60, 0};
+#ifdef DOTR_DUEL_PORTRAIT_ROWS
+enum { FACE_BYTES = 4096, FACE_COUNT = 699, FACE_FILE_BYTES = 700 * FACE_BYTES };
+static const uint8_t portrait_hashes[][32] = {
+#include "duel_portrait_rows.inc"
+};
+_Static_assert(sizeof(portrait_hashes) == FACE_COUNT * 32, "incomplete portrait index");
+#endif
 enum { DUEL_PALETTE_STAGING_BYTES = DOTR_MODEL_SECTOR_BYTES };
 _Static_assert(sizeof(((dotr_duel_window_media_t *)0)->digit_palette) ==
                DOTR_DUEL_PANEL_PALETTE_BYTES, "digit palette size");
@@ -63,7 +70,6 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
                                          const int16_t portrait_rows[2],
                                          const dotr_practice_palette_t *profile) {
     if(!portrait_rows || !profile || !profile->hud || first_bank != 0 ||
-       memcmp(portrait_rows, profile->leaders, sizeof(profile->leaders)) ||
        digit_bank == DOTR_DUEL_LESSON_BANK || button_bank == DOTR_DUEL_LESSON_BANK ||
        digit_bank > 63 || button_bank > 63 ||
        digit_bank == button_bank || button_bank / 16 == first_bank ||
@@ -71,6 +77,7 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
        digit_bank / 16 == first_bank || digit_bank / 16 == first_bank + 1)
         return -EINVAL;
     const dotr_model_extent_t *later = NULL;
+    unsigned part = 0;
     if(memcmp(portrait_rows, practice_portrait_rows, sizeof(practice_portrait_rows))) {
         for(unsigned i = 0; i < sizeof(dotr_duel_later_portraits) / sizeof(*dotr_duel_later_portraits); ++i) {
             if(!memcmp(portrait_rows, dotr_duel_later_portraits[i].rows, sizeof(practice_portrait_rows))) {
@@ -78,8 +85,15 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
                 break;
             }
         }
-        if(!later)
+        if(!later) {
+#ifdef DOTR_DUEL_PORTRAIT_ROWS
+            if((unsigned)portrait_rows[0] >= FACE_COUNT || (unsigned)portrait_rows[1] >= FACE_COUNT)
+                return -ENOENT;
+            part = 1;
+#else
             return -ENOENT;
+#endif
+        }
     }
     int status = dotr_duel_window_media_begin(owner, medium, first_bank);
     if(!status) {
@@ -89,6 +103,7 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
         owner->button_bank = button_bank;
         memcpy(owner->portrait_rows, portrait_rows, sizeof(owner->portrait_rows));
         owner->later_portraits = later;
+        owner->portrait_part = part;
     }
     return status;
 }
@@ -549,6 +564,25 @@ static int advance_chunk(dotr_duel_window_media_t *owner) {
 
 
 static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+#ifdef DOTR_DUEL_PORTRAIT_ROWS
+    if(owner->portrait_part && owner->chunk == DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_PORTRAITS) {
+        /* Panel rows come from the live HUD, not the physical actor palette.
+           Keep this chunk pending until both direct transfers have verified. */
+        const unsigned half = owner->portrait_part - 1;
+        const unsigned row = owner->portrait_rows[half];
+        dotr_model_extent_t extent = {
+            .offset = row * FACE_BYTES, .logical_bytes = FACE_BYTES, .stored_bytes = FACE_BYTES
+        };
+        memcpy(extent.sha256, portrait_hashes[row], sizeof(extent.sha256));
+        const direct_chunk_t face = {"/cd/UI/DECKFACE.PVR", &extent, &owner->portraits,
+            FACE_FILE_BYTES, half * FACE_BYTES, 128, 32, PVR_TXR_SURFACE_ARGB1555, NULL};
+        const int status = load_direct(owner, &face);
+        if(status)
+            return status;
+        owner->portrait_part = half ? 0 : 2;
+        return half ? advance_chunk(owner) : -EAGAIN;
+    }
+#endif
     const direct_chunk_t chunk=direct_chunk(owner);
     if(chunk.extent) {
         const int status = load_direct(owner, &chunk);
@@ -916,6 +950,8 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         owner->with_bases = false;
         owner->with_banner_font = false;
         owner->deck_font = false;
+        owner->portrait_part = 0;
+        owner->later_portraits = NULL;
         owner->with_effects = owner->with_clash_atlas = false;
         owner->with_curse = false;
         owner->with_numerals = false;

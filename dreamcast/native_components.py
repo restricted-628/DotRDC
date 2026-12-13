@@ -70,6 +70,7 @@ def deck_inputs(root, dest, disc_image, digest, disc):
         disc[path] = expected
         generated.extend((tool, dest / path))
     generated.append(dest / "deck_faces.inc")
+    generated.append(dest / "duel_portrait_rows.inc")
     return generated
 
 
@@ -327,6 +328,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                   for ext in ("c", "h")}
     actor_work = None
     if first_practice is not None:
+        flags.append("-DDOTR_DUEL_PORTRAIT_ROWS")
         work_header = "kernel/arch/dreamcast/include/dc/pvr_chunk_work.h"
         actor_work = "sequential"
         if (sdk / work_header).is_file():

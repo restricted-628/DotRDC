@@ -12,7 +12,13 @@ volatile unsigned checks, failures, first;
 #define CHECK(v) do { ++checks; if(!(v)) { if(!failures++) first = __LINE__; } } while(0)
 
 int *__errno(void) { static int e; return &e; }
-void free(void *p) { CHECK(!p); }
+static _Alignas(32) uint8_t staging[2048], face_tex[8192];
+extern const uint8_t faces[];
+void *aligned_alloc(size_t alignment, size_t bytes) {
+    CHECK(alignment == 32 && bytes == sizeof(staging));
+    return staging;
+}
+void free(void *p) { CHECK(!p || p == staging); }
 pvr_ptr_t pvr_mem_malloc(size_t n) { (void)n; CHECK(0); return NULL; }
 void pvr_mem_free(pvr_ptr_t p) { (void)p; CHECK(0); }
 int pvr_txr_surface_bind(pvr_txr_surface_t *s, pvr_ptr_t p, size_t n, uint32_t w, uint32_t h,
@@ -23,6 +29,13 @@ int pvr_txr_surface_bind(pvr_txr_surface_t *s, pvr_ptr_t p, size_t n, uint32_t w
 int pvr_txr_surface_alloc(pvr_txr_surface_t *s, uint32_t w, uint32_t h, pvr_txr_surface_format_t f,
                           pvr_txr_surface_layout_t layout, bool mip) {
     const bool map = s == &hud.controller;
+    if(s == &hud.portraits) {
+        CHECK(!s->vram && w == 128 && h == 32 && f == PVR_TXR_SURFACE_ARGB1555);
+        CHECK(layout == PVR_TXR_SURFACE_TWIDDLED && !mip);
+        s->vram = (pvr_ptr_t)face_tex;
+        s->byte_size = s->capacity = sizeof(face_tex);
+        return 0;
+    }
     CHECK(!s->vram && (map || s == &hud.lesson));
     CHECK(layout == PVR_TXR_SURFACE_TWIDDLED && !mip && w == h && w == (map ? 32 : 256));
     CHECK(f == (map ? PVR_TXR_SURFACE_ARGB1555 : PVR_TXR_SURFACE_PAL4BPP));
@@ -55,6 +68,15 @@ static int staged_verify(const void *data, size_t n, const uint8_t hash[32]) {
 int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t bytes, size_t at,
                                void *dest, size_t n, size_t cap) {
     bool map = dest == controller;
+#ifdef DOTR_DUEL_PORTRAIT_ROWS
+    if(!strcmp(path, "/cd/UI/DECKFACE.PVR")) {
+        const unsigned half = dest != face_tex;
+        CHECK(bytes == 2867200 && at == (half ? 698u : 683u)*4096 && n == 4096);
+        CHECK(dest == face_tex + 4096*half && cap == 8192 - 4096*half);
+        *r = (dotr_vram_read_t){.request=(void *)(faces + half*4096), .bytes=n, .destination=dest};
+        return 0;
+    }
+#endif
     CHECK(map || dest == atlas);
     CHECK(!strcmp(path, map ? "/cd/UI/MAPLEPAD.PVR" : "/cd/UI/LESSON.PVR"));
     CHECK(!at && bytes == n && n == cap && n == (map ? sizeof(controller) : sizeof(atlas)));
@@ -121,5 +143,43 @@ int main(void) {
         }
         CHECK(!dotr_duel_window_media_close(&hud) && releases == (deck || mode == BAD_PAD ? 1u : 2u));
     }
+#ifdef DOTR_DUEL_PORTRAIT_ROWS
+    static const dotr_duel_hud_chunk_t dummy;
+    const dotr_practice_palette_t profile = {.leaders={60,0}, .hud=&dummy};
+    const int16_t pairs[][2] = {{60,0}, {58,0}, {60,21}, {-1,0}, {0,699}, {683,698}};
+    hud = (dotr_duel_window_media_t){0};
+    for(unsigned i=0; i<5; ++i) {
+        CHECK(dotr_duel_window_media_begin_practice(&hud,3,0,32,33,pairs[i],&profile) ==
+              (i < 3 ? 0 : -ENOENT));
+        CHECK(!hud.portrait_part && !!hud.later_portraits == (i == 1 || i == 2));
+        CHECK(!dotr_duel_window_media_close(&hud));
+    }
+    for(unsigned mode=0; mode<3; ++mode) {
+        dotr_duel_window_view_t view;
+        releases = corrupt = 0;
+        CHECK(!dotr_duel_window_media_begin_practice(&hud,3,0,32,33,pairs[5],&profile));
+        hud.chunk = DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_PORTRAITS;
+        unsigned start = hud.chunk;
+        CHECK(dotr_duel_window_media_poll(&hud,3,staged_verify) == -EAGAIN);
+        CHECK(dotr_duel_window_media_poll(&hud,3,staged_verify) == -EAGAIN);
+        CHECK(hud.chunk == start && hud.portrait_part == 2 && !hud.direct.request);
+        CHECK(dotr_duel_window_media_acquire(&hud,3,&view) == -EAGAIN);
+        CHECK(dotr_duel_window_media_poll(&hud,3,staged_verify) == -EAGAIN);
+        pending = 1;
+        CHECK(dotr_duel_window_media_poll(&hud,3,staged_verify) == -EAGAIN);
+        if(mode == 2)
+            CHECK(dotr_duel_window_media_close(&hud) == -EAGAIN && !releases);
+        pending = 0;
+        if(mode == 1) {
+            corrupt = 1;
+            CHECK(dotr_duel_window_media_poll(&hud,3,staged_verify) == -EBADMSG);
+            CHECK(dotr_duel_window_media_acquire(&hud,3,&view) == -EBADMSG);
+        } else if(!mode) {
+            CHECK(dotr_duel_window_media_poll(&hud,3,staged_verify) == -EAGAIN);
+            CHECK(hud.chunk == start+1 && !hud.portrait_part && !memcmp(faces,face_tex,sizeof(face_tex)));
+        }
+        CHECK(!dotr_duel_window_media_close(&hud) && releases == 1 && !hud.portrait_part);
+    }
+#endif
     hud_result();
 }

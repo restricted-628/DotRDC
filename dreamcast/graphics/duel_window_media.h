@@ -60,6 +60,7 @@ typedef struct {
     uint32_t spark_tint, slash_tint;
     unsigned digit_bank, button_bank, base_bank;
     bool deck_font;
+    uint8_t portrait_part; /* 0: packed pair, 1/2: individual left/right face */
     int16_t portrait_rows[2];
     const dotr_model_extent_t *later_portraits;
     pvr_filter_mode_t base_filter;
@@ -91,9 +92,9 @@ typedef struct {
  * The caller passes one admitted medium token and a digest verifier.
  * The ready result publishes the complete texture pair atomically. */
 int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t medium, unsigned first_bank);
-/* The practice owner claims the exact original portrait rows before
- * starting I/O. Both window and panel media share one reader and scratch.
- * An unenrolled pair is refused before allocating or opening either file. */
+/* Prefer prepacked lesson pairs; with the deck index the HUD can also
+ * compose two live portrait rows directly in one texture. Invalid rows
+ * are refused before allocating or starting either transfer. */
 int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint32_t medium,
                                          unsigned first_bank, unsigned digit_bank, unsigned button_bank,
                                          const int16_t portrait_rows[2],

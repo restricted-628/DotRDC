@@ -1,4 +1,5 @@
-"""SH-4 HUD read and lifetime check. Supply SDK, generated includes, retail ELF and CC."""
+"""Supply SDK, generated includes, retail ELF, CC and optional deck cooker output root."""
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,8 +37,24 @@ data.write_text(".section .rodata\n" + "".join(
     f'.balign 32\n.global _{label}\n_{label}:\n.incbin "{out}/UI/{stem}.PVR"\n'
     for label, stem in (("pad", "MAPLEPAD"), ("pages", "LESSON"))))
 guest = out / "hud.elf"
+flags = []
+if len(sys.argv) > 5:
+    deck = Path(sys.argv[5]).resolve()
+    pack = deck / "UI/DECKFACE.PVR"
+    raw = pack.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "44f7998a9ff42e5ca576f54dd318058b634c68deb91bc39ae86a449025e04cfe":
+        raise SystemExit("unexpected deck portrait pack")
+    rows = (deck / "duel_portrait_rows.inc").read_text().splitlines()
+    if len(rows) != 699 or any(bytes(map(int, row[1:-2].split(","))) !=
+            hashlib.sha256(raw[i*4096:(i+1)*4096]).digest() for i, row in enumerate(rows)):
+        raise SystemExit("incorrect duel portrait rows")
+    flags = ["-DDOTR_DUEL_PORTRAIT_ROWS", "-I", deck]
+    with data.open("a") as asm:
+        asm.write(".balign 32\n.global _faces\n_faces:\n")
+        for row in (683, 698):
+            asm.write(f'.incbin "{pack}",{row*4096},4096\n')
 overlay = sdk / "addons/libkosoverlay"
-subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
+subprocess.run([cc, *flags, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-fdata-sections", "-ffunction-sections", "-fno-strict-aliasing",
                 "-Wall", "-Wextra", "-Werror", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",
                 "-Iinclude", "-Idreamcast/graphics", "-Idreamcast/storage", "-Idreamcast/math",
