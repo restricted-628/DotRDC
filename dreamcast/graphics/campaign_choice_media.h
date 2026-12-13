@@ -12,7 +12,8 @@ typedef struct {
     dotr_campaign_choice_materials_t materials;
     uint16_t messages[DOTR_CHOICE_LABELS];
     uint32_t medium, last_lease, leases[3];
-    unsigned next, event, bank, start_bank;
+    dotr_campaign_font_t font;
+    unsigned next, event, start_bank;
     int failure;
     bool ready, closing, start_active;
 } dotr_campaign_choice_media_t;

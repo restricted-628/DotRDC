@@ -15,11 +15,18 @@ typedef struct {
     uint32_t last_lease;
 } dotr_campaign_dialogue_media_t;
 
-/* Caller owns an exclusive PAL4 bank in the scene's ARGB8888 palette mode
- * and lends aligned 32 KiB scratch
- * from begin through close. A zeroed owner runs on the scene thread. */
+/* One immutable PAL4 font for dialogue, captions and speaker labels.
+ * The caller keeps the bank and colors live until all three retire. */
+typedef struct {
+    const uint32_t *colors;
+    unsigned bank;
+    bool active;
+} dotr_campaign_font_t;
+int dotr_campaign_font_activate(dotr_campaign_font_t *font);
+
+/* The choice owner supplies the font. Scratch is for live name rasterization. */
 int dotr_campaign_dialogue_begin(dotr_campaign_dialogue_media_t *owner, uint32_t medium,
-    unsigned bank, void *scratch, size_t capacity, dotr_model_verify_t verify);
+    dotr_campaign_font_t *font, void *scratch, size_t capacity, dotr_model_verify_t verify);
 
 /* Prepare the captured page while the normal game thread pumps SzFile.
  * Retry -EAGAIN using the same captured frame. Keep a nonzero output lease

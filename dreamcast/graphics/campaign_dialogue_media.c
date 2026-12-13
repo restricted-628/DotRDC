@@ -52,16 +52,15 @@ typedef struct {
 } frame_t;
 
 typedef struct dotr_campaign_dialogue_state {
-    dotr_model_reader_t reader;
-    dotr_vram_read_t direct;
-    dotr_model_verify_t verify;
+    _Alignas(32) dotr_vram_read_t direct;
+    dotr_campaign_font_t *font;
     void *scratch;
     page_t pages[BANKS];
     frame_t frames[BANKS];
-    uint32_t palette[16], medium, transfer;
-    unsigned bank, request, target;
+    uint32_t medium;
+    unsigned request, target;
     int failure;
-    bool palette_ready, palette_active, read_lease, closing, cancelled;
+    bool closing;
 } dialogue_state_t;
 
 _Static_assert(sizeof(dialogue_state_t) % 32u == 0, "dialogue allocation alignment");
@@ -267,20 +266,24 @@ int dotr_campaign_dialogue_measure(unsigned message, unsigned *width, unsigned *
 }
 
 int dotr_campaign_dialogue_begin(dotr_campaign_dialogue_media_t *owner, uint32_t medium,
-    unsigned bank, void *scratch, size_t capacity, dotr_model_verify_t verify) {
-    if(!owner || !medium || bank >= 64 || !scratch || ((uintptr_t)scratch & 31u) ||
+    dotr_campaign_font_t *font, void *scratch, size_t capacity, dotr_model_verify_t verify) {
+    if(!owner || !medium || !font || !font->colors || font->bank >= 64 ||
+       !scratch || ((uintptr_t)scratch & 31u) ||
        capacity < DOTR_MODEL_READ_BYTES || !verify)
         return -EINVAL;
     if(owner->state)
         return -EBUSY;
+    /* CAMDIAL member zero and the resident speaker font must match exactly. */
+    if(palette_range.logical_bytes != 16 * sizeof(uint32_t) ||
+       verify(font->colors, palette_range.logical_bytes, palette_range.sha256) != 1)
+        return -EBADMSG;
     dialogue_state_t *state = aligned_alloc(32, sizeof(*state));
     if(!state)
         return -ENOMEM;
     memset(state, 0, sizeof(*state));
-    state->verify = verify;
+    state->font = font;
     state->scratch = scratch;
     state->medium = medium;
-    state->bank = bank;
     owner->state = state;
     return 0;
 }
@@ -297,7 +300,7 @@ static int reset_page(page_t *page, const dialogue_plan_t *plan) {
 static void bind_page(const dialogue_state_t *state, page_t *page, const dialogue_plan_t *plan) {
     pvr_poly_cxt_t context;
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY,
-                    pvr_txr_surface_pvr_format(&page->surface) | PVR_TXRFMT_4BPP_PAL(state->bank),
+                    pvr_txr_surface_pvr_format(&page->surface) | PVR_TXRFMT_4BPP_PAL(state->font->bank),
                     plan->width, plan->height, page->surface.vram, PVR_FILTER_NONE);
     context.gen.culling = PVR_CULLING_NONE;
     context.depth.comparison = PVR_DEPTHCMP_GEQUAL;
@@ -328,35 +331,6 @@ static int upload_live(dialogue_state_t *state, page_t *page, const live_layout_
             return errno ? -errno : -EIO;
     }
     bind_page(state, page, plan);
-    return 0;
-}
-
-static int transfer_palette(dialogue_state_t *state) {
-    if(!state->transfer) {
-        const int status = dotr_model_begin(&state->reader, "UI/CAMDIAL.AFS",
-            package_bytes, &palette_range, state->scratch, DOTR_MODEL_READ_BYTES, state->verify, &state->transfer);
-        if(status < 0)
-            return status;
-    }
-    int status = dotr_model_poll(&state->reader, state->transfer);
-    if(status < 0)
-        return status;
-    const void *data;
-    size_t bytes;
-    status = dotr_model_acquire(&state->reader, state->transfer, &data, &bytes);
-    if(status < 0)
-        return status == -EAGAIN ? -EIO : status;
-    state->read_lease = true;
-    if(bytes == sizeof(state->palette))
-        memcpy(state->palette, data, bytes);
-    const int release = dotr_model_release(&state->reader, state->transfer);
-    if(release < 0)
-        return release == -EAGAIN ? -EIO : release;
-    state->read_lease = false;
-    state->transfer = 0;
-    if(bytes != sizeof(state->palette))
-        return -EBADMSG;
-    state->palette_ready = true;
     return 0;
 }
 
@@ -402,11 +376,6 @@ static bool same_page(const page_t *page, const dotr_campaign_dialogue_frame_t *
 
 static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t *frame, unsigned *index) {
     int status;
-    if(!state->palette_ready) {
-        status = transfer_palette(state);
-        if(status < 0)
-            return status;
-    }
     if(state->request) {
         if(state->request == frame->message) {
             status = transfer_page(state, frame->message, state->target);
@@ -433,8 +402,6 @@ static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t
         return -ENOSPC;
     page_t *page = &state->pages[replace];
     if(live) {
-        if(state->transfer)
-            return -EBUSY;
         live_layout_t layout;
         status = compile_live(live, frame->player_name, &layout);
         if(status < 0)
@@ -542,17 +509,22 @@ int dotr_campaign_dialogue_append(const dotr_campaign_dialogue_media_t *owner,
     return 0;
 }
 
+int dotr_campaign_font_activate(dotr_campaign_font_t *font) {
+    if(!font || !font->colors || font->bank >= 64)
+        return -EINVAL;
+    if(font->active)
+        return 0;
+    pvr_set_pal_format(PVR_PAL_ARGB8888);
+    if(pvr_set_pal_entries(font->bank * 16, font->colors, 16) < 0)
+        return errno ? -errno : -EIO;
+    font->active = true;
+    return 0;
+}
+
 int dotr_campaign_dialogue_activate(const dotr_campaign_dialogue_media_t *owner, uint32_t lease) {
     if(!find_lease(owner, lease))
         return -ESTALE;
-    dialogue_state_t *state = owner->state;
-    if(state->palette_active)
-        return 0;
-    pvr_set_pal_format(PVR_PAL_ARGB8888);
-    if(pvr_set_pal_entries(state->bank * 16, state->palette, 16) < 0)
-        return errno ? -errno : -EIO;
-    state->palette_active = true;
-    return 0;
+    return dotr_campaign_font_activate(owner->state->font);
 }
 
 int dotr_campaign_dialogue_release(dotr_campaign_dialogue_media_t *owner, uint32_t lease) {
@@ -563,21 +535,6 @@ int dotr_campaign_dialogue_release(dotr_campaign_dialogue_media_t *owner, uint32
     return 0;
 }
 
-static int drain(dialogue_state_t *state) {
-    if(!state->transfer)
-        return 0;
-    if(state->read_lease)
-        return dotr_model_release(&state->reader, state->transfer);
-    if(!state->cancelled) {
-        const int status = dotr_model_cancel(&state->reader, state->transfer);
-        if(status < 0 && status != -EALREADY)
-            return status;
-        state->cancelled = true;
-    }
-    const int status = dotr_model_discard(&state->reader, state->transfer);
-    return status == -EBUSY ? -EAGAIN : status;
-}
-
 int dotr_campaign_dialogue_close(dotr_campaign_dialogue_media_t *owner) {
     if(!owner)
         return -EINVAL;
@@ -586,11 +543,8 @@ int dotr_campaign_dialogue_close(dotr_campaign_dialogue_media_t *owner) {
         return 0;
     state->closing = true;
     int status = dotr_ready_texture_drain(&state->direct);
-    if(status == 0)
-        status = drain(state);
     if(status < 0)
         return status;
-    state->transfer = 0;
     for(unsigned i = 0; i < BANKS; ++i)
         if(state->frames[i].id)
             return -EAGAIN;

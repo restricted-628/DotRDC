@@ -20,7 +20,7 @@ int dotr_campaign_choice_media_begin(dotr_campaign_choice_media_t *owner, unsign
         return status;
     owner->medium = medium;
     owner->event = event;
-    owner->bank = bank;
+    owner->font = (dotr_campaign_font_t){.colors = speaker_palette, .bank = bank};
     owner->start_bank = start_bank;
     return 0;
 }
@@ -40,13 +40,13 @@ static int bind_labels(dotr_campaign_choice_media_t *owner) {
         label->height = plan->height;
         label->text_width = plan->text_width;
         label->text_height = plan->text_height;
-        dotr_campaign_label_bind(&label->header, &view, owner->bank);
+        dotr_campaign_label_bind(&label->header, &view, owner->font.bank);
     }
     if(pvr_txr_surface_bind(&view, labels + START_OFFSET, 512, 32, 32, PVR_TXR_SURFACE_PAL4BPP,
                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
     const pvr_txr_surface_t *const surfaces[] = {&owner->surfaces[0], &owner->surfaces[1], &owner->surfaces[2]};
-    return dotr_campaign_choice_bind(&owner->materials, owner->event, surfaces, owner->bank,
+    return dotr_campaign_choice_bind(&owner->materials, owner->event, surfaces, owner->font.bank,
                                      &view, owner->start_bank);
 }
 
@@ -125,7 +125,7 @@ int dotr_campaign_choice_media_activate(dotr_campaign_choice_media_t *owner, uin
             return -EIO;
         owner->start_active = true;
     }
-    return pvr_set_pal_entries(owner->bank * 16, speaker_palette, 16) < 0 ? -EIO : 0;
+    return dotr_campaign_font_activate(&owner->font);
 }
 
 int dotr_campaign_choice_media_release(dotr_campaign_choice_media_t *owner, uint32_t lease) {

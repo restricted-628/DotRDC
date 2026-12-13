@@ -36,6 +36,10 @@ start = (bundle / "files/UI/CAMSTART.PVR").read_bytes()
 names = bytes(array(old, "speaker_196[]") + array(old, "speaker_197[]"))
 assert pack.read_bytes() == names + start[64:576] + bytes(512)
 assert array(old, "speaker_palette[16]") == array(new, "speaker_palette[16]")
+dialogue = bundle / "files/UI/CAMDIAL.AFS"
+archive = dialogue.read_bytes()
+offset, size = struct.unpack_from("<II", archive, 8)
+assert archive[offset:offset+size] == struct.pack("<16I", *array(new, "speaker_palette[16]"))
 assert struct.pack("<16I", *array(new, "start_palette[16]")) == start[:64]
 
 data = out / "data.S"
@@ -47,6 +51,9 @@ _captions:
 .global _labels
 _labels:
 .incbin "{pack}"
+.global _opening_page
+_opening_page:
+.incbin "{dialogue}",4096,8192
 ''')
 pvr = sdk / "kernel/arch/dreamcast/hardware/pvr"
 overlay = sdk / "addons/libkosoverlay"
@@ -57,11 +64,14 @@ flags = [cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os", "-ffunc
 subprocess.run([*flags, "-c", "src/campaign/tkcamp.c", "-o", out / "tkcamp.o"], check=True)
 subprocess.run([*flags, "-Wall", "-Wextra", "-Werror", "-Idreamcast/graphics", "-Idreamcast/storage",
                 "-Idreamcast/math", "-I", sdk/"include", "-I", sdk/"kernel/arch/dreamcast/include",
-                "-I", sdk/"addons/include", "-I", overlay, "dreamcast/tests/campaign_labels.c",
+                "-I", sdk/"addons/include", "-I", overlay,
+                "-isystem", sdk/"addons/libsh4zam/upstream/include", "dreamcast/tests/campaign_labels.c",
+                "dreamcast/graphics/campaign_name_media.c", "dreamcast/graphics/duel_window_assets.c",
                 "dreamcast/graphics/campaign_choice_media.c", "dreamcast/graphics/campaign_dialogue_media.c",
                 "dreamcast/graphics/campaign_window_draw.c", out / "tkcamp.o", overlay/"sha256.c",
                 pvr/"pvr_texture_layout.c", pvr/"pvr_texture.c", data, "-nostdlib",
-                "-Wl,-e,_main,-Ttext,0x1000,--gc-sections", "-lc", "-lgcc", "-o", guest], check=True)
+                "-Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=aligned_alloc,--wrap=free",
+                "-Wl,--wrap=pvr_txr_surface_upload_part", "-lc", "-lgcc", "-o", guest], check=True)
 log = subprocess.check_output([cc[:-3]+"gdb", "-nx", "-q", "-batch", guest,
     "-ex", "set endian little", "-ex", "target sim", "-ex", "load",
     "-ex", "break *main", "-ex", "break *label_result", "-ex", "run",

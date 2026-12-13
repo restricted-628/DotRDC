@@ -1,12 +1,17 @@
 /* Production choice reader, captions, label binder and KOS texture layout.
  * Only the medium, VRAM addresses and PVR submission are controlled. */
-#include "campaign_choice_media.h"
+#include "../graphics/campaign_opening_world.c"
 #include <errno.h>
 #include <string.h>
 
 extern const uint8_t captions[];
 extern uint8_t labels[];
-static dotr_campaign_choice_media_t owner;
+extern const uint8_t opening_page[];
+/* This fixture requests only prebuilt pages. Reject any live glyph upload. */
+const uint8_t gSzMsgImage[369 * 242] = {0};
+static _Alignas(32) unsigned char state_storage[1024];
+static bool retained, allocated;
+static unsigned sparks, ribbons, tiles, fonts, windows, fail_at;
 static unsigned allocs, frees, reads, compiled, start, dialogue;
 static bool waiting, busy;
 volatile unsigned checks, failures, first;
@@ -14,26 +19,30 @@ volatile unsigned checks, failures, first;
 
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t bytes) {
-    const unsigned sizes[] = {2048, 4096, 8192, 6144};
-    CHECK(allocs < 4 && bytes == sizes[allocs]);
+    const unsigned sizes[] = {2048, 4096, 8192, 6144, 8192};
+    CHECK(allocs < 5 && bytes == sizes[allocs]);
     return (pvr_ptr_t)(0xa4010000u + 0x4000u * allocs++);
 }
 void pvr_mem_free(pvr_ptr_t p) {
-    CHECK(p && !owner.direct.request && !owner.leases[0] && !owner.leases[1] && !owner.leases[2]);
+    CHECK(p && !world.choice.direct.request);
+    if((uintptr_t)p != 0xa4020000u)
+        CHECK(!world.choice.leases[0] && !world.choice.leases[1] && !world.choice.leases[2]);
     ++frees;
 }
 int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t file, size_t off,
                                void *dest, size_t n, size_t cap) {
-    CHECK(!r->request && reads < 4 && cap == n && off+n <= file);
+    CHECK(!r->request && reads < 5 && cap == n && off+n <= file);
     CHECK((uintptr_t)dest == 0xa4010000u + 0x4000u * reads);
     if(reads < 3) {
         CHECK(!strcmp(path, "/cd/UI/POSTDIAL.AFS") && off+n <= 32768);
-    } else {
+    } else if(reads == 3) {
         CHECK(!strcmp(path, "/cd/UI/CAMLABEL.PVR") && !off && n == 6144 && file == n);
         if(busy) return -EBUSY;
+    } else {
+        CHECK(!strcmp(path, "/cd/UI/CAMDIAL.AFS") && off == 4096 && n == 8192);
     }
     *r = (dotr_vram_read_t){.request=dest, .bytes=n,
-        .destination=(void *)(reads == 3 ? labels : captions+off)};
+        .destination=(void *)(reads == 4 ? opening_page : reads == 3 ? labels : captions+off)};
     ++reads;
     return 0;
 }
@@ -51,7 +60,7 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx, pvr_list_t list, int format, int w, i
     CHECK((unsigned)format == (PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(compiled == 5 ? 61 : 63)));
     if(compiled < 2 || compiled == 5) {
         unsigned off = compiled == 0 ? 0 : compiled == 1 ? 4096 : 5120;
-        CHECK((uintptr_t)addr == (uintptr_t)owner.labels + off);
+        CHECK((uintptr_t)addr == (uintptr_t)world.choice.labels + off);
         CHECK(h == 32 && w == (compiled == 0 ? 256 : compiled == 1 ? 64 : 32));
     }
     memset(ctx, 0, sizeof(*ctx));
@@ -61,11 +70,94 @@ void pvr_poly_compile(pvr_poly_hdr_t *dst, const pvr_poly_cxt_t *ctx) {
     memset(dst, 0, sizeof(*dst));
     ++compiled;
 }
+void *__wrap_aligned_alloc(size_t align, size_t size) {
+    CHECK(!allocated && align == 32 && size <= sizeof(state_storage));
+    if(allocated || size > sizeof(state_storage)) return NULL;
+    allocated = true;
+    return state_storage;
+}
+void __wrap_free(void *p) { CHECK(allocated && p == state_storage); allocated = false; }
+int __wrap_pvr_txr_surface_upload_part(const pvr_txr_surface_t *s, size_t off, const void *src,
+                                       size_t n, pvr_txr_transfer_t kind) {
+    (void)s; (void)off; (void)src; (void)n; (void)kind;
+    CHECK(0); return -1;
+}
+bool dotr_native_world_palette_retained(void) { return retained; }
+int dotr_campaign_stone_scene_activate(const dotr_campaign_stone_scene_t *scene,
+                                       uint32_t lease, bool keep) {
+    CHECK(scene == &world.stone.scene && keep == retained);
+    return lease == 7 ? 0 : -ESTALE;
+}
+void pvr_set_pal_format(pvr_palfmt_t f) { CHECK(f == PVR_PAL_ARGB8888); }
 int pvr_set_pal_entries(uint32_t pos, const uint32_t *colors, size_t n) {
-    CHECK(n == 16 && colors[0] == 0);
-    if(pos == 61*16) ++start;
-    else { CHECK(pos == 63*16); ++dialogue; }
+    if(pos == fail_at) { errno = EIO; return -1; }
+    if(pos == 174) { CHECK(n == 76); ++sparks; }
+    else if(pos == 256) { CHECK(n == 512); ++windows; }
+    else if(pos == 768 && n == 233) ++ribbons;
+    else if(pos == 768 && n == 208) ++tiles;
+    else if(pos == 61*16) { CHECK(n == 16); ++start; }
+    else if(pos == 62*16) { CHECK(n == 16); ++fonts; }
+    else { CHECK(pos == 63*16 && n == 16 && colors == world.choice.font.colors); ++dialogue; }
     return 0;
+}
+
+static void replay(uint32_t choice) {
+    static opening_frame_t frame;
+    uint32_t wrong[16] = {1};
+    dotr_campaign_font_t bad = {.bank = 63, .colors = wrong};
+    CHECK(dotr_campaign_dialogue_begin(&world.dialogue, 1, &bad, world.staging,
+                                       sizeof(world.staging), verify) == -EBADMSG && !allocated);
+    CHECK(!dotr_campaign_dialogue_begin(&world.dialogue, 1, &world.choice.font,
+                                        world.staging, sizeof(world.staging), verify));
+    dotr_campaign_dialogue_frame_t page = {.message = 2029, .count = 1};
+    CHECK(dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &frame.dialogue) == -EAGAIN);
+    CHECK(!dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &frame.dialogue));
+    CHECK(frame.dialogue && reads == 5 && compiled == 7); /* No palette-sector read. */
+    frame.choice = choice;
+    frame.assets.stone.lease = 7;
+    frame.assets.sparks = &world.stone.media.sparks;
+    frame.assets.ribbon = &world.stone.media.ribbon;
+    frame.effects = DOTR_OPENING_SAMPLES_SPARKS | DOTR_OPENING_SAMPLES_RIBBON;
+    world.windows.assets.bank = 1;
+    frame.windows = world.windows.assets.frames[0] = 9;
+    world.name.tile_bank = 3;
+    world.name.font_bank = 62;
+    world.name.leases[0] = 8;
+    dialogue = start = 0;
+    retained = false;
+    CHECK(!activate_palettes(&frame));
+    retained = true;
+    for(unsigned i = 0; i < 60; ++i) CHECK(!activate_palettes(&frame));
+    CHECK(sparks == 1 && ribbons == 1 && windows == 1 && dialogue == 1 && !start);
+    frame.choice = 0;
+    CHECK(!activate_palettes(&frame) && dialogue == 1);
+    frame.effects = 0;
+    frame.name = 8;
+    CHECK(!activate_palettes(&frame) && !world.ribbon_active && tiles == 1 && fonts == 1);
+    CHECK(!activate_palettes(&frame) && tiles == 1 && fonts == 1);
+    frame.name = 0;
+    frame.effects = DOTR_OPENING_SAMPLES_RIBBON;
+    fail_at = 768;
+    CHECK(activate_palettes(&frame) == -EIO && !world.ribbon_active && !world.name.active);
+    fail_at = 0;
+    CHECK(!activate_palettes(&frame) && ribbons == 2);
+    frame.effects = 0;
+    frame.choice = choice;
+    frame.after.choice.visible = true;
+    CHECK(!activate_palettes(&frame) && start == 1 && !world.ribbon_active);
+    CHECK(!activate_palettes(&frame) && start == 1 && dialogue == 1);
+    frame.after.choice.visible = false;
+    frame.effects = DOTR_OPENING_SAMPLES_RIBBON;
+    CHECK(!activate_palettes(&frame) && ribbons == 3 && !world.choice.start_active);
+    retained = false;
+    frame.effects = DOTR_OPENING_SAMPLES_SPARKS;
+    frame.after.choice.visible = true;
+    CHECK(!activate_palettes(&frame) && sparks == 2 && windows == 2 && start == 2 && dialogue == 2);
+    retained = true;
+    CHECK(dotr_campaign_dialogue_close(&world.dialogue) == -EAGAIN && allocated);
+    CHECK(!dotr_campaign_dialogue_release(&world.dialogue, frame.dialogue));
+    CHECK(activate_palettes(&frame) == -ESTALE);
+    CHECK(!dotr_campaign_dialogue_close(&world.dialogue) && !allocated && frees == 1);
 }
 
 __attribute__((noinline)) void label_result(void) { for(;;) {} }
@@ -76,47 +168,49 @@ int main(void) {
         const dotr_campaign_choice_materials_t *view;
         uint32_t lease[4];
         reads = compiled = start = dialogue = allocs = frees = 0;
-        CHECK(!dotr_campaign_choice_media_begin(&owner, mode == 1 ? 0x276a : 0x2742, 1, 63, 61));
+        CHECK(!dotr_campaign_choice_media_begin(&world.choice, mode == 1 ? 0x276a : 0x2742, 1, 63, 61));
         for(unsigned i = 0; i < 6; ++i)
-            CHECK(dotr_campaign_choice_media_poll(&owner, 1) == -EAGAIN);
+            CHECK(dotr_campaign_choice_media_poll(&world.choice, 1) == -EAGAIN);
         busy = true;
-        CHECK(dotr_campaign_choice_media_poll(&owner, 1) == -EAGAIN && allocs == 4 && reads == 3);
+        CHECK(dotr_campaign_choice_media_poll(&world.choice, 1) == -EAGAIN && allocs == 4 && reads == 3);
         busy = false;
-        CHECK(dotr_campaign_choice_media_poll(&owner, 1) == -EAGAIN && reads == 4);
+        CHECK(dotr_campaign_choice_media_poll(&world.choice, 1) == -EAGAIN && reads == 4);
         waiting = true;
-        CHECK(dotr_campaign_choice_media_poll(&owner, 1) == -EAGAIN && !compiled);
-        CHECK(dotr_campaign_choice_media_acquire(&owner, 1, &view, lease) == -EAGAIN);
+        CHECK(dotr_campaign_choice_media_poll(&world.choice, 1) == -EAGAIN && !compiled);
+        CHECK(dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease) == -EAGAIN);
         if(mode >= 4) {
-            if(mode == 5) CHECK(dotr_campaign_choice_media_poll(&owner, 2) == -ESTALE);
-            CHECK(dotr_campaign_choice_media_close(&owner) == -EAGAIN && !frees && owner.direct.cancelled);
+            if(mode == 5) CHECK(dotr_campaign_choice_media_poll(&world.choice, 2) == -ESTALE);
+            CHECK(dotr_campaign_choice_media_close(&world.choice) == -EAGAIN && !frees && world.choice.direct.cancelled);
             waiting = false;
         } else if(mode >= 2) {
             waiting = false;
             unsigned bad = mode == 2 ? 5631 : 6143;
             labels[bad] ^= 1;
-            CHECK(dotr_campaign_choice_media_poll(&owner, 1) == -EBADMSG && !compiled);
+            CHECK(dotr_campaign_choice_media_poll(&world.choice, 1) == -EBADMSG && !compiled);
             labels[bad] ^= 1;
-            CHECK(dotr_campaign_choice_media_acquire(&owner, 1, &view, lease) == -EBADMSG);
+            CHECK(dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease) == -EBADMSG);
         } else {
             waiting = false;
-            CHECK(!dotr_campaign_choice_media_poll(&owner, 1) && compiled == 6);
-            CHECK(owner.speakers[0].text_width == 168 && owner.speakers[1].text_width == 48);
+            CHECK(!dotr_campaign_choice_media_poll(&world.choice, 1) && compiled == 6);
+            CHECK(world.choice.speakers[0].text_width == 168 && world.choice.speakers[1].text_width == 48);
             for(unsigned i = 0; i < 3; ++i)
-                CHECK(!dotr_campaign_choice_media_acquire(&owner, 1, &view, lease+i) && lease[i] > previous);
-            CHECK(dotr_campaign_choice_media_acquire(&owner, 1, &view, lease+3) == -EBUSY);
-            CHECK(!dotr_campaign_choice_media_activate(&owner, lease[0], false) && !start && dialogue == 1);
-            CHECK(!dotr_campaign_choice_media_activate(&owner, lease[1], true) && start == 1);
-            CHECK(!dotr_campaign_choice_media_activate(&owner, lease[1], true) && start == 1);
-            owner.start_active = false;
-            CHECK(!dotr_campaign_choice_media_activate(&owner, lease[2], true) && start == 2);
+                CHECK(!dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease+i) && lease[i] > previous);
+            CHECK(dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease+3) == -EBUSY);
+            CHECK(!dotr_campaign_choice_media_activate(&world.choice, lease[0], false) && !start && dialogue == 1);
+            CHECK(!dotr_campaign_choice_media_activate(&world.choice, lease[1], true) && start == 1);
+            CHECK(!dotr_campaign_choice_media_activate(&world.choice, lease[1], true) && start == 1);
+            world.choice.start_active = false;
+            CHECK(!dotr_campaign_choice_media_activate(&world.choice, lease[2], true) && start == 2);
+            CHECK(dialogue == 1);
+            if(mode == 0) replay(lease[0]);
             for(unsigned i = 0; i < 3; ++i) {
-                CHECK(dotr_campaign_choice_media_close(&owner) == -EBUSY && !frees);
-                CHECK(!dotr_campaign_choice_media_release(&owner, lease[i]));
+                CHECK(dotr_campaign_choice_media_close(&world.choice) == -EBUSY && frees == (mode == 0));
+                CHECK(!dotr_campaign_choice_media_release(&world.choice, lease[i]));
             }
             previous = lease[2];
-            CHECK(dotr_campaign_choice_media_activate(&owner, previous, false) == -ESTALE);
+            CHECK(dotr_campaign_choice_media_activate(&world.choice, previous, false) == -ESTALE);
         }
-        CHECK(!dotr_campaign_choice_media_close(&owner) && frees == 4);
+        CHECK(!dotr_campaign_choice_media_close(&world.choice) && frees == 4 + (mode == 0));
     }
     label_result();
 }

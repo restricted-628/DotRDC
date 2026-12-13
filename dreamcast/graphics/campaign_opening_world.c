@@ -37,6 +37,11 @@ enum {
 };
 #include "campaign_opening_palettes.inc"
 
+_Static_assert(OPENING_SPARK_FIRST >= 174 && OPENING_SPARK_FIRST + OPENING_SPARK_COUNT <= 256,
+               "spark colors must follow the stone indices in bank zero");
+_Static_assert(OPENING_RIBBON_FIRST == 0 && RIBBON_BANK * 256 + OPENING_RIBBON_COUNT <= DIALOGUE_BANK * 16,
+               "ribbon must leave the shared dialogue font intact");
+
 typedef struct {
     uint32_t medium, name, choice, dialogue, windows;
     dotr_campaign_opening_view_t assets;
@@ -76,6 +81,7 @@ typedef struct {
     uint32_t observed;
     int listener, failure;
     bool listener_live, narration_requested, narration_finished;
+    bool sparks_active, ribbon_active;
     _Alignas(32) uint8_t staging[DOTR_MODEL_READ_BYTES];
 } opening_world_t;
 static opening_world_t world;
@@ -131,7 +137,7 @@ static int prepare_ui(void *context, uint32_t medium) {
         case 4: status = dotr_campaign_choice_media_begin(&owner->choice, 0x2742, medium,
                     DIALOGUE_BANK, START_BANK); break;
         case 5: status = dotr_campaign_choice_media_poll(&owner->choice, medium); break;
-        case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, DIALOGUE_BANK,
+        case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, &owner->choice.font,
                     owner->staging, sizeof(owner->staging), verify); break;
         case 7: status = owner->narration_requested ?
                     dotr_campaign_narration_poll(&owner->narration, medium) : 0;
@@ -477,32 +483,52 @@ static int capture(int mode, const void **frame) {
     return 0;
 }
 
-static int submit(const void *handle, const dotr_fade_color_t *fades, size_t fade_count,
-                  pvr_render_ticket_t *ticket) {
-    const opening_frame_t *frame = handle;
-    if(!frame || !frame->held || frame->medium != current_medium(&world))
-        return -ESTALE;
-    /* Stone indices end before OPENING_SPARK_FIRST. Sparks may replace
-     * the unused tail without disturbing the retained stone colors. */
+static int activate_palettes(const opening_frame_t *frame) {
+    const bool retained = dotr_native_world_palette_retained();
+    if(!retained) {
+        world.sparks_active = world.ribbon_active = false;
+        world.windows.assets.active = world.name.active = false;
+        world.choice.start_active = world.choice.font.active = false;
+    }
     int status = dotr_campaign_stone_scene_activate(&world.stone.scene,
-        frame->assets.stone.lease, dotr_native_world_palette_retained());
-    if(status == 0 && (frame->effects & DOTR_OPENING_SAMPLES_SPARKS))
-        status = pvr_set_pal_entries(OPENING_SPARK_FIRST, frame->assets.sparks->palette + OPENING_SPARK_FIRST,
-                                      OPENING_SPARK_COUNT) < 0 ? -EIO : 0;
-    if(status == 0 && (frame->effects & DOTR_OPENING_SAMPLES_RIBBON)) {
-        status = pvr_set_pal_entries(RIBBON_BANK * 256, frame->assets.ribbon->palette,
-                                      OPENING_RIBBON_COUNT) < 0 ? -EIO : 0;
+        frame->assets.stone.lease, retained);
+    if(status < 0)
+        return status;
+    if((frame->effects & DOTR_OPENING_SAMPLES_SPARKS) && !world.sparks_active) {
+        if(pvr_set_pal_entries(OPENING_SPARK_FIRST, frame->assets.sparks->palette + OPENING_SPARK_FIRST,
+                               OPENING_SPARK_COUNT) < 0)
+            return -EIO;
+        world.sparks_active = true;
+    }
+    /* Ribbon, name tiles and Start overlap. Only an actual sampling
+     * frame displaces the previous colors, including during bank replay. */
+    if((frame->effects & DOTR_OPENING_SAMPLES_RIBBON) && !world.ribbon_active) {
         world.name.active = false;
         world.choice.start_active = false;
+        if(pvr_set_pal_entries(RIBBON_BANK * 256, frame->assets.ribbon->palette,
+                               OPENING_RIBBON_COUNT) < 0)
+            return -EIO;
+        world.ribbon_active = true;
     }
-    if(status == 0 && frame->windows)
+    if(frame->windows)
         status = dotr_duel_windows_activate(&world.windows.assets, frame->windows);
+    if(frame->name || (frame->choice && uses_start(&frame->after)))
+        world.ribbon_active = false;
     if(status == 0 && frame->name)
         status = dotr_campaign_name_media_activate(&world.name, frame->name);
     if(status == 0 && frame->choice)
         status = dotr_campaign_choice_media_activate(&world.choice, frame->choice, uses_start(&frame->after));
     if(status == 0 && frame->dialogue)
         status = dotr_campaign_dialogue_activate(&world.dialogue, frame->dialogue);
+    return status;
+}
+
+static int submit(const void *handle, const dotr_fade_color_t *fades, size_t fade_count,
+                  pvr_render_ticket_t *ticket) {
+    const opening_frame_t *frame = handle;
+    if(!frame || !frame->held || frame->medium != current_medium(&world))
+        return -ESTALE;
+    int status = activate_palettes(frame);
     if(status < 0)
         return status;
     if(frame->base.has_fog)
