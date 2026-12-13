@@ -65,6 +65,10 @@ extern u8 D_002CF9D5[];
 s32 SzModel_Init(void) {
     MODEL_EE_DECL(extern u8 *getenv();)
     s32 i;
+#ifdef DOTR_DREAMCAST
+    if (dotr_szmodel_battle_stage() >= 0)
+        return 0;
+#endif
 #ifndef DOTR_DREAMCAST
     Entry_001E7A60 *entry;
     s32 j;
@@ -265,6 +269,13 @@ static inline s64 busy_001E7E70(Obj_0031ABB0 *obj) {
 
 #ifdef DOTR_DREAMCAST
 static unsigned viewer_claim; /* XAX + 1, including card zero */
+static const void *battle_owner;
+static unsigned battle_stage;
+static unsigned battle_board_draw;
+static int battle_owns(int slot) {
+    /* A field borrows the board's visibility but never its backing. */
+    return battle_owner && ((unsigned)slot < 20 || (unsigned)slot - 74u < 10);
+}
 static float viewer_pivot[3];
 static int viewer_owns(int slot) {
     return viewer_claim && (slot == 29 || (slot >= 34 && slot < 74));
@@ -276,7 +287,7 @@ s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
     Obj_0031ABB0 *obj;
 
 #ifdef DOTR_DREAMCAST
-    if (viewer_owns(index))
+    if (viewer_owns(index) || battle_owns(index))
         return 0;
 #endif
 
@@ -384,7 +395,7 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     s32 i;
 
 #ifdef DOTR_DREAMCAST
-    if (viewer_claim)
+    if (viewer_claim || battle_owner)
         return native_begin ? -EBUSY : 0;
 #endif
     if (group < 0 || group >= 7) {
@@ -672,7 +683,7 @@ int dotr_szmodel_prepare_editor_groups(void) {
 
 void dotr_szmodel_retire_practice_groups(void) {
     extern Table_001E7F70 D_00292C40, D_00292C70;
-    if (!board_reserved)
+    if (!board_reserved || battle_owner)
         return;
     dotr_szmodel_retire_board();
     for (unsigned i = 0; i < 2; ++i) {
@@ -924,7 +935,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         return 0;
     }
 #ifdef DOTR_DREAMCAST
-    if (viewer_owns(slotIndex))
+    if (viewer_owns(slotIndex) || battle_owns(slotIndex))
         return 0;
 #endif
     obj = (Fields_001E8780 *)modelSlots[slotIndex];
@@ -1181,8 +1192,95 @@ static void retire_board_slot(unsigned slot) {
 }
 
 void dotr_szmodel_retire_board(void) {
+    if (battle_owner)
+        return;
     for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i)
         retire_board_slot(dotr_board_slot_number(i));
+}
+
+int dotr_szmodel_battle_stage(void) {
+    return battle_owner ? (int)battle_stage : -1;
+}
+
+int dotr_szmodel_publish_battle(const void *owner, unsigned stage,
+                                const dotr_battle_slot_t slots[DOTR_BATTLE_COUNT]) {
+    extern s16 gSzDuel_RingData[];
+    extern u8 gSzDuel_StageData[];
+    if (!owner || !slots || stage >= 10)
+        return -EINVAL;
+    if (battle_owner || viewer_claim)
+        return -EBUSY;
+    if (board_reserved != BOARD_DUEL || board_live != (1u << DOTR_PRACTICE_BOARD_COUNT) - 1u)
+        return -ESTALE;
+
+    /* Compare the cooked identities with the game's own ordering. Neither
+     * of the two packed merge masks may run: both invalidate board slots. */
+    const s16 *numbers = (const s16 *)(gSzDuel_StageData + 24 * stage);
+    for (unsigned i = 0; i < DOTR_BATTLE_COUNT; ++i) {
+        unsigned slot = DOTR_BATTLE_FIRST + i;
+        const struct DotrModelLoadObject *obj = (const void *)modelSlots[slot];
+        const dotr_battle_slot_t *s = slots + i;
+        if (!obj || obj->kind != (i ? 3 : 2) || obj->id != 999 ||
+            s->number != (unsigned)(i ? numbers[i-1] : gSzDuel_RingData[0]))
+            return -ESTALE;
+        if (obj->loading || obj->base || obj->index >= 0)
+            return -EBUSY;
+        if (s->number == 999) {
+            if (s->root || s->nodes || s->frames)
+                return -EBADMSG;
+            continue;
+        }
+        if (!s->root || !(s->root->radius > 0) || !__builtin_isfinite(s->root->radius) ||
+            !s->nodes || s->nodes > 255 || s->frames > 65535)
+            return -EBADMSG;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            if (!__builtin_isfinite(s->root->center[axis]))
+                return -EBADMSG;
+    }
+
+    /* No callback or file pump between validation and publication. */
+    battle_board_draw = 0;
+    for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i)
+        if (SzModel_GetDrawFlag(dotr_board_slot_number(i)))
+            battle_board_draw |= 1u << i;
+    for (unsigned i = 0; i < DOTR_BATTLE_COUNT; ++i) {
+        unsigned slot = DOTR_BATTLE_FIRST + i;
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        const dotr_battle_slot_t *s = slots + i;
+        ((Flags_001E7E70 *)&modelSlots[slot]->lv[0x2C])->pending = 0;
+        if (s->number == 999)
+            continue;
+        lSzModel_Clean(slot);
+        obj->id = s->number;
+        obj->node = NULL;
+        obj->desc = NULL;
+        obj->level = s->nodes;
+        dotr_szmodel_set_load_bounds(obj, s->root->center, s->root->radius);
+        const uint32_t frames[8] = {s->frames};
+        dotr_szmodel_set_retained_motion(slot, s->frames ? frames : NULL);
+        obj->index = slot;
+    }
+    battle_stage = stage;
+    battle_owner = owner;
+    return 0;
+}
+
+int dotr_szmodel_retire_battle(const void *owner) {
+    if (!owner || owner != battle_owner)
+        return -ESTALE;
+    for (unsigned i = 0; i < DOTR_BATTLE_COUNT; ++i) {
+        unsigned slot = DOTR_BATTLE_FIRST + i;
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        SzModel_SetDrawFlag(slot, 0);
+        obj->index = -1;
+        obj->id = 999;
+        obj->level = 0;
+        dotr_szmodel_set_retained_motion(slot, NULL);
+    }
+    for (unsigned i = 0; i < DOTR_PRACTICE_BOARD_COUNT; ++i)
+        SzModel_SetDrawFlag(dotr_board_slot_number(i), (battle_board_draw >> i) & 1u);
+    battle_owner = NULL;
+    return 0;
 }
 
 enum { OPENING_STONE_FIRST = 34, OPENING_EVENT_SLOTS = 40 };
@@ -1200,7 +1298,7 @@ int dotr_szmodel_viewer_supported(unsigned xax) {
 int dotr_szmodel_viewer_reserve(unsigned xax) {
     if (!dotr_szmodel_viewer_supported(xax))
         return -ENOENT;
-    if (viewer_claim || opening_stones)
+    if (viewer_claim || opening_stones || battle_owner)
         return -EBUSY;
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
     if (dotr_practice_mode_active())
@@ -5157,6 +5255,9 @@ typedef struct Flags_001EFF70 {
 
 /* Starts loading model file `path` into model slot `index`. */
 s32 lSzModel_LoadModel(s32 index, void *path) {
+#ifdef DOTR_DREAMCAST
+    if (battle_owns(index)) return 0;
+#endif
     MODEL_EE_DECL(extern void lSzModel_FreeModel(s32);)
     extern void lSzModel_LoadModelCB();
     extern s32 SzFile_ReadRequest();
@@ -5192,6 +5293,9 @@ typedef struct {
 
 /* Starts loading part of packed model file `path` into model slot `index`. */
 s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 offset, s32 readSize) {
+#ifdef DOTR_DREAMCAST
+    if (battle_owns(index)) return 0;
+#endif
     MODEL_EE_DECL(extern void lSzModel_FreeModel(s32);)
     MODEL_EE_DECL(extern s32 lSzModel_LoadModelPackCB();)
     extern s32 SzFile_ReadRequestParam();
@@ -5584,7 +5688,7 @@ s32 lSzModel_FreeModel(s32 index) {
     Obj_0031ABB0 *obj;
 
 #ifdef DOTR_DREAMCAST
-    if (viewer_owns(index))
+    if (viewer_owns(index) || battle_owns(index))
         return 0;
 #endif
     if (index < 0 || index >= 0x54) {

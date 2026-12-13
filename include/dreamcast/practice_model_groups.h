@@ -33,6 +33,20 @@ static inline unsigned dotr_board_slot_number(unsigned i) {
 int dotr_szmodel_publish_board(const dotr_board_slot_t board[DOTR_PRACTICE_BOARD_COUNT]);
 void dotr_szmodel_retire_board(void);
 
+/* The battle takes slots 7..19 beside the live board, not the destructive
+ * merge masks for groups 1 and 2. Publish before SzBattle_Init hides the
+ * board. The identity is the stable field owner until its last replay. */
+enum { DOTR_BATTLE_FIRST = 7, DOTR_BATTLE_COUNT = 13 };
+typedef struct {
+    const dotr_model_node_sphere_t *root;
+    unsigned number, nodes, frames;
+} dotr_battle_slot_t;
+
+int dotr_szmodel_publish_battle(const void *owner, unsigned stage,
+                                const dotr_battle_slot_t slots[DOTR_BATTLE_COUNT]);
+int dotr_szmodel_retire_battle(const void *owner);
+int dotr_szmodel_battle_stage(void); /* -1 when no arena is published */
+
 /* Reset the reserved model numbers after the matching native owner has
  * stopped publication and retired its draws. A later ordinary setup can
  * then reload groups 6/0 with the original force-zero calls. */

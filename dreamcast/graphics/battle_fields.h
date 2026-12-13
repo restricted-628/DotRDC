@@ -20,6 +20,9 @@ int dotr_battle_field_palettes(unsigned stage);
 int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsigned first_bank,
                              unsigned banks, uint32_t medium, dotr_model_verify_t verify);
 int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium);
+/* Once ready, publish on the game thread before SzBattle_Init. A successful
+ * close retires the publication only after all frame leases are released. */
+int dotr_battle_fields_publish(dotr_battle_fields_t *owner, uint32_t medium);
 int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
                                dotr_battle_field_view_t *view);
 int dotr_battle_fields_activate(const dotr_battle_fields_t *owner, uint32_t lease);

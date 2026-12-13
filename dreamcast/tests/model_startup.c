@@ -162,6 +162,71 @@ static void viewer_bookings(void) {
     check(SzModel_Preset(29,-1,1) && SzModel_GetModelNo(29)==1);
 }
 
+static void battle_bookings(void) {
+    extern u8 gSzDuel_StageData[];
+    extern s16 gSzDuel_RingData[];
+    static const dotr_model_node_sphere_t root = {.center={1,2,3},.radius=52};
+    dotr_battle_slot_t slots[DOTR_BATTLE_COUNT]={0};
+    unsigned initial_frees=frees,initial_deleted=deleted;
+    u8 saved[DOTR_PRACTICE_BOARD_COUNT][0x210];
+    for(unsigned j=0;j<DOTR_PRACTICE_BOARD_COUNT;++j) {
+        int slot=dotr_board_slot_number(j);
+        SzModel_SetDrawFlag(slot,j%3==0);
+        __builtin_memcpy(saved[j],modelSlots[slot],sizeof saved[j]);
+    }
+    check(dotr_szmodel_publish_battle(slots,10,slots)==-EINVAL);
+    for(unsigned stage=0;stage<10;++stage) {
+        for(int i=0;i<DOTR_BATTLE_COUNT;++i) {
+            unsigned n=i ? ((s16*)gSzDuel_StageData)[stage*12+i-1] : gSzDuel_RingData[0];
+            slots[i]=(dotr_battle_slot_t){.number=n};
+            if(n!=999) {
+                slots[i].root=&root;
+                slots[i].nodes=1;
+                if(i==1 && stage==4) slots[i].frames=2000;
+            }
+        }
+        ++slots[12].number;
+        check(dotr_szmodel_publish_battle(slots,stage,slots)==-ESTALE);
+        --slots[12].number;
+        slots[1].root=NULL;
+        check(dotr_szmodel_publish_battle(slots,stage,slots)==-EBADMSG);
+        slots[1].root=&root;
+        ((u8*)modelSlots[19])[0x20c]|=8;
+        check(dotr_szmodel_publish_battle(slots,stage,slots)==-EBUSY);
+        ((u8*)modelSlots[19])[0x20c]&=~8;
+        check(dotr_szmodel_battle_stage()==-1 && SzModel_GetModelNo(7)==999);
+        check(!dotr_szmodel_publish_battle(slots,stage,slots));
+        check(dotr_szmodel_battle_stage()==(int)stage);
+        check(!SzModel_Init() && !SzModel_Create(7));
+        check(dotr_szmodel_publish_battle(saved,stage,slots)==-EBUSY);
+        check(dotr_szmodel_retire_battle(saved)==-ESTALE);
+        check(!SzModel_Preset(7,-1,123) && !SzModel_Destroy(8));
+        check(!SzModel_Preset(0,-1,999) && !SzModel_Destroy(83));
+        check(!SzModel_LoadMerge(2,stage,1));
+        check(dotr_szmodel_next_pending(7)<0 || dotr_szmodel_next_pending(7)>=20);
+        /* SzBattle_Init hides the board, then enables the stage and ring. */
+        for(unsigned j=0;j<DOTR_PRACTICE_BOARD_COUNT;++j)
+            SzModel_SetDrawFlag(dotr_board_slot_number(j),0);
+        for(int i=0;i<DOTR_BATTLE_COUNT;++i) {
+            int slot=i+7,booked=slots[i].number!=999;
+            SzModel_SetDrawFlag(slot,1);
+            check(SzModel_GetModelNo(slot)==slots[i].number);
+            check(!!SzModel_IsModelDisp(slot)==booked);
+            check(!!SzModel_IsModelStandby(slot)==booked);
+            check(!booked || SzModel_GetRadius(slot)==52);
+            check(SzModel_GetAnimFrameMax(slot,0)==(slots[i].frames?1999:-1));
+        }
+        check(!dotr_szmodel_retire_battle(slots));
+        check(dotr_szmodel_battle_stage()==-1 && dotr_szmodel_retire_battle(slots)==-ESTALE);
+        for(int i=7;i<20;++i) {
+            check(SzModel_GetModelNo(i)==999 && !SzModel_IsModelDisp(i));
+            check(!SzModel_IsModelStandby(i) && SzModel_GetAnimFrameMax(i,0)==-1);
+        }
+        for(unsigned j=0;j<DOTR_PRACTICE_BOARD_COUNT;++j)
+            check(!__builtin_memcmp(saved[j],modelSlots[dotr_board_slot_number(j)],sizeof saved[j]));
+    }
+    check(frees==initial_frees && deleted==initial_deleted);
+}
 static void board_bookings(void) {
     const int leaders[2] = {1,100};
     const dotr_model_node_sphere_t root = {.center={1,2,3},.radius=45};
@@ -194,6 +259,7 @@ static void board_bookings(void) {
     float frame;
     __builtin_memcpy(&frame,&modelSlots[2]->slots[9],4);
     check(frame==3.0f);
+    battle_bookings();
     dotr_szmodel_retire_board();
     dotr_szmodel_retire_practice_groups();
     for(unsigned i=0;i<DOTR_PRACTICE_BOARD_COUNT;++i) {

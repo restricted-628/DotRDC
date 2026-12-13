@@ -91,6 +91,13 @@ grep -Ex 'model routes: cases=[1-9][0-9]+ failures=0' "$out/routes/sim.log"
     -ex 'break *main' -ex 'break *sidecars_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "sidecars: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/sidecars.log" 2>&1
 grep -Ex 'sidecars: cases=[1-9][0-9]+ failures=0' "$out/routes/sidecars.log"
+"$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -c src/duel/szduel_board.c -o "$out/routes/board.o"
+"$cc" "$@" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
+    dreamcast/tests/battle_transition.c "$out/routes/board.o" -lc -lgcc -lnosys -o "$out/routes/battle.elf"
+"${cc%gcc}gdb" -nx -q -batch "$out/routes/battle.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+    -ex 'break *main' -ex 'break *battle_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'printf "battle: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/battle.log" 2>&1
+grep -Ex 'battle: cases=[1-9][0-9]+ failures=0' "$out/routes/battle.log"
 if [ -n "$mkdc" ]; then
     "$cc" "$@" -DDOTR_MODEL_DISC -c dreamcast/tests/model_startup.c -o "$out/disc.o"
     "$cc" "$@" -c src/system/szmem.c -o "$out/szmem.o"

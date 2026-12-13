@@ -578,11 +578,15 @@ static inline u8 *lookup_001DDD80(s32 index) {
 static const dotr_practice_mode_t *practice_owner;
 static int practice_active;
 static int practice_closing;
+static int battle_requested = -1;
+static int battle_leaving;
 
 int dotr_practice_mode_install(const dotr_practice_mode_t *owner) {
     if (practice_active)
         return -EBUSY;
     if (owner && (!owner->begin || !owner->poll || !owner->close))
+        return -EINVAL;
+    if (owner && !!owner->battle_enter != !!owner->battle_leave)
         return -EINVAL;
     if (owner && !dotr_szmodel_practice_actor_hooks())
         return -ENOTSUP;
@@ -603,10 +607,47 @@ int dotr_practice_mode_poll(void) {
     return status <= 0 ? status : -EIO;
 }
 
+int dotr_practice_battle_enter(unsigned stage) {
+    if (stage >= 10)
+        return -EINVAL;
+    if (!practice_active || practice_closing || battle_leaving)
+        return -ESTALE;
+    if (!practice_owner->battle_enter)
+        return -ENOTSUP;
+    if (battle_requested >= 0 && battle_requested != (int)stage)
+        return -ESTALE;
+    battle_requested = stage;
+    const int status = practice_owner->battle_enter(stage);
+    if (status)
+        return status < 0 ? status : -EIO;
+    return dotr_szmodel_battle_stage() == (int)stage ? 0 : -ESTALE;
+}
+
+int dotr_practice_battle_leave(void) {
+    if (battle_requested < 0)
+        return -ESTALE;
+    battle_leaving = 1;
+    const int status = practice_owner->battle_leave();
+    if (status)
+        return status < 0 ? status : -EIO;
+    if (dotr_szmodel_battle_stage() >= 0)
+        return -EBUSY;
+    battle_requested = -1;
+    battle_leaving = 0;
+    return 0;
+}
+
 int dotr_practice_mode_close(void) {
     if (!practice_active)
         return 0;
     practice_closing = 1;
+    if (battle_requested >= 0) {
+        const int rc = dotr_practice_battle_leave();
+        if (rc)
+            return rc;
+    }
+    if (dotr_szmodel_battle_stage() >= 0)
+        return -EBUSY;
     const int status = practice_owner->close();
     if (status != 0)
         return status < 0 ? status : -EIO;

@@ -1,4 +1,5 @@
 #include "battle_fields.h"
+#include "dreamcast/practice_model_groups.h"
 #include "ready_texture_read.h"
 #include <stdlib.h>
 
@@ -39,13 +40,13 @@ typedef struct dotr_battle_fields_state {
     dotr_model_reader_t reader;
     dotr_model_verify_t verify;
     dotr_vram_read_t direct;
-    field_model_t models[13];
+    field_model_t models[DOTR_BATTLE_COUNT];
     field_image_t textures[COUNT(images)];
     void *cpu[COUNT(ranges)];
     unsigned stage, model, role, texture, band, first_bank, palettes, colors[3];
     uint32_t medium, generation, leases[3];
     int failure;
-    bool closing, cancel, acquired;
+    bool closing, cancel, acquired, published;
 } field_t;
 
 int dotr_battle_field_palettes(unsigned stage) {
@@ -218,6 +219,27 @@ int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium) {
     return rc;
 }
 
+int dotr_battle_fields_publish(dotr_battle_fields_t *owner, uint32_t medium) {
+    field_t *s = owner ? owner->state : NULL;
+    int rc = available(s, medium);
+    if(rc || s->published) return rc;
+    dotr_battle_slot_t slots[DOTR_BATTLE_COUNT] = {0};
+    for(unsigned j=0; j<COUNT(slots); ++j) {
+        if(j >= s->model) {
+            slots[j].number = 999;
+            continue;
+        }
+        const dotr_practice_model_asset_t *asset = &s->models[j].asset;
+        const unsigned index = j ? stages[s->stage].first+j-1 : 0;
+        if(asset->slot != DOTR_BATTLE_FIRST+j) return -ESTALE;
+        slots[j] = (dotr_battle_slot_t){asset->root, plans[index].number,
+                                        asset->node_count, asset->motion[0].frames};
+    }
+    rc = dotr_szmodel_publish_battle(s, s->stage, slots);
+    if(!rc) s->published = true;
+    return rc;
+}
+
 int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
                                dotr_battle_field_view_t *view) {
     if(!owner || !view) return -EINVAL;
@@ -244,7 +266,7 @@ int dotr_battle_fields_capture(const dotr_battle_fields_t *owner, uint32_t lease
     extern int16_t SzModel_GetModelNo(int slot);
     field_t *s = owner ? owner->state : NULL;
     if(!s || !lease || s->closing) return -EINVAL;
-    if((unsigned)battleLoadedStage != s->stage) return -ESTALE;
+    if(!s->published || (unsigned)battleLoadedStage != s->stage) return -ESTALE;
     for(unsigned i=0; i<COUNT(s->leases); ++i) {
         if(s->leases[i] != lease) continue;
         dotr_scene_models_t scene = {.work=work, .special=special, .context=context};
@@ -309,6 +331,10 @@ int dotr_battle_fields_close(dotr_battle_fields_t *owner) {
     for(unsigned i = 0; i < COUNT(s->leases); ++i)
         if(s->leases[i])
             return -EAGAIN;
+    if(s->published) {
+        rc = dotr_szmodel_retire_battle(s);
+        if(rc) return rc;
+    }
     for(unsigned i = 0; i < COUNT(s->models); ++i) {
         free(s->models[i].cache);
         free(s->models[i].headers);

@@ -1,6 +1,7 @@
 /* Actual MODEL.AFS, directory, SHA, Compact caches and material compiler.
  * Simulate only storage completion, allocation, and hardware endpoints. */
 #include "battle_fields.h"
+#include "dreamcast/practice_model_groups.h"
 #include "dreamcast/data_afs.h"
 #include "dreamcast/file_disc.h"
 #include "vram_read.h"
@@ -19,6 +20,32 @@ static dotr_file_exact_complete_t callback;
 static void *context;
 int battleLoadedStage;
 static dotr_battle_field_view_t view;
+static const void *publisher;
+static unsigned clips,bindings;
+int dotr_szmodel_publish_battle(const void *owner,unsigned selected,
+                                const dotr_battle_slot_t slots[DOTR_BATTLE_COUNT]) {
+    CHECK(!publisher && owner && selected==stage);
+    for(unsigned i=0;i<DOTR_BATTLE_COUNT;++i) {
+        const dotr_battle_slot_t *s=slots+i;
+        CHECK(s->number==view.numbers[i]);
+        if(!view.slots[i]) {
+            CHECK(s->number==999 && !s->nodes && !s->root && !s->frames);
+            continue;
+        }
+        const dotr_practice_model_asset_t *a=view.slots[i]->asset;
+        CHECK(s->root==a->root && s->nodes==a->node_count && s->frames==a->motion[0].frames);
+        CHECK(s->root->radius>0 && s->nodes>0);
+        ++bindings;
+        clips+=!!s->frames;
+    }
+    publisher=owner;
+    return 0;
+}
+int dotr_szmodel_retire_battle(const void *owner) {
+    CHECK(publisher && publisher==owner && allocated && !outstanding);
+    publisher=NULL;
+    return 0;
+}
 int16_t SzModel_GetModelNo(int slot) { return view.numbers[slot-7]; }
 int dotr_scene_capture_battle(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models) {
     for(unsigned i=0;i<13;++i) CHECK(models->slots[i+7]==view.slots[i]);
@@ -119,6 +146,7 @@ int main(void) {
     for(stage=0;stage<10;++stage) {
         CHECK(!dotr_battle_fields_begin(&owner,stage,1,3,7,verify));
         CHECK(dotr_battle_fields_poll(&owner,8)==-ESTALE);
+        CHECK(dotr_battle_fields_publish(&owner,7)==-EAGAIN && !publisher);
         CHECK(dotr_battle_fields_acquire(&owner,7,&view)==-EAGAIN);
         for(int i=0;i<3000;++i) {
             status=dotr_battle_fields_poll(&owner,7);
@@ -135,6 +163,10 @@ int main(void) {
         if(stage==3) CHECK(!view.slots[12] && view.slots[11]);
         if(stage==7) CHECK(view.numbers[1]==707 && view.numbers[2]==700);
         battleLoadedStage=stage;
+        CHECK(dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL)==-ESTALE);
+        CHECK(dotr_battle_fields_publish(&owner,8)==-ESTALE && !publisher);
+        CHECK(!dotr_battle_fields_publish(&owner,7) && publisher);
+        CHECK(!dotr_battle_fields_publish(&owner,7));
         ++view.numbers[1];
         CHECK(dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL)==-ESTALE);
         --view.numbers[1];
@@ -149,15 +181,16 @@ int main(void) {
             ++draws;
             strips+=d->mesh.cache->strip_count;
         }
-        CHECK(dotr_battle_fields_close(&owner)==-EAGAIN && allocated);
+        CHECK(dotr_battle_fields_close(&owner)==-EAGAIN && allocated && publisher);
         CHECK(!dotr_battle_fields_release(&owner,view.lease));
         CHECK(dotr_battle_fields_release(&owner,view.lease)==-ESTALE);
         colors=0;
         CHECK(!dotr_battle_fields_activate(&owner,replay.lease));
         CHECK(colors==dotr_battle_field_palettes(stage));
         CHECK(!dotr_battle_fields_release(&owner,replay.lease));
-        CHECK(!dotr_battle_fields_close(&owner) && !allocated && !live && !callback);
+        CHECK(!dotr_battle_fields_close(&owner) && !allocated && !live && !callback && !publisher);
     }
+    CHECK(clips==37 && bindings==84);
     field_result();
     return !!errors;
 }

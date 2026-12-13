@@ -14,6 +14,11 @@ typedef struct {
      * outgoing scene. Return -EAGAIN while custody remains. The caller must
      * drain the mode before another SetupDuel can reuse its slots. */
     int (*close)(void);
+    /* Optional pair for a board with a full battle presenter. Enter must
+     * publish the requested field before returning zero. Leave drains even
+     * a partially entered field. -EAGAIN retries on the next game tick. */
+    int (*battle_enter)(unsigned stage);
+    int (*battle_leave)(void);
 } dotr_practice_mode_t;
 
 /* The installed descriptor stays valid until detached after mode close.
@@ -22,6 +27,9 @@ int dotr_practice_mode_install(const dotr_practice_mode_t *owner);
 int dotr_practice_mode_active(void);
 int dotr_practice_mode_poll(void);
 int dotr_practice_mode_close(void);
+/* Called only while the retained board owns mode 1. */
+int dotr_practice_battle_enter(unsigned stage);
+int dotr_practice_battle_leave(void);
 void dotr_game_practice_transition(int replace_mode);
 
 #endif

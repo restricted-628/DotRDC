@@ -7,6 +7,8 @@
 #include "dreamcast/duel_leader_base.h"
 #include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/maple_controls.h"
+#include "dreamcast/native_scene.h"
+#include "dreamcast/practice_mode.h"
 #include "terrain_grid.h"
 #include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
@@ -2346,13 +2348,29 @@ s32 SzDuel_Act(void) {
             posA = (DUEL_DUO(0x6C8)->x << 8) | DUEL_DUO(0x6C8)->z;
             posB = (DUEL_DUO(0x6CC)->x << 8) | DUEL_DUO(0x6CC)->z;
             field = func_001E22B0(me[0x33D], me[0x33E]);
+#ifdef DOTR_DREAMCAST
+            /* Wait under the completed fade. Do not repeat the BGM switch,
+             * camera request or either unit entry while the field loads. */
+            if (dotr_practice_mode_active()) {
+                const int rc = dotr_practice_battle_enter(field);
+                if (rc == -EAGAIN) break;
+                if (rc) dotr_native_unsupported("battle field admission");
+            }
+#endif
             if (func_001A82E0(0x16) != 0) {
                 func_001A8320(5, field);
                 func_001AAAF0(5, 1);
             }
             func_001A8BB0();
+#ifdef DOTR_DREAMCAST
+            if (!dotr_practice_mode_active()) {
+                SzModel_LoadMerge(1, 0, 0);
+                SzModel_LoadMerge(2, field, 0);
+            }
+#else
             func_001E7F70(1, 0, 0);
             func_001E7F70(2, field, 0);
+#endif
             func_001E4F00(field);
             func_001E5260(0, posA);
             func_001E5260(1, posB);
@@ -2686,6 +2704,15 @@ s32 SzDuel_Act(void) {
             }
             DUEL[0xD38]++;
         case 7:
+#ifdef DOTR_DREAMCAST
+            /* No winner, sound or unit state can be committed twice if
+             * either arena replay bank is still awaiting completion. */
+            if (dotr_practice_mode_active()) {
+                const int rc = dotr_practice_battle_leave();
+                if (rc == -EAGAIN) break;
+                if (rc) dotr_native_unsupported("battle field retirement");
+            }
+#endif
             win = func_001DE2B0(DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z, DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z,
                                 DUEL_DUO(0x6CC)->fromX, DUEL_DUO(0x6CC)->fromZ, 1);
             lose = func_001DE2B0(DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z, DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z,
@@ -2718,7 +2745,14 @@ s32 SzDuel_Act(void) {
             func_001E3900(DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z, 1);
             func_001A8BB0();
 #ifdef DOTR_DREAMCAST
-            SzDuel_SetupDuel(1, DUEL[0xD37], 0, NULL);
+            if (dotr_practice_mode_active()) {
+                /* SetupDuel would rebook the retained board. Only its
+                 * original field-effect request needs to be repeated. */
+                if (!SzEffect_LoadModule(0, 0x26C, 0, NULL))
+                    dotr_native_unsupported("battle board effect request");
+            } else {
+                SzDuel_SetupDuel(1, DUEL[0xD37], 0, NULL);
+            }
 #else
             func_001DDD80(1, DUEL[0xD37]);
 #endif
