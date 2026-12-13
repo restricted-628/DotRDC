@@ -1,6 +1,8 @@
 /* Real libAFS, SHA, CPU queue owner and PVR layout. Controlled I/O and VRAM. */
 #include "viewer_slot.h"
 #include "viewer_room.h"
+#include "native_world.h"
+#include <kos/regfield.h>
 #include "dreamcast/viewer_scene.h"
 #include "dreamcast/viewer_models.h"
 #include "dreamcast/data_afs.h"
@@ -279,7 +281,7 @@ int __wrap_dotr_practice_opaque_append_split(const dotr_practice_model_state_t *
         CHECK(n == 151 && id == 29 && state->model == slot.assets.draw && !pos && !rot);
         if(work->project.pose) {
             float *center = work->project.pose[1].position_basis + 12;
-            center[0] = 2; center[1] = 4; center[2] = 8; center[3] = 1;
+            center[0] = 2; center[1] = 4; center[2] = 5010; center[3] = 1;
         }
     }
     op->bytes += 32;
@@ -381,6 +383,70 @@ static int room_pump(int stop) {
     return -ETIMEDOUT;
 }
 static volatile int room_result;
+static const dotr_viewer_bank_t *expected_bank;
+static unsigned submitted;
+int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
+                                         const dotr_fade_color_t *fades, size_t count,
+                                         pvr_render_ticket_t *ticket) {
+    const dotr_viewer_frame_t *frame = &expected_bank->frame;
+    CHECK(spans[DOTR_WORLD_OPAQUE].packets == frame->opaque.packets &&
+          spans[DOTR_WORLD_OPAQUE].bytes == frame->opaque.bytes);
+    CHECK(spans[DOTR_WORLD_CUTOUT].packets == frame->cutout.packets &&
+          spans[DOTR_WORLD_CUTOUT].bytes == frame->cutout.bytes);
+    CHECK(spans[DOTR_WORLD_ORDERED_FIELD].packets == frame->translucent.packets &&
+          spans[DOTR_WORLD_ORDERED_FIELD].bytes == frame->translucent.bytes);
+    CHECK(!spans[DOTR_WORLD_SORTED_WORLD].bytes && !spans[DOTR_WORLD_ORDERED_UI].bytes);
+    CHECK(count == 1 && fades[0].opacity == 32);
+    *ticket = (pvr_render_ticket_t){.id=++submitted};
+    return 0;
+}
+
+static void board_packets(dotr_viewer_bank_t *bank, const dotr_model_view_t *view) {
+    const uint8_t *base = (const uint8_t *)bank->frame.translucent.packets + 30*32;
+    const pvr_poly_hdr_t *invert = (const void *)base, *add = (const void *)(base + 5*32);
+    CHECK(invert->m0.list_type == PVR_LIST_TR_POLY && add->m0.list_type == PVR_LIST_TR_POLY);
+    CHECK(FIELD_GET(invert->mode1,PVR_TA_PM1_DEPTHCMP) == PVR_DEPTHCMP_ALWAYS);
+    CHECK(FIELD_GET(invert->mode1,PVR_TA_PM1_DEPTHWRITE) == PVR_DEPTHWRITE_DISABLE);
+    CHECK(FIELD_GET(invert->mode2,PVR_TA_PM2_SRCBLEND) == PVR_BLEND_INVDESTCOLOR);
+    CHECK(FIELD_GET(invert->mode2,PVR_TA_PM2_DSTBLEND) == PVR_BLEND_ZERO);
+    CHECK(FIELD_GET(add->mode1,PVR_TA_PM1_DEPTHCMP) == PVR_DEPTHCMP_GEQUAL);
+    CHECK(FIELD_GET(add->mode1,PVR_TA_PM1_DEPTHWRITE) == PVR_DEPTHWRITE_DISABLE);
+    CHECK(FIELD_GET(add->mode2,PVR_TA_PM2_SRCBLEND) == PVR_BLEND_ONE);
+    CHECK(FIELD_GET(add->mode2,PVR_TA_PM2_DSTBLEND) == PVR_BLEND_ONE);
+    CHECK(!memcmp(base, base + 66*32, 5*32));
+    const pvr_vertex_t *mask = (const void *)(base + 32);
+    const pvr_vertex_t *v = (const void *)(base + 6*32);
+    for(int i = 0; i < 60; ++i) {
+        int board = i/6, corner = ((int[]){0,1,2,0,2,3})[i%6];
+        float z = 5000 + (board < 5 ? 1 : -1)*(2500-(board%5)*100);
+        float x = 320 + (13 + (corner == 1 || corner == 2 ? 1500 : -1500))*300/z;
+        float y = 240 - (27 + (corner >= 2 ? 1500 : -1500))*300/z;
+        CHECK(v[i].argb == 0xff101010u && v[i].z == 1.0f/z);
+        CHECK(v[i].flags == (i%3 == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX));
+        CHECK(__builtin_fabsf(v[i].x-x) < 0.001f && __builtin_fabsf(v[i].y-y) < 0.001f);
+        CHECK(mask[0].x < v[i].x && mask[0].y < v[i].y && mask[3].x > v[i].x && mask[3].y > v[i].y);
+    }
+    /* Only one plane survives the near test. Clip it to the viewport. */
+    static _Alignas(32) uint8_t scratch[4096];
+    dotr_viewer_frame_t f = bank->frame;
+    f.translucent = (dotr_field_packet_buffer_t){scratch,sizeof(scratch),32};
+    dotr_model_view_t camera = *view;
+    camera.near_depth = 7450;
+    camera.view_to_screen[0][0] = camera.view_to_screen[1][1] = 1700;
+    CHECK(!dotr_viewer_append_fades(bank->view.materials,&camera,&f));
+    CHECK(f.translucent.bytes > 12*32 && f.translucent.bytes <= (12+42)*32);
+    for(size_t i = 7*32; i + 5*32 < f.translucent.bytes; i += 32) {
+        const pvr_vertex_t *p = (const void *)(scratch + i);
+        CHECK(p->z == 1.0f/7500 && p->x >= -0.01f && p->x < 640.01f &&
+              p->y >= 15.99f && p->y < 464.01f);
+    }
+    camera.near_depth = 7600;
+    f.translucent.bytes = f.translucent.capacity = 32;
+    CHECK(!dotr_viewer_append_fades(bank->view.materials,&camera,&f) && f.translucent.bytes == 32);
+    camera.near_depth = 0;
+    CHECK(dotr_viewer_append_fades(bank->view.materials,&camera,&f) == -EDOM);
+    CHECK(!memcmp(scratch, (uint8_t[32]){0}, 32));
+}
 static void room_test(void) {
     static dotr_practice_draw_view_t view;
     static dotr_practice_model_work_t work;
@@ -447,8 +513,10 @@ static void room_test(void) {
     work.project.pose = pose;
     work.project.pose_capacity = 2;
     view.view = (dotr_model_view_t){
-        .view_to_screen={{2,0,0,0},{0,4,0,0},{3,5,0,1},{0,0,1,0}},
-        .screen_to_world_y={0,0.25f,6,-1.25f}
+        .world_to_view={{1,0,0,0},{0,0,1,0},{0,-1,0,0},{0,0,5000,1}},
+        .view_to_screen={{300,0,0,0},{0,300,0,0},{320,224,0,1},{0,0,1,0}},
+        .screen_to_world_y={0,0,-5000,1},
+        .width=640, .height=448, .near_depth=1, .far_depth=8000,
     };
     dotr_viewer_bank_t a = {0}, b = {0};
     unsigned cells[2] = {1,0};
@@ -469,10 +537,24 @@ static void room_test(void) {
     CHECK(dotr_viewer_bank_record(&a,7,lists,&view,&work) == -ENOSPC);
     CHECK(!a.frame.lease && a.monster_lease && a.view.lease);
     CHECK(dotr_viewer_bank_begin(&b,&room_owner,&slot,0,7,cells,&a) == -ESTALE);
-    lists[2].capacity = 32768;
+    /* Room prefix, two 5-record masks, add header and 20 triangles.
+     * A short destination must not publish a partial subtract run. */
+    lists[2].capacity = (30+11+60)*32 - 1;
+    placements = prepared = 0;
+    CHECK(dotr_viewer_bank_record(&a,7,lists,&view,&work) == -ENOSPC);
+    CHECK(placements == 152 && !a.frame.lease && !a.frame.translucent.bytes);
+    ++lists[2].capacity;
     placements = prepared = 0;
     CHECK(!dotr_viewer_bank_record(&a,7,lists,&view,&work));
     CHECK(a.frame.has_center && a.frame.center_y == 10 && fits == 1 && !follows);
+    CHECK(a.frame.translucent.bytes == (30+11+60)*32);
+    board_packets(&a, &view.view);
+    pvr_render_ticket_t ticket;
+    const dotr_fade_color_t fade = {.opacity=32};
+    expected_bank = &a;
+    CHECK(!dotr_viewer_bank_submit(&a,&fade,1,&ticket) && ticket.id == 1);
+    CHECK(!dotr_viewer_bank_submit(&a,&fade,1,&ticket) && ticket.id == 2);
+    CHECK(placements == 152 && fits == 1 && !follows);
     CHECK(dotr_viewer_bank_record(&a,7,lists,&view,&work) == -EBUSY);
     CHECK(!dotr_viewer_bank_begin(&b,&room_owner,&slot,0,7,cells,&a));
     CHECK(fits == 1 && follows == 1 && target[1] == 6);
@@ -490,6 +572,7 @@ static void room_test(void) {
     CHECK(dotr_viewer_bank_release(&b) == -EINVAL);
     CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
     CHECK(!dotr_viewer_bank_release(&a));
+    CHECK(dotr_viewer_bank_submit(&a,&fade,1,&ticket) == -ESTALE && submitted == 2);
     CHECK(!dotr_viewer_mode_close(&mode) && released == 11 && retired == 2);
 }
 #endif

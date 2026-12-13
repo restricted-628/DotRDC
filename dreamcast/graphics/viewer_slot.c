@@ -563,6 +563,8 @@ int dotr_viewer_bank_record(dotr_viewer_bank_t *bank, uint32_t medium,
     rc = capture_pinned(&frame, bank->assets, bank->assets->xax, bank->monster_lease,
                         bank->view.models, view, work);
     if(!rc)
+        rc = dotr_viewer_append_fades(bank->view.materials, &view->view, &frame);
+    if(!rc)
         bank->frame = frame;
     return rc;
 }

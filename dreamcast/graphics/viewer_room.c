@@ -42,6 +42,7 @@ typedef struct dotr_viewer_room_state {
     const dotr_practice_model_draw_t *draws[COUNT(plans)];
     pvr_txr_surface_t textures[COUNT(images)];
     animation_t animations[2];
+    dotr_viewer_fade_materials_t materials;
     void *cpu[COUNT(ranges)];
     unsigned image, model, role;
     uint32_t medium, generation, leases[DOTR_VIEWER_LEASES];
@@ -60,6 +61,7 @@ int dotr_viewer_room_begin(dotr_viewer_room_t *owner, uint32_t medium, dotr_mode
     memset(s, 0, sizeof(*s));
     s->verify = verify;
     s->medium = medium;
+    dotr_viewer_fade_materials(&s->materials);
     owner->state = s;
     return 0;
 }
@@ -246,7 +248,7 @@ int dotr_viewer_room_acquire(dotr_viewer_room_t *owner, uint32_t medium, dotr_vi
     for(unsigned i = 0; i < COUNT(s->leases); ++i) {
         if(!s->leases[i]) {
             s->leases[i] = ++owner->last_lease;
-            *out = (dotr_viewer_room_view_t){s->draws, s->leases[i]};
+            *out = (dotr_viewer_room_view_t){s->draws, s->leases[i], &s->materials};
             return 0;
         }
     }

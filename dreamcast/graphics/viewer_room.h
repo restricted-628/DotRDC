@@ -2,6 +2,11 @@
 #define DOTR_VIEWER_ROOM_H
 
 #include "viewer_slot.h"
+#include "dreamcast/native_scene.h"
+
+typedef struct {
+    pvr_poly_hdr_t invert, add;
+} dotr_viewer_fade_materials_t;
 
 typedef struct {
     struct dotr_viewer_room_state *state;
@@ -11,6 +16,7 @@ typedef struct {
 typedef struct {
     const dotr_practice_model_draw_t *const *models;
     uint32_t lease;
+    const dotr_viewer_fade_materials_t *materials;
 } dotr_viewer_room_view_t;
 
 /* Zero initialize. Drive on the file owner thread outside the queue pump.
@@ -68,4 +74,14 @@ int dotr_viewer_bank_record(dotr_viewer_bank_t *bank, uint32_t medium,
                             const dotr_field_packet_buffer_t lists[3],
                             const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work);
 int dotr_viewer_bank_release(dotr_viewer_bank_t *bank);
+
+/* Append the contiguous board run to the ordered translucent list. No
+ * prefix is changed and bytes advances only on complete success. */
+void dotr_viewer_fade_materials(dotr_viewer_fade_materials_t *out);
+int dotr_viewer_append_fades(const dotr_viewer_fade_materials_t *materials,
+                             const dotr_model_view_t *view, dotr_viewer_frame_t *frame);
+/* As with other worlds, the display owns the returned ticket. Replaying
+ * this bank must never re-project a board or move either texture clock. */
+int dotr_viewer_bank_submit(const dotr_viewer_bank_t *bank, const dotr_fade_color_t *fades,
+                            size_t fade_count, pvr_render_ticket_t *ticket);
 #endif
