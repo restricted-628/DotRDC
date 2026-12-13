@@ -2,6 +2,7 @@
    independently from the original ELF and the saved fixture's insertion order. */
 #include "common.h"
 #include "deck_oracle.h"
+#include "dreamcast/deck_frame.h"
 
 static volatile unsigned cases, failures, first_bad;
 static void expect(int ok) {
@@ -14,6 +15,59 @@ s32 __wrap_SzSound_SetOutput(s32 stereo) { (void)stereo; expect(0); return 0; }
 
 static void list(const u16 *actual, const u16 *expected, int count, int capacity) {
     for (int i=0; i<capacity; ++i) expect(actual[i] == (i<count ? expected[i] : 999));
+}
+
+static void check_frame(u8 *ghosts) {
+    DuelState *d=&duelState.s;
+    dotr_deck_frame_t frame={.depth=97};
+    d->mode=3;
+    d->scroll=0;
+    ghosts[30]=129;
+    expect(dotr_deck_capture(&frame,true)<0 && frame.depth==97);
+    for(int i=0;i<7;++i) expect(ghosts[4*i+2]==128);
+    ghosts[30]=128;
+    for(int progress=128;progress>0;progress-=16) {
+        expect(dotr_deck_capture(&frame,true)==0);
+        expect(frame.ghost_count==8 && frame.depth==0xfffff8);
+        expect(frame.deck==2 && frame.player==1 && frame.deck_cost==fixture_cost);
+        expect(frame.columns[0].secondary && !frame.columns[1].secondary);
+        for(int i=0;i<8;++i) {
+            const dotr_deck_ghost_t *g=&frame.ghosts[i];
+            expect(g->card.card==300+i && g->card.leader==!!(i&2));
+            expect(g->x==((i&1)?328:8)+progress*((i&1)?-320:320)/128);
+            expect(g->y==112+54*(8+i) && g->opacity==((i&4)?128-progress:progress));
+            expect(ghosts[4*i+2]==progress-16);
+        }
+    }
+    static const int slides[]={-320,-319,0,319,320,321,640};
+    d->mode=4;
+    for(int i=0;i<7;++i) {
+        d->scroll=slides[i];
+        expect(!dotr_deck_capture(&frame,true) && !frame.ghost_count);
+        expect(frame.library==(i>=5));
+        expect(frame.detail_card==(i<2 ? d->deckList[d->deckRow] :
+                                   i>2 ? d->trunkList[20+d->trunkRow] : -1));
+        for(int side=0;side<2;++side) {
+            const dotr_deck_column_t *col=&frame.columns[side];
+            expect(col->visible==(side ? i<4 : i>0 && i<6));
+            if(!col->visible) continue;
+            expect(col->secondary==side && col->x==slides[i]+8+320*side);
+            for(int row=0;row<5;++row) {
+                const dotr_deck_card_t *card=&col->cards[row];
+                int id=side ? d->deckList[row] : d->trunkList[20+row];
+                expect(card->card==id && card->leader==(side && !row));
+                expect(card->dim==(!side && SzData_GetBagCount(1,id,3)==0));
+                if(card->leader) expect(card->color==6);
+                else expect(card->total==SzData_GetBagCount(1,id,-1));
+            }
+        }
+    }
+    d->scroll=0;
+    d->deckTop=1;
+    expect(!dotr_deck_capture(&frame,false) && !frame.columns[1].cards[0].leader);
+    d->deckTop=37;
+    expect(dotr_deck_capture(&frame,false)<0);
+    d->deckTop=0;
 }
 
 __attribute__((noinline)) int builddeck_result(void) { return failures != 0; }
@@ -86,6 +140,7 @@ int main(void) {
             u8 *p=scratch + 0x6fe + i*4;
             expect(*(u16 *)p == 300+i && p[2]==0x80 && p[3]==(8+i+(i<<5)));
         }
+        check_frame(scratch+0x6fe);
         expect(scratch[0x71e]==0xa5 && scratch[0x71f]==0xa5 && deck[0]==853);
         expect(SzData_GetLeader(side,selected)==853);
         for (int i=0;i<40;++i) expect(SzData_GetCardNo(side,selected,i)==4+37*(i%20));

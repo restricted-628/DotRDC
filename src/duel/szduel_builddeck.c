@@ -1399,6 +1399,7 @@ unsigned dotr_native_deck_detail_pictures(dotr_native_picture_t pictures[2]) {
     return dotr_native_basic_detail_picture(card, state->scroll, side, &pictures[side])
         ? 1u << side : 0;
 }
+#include "deck_frame_dc.inc"
 #endif
 
 /* Draws the deck-building screen: background, trunk, deck, cursors, card details and the dialogs over them. */

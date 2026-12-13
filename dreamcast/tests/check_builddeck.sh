@@ -28,6 +28,7 @@ def init(i): return (i not in newest,cls(i),i)
 def ap(i): return (-(struct.unpack_from('<H',cards,20*i+8)[0]&8191),i)
 def array(xs): return '{'+','.join(map(str,xs))+'}'
 lines=[f'enum {{ fixture_cost = {sum(cards[20*i+3] for i in deck)} }};']
+lines.append("u16 AlternateCardIds[] = "+array(struct.unpack('<854H',span(0x2cd8a0,1708)))+";")
 for name,values in [('initial_bag',sorted(bag,key=init)),('initial_deck',sorted(deck,key=init)),
                     ('class_bag',sorted(bag,key=lambda i:(cls(i),i))),('ap_deck',sorted(deck,key=ap))]:
     lines.append(f'static const u16 {name}[] = {array(values)};')
@@ -54,4 +55,4 @@ done
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
-grep -Fx 'cases=7488 failures=0 first_bad=0' "$out/run.log"
+grep -Fx 'cases=8442 failures=0 first_bad=0' "$out/run.log"
