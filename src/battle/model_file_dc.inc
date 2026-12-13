@@ -45,16 +45,16 @@ static void queue_model_motions(int slot, int kind, int number, unsigned count) 
     }
 }
 
+static int model_physical_id(int number) {
+    return number == 0x2e1 ? 0x29f : SzDuel_Xax2New(number);
+}
+
+/* For scenes without a retained owner. Never interpret these offsets
+ * as member numbers in the independently cooked AFS archives. */
 static int load_model_file(int slot, int kind, int number, int packed) {
     if (packed && kind >= 4 && kind <= 6) {
-        int id = number == 0x2e1 ? 0x29f : SzDuel_Xax2New(number);
+        int id = model_physical_id(number);
         if ((unsigned)id >= 0x2ab) return 0;
-#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
-        if (SzGame_GetMode(1) == 1) {
-            int claim = dotr_practice_actor_game_claim(slot, kind, number, id);
-            if (claim != -ENOENT) return claim >= 0;
-        }
-#endif
         return lSzModel_LoadModelPack(slot, "DATA/MONSTER.MRG", 0, 0x100000,
                                       id * 0x100000, 0x100000);
     }

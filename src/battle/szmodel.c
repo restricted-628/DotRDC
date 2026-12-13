@@ -16,6 +16,7 @@
 #include "dreamcast/title_state.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
 #include "dreamcast/practice_actor_game_bridge.h"
+#include "dreamcast/practice_mode.h"
 #endif
 #define __errno dotr_newlib_errno_declaration
 #include <errno.h>
@@ -392,15 +393,11 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
 #else
     fileIndex = set + *(u16 *)((u8 *)D_00292BA4 + group * 8);
 #endif
+#ifndef DOTR_DREAMCAST
     offset = modelFileOffsets[fileIndex];
     length = D_00292A54[fileIndex] - offset;
-#ifndef DOTR_DREAMCAST
     info = &modelGroupInfo[group];
-#endif
     file = info->file;
-#ifdef DOTR_DREAMCAST
-    path = (u8 *)"DATA/MODEL.MRG";
-#else
     path = name;
     func_0019B648(path, D_002CF9DD, (s32)SzFile_GetEnv((s32)D_002CF9F0));
 #endif
@@ -524,6 +521,10 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
          * booked slots stay hidden rather than occupying a SzFile busy bit. */
         if (native_begin)
             return native_begin(context);
+        offset = modelFileOffsets[fileIndex];
+        length = D_00292A54[fileIndex] - offset;
+        file = info->file;
+        path = (u8 *)"DATA/MODEL.MRG";
         if (title_state) {
             int status = length == DOTR_TITLE_STATE_BYTES
                 ? dotr_file_read_exact_owned(DOTR_TITLE_STATE_FILE, length, group,
@@ -552,6 +553,12 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
 
 #ifdef DOTR_DREAMCAST
 s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    /* Reservations enter load_model_merge directly. An ordinary merge
+     * here could invalidate the retained field before it even queues. */
+    if (dotr_practice_mode_active())
+        return 0;
+#endif
     return load_model_merge(group, set, force, NULL, NULL);
 }
 
@@ -877,6 +884,27 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
             return 0;
         const int status = dotr_practice_actor_game_status(slotIndex);
         return status == 0 || status == -EAGAIN;
+    }
+    if (dotr_practice_mode_active()) {
+        /* A mode-1 duel is not necessarily a retained Practice scene.
+         * While the scene owns the board, its Compact plan is exclusive.
+         * Never retry an unclaimed actor as a 1 MiB pack or loose RH0. */
+        const int kind = modelKind < 0 ? obj->kind : modelKind;
+        const int xax = value < 0 ? obj->value : value;
+        /* Consume the matching Preset even on refusal. lMain_LoadModel
+         * otherwise resubmits the same unavailable model every frame. */
+        if (kind == obj->kind && xax == obj->value)
+            obj->loading = 0;
+        if (!packed || (kind != 4 && kind != 5) || (unsigned)xax >= gSzModel_awIgnore[kind])
+            return 0;
+        const int id = model_physical_id(xax);
+        if ((unsigned)id >= 0x2ab || dotr_practice_actor_game_claim(slotIndex, kind, xax, id) < 0)
+            return 0;
+        obj->state = -1;
+        obj->kind = kind;
+        obj->value = xax;
+        obj->loading = 0;
+        return 1;
     }
 #endif
 #ifdef DOTR_DREAMCAST

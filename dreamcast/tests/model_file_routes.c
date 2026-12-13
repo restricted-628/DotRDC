@@ -8,7 +8,7 @@
 extern s32 modelFileOffsets[];
 static _Alignas(16) u8 storage[0x210];
 static const char *wanted;
-static int size, offset, length, requests, refuse, mode, claim, owned, claims;
+static int size, offset, length, requests, refuse, practice, claim, owned, claims;
 static dotr_file_owned_complete_t complete;
 volatile unsigned cases, failures;
 #define CHECK(x) do { ++cases; if (!(x)) ++failures; } while (0)
@@ -23,7 +23,7 @@ void *dotr_file_queue_model(const char *path,int owner,void *dst,int cap,int off
 }
 s32 SzFile_DoRequestS(void) { CHECK(0); return 0; }
 void SzMem_Free(s32 p) { (void)p; CHECK(0); }
-s64 SzGame_GetMode(s32 i) { CHECK(i==1); return mode; }
+int dotr_practice_mode_active(void) { return practice; }
 bool dotr_practice_actor_game_owns(int slot) { CHECK(slot==30); return owned; }
 int dotr_practice_actor_game_status(int slot) { CHECK(slot==30); return -EAGAIN; }
 int dotr_practice_actor_game_claim(int slot,int kind,int xax,int physical) {
@@ -68,14 +68,22 @@ int main(void) {
         expect(mapped?"DATA/MONSTER.MRG":NULL,mapped?(int)(id<<20):0,0x100000);
         CHECK(SzModel_Load(30,k,n,1)==mapped && requests==mapped);
     }
-    mode=1; claim=-ENOENT; expect("DATA/MONSTER.MRG",671<<20,0x100000);
-    CHECK(SzModel_Load(30,5,737,1) && requests==1 && claims==1);
+    practice=1; claim=-ENOENT; expect(NULL,0,0);
+    CHECK(!SzModel_Load(30,5,737,1) && !requests && claims==1);
+    CHECK(!SzModel_Load(30,1,1,1) && !requests && claims==1);
+    CHECK(!SzModel_Load(30,5,737,0) && !requests && claims==1);
+    CHECK(!SzModel_Load(30,6,737,1) && !requests && claims==1);
     claim=0; expect(NULL,0,0);
-    CHECK(SzModel_Load(30,-1,-1,1) && !requests && claims==2);
+    CHECK(SzModel_Load(30,5,737,1) && !requests && claims==2);
+    storage[0x20c] |= 4;
     claim=-EIO; CHECK(!SzModel_Load(30,-1,-1,1) && !requests && claims==3);
+    CHECK(!(storage[0x20c]&4));
     owned=1; CHECK(SzModel_Load(30,-1,-1,1) && !requests && claims==3);
     CHECK(!SzModel_Load(30,4,737,1) && !requests);
-    owned=0; mode=0; refuse=1;
+    owned=0; practice=0;
+    expect("DATA/MONSTER.MRG",671<<20,0x100000);
+    CHECK(SzModel_Load(30,5,737,1) && requests==1 && claims==3);
+    refuse=1;
     expect(loose[7],0,-1); CHECK(!SzModel_Load(30,7,7,0) && requests==1 && !(storage[0x20c]&8));
     expect(pck[7],0,-1); CHECK(!SzModel_Load(30,7,7,1) && requests==1 && !(storage[0x20c]&8));
     expect(NULL,0,0); CHECK(!SzModel_Load(30,9,1,1) && !requests);
