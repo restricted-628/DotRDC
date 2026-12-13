@@ -95,6 +95,13 @@ static int prepare_portrait(frame_t *f) {
     portrait_t *p=NULL;
     for(int i=0;i<BANKS;++i) {
         portrait_t *candidate=&scene->portraits[i];
+        /* Replay retirement can change the free list between polls. Only
+         * the surface the pending DMA actually wrote may be published. */
+        if(scene->read.request) {
+            if(candidate->surface.vram!=scene->read.destination) continue;
+            p=candidate;
+            break;
+        }
         if(candidate->surface.vram && candidate->first==first) {
             p=candidate;
             break;

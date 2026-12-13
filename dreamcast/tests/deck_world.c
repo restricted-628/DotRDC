@@ -90,6 +90,7 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,const dotr_duel_window
         const pvr_txr_surface_t *g,unsigned gb) {
     (void)w; (void)d; (void)bank; (void)g; (void)gb;
     CHECK(p->vram && rows[0]==(int)(desired&~1u));
+    CHECK(!memcmp(p->vram,pairs+(desired==698 ? 8192 : 0),8192));
     memcpy(out->portrait_rows,rows,sizeof(out->portrait_rows));
     return 0;
 }
@@ -158,6 +159,22 @@ int main(void) {
     CHECK(!dotr_deck_enter() && !dotr_deck_poll());
     damage=1;
     CHECK(driver->prepare(6)==-EAGAIN && driver->prepare(6)==-EBADMSG && ticks==6);
+    CHECK(!dotr_deck_leave() && allocated==released);
+    /* A replay can retire while the next pair is still being read. The
+     * newly free slot must not steal the in-flight portrait's completion. */
+    used=damage=0;
+    CHECK(!dotr_deck_enter() && !dotr_deck_poll());
+    desired=2;
+    CHECK(driver->prepare(6)==-EAGAIN);
+    CHECK(!driver->prepare(6) && !driver->capture(6,&a));
+    desired=698;
+    CHECK(driver->prepare(6)==-EAGAIN && scene->read.request);
+    void *target=scene->read.destination;
+    CHECK(target!=lookup(a)->portrait->surface.vram);
+    driver->release(a);
+    CHECK(!driver->prepare(6) && !driver->capture(6,&b));
+    CHECK(lookup(b)->portrait->surface.vram==target);
+    driver->release(b);
     CHECK(!dotr_deck_leave() && allocated==released);
     CHECK(!dotr_deck_enter() && !dotr_deck_poll());
     CHECK(driver->prepare(6)==-EAGAIN);
