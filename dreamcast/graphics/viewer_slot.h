@@ -4,6 +4,7 @@
 #include <dc/pvr.h>
 #include "monster_viewer.h"
 #include "vram_read.h"
+#include "practice_actor_mesh.h"
 #include "dreamcast/model_pose.h"
 
 enum {
@@ -28,6 +29,7 @@ typedef struct {
     size_t node_count;
     const dotr_model_node_sphere_t *node_bounds;
     float translation_factor;
+    const dotr_practice_model_draw_t *draw;
 } dotr_viewer_assets_t;
 
 /* Zero-initialize once and keep at the same address until close succeeds.
@@ -36,6 +38,8 @@ typedef struct {
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
     dotr_viewer_assets_t assets;
+    dotr_practice_actor_mesh_t *mesh;
+    pvr_chunk_texture_binding_t bindings[DOTR_VIEWER_SURFACES];
     void *destination;
     dotr_model_verify_t verify;
     uint32_t read_generation, next_lease, leases[DOTR_VIEWER_LEASES];
@@ -53,8 +57,8 @@ int dotr_viewer_slot_begin(dotr_viewer_slot_t *slot, unsigned xax, unsigned phys
  * VRAM. Pass the current medium on each call; service SzFile between polls.
  * Return -EAGAIN while acquiring, 0 when ready, otherwise a terminal error. */
 int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium);
-/* Only asset readiness is published here. The viewer still owns its model
- * accessors and actual draw readiness. A successful acquire grants one view. */
+/* Acquire the immutable slot-29 draw and its sampled surfaces together.
+ * The Compact cache replaces the raw vertex and polygon spans at bind. */
 int dotr_viewer_slot_acquire(dotr_viewer_slot_t *slot, uint32_t medium,
                              const dotr_viewer_assets_t **assets, uint32_t *lease);
 /* Release only after the last CPU use or, for a captured display bank, after

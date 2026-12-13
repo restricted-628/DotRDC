@@ -40,24 +40,33 @@ def run(sdk, practice, cc):
     afs = sdk / "addons/libkosdec/libAFS"
     sha = sdk / "addons/libkosoverlay"
     includes = [out, out / "afs-recipes", "include", "dreamcast/storage", "dreamcast/graphics",
+                practice / "headers", "dreamcast/math", sdk / "addons/libsh4zam/upstream/include",
                 sdk / "include", sdk / "addons/include", dc / "include", afs / "include", sha]
     cmd = [cc, "-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
            "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
            "-D_arch_dreamcast", "-DDOTR_DATA_AFS", "-DDOTR_AFS_VIEWER_RECIPE",
+           "-DNDEBUG", "-ffp-contract=off",
+           *(["-DDOTR_COMPACT_JOINT_SPANS", dc / "hardware/pvr/pvr_chunk_work.c"]
+             if (dc / "include/dc/pvr_chunk_work.h").is_file() else []),
            "-Wa,-I" + str(practice / "files"), *["-I" + str(d) for d in includes],
            "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
-           "-Wl,--wrap=aligned_alloc,--wrap=malloc,--wrap=free",
+           "-Wl,--wrap=aligned_alloc,--wrap=malloc,--wrap=calloc,--wrap=free",
            out / "samples.S", "dreamcast/tests/viewer_direct.c", "dreamcast/graphics/viewer_slot.c",
            *[f"dreamcast/storage/{x}.c" for x in ("monster_viewer", "model_range",
                                                   "data_afs", "archive_directory")],
-           sha / "sha256.c", afs / "src/afs.c", dc / "hardware/pvr/pvr_texture.c",
-           dc / "hardware/pvr/pvr_texture_layout.c", "-lc", "-lgcc", "-o", out / "test.elf"]
+           *[f"dreamcast/graphics/{x}.c" for x in ("practice_actor_mesh", "practice_actor_binding",
+               "practice_assets", "retained_field", "practice_model_draw")],
+           sha / "sha256.c", afs / "src/afs.c",
+           *[dc / f"hardware/pvr/pvr_{x}.c" for x in ("texture", "texture_layout", "chunk_model",
+               "chunk_cache", "chunk_render", "chunk_binding", "chunk_texture_binding", "chunk_route",
+               "material", "prim")],
+           "-lm", "-lc", "-lgcc", "-o", out / "test.elf"]
     subprocess.run(cmd, cwd=ROOT, check=True)
     result = subprocess.run([cc[:-3]+"gdb", "-nx", "-q", "-batch", out / "test.elf",
         "-ex", "set endian little", "-ex", "target sim", "-ex", "load",
         "-ex", "break *main", "-ex", "break *viewer_result", "-ex", "run",
-        "-ex", "set $r15=0x300000", "-ex", "continue",
-        "-ex", r'printf "checks=%u errors=%u\n",*(unsigned*)&checks,*(unsigned*)&errors'],
+        "-ex", "set $r15=0x600000", "-ex", "continue",
+        "-ex", r'printf "checks=%u line=%u errors=%u\n",*(unsigned*)&checks,*(unsigned*)&first_error,*(unsigned*)&errors'],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True)
     (out / "check.log").write_text(result.stdout)
     print(result.stdout.splitlines()[-1])

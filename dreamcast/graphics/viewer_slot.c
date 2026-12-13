@@ -128,6 +128,55 @@ static int release_reader(dotr_viewer_slot_t *slot) {
     return status;
 }
 
+static dotr_practice_span_t span(const dotr_viewer_assets_t *assets, unsigned member) {
+    return (dotr_practice_span_t){assets->cpu[member].data, assets->cpu[member].bytes};
+}
+
+/* The archive orders skeleton/skin differently from the retained actor
+ * view. Map by member identity, never by a model-file byte offset. */
+static int bind_mesh(dotr_viewer_slot_t *slot) {
+    dotr_viewer_assets_t *assets = &slot->assets;
+    const unsigned frames = dotr_monster_viewer_idle_frames(assets->physical_id);
+    if(!frames || assets->node_count > UINT16_MAX)
+        return -EBADMSG;
+    const dotr_practice_actor_plan_t plan = {
+        .slot = 29, .kind = 4, .node_count = assets->node_count,
+        .surface_count = DOTR_VIEWER_SURFACES,
+    };
+    dotr_practice_actor_view_t view = {
+        .slot = plan.slot, .plan = &plan,
+        .body = {
+            [DOTR_ACTOR_VERTEX] = span(assets, DOTR_MONSTER_VIEWER_VERTEX),
+            [DOTR_ACTOR_POLYGON] = span(assets, DOTR_MONSTER_VIEWER_POLYGON),
+            [DOTR_ACTOR_SKELETON] = span(assets, DOTR_MONSTER_VIEWER_SKELETON),
+            [DOTR_ACTOR_SKIN] = span(assets, DOTR_MONSTER_VIEWER_SKIN),
+            [DOTR_ACTOR_MATERIAL] = span(assets, DOTR_MONSTER_VIEWER_MATERIAL),
+            [DOTR_ACTOR_BOUNDS] = span(assets, DOTR_MONSTER_VIEWER_BOUNDS),
+        },
+        .motion[0] = {span(assets, DOTR_MONSTER_VIEWER_MOT0), 2, frames},
+    };
+    for(unsigned i = 0; i < DOTR_VIEWER_SURFACES; ++i)
+        slot->bindings[i] = (pvr_chunk_texture_binding_t){.identifier=i, .surface=&assets->surface[i]};
+    const pvr_chunk_texture_table_t table = {slot->bindings, DOTR_VIEWER_SURFACES};
+    if(pvr_chunk_texture_table_open(&table, &view.textures) < 0)
+        return errno ? -errno : -EBADMSG;
+    pvr_poly_cxt_t base;
+    pvr_poly_cxt_col(&base, PVR_LIST_OP_POLY);
+    base.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    base.gen.fog_type = PVR_FOG_VERTEX;
+    base.gen.specular = true;
+    base.txr.env = PVR_TXRENV_MODULATE;
+    int status = dotr_practice_actor_mesh_open(&slot->mesh, &view, &base);
+    if(status < 0)
+        return status;
+    assets->draw = dotr_practice_actor_mesh_draw(slot->mesh);
+    for(unsigned i = DOTR_MONSTER_VIEWER_VERTEX; i <= DOTR_MONSTER_VIEWER_POLYGON; ++i) {
+        free((void *)assets->cpu[i].data);
+        assets->cpu[i] = (dotr_viewer_cpu_span_t){0};
+    }
+    return 0;
+}
+
 static int poll_cpu(dotr_viewer_slot_t *slot) {
     if(!slot->read_generation) {
         int status = begin_member(slot);
@@ -174,6 +223,9 @@ int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium) {
         return status == -EAGAIN ? status : fail(slot, status);
     if(++slot->member < DOTR_MONSTER_VIEWER_MEMBER_COUNT)
         return -EAGAIN;
+    status = bind_mesh(slot);
+    if(status < 0)
+        return fail(slot, status);
     slot->phase = READY;
     return 0;
 }
@@ -248,6 +300,8 @@ int dotr_viewer_slot_close(dotr_viewer_slot_t *slot) {
     for(unsigned i = 0; i < DOTR_VIEWER_LEASES; ++i)
         if(slot->leases[i])
             return -EAGAIN;
+    dotr_practice_actor_mesh_close(slot->mesh);
+    slot->mesh = NULL;
     free(slot->destination);
     free((void *)slot->assets.idle_tracks);
     slot->destination = NULL;

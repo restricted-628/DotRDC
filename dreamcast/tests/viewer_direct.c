@@ -8,17 +8,19 @@
 #include <string.h>
 
 extern const unsigned char samples[];
-static volatile unsigned checks, errors;
-#define CHECK(x) do { ++checks; if(!(x)) ++errors; } while(0)
-static _Alignas(32) unsigned char pool[400*1024], textures[4][65536];
+static volatile unsigned checks, errors, first_error;
+#define CHECK(x) do { ++checks; if(!(x)) { if(!errors) first_error = __LINE__; ++errors; } } while(0)
+static _Alignas(32) unsigned char pool[1536*1024], textures[4][65536];
 static unsigned cursor, live, allocated, released, reads, pending, corrupt, held, cpu_checks;
+static unsigned fail_mesh, raw_freed;
 static dotr_viewer_slot_t slot;
 static dotr_file_exact_complete_t callback;
 static void *context;
 
 void *__wrap_aligned_alloc(size_t align, size_t size) {
+    if(fail_mesh && reads == 4 && !--fail_mesh) return NULL;
     unsigned next = cursor + ((size + 31) & ~31u);
-    CHECK(align == 32 && next <= sizeof(pool));
+    CHECK(align && !(align & (align - 1)) && align <= 32 && next <= sizeof(pool));
     if(next > sizeof(pool)) return NULL;
     void *p = pool + cursor;
     cursor = next;
@@ -26,8 +28,19 @@ void *__wrap_aligned_alloc(size_t align, size_t size) {
     return p;
 }
 void *__wrap_malloc(size_t size) { return __wrap_aligned_alloc(32, size); }
+void *__wrap_calloc(size_t n, size_t size) {
+    if(n && size > SIZE_MAX / n) return NULL;
+    void *p = __wrap_malloc(n * size);
+    return p ? memset(p, 0, n * size) : NULL;
+}
 void __wrap_free(void *p) {
     if(p) {
+        for(unsigned i = DOTR_MONSTER_VIEWER_VERTEX; i <= DOTR_MONSTER_VIEWER_POLYGON; ++i) {
+            if(p == slot.assets.cpu[i].data) {
+                memset(p, 0xa5, slot.assets.cpu[i].bytes);
+                ++raw_freed;
+            }
+        }
         CHECK(live);
         if(!--live) cursor = 0;
     }
@@ -107,12 +120,38 @@ static int pump(int stop_at_first_texture) {
 }
 static void start(void) {
     CHECK(!live && allocated == released && !slot.direct.request);
-    allocated = released = reads = cpu_checks = 0;
+    allocated = released = reads = cpu_checks = raw_freed = 0;
     CHECK(!dotr_viewer_slot_begin(&slot, 0, 0, 7, verify));
+}
+static void packets(const dotr_practice_model_draw_t *draw) {
+    static dotr_model_vertex_t vertices[8192];
+    static bool visible[8192];
+    static _Alignas(32) unsigned char lists[2][1024*1024];
+    const size_t count = draw->mesh.projected_count;
+    CHECK(count && count <= 8192 && draw->mesh.cache->strip_count);
+    if(count > 8192) return;
+    for(unsigned i = 0; i < count; ++i) {
+        vertices[i].screen[0] = i;
+        vertices[i].screen[1] = 32;
+        vertices[i].q = 1;
+        visible[i] = true;
+    }
+    dotr_field_packet_buffer_t op = {lists[0], 32, 0}, pt = {lists[1], 32, 0};
+    CHECK(dotr_retained_field_emit_split(&draw->mesh, vertices, visible, draw->materials,
+                                        16, &op, &pt) == -ENOSPC);
+    CHECK(!op.bytes && !pt.bytes);
+    op.capacity = pt.capacity = sizeof(lists[0]);
+    CHECK(!dotr_retained_field_emit_split(&draw->mesh, vertices, visible, draw->materials,
+                                         16, &op, &pt));
+    CHECK(op.bytes + pt.bytes >= draw->mesh.cache->vertex_count * sizeof(pvr_vertex_t));
+    CHECK((pt.bytes != 0) == draw->has_cutout);
+    const pvr_vertex_t *first = (const void *)((draw->materials[0]->m0.list_type == PVR_LIST_PT_POLY
+                                                ? lists[1] : lists[0]) + 32);
+    CHECK(first->x == draw->mesh.cache->source_indices[0] && first->y == 48 && first->z == 1);
 }
 __attribute__((noinline)) void viewer_result(void) { __asm__ volatile(""); }
 int main(void) {
-    const dotr_viewer_assets_t *view;
+    const dotr_viewer_assets_t *view = NULL;
     uint32_t lease;
     CHECK(!dotr_data_afs_mount());
     CHECK(dotr_viewer_slot_begin(&slot, 0, 1, 7, verify) == -ENOENT);
@@ -122,9 +161,26 @@ int main(void) {
     CHECK(dotr_viewer_slot_begin(&slot, 0, 0, 7, verify) == DOTR_VIEWER_WARM);
     CHECK(!dotr_viewer_slot_acquire(&slot, 7, &view, &lease));
     CHECK(view && view->node_count == 131 && view->idle_tracks && view->node_bounds);
+    if(!view || !view->draw) goto done;
+    CHECK(view->draw && view->draw->packed && view->draw->asset->slot == 29);
+    CHECK(view->draw->asset->motion[0].frames == 61 && view->draw->asset->motion[0].channels == 2);
+    CHECK(view->draw->asset->textures.table.binding_count == 4);
+    CHECK(raw_freed == 2);
+    for(unsigned i = 0; i < 4; ++i) {
+        CHECK(slot.bindings[i].identifier == i && slot.bindings[i].surface == &view->surface[i]);
+        CHECK(view->surface[i].vram == (pvr_ptr_t)(0xa4010000u + 65536 * i));
+    }
+    CHECK(!view->cpu[DOTR_MONSTER_VIEWER_VERTEX].data && !view->cpu[DOTR_MONSTER_VIEWER_POLYGON].data);
     CHECK(dotr_viewer_slot_close(&slot) == -EAGAIN && !released);
+    packets(view->draw);
     CHECK(!dotr_viewer_slot_release(&slot, lease));
     CHECK(!dotr_viewer_slot_close(&slot));
+    CHECK(!live && released == 4 && raw_freed == 2 && !slot.mesh);
+    start();
+    fail_mesh = 3; /* geometry cache allocation, after the index and mesh */
+    CHECK(pump(0) == -ENOMEM && reads == 4 && !slot.mesh && !raw_freed);
+    CHECK(dotr_viewer_slot_acquire(&slot, 7, &view, &lease) == -ENOMEM);
+    CHECK(!dotr_viewer_slot_close(&slot) && !live && released == 4 && raw_freed == 2);
     start();
     held = 1;
     CHECK(pump(1) == -EAGAIN && reads == 1);
@@ -137,6 +193,7 @@ int main(void) {
     CHECK(pump(0) == -EBADMSG && reads == 1);
     CHECK(dotr_viewer_slot_acquire(&slot, 7, &view, &lease) == -EBADMSG);
     CHECK(!dotr_viewer_slot_close(&slot) && !live && released == 1);
+done:
     viewer_result();
     return errors != 0;
 }
