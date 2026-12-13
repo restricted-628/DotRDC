@@ -11,6 +11,15 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/trade_frame.h"
 static unsigned buttons[2]={DOTR_KEY_START|DOTR_KEY_UP,0};
+int start_gallery_flights(void) {
+    for(int i=0;i<8;++i)
+        if(!lSzDuel_ReqGhostCard(300+i,i%5,i&1,(i>>1)&1,0)) return 0;
+    return 1;
+}
+
+unsigned flight_time(void) {
+    return duelState.s.pick->pad00[2];
+}
 int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     if((unsigned)port>=2) return 0;
     *out=(struct dotr_pad_sample){buttons[port],{128,128,128,128},0};

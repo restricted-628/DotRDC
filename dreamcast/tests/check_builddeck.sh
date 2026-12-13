@@ -86,6 +86,7 @@ PY
         set -- "$@" -DDECK_CONTENT_CHECK -I"$out" -I"$headers"
         panel="dreamcast/graphics/duel_player_panel_draw.c dreamcast/graphics/practice_lesson.c"
         panel="$panel dreamcast/graphics/gallery_bank.c dreamcast/graphics/duel_window_assets.c"
+        panel="$panel dreamcast/tests/gallery_ghosts.c"
         peak='printf "largest catalog row=%u bytes; composed sample=%u bytes\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes'
     fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
@@ -98,7 +99,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
-    if test -n "$headers"; then expected=18484; fi
+    if test -n "$headers"; then expected=19374; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \

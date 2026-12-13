@@ -12,6 +12,12 @@ typedef struct {
 
 void dotr_deck_materials(dotr_deck_materials_t *out);
 
+/* Offscreen row, before the flying card's single composite fade. */
+int dotr_deck_ghost_row(const dotr_deck_materials_t *materials,
+                         const dotr_duel_icon_materials_t *windows,
+                         const dotr_deck_text_t *text, const dotr_deck_frame_t *frame,
+                         unsigned index, unsigned tile, dotr_field_packet_buffer_t *ordered);
+
 /* Publish a complete row or none of it. Both the frame and its animation
  * clocks remain unchanged on retries. */
 int dotr_deck_row_append(const dotr_deck_materials_t *materials,

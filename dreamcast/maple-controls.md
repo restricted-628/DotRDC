@@ -31,8 +31,9 @@ other player's offer list is read-only. Each trade port has its own idle
 timer and shortcut guide, including while the other player is ready.
 
 The gallery frame helpers are not a complete mode-6/8 screen. Capture
-once with `dotr_gallery_bank_capture` after input. For deck building draw
-the lists, then the moving cards, then controls. For trade draw each
+once with `dotr_gallery_bank_capture` after input. For deck building, poll
+`dotr_gallery_bank_prepare_ghosts` before opening the display scene. Append
+`dotr_gallery_bank_ghosts` after lists and detail, before controls. For trade draw each
 side's controls before its detail/ready fade. Retry packets from that same
 bank; activate before submission and retire only after render completion
 and last replay. See `check_core_platform.sh` and the generated-header

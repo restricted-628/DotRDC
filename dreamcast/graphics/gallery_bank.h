@@ -4,12 +4,31 @@
 #include "deck_draw.h"
 #include "duel_window_media.h"
 
+/* One zero-initialized cache per gallery owner. Each live, distinct page
+ * uses 512 x (64,128,256,512) RGB565 according to the unique visible rows.
+ * No VRAM is reserved up front; a miss never evicts a live page. */
+typedef struct {
+    pvr_txr_surface_t target;
+    pvr_render_ticket_t ticket;
+    pvr_poly_hdr_t header;
+    const dotr_duel_window_media_t *owner;
+    dotr_deck_card_t cards[DOTR_DECK_GHOSTS];
+    unsigned refs, count, deck, state;
+    int failure;
+} dotr_gallery_page_t;
+
+typedef struct {
+    dotr_gallery_page_t pages[DOTR_DUEL_WINDOWS_FRAMES];
+} dotr_gallery_cache_t;
+
 /* One per retained frame. Zero initialize; never copy a live loan. */
 typedef struct {
     dotr_duel_window_media_t *owner;
     dotr_duel_panel_frame_t media;
     dotr_deck_materials_t colors;
     dotr_deck_text_t text;
+    dotr_gallery_page_t *page;
+    uint8_t tile[DOTR_DECK_GHOSTS];
     union {
         dotr_deck_frame_t deck;
         dotr_trade_prompts_t trade;
@@ -25,10 +44,19 @@ int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
 /* Deck list layer only. Other panes/ghosts precede the cursor. For trade
  * call controls once per side, before its detail fade and ready overlay. */
 int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui);
+/* Before beginning display, after preceding palette readers complete. Only
+ * a miss needs aligned one-row scratch. Poll the same bank on -EAGAIN.
+ * Scratch can be reused on return. Append after detail and before controls. */
+enum { DOTR_GALLERY_ROW_BYTES=32768 };
+int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *bank, dotr_gallery_cache_t *cache,
+                                     void *scratch, size_t capacity);
+int dotr_gallery_bank_ghosts(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui);
 int dotr_gallery_bank_controls(const dotr_gallery_bank_t *bank, unsigned port,
                                dotr_field_packet_buffer_t *ui);
 /* Activate under exclusive palette ownership before submit. Retire an
- * unused capture or a completed bank only after replay is also dropped. */
+ * unused capture or a completed bank only after replay is also dropped.
+ * A pending RTT returns -EAGAIN. An unverified ticket keeps its resources
+ * pinned; do not reset a live bank/cache after an error. */
 int dotr_gallery_bank_activate(const dotr_gallery_bank_t *bank);
 int dotr_gallery_bank_retire(dotr_gallery_bank_t *bank);
 

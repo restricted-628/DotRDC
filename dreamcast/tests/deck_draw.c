@@ -93,6 +93,7 @@ volatile unsigned deck_bank_bytes;
 static dotr_duel_window_media_t media;
 static dotr_gallery_bank_t bank;
 static unsigned palette_writes;
+void check_gallery_ghosts(dotr_duel_window_media_t *owner, void (*check)(int));
 
 int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint32_t medium,
                                           dotr_duel_panel_frame_t *frame) {
@@ -103,12 +104,14 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint3
 
 int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
                                            const dotr_duel_panel_frame_t *frame) {
-    return owner->assets.frames[0]==frame->windows.generation ? 0 : -ESTALE;
+    for(unsigned i=0;i<DOTR_DUEL_WINDOWS_FRAMES;++i)
+        if(owner->assets.frames[i]==frame->windows.generation) return 0;
+    return -ESTALE;
 }
 
 int pvr_set_pal_entries(uint32_t first, const uint32_t *values, size_t count) {
-    if(palette_writes>=DOTR_DECK_INKS || first!=(48+palette_writes)*16 ||
-       values!=bank.text.palettes[palette_writes] || count!=16) return -1;
+    if(first!=(48+palette_writes%DOTR_DECK_INKS)*16 || !values || count!=16 ||
+       (palette_writes<3 && values!=bank.text.palettes[palette_writes])) return -1;
     ++palette_writes;
     return 0;
 }
@@ -149,12 +152,14 @@ static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
     check(dotr_gallery_bank_retire(&bank)==-ESTALE && bank.owner==&media);
     --media.assets.frames[0];
     check(!dotr_gallery_bank_retire(&bank) && !bank.owner && !media.assets.frames[0]);
+    check_gallery_ghosts(&media,check);
 }
 
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int)) {
     dotr_field_packet_buffer_t ui={rows,sizeof(rows),0};
+    unsigned before=palette_writes;
     check(!dotr_gallery_bank_capture(&bank,8,&media,7,0));
-    check(!dotr_gallery_bank_activate(&bank) && palette_writes==3);
+    check(!dotr_gallery_bank_activate(&bank) && palette_writes==before);
     check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes);
     size_t left=ui.bytes;
     check(!dotr_gallery_bank_controls(&bank,1,&ui) && ui.bytes>left);
@@ -377,6 +382,22 @@ static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
     check(dotr_deck_row_append(&solids,&icons,&text,&f,0,1,&b)==-ERANGE && b.bytes==32);
 }
 
+static int check_tile(const dotr_deck_frame_t *frame, unsigned j, unsigned tile,
+                      size_t expected) {
+    dotr_deck_frame_t f={.depth=frame->depth,.deck=frame->deck,.ghost_count=1};
+    f.ghosts[0].card=frame->columns[0].cards[j];
+    f.ghosts[0].card.dim=false;
+    dotr_field_packet_buffer_t b={rows,sizeof(rows),32};
+    if(dotr_deck_ghost_row(&solids,&icons,&text,&f,0,tile,&b) ||
+       b.bytes!=expected || rows[0]!=0x44) return 0;
+    const pvr_vertex_t *v=(const pvr_vertex_t *)rows;
+    for(unsigned i=1;i<b.bytes/32;++i)
+        if((v[i].flags==PVR_CMD_VERTEX || v[i].flags==PVR_CMD_VERTEX_EOL) &&
+           (v[i].x<0 || v[i].x>304 || v[i].y<54*tile || v[i].y>54*(tile+1)))
+            return 0;
+    return 1;
+}
+
 void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int)) {
     if(!first) {
         dotr_deck_materials(&solids);
@@ -406,6 +427,7 @@ void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (
         check(!rc && rows[0]==0x44 && !(b.bytes&31));
         if(id==671 || id>=854) {
             check(b.bytes==32+1056);
+            if(id==671) check(check_tile(frame,j,id%8,b.bytes));
             continue;
         }
         if(rc) continue;
@@ -425,6 +447,7 @@ void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (
             const float end=v[4*count-1].x;
             check(end>=86-i+span-0.001f && end<=86-i+span+0.001f);
         }
+        check(check_tile(frame,j,id%8,b.bytes-tail));
     }
 }
 #endif

@@ -65,21 +65,14 @@ static bool visible(int x) {
     return x > -ROW_WIDTH && x < 640;
 }
 
-int dotr_deck_row_begin(const dotr_deck_materials_t *m, const dotr_duel_icon_materials_t *windows,
-                        const dotr_deck_frame_t *f, unsigned side, unsigned row,
-                        dotr_field_packet_buffer_t *b) {
-    if(!valid(m,f,b) || !windows || side>1 || row>=DOTR_DECK_ROWS)
-        return -EINVAL;
-    const dotr_deck_column_t *col = &f->columns[side];
-    if(!col->visible || !visible(col->x))
-        return 0;
-    const dotr_deck_card_t *card = &col->cards[row];
-    const int x = col->x, y = FIRST_Y + row*ROW_HEIGHT;
+static int row_plate(const dotr_deck_materials_t *m, const dotr_duel_icon_materials_t *windows,
+                     const dotr_deck_card_t *card, int x, int y, uint32_t depth,
+                     dotr_field_packet_buffer_t *b) {
     dotr_field_packet_buffer_t next = *b;
     if(card->color != -1) {
         if(card->color<6 || card->color>11)
             return -EBADMSG;
-        int rc = gradient(m,&next,f->depth,x,y,card->color,false);
+        int rc = gradient(m,&next,depth,x,y,card->color,false);
         if(rc)
             return rc;
     }
@@ -102,7 +95,7 @@ int dotr_deck_row_begin(const dotr_deck_materials_t *m, const dotr_duel_icon_mat
                 const dotr_duel_window_icon_t edge = {
                     .x=left, .y=top, .width=w, .height=h, .slot=cell->slot,
                     .u0=cell->u0*16, .v0=cell->v0*16, .u1=cell->u1*16, .v1=cell->v1*16,
-                    .intensity=card->leader ? 128 : 48, .opacity=128, .depth=f->depth,
+                    .intensity=card->leader ? 128 : 48, .opacity=128, .depth=depth,
                 };
                 int rc = dotr_duel_window_edge_append(windows,&edge,next.packets,
                                                        next.capacity,&next.bytes,&last);
@@ -114,6 +107,43 @@ int dotr_deck_row_begin(const dotr_deck_materials_t *m, const dotr_duel_icon_mat
         top += h;
     }
     b->bytes = next.bytes;
+    return 0;
+}
+
+int dotr_deck_row_begin(const dotr_deck_materials_t *m, const dotr_duel_icon_materials_t *windows,
+                        const dotr_deck_frame_t *f, unsigned side, unsigned row,
+                        dotr_field_packet_buffer_t *b) {
+    if(!valid(m,f,b) || !windows || side>1 || row>=DOTR_DECK_ROWS)
+        return -EINVAL;
+    const dotr_deck_column_t *col = &f->columns[side];
+    if(!col->visible || !visible(col->x))
+        return 0;
+    return row_plate(m,windows,&col->cards[row],col->x,FIRST_Y+row*ROW_HEIGHT,f->depth,b);
+}
+
+int dotr_deck_ghost_row(const dotr_deck_materials_t *m, const dotr_duel_icon_materials_t *windows,
+                         const dotr_deck_text_t *text, const dotr_deck_frame_t *f,
+                         unsigned index, unsigned tile, dotr_field_packet_buffer_t *b) {
+    if(!valid(m,f,b) || !windows || f->ghost_count>DOTR_DECK_GHOSTS || index>=f->ghost_count ||
+       tile>=DOTR_DECK_GHOSTS)
+        return -EINVAL;
+    const dotr_deck_card_t *card=&f->ghosts[index].card;
+    if(card->dim || (card->color<6 && !card->empty)) return -EBADMSG;
+    dotr_field_packet_buffer_t next=*b;
+    int rc=row_plate(m,windows,card,0,0,f->depth,&next);
+    if(!rc)
+        rc=dotr_deck_content_append(windows,text,card,f->deck,0,0,f->depth,
+                                    next.packets,next.capacity,&next.bytes);
+    if(rc) return rc;
+    /* This writer produces only 32-byte headers and packed vertices.
+     * Remove the display inset and place the entire row in its RTT band. */
+    uint8_t *data=next.packets;
+    for(size_t pos=b->bytes;pos<next.bytes;pos+=32) {
+        pvr_vertex_t *v=(pvr_vertex_t *)(data+pos);
+        if(v->flags==PVR_CMD_VERTEX || v->flags==PVR_CMD_VERTEX_EOL)
+            v->y+=(int)tile*ROW_HEIGHT-16;
+    }
+    b->bytes=next.bytes;
     return 0;
 }
 
