@@ -154,6 +154,8 @@ static int close_world(void) {
         if(world.frames[i].snapshot)
             return -EAGAIN;
     int rc = dotr_viewer_mode_close(world.mode);
+    if(!rc && world.host && world.host->retired)
+        rc=world.host->retired();
     if(!rc)
         memset(&world, 0, sizeof(world));
     return rc;

@@ -1,0 +1,11 @@
+#ifndef DOTR_DECK_ENTRY_H
+#define DOTR_DECK_ENTRY_H
+
+/* Game thread, at the black mode boundary. Repeat only -EAGAIN. */
+struct dotr_viewer_host;
+int dotr_deck_enter(void);
+int dotr_deck_leave(void);
+int dotr_deck_poll(void);
+int dotr_deck_open_viewer(struct dotr_viewer_host *parent,unsigned xax);
+
+#endif

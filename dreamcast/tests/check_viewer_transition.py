@@ -36,6 +36,7 @@ def run(elf, compiler):
         call([cc, "-ml", "-m4-single", "-O0", "-std=gnu17", "-ffreestanding",
               "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
               "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME", "-DDOTR_DREAMCAST_FIRST_PRACTICE",
+              "-DDOTR_DREAMCAST_DECK_EDIT",
               "-Iinclude", "-Isrc", "-c", src, "-o", obj])
         objects.append(obj)
     core = out / "path.o"

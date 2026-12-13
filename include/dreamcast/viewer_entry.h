@@ -10,6 +10,7 @@ int dotr_viewer_enter(struct dotr_viewer_host *host, unsigned xax);
 int dotr_viewer_poll(void);
 int dotr_viewer_leave(void);
 int dotr_viewer_restore(struct dotr_viewer_host *host);
-void dotr_game_push_viewer(int card);
+/* A refusal leaves the current selection, sound bank and mode intact. */
+int dotr_game_push_viewer(int card);
 
 #endif

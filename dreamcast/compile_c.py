@@ -315,6 +315,8 @@ def run():
         if args.first_practice_assets and path.as_posix() in (
                 "src/game/szgame.c", "src/duel/szduel_window.c", "src/duel/szduel_builddeck.c"):
             flags.append("-DDOTR_DREAMCAST_FIRST_PRACTICE")
+            if path.as_posix() in ("src/game/szgame.c", "src/duel/szduel_builddeck.c"):
+                flags.append("-DDOTR_DREAMCAST_DECK_EDIT")
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
         if args.practice_effect_assets and path.as_posix() in ("src/core/main.c", "src/battle/szeffect.c"):

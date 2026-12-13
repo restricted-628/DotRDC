@@ -235,7 +235,9 @@ void SzDuel_ActBuildDeck(void) {
     dx = 0;
     dy = 0;
     if ((SzFile_InqRequestEx() == 0) && (d->dirty != 0)) {
+#ifndef DOTR_DREAMCAST_DECK_EDIT
         SzText_LoadMerge(player + 5, 1);
+#endif
         d->dirty = 0U;
     }
     {
@@ -334,12 +336,12 @@ void SzDuel_ActBuildDeck(void) {
             }
             if (owned != 0) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
-                dotr_game_push_viewer(number);
+                SzSound_PlaySE(0, dotr_game_push_viewer(number) ? 4 : 6);
 #else
                 SzDuel_Init3DView(number);
                 SzGame_Push(7, 2);
-#endif
                 SzSound_PlaySE(0, 4);
+#endif
             } else {
                 SzSound_PlaySE(0, 6);
             }
@@ -441,7 +443,9 @@ void SzDuel_ActBuildDeck(void) {
                             if (SzData_PushDeckLeader((s32) player, slot, (s32) card) != 0) {
                                 *d->deckList = card;
                                 lSzDuel_ReqGhostCard(card, (s32) d->trunkRow, 1, 0, 0);
+#ifndef DOTR_DREAMCAST_DECK_EDIT
                                 SzText_Free(2, (s32) player);
+#endif
                                 d->dirty = 1U;
                             }
                             SzSound_PlaySE(0, 4);
@@ -514,12 +518,12 @@ void SzDuel_ActBuildDeck(void) {
                         }
                         if (owned2 != 0) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
-                            dotr_game_push_viewer((s32) card);
+                            SzSound_PlaySE(0, dotr_game_push_viewer((s32) card) ? 4 : 6);
 #else
                             SzDuel_Init3DView((s32) card);
                             SzGame_Push(7, 2);
-#endif
                             SzSound_PlaySE(0, 4);
+#endif
                         } else {
                             SzSound_PlaySE(0, 6);
                         }
@@ -607,7 +611,9 @@ void SzDuel_ActBuildDeck(void) {
                     } while (i < 0x28);
                 }
                 lSzDuel_SortDeck();
+#ifndef DOTR_DREAMCAST_DECK_EDIT
                 SzText_Free(2, (s32) player);
+#endif
                 d->dirty = 1U;
                 SzSound_PlaySE(0, 9);
             } else if (SzPad_Check(0, 2, 0xC0) != 0) {
@@ -639,7 +645,9 @@ void SzDuel_ActBuildDeck(void) {
                         SzData_PullDeckLeader((s32) player, slot);
                         *d->deckList = 0x3E7;
                         lSzDuel_ReqGhostCard(card2, (s32) d->deckRow, 0, 1, 0);
+#ifndef DOTR_DREAMCAST_DECK_EDIT
                         SzText_Free(2, (s32) player);
+#endif
                         d->dirty = 1U;
                         SzSound_PlaySE(0, 4);
                     } else {
@@ -683,12 +691,12 @@ void SzDuel_ActBuildDeck(void) {
                     }
                     if (owned3 != 0) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
-                        dotr_game_push_viewer((s32) card2);
+                        SzSound_PlaySE(0, dotr_game_push_viewer((s32) card2) ? 4 : 6);
 #else
                         SzDuel_Init3DView((s32) card2);
                         SzGame_Push(7, 2);
-#endif
                         SzSound_PlaySE(0, 4);
+#endif
                     } else {
                         SzSound_PlaySE(0, 6);
                     }

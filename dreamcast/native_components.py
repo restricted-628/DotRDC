@@ -50,9 +50,27 @@ PRACTICE_GRAPHICS = (
     "practice_field_preview", "practice_hud_frame", "practice_lesson", "practice_opaque_stage", "practice_scene_owner",
     "practice_model_shot", "practice_selection_tint", "practice_slot_inputs", "practice_stage_frame", "practice_stage_walls",
     "practice_world", "practice_world_frame", "viewer_slot", "viewer_room", "viewer_draw",
-    "viewer_world", "deck_draw", "gallery_bank",
+    "viewer_world", "deck_draw", "gallery_bank", "deck_world",
 )
 PRACTICE_INPUTS_SHA256 = "250f541a8ddc6f607555a47c6f2dde333c43ae1dd2878077f3cb3a82df122b29"
+
+
+def deck_inputs(root, dest, disc_image, digest, disc):
+    generated = []
+    for suffix, name, expected in (
+        ("font", "DECKFONT.PVR", "12fd73912893d4ad5d06736b123712a728a9b3fb46e63c294df68648729eeb8b"),
+        ("portraits", "DECKFACE.PVR", "44f7998a9ff42e5ca576f54dd318058b634c68deb91bc39ae86a449025e04cfe"),
+    ):
+        tool = Path(f"dreamcast/graphics/tools/cook_deck_{suffix}.py")
+        subprocess.run([sys.executable, "-B", tool, disc_image.resolve(strict=True),
+                        dest / "UI"], cwd=root, check=True)
+        path = "UI/" + name
+        if digest(dest / path) != expected or disc.get(path, expected) != expected:
+            raise ValueError(f"unexpected Deck Edit asset: {path}")
+        disc[path] = expected
+        generated.extend((tool, dest / path))
+    generated.append(dest / "deck_faces.inc")
+    return generated
 
 
 def selected_inputs(bundle, dest, digest, expected_hash, profile):
@@ -217,6 +235,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError(f"first practice conflicts with selected disc file: {name}")
             disc[name] = sha256
         generated.extend(practice_headers)
+        generated.extend(deck_inputs(root, dest, original_disc, digest, disc))
         # The archived preview header predates inline Maple prompts. Rebuild
         # it for both Practice selections, even without the overlay profile.
         generated.extend(practice_profile.lesson_header(root, dest, retail_elf or original_disc,

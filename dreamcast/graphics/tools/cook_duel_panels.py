@@ -100,25 +100,32 @@ def encode_digits(read):
     return surface, palette, codes
 
 
-def encode_portraits(read_row, rows):
+def encode_pairs(records):
     surface = bytearray(128 * 32 * 2)
-    for slot, row in enumerate(rows):
-        record = read_row(row)
-        if (digest(record) != PORTRAIT_HASHES[row] or record[:4] != b"RH2\0" or
-                struct.unpack_from("<4H", record, 80) != (19, 2, 40, 32) or
-                struct.unpack_from("<I", record, 32)[0] != 800 or
-                struct.unpack_from("<2I", record, 848) != (40, 32)):
-            raise ValueError(f"unexpected linear portrait row {row}")
+    for slot, (record, width) in enumerate(records):
         original = struct.unpack_from("<256H", record, 288)
         for y in range(32):
             for x in range(40):
-                index = record[896 + y * 40 + x]
+                index = record[896 + y * width + min(x, width - 1)]
                 csm1 = (index & ~24) | ((index & 8) << 1) | ((index & 16) >> 1)
                 color = original[csm1]
                 argb = (color & 0x83E0) | ((color & 31) << 10) | ((color >> 10) & 31)
                 at = twiddled(64 * slot + x, y, 32)
                 struct.pack_into("<H", surface, 2 * at, argb)
     return surface
+
+
+def encode_portraits(read_row, rows):
+    records = []
+    for row in rows:
+        record = read_row(row)
+        if (digest(record) != PORTRAIT_HASHES[row] or record[:4] != b"RH2\0" or
+                struct.unpack_from("<4H", record, 80) != (19, 2, 40, 32) or
+                struct.unpack_from("<I", record, 32)[0] != 800 or
+                struct.unpack_from("<2I", record, 848) != (40, 32)):
+            raise ValueError(f"unexpected linear portrait row {row}")
+        records.append((record, 40))
+    return encode_pairs(records)
 
 
 def cook(path):

@@ -16,6 +16,8 @@ typedef struct dotr_viewer_host {
     dotr_viewer_mode_t *mode;
     dotr_viewer_slot_t *slot;
     dotr_viewer_room_t *room;
+    /* Optional owner of the scratch lent for this visit. */
+    int (*retired)(void);
 } dotr_viewer_host_t;
 
 /* At a black transition, after mode_poll published the models. Retry

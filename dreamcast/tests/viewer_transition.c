@@ -2,6 +2,7 @@
  * The display, reader and SzModel callbacks are controlled here. */
 #include "common.h"
 #include "dreamcast/viewer_entry.h"
+#include "dreamcast/deck_entry.h"
 #include "dreamcast/native_scene.h"
 #include <errno.h>
 #include <setjmp.h>
@@ -24,7 +25,17 @@ void dotr_native_unsupported(const char *operation) {
 }
 struct dotr_viewer_host *dotr_viewer_deck_host(void) { return has_host ? host : NULL; }
 int dotr_szmodel_viewer_supported(unsigned xax) { return xax == 0; }
-int dotr_viewer_enter(struct dotr_viewer_host *h, unsigned xax) {
+static unsigned deck_polls,retirements;
+int dotr_deck_poll(void) {
+    CHECK(resumes==2 && SzGame_GetMode(1)==6 && !busy);
+    return ++deck_polls==1 ? -EAGAIN : 0;
+}
+int dotr_text_prepare_native_gallery(void) {
+    CHECK(deck_polls==2 && !loads && !merges);
+    return ++retirements==1 ? -EAGAIN : 0;
+}
+int dotr_deck_leave(void) { CHECK(!entered && SzGame_GetMode(1)==6); return 0; }
+int dotr_deck_open_viewer(struct dotr_viewer_host *h, unsigned xax) {
     CHECK(h == host && !xax && !loads && !merges && g[0x222] == 1);
     return ++entered == 1 ? -EAGAIN : 0;
 }
@@ -114,13 +125,13 @@ int main(void) {
     dotr_game_push_viewer(0);
     CHECK(!loads && !fades && !sound);
     deck();
-    dotr_game_push_viewer(0);
-    CHECK(loads==1 && sound==1 && fades==1 && !entered);
+    CHECK(!dotr_game_push_viewer(0));
+    CHECK(!loads && !sound && !fades && !entered);
     has_host=1;
     deck();
     expected_id=1;
-    dotr_game_push_viewer(SzDuel_Xax2New(1));
-    CHECK(loads==1 && sound==1 && fades==1 && !entered);
+    CHECK(!dotr_game_push_viewer(SzDuel_Xax2New(1)));
+    CHECK(!loads && !sound && !fades && !entered);
     deck();
     dotr_game_push_viewer(0);
     SzGame_Push(7,2); /* A later unrelated push cancels the earlier claim. */
@@ -133,6 +144,19 @@ int main(void) {
     SzGame_SetMode(6,-1);
     CHECK(pumps==3 && resumes==2 && resets==1 && !merges && !loads && sound==1);
     CHECK(g[0x222]==1 && SzGame_GetMode(1)==6);
+    dotr_card_popups_t blank;
+    busy=1;
+    SzGame_ModeAct();
+    CHECK(!deck_polls && !dotr_game_boot_dialogs(&blank) && !blank.count);
+    busy=0;
+    SzGame_ModeAct();
+    CHECK(deck_polls==1 && !retirements && ((g[0x22c]>>4)&3)==3);
+    SzGame_ModeAct();
+    CHECK(deck_polls==2 && !retirements && ((g[0x22c]>>4)&3)==2);
+    SzGame_ModeAct();
+    CHECK(retirements==1 && ((g[0x22c]>>4)&3)==2);
+    SzGame_ModeAct();
+    CHECK(retirements==2 && ((g[0x22c]>>4)&3)==1 && !merges);
     fault=1;
     enter();
     CHECK(0);

@@ -26,6 +26,8 @@ typedef struct {
 typedef struct {
     dotr_duel_window_media_t *owner;
     dotr_duel_panel_frame_t media;
+    /* Optional independently pinned PICMINI pair for this captured deck. */
+    const dotr_duel_panel_materials_t *leader;
     dotr_deck_materials_t colors;
     dotr_deck_text_t text;
     dotr_deck_art_t art;
@@ -44,6 +46,10 @@ typedef struct {
 int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
                               dotr_duel_window_media_t *owner, uint32_t medium,
                               unsigned first_ink);
+/* Freeze the requested leader before the indexed texture read. Composition
+ * still refuses an absent visible row. Never replay the game draw on a miss. */
+int dotr_gallery_bank_freeze_deck(dotr_gallery_bank_t *bank,
+                                  dotr_duel_window_media_t *owner,uint32_t medium);
 /* Supply one idle four-slot cache per retained bank, opened once per scene.
  * Poll after capture with the same queue and cache. Keep both through retirement. */
 int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,dotr_gallery_queue_t *queue,

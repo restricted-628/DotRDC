@@ -223,9 +223,9 @@ int dotr_gallery_bank_retire(dotr_gallery_bank_t *bank) {
     return status;
 }
 
-int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
-                              dotr_duel_window_media_t *owner, uint32_t medium,
-                              unsigned first_ink) {
+static int capture_bank(dotr_gallery_bank_t *bank, unsigned mode,
+                        dotr_duel_window_media_t *owner, uint32_t medium,
+                        unsigned first_ink,bool indexed) {
     if(!bank || !owner || !medium || (mode!=6 && mode!=8)) return -EINVAL;
     if(bank->owner) return -EBUSY;
     int status=mode==6 ? check_inks(owner,first_ink) : 0;
@@ -237,7 +237,8 @@ int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
         status=dotr_deck_text_bind(&bank->text,&owner->banner_font,first_ink);
         if(!status) {
             dotr_deck_materials(&bank->colors);
-            status=dotr_deck_capture_panels(&bank->view.deck,bank->media.materials->portrait_rows);
+            status=dotr_deck_capture_panels(&bank->view.deck,
+                                            indexed ? NULL : bank->media.materials->portrait_rows);
         }
     } else {
         status=dotr_trade_prompts_capture(&bank->view.trade);
@@ -248,6 +249,17 @@ int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank, unsigned mode,
     }
     bank->mode=mode;
     return 0;
+}
+
+int dotr_gallery_bank_capture(dotr_gallery_bank_t *bank,unsigned mode,
+                              dotr_duel_window_media_t *owner,uint32_t medium,unsigned first_ink) {
+    return capture_bank(bank,mode,owner,medium,first_ink,false);
+}
+
+int dotr_gallery_bank_freeze_deck(dotr_gallery_bank_t *bank,
+                                  dotr_duel_window_media_t *owner,uint32_t medium) {
+    if(!owner || !owner->deck_font) return -EINVAL;
+    return capture_bank(bank,6,owner,medium,48,true);
 }
 
 int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,dotr_gallery_queue_t *queue,
@@ -283,7 +295,7 @@ int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_b
     if(!status && frame->library) status=layer(bank,DOTR_DECK_LIBRARY,&next);
     if(!status && frame->scroll>0) status=layer(bank,DOTR_DECK_DETAIL,&next);
     for(unsigned side=0;!status && side<2;++side) {
-        status=dotr_deck_chrome_append(bank->media.materials,frame,side,false,
+        status=dotr_deck_chrome_append(side && bank->leader ? bank->leader : bank->media.materials,frame,side,false,
                                        next.packets,next.capacity,&next.bytes);
         for(unsigned row=0;!status && row<DOTR_DECK_ROWS;++row)
             status=dotr_deck_row_append(&bank->colors,&bank->media.materials->icons,

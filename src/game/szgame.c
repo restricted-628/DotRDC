@@ -18,6 +18,10 @@
 #include "dreamcast/practice_entry.h"
 #include "dreamcast/viewer_entry.h"
 #include "dreamcast/viewer_models.h"
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+#include "dreamcast/deck_entry.h"
+#include "dreamcast/gallery_legacy.h"
+#endif
 #if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
 #include "../../dreamcast/graphics/campaign_opening_world.h"
 #endif
@@ -1107,9 +1111,9 @@ void SzGame_Pop(void) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 /* Keep the authored pre-fade sound request. Do not touch the model slots
  * until the outgoing deck's render and replay banks have drained. */
-void dotr_game_push_viewer(int card) {
+int dotr_game_push_viewer(int card) {
     if(modeIndex + 1 >= 8)
-        return;
+        return 0;
     struct dotr_viewer_host *host = SzGame_GetMode(1) == 6 ? dotr_viewer_deck_host() : NULL;
     if(host && (unsigned)card < 0x2ab) {
         const unsigned xax = SzDuel_New2Xax(card);
@@ -1118,11 +1122,17 @@ void dotr_game_push_viewer(int card) {
             SzGame_Push(7, 2);
             viewer_xax = xax;
             viewer_request = host;
-            return;
+            return 1;
         }
     }
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+    /* No packed RH0 fallback while Deck Edit owns the display. */
+    return 0;
+#else
     SzDuel_Init3DView(card);
     SzGame_Push(7, 2);
+    return 1;
+#endif
 }
 
 static void viewer_wait(int (*step)(void), const char *operation) {
@@ -1135,7 +1145,11 @@ static void viewer_wait(int (*step)(void), const char *operation) {
         dotr_native_unsupported(operation);
 }
 
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+static int enter_viewer(void) { return dotr_deck_open_viewer(viewer_parent, viewer_xax); }
+#else
 static int enter_viewer(void) { return dotr_viewer_enter(viewer_parent, viewer_xax); }
+#endif
 static int restore_deck(void) { return dotr_viewer_restore(viewer_parent); }
 #endif
 
@@ -1229,6 +1243,10 @@ void SzGame_SetMode(int mode, int depthChange)
         viewer_wait(enter_viewer, "viewer display switch");
         viewer_loading = true;
     }
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+    if(practice_from==6 && !viewer_parent)
+        viewer_wait(dotr_deck_leave, "deck renderer retirement");
+#endif
     viewer_request = NULL;
 #endif
     const int native_practice = native_practice_requested && mode == 1 &&
@@ -1278,6 +1296,10 @@ void SzGame_SetMode(int mode, int depthChange)
         viewer_wait(restore_deck, "deck return");
         viewer_parent = NULL;
     }
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+    else if(mode==6)
+        viewer_wait(dotr_deck_enter, "deck renderer entry");
+#endif
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE) && \
     defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
@@ -1885,6 +1907,14 @@ struct DotrModeLastColour {
 extern struct DotrModeLastView D_00317250_1a98b0;
 #ifdef DOTR_DREAMCAST
 int dotr_game_boot_dialogs(dotr_card_popups_t *popups) {
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+    /* No loading art on a viewer Pop. Do not tick the paused deck while
+     * its new window generation is still being read. */
+    if(popups && SzGame_GetMode(1)==6 && CurrentMode.state==3) {
+        *popups=(dotr_card_popups_t){0};
+        return 0;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
     /* Push(7,2) keeps the screen black during phase 3; no loading atlas. */
     if(popups && viewer_loading && SzGame_GetMode(1) == 7 && CurrentMode.state == 3) {
@@ -1939,7 +1969,13 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
 #else
         false;
 #endif
-    if ((!opening && !practice) ||
+    const bool deck =
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+        current==6;
+#else
+        false;
+#endif
+    if ((!opening && !practice && !deck) ||
         !view->enabled || (view->mode < 3 && !view->busy))
         return 0;
     /* Both the original category-3 LoadRequest and GetReadyItem test
@@ -2229,6 +2265,13 @@ void SzGame_ModeAct(void) {
             return;
         }
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+        if(event == 6) {
+            const int status = dotr_deck_poll();
+            if(status == -EAGAIN) return;
+            if(status) dotr_native_unsupported("deck window readiness");
+        }
+#endif
         if(event == 7 && viewer_loading) {
             const int status = dotr_viewer_poll();
             if(status == -EAGAIN)
@@ -2285,6 +2328,14 @@ void SzGame_ModeAct(void) {
             SzText_LoadMerge(3, 0);
             break;
         case 6:
+#ifdef DOTR_DREAMCAST_DECK_EDIT
+        {
+            const int status = dotr_text_prepare_native_gallery();
+            if(status == -EAGAIN) return;
+            if(status) dotr_native_unsupported("deck picture retirement");
+            break;
+        }
+#endif
         case 8:
             SzText_LoadMerge(0, 0);
             break;

@@ -104,7 +104,14 @@ if __name__=="__main__":
     parser.add_argument("elf",type=Path)
     parser.add_argument("out",type=Path)
     args=parser.parse_args()
-    pixels, manifest=cook(args.elf.read_bytes())
+    if args.elf.suffix.lower()==".iso":
+        from cook_duel_panels import Iso
+        with args.elf.open("rb") as stream:
+            disc=Iso(stream)
+            elf=disc.read(*disc.find("SLUS_205.15"))
+    else:
+        elf=args.elf.read_bytes()
+    pixels, manifest=cook(elf)
     args.out.mkdir(exist_ok=True,parents=True)
     (args.out/"DECKFONT.PVR").write_bytes(pixels)
     (args.out/"deck-font.json").write_text(json.dumps(manifest,indent=2)+"\n")
