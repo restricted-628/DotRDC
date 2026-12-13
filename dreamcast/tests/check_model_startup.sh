@@ -91,9 +91,17 @@ grep -Ex 'model routes: cases=[1-9][0-9]+ failures=0' "$out/routes/sim.log"
     -ex 'break *main' -ex 'break *sidecars_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "sidecars: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/sidecars.log" 2>&1
 grep -Ex 'sidecars: cases=[1-9][0-9]+ failures=0' "$out/routes/sidecars.log"
-"$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -c src/duel/szduel_board.c -o "$out/routes/board.o"
+for name in board map act; do
+    "$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -c "src/duel/szduel_$name.c" -o "$out/routes/$name.o"
+done
+"$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -c dreamcast/tests/battle_transition.c -o "$out/routes/turn.o"
+"${cc%gcc}ld" -EL -r --gc-sections -u _main "$out/routes/turn.o" "$out/routes/act.o" \
+    "$out/routes/map.o" "$out/routes/board.o" -o "$out/routes/duel.rel"
+# SzDuel_Act also contains the rest of the turn. Trap any call outside
+# these states, rather than allowing an accidental no-op or a null jump.
+"${cc%gcc}nm" -u "$out/routes/duel.rel" | awk '$2 !~ /^__/ {print "--defsym=" $2 "=_dotr_native_unsupported"}' >"$out/routes/unvisited"
 "$cc" "$@" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
-    dreamcast/tests/battle_transition.c "$out/routes/board.o" -lc -lgcc -lnosys -o "$out/routes/battle.elf"
+    "$out/routes/duel.rel" -Wl,@"$out/routes/unvisited" -lc -lgcc -lnosys -o "$out/routes/battle.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/routes/battle.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *battle_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "battle: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/battle.log" 2>&1
