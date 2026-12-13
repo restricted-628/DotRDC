@@ -10,6 +10,7 @@ void SzDuel_StartCardSession(void);
 void SzDuel_SetupCard(void *, void *);
 void SzDuel_DrawCard(int);
 void SzDuel_FinishCardSession(void);
+void dotr_duel_effect_card_session(void);
 int64_t SzGame_GetMode(int which) { return 1; }
 int RhBase_GetScreenCenter(int *x, int *y) { *x = *y = 2048; return 1; }
 int SzGame_GetMenuNum(int i) { return 0; }
@@ -37,6 +38,12 @@ int main(void) {
     static dotr_practice_afterimage_t scope;
     static uint32_t pose[40];
     static uint32_t vertex[3][12];
+    for (int bits=0; bits<256; ++bits) {
+        duelState[0xd64]=bits;
+        duelState[0xc54]=0xff;
+        dotr_duel_effect_card_session();
+        CHECK(duelState[0xd64]==(bits & ~0x20) && !duelState[0xc54]);
+    }
     pose[0x78/4] = (uintptr_t)vertex;
     pose[0x80/4] = 3u << 16;
     for(int i = 0; i < 3; ++i) {

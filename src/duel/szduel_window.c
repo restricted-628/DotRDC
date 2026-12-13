@@ -278,6 +278,7 @@ int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the cursor over the hand card being picked, with its pick-order number. */
 s32 SzDuel_DrawHandCursor_Pipe(s32 packet) {
     WINDOW_EE(extern s32 SzGame_GetMode(s32);)
@@ -333,6 +334,7 @@ s32 SzDuel_DrawHandCursor_Pipe(s32 packet) {
     }
     return packet;
 }
+#endif
 
 #ifdef DOTR_DREAMCAST
 static void capture_duel_hand_marks(dotr_duel_player_panels_t *out) {
@@ -366,6 +368,7 @@ static void capture_duel_hand_marks(dotr_duel_player_panels_t *out) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel's dialog layer. */
 void SzDuel_DrawDialog(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawDialog_Pipe(RhBase_GetVifPacketArea()));
@@ -393,6 +396,7 @@ typedef struct Card_001AF7E0 {
     u8 pad45[0x1B];
 } Card_001AF7E0;
 
+#endif
 extern char *D_00291130[];
 extern u8 duelIcons[]; /* original: gSzDuel_Icon */
 extern u8 D_00290828[];
@@ -402,6 +406,7 @@ extern u8 D_00290AB2[];
 extern u8 D_00290AF8[];
 extern u8 D_00290B02[];
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel's dialogs: card pick windows, messages and their cards. */
 s32 SzDuel_DrawDialog_Pipe(s32 packetStart) {
     extern s32 lSzDuel_DrawDialog_Window_Pipe();
@@ -810,6 +815,7 @@ s32 SzDuel_DrawDialog_Pipe(s32 packetStart) {
     SzMsg_Free(0);
     return packet;
 }
+#endif
 
 /* Draws a dialog window at (x, y), at least width x height (a negative width keeps it fixed), with an optional
    title font and text. */
@@ -919,10 +925,12 @@ s32 lSzDuel_DrawDialog_Window_Pipe(s32 packet, s32 side, s32 image, s32 font, s3
     return id;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel's info windows. */
 void SzDuel_DrawWindow(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawWindow_Pipe(RhBase_GetVifPacketArea()));
 }
+#endif
 
 typedef int DotrDrawWord;
 struct DotrWindowUnit {
@@ -1168,6 +1176,7 @@ extern DotrDrawWord func_001B4780_b(DotrDrawWord cursor, int a1, int a2, int a3,
 extern DotrDrawWord func_001B6EA0_b(DotrDrawWord cursor, int x, int y, int a, int flags, int width, int value);
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel's info windows for the square under the cursor: player info, level, summon cost, card info, field. */
 int SzDuel_DrawWindow_Pipe(int cursor)
 {
@@ -1591,6 +1600,7 @@ s32 lSzDuel_DrawWindow_SummonCost_Pipe(s32 packet, s32 left, s32 top) {
     }
     return result;
 }
+#endif
 
 typedef struct Flags_001B22F0 {
     signed char bit0 : 1;
@@ -1711,6 +1721,7 @@ static void capture_window_detail(struct DotrWindowControl *g, dotr_duel_window_
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 #define MAX_001B22F0(a, b) ((a) > (b) ? (a) : (b))
 #define MIN_001B22F0(a, b) ((a) < (b) ? (a) : (b))
 #pragma opt_propagation off
@@ -1997,6 +2008,7 @@ s32 lSzDuel_DrawWindow_CardInfo_Pipe(s32 packet, void *cardData, s32 column, s32
     }
     return cur;
 }
+#endif
 
 typedef struct {
     s8 bit0 : 1;
@@ -3962,6 +3974,7 @@ s32 lSzDuel_DrawWindow_PicMini_Pipe(s32 cursor, s32 picture, s32 left, s32 top, 
     return cursor;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the fade over the screen while two cards join. */
 void SzDuel_DrawJoinFade(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawJoinFade_Pipe(RhBase_GetVifPacketArea()));
@@ -3976,6 +3989,7 @@ s32 SzDuel_DrawJoinFade_Pipe(s32 packet) {
     }
     lSzDuel_Draw_Fade_Pipe(packet, 0, 0, 0x280, 0x1C0, state[0xD3A]);
 }
+#endif
 
 typedef struct {
     u16 count;
@@ -4033,6 +4047,7 @@ s32 lSzDuel_Draw_Fade_Pipe(s32 cursor, s32 left, s32 top, s32 w, s32 h, s32 alph
     return RhBase_SetZBufferMode(cursor, 1);
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the two cards being joined (fusion or equip). */
 void SzDuel_DrawJoinCard(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawJoinCard_Pipe(RhBase_GetVifPacketArea()));
@@ -4081,6 +4096,7 @@ s32 SzDuel_DrawJoinCard_Pipe(s32 packet) {
     packet = SzDuel_DrawCard_Pipe(SzDuel_SetupCard2_Pipe(packet, *(s32 *)(state + 0x6CC), &draw), (s32)&draw);
     return SzDuel_FinishCardSession_Pipe(packet);
 }
+#endif
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #include "dreamcast/practice_entry.h"

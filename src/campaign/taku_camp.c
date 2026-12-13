@@ -1436,11 +1436,15 @@ static s32 campaign_starter_draw(s32 packetIn, dotr_campaign_starter_frame_t *na
 #else
 s32 Taku_DECK_CARD_DISP(s32 packetIn) {
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
     s32 texture[24];
     s32 draw[36];
+#endif
     CampaignWork *progress; /* walks 2 bytes per card, so progress->deckCardSlide[0] is deckCardSlide[i] */
     s32 index;
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
     s32 packet;
+#endif
     CampaignWork *state = &campaignWork;
     s16 i;
     s16 id;
@@ -1454,6 +1458,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
     if (CutSceneNumber >= 0x2756 &&
         *(s16 *)(context + 0xC2) < 0x2761 &&
         state->deckShowPhase < 4) {
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 #ifdef DOTR_DREAMCAST
         packet = packetIn;
         if (!native) {
@@ -1474,6 +1479,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
         draw[15] = 0;
 #ifdef DOTR_DREAMCAST
         }
+#endif
 #endif
         i = 0;
         progress = state;
@@ -1533,7 +1539,11 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                 native->rows[index] = id;
                 native->slots[index] = slot;
                 native->decks[index] = offer->decks[slot];
-            } else {
+            }
+#endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#ifdef DOTR_DREAMCAST
+            else {
 #endif
             id = *(s16 *)&state->deckChoiceCards[slot];
             SzDuel_GetCardNodeOnScreen(draw, 0,
@@ -1589,6 +1599,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                 }
             }
 #endif
+#endif
             progress = (CampaignWork *)((u8 *)progress + 2);
         }
 #ifdef DOTR_DREAMCAST
@@ -1601,15 +1612,19 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
             return 0;
         }
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
         packetIn = SzDuel_FinishCardSessionX_Pipe(packet);
+#endif
     }
     return packetIn;
 }
 
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 s32 Taku_DECK_CARD_DISP(s32 packetIn) {
     return campaign_starter_draw(packetIn, NULL, NULL);
 }
+#endif
 
 int dotr_campaign_starter_offer(dotr_campaign_starter_offer_t *out) {
     if (!out)

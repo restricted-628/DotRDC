@@ -58,9 +58,21 @@ if "$nm" -u "$out/szgame.o" | grep -q '_RhText_BindAddress$'; then exit 1; fi
 "$cc" "$@" -c dreamcast/graphics/practice_afterimage.c -o "$out/practice_afterimage.o"
 # Keep the non-optimized game path honest too. A run-time null capture
 # branch used to pull the entire offscreen renderer back into this link.
-for unit in szduel_act szduel_window; do
+for unit in szduel_act szduel_window szduel_main; do
     "$cc" "$@" -O0 -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "src/duel/$unit.c" -o "$out/$unit.o"
 done
+"$cc" "$@" -O0 -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c src/campaign/taku_camp_act.c -o "$out/taku_camp_act.o"
+# Look before section GC too: a dead fallback must not keep GS uploads or
+# the scratchpad cursor chain in the game objects.
+"$nm" "$out/szduel_cards.o" "$out/szduel_main.o" >"$out/card-stage-symbols"
+if grep -E ' _(ExGetMyOT|ExSort.*_Pipe|RhBase_.*VifPacketArea|dotr_effect_scratchpad|SzText_.*_Pipe)$' "$out/card-stage-symbols"; then exit 1; fi
+"$nm" "$out/szduel_window.o" "$out/taku_camp.o" "$out/taku_camp_act.o" >>"$out/card-stage-symbols"
+for sym in dotr_duel_capture_card_draw dotr_duel_capture_leader_base dotr_duel_capture_stage_models \
+    dotr_duel_capture_stage_walls dotr_duel_capture_field_marks dotr_duel_capture_player_panels \
+    dotr_duel_capture_hand_draw dotr_game_card_popups dotr_campaign_starter_capture; do
+    grep -q " T _${sym}$" "$out/card-stage-symbols"
+done
+if grep -E ' _(l?SzDuel_(StartCardSession.*|FinishCardSession.*|SetupCard2?|Draw(Card|JoinCard|JoinFade|Dialog|Window|Stage.*|LeaderBase|BoxCursor|Cursor|Line))_Pipe|lSzDuel_SetupCardTexture|Taku_Camp_Card_Get|Taku_DECK_CARD_DISP)$' "$out/card-stage-symbols"; then exit 1; fi
 "${cc%gcc}ld" -EL -r --gc-sections -u _dotr_practice_cards_capture -u _TaLib_c615 \
     -u _SzDuel_StartCardSession -u _SzDuel_SetupCard -u _SzDuel_DrawCard -u _SzDuel_FinishCardSession \
     "$out/ta_misc.o" "$out/szduel_act.o" "$out/szduel_window.o" "$out/szduel_cards.o" \

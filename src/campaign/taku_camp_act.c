@@ -2751,6 +2751,7 @@ int Taku_Camp_Help_Window(int cursor)
     return cursor;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct Flags_0023BFF0 {
     s8 unused : 4;
     s8 horizontal : 1;
@@ -2812,6 +2813,7 @@ void *Taku_Camp_Card_Get(void *packet, f32 x, s32 card, f32 y, s32 depth) {
         SzDuel_SetupCard2_Pipe((s32)packet, (s32)(SzDuel_GetCardNode(&draw, 1) ? &texture : NULL), &draw),
         (s32)&draw));
 }
+#endif
 
 /* How many duels since the last reincarnation (reincarnation needs 5; campaignState + 0xCA). */
 s32 Taku_Get_Duel5_flg(void) {

@@ -989,6 +989,7 @@ void SzDuel_StartCardSession(void) {
 #endif
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Starts drawing cards with palette 2. */
 s32 SzDuel_StartCardSession_Pipe(s32 packet) {
     return SzDuel_StartCardSessionWithPalette_Pipe(packet, 2);
@@ -1131,6 +1132,7 @@ s32 lSzDuel_SetupCardTexture(s32 packet, s32 index) {
     }
     return packet;
 }
+#endif
 
 /* Ends drawing cards. */
 void SzDuel_FinishCardSession(void) {
@@ -1141,6 +1143,7 @@ void SzDuel_FinishCardSession(void) {
 #endif
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Ends drawing cards and frees their render frame and fonts. */
 s32 SzDuel_FinishCardSession_Pipe(s32 packet) {
     extern s32 ExClampMode_Pipe();
@@ -1168,6 +1171,7 @@ s32 SzDuel_FinishCardSessionX_Pipe(s32 packet) {
     SzMsg_Free(2);
     return out;
 }
+#endif
 
 /* Sets the depth cards are drawn at. */
 void SzDuel_SetCardDefPrioZ(s32 z) {
@@ -1745,6 +1749,7 @@ typedef struct {
     CardFlags_001DA7F0 flags;
 } Card_001DA7F0;
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 extern Entry_001DA7F0 D_0028FF30[2][10];
 extern Entry_001DA7F0 duelAttrIcons[]; /* original: gSzDuel_Attr */
 extern Entry_001DA7F0 duelIcons[]; /* original: gSzDuel_Icon */
@@ -1775,6 +1780,7 @@ static inline void SetSprite_001DA7F0(Sprite_001DA7F0 *p, Entry_001DA7F0 *e, s32
     p->xyz1.z = 0xFFFFFF;
     p->xyz1.f = 0;
 }
+#endif
 
 struct Draw_001DA7F0_s {
     u8 pad0[0x44];
@@ -1803,6 +1809,7 @@ static enum dotr_duel_card_face card_face_route(const Card_001DA7F0 *card, s32 m
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Renders card `arg1` into its texture: frame, picture, name, attribute, level, attack and defence (or its back). */
 s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
 #ifndef DOTR_DREAMCAST
@@ -2101,6 +2108,7 @@ s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
     RhBase_GetTextureInfoForRender((u8 *)arg2 + 0x60, (u8 *)arg2 + 0x68);
     return RhText_SetTextureFlush((s32)RhBase_DisableRenderFrame((void *)out));
 }
+#endif
 
 typedef struct Packet_001DBC40 {
     u8 pad00[0x18];
@@ -2182,7 +2190,7 @@ static int capture_card_material(const Card_001DA7F0 *card, const Draw_001DA7F0 
 void dotr_duel_effect_card_session(void) {
     u8 *base = duelState.b;
     *(s32 *)(base + 0xC54) = 0;
-    ((Flags_001D9A30 *)(base + 0xD64))->bit5 = 0;
+    base[0xD64] &= (u8)~0x20;
 }
 
 int dotr_duel_capture_card_material(const void *source, const void *node,
@@ -2360,6 +2368,7 @@ int dotr_duel_capture_starter_material(unsigned row, dotr_duel_card_material_t *
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Renders card `card` as described by `draw` (SzDuel_SetupCard_Pipe). */
 s32 SzDuel_SetupCard2_Pipe(s32 packet, s32 card, void *draw) {
     s32 i;
@@ -2376,6 +2385,7 @@ s32 SzDuel_SetupCard2_Pipe(s32 packet, s32 card, void *draw) {
     }
     return packet;
 }
+#endif
 
 /* Draws a card node. */
 void SzDuel_DrawCard(s32 node) {
@@ -2395,6 +2405,7 @@ void SzDuel_DrawCard(s32 node) {
 #endif
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u8 pad_00[0x48];
     u8 data[0x30];
@@ -2411,7 +2422,9 @@ s32 SzDuel_DrawCard_Pipe(s32 packet, s32 node) {
     return ExSortNode_Pipe(packet, params->data, params->index,
                         params->value, 0, 0);
 }
+#endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct Vertex_001DBD50 {
     f32 x, y, z;
     u8 pad0C[0xC];
@@ -2660,12 +2673,14 @@ int SzDuel_DrawLine_Pipe(int cursor)
     }
     return cursor;
 }
+#endif
 
 typedef union {
     __int128 q[4];
     f32 v[4][4];
 } Points_001DC790;
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     f32 x, y, z;
     u8 padC[0xC];
@@ -2683,6 +2698,7 @@ typedef struct {
     u8 pad000[0x6A0];
     void *textures[1];
 } Gfx_001DC790;
+#endif
 
 extern Points_001DC790 D_00291590;
 extern u8 leaderBaseIcons[]; /* original: gSzDuel_Base */
@@ -2731,6 +2747,7 @@ int dotr_duel_capture_leader_base(unsigned side, const float position[3], uint8_
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the base under side `side`'s leader at `position`, with alpha `alpha` and an outline if `outline`. */
 s32 SzDuel_DrawLeaderBase_Pipe(s32 out, s32 side, f32 *position, s32 baseAlpha, s32 outline) {
     s16 *type;
@@ -2850,3 +2867,4 @@ s32 SzDuel_DrawLeaderBase_Pipe(s32 out, s32 side, f32 *position, s32 baseAlpha, 
     }
     return out;
 }
+#endif

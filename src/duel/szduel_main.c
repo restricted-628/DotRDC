@@ -431,6 +431,7 @@ void SzDuel_Term(void) {
     } while (unit < 0xB);
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel board into `packet` if the stage model is shown. */
 s32 SzDuel_DrawStage_Pipe(s32 packet) {
     if (SzModel_GetDrawFlag(0) != 0) {
@@ -438,6 +439,7 @@ s32 SzDuel_DrawStage_Pipe(s32 packet) {
     }
     return packet;
 }
+#endif
 
 typedef struct Color_001AE5F0 {
     u8 r, g, b, a;
@@ -738,6 +740,7 @@ int dotr_duel_capture_practice_stage(dotr_field_placement_t *out, size_t capacit
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel board: its squares and their colours, the movable-square highlights and the box cursor. */
 s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     extern s32 SzDuel_DrawBoxCursor_Pipe();
@@ -1003,6 +1006,7 @@ s32 lSzDuel_DrawStage_Pipe(s32 packet) {
 void SzDuel_DrawStageAfter(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawStageAfter_Pipe(RhBase_GetVifPacketArea()));
 }
+#endif
 
 typedef struct {
     f32 x;
@@ -1012,6 +1016,7 @@ typedef struct {
 } Vec4_001AEEB0;
 
 extern Vec4_001AEEB0 D_00291120;
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 #pragma opt_lifetimes off
 
 /* Draws the two side models mirrored left and right, then the board line. */
@@ -1038,6 +1043,7 @@ s32 SzDuel_DrawStageAfter_Pipe(s32 packet) {
     return SzDuel_DrawLine_Pipe(out);
 }
 #pragma opt_lifetimes reset
+#endif
 
 #ifdef DOTR_DREAMCAST
 int dotr_duel_capture_stage_models(dotr_stage_model_placement_t *out, size_t capacity) {
