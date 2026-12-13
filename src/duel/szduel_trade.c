@@ -893,13 +893,13 @@ unsigned dotr_native_trade_detail_pictures(dotr_native_picture_t pictures[2]) {
     if (!pictures) return 0;
     if(state->amount0 > 0 && state->amount0 <= 320 && duelState.s.trunkCount &&
        state->values0 && state->selection0 < 5 && state->index0 <= 849 &&
-       trade_detail_card(state, 0) < 854 && dotr_native_basic_detail_picture(
-        trade_detail_card(state, 0), state->amount0, 0, &pictures[0]))
+       trade_detail_card(state, 0) < 854 && dotr_native_profile_detail_picture(
+        trade_detail_card(state, 0), state->amount0, 0, 0, &pictures[0]))
         sides |= 1u;
     if(state->amount1 > 0 && state->amount1 <= 320 && duelState.s.deckCount &&
        state->values1 && state->selection1 < 5 && state->index1 <= 849 &&
-       trade_detail_card(state, 1) < 854 && dotr_native_basic_detail_picture(
-        trade_detail_card(state, 1), -state->amount1, 1, &pictures[1]))
+       trade_detail_card(state, 1) < 854 && dotr_native_profile_detail_picture(
+        trade_detail_card(state, 1), -state->amount1, 1, 1, &pictures[1]))
         sides |= 2u;
     return sides;
 }

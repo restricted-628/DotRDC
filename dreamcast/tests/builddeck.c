@@ -10,6 +10,7 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
 #include "dreamcast/pad.h"
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/trade_frame.h"
+#include "dreamcast/gallery_selection.h"
 static unsigned buttons[2]={DOTR_KEY_START|DOTR_KEY_UP,0};
 static int pending_files, since_reincarnation=5;
 s32 SzFile_InqRequestEx(void) { return pending_files; }
@@ -275,6 +276,29 @@ int main(void) {
     expect(!dotr_trade_prompts_capture(&f) && !f.ports[0].shortcuts && f.ports[1].shortcuts);
     SzPad_Term();
     check_trade_packets(&f,expect);
+    /* Both slots point at the same base card; the two saves have unlocked
+       different variants. The display must not change the deck editor. */
+    dotr_native_picture_t panes[2];
+    int base=SzDuel_Xax2New(81);
+    lists[0][853]=lists[1][853]=base;
+    d->scroll=d->scrollTo=320;
+    for(unsigned reverse=0;reverse<2;++reverse) {
+        SzData_SetRoseFlag(reverse);
+        d->player=reverse;
+        d->sort3=d->sort4=0;
+        ((u8 *)SzData_GetData(0))[0xfe90+9]=1;
+        ((u8 *)SzData_GetData(1))[0xfe90+9]=2;
+        expect(dotr_native_trade_detail_pictures(panes)==3);
+        expect(panes[0].row==863 && panes[1].row==864 && d->player==reverse);
+        expect(panes[0].left==157 && panes[1].left==477);
+        d->sort3=1;
+        expect(dotr_native_trade_detail_pictures(panes)==2);
+        ((u8 *)SzData_GetData(1))[0xfe90+9]=255;
+        expect(dotr_native_trade_detail_pictures(panes)==2 && panes[1].row==base);
+        d->sort3=0;
+        expect(dotr_native_basic_detail_picture(base,0,0,panes) &&
+               panes[0].row==(reverse ? base : 863));
+    }
     d->pstate[0]=4;
     d->unkC98=10;
     d->pstate[3]=2;

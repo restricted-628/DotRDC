@@ -2848,10 +2848,15 @@ static s32 detail_picture_row(s32 player, s32 card) {
 
 int dotr_native_basic_detail_picture(int card, int left, unsigned side,
                                      dotr_native_picture_t *picture) {
-    if(!picture || side > 1 || duelState.b[0xcbc + side] || card < 0 ||
+    return dotr_native_profile_detail_picture(card, left, side, DeckBuildingSide, picture);
+}
+
+int dotr_native_profile_detail_picture(int card, int left, unsigned side,
+                                      unsigned player, dotr_native_picture_t *picture) {
+    if(!picture || player > 1 || side > 1 || duelState.b[0xcbc + side] || card < 0 ||
        (card != 0x29f && !SzDuel_GetCardConstInfo(card)))
         return 0;
-    const s32 row = detail_picture_row(DeckBuildingSide, card);
+    const s32 row = detail_picture_row(player, card);
     *picture = (dotr_native_picture_t){
         .row = (uint16_t)row,
         .extent = 128,

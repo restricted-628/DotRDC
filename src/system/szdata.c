@@ -1573,7 +1573,15 @@ s32 SzData_ExchSpecial(s32 player, s32 card) {
             if (resolved == card) {
                 replacement = state->replacements[i];
                 if (replacement != 0) {
+#ifdef DOTR_DREAMCAST
+                    /* A save byte selects one of at most two alternate rows.
+                     * A corrupt counter must not index the next record. */
+                    if (replacement > (entry->card >> 14) || replacement > 2)
+                        return card;
+                    card = replacement == 1 ? entry->field_2 : entry->field_4;
+#else
                     card = (&specialCards[i].card)[replacement];
+#endif
                 }
                 break;
             }
