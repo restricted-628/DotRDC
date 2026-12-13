@@ -8,6 +8,8 @@
 extern u8 g[] __asm__("_gameState");
 static unsigned checks, failures, first_line, jobs, titles, openings, decks, campaigns;
 static int native, selected;
+static int entry, claims, legacy_stones;
+extern u8 record[] __asm__("_campaignState");
 static int active, busy, pending, retries, polls, resumed, modules, music;
 _Alignas(32) u8 dotr_campaign_work[0x10000];
 static const int *expected;
@@ -26,7 +28,14 @@ void Taku_Camp_Data_Init(void) { ++campaigns; }
 void Taku_Screen_Init(void) {}
 void func_00195108(void *p,s32 bytes) { __builtin_memset(p,0,bytes); }
 void dotr_campaign_opening_request_narration(void) { CHECK(selected); }
-int dotr_campaign_opening_mode_begin(void) { return selected; }
+int dotr_campaign_opening_mode_begin(void) { claims+=selected; return selected; }
+s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
+    if(group==3 && set==4 && !force)
+        ++legacy_stones;
+    else
+        CHECK(group==5 && set==3 && force==1);
+    return 1;
+}
 int dotr_campaign_opening_mode_poll(void) { CHECK(!pending); ++polls; return 0; }
 int dotr_text_retire_opening_pictures(void) {
     ++retries;
@@ -43,7 +52,7 @@ s32 SzEffect_LoadModule(s32 kind,s32 card,s32 mode,void *arg) {
     return 1;
 }
 s32 SzSound_PlayBGM(s32 id,s32 mode) {
-    CHECK((id==24 && !mode) || (id==25 && mode==1));
+    CHECK((id==24 && mode==(entry!=0)) || (id==25 && mode==1));
     music=id;
     return 1;
 }
@@ -60,6 +69,7 @@ static void enter(int mode, int previous, const int *sets) {
     g[0x21e]=previous;
     g[0x21f]=g[0x1f1]=mode;
     if(mode==10) SzGame_SetMenuNum(10,1); /* skip the blocking movie */
+    if(mode==11) SzGame_SetMenuNum(11,entry);
     expected=sets;
     SzGame_ModeInit(mode);
     CHECK(!*expected);
@@ -103,5 +113,21 @@ int main(void) {
     enter(36,-1,boot);
     enter(10,36,title);
     CHECK(jobs==2 && titles==1 && openings==2 && campaigns==4);
+    const int direct[]={3,60,10,40,50}, tick[]={10040,10050,10070,11000,12000};
+    const int fallback[]={11,16,13,14,5,0};
+    native=1;
+    for(unsigned i=0;i<5;++i) {
+        entry=direct[i];
+        for(selected=1;selected>=0;--selected) {
+            const int old_claims=claims, old_merges=legacy_stones;
+            const unsigned old_openings=openings;
+            music=0;
+            enter(11,6,selected?none:fallback);
+            CHECK(claims==old_claims+selected && legacy_stones==old_merges+!selected);
+            CHECK(openings==old_openings+selected);
+            CHECK(*(s16 *)(record+0xc2)==tick[i] && record[0]==(entry==50));
+            CHECK(music==(entry==60 || entry==10?25:24));
+        }
+    }
     return viewer_transition_result();
 }

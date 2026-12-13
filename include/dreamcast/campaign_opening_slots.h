@@ -5,7 +5,7 @@
 
 enum { DOTR_OPENING_STONE_SLOTS = 8 };
 
-/* Called only by the stock TkCamp_Init(0) owner. Run the original group
+/* Called by the selected group 3/set 4 scene owner. Run the original group
  * housekeeping and bookings, then begin the named native asset request.
  * Returns the begin result. A claimed request has no other file owner. */
 int dotr_szmodel_opening_request(int (*begin)(void *context), void *context);

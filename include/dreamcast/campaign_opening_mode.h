@@ -12,6 +12,20 @@ int dotr_campaign_opening_mode_install(const struct dotr_campaign_stone_mode *mo
 int dotr_campaign_opening_mode_selected(void);
 void dotr_campaign_opening_request_narration(void);
 
+/* Direct starts in the same stone scene. Map and ending entries have
+ * different model sets. Only the full starter renderer owns both exits. */
+static inline int dotr_campaign_direct_stones(int entry) {
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    switch(entry) {
+    case 3: case 10: case 40: case 50: case 60:
+        return dotr_campaign_opening_mode_selected();
+    }
+#else
+    (void)entry;
+#endif
+    return 0;
+}
+
 /* The init call returns 1 for a native claim and 0 for the ordinary reader.
  * Negative values are terminal. The phase-3 poll returns -EAGAIN pending. */
 int dotr_campaign_opening_mode_begin(void);

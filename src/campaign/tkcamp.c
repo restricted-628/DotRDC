@@ -125,6 +125,15 @@ static void load_opening_stones(void) {
     if (!status)
         SzModel_LoadMerge(3, 4, 0);
 }
+
+static void load_direct_stones(int entry) {
+    if (dotr_campaign_direct_stones(entry))
+        load_opening_stones();
+    else
+        SzModel_LoadMerge(3, 4, 0);
+}
+#else
+#define load_direct_stones(entry) SzModel_LoadMerge(3, 4, 0)
 #endif
 
 /* Starts the campaign map (`mode` says from where): loads its models, places the castles, the leaders and the
@@ -364,7 +373,7 @@ void TkCamp_Init(int mode)
         }
         break;
     case 3:
-        SzModel_LoadMerge(3, 4, 0);
+        load_direct_stones(mode);
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;
@@ -403,7 +412,7 @@ void TkCamp_Init(int mode)
         func_00217980_b(38, 1);
         break;
     case 40:
-        SzModel_LoadMerge(3, 4, 0);
+        load_direct_stones(mode);
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;
@@ -414,7 +423,7 @@ void TkCamp_Init(int mode)
         func_00217980_b(24, 1);
         break;
     case 50:
-        SzModel_LoadMerge(3, 4, 0);
+        load_direct_stones(mode);
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 1;
         board->done0 = 0;
@@ -433,7 +442,7 @@ void TkCamp_Init(int mode)
             p->deckChoices[k] = (D_00299CE0_21c510[w->startingDeckSet] >> (k * 5)) & 0x1f;
             p->deckChoiceCards[k] = D_00299D00_21c510[p->deckChoices[k]].id & 0x3ff;
         }
-        SzModel_LoadMerge(3, 4, 0);
+        load_direct_stones(mode);
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;
@@ -452,7 +461,7 @@ void TkCamp_Init(int mode)
             p->deckChoices[k] = (D_00299CE0_21c510[w->startingDeckSet] >> (k * 5)) & 0x1f;
             p->deckChoiceCards[k] = D_00299D00_21c510[p->deckChoices[k]].id & 0x3ff;
         }
-        SzModel_LoadMerge(3, 4, 0);
+        load_direct_stones(mode);
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;
@@ -468,6 +477,7 @@ void TkCamp_Init(int mode)
 }
 #undef DOTR_CAMP_ENTRY_MODULES
 #undef DOTR_CAMP_ENTRY_CLEAR_SEEN
+#undef load_direct_stones
 
 typedef struct Buffer_0021D480 {
     u32 data[0x3FE8];

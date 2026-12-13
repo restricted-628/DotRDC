@@ -1015,6 +1015,7 @@ extern Tail_001A87C0 CurrentInputMenu;
 static int native_practice_requested;
 static int native_practice_init;
 static bool native_practice_return_loading;
+static bool native_direct_stone_loading;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
 static bool opening_pictures_pending;
 
@@ -1295,6 +1296,7 @@ void SzGame_SetMode(int mode, int depthChange)
 #ifdef DOTR_DREAMCAST
     native_practice_requested = 0;
     native_practice_return_loading = false;
+    native_direct_stone_loading = false;
 #endif
     state->field_222 += depthChange;
     state->bytes_1f1[state->field_222] = mode;
@@ -1610,9 +1612,12 @@ void SzGame_ModeInit(int index)
         D_00317250_1a8db0.menu_nums[29] = 3;
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         const int previous = SzGame_GetMode(-1);
-        const bool native_opening =
-            ((previous == 10 && state->menu_nums[index] == 0) ||
-             (previous == 1 && native_practice_return_loading)) && dotr_campaign_opening_mode_selected();
+        /* TkCamp_Init changes the menu number to 1; latch the actual
+         * incoming entry for the duration of the loading screen. */
+        native_direct_stone_loading = dotr_campaign_direct_stones(state->menu_nums[index]);
+        const bool native_opening = native_direct_stone_loading ||
+            (((previous == 10 && state->menu_nums[index] == 0) ||
+              (previous == 1 && native_practice_return_loading)) && dotr_campaign_opening_mode_selected());
         opening_pictures_pending = false;
         if (native_opening) {
             /* Stone, face, card and window media are supplied by the
@@ -2012,7 +2017,7 @@ static int loading_snapshot(dotr_loading_layer_t *layer) {
 
 int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     const int current = SzGame_GetMode(1), previous = SzGame_GetMode(-1);
-    const bool opening = current == 11 && (previous == 10 ||
+    const bool opening = current == 11 && (previous == 10 || native_direct_stone_loading ||
                          (previous == 1 && native_practice_return_loading));
     const bool practice =
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
