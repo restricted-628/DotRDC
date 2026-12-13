@@ -59,21 +59,69 @@ static int failure(actor_state_t *state, int status) {
     return state->failure;
 }
 
+static const dotr_practice_actor_plan_t *actor_plan(unsigned slot, unsigned kind,
+                                                   unsigned xax, unsigned physical_id) {
+    const bool ordinary = kind == 4 && slot >= DOTR_ACTOR_FIRST_UNIT_SLOT && slot < DOTR_ACTOR_FIRST_LEADER_SLOT;
+    const bool leader = kind == 5 && slot >= DOTR_ACTOR_FIRST_LEADER_SLOT && slot < DOTR_ACTOR_SLOT_LIMIT;
+    if(!ordinary && !leader)
+        return NULL;
+    /* Both roles bind the same MONSTER model. Prefer the authored leader
+       entry when present; the actual side belongs to the view, not the plan. */
+    const dotr_practice_actor_plan_t *shared = NULL;
+    for(size_t i = 0; i < sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans); ++i) {
+        const dotr_practice_actor_plan_t *candidate = &dotr_actor_plans[i];
+        if(candidate->xax != xax || candidate->physical_id != physical_id)
+            continue;
+        if(candidate->kind == kind)
+            return candidate;
+        if(leader && candidate->kind == 4)
+            shared = candidate;
+    }
+    return shared;
+}
+
+static bool uses_static_extent(const dotr_practice_actor_plan_t *plan, unsigned extent) {
+    for(unsigned i = 0; i < plan->surface_count; ++i) {
+        if(plan->surface[i].extent == extent && (!plan->animation || i != plan->animation->surface))
+            return true;
+    }
+    return false;
+}
+
+const dotr_practice_palette_t *dotr_practice_actor_select_palette(
+        const dotr_practice_actor_slot_t *left, const dotr_practice_actor_slot_t *right,
+        const dotr_practice_palette_t *profiles, size_t count) {
+    if(!left || !right || !left->state || !right->state || !profiles)
+        return NULL;
+    const dotr_practice_actor_plan_t *plans[] = {left->state->view.plan, right->state->view.plan};
+    const dotr_practice_palette_t *best = NULL;
+    size_t best_bytes = 0;
+    for(size_t i = 0; i < count; ++i) {
+        const dotr_practice_palette_t *p = &profiles[i];
+        if(p->leaders[0] == plans[0]->physical_id && p->leaders[1] == plans[1]->physical_id)
+            return p;
+        /* Each indexed extent saves one byte per texel. Count shared bases
+           once. Other static surfaces retain their original ARGB1555 data. */
+        size_t bytes = 0;
+        for(size_t j = 0; j < p->count; ++j) {
+            unsigned extent = p->actors[j].extent;
+            if(uses_static_extent(plans[0], extent) || uses_static_extent(plans[1], extent))
+                bytes += p->actors[j].indices.logical_bytes;
+        }
+        if(!best || bytes > best_bytes) {
+            best = p;
+            best_bytes = bytes;
+        }
+    }
+    return best;
+}
+
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned slot, unsigned kind,
                                    unsigned xax, unsigned physical_id, uint32_t medium,
                                    dotr_model_verify_t verify) {
     if(!owner || !medium || !verify)
         return -EINVAL;
-    const bool ordinary = kind == 4 && slot >= DOTR_ACTOR_FIRST_UNIT_SLOT && slot < DOTR_ACTOR_FIRST_LEADER_SLOT;
-    const dotr_practice_actor_plan_t *plan = NULL;
-    for(size_t i = 0; i < sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans); ++i) {
-        const dotr_practice_actor_plan_t *candidate = &dotr_actor_plans[i];
-        if((ordinary || candidate->slot == slot) && candidate->kind == kind &&
-           candidate->xax == xax && candidate->physical_id == physical_id) {
-            plan = candidate;
-            break;
-        }
-    }
+    const dotr_practice_actor_plan_t *plan = actor_plan(slot, kind, xax, physical_id);
     if(!plan)
         return -ENOENT;
     if(owner->state) {

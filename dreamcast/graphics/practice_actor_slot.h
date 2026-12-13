@@ -21,12 +21,17 @@ typedef struct {
     uint32_t sequence;
 } dotr_practice_actor_slot_t;
 
-/* Keep the zero-initialized owner on the game thread. Only the exact
- * selected slot, kind, XAX and physical ID may claim a request.
+/* Keep the zero-initialized owner on the game thread. Units use slots
+ * 20-29; either leader can reuse a verified unit's exact XAX/physical pair.
  * An unenrolled request returns -ENOENT before starting I/O. */
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned slot, unsigned kind,
                                    unsigned xax, unsigned physical_id, uint32_t medium,
                                    dotr_model_verify_t verify);
+
+/* Select once after both leader admissions, before the first surface read. */
+const dotr_practice_palette_t *dotr_practice_actor_select_palette(
+    const dotr_practice_actor_slot_t *left, const dotr_practice_actor_slot_t *right,
+    const dotr_practice_palette_t *profiles, size_t count);
 
 /* Poll outside SzFile's callback and service SzFile separately. Success
  * means the CPU spans and initial surfaces are fully verified and ready.

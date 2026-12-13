@@ -229,6 +229,70 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
 }
 
 __attribute__((noinline)) void palette_result(void) { __asm__ volatile(""); }
+static unsigned next_state;
+void *aligned_alloc(size_t alignment, size_t bytes) {
+    CHECK(alignment == _Alignof(actor_state_t) && bytes == sizeof(actor_state_t));
+    CHECK(next_state < 2);
+    return next_state < 2 ? &actors[next_state++] : NULL;
+}
+
+static int no_read(const void *data, size_t n, const uint8_t digest[32]) {
+    (void)data; (void)n; (void)digest;
+    CHECK(0);
+    return -EIO;
+}
+
+static void roster(void) {
+    const dotr_practice_actor_plan_t *unique[sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans)];
+    unsigned count = 0, lessons = 0;
+    for(unsigned i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i) {
+        const dotr_practice_actor_plan_t *p = dotr_actor_plans+i;
+        const dotr_practice_actor_plan_t *leader = actor_plan(30,5,p->xax,p->physical_id);
+        CHECK(leader && leader == actor_plan(31,5,p->xax,p->physical_id));
+        CHECK(leader && leader->xax == p->xax && leader->physical_id == p->physical_id);
+        if(p->kind == 5)
+            CHECK(leader == p);
+        else
+            CHECK(actor_plan(20,4,p->xax,p->physical_id) == p);
+        CHECK(!actor_plan(29,5,p->xax,p->physical_id) && !actor_plan(32,5,p->xax,p->physical_id));
+        CHECK(!actor_plan(30,4,p->xax,p->physical_id) && !actor_plan(30,5,p->xax,999));
+        CHECK(!actor_plan(31,5,999,p->physical_id));
+        unsigned k = 0;
+        while(k < count && unique[k] != leader) ++k;
+        if(k == count && leader) unique[count++] = leader;
+    }
+    CHECK(count == 27);
+    for(unsigned i = 0; i < count; ++i) {
+        for(unsigned j = 0; j < count; ++j) {
+            dotr_practice_actor_slot_t slots[2] = {0};
+            next_state = 0;
+            for(unsigned side = 0; side < 2; ++side) {
+                const dotr_practice_actor_plan_t *p = unique[side ? j : i];
+                CHECK(!dotr_practice_actor_slot_begin(slots+side,30+side,5,p->xax,p->physical_id,1,no_read));
+                CHECK(actors[side].view.plan == p && actors[side].view.slot == 30+side);
+            }
+            const dotr_practice_palette_t *profile =
+                dotr_practice_actor_select_palette(slots,slots+1,practice_profiles,3);
+            CHECK(profile && profile->hud && profile->pair_count == 4);
+            /* A side swap must retain the indexed coverage of the pair.
+               Both copies of physical 21 also prefer its indexed base. */
+            if(unique[i]->physical_id == 21 &&
+               (unique[j]->physical_id == 60 || unique[j]->physical_id == 21))
+                CHECK(profile == practice_profiles+2);
+            for(unsigned k = 0; k < 3; ++k) {
+                if(practice_profiles[k].leaders[0] == unique[i]->physical_id &&
+                   practice_profiles[k].leaders[1] == unique[j]->physical_id) {
+                    CHECK(profile == practice_profiles+k);
+                    ++lessons;
+                }
+            }
+            CHECK(!dotr_practice_actor_slot_close(slots) && !slots[0].state);
+            CHECK(!dotr_practice_actor_slot_close(slots+1) && !slots[1].state);
+        }
+    }
+    CHECK(lessons == 3);
+}
+
 int main(void) {
     run(NULL);
     for(unsigned i = 0; i < 3; i++)
@@ -243,6 +307,7 @@ int main(void) {
         if(dotr_actor_plans[i].animation)
             animate(&dotr_actor_plans[i]);
     CHECK(transfers == 23 && released == 33);
+    roster();
     palette_result();
     return errors != 0;
 }

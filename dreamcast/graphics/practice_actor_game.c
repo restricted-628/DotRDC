@@ -19,7 +19,7 @@ static struct {
     pvr_poly_cxt_t base;
     dotr_model_verify_t verify;
     const dotr_practice_palette_t *palette;
-    int physical[DOTR_PRACTICE_LEADER_COUNT];
+    int physical[DOTR_PRACTICE_LEADER_COUNT], leader_xax[DOTR_PRACTICE_LEADER_COUNT];
     uint32_t medium;
     unsigned ready;
     int failure;
@@ -45,9 +45,8 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
         return board.failure;
     if(board.closing)
         return -EBUSY;
-    if(i < DOTR_PRACTICE_LEADER_COUNT &&
-       ((board.active[i] && board.physical[i] != physical) ||
-        (board.palette && board.palette->leaders[i] != physical)))
+    if(i < DOTR_PRACTICE_LEADER_COUNT && (board.active[i] || board.palette) &&
+       (board.physical[i] != physical || board.leader_xax[i] != xax))
         return board.failure = -ESTALE;
     const unsigned bit = 1u << i;
     if(board.active[i])
@@ -64,8 +63,10 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
         return board.failure = result == -ENOENT ? -ENODATA : result;
     }
     board.active[i] = entry;
-    if(i < DOTR_PRACTICE_LEADER_COUNT)
+    if(i < DOTR_PRACTICE_LEADER_COUNT) {
         board.physical[i] = physical;
+        board.leader_xax[i] = xax;
+    }
     return 0;
 }
 
@@ -138,13 +139,8 @@ int dotr_practice_actor_game_poll(uint32_t medium) {
     if(!board.palette && board.medium && !board.closing && !board.failure && medium == board.medium) {
         if(!board.active[0] || !board.active[1])
             return -EAGAIN;
-        for(size_t i = 0; i < sizeof(practice_profiles)/sizeof(*practice_profiles); ++i) {
-            const dotr_practice_palette_t *profile = &practice_profiles[i];
-            if(profile->leaders[0] == board.physical[0] && profile->leaders[1] == board.physical[1]) {
-                board.palette = profile;
-                break;
-            }
-        }
+        board.palette = dotr_practice_actor_select_palette(&board.active[0]->assets,
+            &board.active[1]->assets, practice_profiles, sizeof(practice_profiles)/sizeof(*practice_profiles));
         if(!board.palette)
             return board.failure = -ENODATA;
     }

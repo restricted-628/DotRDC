@@ -16,8 +16,8 @@ typedef struct {
     dotr_model_extent_t images;
 } dotr_actor_pair_t;
 
-/* One immutable assignment per pair of physical leaders. The HUD owns
- * the two global banks on behalf of the actors until the last replay. */
+/* Leaders identify the preferred lesson pairing, not a binding restriction.
+ * The HUD holds both global banks for the selected extents until last replay. */
 typedef struct dotr_practice_palette {
     int16_t leaders[2];
     unsigned pack_bytes;
