@@ -8,10 +8,10 @@ enum { CLOSED, TILES, BACKDROP, TEXTURE, GEOMETRY, READY };
 
 static int cpu_extent(dotr_title_media_t *o,const char *path,size_t file_bytes,
                       const dotr_model_extent_t *extent,dotr_model_verify_t verify,
-                      const void **data,size_t *bytes) {
+                      void *target,size_t capacity,const void **data,size_t *bytes) {
     if(!o->reader.destination) {
         const int status=dotr_model_begin(&o->reader,path,file_bytes,extent,
-            o->staging,sizeof(o->staging),verify,&o->read_generation);
+            target,capacity,verify,&o->read_generation);
         if(status<0) return status;
     }
     const int status=dotr_model_poll(&o->reader,o->read_generation);
@@ -28,28 +28,29 @@ static int poll_tiles(dotr_title_media_t *o,dotr_model_verify_t verify) {
     const dotr_title_chunk_t *chunk=&title_chunks[o->next_chunk];
     const size_t bytes=chunk->extent.logical_bytes;
     int status;
-    if(!chunk->member) {
-        const void *data;
-        size_t length;
-        status=cpu_extent(o,title_package_path,title_package_bytes,&chunk->extent,verify,&data,&length);
-        if(status<0) return status;
-        status=dotr_title_assets_write(&o->assets,o->generation,o->medium,0,0,data,length);
-        status=release_cpu(o,status);
-    } else if(!o->direct.request) {
+    if(o->direct.request) {
+        status=dotr_ready_texture_poll(&o->direct,&chunk->extent);
+    } else {
         void *target;
         size_t capacity;
         status=dotr_title_assets_target(&o->assets,o->generation,o->medium,chunk->member,
             chunk->destination_offset,bytes,&target,&capacity);
         if(status<0) return status;
-        status=dotr_ready_texture_begin(&o->direct,"/cd/UI/TITLE.PVR",title_package_bytes,
-                                        &chunk->extent,target,capacity);
-        return !status || status==-EBUSY ? -EAGAIN : status;
-    } else {
-        status=dotr_ready_texture_poll(&o->direct,&chunk->extent);
-        if(!status)
-            status=dotr_title_assets_received(&o->assets,o->generation,o->medium,chunk->member,
-                                               chunk->destination_offset,bytes);
+        if(chunk->member) {
+            status=dotr_ready_texture_begin(&o->direct,"/cd/UI/TITLE.PVR",title_package_bytes,
+                                             &chunk->extent,target,capacity);
+            return !status || status==-EBUSY ? -EAGAIN : status;
+        }
+        const void *data;
+        size_t length;
+        status=cpu_extent(o,title_package_path,title_package_bytes,&chunk->extent,verify,
+                          target,capacity,&data,&length);
+        if(status<0) return status;
+        status=release_cpu(o,data==target && length==bytes ? 0 : -EIO);
     }
+    if(!status)
+        status=dotr_title_assets_received(&o->assets,o->generation,o->medium,chunk->member,
+                                           chunk->destination_offset,bytes);
     if(status<0) return status;
     return ++o->next_chunk < sizeof(title_chunks)/sizeof(*title_chunks) ? -EAGAIN : 0;
 }
@@ -71,8 +72,10 @@ static int poll_rose_texture(dotr_title_media_t *o) {
 static int poll_rose_geometry(dotr_title_media_t *o,dotr_model_verify_t verify) {
     const void *data;
     size_t bytes;
+    /* The pair copies the mesh and releases its loan before the first RTT
+     * resolve can use the aligned sample buffer. */
     int status=cpu_extent(o,"MODEL/TROSES.BIN",model_package_bytes,&model_members[2].extent,
-                          verify,&data,&bytes);
+                          verify,o->roses.samples,sizeof(o->roses.samples),&data,&bytes);
     if(status<0) return status;
     status=release_cpu(o,dotr_rose_pair_open(&o->pair,data,bytes));
     if(status<0) return status;

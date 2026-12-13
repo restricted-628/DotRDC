@@ -7,7 +7,7 @@
 #include "vram_read.h"
 
 /* The scene thread owns this object and supplies the current media sequence.
- * Only the title palette and rose mesh borrow the CPU staging span. */
+ * Only the title palette and rose mesh require CPU reads. */
 typedef struct {
     dotr_title_assets_t assets;
     dotr_model_reader_t reader;
@@ -15,7 +15,6 @@ typedef struct {
     dotr_rose_pair_t pair;
     dotr_rose_layers_t roses;
     pvr_txr_surface_t texture;
-    _Alignas(32) uint8_t staging[DOTR_MODEL_SECTOR_BYTES];
     uint64_t generation;
     uint32_t medium, read_generation;
     unsigned phase, next_chunk;

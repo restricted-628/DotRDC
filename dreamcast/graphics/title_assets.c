@@ -1,9 +1,8 @@
 #include "title_assets.h"
 
 #include <errno.h>
-#include <string.h>
 
-enum { CLOSED, LOADING, READY, PINNED, SUBMITTED, FAILED };
+enum { CLOSED, LOADING, READY, PINNED, SUBMITTED };
 static const uint16_t sizes[DOTR_TITLE_SURFACES][2] = {
     {512,256}, {128,256}, {512,128}, {128,128}, {512,64}, {128,64}, {256,256}
 };
@@ -55,7 +54,12 @@ int dotr_title_assets_target(dotr_title_assets_t *owner,uint64_t generation,uint
     size_t length;
     int status=check_slice(owner,generation,medium,member,offset,bytes,&length);
     if(status<0) return status;
-    if(!member || !target || !capacity) return -EINVAL;
+    if(!target || !capacity) return -EINVAL;
+    if(!member) {
+        *target=owner->palette;
+        *capacity=sizeof(owner->palette);
+        return 0;
+    }
     pvr_txr_surface_t *surface=&owner->surfaces[member-1];
     if(!surface->vram) {
         if(offset) return -ENODATA;
@@ -74,36 +78,7 @@ int dotr_title_assets_received(dotr_title_assets_t *owner,uint64_t generation,ui
     size_t length;
     const int status=check_slice(owner,generation,medium,member,offset,bytes,&length);
     if(status<0) return status;
-    if(!member || !owner->surfaces[member-1].vram) return -EINVAL;
-    receive(owner,bytes,length);
-    return 0;
-}
-
-int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
-                            uint32_t current_medium, unsigned member, size_t member_offset,
-                            const void *data, size_t bytes) {
-    size_t length;
-    int status=check_slice(owner,generation,current_medium,member,member_offset,bytes,&length);
-    if(status < 0) return status;
-    if(!data || ((uintptr_t)data & 31u))
-        return -EINVAL;
-    if(!member) {
-        memcpy(owner->palette, data, bytes);
-    } else {
-        pvr_txr_surface_t *surface = &owner->surfaces[member-1];
-        if(!member_offset && pvr_txr_surface_alloc(surface, sizes[member-1][0], sizes[member-1][1],
-                PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0) {
-            owner->state = FAILED;
-            return device_error();
-        }
-        int result = pvr_txr_surface_upload_part(surface, member_offset, data, bytes,
-                                                 PVR_TXR_TRANSFER_DMA);
-        if(result < 0) status = device_error();
-        if(status < 0) {
-            owner->state = FAILED;
-            return status;
-        }
-    }
+    if(member && !owner->surfaces[member-1].vram) return -EINVAL;
     receive(owner,bytes,length);
     return 0;
 }

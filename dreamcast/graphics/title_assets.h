@@ -5,8 +5,8 @@
 
 enum { DOTR_TITLE_SURFACES = 7 };
 typedef struct {
+    _Alignas(32) uint32_t palette[512];
     pvr_txr_surface_t surfaces[DOTR_TITLE_SURFACES];
-    uint32_t palette[512];
     pvr_render_ticket_t ticket;
     uint64_t generation;
     uint32_t medium;
@@ -18,13 +18,9 @@ typedef struct {
  * banks and compatible global ARGB8888 mode before committing. */
 int dotr_title_assets_begin(dotr_title_assets_t *owner, uint32_t medium,
                             unsigned first_bank, uint64_t *generation);
-/* Supply one verified sector-aligned range in manifest order. The call returns
- * after the blocking texture DMA (or CPU-side palette copy); no source loan escapes. */
-int dotr_title_assets_write(dotr_title_assets_t *owner, uint64_t generation,
-                            uint32_t current_medium, unsigned member, size_t member_offset,
-                            const void *verified_data, size_t bytes);
-/* Reserve the next unsampled texture slice. Mark it received only after
- * the matching direct request retires and verifies. Member zero is a CLUT. */
+/* Member zero targets the retained CPU palette used by the menu pulse.
+ * Every other member targets unsampled VRAM. Mark a slice received only
+ * after the matching request retires and verifies. */
 int dotr_title_assets_target(dotr_title_assets_t *owner, uint64_t generation,
                              uint32_t medium, unsigned member, size_t offset,
                              size_t bytes, void **target, size_t *capacity);
