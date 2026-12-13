@@ -1,0 +1,75 @@
+"""SH-4 viewer loader test. Embed only the local authenticated member slices."""
+from pathlib import Path
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "dreamcast"))
+from storage.tools.bind_afs_recipes import EXTENT, generate
+
+
+def run(sdk, practice, cc):
+    (ROOT / "build/dreamcast").mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix="viewer-direct-", dir=ROOT / "build/dreamcast"))
+    print(out, flush=True)
+    archive = practice / "files/DATA/MONSTER.AFS"
+    shutil.copyfile(practice / "headers/practice_actor_plan.inc", out / "practice_actor_plan.inc")
+    generate(ROOT, out, {"DATA/MONSTER.AFS": archive})
+    table = (ROOT / "dreamcast/storage/monster_viewer_ranges.inc").read_text()
+    rows = [(int(m[1]), int(m[3])) for m in EXTENT.finditer(table)]
+    if len(rows) != 11:
+        raise ValueError("unexpected viewer recipe")
+    with archive.open("rb") as stream:
+        if stream.read(4) != b"AFS\0":
+            raise ValueError("not AFS")
+        count = int.from_bytes(stream.read(4), "little")
+    rows.insert(0, (0, (16 + 8 * count + 2047) & ~2047))
+    asm = [".section .rodata", ".balign 32", ".global _samples", "_samples:"]
+    lines = ["static const struct slice { unsigned off, bytes, pos; } slices[] = {"]
+    pos = 0
+    for off, size in rows:
+        asm.append(f'.incbin "DATA/MONSTER.AFS", {off}, {size}')
+        lines.append(f"    {{{off}, {size}, {pos}}},")
+        pos += size
+    (out / "samples.S").write_text("\n".join(asm) + "\n")
+    (out / "samples.inc").write_text("\n".join(lines + ["};"]) + "\n")
+    dc = sdk / "kernel/arch/dreamcast"
+    afs = sdk / "addons/libkosdec/libAFS"
+    sha = sdk / "addons/libkosoverlay"
+    includes = [out, out / "afs-recipes", "include", "dreamcast/storage", "dreamcast/graphics",
+                sdk / "include", sdk / "addons/include", dc / "include", afs / "include", sha]
+    cmd = [cc, "-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
+           "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
+           "-D_arch_dreamcast", "-DDOTR_DATA_AFS", "-DDOTR_AFS_VIEWER_RECIPE",
+           "-Wa,-I" + str(practice / "files"), *["-I" + str(d) for d in includes],
+           "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
+           "-Wl,--wrap=aligned_alloc,--wrap=malloc,--wrap=free",
+           out / "samples.S", "dreamcast/tests/viewer_direct.c", "dreamcast/graphics/viewer_slot.c",
+           *[f"dreamcast/storage/{x}.c" for x in ("monster_viewer", "model_range",
+                                                  "data_afs", "archive_directory")],
+           sha / "sha256.c", afs / "src/afs.c", dc / "hardware/pvr/pvr_texture.c",
+           dc / "hardware/pvr/pvr_texture_layout.c", "-lc", "-lgcc", "-o", out / "test.elf"]
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    result = subprocess.run([cc[:-3]+"gdb", "-nx", "-q", "-batch", out / "test.elf",
+        "-ex", "set endian little", "-ex", "target sim", "-ex", "load",
+        "-ex", "break *main", "-ex", "break *viewer_result", "-ex", "run",
+        "-ex", "set $r15=0x300000", "-ex", "continue",
+        "-ex", r'printf "checks=%u errors=%u\n",*(unsigned*)&checks,*(unsigned*)&errors'],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True)
+    (out / "check.log").write_text(result.stdout)
+    print(result.stdout.splitlines()[-1])
+    if ("in viewer_result" not in result.stdout or " errors=0\n" not in result.stdout
+            or "checks=0 " in result.stdout):
+        raise SystemExit("viewer test failed; see check.log")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sdk", type=Path)
+    parser.add_argument("practice", type=Path)
+    parser.add_argument("cc", nargs="?", default="sh-elf-gcc")
+    args = parser.parse_args()
+    run(args.sdk.resolve(), args.practice.resolve(), args.cc)

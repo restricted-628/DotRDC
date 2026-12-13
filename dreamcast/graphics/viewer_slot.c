@@ -1,5 +1,5 @@
 #include "viewer_slot.h"
-
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <math.h>
@@ -43,15 +43,17 @@ static int begin_member(dotr_viewer_slot_t *slot) {
                                      slot->destination, bytes, slot->verify, &slot->read_generation);
 }
 
-static int upload_surface(pvr_txr_surface_t *out, const void *data, size_t bytes) {
-    if(bytes != SURFACE_BYTES)
+static int poll_surface(dotr_viewer_slot_t *slot) {
+    uint32_t bytes;
+    const dotr_model_extent_t *extent = dotr_monster_viewer_surface(
+        slot->assets.physical_id, slot->member, &bytes);
+    if(!extent || extent->logical_bytes != SURFACE_BYTES || extent->stored_bytes != SURFACE_BYTES)
         return -EBADMSG;
-    if(pvr_txr_surface_alloc(out, SURFACE_WIDTH, SURFACE_HEIGHT, PVR_TXR_SURFACE_ARGB1555,
-                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+    pvr_txr_surface_t *out = &slot->assets.surface[slot->member - DOTR_VIEWER_CPU_MEMBERS];
+    if(!out->vram && pvr_txr_surface_alloc(out, SURFACE_WIDTH, SURFACE_HEIGHT,
+                    PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
-    int status = pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_DMA) < 0 ?
-                 (errno ? -errno : -EIO) : 0;
-    return status;
+    return dotr_ready_texture_step(&slot->direct, "/cd/DATA/MONSTER.AFS", bytes, extent, out, 0);
 }
 
 /* This sealed MOT0 uses position and rotation only. The cooker writes
@@ -126,6 +128,35 @@ static int release_reader(dotr_viewer_slot_t *slot) {
     return status;
 }
 
+static int poll_cpu(dotr_viewer_slot_t *slot) {
+    if(!slot->read_generation) {
+        int status = begin_member(slot);
+        if(status < 0)
+            return status == -EAGAIN ? -EBUSY : status;
+    }
+    int status = dotr_model_poll(&slot->reader, slot->read_generation);
+    if(status < 0)
+        return status;
+
+    const void *data;
+    size_t bytes;
+    status = dotr_model_acquire(&slot->reader, slot->read_generation, &data, &bytes);
+    if(status < 0)
+        return status;
+    slot->reader_leased = true;
+    status = release_reader(slot);
+    if(status < 0)
+        return status;
+    slot->assets.cpu[slot->member] = (dotr_viewer_cpu_span_t){data, bytes};
+    slot->destination = NULL;
+
+    if(slot->member == DOTR_MONSTER_VIEWER_MOT0)
+        return prepare_idle(&slot->assets);
+    if(slot->member == DOTR_MONSTER_VIEWER_BOUNDS)
+        return prepare_bounds(&slot->assets);
+    return 0;
+}
+
 int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium) {
     if(!slot)
         return -EINVAL;
@@ -138,42 +169,9 @@ int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium) {
     if(slot->phase == READY)
         return 0;
 
-    if(!slot->read_generation) {
-        int status = begin_member(slot);
-        if(status < 0)
-            return fail(slot, status);
-    }
-    int status = dotr_model_poll(&slot->reader, slot->read_generation);
+    int status = slot->member < DOTR_VIEWER_CPU_MEMBERS ? poll_cpu(slot) : poll_surface(slot);
     if(status < 0)
         return status == -EAGAIN ? status : fail(slot, status);
-
-    const void *data;
-    size_t bytes;
-    status = dotr_model_acquire(&slot->reader, slot->read_generation, &data, &bytes);
-    if(status < 0)
-        return fail(slot, status);
-    slot->reader_leased = true;
-
-    const bool surface = slot->member >= DOTR_VIEWER_CPU_MEMBERS;
-    if(surface)
-        status = upload_surface(&slot->assets.surface[slot->member - DOTR_VIEWER_CPU_MEMBERS], data, bytes);
-    int release_status = release_reader(slot);
-    if(release_status < 0)
-        return fail(slot, release_status);
-    if(status < 0)
-        return fail(slot, status);
-    if(surface)
-        free(slot->destination);
-    else
-        slot->assets.cpu[slot->member] = (dotr_viewer_cpu_span_t){data, bytes};
-    slot->destination = NULL;
-
-    if(slot->member == DOTR_MONSTER_VIEWER_MOT0)
-        status = prepare_idle(&slot->assets);
-    if(slot->member == DOTR_MONSTER_VIEWER_BOUNDS)
-        status = prepare_bounds(&slot->assets);
-    if(status < 0)
-        return fail(slot, status);
     if(++slot->member < DOTR_MONSTER_VIEWER_MEMBER_COUNT)
         return -EAGAIN;
     slot->phase = READY;
@@ -242,7 +240,9 @@ int dotr_viewer_slot_close(dotr_viewer_slot_t *slot) {
     if(slot->phase == EMPTY)
         return 0;
     slot->phase = CLOSING;
-    int status = drain_reader(slot);
+    int status = dotr_ready_texture_drain(&slot->direct);
+    if(!status)
+        status = drain_reader(slot);
     if(status < 0)
         return status;
     for(unsigned i = 0; i < DOTR_VIEWER_LEASES; ++i)

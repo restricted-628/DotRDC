@@ -3,6 +3,7 @@
 
 #include <dc/pvr.h>
 #include "monster_viewer.h"
+#include "vram_read.h"
 #include "dreamcast/model_pose.h"
 
 enum {
@@ -33,6 +34,7 @@ typedef struct {
  * Calls are serialized with SzFile on the scene thread, outside its pump. */
 typedef struct {
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
     dotr_viewer_assets_t assets;
     void *destination;
     dotr_model_verify_t verify;
@@ -47,8 +49,9 @@ typedef struct {
  * selection must close the old binding before opening a new one. */
 int dotr_viewer_slot_begin(dotr_viewer_slot_t *slot, unsigned xax, unsigned physical_id,
                            uint32_t medium, dotr_model_verify_t verify);
-/* Return -EAGAIN while acquiring, 0 when all assets are ready, or a terminal
- * error. Pass the current medium on each call. The caller services SzFile. */
+/* CPU data uses SzFile. Four verified surface ranges go straight to final
+ * VRAM. Pass the current medium on each call; service SzFile between polls.
+ * Return -EAGAIN while acquiring, 0 when ready, otherwise a terminal error. */
 int dotr_viewer_slot_poll(dotr_viewer_slot_t *slot, uint32_t medium);
 /* Only asset readiness is published here. The viewer still owns its model
  * accessors and actual draw readiness. A successful acquire grants one view. */

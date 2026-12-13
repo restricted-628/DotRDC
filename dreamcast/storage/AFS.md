@@ -85,3 +85,12 @@ matching render completion. Preserve the authored loading screen, fade and
 independent incoming-scene readiness. A release image must reject all original
 MRG names and cover every live caller, not merely contain the expected AFS
 filenames. Existing loose-asset and legacy controls are not release images.
+
+During an active native Practice scene, group reservations and Compact
+actor claims are exclusive. A declined booking cannot fall through to an
+MRG, PCK or RH0 read. Other duels still need their own retained scene
+owners. The separate viewer recipe covers physical model 0 only: seven
+CPU members and four direct 64 KiB VRAM reads from MONSTER.AFS. Run
+`python3 -B dreamcast/tests/check_viewer_direct.py "$KOS_BASE" <practice-bundle>`
+with SH GCC/GDB on PATH. The simulator controls the drive and PVR; it
+does not prove mode-7 rendering or hardware transfer speed.

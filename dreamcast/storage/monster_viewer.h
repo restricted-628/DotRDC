@@ -27,6 +27,11 @@ size_t dotr_monster_viewer_member_bytes(unsigned physical_id,
  * Use only with the matching verified MOT0 lease. */
 uint32_t dotr_monster_viewer_idle_frames(unsigned physical_id);
 
+/* Only the GPU-ready surface members are eligible for direct reads.
+ * The extent retains its generated AFS reference until resolution. */
+const dotr_model_extent_t *dotr_monster_viewer_surface(unsigned physical_id,
+        dotr_monster_viewer_member_t member, uint32_t *package_bytes);
+
 /* The slot owner supplies the destination and keeps the reader on the SzFile
  * thread. After acquire, release the reader once the owner has consumed or
  * taken custody of the destination. A borrowed range must remain immutable
