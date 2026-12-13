@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/native_scene.h"
+#include "dreamcast/maple_gallery.h"
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
@@ -333,6 +334,16 @@ void Main_LoopProc(void) {
     } else {
         SzGame_SetStabilizer(1);
     }
+#ifdef DOTR_DREAMCAST
+    /* Select after mode dispatch, before sampling for the next game tick.
+     * Neither the interrupt path nor the movie player reads duel state. */
+    const int pad_mode = SzGame_GetMode(1);
+    for(unsigned port=0; port<2; ++port) {
+        int state = pad_mode==8 ? duelState.s.pstate[port] :
+                    pad_mode==6 ? duelState.s.mode : -1;
+        dotr_pad_gallery_select(port,dotr_gallery_context(pad_mode,port,state));
+    }
+#endif
     Main_VSync();
     SzGame_AddFrameCount();
     SzPad_Act();

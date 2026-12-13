@@ -1,12 +1,16 @@
 /* Native game input. KOS owns Maple devices and the completed sample;
  * retain only what game-tick and VBlank callers share. */
 #include "dreamcast/pad.h"
+#include "dreamcast/maple_gallery.h"
 
 typedef struct {
     s32 repeats[16];
     u16 held, previous, pending;
     u8 axes[4], attach_ticks, analog;
     s8 delay, period;
+    dotr_gallery_context_t context;
+    u16 raw, suppressed;
+    u8 start_ticks, claimed;
 } MapleGamePad;
 
 static MapleGamePad pads[2];
@@ -35,6 +39,7 @@ void SzPad_SetParam(s32 port, s8 delay, s64 interval) {
 }
 
 static void reset_sample(MapleGamePad *p) {
+    p->raw = p->suppressed = p->start_ticks = p->claimed = 0;
     p->held = p->previous = p->pending = 0;
     __builtin_memset(p->axes, 128, sizeof(p->axes));
     for (int i = 0; i < 16; ++i) p->repeats[i] = -p->delay;
@@ -61,13 +66,69 @@ void SzPad_Status(void) {
     }
 }
 
+void dotr_pad_gallery_select(int port, dotr_gallery_context_t context) {
+    if((unsigned)port>=2) return;
+    MapleGamePad *p = &pads[port];
+    if(p->context == context) return;
+    /* A chord opening a dialog must not confirm it on the next poll.
+     * Never turn a Start held across a screen change into a tap. */
+    if(p->raw & DOTR_KEY_START)
+        p->suppressed |= p->raw;
+    p->start_ticks = p->claimed = 0;
+    p->context = context;
+}
+
+int dotr_pad_gallery_held(int port) {
+    return (unsigned)port<2 && pads[port].start_ticks && pads[port].claimed;
+}
+
+static u16 gallery_buttons(MapleGamePad *p, u16 raw) {
+    const u16 previous = p->raw;
+    p->raw = raw;
+    p->suppressed &= raw;
+    if(p->suppressed & DOTR_KEY_START) {
+        p->suppressed = raw;
+        return 0;
+    }
+    if(p->context == DOTR_PAD_PLAIN)
+        return raw & ~p->suppressed;
+    if(!(raw & DOTR_KEY_START)) {
+        const int tap = p->start_ticks && !p->claimed && !raw;
+        p->start_ticks = p->claimed = 0;
+        return tap ? DOTR_KEY_START : raw & ~p->suppressed;
+    }
+    const u16 keys = raw & ~DOTR_KEY_START;
+    /* A long hold is help, not a delayed leader change or trade approval.
+     * Chords still work from the first sample, without waiting for help. */
+    if(p->start_ticks < 12 && ++p->start_ticks == 12)
+        p->claimed = 1;
+    if(!keys)
+        return 0;
+    /* Resolve each completed sample before accumulating VBlanks. Do not
+     * infer a combination from unrelated presses on different polls. */
+    p->claimed = 1;
+    p->suppressed |= keys;
+    if(!(previous & DOTR_KEY_START) && (previous & keys)) {
+        p->suppressed |= DOTR_KEY_START;
+        p->start_ticks = 0;
+        return 0;
+    }
+    for(unsigned i=0; i<dotr_gallery_chord_count(p->context); ++i)
+        if(keys == dotr_gallery_chords[i].key)
+            return dotr_gallery_chords[i].action;
+    /* Releasing just one key of an ambiguous chord isn't a new command. */
+    p->suppressed |= DOTR_KEY_START;
+    p->start_ticks = 0;
+    return 0;
+}
+
 s32 SzPad_VSync(void) {
     for (int i = 0; i < 2; ++i) {
         MapleGamePad *p = &pads[i];
         struct dotr_pad_sample sample;
         if (pads_open && p->attach_ticks == 4 && dotr_pad_sample(i, &sample)) {
             if (p->analog) __builtin_memcpy(p->axes, sample.axes, sizeof(p->axes));
-            p->pending |= sample.buttons;
+            p->pending |= gallery_buttons(p,sample.buttons);
         }
     }
     return 1;

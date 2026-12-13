@@ -1,6 +1,7 @@
 /* Exercise the real game input API with deterministic completed Maple samples. */
 #include "common.h"
 #include "dreamcast/pad.h"
+#include "dreamcast/maple_gallery.h"
 
 static struct dotr_pad_sample input[2] = {
     {1, {1, 2, 3, 4}, 1}, {0x8000, {5, 6, 7, 8}, 0}
@@ -14,6 +15,93 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *s) {
     return 1;
 }
 static void tick(void) { SzPad_VSync(); SzPad_Act(); }
+static void sample(unsigned buttons, unsigned expected) {
+    input[0].buttons=buttons;
+    tick();
+    CHECK(SzPad_Check(0,1,0xffff)==expected);
+}
+static void gallery(void) {
+    const unsigned start=DOTR_KEY_START;
+    CHECK(dotr_gallery_context(6,0,0)==DOTR_PAD_LIBRARY);
+    CHECK(dotr_gallery_context(6,0,2)==DOTR_PAD_TRUNK);
+    CHECK(dotr_gallery_context(6,0,5)==DOTR_PAD_DECK);
+    CHECK(dotr_gallery_context(6,1,3)==DOTR_PAD_PLAIN);
+    CHECK(dotr_gallery_context(6,0,9)==DOTR_PAD_PLAIN);
+    CHECK(dotr_gallery_context(8,1,1)==DOTR_PAD_TRADE);
+    CHECK(dotr_gallery_context(8,1,4)==DOTR_PAD_PLAIN);
+    CHECK(dotr_gallery_context(1,0,3)==DOTR_PAD_PLAIN);
+    sample(0,0);
+    dotr_pad_gallery_select(0,DOTR_PAD_TRUNK);
+    sample(start,0);
+    CHECK(!dotr_pad_gallery_held(0));
+    sample(start,0);
+    sample(0,start);
+    CHECK(SzPad_Check(0,0,0xffff)==start && !dotr_pad_gallery_held(0));
+    sample(0,0);
+    for(int i=0;i<12;++i) sample(start,0);
+    CHECK(dotr_pad_gallery_held(0));
+    sample(0,0);
+    CHECK(!dotr_pad_gallery_held(0));
+    const unsigned keys[]={4,8,0x1000,0x4000,0x80,0x10};
+    const unsigned actions[]={1,2,0x101,0x102,0x200,0x400};
+    for(int i=0;i<6;++i) {
+        sample(start,0);
+        sample(start|keys[i],actions[i]);
+        CHECK(SzPad_Check(0,0,0xffff)==actions[i]);
+        sample(start|keys[i],actions[i]);
+        CHECK(!SzPad_Check(0,0,0xffff));
+        sample(i&1 ? start : keys[i],0);
+        sample(0,0);
+        sample(keys[i],keys[i]);
+        sample(0,0);
+    }
+    /* A held key must not leak into the modal it just opened. */
+    sample(start|0x80,0x200);
+    dotr_pad_gallery_select(0,DOTR_PAD_PLAIN);
+    sample(start|0x80,0);
+    sample(0x80,0);
+    sample(0,0);
+    sample(0x80,0x80);
+    sample(0,0);
+    dotr_pad_gallery_select(0,DOTR_PAD_DECK);
+    sample(start|0x10,0);
+    sample(0,0);
+    sample(start|12,0);
+    sample(start|4,0);
+    sample(4,0);
+    sample(0,0);
+    sample(4,4);
+    sample(start|4,0);
+    sample(start,0);
+    sample(0,0);
+    sample(0x103,0x103); /* extended controller */
+    sample(0,0);
+    dotr_pad_gallery_select(0,DOTR_PAD_LIBRARY);
+    sample(start|4,1);
+    sample(start|0x1000,0);
+    sample(0,0);
+    dotr_pad_gallery_select(1,DOTR_PAD_TRADE);
+    input[1].buttons=start;
+    for(int i=0;i<15;++i) sample(0,0);
+    CHECK(dotr_pad_gallery_held(1));
+    input[1].buttons=0;
+    sample(0,0);
+    CHECK(!SzPad_Check(1,0,0xffff));
+    input[1].buttons=start|0x10;
+    sample(start|8,2);
+    CHECK(SzPad_Check(1,1,0xffff)==0x400);
+    input[1].buttons=0x8000;
+    sample(0,0);
+    dotr_pad_gallery_select(1,DOTR_PAD_PLAIN);
+    sample(start,0);
+    present=2; SzPad_Status(); tick();
+    CHECK(!dotr_pad_gallery_held(0));
+    present=3; input[0].buttons=0;
+    for(int i=0;i<4;++i) { SzPad_Status(); sample(0,0); }
+    dotr_pad_gallery_select(0,DOTR_PAD_PLAIN);
+    sample(start,start);
+    sample(0,0);
+}
 __attribute__((noinline)) void pad_result(void) { __asm__ volatile("" ::: "memory"); }
 
 int main(void) {
@@ -46,6 +134,8 @@ int main(void) {
         input[0].buttons = 1u << b; tick();
         CHECK(SzPad_Check(0, 0, 0xffff) == (1 << b));
     }
+    gallery();
+    input[0].buttons=0x8000; /* restore the reconnect fixture */
     present = 2; SzPad_Status(); tick();
     CHECK(!SzPad_Check(0, 1, 0xffff) && SzPad_GetAnalogInfo(0, 3) == 128);
     CHECK(SzPad_Check(1, 1, 0xffff) == 0x8000);
