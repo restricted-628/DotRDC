@@ -4,6 +4,7 @@
 #include <dc/pvr.h>
 #include "dreamcast/card_popup.h"
 #include "model_range.h"
+#include "vram_read.h"
 #include "card_frame.h"
 
 typedef struct {
@@ -19,6 +20,9 @@ typedef struct {
 
 typedef struct {
     dotr_card_text_slot_t slots[4];
+    dotr_vram_read_t read;
+    const dotr_card_text_asset_t *pending;
+    unsigned pending_slot;
     dotr_card_frame_t frame;
     pvr_render_ticket_t ticket;
     uint64_t atlas_generation;
@@ -31,14 +35,11 @@ typedef struct {
  * Keep ARGB8888 active and the granted entries immutable through close. */
 int dotr_card_text_open(dotr_card_text_scene_t *scene, unsigned bank,
                         const uint32_t palette[16]);
-/* Assets are immutable dev-PC descriptors, kept alive while resident. On a
- * miss, begin/poll Storage for asset->extent. Upload takes and releases that
- * generation's CPU lease synchronously. A hit needs no I/O. */
-int dotr_card_text_resident(const dotr_card_text_scene_t *scene, unsigned slot,
-                            const dotr_card_text_asset_t *asset);
-int dotr_card_text_upload(dotr_card_text_scene_t *scene, unsigned slot,
-                          const dotr_card_text_asset_t *asset,
-                          dotr_model_reader_t *reader, uint32_t generation);
+/* A miss keeps the destination private until direct I/O and verification
+ * retire. Retry the same slot and asset or drain before changing requests. */
+int dotr_card_text_load(dotr_card_text_scene_t *scene, unsigned slot,
+                        const dotr_card_text_asset_t *asset, size_t package_bytes);
+int dotr_card_text_cancel(dotr_card_text_scene_t *scene);
 /* Call begin after pvr_wait_ready. The caller issues lists and other layers
  * of this scene in order. Text submission covers the no-depth-write UI route.
  * Finish after all lists. Retire releases sampling ownership at COMPLETE.

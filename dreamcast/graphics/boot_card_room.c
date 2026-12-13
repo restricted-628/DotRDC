@@ -8,7 +8,6 @@
 #include "card_frame_io.h"
 #include "card_text_io.h"
 #include "screen_quad.h"
-#include "sha256.h"
 #include <dc/cdrom.h>
 #include <kos/thread.h>
 #include <errno.h>
@@ -18,15 +17,14 @@
 
 extern int32_t SzFile_DoRequestS(void);
 
-enum { CARD_STAGING_BYTES = 131072 };
-_Static_assert(sizeof(dotr_vmu_picker_draw_t) <= CARD_STAGING_BYTES,
-               "picker commands must fit the retired card staging area");
+static const dotr_card_text_source_t source = {
+    .package_bytes = card_text_package_bytes,
+    .assets = card_text_assets, .asset_count = sizeof(card_text_assets)/sizeof(card_text_assets[0])
+};
 
 typedef struct {
     dotr_card_text_scene_t scene;
-    dotr_card_text_io_t text;
     dotr_card_frame_io_t atlas;
-    dotr_card_text_source_t source;
     dotr_card_retained_t *cache[4];
     pvr_poly_hdr_t fade;
     uint32_t medium, observed;
@@ -37,22 +35,15 @@ typedef struct {
     int picker_focus;
     unsigned picker_sequence;
     bool picker_cached;
-    union {
-        _Alignas(32) uint8_t bytes[CARD_STAGING_BYTES];
-        dotr_vmu_picker_draw_t picker;
-    } staging;
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    dotr_vmu_picker_draw_t picker;
+#endif
+#if defined(DOTR_COMPARE_STAGED_CARD_ATLAS) && DOTR_COMPARE_STAGED_CARD_ATLAS
+    _Alignas(32) uint8_t atlas_bytes[DOTR_CARD_FRAME_BYTES];
+#endif
 } boot_room_t;
 
 static boot_room_t *room;
-
-static int matching_digest(const void *data, size_t bytes, const uint8_t expected[32]) {
-    ovl_sha256_t hash;
-    uint8_t actual[32];
-    ovl_sha256_init(&hash);
-    ovl_sha256_update(&hash, data, bytes);
-    ovl_sha256_final(&hash, actual);
-    return !memcmp(actual, expected, sizeof(actual));
-}
 
 static uint32_t medium(void) {
     return __atomic_load_n(&room->observed, __ATOMIC_ACQUIRE);
@@ -81,12 +72,6 @@ static int open_room(void) {
         boot_room_t *next = memalign(32, sizeof(*next));
         if(!next) return -ENOMEM;
         memset(next, 0, sizeof(*next));
-        next->source = (dotr_card_text_source_t) {
-            .path = "UI/CARDTEXT.PVR", .package_bytes = card_text_package_bytes,
-            .assets = card_text_assets, .asset_count = sizeof(card_text_assets)/sizeof(card_text_assets[0]),
-            .staging = next->staging.bytes, .staging_bytes = sizeof(next->staging.bytes),
-            .verify = matching_digest
-        };
         next->listener = cdrom_media_event_handler_add(changed, next);
         if(next->listener < 0) {
             int error = errno ? -errno : -EIO;
@@ -100,7 +85,9 @@ static int open_room(void) {
     uint32_t current = medium();
     if(room->scene_open && current == room->medium) return 0;
     if(room->scene_open) {
-        int status = dotr_card_text_close(&room->scene);
+        int status = dotr_card_text_cancel(&room->scene);
+        if(status < 0) return status;
+        status = dotr_card_text_close(&room->scene);
         if(status < 0) return status;
         room->scene_open = false;
         room->picker_cached = false;
@@ -141,7 +128,7 @@ static int prepare(const dotr_vmu_layer_t *layer) {
         void (*progress)(void) = thd_pass;
 #else
         status = dotr_card_frame_read_staged(&room->atlas, &room->scene, room->medium,
-                                             room->staging.bytes, sizeof(room->staging.bytes));
+                                             room->atlas_bytes, sizeof(room->atlas_bytes));
         void (*progress)(void) = pump_files;
 #endif
         if(status < 0) return status;
@@ -151,11 +138,8 @@ static int prepare(const dotr_vmu_layer_t *layer) {
     }
 #ifdef DOTR_DC_VMU_FILE_PICKER
     if(layer->pick) {
-        if(room->text.pending) {
-            while((status = dotr_card_text_cancel(&room->text)) == -EAGAIN)
-                pump_files();
-            if(status < 0) return status;
-        }
+        status = dotr_card_text_cancel(&room->scene);
+        if(status < 0) return status;
         if(!room->picker_font.vram) {
             /* Both text paths use the exact original font palette. */
             if(memcmp(card_text_palette, dotr_vmu_picker_palette,
@@ -182,7 +166,7 @@ static int prepare(const dotr_vmu_layer_t *layer) {
             room->picker_cached = false;
             status = dotr_vmu_picker_layout(&layout, &layer->picker, layer->focus);
             if(status < 0) return status;
-            status = dotr_vmu_picker_prepare(&room->staging.picker, &layout,
+            status = dotr_vmu_picker_prepare(&room->picker, &layout,
                     room->picker_font.vram, room->scene.bank, room->scene.frame.vmu.vram,
                     &room->scene.frame);
             if(status < 0) return status;
@@ -198,7 +182,7 @@ static int prepare(const dotr_vmu_layer_t *layer) {
         pvr_txr_surface_release(&room->picker_font);
 #endif
     /* Only cache commands for real occupied source slots. Stable commands
-     * survive CPU staging reuse and repeated presentations of the same bank. */
+     * survive repeated presentations of the same bank. */
     for(unsigned i = 0; i < popups->count; ++i) {
         if(dotr_card_popup_is_saving(&popups->dialogs[i])) {
             status = dotr_card_frame_load_saving(&room->scene.frame);
@@ -212,8 +196,15 @@ static int prepare(const dotr_vmu_layer_t *layer) {
             memset(room->cache[slot], 0, sizeof(*room->cache[slot]));
         }
     }
-    while((status = dotr_card_text_prepare(&room->text, &room->scene, &room->source, popups))
-            == -EAGAIN) pump_files();
+    while((status = dotr_card_text_prepare(&room->scene, &source, popups)) == -EAGAIN) {
+        /* Let an earlier queued reader release the drive on contention. */
+        pump_files();
+        if(medium() != room->medium) {
+            while((status = dotr_card_text_cancel(&room->scene)) == -EAGAIN)
+                thd_pass();
+            return status < 0 ? status : -ESTALE;
+        }
+    }
     if(status < 0) return status;
     return medium() == room->medium ? 0 : -ESTALE;
 }
@@ -238,7 +229,7 @@ int dotr_boot_card_present(const dotr_boot_layer_t *layer, pvr_render_ticket_t *
     if(pvr_list_begin(PVR_LIST_TR_POLY) < 0) return -EIO;
 #ifdef DOTR_DC_VMU_FILE_PICKER
     if(ui->pick) {
-        status = dotr_vmu_picker_submit(&room->staging.picker);
+        status = dotr_vmu_picker_submit(&room->picker);
         if(status < 0) return status;
     }
 #endif
@@ -271,7 +262,9 @@ int dotr_boot_card_close(void) {
     int retired = dotr_boot_card_retire();
     if(retired < 0) return retired;
     if(room->scene_open) {
-        int status = dotr_card_text_close(&room->scene);
+        int status = dotr_card_text_cancel(&room->scene);
+        if(status < 0) return status;
+        status = dotr_card_text_close(&room->scene);
         if(status < 0) return status;
         room->scene_open = false;
     }

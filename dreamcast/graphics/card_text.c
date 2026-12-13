@@ -1,9 +1,10 @@
 #include "card_text.h"
+#include "ready_texture_read.h"
 #include "native_pvr.h"
 #include <errno.h>
 #include <string.h>
 
-enum { CLOSED, READY, ISSUING, SUBMITTED, UNKNOWN, ATLAS_TRANSFER };
+enum { CLOSED, READY, ISSUING, SUBMITTED, UNKNOWN, ATLAS_TRANSFER, TEXT_TRANSFER };
 
 static int pvr_error(void) {
     return errno ? -errno : -EIO;
@@ -20,28 +21,39 @@ int dotr_card_text_open(dotr_card_text_scene_t *scene, unsigned bank,
     return 0;
 }
 
-int dotr_card_text_resident(const dotr_card_text_scene_t *scene, unsigned slot,
-                            const dotr_card_text_asset_t *asset) {
-    if(!scene || slot >= 4 || !asset) return -EINVAL;
-    if(scene->state != READY) return -EBUSY;
-    return scene->slots[slot].asset == asset;
+static int finish_text(dotr_card_text_scene_t *scene, int status) {
+    dotr_card_text_slot_t *slot = &scene->slots[scene->pending_slot];
+    if(status)
+        pvr_txr_surface_release(&slot->surface);
+    else
+        slot->asset = scene->pending;
+    scene->pending = NULL;
+    scene->state = READY;
+    return status;
 }
 
-int dotr_card_text_upload(dotr_card_text_scene_t *scene, unsigned slot,
-                          const dotr_card_text_asset_t *asset,
-                          dotr_model_reader_t *reader, uint32_t generation) {
-    int ready = dotr_card_text_resident(scene, slot, asset);
-    if(ready < 0) return ready;
-    if(!reader) return -EINVAL;
-    const void *data;
-    size_t bytes;
-    int result = dotr_model_acquire(reader, generation, &data, &bytes);
-    if(result < 0) return result;
+int dotr_card_text_cancel(dotr_card_text_scene_t *scene) {
+    if(!scene) return -EINVAL;
+    if(!scene->pending) return 0;
+    int rc = dotr_ready_texture_drain(&scene->read);
+    if(rc) return rc;
+    finish_text(scene, -ECANCELED);
+    return 0;
+}
+
+int dotr_card_text_load(dotr_card_text_scene_t *scene, unsigned slot,
+                        const dotr_card_text_asset_t *asset, size_t package_bytes) {
+    if(!scene || slot >= 4 || !asset) return -EINVAL;
     dotr_card_text_slot_t *target = &scene->slots[slot];
-    if(memcmp(&reader->extent, &asset->extent, sizeof(reader->extent)) ||
-       bytes != asset->extent.logical_bytes) {
-        result = -ESTALE;
-    } else if(!ready) {
+    if(scene->pending) {
+        if(scene->pending_slot != slot || scene->pending != asset) return -EBUSY;
+    } else {
+        if(scene->state != READY) return -EBUSY;
+        if(target->asset == asset) return 0;
+        const size_t bytes = (size_t)asset->texture_width * asset->texture_height / 2;
+        if(bytes != asset->extent.logical_bytes || bytes != asset->extent.stored_bytes ||
+           !bytes || bytes % DOTR_MODEL_SECTOR_BYTES)
+            return -EINVAL;
         if(target->asset) {
             pvr_txr_surface_release(&target->surface);
             target->asset = NULL;
@@ -49,17 +61,14 @@ int dotr_card_text_upload(dotr_card_text_scene_t *scene, unsigned slot,
         if(pvr_txr_surface_alloc(&target->surface, asset->texture_width,
                 asset->texture_height, PVR_TXR_SURFACE_PAL4BPP,
                 PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-            result = pvr_error();
-        else {
-            result = dotr_card_surface_upload(&target->surface, data, bytes);
-            if(result < 0)
-                pvr_txr_surface_release(&target->surface);
-            else
-                target->asset = asset;
-        }
+            return pvr_error();
+        scene->pending = asset;
+        scene->pending_slot = slot;
+        scene->state = TEXT_TRANSFER;
     }
-    int released = dotr_model_release(reader, generation);
-    return result < 0 ? result : released;
+    int rc = dotr_ready_texture_step(&scene->read, "/cd/UI/CARDTEXT.PVR",
+                                      package_bytes, &asset->extent, &target->surface, 0);
+    return rc == -EAGAIN ? rc : finish_text(scene, rc);
 }
 
 int dotr_card_frame_reserve(dotr_card_text_scene_t *scene, uint32_t medium,

@@ -21,7 +21,7 @@ int dotr_card_frame_read(dotr_card_frame_io_t *io, dotr_card_text_scene_t *scene
                          uint32_t medium);
 /* Load the same named atlas through SzFile into aligned main RAM.
  * Keep staging exclusive until poll returns a terminal result. The caller
- * may reuse it for text after that point. Pump SzFile between polls. */
+ * may reuse it after that point. Pump SzFile between polls. */
 int dotr_card_frame_read_staged(dotr_card_frame_io_t *io, dotr_card_text_scene_t *scene,
                                  uint32_t medium, void *staging, size_t capacity);
 
