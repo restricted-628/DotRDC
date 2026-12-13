@@ -32,7 +32,7 @@ OPENING_GRAPHICS = (
     "campaign_opening_bounds", "campaign_opening_effects", "campaign_opening_world",
     "campaign_ribbon", "campaign_sparks", "campaign_stone_entry",
     "campaign_stone_scene", "campaign_stone_textures", "campaign_window_draw",
-    "practice_actor_binding", "practice_assets", "practice_model_draw",
+    "practice_actor_binding", "practice_assets", "practice_model_draw", "scene_models",
     "retained_field", "retained_model_draw",
 )
 

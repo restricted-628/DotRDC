@@ -1,16 +1,11 @@
 #ifndef DOTR_CAMPAIGN_OPENING_H
 #define DOTR_CAMPAIGN_OPENING_H
 
-#include "practice_model_draw.h"
+#include "scene_models.h"
 
 enum { DOTR_CAMPAIGN_STONE_FIRST = 34, DOTR_CAMPAIGN_STONE_COUNT = 8 };
 
-typedef struct {
-    dotr_field_packet_buffer_t opaque, cutout, ordered;
-    float gs_origin_x, gs_origin_y;
-    uint8_t fog_rgba[4];
-    bool has_fog;
-} dotr_campaign_opening_frame_t;
+typedef dotr_scene_model_frame_t dotr_campaign_opening_frame_t;
 
 /* Use with the authenticated cooked slot. The root belongs to the
  * original RH0 node order, which was checked against the cooked skeleton. */

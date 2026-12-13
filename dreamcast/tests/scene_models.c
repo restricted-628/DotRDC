@@ -1,0 +1,115 @@
+#include "scene_models.h"
+extern void map_fixture(void);
+#include <errno.h>
+#include <string.h>
+
+extern int battleLoadedStage;
+static volatile unsigned cases,failed,first_line;
+static unsigned samples[84],placements[84],specials[3],loading;
+static dotr_scene_models_t models;
+static dotr_practice_model_work_t work;
+static dotr_practice_model_draw_t binding[84];
+static dotr_practice_model_asset_t assets[84];
+static _Alignas(32) unsigned char packets[3][8192];
+#define CHECK(v) do { ++cases; if(!(v)){ ++failed; if(!first_line) first_line=__LINE__; } } while(0)
+
+int SzModel_IsModelLoading(int slot) { return slot==(int)loading; }
+int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *view) {
+    memset(view,0,sizeof(*view));
+    return 0;
+}
+int dotr_szmodel_capture_scaled_draw(int slot,dotr_retained_draw_inputs_t *in,
+                                    const dotr_retained_draw_source_t *source,const float *scale) {
+    CHECK(source==&binding[slot].source);
+    if(scale) CHECK(slot!=7 && battleLoadedStage==7 && scale[0]==1.5f);
+    ++samples[slot];
+    *in=(dotr_retained_draw_inputs_t){0};
+    return 1;
+}
+int dotr_practice_model_prepare(dotr_practice_model_state_t *out,const dotr_practice_model_draw_t *model,
+                               const dotr_practice_draw_view_t *view,dotr_practice_model_work_t *w,
+                               const dotr_retained_draw_inputs_t *input) {
+    CHECK(view && w==&work && input);
+    *out=(dotr_practice_model_state_t){.model=model};
+    out->lighting.light.depth_fog=true;
+    out->lighting.light.fog_rgba[1]=55;
+    return 0;
+}
+int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
+        const dotr_practice_draw_view_t *view,const float *pos,const int *rot,
+        dotr_practice_model_work_t *w,float y,dotr_field_packet_buffer_t *op,dotr_field_packet_buffer_t *pt) {
+    CHECK(y==16 && view && op && pt && w==&work);
+    unsigned slot=state->model->asset->slot;
+    ++placements[slot];
+    if(slot==62) CHECK(pos && !rot);
+    if(op->capacity-op->bytes<32) return -ENOSPC;
+    op->bytes+=32;
+    return 0;
+}
+int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
+        const dotr_practice_draw_view_t *view,const float *pos,dotr_practice_model_work_t *w,
+        float y,void *dst,size_t size,size_t *written) {
+    CHECK(state->model->asset->slot==61 && pos && view && dst && size>=32 && y==16 && w==&work);
+    *written+=32;
+    return 0;
+}
+static int special(void *ctx,const dotr_stage_draw_t *draw,const dotr_practice_draw_view_t *view,
+                   dotr_scene_model_frame_t *f) {
+    CHECK(ctx==&work && view && f && draw->kind!=DOTR_STAGE_MODEL);
+    ++specials[draw->kind];
+    return 0;
+}
+
+__attribute__((noinline)) int scene_result(void) { return failed; }
+int main(void) {
+    models.work=&work;
+    models.context=&work;
+    models.special=special;
+    for(int slot=0;slot<84;++slot) {
+        assets[slot].slot=slot;
+        binding[slot].asset=&assets[slot];
+        binding[slot].list=PVR_LIST_OP_POLY;
+        models.slots[slot]=&binding[slot];
+    }
+    dotr_scene_model_frame_t empty={
+        .opaque={packets[0],8192,0},.cutout={packets[1],8192,0},.ordered={packets[2],8192,0}
+    };
+    dotr_scene_model_frame_t frame;
+    for(battleLoadedStage=0;battleLoadedStage<10;++battleLoadedStage) {
+        frame=empty;
+        memset(samples,0,sizeof(samples));
+        memset(placements,0,sizeof(placements));
+        CHECK(!dotr_scene_capture_battle(&frame,&models));
+        CHECK(frame.opaque.bytes && frame.has_fog && frame.fog_rgba[1]==55);
+        if(battleLoadedStage==7)
+            CHECK(samples[14]==1 && placements[14]==28 && placements[13]==12);
+        if(battleLoadedStage==4)
+            CHECK(samples[13]==10 && placements[13]==10 && specials[DOTR_STAGE_MIRROR]==1);
+    }
+    CHECK(specials[DOTR_STAGE_SHADOW]==6);
+    frame=empty;
+    models.special=NULL;
+    battleLoadedStage=4;
+    CHECK(dotr_scene_capture_battle(&frame,&models)==-ENOTSUP && !frame.opaque.bytes);
+    battleLoadedStage=0;
+    loading=9;
+    CHECK(dotr_scene_capture_battle(&frame,&models)==-EBUSY && !frame.opaque.bytes);
+    loading=0;
+    frame.opaque.capacity=32;
+    CHECK(dotr_scene_capture_battle(&frame,&models)==-ENOSPC && !frame.opaque.bytes);
+    frame=empty;
+    frame.ordered.packets=packets[1];
+    CHECK(dotr_scene_capture_map(&frame,&models)==-EINVAL);
+    frame=empty;
+    models.slots[34]=NULL;
+    CHECK(dotr_scene_capture_map(&frame,&models)==-ENODATA && !frame.opaque.bytes);
+    models.slots[34]=&binding[35];
+    CHECK(dotr_scene_capture_map(&frame,&models)==-ESTALE && !frame.opaque.bytes);
+    models.slots[34]=&binding[34];
+    binding[61].list=PVR_LIST_TR_POLY;
+    map_fixture();
+    CHECK(!dotr_scene_capture_map(&frame,&models));
+    CHECK(frame.ordered.bytes==32 && frame.opaque.bytes>64*32);
+    CHECK(samples[62]==1 && placements[62]==64);
+    return scene_result();
+}

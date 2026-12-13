@@ -49,6 +49,14 @@ s32 SzModel_Draw_Pipe(s32 p, s32 slot, s32 pos, s32 rot, s32 scale, s32 header, 
 #endif
 
 __attribute__((noinline)) void map_result(void) { __asm__ volatile("nop"); }
+void map_fixture(void) {
+    __builtin_memset(save,0,332);
+    __builtin_memset(&campaignWork,0,sizeof campaignWork);
+    campaignWork.shipOn=1;
+    campaignWork.routes[0][15].count=3;
+    campaignWork.routes[0][1].state=3;
+    campaignWork.routes[0][1].count=63;
+}
 int main(void) {
     static const unsigned routes[] = {15,0,4,5,11};
     for (unsigned dest = 0; dest < 5; ++dest) {

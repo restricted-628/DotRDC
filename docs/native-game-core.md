@@ -78,12 +78,16 @@ Build `UI/SLOT.PVR` with `cook_deck_slot.py` from the original NTSC-U ISO or TEX
 
 ## Remaining boundaries
 
+`dotr_scene_capture_battle` and `dotr_scene_capture_map` take a slot-indexed array of leased Compact models. They build opaque, cutout and ordered spans, reusing prepared state for consecutive markers and scaled arena pieces. Water motion is sampled per instance. Supply the battle shadow and mirror writer via `special`; unsupported draws fail without publishing the partial spans. These helpers don't install a world or load the assets.
+
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
 - **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. The campaign map and full battle still need complete presenters.
 - **Native providers with historical names:** `g.c` uses the SH4ZAM vector provider, `sd.c` enters native sound initialization, and `sd_queue.c` reads to the caller through the sound queue.
 - **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 
 ## Checks
+
+`KOS_BASE=<SDK> sh dreamcast/tests/check_scene_models.sh <NTSC-U ELF>` runs both game visitors through the scene adapter with controlled model and packet endpoints. It checks pose reuse, water sampling, special requests, stale/missing slots and failure before span publication. This is not a pixel test.
 
 Run `sh dreamcast/tests/check_stage_capture.sh <NTSC-U ELF>` to compare all ten battle stage layouts and their draw-time changes with controlled model and sound endpoints. `KOS_BASE=<SDK> sh dreamcast/tests/check_model_frame.sh` checks the live animation APIs and frame advance on retained and original slots.
 

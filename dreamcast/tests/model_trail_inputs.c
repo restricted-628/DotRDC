@@ -55,6 +55,16 @@ int main(void) {
         for(unsigned i=0;i<3;i++) live[0x12c+i]=t.rgba[2-i];
         live[0x12f]=t.rgba[3]; live[0x1f8]|=t.blend;
         CHECK(dotr_szmodel_capture_retained_draw(7,&want,&model.source));
+        const float scale[3]={1.5f,2.25f,0.5f};
+        dotr_retained_draw_inputs_t scaled={0},reference={0};
+        CHECK(dotr_szmodel_capture_scaled_draw(7,&scaled,&model.source,scale));
+        CHECK(!memcmp(live,&t.transform,64));
+        for(unsigned i=0;i<3;++i) t.transform.scale[i]*=scale[i];
+        memcpy(live,&t.transform,64);
+        CHECK(dotr_szmodel_capture_retained_draw(7,&reference,&model.source));
+        CHECK(!memcmp(&scaled.placement,&reference.placement,sizeof(scaled.placement)));
+        for(unsigned i=0;i<3;++i) t.transform.scale[i]/=scale[i];
+        memcpy(live,&t.transform,64);
         CHECK(dotr_szmodel_capture_unit_filter(7,&wf));
         dotr_practice_model_state_t baseline={0},candidate={0};
         CHECK(!dotr_practice_model_capture(&baseline,&model,&view,&work));

@@ -16,23 +16,6 @@ typedef struct {
     bool draw_models;
 } opening_capture_t;
 
-static bool spans_valid(const dotr_campaign_opening_frame_t *frame) {
-    const dotr_field_packet_buffer_t *const spans[] = {&frame->opaque, &frame->cutout, &frame->ordered};
-    for(unsigned i = 0; i < sizeof(spans) / sizeof(*spans); ++i) {
-        const uintptr_t lo = (uintptr_t)spans[i]->packets;
-        const size_t capacity = spans[i]->capacity;
-        if(!lo || ((lo | spans[i]->bytes | capacity) & 31u) || capacity > UINTPTR_MAX - lo ||
-           spans[i]->bytes > capacity)
-            return false;
-        for(unsigned j = 0; j < i; ++j) {
-            const uintptr_t other = (uintptr_t)spans[j]->packets;
-            if(lo < other + spans[j]->capacity && other < lo + capacity)
-                return false;
-        }
-    }
-    return true;
-}
-
 static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
     opening_capture_t *capture = context;
     if(!capture->draw_models || !SzModel_IsModelDisp(slot))
@@ -67,7 +50,7 @@ static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
 int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     const dotr_practice_model_draw_t *const models[DOTR_CAMPAIGN_STONE_COUNT],
     dotr_practice_model_work_t *work, bool draw_models) {
-    if(!frame || !models || !work || !spans_valid(frame))
+    if(!frame || !models || !work || !dotr_scene_spans_valid(frame))
         return -EINVAL;
     opening_capture_t capture = {
         .frame = *frame, .models = models, .work = work, .draw_models = draw_models,

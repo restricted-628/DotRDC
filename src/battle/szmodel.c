@@ -4371,6 +4371,12 @@ static void dotr_szmodel_placement_inputs(dotr_model_placement_t *out, int slot,
 
 int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *out,
                                        const dotr_retained_draw_source_t *source) {
+    return dotr_szmodel_capture_scaled_draw(slot, out, source, NULL);
+}
+
+int dotr_szmodel_capture_scaled_draw(int slot, dotr_retained_draw_inputs_t *out,
+                                    const dotr_retained_draw_source_t *source,
+                                    const float scale[3]) {
     if (!out || !source || slot < 0 || slot >= 0x54)
         return 0;
     const Obj_0031ABB0 *obj = modelSlots[slot];
@@ -4381,6 +4387,8 @@ int dotr_szmodel_capture_retained_draw(int slot, dotr_retained_draw_inputs_t *ou
         return 0;
     Transform_001EE6C0 transform;
     __builtin_memcpy(&transform, obj, sizeof(transform));
+    if (scale)
+        for (int i=0; i<3; ++i) transform.scale.f[i] *= scale[i];
     dotr_szmodel_place(&out->placement, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f),
                        source->root_center, source->center_offset);
     out->motion = dotr_szmodel_motion(obj, source->motion_mask);
