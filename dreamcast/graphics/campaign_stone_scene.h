@@ -25,7 +25,7 @@ int dotr_campaign_stone_scene_poll(dotr_campaign_stone_scene_t *owner, uint32_t 
 int dotr_campaign_stone_scene_acquire(dotr_campaign_stone_scene_t *owner,
     uint32_t medium, dotr_campaign_stone_scene_view_t *out);
 int dotr_campaign_stone_scene_activate(const dotr_campaign_stone_scene_t *owner,
-    uint32_t lease);
+    uint32_t lease, bool retained);
 int dotr_campaign_stone_scene_release(dotr_campaign_stone_scene_t *owner, uint32_t lease);
 
 /* Stop admission and retry -EAGAIN until transport and scene loans retire.

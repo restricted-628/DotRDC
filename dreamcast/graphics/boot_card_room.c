@@ -96,8 +96,8 @@ static int open_room(void) {
         for(unsigned i = 0; i < 4; ++i)
             if(room->cache[i]) room->cache[i]->asset = NULL;
     }
-    /* This retained boot room is the sole palette user of the admitted
-     * display profile. The preceding display ticket has already retired. */
+    /* The modal borrows entries 0..15. Display invalidates world palette
+     * reuse before this call and closes the room before world resubmission. */
     int status = dotr_card_text_open(&room->scene, 0, card_text_palette);
     if(status < 0) return status;
     room->scene_open = true;

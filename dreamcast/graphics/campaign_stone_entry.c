@@ -278,7 +278,7 @@ int dotr_campaign_stone_entry_acquire(dotr_campaign_stone_entry_t *entry, uint32
 int dotr_campaign_stone_entry_activate(const dotr_campaign_stone_entry_t *entry, uint32_t lease) {
     if(!entry || !entry->media.enabled)
         return -EINVAL;
-    int status = dotr_campaign_stone_scene_activate(&entry->scene, lease);
+    int status = dotr_campaign_stone_scene_activate(&entry->scene, lease, false);
     if(status == 0)
         status = dotr_campaign_sparks_activate(&entry->media.sparks);
     if(status == 0)

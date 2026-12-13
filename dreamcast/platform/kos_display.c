@@ -54,6 +54,7 @@ static const dotr_native_world_renderer_t *world_renderer;
 static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
 static pvr_render_id_t world_history_id;
+static bool world_palette_live;
 static int faulted, depth_known;
 enum {
     OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_WORLD_OWNER, CLOSE_PVR,
@@ -146,6 +147,7 @@ static int open_device(bool tile_major, bool legacy_scanout) {
     }
     memset(&last,0,sizeof(last));
     world_history_id = 0;
+    world_palette_live = false;
     return 0;
 }
 
@@ -263,6 +265,10 @@ int dotr_native_world_install(const dotr_native_world_renderer_t *renderer) {
     return 0;
 }
 
+bool dotr_native_world_palette_retained(void) {
+    return world_palette_live;
+}
+
 int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket) {
     if(!ticket)
         return -EINVAL;
@@ -348,6 +354,7 @@ int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer) {
             return errno ? -errno : -EIO;
         world_switching = true;
         world_history_id = 0;
+        world_palette_live = false;
         for(unsigned bank = 0; bank < 2; ++bank) {
             if(bank_kind[bank] != FRAME_WORLD)
                 continue;
@@ -1003,6 +1010,10 @@ int dotr_native_present(unsigned bank) {
         if(same) return 0;
     }
     if(pvr_wait_ready()<0) return -1;
+    /* Invalidate before the other owner can touch the CLUT, even if it
+     * fails before producing a ticket. Recording a future bank is harmless. */
+    if(bank_kind[bank] != FRAME_WORLD)
+        world_palette_live = false;
     if (bank_kind[bank] != FRAME_LOADING) {
         int status = dotr_loading_room_close();
         if (status < 0) return reject(-status);
@@ -1058,6 +1069,7 @@ int dotr_native_present(unsigned bank) {
             return reject(status < 0 ? -status : EIO);
         }
         world_history_id = ticket.id;
+        world_palette_live = true;
         if(pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_DISPLAYED, 5000) < 0) {
             waiting_bank = (int)bank;
             return -1;

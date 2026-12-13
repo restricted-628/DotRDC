@@ -20,7 +20,8 @@ int dotr_campaign_stone_textures_poll(dotr_campaign_stone_textures_t *owner, uin
  * bindings retain the surface until that model and all its frames retire. */
 int dotr_campaign_stone_textures_bind(const dotr_campaign_stone_textures_t *owner,
     uint32_t medium, unsigned slot, unsigned texture, pvr_chunk_texture_binding_t *out);
-int dotr_campaign_stone_textures_activate(const dotr_campaign_stone_textures_t *owner, uint32_t medium);
+int dotr_campaign_stone_textures_activate(const dotr_campaign_stone_textures_t *owner,
+                                          uint32_t medium, bool retained);
 
 /* Retire the scene's bindings/render loans before close. -EAGAIN means
  * a transport operation still holds scratch. Keep the owner and scratch. */

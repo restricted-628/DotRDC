@@ -105,6 +105,11 @@ int dotr_native_world_submit_base(const dotr_world_base_t *base,
  * This copies the ticket and does not change display or render custody. */
 int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket);
 
+/* During submit only: no other presentation owner has had access to the
+ * palette since this renderer's last tracked submission. The renderer must
+ * still validate its own leases and any overlapping writes within the world. */
+bool dotr_native_world_palette_retained(void);
+
 /* Console-style return: 0 on success, -1 and errno on refusal. The renderer
  * descriptor and all callbacks must remain valid until uninstalled. */
 int dotr_native_world_install(const dotr_native_world_renderer_t *renderer);

@@ -238,11 +238,12 @@ static uint32_t *find_lease(stone_state_t *state, uint32_t lease) {
     return NULL;
 }
 
-int dotr_campaign_stone_scene_activate(const dotr_campaign_stone_scene_t *owner, uint32_t lease) {
+int dotr_campaign_stone_scene_activate(const dotr_campaign_stone_scene_t *owner,
+                                       uint32_t lease, bool retained) {
     stone_state_t *state = owner ? owner->state : NULL;
     if(!find_lease(state, lease))
         return -ESTALE;
-    return dotr_campaign_stone_textures_activate(&state->textures, state->medium);
+    return dotr_campaign_stone_textures_activate(&state->textures, state->medium, retained);
 }
 
 int dotr_campaign_stone_scene_release(dotr_campaign_stone_scene_t *owner, uint32_t lease) {

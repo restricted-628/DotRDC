@@ -482,7 +482,10 @@ static int submit(const void *handle, const dotr_fade_color_t *fades, size_t fad
     const opening_frame_t *frame = handle;
     if(!frame || !frame->held || frame->medium != current_medium(&world))
         return -ESTALE;
-    int status = dotr_campaign_stone_scene_activate(&world.stone.scene, frame->assets.stone.lease);
+    /* Stone indices end before OPENING_SPARK_FIRST. Sparks may replace
+     * the unused tail without disturbing the retained stone colors. */
+    int status = dotr_campaign_stone_scene_activate(&world.stone.scene,
+        frame->assets.stone.lease, dotr_native_world_palette_retained());
     if(status == 0 && (frame->effects & DOTR_OPENING_SAMPLES_SPARKS))
         status = pvr_set_pal_entries(OPENING_SPARK_FIRST, frame->assets.sparks->palette + OPENING_SPARK_FIRST,
                                       OPENING_SPARK_COUNT) < 0 ? -EIO : 0;

@@ -24,7 +24,7 @@ typedef struct dotr_campaign_stone_textures_state {
     pvr_txr_surface_t textures[SURFACE_COUNT];
     unsigned bank, read;
     int failure;
-    bool closing, cancel_requested, acquired;
+    bool closing, cancel_requested, acquired, palette_live;
 } stone_state_t;
 
 _Static_assert(SURFACE_COUNT == COUNT(surfaces), "opening surface plan count");
@@ -142,13 +142,19 @@ int dotr_campaign_stone_textures_bind(const dotr_campaign_stone_textures_t *owne
 }
 
 int dotr_campaign_stone_textures_activate(const dotr_campaign_stone_textures_t *owner,
-                                           uint32_t medium) {
-    const stone_state_t *state = owner ? owner->state : NULL;
+                                          uint32_t medium, bool retained) {
+    stone_state_t *state = owner ? owner->state : NULL;
     const int status = available(state, medium);
     if(status < 0)
         return status;
+    if(retained && state->palette_live)
+        return 0;
+    state->palette_live = false;
     pvr_set_pal_format(PVR_PAL_ARGB8888);
-    return pvr_set_pal_entries(state->bank * 256, state->palette, 256) < 0 ? device_error() : 0;
+    if(pvr_set_pal_entries(state->bank * 256, state->palette, 256) < 0)
+        return device_error();
+    state->palette_live = true;
+    return 0;
 }
 
 static int drain(stone_state_t *state) {
