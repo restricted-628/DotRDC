@@ -37,7 +37,7 @@ def members(package):
             yield (digest(stream.read(size)), size), start
 
 
-def source_slots(disc):
+def source_slots(disc, starters=STARTERS):
     with disc.open("rb") as stream:
         iso = Iso(stream)
         elf = iso.read(*iso.find("SLUS_205.15"))
@@ -49,7 +49,7 @@ def source_slots(disc):
         for i in range(683):
             data = iso.read(lba + 512*i, 1 << 20)
             checksum.update(data)
-            if i in STARTERS:
+            if i in starters:
                 if cards.count(i) != 1:
                     raise ValueError(f"ambiguous actor {i}")
                 slots[i] = cards.index(i), data
@@ -58,7 +58,7 @@ def source_slots(disc):
         return slots
 
 
-def generate(disc, package, base, output, hud):
+def generate(disc, package, base, output, hud, *, check_cutout=False):
     original = base.read_bytes()
     if digest(original) != BASE or output.resolve() == base.resolve():
         raise ValueError("expected separate output and unchanged Practice plan")
@@ -82,7 +82,12 @@ def generate(disc, package, base, output, hud):
             added.append((offset, key[1], (key[1]+2047) & ~2047, key[0]))
         return indices[key]
 
-    for physical, (card, data) in source_slots(disc).items():
+    # Test the real cutout geometry independently of selected-unit tint.
+    # Never register an unfinished actor in the playable plan.
+    if check_cutout and output.name != "actor_probe.inc":
+        raise ValueError("cutout control requires an isolated actor_probe.inc")
+    starters = STARTERS + (365,) if check_cutout else STARTERS
+    for physical, (card, data) in source_slots(disc, starters).items():
         model = convert(data, References())
         h = struct.unpack_from("<28I", data)
         spheres = node_spheres(extent(data, h[4], h[5]))
@@ -102,7 +107,12 @@ def generate(disc, package, base, output, hud):
         for i, surface in enumerate(model["surfaces"]):
             layout = surface["layout"]
             width, height = layout["width"], layout["height"]
-            if (i >= 11 or surface["texture"] != i or not surface["opaque"]
+            cutout = check_cutout and physical == 365 and i == 3
+            if cutout and (card != 761 or (width, height) != (128, 64) or
+                    surface["payload"]["sha256"] != "b6c6506b41b01f3f64dcdd668567229ea09ef14312760f091c89395dec0889a0" or
+                    streams["polygon"]["sha256"] != "ad0893ca7cdb79b7cef5b8c64c11ffe51e06823eef54525cd991eba94fe0a117"):
+                raise ValueError("unexpected cutout plan")
+            if (i >= 11 or surface["texture"] != i or surface["opaque"] != (not cutout)
                     or layout["format"] != "twiddled-argb1555"
                     or width*height*2 != surface["payload"]["bytes"]):
                 raise ValueError(f"unsupported surface: {physical}/{i}")

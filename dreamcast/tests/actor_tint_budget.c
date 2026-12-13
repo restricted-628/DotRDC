@@ -51,7 +51,15 @@ static void budget(unsigned field_size, unsigned used, unsigned prefix,
 __attribute__((noinline)) void budget_result(void) { __asm__ volatile(""); }
 
 int main(void) {
+    /* All-visible bytes reported by check_starter_mesh.py for the eleven
+     * opaque starters. Exercise each on either side with both list sizes. */
+    static const unsigned sizes[] = {221760,197984,201632,209536,226240,202592,
+                                     221248,221504,208096,231904,170688};
     for(unsigned size=64*K; size<=FIELD; size+=16*K) {
+        for(unsigned i=0; i<sizeof(sizes)/sizeof(*sizes); ++i) {
+            budget(size, 384*K, 256, sizes[i], 0, 0, 0);
+            budget(size, 256*K, 256, 231904, sizes[i], 0, 0);
+        }
         budget(size, 384*K, 4096, 6926*32, 0, 0, 0);
         budget(size, 256*K, 32, 256*K, 256*K, 0, 0);
         budget(size, OP-32, 2048, size-2048+32, 0, 0, 0);
