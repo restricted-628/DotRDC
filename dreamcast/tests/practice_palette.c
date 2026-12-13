@@ -6,6 +6,12 @@
 #include <errno.h>
 #include <string.h>
 
+#ifdef DOTR_STARTER_ACTORS
+enum { PAIR_COUNT = 6 };
+#else
+enum { PAIR_COUNT = 4 };
+#endif
+
 static volatile unsigned checks, errors;
 #define CHECK(x) do { ++checks; if(!(x)) ++errors; } while(0)
 static dotr_duel_window_assets_t owner;
@@ -201,6 +207,20 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
     CHECK(load_texture(a, i, original) == -EAGAIN && a->surfaces[i] == &paired.base);
     CHECK(load_texture(b, i, original) == -EAGAIN && b->surfaces[i] == a->surfaces[i]);
     CHECK(transfers == before+1 && a->animation != b->animation && paired.base.references == 2);
+    if(plan->physical_id == 291 || plan->physical_id == 392) {
+        const unsigned first = plan->physical_id == 291 ? 60 : 8;
+        const unsigned last = plan->physical_id == 291 ? 85 : 60;
+        a->mesh = (void *)a;
+        a->leases[0] = 1;
+        for(unsigned tick = 0; tick < 180; ++tick) {
+            bool active = true;
+            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, true, &active) && !active);
+            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, false, &active));
+            CHECK(active == (tick%80 < 4 || (tick >= first && tick <= last)));
+        }
+        CHECK(transfers == before+1);
+        a->mesh = NULL;
+    }
     a->animation->cursors[0].counter = 7;
     CHECK(!b->animation->cursors[0].counter);
     a->leases[0] = 1;
@@ -262,14 +282,15 @@ static void roster(void) {
         if(k == count && leader) unique[count++] = leader;
     }
 #ifdef DOTR_STARTER_ACTORS
-    CHECK(DOTR_STARTER_ACTORS == 7 && count == 34);
-    static const uint16_t starter[7][2] = {
-        {769,34}, {758,86}, {759,132}, {754,136}, {757,223}, {755,266}, {764,458}
+    CHECK(DOTR_STARTER_ACTORS == 9 && count == 36);
+    static const uint16_t starter[DOTR_STARTER_ACTORS][2] = {
+        {769,34}, {758,86}, {759,132}, {754,136}, {757,223}, {755,266},
+        {760,291}, {762,392}, {764,458}
     };
-    for(unsigned i = 0; i < 7; ++i) {
+    for(unsigned i = 0; i < DOTR_STARTER_ACTORS; ++i) {
         const unsigned card = starter[i][0], physical = starter[i][1];
         CHECK(actor_plan(30,5,card,physical) && actor_plan(20,4,card,physical));
-        CHECK(!actor_plan(30,5,card,starter[(i+1)%7][1]));
+        CHECK(!actor_plan(30,5,card,starter[(i+1)%DOTR_STARTER_ACTORS][1]));
     }
 #else
     CHECK(count == 27);
@@ -285,7 +306,7 @@ static void roster(void) {
             }
             const dotr_practice_palette_t *profile =
                 dotr_practice_actor_select_palette(slots,slots+1,practice_profiles,3);
-            CHECK(profile && profile->hud && profile->pair_count == 4);
+            CHECK(profile && profile->hud && profile->pair_count == PAIR_COUNT);
             /* A side swap must retain the indexed coverage of the pair.
                Both copies of physical 21 also prefer its indexed base. */
             if(unique[i]->physical_id == 21 &&
@@ -318,7 +339,7 @@ int main(void) {
     for(size_t i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i)
         if(dotr_actor_plans[i].animation)
             animate(&dotr_actor_plans[i]);
-    CHECK(transfers == 23 && released == 33);
+    CHECK(transfers == 11 + 3*PAIR_COUNT && released == 21 + 3*PAIR_COUNT);
     roster();
     palette_result();
     return errors != 0;

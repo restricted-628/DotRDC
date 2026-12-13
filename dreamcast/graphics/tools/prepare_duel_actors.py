@@ -5,7 +5,8 @@ from pathlib import Path
 import struct
 
 from cook_practice import ELF, MONSTER, convert
-from cook_practice_actor_plan import BODY, extent_lines, plan_lines
+from cook_practice_actor_plan import BODY, animation_lines, animation_plan, extent_lines, plan_lines
+from cook_practice_palette import cook
 from monster_inventory import Iso, digest, extent, image_reader
 from prepare_field_bounds import node_spheres, sphere_initializer
 from storage.tools.bind_afs_recipes import EXTENT
@@ -14,13 +15,13 @@ BASE = "ec7634beeb9ab85a25c1c3ae9e869a9d63d0e641595489e35126baad8a47d4bb"
 ARCHIVE = "ef9f5bd6b840f8a633473e4b157d7217762b089e0e010d22162d80b96a28235c"
 # Physical ordinals, NOT XAX card numbers. Other starters require additional
 # animation, texture formats or ordered blend support.
-STARTERS = (34, 86, 132, 136, 223, 266, 458)
+STARTERS = (34, 86, 132, 136, 223, 266, 291, 392, 458)
 
 
 class References:
     @staticmethod
     def put(data):
-        return dict(sha256=digest(data), bytes=len(data))
+        return dict(sha256=digest(data), bytes=len(data), data=data)
 
 
 def members(package):
@@ -56,7 +57,7 @@ def source_slots(disc):
         return slots
 
 
-def generate(disc, package, base, output):
+def generate(disc, package, base, output, hud):
     original = base.read_bytes()
     if digest(original) != BASE or output.resolve() == base.resolve():
         raise ValueError("expected separate output and unchanged Practice plan")
@@ -69,6 +70,7 @@ def generate(disc, package, base, output):
                for i, m in enumerate(existing)}
     catalog = dict(members(package))
     added, actors, bounds = [], [], []
+    pairs = []
 
     def record(ref):
         key = ref["sha256"], ref["bytes"]
@@ -93,15 +95,28 @@ def generate(disc, package, base, output):
                  for c in model["motions"]}
         if set(clips) != {0, 2, 4, 5, 6}:
             raise ValueError(f"unsupported motions: {physical}")
-        surfaces = []
+        row = dict(kind=4, xax=card, physical_id=physical, node_count=len(spheres), bounds={})
+        surfaces, animation = [], None
         for i, surface in enumerate(model["surfaces"]):
             layout = surface["layout"]
             width, height = layout["width"], layout["height"]
-            if (i >= 11 or surface["texture"] != i or not surface["opaque"] or surface["motion"]
+            if (i >= 11 or surface["texture"] != i or not surface["opaque"]
                     or layout["format"] != "twiddled-argb1555"
                     or width*height*2 != surface["payload"]["bytes"]):
                 raise ValueError(f"unsupported surface: {physical}/{i}")
-            surfaces.append((record(surface["payload"]), width, height))
+            ordinal = record(surface["payload"])
+            surfaces.append((ordinal, width, height))
+            if surface["motion"]:
+                if animation or physical not in (291, 392):
+                    raise ValueError(f"unsupported texture motion: {physical}/{i}")
+                animation = animation_plan(lambda ref: ref["data"], row, surface, disc)
+                primary = surface["payload"]["data"]
+                alternate = bytearray(primary)
+                for dst, src, size in animation[3]:
+                    alternate[dst:dst+size] = primary[src:src+size]
+                if alternate == primary:
+                    raise ValueError(f"empty alternate: {physical}/{i}")
+                pairs.append((ordinal, bytes(primary) + alternate))
         bounds.extend(["static const struct {", "    float translation_factor;",
                        f"    dotr_model_node_sphere_t spheres[{len(spheres)}];",
                        f"}} dotr_lesson1_bounds_{physical} = {{",
@@ -109,10 +124,13 @@ def generate(disc, package, base, output):
                        "    .spheres = {"])
         bounds.extend(f"        {sphere_initializer(s)}," for s in spheres)
         bounds.extend(["    },", "};"])
-        row = dict(kind=4, xax=card, physical_id=physical, node_count=len(spheres), bounds={})
-        actors.append((row, body, clips, surfaces, None))
+        actors.append((row, body, clips, surfaces, animation))
+    if len(pairs) != 2:
+        raise ValueError("missing starter animation")
+    cook(base, package, hud, output.parent, extra_pairs=pairs)
     output.write_text("\n".join([before.rstrip(), f"#define DOTR_STARTER_ACTORS {len(actors)}",
-                                 *bounds, "static const dotr_model_extent_t dotr_actor_extents[] = {" + ranges,
+                                 *bounds, *animation_lines(actors, include_runs=False),
+                                 "static const dotr_model_extent_t dotr_actor_extents[] = {" + ranges,
                                  *extent_lines(added), "};" + plans, *plan_lines(actors), "};" + end]))
 
 
@@ -120,4 +138,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("disc", "package", "base", "output"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--hud", type=Path, required=True)
     generate(**vars(parser.parse_args()))

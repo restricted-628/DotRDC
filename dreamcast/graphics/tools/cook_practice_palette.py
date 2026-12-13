@@ -82,7 +82,7 @@ def actor_bank(stream, extents, group):
     return b"".join(struct.pack("<I", expand(w)) for w in colors).ljust(1024, b"\0"), images
 
 
-def cook(plan, monster, hud_path, dest):
+def cook(plan, monster, hud_path, dest, *, extra_pairs=()):
     source = plan.read_bytes()
     hud = hud_path.read_bytes()
     if sha256(source).hexdigest() != PLAN or sha256(hud).hexdigest() != HUD:
@@ -126,7 +126,11 @@ def cook(plan, monster, hud_path, dest):
                             f"practice_vq_hud, {entries}, sizeof({entries})/sizeof(*{entries}), "
                             "actor_pairs, sizeof(actor_pairs)/sizeof(*actor_pairs)},")
         lines.append("static const dotr_actor_pair_t actor_pairs[] = {")
-        for ordinal, pair in animation_pairs(stream, extents, source.decode()):
+        seen = set()
+        for ordinal, pair in (*animation_pairs(stream, extents, source.decode()), *extra_pairs):
+            if ordinal in seen or len(pair) not in (32768, 65536):
+                raise ValueError("duplicate or invalid actor pair")
+            seen.add(ordinal)
             lines.append(f"    {{{ordinal}, {append(pair)}}},")
         lines.append("};")
     lines += [f"enum {{ PRACTICE_PACK_BYTES = {len(pack)} }};",

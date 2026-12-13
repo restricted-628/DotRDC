@@ -78,7 +78,7 @@ def animation_plan(read, row, surface, iso_path):
     kind, counted, mask, count, period, second, cell, w, h, dx, dy = first
     sx, sy = cells[0]
     require((kind, counted, count, cell) == (6, 1, 1, 0) and period, "unsupported moving practice track")
-    whole_upload = (row["physical_id"], index) == (368, 0)
+    whole_upload = (row["physical_id"], index) in ((368, 0), (291, 2))
     if (row["physical_id"], index) == (156, 4):
         require((width, height) == (128, 128) and
                 records == [(6, 1, 255, 1, 80, 4, 0, 28, 29, 0, 100),
@@ -94,6 +94,16 @@ def animation_plan(read, row, surface, iso_path):
         require((width, height) == (128, 64) and
                 records == [(6, 1, 255, 1, 80, 4, 0, 32, 64, 64, 0)] and cells == [(96, 0)],
                 "physical-157 authored transfer changed")
+    elif row["physical_id"] in (291, 392):
+        # A counted blink and an animation-4 hold use the very same cell.
+        # Keep both clocks, but resolve a single immutable alternate.
+        expected = {291: (2, (0, 96), (37, 32, 37, 12), (60, 85)),
+                    392: (3, (64, 0), (64, 128, 0, 0), (8, 60))}
+        slot, source, rect, hold = expected[row["physical_id"]]
+        require((index, width, height) == (slot, 128, 128) and cells == [source]*2 and
+                records == [(6, 1, 255, 1, 80, 4, 0, *rect),
+                            (4, 0, 16, 1, *hold, 1, *rect)],
+                "unexpected starter animation")
     elif whole_upload:
         require((width, height) == (128, 128) and
                 records == [(6, 1, 255, 1, 80, 4, 0, 29, 14, 8, 40)] and cells == [(40, 0)],
@@ -301,6 +311,13 @@ def emit(byte_count, extents, plans, bounds_source):
     yield "static const dotr_model_extent_t dotr_actor_extents[] = {"
     yield from extent_lines(extents)
     yield "};"
+    yield from animation_lines(plans)
+    yield "static const dotr_practice_actor_plan_t dotr_actor_plans[] = {"
+    yield from plan_lines(plans)
+    yield "};"
+
+
+def animation_lines(plans, *, include_runs=True):
     for row, _, _, _, animation in plans:
         if animation is None:
             continue
@@ -310,20 +327,19 @@ def emit(byte_count, extents, plans, bounds_source):
         for track in tracks:
             yield f"    {{{csv(track)}}},"
         yield "};"
-        yield f"static const dotr_actor_texture_run_t dotr_actor_runs_{tag}[] = {{"
-        for run in runs:
-            yield f"    {{{csv(run)}}},"
-        yield "};"
+        if include_runs:
+            yield f"static const dotr_actor_texture_run_t dotr_actor_runs_{tag}[] = {{"
+            for run in runs:
+                yield f"    {{{csv(run)}}},"
+            yield "};"
         yield f"static const dotr_actor_texture_plan_t dotr_actor_animation_{tag} = {{"
         yield f"    .surface = {surface}, .track_count = {len(tracks)}, .tracks = dotr_actor_tracks_{tag},"
-        if whole_upload:
+        if include_runs and whole_upload:
             yield "    .whole_upload = true,"
         yield f"    .cell = {{{csv(cell)}}},"
-        yield f"    .runs = dotr_actor_runs_{tag}, .count = {len(runs)},"
+        if include_runs:
+            yield f"    .runs = dotr_actor_runs_{tag}, .count = {len(runs)},"
         yield "};"
-    yield "static const dotr_practice_actor_plan_t dotr_actor_plans[] = {"
-    yield from plan_lines(plans)
-    yield "};"
 
 
 def plan_lines(plans):

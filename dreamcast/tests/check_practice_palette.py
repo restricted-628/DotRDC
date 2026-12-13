@@ -104,6 +104,47 @@ def check(practice, opening, dest):
     print("PASS: 29 actor plans, 123 surfaces, 2 HUDs, 3 palette pairs, 11 indexed bindings, 4 animation pairs")
 
 
+def check_starters(practice, generated, base):
+    """Independently sample the two atlas rectangles, not the cooker's runs."""
+    data = (generated / "files/UI/PRACPAL.PVR").read_bytes()
+    original = (base / "files/UI/PRACPAL.PVR").read_bytes()
+    assert data[:len(original)] == original and len(data) == len(original) + 131072
+    text = (generated / "practice_actor_plan.inc").read_text()
+    extents = list(EXTENT.finditer(text.split("dotr_actor_extents[] = {")[1].split("};")[0]))
+    pairs = (generated / "practice_palette.inc").read_text().split("actor_pairs[] = {")[1].split("};")[0]
+    table = {int(line.split("{")[1].split(",")[0]): EXTENT.search(line)
+             for line in pairs.splitlines() if line.strip()}
+    assert len(table) == 6
+
+    def at(x, y):
+        # Morton offset of the first byte of this ARGB1555 texel.
+        return sum(((y & (1 << bit)) | ((x & (1 << bit)) << 1)) << (bit+1) for bit in range(7))
+
+    with (practice / "files/DATA/MONSTER.AFS").open("rb") as stream:
+        for physical, surface, sx, sy, dx, dy, w, h in (
+                (291, 2, 0, 96, 37, 12, 37, 32), (392, 3, 64, 0, 0, 0, 64, 128)):
+            block = text.split(f".physical_id = {physical},")[1].split(".surface = {")[1]
+            surfaces = re.findall(r"\{(\d+), (\d+), (\d+)\}", block.split("\n        },")[0])
+            ordinal, width, height = map(int, surfaces[surface])
+            assert width == height == 128
+            stream.seek(int(extents[ordinal][1]))
+            source = stream.read(32768)
+            row = table[ordinal]
+            start, size, stored = map(int, row.groups()[:3])
+            pair = data[start:start+size]
+            assert start % 2048 == 0 and size == stored == len(pair) == 65536
+            assert sha256(pair).digest() == bytes(int(v,16) for v in row[4].split(","))
+            assert pair[:32768] == source and pair[32768:] != source
+            for y in range(128):
+                for x in range(128):
+                    dst = at(x, y)
+                    src = at(x-dx+sx, y-dy+sy) if dx <= x < dx+w and dy <= y < dy+h else dst
+                    assert pair[32768+dst:32770+dst] == source[src:src+2]
+    print("PASS: unchanged Practice prefix; 2 direct starter pairs, 32768 alternate texels")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         check(Path(sys.argv[1]), Path(sys.argv[2]), Path(tmp))
+        if len(sys.argv) == 4:
+            check_starters(Path(sys.argv[1]), Path(sys.argv[3]), Path(tmp))

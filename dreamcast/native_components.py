@@ -274,12 +274,6 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                                                         iso=retail_elf is None))
         generated.extend(practice_profile.hud_inputs(dest, disc))
         generated.append(Path("dreamcast/effects/practice_profile.py"))
-        from graphics.tools import cook_practice_palette
-        pack, header = cook_practice_palette.cook(
-            dest / "practice_actor_plan.inc", first_practice / "files/DATA/MONSTER.AFS",
-            campaign_opening / "files/UI/DUELHUD.PVR", dest)
-        disc[cook_practice_palette.PATH] = digest(pack)
-        generated.extend((Path("dreamcast/graphics/tools/cook_practice_palette.py"), header, pack))
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
     native_archives = {}
     data_catalog = {}
@@ -301,7 +295,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             actor_plan = dest / "duel_actor_plan.inc"
             subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
                             files["DATA/MONSTER.AFS"], dest / "practice_actor_plan.inc",
-                            actor_plan], cwd=root, check=True)
+                            actor_plan, "--hud", campaign_opening / "files/UI/DUELHUD.PVR"],
+                           cwd=root, check=True)
+            from graphics.tools import cook_practice_palette
+            pack = dest / "files" / cook_practice_palette.PATH
+            disc[cook_practice_palette.PATH] = digest(pack)
+            generated.extend((Path("dreamcast/graphics/tools/cook_practice_palette.py"),
+                              dest / "practice_palette.inc", pack))
             generated.extend((cooker, actor_plan, Path("dreamcast/graphics/tools/cook_practice_actor_plan.py")))
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan)
         generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
