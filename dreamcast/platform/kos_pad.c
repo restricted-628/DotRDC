@@ -2,6 +2,7 @@
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
 #include "dreamcast/pad.h"
+#include "dreamcast/maple_controls.h"
 
 int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     if((unsigned)port >= 2 || !out) return 0;
@@ -17,17 +18,17 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     if(!valid) return 0;
     const unsigned b=s.state.buttons;
     struct dotr_pad_sample p={0,{128,128,128,128},0};
-    if(b&CONT_A) p.buttons|=0x40; /* cross / confirm */
-    if(b&CONT_B) p.buttons|=0x20; /* circle / cancel */
-    if(b&CONT_X) p.buttons|=0x80;
-    if(b&CONT_Y) p.buttons|=0x10;
-    if(b&CONT_START) p.buttons|=0x800;
-    if(b&CONT_DPAD_UP) p.buttons|=0x1000;
+    if(b&CONT_A) p.buttons|=DOTR_KEY_A;
+    if(b&CONT_B) p.buttons|=DOTR_KEY_B;
+    if(b&CONT_X) p.buttons|=DOTR_KEY_X;
+    if(b&CONT_Y) p.buttons|=DOTR_KEY_Y;
+    if(b&CONT_START) p.buttons|=DOTR_KEY_START;
+    if(b&CONT_DPAD_UP) p.buttons|=DOTR_KEY_UP;
     if(b&CONT_DPAD_RIGHT) p.buttons|=0x2000;
-    if(b&CONT_DPAD_DOWN) p.buttons|=0x4000;
+    if(b&CONT_DPAD_DOWN) p.buttons|=DOTR_KEY_DOWN;
     if(b&CONT_DPAD_LEFT) p.buttons|=0x8000;
-    if(b&CONT_LTRIG_DIGITAL) p.buttons|=4;
-    if(b&CONT_RTRIG_DIGITAL) p.buttons|=8;
+    if(b&CONT_LTRIG_DIGITAL) p.buttons|=DOTR_KEY_L;
+    if(b&CONT_RTRIG_DIGITAL) p.buttons|=DOTR_KEY_R;
     if((caps&CONT_CAPABILITY_Z) && (b&CONT_Z)) p.buttons|=1;
     if((caps&CONT_CAPABILITY_C) && (b&CONT_C)) p.buttons|=2;
     if((caps&CONT_CAPABILITY_D) && (b&CONT_D)) p.buttons|=0x100;

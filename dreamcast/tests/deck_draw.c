@@ -79,12 +79,47 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int)) {
 #ifdef DECK_CONTENT_CHECK
 #include "name_oracle.h"
 #include "duel_player_panel_draw.h"
+#include "practice_lesson.h"
 
 static _Alignas(32) uint8_t rows[32768];
 static dotr_deck_materials_t solids;
 static dotr_duel_icon_materials_t icons;
 static dotr_deck_text_t text;
 volatile unsigned deck_peak;
+
+static void check_lesson_prompts(void (*check)(int)) {
+    static const dotr_practice_lesson_t owner={0};
+    dotr_duel_panel_materials_t hud={0};
+    memset(&hud.guide_buttons,0xab,32);
+    unsigned total=0;
+    for(unsigned id=0x9dc;id<=0xb0b;++id) {
+        dotr_practice_after_t page={.dialog=DOTR_PRACTICE_TUTORIAL,.brightness=128,
+                                    .message=id,.y=-144};
+        dotr_field_packet_buffer_t b={rows,sizeof(rows),0};
+        int ok=!dotr_practice_lesson_append(&owner,&page,&b,&hud);
+        unsigned count=0, expected=0;
+        switch(id) {
+            case 2530: expected=98; break;
+            case 2533: case 2545: case 2547: case 2552: case 2555: case 2614: expected=58; break;
+            case 2546: expected=78; break;
+            case 2560: expected=218; break;
+            case 2608: expected=138; break;
+            case 2613: expected=158; break;
+            case 2628: expected=138; break;
+        }
+        for(size_t at=0;at+160<=b.bytes;at+=32) {
+            if(memcmp(rows+at,&hud.guide_buttons,32)) continue;
+            const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+at+32);
+            ok &= v->u*256==expected && v->v*128==100 && v->x>=0 && v[3].x<=640 &&
+                  v->y>=16 && v[3].y<=464 && v[3].flags==PVR_CMD_VERTEX_EOL;
+            ++count;
+            if(id==2628) expected=count==1 ? 158 : 218;
+        }
+        check(ok && count==(id==2628 ? 3u : !!expected));
+        total+=count;
+    }
+    check(total==14);
+}
 
 /* Decode actual guide UVs, including two triggers under one PVR header. */
 static void check_prompts(const dotr_deck_frame_t *frame, void (*check)(int)) {
@@ -135,6 +170,7 @@ static void check_prompts(const dotr_deck_frame_t *frame, void (*check)(int)) {
 }
 
 static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
+    check_lesson_prompts(check);
     check_prompts(frame,check);
     /* Sharing the recipes must leave the HUD on its original single layer. */
     dotr_duel_panel_materials_t hud={0};

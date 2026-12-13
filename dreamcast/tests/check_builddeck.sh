@@ -71,6 +71,9 @@ read=image_reader(elf)
 from cook_duel_guide import cook as cook_guide
 dest=Path(sys.argv[3])
 cook_guide(read,dest)
+sys.path.insert(0,'dreamcast/effects')
+from practice_profile import lesson_header
+lesson_header(Path.cwd(), dest, Path(sys.argv[1]))
 if hashlib.sha256((dest/'duel_guide_layout.inc').read_bytes()).hexdigest()!='86ba2af0aa871de1a2366b7eea443d5d419ff3741bd9c18ea34701feaa7cfa9b':
     raise SystemExit('Wrong Maple guide layout')
 with (Path(sys.argv[3])/'name_oracle.h').open('w') as out:
@@ -81,7 +84,7 @@ with (Path(sys.argv[3])/'name_oracle.h').open('w') as out:
     print('};',file=out)
 PY
         set -- "$@" -DDECK_CONTENT_CHECK -I"$out" -I"$headers"
-        panel=dreamcast/graphics/duel_player_panel_draw.c
+        panel="dreamcast/graphics/duel_player_panel_draw.c dreamcast/graphics/practice_lesson.c"
         peak='printf "largest catalog row=%u bytes\n", *(unsigned int*)&deck_peak'
     fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
@@ -94,7 +97,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
-    if test -n "$headers"; then expected=18103; fi
+    if test -n "$headers"; then expected=18408; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \

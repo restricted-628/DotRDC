@@ -1,4 +1,5 @@
 #include "practice_lesson.h"
+#include "dreamcast/maple_controls.h"
 
 #include <errno.h>
 #include <string.h>
@@ -18,7 +19,11 @@ typedef struct {
     uint16_t slot, u0, v0, u1, v1;
 } practice_border_t;
 
-/* The generated catalogue supplies the initializer; its bytes and asset pin stay unchanged. */
+typedef struct {
+    uint16_t message, x, y, key;
+} practice_button_t;
+
+/* Inline button cells use the current HUD generation, not the text palette. */
 static const uint8_t lesson_glyphs[] __attribute__((aligned(32)));
 #include "practice_lesson_pages.inc"
 _Static_assert(sizeof(lesson_glyphs) % 32 == 0, "DMA glyph payload");
@@ -220,7 +225,8 @@ static int hand(const dotr_practice_lesson_t *owner, const dotr_practice_after_t
 }
 
 int dotr_practice_lesson_append(const dotr_practice_lesson_t *owner,
-                                const dotr_practice_after_t *frame, dotr_field_packet_buffer_t *ui) {
+                                const dotr_practice_after_t *frame, dotr_field_packet_buffer_t *ui,
+                                const dotr_duel_panel_materials_t *materials) {
     if(frame->hand_visible) {
         const int status = hand(owner, frame, ui);
         if(status < 0)
@@ -270,8 +276,15 @@ int dotr_practice_lesson_append(const dotr_practice_lesson_t *owner,
                       (letter->u1 + 0.5f)/256, (letter->v1 + 0.5f)/256, 0xffffffff, 0xffffffff);
         cursor += w;
     }
+    const int left = x-(page->text_width>>1), top = y+label_h+24;
     if(status == 0)
-        status = text(ui, &owner->text, page, x-(page->text_width>>1), y+label_h+24);
+        status = text(ui, &owner->text, page, left, top);
+    for(unsigned i=0; !status && i<sizeof(lesson_buttons)/sizeof(*lesson_buttons); ++i) {
+        const practice_button_t *button = &lesson_buttons[i];
+        if(button->message == page->message)
+            status = dotr_maple_glyph_append(materials,button->key,left+button->x,top+button->y,
+                                            ui->packets,ui->capacity,&ui->bytes);
+    }
     return status;
 }
 

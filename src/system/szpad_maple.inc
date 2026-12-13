@@ -1,16 +1,16 @@
 /* Native game input. KOS owns Maple devices and the completed sample;
  * retain only what game-tick and VBlank callers share. */
 #include "dreamcast/pad.h"
-#include "dreamcast/maple_gallery.h"
+#include "dreamcast/maple_controls.h"
 
 typedef struct {
     s32 repeats[16];
     u16 held, previous, pending;
     u8 axes[4], attach_ticks, analog;
     s8 delay, period;
-    dotr_gallery_context_t context;
+    dotr_pad_context_t context;
     u16 raw, suppressed;
-    u8 start_ticks, claimed;
+    u8 start_ticks, claimed, board_triggers;
 } MapleGamePad;
 
 static MapleGamePad pads[2];
@@ -39,6 +39,7 @@ void SzPad_SetParam(s32 port, s8 delay, s64 interval) {
 }
 
 static void reset_sample(MapleGamePad *p) {
+    p->board_triggers = 0;
     p->raw = p->suppressed = p->start_ticks = p->claimed = 0;
     p->held = p->previous = p->pending = 0;
     __builtin_memset(p->axes, 128, sizeof(p->axes));
@@ -66,7 +67,7 @@ void SzPad_Status(void) {
     }
 }
 
-void dotr_pad_gallery_select(int port, dotr_gallery_context_t context) {
+void dotr_pad_select_context(int port, dotr_pad_context_t context) {
     if((unsigned)port>=2) return;
     MapleGamePad *p = &pads[port];
     if(p->context == context) return;
@@ -74,6 +75,9 @@ void dotr_pad_gallery_select(int port, dotr_gallery_context_t context) {
      * Never turn a Start held across a screen change into a tap. */
     if(p->raw & DOTR_KEY_START)
         p->suppressed |= p->raw;
+    if(p->context == DOTR_PAD_BOARD || context == DOTR_PAD_BOARD)
+        p->suppressed |= p->raw & (DOTR_KEY_L|DOTR_KEY_R);
+    p->board_triggers = 0;
     p->start_ticks = p->claimed = 0;
     p->context = context;
 }
@@ -82,16 +86,41 @@ int dotr_pad_gallery_held(int port) {
     return (unsigned)port<2 && pads[port].start_ticks && pads[port].claimed;
 }
 
-static u16 gallery_buttons(MapleGamePad *p, u16 raw) {
+static u16 board_buttons(MapleGamePad *p, u16 raw, u16 previous) {
+    const unsigned pair = DOTR_KEY_L|DOTR_KEY_R;
+    const unsigned triggers = raw & pair;
+    const unsigned armed = p->board_triggers;
+    p->board_triggers = 0;
+    if(raw & ~pair) {
+        /* Surrender opens the normal No/Yes dialog. Don't also end the
+         * turn, open a trigger menu or accept the confirmation. */
+        p->suppressed |= triggers;
+        if(triggers && (raw & DOTR_KEY_START)) {
+            p->suppressed |= DOTR_KEY_START;
+            return raw==(pair|DOTR_KEY_START) && !(previous&DOTR_KEY_START) ? 0x100 : 0;
+        }
+        return raw & ~pair;
+    }
+    if(triggers) {
+        p->board_triggers = armed==pair ? pair : triggers;
+        return 0;
+    }
+    return armed==pair ? 0 : armed;
+}
+
+static u16 maple_buttons(MapleGamePad *p, u16 raw) {
     const u16 previous = p->raw;
     p->raw = raw;
     p->suppressed &= raw;
-    if(p->suppressed & DOTR_KEY_START) {
+    if((p->suppressed & DOTR_KEY_START) ||
+       (p->context==DOTR_PAD_BOARD && p->suppressed && (raw & DOTR_KEY_START))) {
         p->suppressed = raw;
         return 0;
     }
     if(p->context == DOTR_PAD_PLAIN)
         return raw & ~p->suppressed;
+    if(p->context == DOTR_PAD_BOARD)
+        return board_buttons(p,raw & ~p->suppressed,previous);
     if(!(raw & DOTR_KEY_START)) {
         const int tap = p->start_ticks && !p->claimed && !raw;
         p->start_ticks = p->claimed = 0;
@@ -128,7 +157,7 @@ s32 SzPad_VSync(void) {
         struct dotr_pad_sample sample;
         if (pads_open && p->attach_ticks == 4 && dotr_pad_sample(i, &sample)) {
             if (p->analog) __builtin_memcpy(p->axes, sample.axes, sizeof(p->axes));
-            p->pending |= gallery_buttons(p,sample.buttons);
+            p->pending |= maple_buttons(p,sample.buttons);
         }
     }
     return 1;

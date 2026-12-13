@@ -1,8 +1,8 @@
-#include "dreamcast/maple_gallery.h"
+#include "dreamcast/maple_controls.h"
 
 /* DUELGUID already owns the first port's Maple glyphs. Read named cells,
  * never the legacy button sprites in the window texture. */
-static const guide_tile_t *deck_button(unsigned key) {
+static const guide_tile_t *maple_button(unsigned key) {
     switch(key) {
         case DOTR_KEY_A: return &maple_A;
         case DOTR_KEY_B: return &maple_B;
@@ -16,9 +16,22 @@ static const guide_tile_t *deck_button(unsigned key) {
     }
 }
 
+int dotr_maple_glyph_append(const dotr_duel_panel_materials_t *materials, unsigned key,
+                            int x, int y, void *packets, size_t capacity, size_t *written) {
+    const guide_tile_t *tile = maple_button(key);
+    if(!tile || !materials || !packets || !written || *written>capacity ||
+       (((uintptr_t)packets|*written)&31u))
+        return -EINVAL;
+    panel_writer_t w = {materials,NULL,packets,capacity,*written,0,0xffffff * 0x1p-24f};
+    int status = emit_guide_tile(&w,*tile,x,y,&materials->guide_buttons);
+    if(!status)
+        *written = w.used;
+    return status;
+}
+
 static void hint_button(deck_writer_t *w, unsigned key) {
     if(w->status) return;
-    const guide_tile_t *tile = deck_button(key);
+    const guide_tile_t *tile = maple_button(key);
     if(!tile) {
         w->status = -EINVAL;
         return;
@@ -47,7 +60,7 @@ int dotr_deck_hints_append(const dotr_duel_panel_materials_t *materials,
     if(!frame || !materials || !packets || !written || *written>capacity ||
        (((uintptr_t)packets|*written)&31u) || frame->depth>0xffffffu)
         return -EINVAL;
-    const dotr_gallery_context_t context = dotr_gallery_context(6,0,frame->mode);
+    const dotr_pad_context_t context = dotr_gallery_context(6,0,frame->mode);
     if(context==DOTR_PAD_PLAIN || !(frame->shortcuts || frame->show_hints))
         return 0;
 

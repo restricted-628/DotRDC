@@ -1,7 +1,7 @@
 /* The game still decides which cards, sort keys and panes are visible.
  * Keep numeric state only: no DMA tags, framebuffer session or font upload. */
 #include "dreamcast/deck_frame.h"
-#include "dreamcast/maple_gallery.h"
+#include "dreamcast/maple_controls.h"
 
 static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leader, bool bag) {
     if(card >= 854 && card != 999)

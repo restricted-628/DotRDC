@@ -1,5 +1,5 @@
-#ifndef DOTR_MAPLE_GALLERY_H
-#define DOTR_MAPLE_GALLERY_H
+#ifndef DOTR_MAPLE_CONTROLS_H
+#define DOTR_MAPLE_CONTROLS_H
 
 /* KOS translates hardware bits once in kos_pad. These are the resulting
  * game masks, not CONT_* values. The prompt writer reads this same table. */
@@ -9,10 +9,27 @@ enum {
     DOTR_KEY_UP=0x1000, DOTR_KEY_DOWN=0x4000
 };
 typedef enum {
-    DOTR_PAD_PLAIN, DOTR_PAD_LIBRARY, DOTR_PAD_TRUNK, DOTR_PAD_DECK, DOTR_PAD_TRADE
-} dotr_gallery_context_t;
+    DOTR_PAD_PLAIN, DOTR_PAD_LIBRARY, DOTR_PAD_TRUNK, DOTR_PAD_DECK, DOTR_PAD_TRADE,
+    DOTR_PAD_BOARD
+} dotr_pad_context_t;
 
-static inline dotr_gallery_context_t dotr_gallery_context(int mode, unsigned port, int state) {
+/* Only the field cursor has the release-L, release-R and surrender guide.
+ * CPU and lesson identities produce their own game commands. */
+static inline dotr_pad_context_t dotr_board_context(unsigned port, int controller, int step) {
+    return port<2 && controller==100+(int)port && step==0x18 ? DOTR_PAD_BOARD : DOTR_PAD_PLAIN;
+}
+
+/* Selected card: toggle each axis once from the actual stance, leaving the
+ * original legality, flip lock and animation decisions to the game. */
+static inline unsigned dotr_maple_card_keys(unsigned keys, int controller, int defense, int face) {
+    if(controller!=100 && controller!=101) return keys;
+    unsigned result = keys & ~(DOTR_KEY_L | DOTR_KEY_R);
+    if(keys & DOTR_KEY_L) result |= defense ? 4 : 8;
+    if(keys & DOTR_KEY_R) result |= face ? 1 : 2;
+    return result;
+}
+
+static inline dotr_pad_context_t dotr_gallery_context(int mode, unsigned port, int state) {
     if(mode==8 && state==1 && port<2)
         return DOTR_PAD_TRADE;
     if(mode!=6 || port!=0)
@@ -43,7 +60,7 @@ static const dotr_gallery_chord_t dotr_gallery_chords[DOTR_GALLERY_CHORDS] = {
     [DOTR_EXTRA_RIGHT] = {DOTR_KEY_Y,    0x400},
 };
 
-static inline unsigned dotr_gallery_chord_count(dotr_gallery_context_t context) {
+static inline unsigned dotr_gallery_chord_count(dotr_pad_context_t context) {
     switch(context) {
         case DOTR_PAD_LIBRARY: return DOTR_SECOND_PREV;
         case DOTR_PAD_DECK: return DOTR_EXTRA_LEFT;
@@ -52,7 +69,7 @@ static inline unsigned dotr_gallery_chord_count(dotr_gallery_context_t context) 
     }
 }
 
-void dotr_pad_gallery_select(int port, dotr_gallery_context_t context);
+void dotr_pad_select_context(int port, dotr_pad_context_t context);
 int dotr_pad_gallery_held(int port);
 
 #endif

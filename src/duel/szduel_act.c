@@ -6,6 +6,7 @@
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/duel_leader_base.h"
 #include "dreamcast/duel_unit_draw.h"
+#include "dreamcast/maple_controls.h"
 #include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
 #define ACT_EE_DECL(...)
@@ -3458,6 +3459,10 @@ s32 SzDuel_Act(void) {
             if (DUEL[0xD56] == 0 || DUEL[0xD59] != 0 || !(keys & 0xF)) {
                 break;
             }
+#ifdef DOTR_DREAMCAST
+            keys = dotr_maple_card_keys(keys, me[0x33C], DUEL_DUO(0x6C8)->flags57.b3,
+                                        DUEL_DUO(0x6C8)->flags57.b2);
+#endif
             if (keys & 0xC) {
                 old = DUEL_DUO(0x6C8)->flags57.b3;
                 if (keys & 4) {

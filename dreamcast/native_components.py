@@ -217,6 +217,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError(f"first practice conflicts with selected disc file: {name}")
             disc[name] = sha256
         generated.extend(practice_headers)
+        # The archived preview header predates inline Maple prompts. Rebuild
+        # it for both Practice selections, even without the overlay profile.
+        generated.extend(practice_profile.lesson_header(root, dest, retail_elf or original_disc,
+                                                        iso=retail_elf is None))
+        generated.append(Path("dreamcast/effects/practice_profile.py"))
         from graphics.tools import cook_practice_palette
         pack, header = cook_practice_palette.cook(
             dest / "practice_actor_plan.inc", first_practice / "files/DATA/MONSTER.AFS",
@@ -245,12 +250,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             raise ValueError("Practice effect assets require the selected Practice bundle and ELF")
         sh4der = practice_profile.select(practice_effect_assets, sdk)
         native_archives[str(sh4der)] = practice_profile.SH4DER_SHA256
-        generated.extend(practice_profile.lesson_header(root, dest, retail_elf))
         for name, sha256 in practice_profile.ASSETS.items():
             if name in disc and disc[name] != sha256:
                 raise ValueError(f"Practice effects conflict with selected disc file: {name}")
             disc[name] = sha256
-        generated.append(Path("dreamcast/effects/practice_profile.py"))
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in practice_profile.GRAPHICS)
     overlay = sdk / "addons/libkosoverlay"
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",

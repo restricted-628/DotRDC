@@ -244,7 +244,7 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         return status == -EAGAIN ? status : refuse(frame, status);
     status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
     if(status == 0 && frame->after)
-        status = frame->after(&frame->ui, &frame->join);
+        status = frame->after(&frame->ui, &frame->join, frame->hud.media.materials);
     if(status < 0)
         return refuse(frame, status);
     frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){frame->ui.packets, frame->ui.bytes};

@@ -74,7 +74,7 @@ ASSETS = {
     "UI/DUELHIT.PVR": "699a36981913db733758c1fb83d3436fad251623b3b991c0aa6b8c115df17f3e",
     "UI/DUELPT2.PVR": "f6ffff0139b5afb9b84206eab09be157178919e19fbeaa3bac54acce2377dc0a",
 }
-LESSON_PAGES_SHA256 = "c2016535fe986e434892342c8741c046943cb4402498553ed594cfe2f40939cb"
+LESSON_PAGES_SHA256 = "3ef10b0eda0ac9fda64be6b369700f340205536cbc0bbe045967315a536712e7"
 SH4DER_SHA256 = "492d916afdcb4ac6abf3871f53f125bd3677dfecedfe2c854fac04787e72dca5"
 
 
@@ -94,10 +94,11 @@ def select(bundle, sdk):
     return sh4der
 
 
-def lesson_header(root, dest, retail_elf):
+def lesson_header(root, dest, source, *, iso=False):
     cooker = Path("dreamcast/graphics/tools/cook_practice_entry_messages.py")
     header = dest / "practice_lesson_pages.inc"
-    subprocess.run([sys.executable, "-B", cooker, retail_elf.resolve(strict=True), header],
+    options = ["--iso"] if iso else []
+    subprocess.run([sys.executable, "-B", cooker, *options, source.resolve(strict=True), header],
                    cwd=root, check=True)
     if digest(header) != LESSON_PAGES_SHA256:
         raise ValueError("Practice effect lesson pages differ from the reviewed catalogue")

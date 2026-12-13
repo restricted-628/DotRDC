@@ -3,7 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/native_scene.h"
-#include "dreamcast/maple_gallery.h"
+#include "dreamcast/maple_controls.h"
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
@@ -341,7 +341,11 @@ void Main_LoopProc(void) {
     for(unsigned port=0; port<2; ++port) {
         int state = pad_mode==8 ? duelState.s.pstate[port] :
                     pad_mode==6 ? duelState.s.mode : -1;
-        dotr_pad_gallery_select(port,dotr_gallery_context(pad_mode,port,state));
+        dotr_pad_context_t context = dotr_gallery_context(pad_mode,port,state);
+        if(pad_mode==1 && duelState.s.turnOwner<2)
+            context = dotr_board_context(port,duelState.s.players[duelState.s.turnOwner].duelistId,
+                                         duelState.s.step);
+        dotr_pad_select_context(port,context);
     }
 #endif
     Main_VSync();

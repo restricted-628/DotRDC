@@ -11,6 +11,11 @@ typedef struct {
     bool banner_font_bound;
 } dotr_duel_panel_materials_t;
 
+/* Draw one inline Maple glyph in a 22-pixel message cell. The caller
+ * retains the same panel generation and palette as the command guide. */
+int dotr_maple_glyph_append(const dotr_duel_panel_materials_t *materials, unsigned key,
+                            int x, int y, void *packets, size_t capacity, size_t *written);
+
 /* Bind the three owned surfaces used by the panels. The frame owner keeps
  * both window PAL8 banks and the two distinct PAL4 sub-banks reserved
  * through the last sampling ticket. Portrait slots follow portrait_rows. */

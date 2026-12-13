@@ -650,6 +650,11 @@ The old prototype's contextual duel/deck chords are not a substitute for the
 original input consumers. Full retail action coverage on the standard pad,
 including secondary shoulders and Select, is still open.
 
+Subsequent source update: the standard pad now handles human board and
+selected-card actions, deck/library shortcuts, and both trade ports. See
+[Maple controls](../maple-controls.md) for the tested scope. The guest below
+predates these changes and is not evidence of their presentation.
+
 Final present-start-uKWiHj/guest.cdi, SHA256
 34b79de1bbbed0f919d449cbf87868f70eb24930b94b1787ccb290861fe8a8d7,
 passed 41 checks each, installed BIOS dynarec-l3_7s035 and

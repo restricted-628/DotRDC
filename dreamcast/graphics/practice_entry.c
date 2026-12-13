@@ -637,7 +637,8 @@ static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade) {
     return 0;
 }
 
-static int scene_after(dotr_field_packet_buffer_t *ui, const dotr_field_packet_buffer_t *join) {
+static int scene_after(dotr_field_packet_buffer_t *ui, const dotr_field_packet_buffer_t *join,
+                       const dotr_duel_panel_materials_t *materials) {
     dotr_practice_after_t frame;
     int status = dotr_first_practice_after(&frame);
     if(status == 0)
@@ -650,7 +651,7 @@ static int scene_after(dotr_field_packet_buffer_t *ui, const dotr_field_packet_b
         ui->bytes += join->bytes;
     }
     if(status == 0 && (frame.hand_visible || frame.dialog != DOTR_PRACTICE_NO_DIALOG))
-        status = dotr_practice_lesson_append(&room.lesson, &frame, ui);
+        status = dotr_practice_lesson_append(&room.lesson, &frame, ui, materials);
     return status;
 }
 

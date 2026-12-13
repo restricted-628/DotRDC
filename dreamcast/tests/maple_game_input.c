@@ -1,7 +1,7 @@
 /* Exercise the real game input API with deterministic completed Maple samples. */
 #include "common.h"
 #include "dreamcast/pad.h"
-#include "dreamcast/maple_gallery.h"
+#include "dreamcast/maple_controls.h"
 
 static struct dotr_pad_sample input[2] = {
     {1, {1, 2, 3, 4}, 1}, {0x8000, {5, 6, 7, 8}, 0}
@@ -20,6 +20,64 @@ static void sample(unsigned buttons, unsigned expected) {
     tick();
     CHECK(SzPad_Check(0,1,0xffff)==expected);
 }
+static void board(void) {
+    const unsigned l=DOTR_KEY_L, r=DOTR_KEY_R, start=DOTR_KEY_START;
+    CHECK(dotr_board_context(0,100,0x18)==DOTR_PAD_BOARD);
+    CHECK(dotr_board_context(1,101,0x18)==DOTR_PAD_BOARD);
+    CHECK(dotr_board_context(0,101,0x18)==DOTR_PAD_PLAIN);
+    CHECK(dotr_board_context(0,100,0x1d)==DOTR_PAD_PLAIN);
+    for(int id=0;id<=36;++id) {
+        CHECK(dotr_board_context(0,id,0x18)==DOTR_PAD_PLAIN);
+        CHECK(dotr_maple_card_keys(12,id,1,1)==12);
+    }
+    for(int id=100;id<=101;++id) {
+        CHECK(dotr_maple_card_keys(l,id,0,0)==8);
+        CHECK(dotr_maple_card_keys(l,id,1,0)==4);
+        CHECK(dotr_maple_card_keys(r,id,0,0)==2);
+        CHECK(dotr_maple_card_keys(r,id,0,1)==1);
+        CHECK(dotr_maple_card_keys(0x40|r|l,id,1,0)==0x46);
+    }
+    dotr_pad_select_context(0,DOTR_PAD_BOARD);
+    sample(start,start);
+    sample(0,0);
+    for(int side=0;side<2;++side) {
+        unsigned first=side ? r : l;
+        sample(first,0);
+        sample(first,0);
+        sample(0,first);
+        sample(0,0);
+        sample(first,0);
+        sample(l|r,0);
+        sample(first,0);
+        sample(0,0);
+        sample(first,0);
+        sample(l|r,0);
+        sample(l|r|start,0x100);
+        CHECK(SzPad_Check(0,0,0xffff)==0x100);
+        dotr_pad_select_context(0,DOTR_PAD_PLAIN);
+        sample(l|r|start,0);
+        sample(first,0);
+        sample(0,0);
+        sample(DOTR_KEY_B,DOTR_KEY_B);
+        sample(0,0);
+        dotr_pad_select_context(0,DOTR_PAD_BOARD);
+    }
+    sample(l|start,0);
+    sample(l|r|start,0);
+    sample(0,0);
+    sample(l|r|start|DOTR_KEY_A,0);
+    sample(0,0);
+    sample(l,0);
+    dotr_pad_select_context(0,DOTR_PAD_PLAIN);
+    sample(l,0);
+    sample(0,0);
+    sample(l,l);
+    dotr_pad_select_context(0,DOTR_PAD_BOARD);
+    sample(l|start,0);
+    sample(start,0);
+    dotr_pad_select_context(0,DOTR_PAD_PLAIN);
+    sample(0,0);
+}
 static void gallery(void) {
     const unsigned start=DOTR_KEY_START;
     CHECK(dotr_gallery_context(6,0,0)==DOTR_PAD_LIBRARY);
@@ -31,7 +89,7 @@ static void gallery(void) {
     CHECK(dotr_gallery_context(8,1,4)==DOTR_PAD_PLAIN);
     CHECK(dotr_gallery_context(1,0,3)==DOTR_PAD_PLAIN);
     sample(0,0);
-    dotr_pad_gallery_select(0,DOTR_PAD_TRUNK);
+    dotr_pad_select_context(0,DOTR_PAD_TRUNK);
     sample(start,0);
     CHECK(!dotr_pad_gallery_held(0));
     sample(start,0);
@@ -57,13 +115,13 @@ static void gallery(void) {
     }
     /* A held key must not leak into the modal it just opened. */
     sample(start|0x80,0x200);
-    dotr_pad_gallery_select(0,DOTR_PAD_PLAIN);
+    dotr_pad_select_context(0,DOTR_PAD_PLAIN);
     sample(start|0x80,0);
     sample(0x80,0);
     sample(0,0);
     sample(0x80,0x80);
     sample(0,0);
-    dotr_pad_gallery_select(0,DOTR_PAD_DECK);
+    dotr_pad_select_context(0,DOTR_PAD_DECK);
     sample(start|0x10,0);
     sample(0,0);
     sample(start|12,0);
@@ -76,11 +134,11 @@ static void gallery(void) {
     sample(0,0);
     sample(0x103,0x103); /* extended controller */
     sample(0,0);
-    dotr_pad_gallery_select(0,DOTR_PAD_LIBRARY);
+    dotr_pad_select_context(0,DOTR_PAD_LIBRARY);
     sample(start|4,1);
     sample(start|0x1000,0);
     sample(0,0);
-    dotr_pad_gallery_select(1,DOTR_PAD_TRADE);
+    dotr_pad_select_context(1,DOTR_PAD_TRADE);
     input[1].buttons=start;
     for(int i=0;i<15;++i) sample(0,0);
     CHECK(dotr_pad_gallery_held(1));
@@ -92,13 +150,13 @@ static void gallery(void) {
     CHECK(SzPad_Check(1,1,0xffff)==0x400);
     input[1].buttons=0x8000;
     sample(0,0);
-    dotr_pad_gallery_select(1,DOTR_PAD_PLAIN);
+    dotr_pad_select_context(1,DOTR_PAD_PLAIN);
     sample(start,0);
     present=2; SzPad_Status(); tick();
     CHECK(!dotr_pad_gallery_held(0));
     present=3; input[0].buttons=0;
     for(int i=0;i<4;++i) { SzPad_Status(); sample(0,0); }
-    dotr_pad_gallery_select(0,DOTR_PAD_PLAIN);
+    dotr_pad_select_context(0,DOTR_PAD_PLAIN);
     sample(start,start);
     sample(0,0);
 }
@@ -135,6 +193,7 @@ int main(void) {
         CHECK(SzPad_Check(0, 0, 0xffff) == (1 << b));
     }
     gallery();
+    board();
     input[0].buttons=0x8000; /* restore the reconnect fixture */
     present = 2; SzPad_Status(); tick();
     CHECK(!SzPad_Check(0, 1, 0xffff) && SzPad_GetAnalogInfo(0, 3) == 128);

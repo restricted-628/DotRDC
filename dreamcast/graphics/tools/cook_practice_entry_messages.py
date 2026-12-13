@@ -1,5 +1,6 @@
 """Cook the three introductory lessons’ authored text into a shared PAL4 atlas and recipes."""
 import argparse
+import re
 from pathlib import Path
 import struct
 
@@ -9,9 +10,46 @@ from cook_practice import ELF
 from monster_inventory import image_reader
 from hashlib import sha256
 
+# Replace only controller references. A stand-alone 1 in this specific
+# cancellation line is the circle icon, not the number or punctuation.
+FACE_KEYS = {2530: (365, "X"), 2546: (1, "B"),
+             **{m: (367, "A") for m in (2533, 2545, 2547, 2552, 2555, 2614)}}
+CONTROL_LINES = {
+    2560: "To end your turn, press {START}.",
+    2608: "Press {L} to toggle between Attack\nPosition and Defense Position.",
+    2613: "Select a card for a move, then press\n{R} to turn it face-up or face-down.",
+    2628: "Hold {L} and {R}, then press {START}\nto surrender.",
+}
+LETTERS = {**{chr(65+i): 86+i for i in range(26)}, **{chr(97+i): 115+i for i in range(26)},
+           " ": 112, ",": 2, "-": 162, ".": 164}
 
-def cook(source, output):
-    data = source.read_bytes()
+
+def maple_page(message, original):
+    if message in FACE_KEYS:
+        code, key = FACE_KEYS[message]
+        if sum(cell == (code, 22) for line in original for cell in line) != 1:
+            raise ValueError(f"unexpected tutorial button {message}")
+        return [[(key, 22) if c == code else (c, w) for c, w in line] for line in original]
+    if message not in CONTROL_LINES:
+        return original
+    page = []
+    for line in CONTROL_LINES[message].splitlines():
+        cells = [(token[1:-1], 22) if token.startswith("{") else (LETTERS[token], 12)
+                 for token in re.findall(r"\{[A-Z]+\}|.", line)]
+        if sum(w for _, w in cells) > 576:
+            raise ValueError("Maple control line exceeds the lesson window")
+        page.append(cells)
+    return page
+
+
+def cook(source, output, *, iso=False):
+    if iso:
+        from cook_card_frame import Iso
+        with source.open("rb") as stream:
+            disc = Iso(stream)
+            data = disc.read(*disc.find("SLUS_205.15"))
+    else:
+        data = source.read_bytes()
     if sha256(data).hexdigest() != ELF:
         raise ValueError("unexpected NTSC-U lesson source")
     read = image_reader(data)
@@ -28,8 +66,8 @@ def cook(source, output):
     effect_messages = (260, 264, 267, 270, 276, 0x140 + 814)
     messages = [*range(0x9DC, 0xB0C), 3054, 0x140, 0x17C, 0x17A, 0x2B0, 0x15D,
                 *effect_messages]
-    recipes = [recipe(read, message) for message in messages]
-    glyphs = sorted({code for page in recipes for row in page for code, _ in row})
+    recipes = [maple_page(message, recipe(read, message)) for message in messages]
+    glyphs = sorted({code for page in recipes for row in page for code, _ in row if isinstance(code, int)})
     if len(glyphs) > 128:
         raise ValueError("lesson exceeds the glyph token representation")
     width, height = atlas_size(len(glyphs))
@@ -51,14 +89,16 @@ def cook(source, output):
         lines.append("    " + ", ".join(f"0x{b:02x}" for b in atlas[at:at+16]) + ",")
     lines.append("};")
     index = {code: i for i, code in enumerate(glyphs)}
-    records, words = [], []
+    records, words, buttons = [], [], []
     for message, page in zip(messages, recipes, strict=True):
         text_width = max(sum(w for _, w in row) for row in page)
         offset, count = len(words), 0
         for y, row in enumerate(page):
             x = 0
             for code, advance in row:
-                if visible[code]:
+                if isinstance(code, str):
+                    buttons.append((message, x, y * 22, code))
+                elif visible[code]:
                     words.append((x, y * 22, index[code] | (0x80 if advance == 12 else 0)))
                     count += 1
                 x += advance
@@ -69,6 +109,10 @@ def cook(source, output):
     for at in range(0, len(words), 4):
         lines.append("    " + " ".join(f"{{ {x}, {y}, {token} }}," for x, y, token in words[at:at+4]))
     lines.extend(["};", "static const practice_page_t lesson_pages[] = {", *records, "};"])
+    lines.append("static const practice_button_t lesson_buttons[] = {")
+    for message, x, y, key in buttons:
+        lines.append(f"    {{ {message}, {x}, {y}, DOTR_KEY_{key} }},")
+    lines.append("};")
     alphas, colors = read(0x2CFC70, 16), read(0x2CFCA0, 16)
     palette = [(((alpha * 255 + 64) // 128) << 24) | color * 0x010101
                for alpha, color in zip(alphas, colors, strict=True)]
@@ -111,7 +155,8 @@ def cook(source, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("elf", type=Path)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--iso", action="store_true", help="read the verified ELF from the original disc")
     parser.add_argument("header", type=Path)
     args = parser.parse_args()
-    cook(args.elf, args.header)
+    cook(args.source, args.header, iso=args.iso)
