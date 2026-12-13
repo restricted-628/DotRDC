@@ -38,14 +38,20 @@ The compact check, save, load, trade and custom-duel jobs poll VMUFS on A1 or B1
 
 Native frames use the game snapshots for title, loading and dialogs and the native fade layer. The legacy mode, event, title and fade packet writers are available only to the original build and explicit `DOTR_DC_LEGACY_SCREEN_TEST` comparisons. Event setup and teardown remain game-owned. The castle packet comparison is not a native mode-12 renderer.
 
+The native opening captures stone transforms and animated face parts without issuing GS commands. The original face writer, `TkCamp_Draw` dispatcher and model GS texture uploads are comparison-only on Dreamcast. The RH2 registry and loose model texture reads validate descriptor spans before relocation, and a pack must pass in full before its first child is published. Embedded model textures still use the original binder.
+
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
-- **Game presentation:** battle, duel menus, campaign UI, faces, slots and text still have object-level ordering-table, VIF or GS imports. Separate game state updates from these producers at their callers; do not count an unused function as a live frame path.
-- **Texture uploads:** `SzText_DoRequest_Pipe` and `SzText_Load_Pipe` still assemble GS packets. Check callers in the duel card/window, slot, face and campaign paths against their native PVR owners before removing these APIs.
+- **Game presentation:** battle, duel menus, campaign UI, slots and text still have object-level ordering-table, VIF or GS imports. The map's ship code advances travel in its draw routine. Preserve that tick and the reel updates when separating game state from packet output.
+- **Texture uploads:** `SzText_DoRequest_Pipe` and `SzText_Load_Pipe` still assemble GS packets for card/window and reel callers. The map and viewer adapters still call model packet writers. An object reference alone does not establish live frame usage.
 - **Sound:** follow `SDRPC_*` and `SDFS_ReadToEE` to the selected provider. A historical name backed by native code is not evidence of IOP execution; an archived object alone does not establish a live route.
 
 ## Checks
+
+Run `sh dreamcast/tests/check_face_slots.sh` for both native and original face controls. The texture fixture (`sh dreamcast/tests/run_effect_helper.sh textures`) checks malformed, repeated and shared-pack reads. The core platform check verifies that native capture symbols survive without the retired packet entry points.
+
+In the import audit's `units.json`, `inspect` tracks the original device-name checks. `packet_imports` and `packet_definitions` also flag intermediate writers and their callers, including objects without a device import. Count the union, not the sum.
 
 Run `sh dreamcast/tests/check_core_platform.sh` with the selected KOS tree and SH toolchain, and `sh dreamcast/tests/run_effect_helper.sh display-request` for presentation. `sh dreamcast/tests/check_duel_ai.sh` exercises AI behavior. `sh dreamcast/tests/check_file_request_kind.sh` checks legacy and exact named queue admission, including index wrap, a colliding basename, and refusal without publication.
 
