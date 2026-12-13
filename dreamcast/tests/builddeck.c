@@ -30,6 +30,7 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     return 1;
 }
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int));
+void check_map_packets(int mode, unsigned selection, void (*check)(int));
 void check_deck_layers(unsigned mode,unsigned page,void (*check)(int));
 void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int));
 #endif
@@ -308,6 +309,34 @@ int main(void) {
            !f.ports[1].show_hints && !f.ports[1].shortcuts && f.ports[1].group==2);
     d->deckTop=850;
     expect(dotr_trade_prompts_capture(&f)<0 && f.ports[1].group==2);
+    u8 *work=dotr_custom_duel;
+    __builtin_memset(work,0,0xa0);
+    work[2]=0x40;
+    work[0x8a]=34;
+    for(unsigned i=0;i<34;++i) {
+        unsigned owner=i<24 ? 2 : (i-24)/5, id=i<24 ? i : (i-24)%5;
+        u16 key=(owner<<8)|id;
+        __builtin_memcpy(work+0x18+2*i,&key,2);
+        if(owner<2) __builtin_memset((u8*)SzData_GetData(owner)+0xfea3+49*id,i-24,49);
+    }
+    for(unsigned i=0;i<34;++i) {
+        work[0x89]=(i+32)%34;
+        check_map_packets(9,i,expect);
+    }
+    work[2]=0x17;
+    work[0x88]=1;
+    work[0x8d]=5;
+    for(unsigned i=0;i<5;++i) {
+        work[0x8c]=(i+3)%5;
+        check_map_packets(9,i+34,expect);
+    }
+    for(unsigned i=0;i<49;++i) boardSquares[i/7][i%7].field=i%10;
+    for(unsigned i=0;i<10;++i) {
+        work[0x8f]=i%7;
+        work[0x90]=i/7;
+        d->wave2=i*0xc00;
+        check_map_packets(13,i,expect);
+    }
 #endif
     return builddeck_result();
 }

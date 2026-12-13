@@ -46,7 +46,15 @@ The practice board, wall, cursor, leader-base, card, panel and join layers use r
 
 The gallery bank snapshots both Trade lists, offer counts, slides, dialog state and Maple prompts before either player can resort the live rows. Custom Duel copies the centered selection and preview from the 24 built-in and up to ten saved maps. Map Edit applies the cursor cross and advances its highlights once at capture; reuse that snapshot on retry. Both map views count the terrain in one pass. The PVR graph uses one header and a six-vertex strip per nonempty row.
 
-These are inputs and drawing routines, not installed mode renderers. The deck world accepts mode 6 only. Trade still needs both panel and card-detail layers composed with the dialogs. Custom Duel and Map Edit need their window owners, preview and board presentation before selection.
+For modes 9 and 13, acquire a gallery bank with the deck font, then call `dotr_gallery_bank_map` for the active map selector or editor HUD. The selector draws five numbered choices, a 7×7 preview, counts and Maple controls. L/R pages through the shared choices. In the editor, L/R cycles terrain; A, X or Start copies the validated board into the selected in-memory save slot, and B exits without copying. These are not VMU writes. Reuse the bank on packet retries; activate its palettes before replay and release it after the last sampling ticket.
+
+The deck world still accepts mode 6 only. Trade needs both panel and card-detail layers composed with the dialogs. Custom Duel needs the player panels and other setup menus. Map Edit needs the 3D stage, cursor highlights and selected terrain model behind the HUD. Neither map layer by itself is a complete mode renderer.
+
+### Custom Duel opponent selection — planned, not implemented
+
+If a second controller is connected and has a valid save on its VMU, load that save for two-player play. Otherwise default to Deck Master K and let the player cycle through the available Deck Masters. VMU error codes never determine which other opponents are available.
+
+For the public release, K is always available. Unlock S after finishing the Lancastrian campaign, T after finishing the Yorkist campaign, and I after finishing both. Both completions leave all four available.
 
 ## Slot machine (mode 15)
 
@@ -65,7 +73,7 @@ These are inputs and drawing routines, not installed mode renderers. The deck wo
 
 ## Checks
 
-Run `sh dreamcast/tests/check_duel_setup.sh <NTSC-U ELF>` for the 49 cursor positions, both saved profiles, built-in maps and Trade state. Pass the SH compiler, KOS tree and generated headers after the ELF to `sh dreamcast/tests/check_builddeck.sh` for the retained gallery bank and PVR packet checks.
+Run `sh dreamcast/tests/check_duel_setup.sh <NTSC-U ELF>` for the 49 cursor positions, both saved profiles, map confirmation, editor controls and Trade state. Pass the SH compiler, KOS tree and generated headers after the ELF to `sh dreamcast/tests/check_builddeck.sh` for the retained gallery bank and PVR packet checks, including all 34 map selections, five editable slots and ten terrain types.
 
 Run `python3 -B dreamcast/tests/check_model_spans.py <NTSC-U ISO>` for the 297 scene/leader and 683 monster members. Run `sh dreamcast/tests/check_model_startup.sh <NTSC-U ELF> sh-elf-gcc '' <NTSC-U ISO>` for the real merged pair, load requests and motion callbacks under SH simulation.
 

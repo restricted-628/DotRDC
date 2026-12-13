@@ -1,5 +1,6 @@
 #include "common.h"
 #include "dreamcast/duel_setup.h"
+#include "dreamcast/maple_controls.h"
 #include "dreamcast/trade_frame.h"
 
 extern u8 gSzDuel_MapData[][7][7];
@@ -8,6 +9,71 @@ static u8 offers[2][854];
 static u16 lists[2][854];
 int dotr_pad_gallery_held(int port) { return port == 1; }
 #define expect(ok) do { ++cases; if (!(ok)) { ++failures; if (!first_bad) first_bad = __LINE__; } } while (0)
+
+static unsigned held, popped, cue;
+s32 SzPad_Check(s32 side, s32 mode, s32 mask) {
+    (void)mode;
+    return side ? 0 : held & mask;
+}
+s32 SzSound_PlaySE(s32 channel, s32 effect) { cue = channel ? 0 : effect; return 0; }
+void SzGame_Pop(void) { ++popped; }
+static int pushed, chosen, param;
+s32 SzFile_InqRequestEx(void) { return 0; }
+s32 SzText_LoadMerge(s32 set, s32 mode) { (void)set; (void)mode; return 0; }
+s32 SzText_Free(s32 category, s32 id) { (void)category; (void)id; return 0; }
+void SzGame_Push(s32 mode,s32 arg) { pushed=mode; param=arg; }
+s32 SzGame_SetMenuNum(s32 item,s32 value) { if(item==1) chosen=value; return value; }
+void SzGame_InitMemCardProc(s32 job) { (void)job; }
+s32 SzGame_ActMemCardProc(void) { return 0; }
+
+static void editor_actions(void) {
+    u8 *work = dotr_custom_duel;
+    u8 *maps = (u8 *)SzData_GetData(0) + 0xfea3;
+    u8 *other = (u8 *)SzData_GetData(1) + 0xfea3;
+    DuelState *d = &duelState.s;
+    work[0x8f] = work[0x90] = 3;
+    work[0x91] = 0;
+    d->hold = d->wave1 = d->wave2 = 0;
+    d->dirs.dir1 = d->dirs.dir2 = 1;
+    for (unsigned i = 1; i <= 128; ++i) {
+        SzDuel_ActMapEdit();
+        unsigned t = i % 32;
+        expect(d->wave1 == 512 * (i > 64 ? 128-i : i));
+        expect(d->wave2 == 2048 * (t > 16 ? 32-t : t));
+    }
+    boardSquares[3][3].field = 0;
+    held = DOTR_KEY_L;
+    SzDuel_ActMapEdit();
+    expect(boardSquares[3][3].field == 9 && cue == 3);
+    held = DOTR_KEY_R;
+    SzDuel_ActMapEdit();
+    expect(boardSquares[3][3].field == 0);
+    __builtin_memset(other, 7, 245);
+    work[0x8d] = 5;
+    for (unsigned slot = 0; slot < 5; ++slot) {
+        work[0x8c] = (slot+3)%5;
+        __builtin_memset(maps, 8, 245);
+        for (unsigned i=0; i<49; ++i) boardSquares[i/7][i%7].field = i%10;
+        held = slot == 0 ? DOTR_KEY_START : slot&1 ? DOTR_KEY_A : DOTR_KEY_X;
+        SzDuel_ActMapEdit();
+        expect(popped == slot+1 && cue == 4);
+        for (unsigned i=0; i<245; ++i)
+            expect(other[i] == 7 && maps[i] == (i/49 == slot ? i%49%10 : 8));
+    }
+    __builtin_memset(maps, 8, 245);
+    boardSquares[6][6].field = 10;
+    SzDuel_ActMapEdit();
+    expect(popped == 5 && maps[4*49] == 8);
+    boardSquares[6][6].field = 1;
+    work[0x8c] = 5;
+    SzDuel_ActMapEdit();
+    expect(popped == 5 && maps[2*49] == 8);
+    work[0x8c] = 0;
+    held = DOTR_KEY_B;
+    SzDuel_ActMapEdit();
+    expect(popped == 6 && cue == 5 && maps[2*49] == 8);
+    held = 0;
+}
 
 static void editor(void) {
     dotr_editor_frame_t f = {0};
@@ -50,20 +116,47 @@ static void custom(void) {
         }
     }
     __builtin_memcpy(work+0x18, keys, sizeof(keys));
+    work[0x89] = 32;
+    held = DOTR_KEY_L;
+    expect(!lSzDuel_ActCustomDuelProc(0) && work[0x89] == 27);
+    held = DOTR_KEY_R;
+    expect(!lSzDuel_ActCustomDuelProc(0) && work[0x89] == 32);
+    held = DOTR_KEY_UP;
+    expect(!lSzDuel_ActCustomDuelProc(0) && work[0x89] == 31);
+    held = DOTR_KEY_DOWN;
+    expect(!lSzDuel_ActCustomDuelProc(0) && work[0x89] == 32);
     for (unsigned i = 0; i < 34; ++i) {
         work[0x89] = (i+32)%34;
         expect(!dotr_custom_capture(&f) && f.choose_map && !f.edit_map);
         expect(f.choices[2] == keys[i]);
         for (unsigned k = 0; k < 49; ++k)
             expect(f.preview.field[k] == (i < 24 ? gSzDuel_MapData[i+22][k/7][k%7] : i-24));
+        held = i&1 ? DOTR_KEY_A : DOTR_KEY_X;
+        pushed = chosen = 0;
+        expect(lSzDuel_ActCustomDuelProc(0) == 1 && pushed == 1 && param == 1 && chosen == i+22);
     }
+    pushed = chosen = 0;
+    work[0x18+33*2] = 5;
+    expect(!lSzDuel_ActCustomDuelProc(0) && !pushed && !chosen);
+    work[0x18+33*2] = 4;
+    u8 *end = (u8 *)SzData_GetData(1)+0xfea3+244;
+    *end = 10;
+    expect(!lSzDuel_ActCustomDuelProc(0) && !pushed && !chosen);
+    *end = 9;
     work[0x8a] = 35;
     expect(dotr_custom_capture(&f) < 0);
     work[2] = 0;
     work[3] = 0x17;
     work[0x8c] = 4;
     work[0x8d] = 5;
-    expect(!dotr_custom_capture(&f) && f.edit_map && f.choices[2] == 0x101 && f.preview.width[6] == 84);
+    expect(!dotr_custom_capture(&f) && !f.edit_map);
+    work[3] = 0;
+    work[0x88] = 1;
+    work[2] = 0x17;
+    expect(!dotr_custom_capture(&f) && f.edit_map && f.choices[2] == 1 && f.preview.width[1] == 84);
+    expect(!lSzDuel_ActCustomDuelProc(0) && pushed == 13 && param == 2);
+    for (unsigned i = 0; i < 49; ++i) expect(boardSquares[i/7][i%7].field == 1);
+    held = 0;
     work[0x8d] = 0;
     expect(dotr_custom_capture(&f) < 0);
 }
@@ -108,5 +201,6 @@ int main(void) {
     editor();
     custom();
     trade();
+    editor_actions();
     return setup_result();
 }

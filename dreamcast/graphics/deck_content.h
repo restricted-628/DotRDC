@@ -3,6 +3,7 @@
 
 #include "dreamcast/deck_frame.h"
 #include "dreamcast/trade_frame.h"
+#include "dreamcast/duel_setup.h"
 #include "duel_window_icon.h"
 #include "duel_player_panel_draw.h"
 #include "picture_draw.h"
@@ -20,6 +21,15 @@ typedef struct {
     unsigned first_bank;
     bool bound;
 } dotr_deck_text_t;
+
+int dotr_terrain_bars_append(const pvr_poly_hdr_t *solid, const dotr_terrain_grid_t *grid,
+                             int x, int y, uint32_t depth, void *packets,
+                             size_t capacity, size_t *used);
+/* Supply exactly one frozen view: the modal chooser or the editor sidebar. */
+int dotr_setup_map_append(const dotr_duel_panel_materials_t *materials,
+                          const dotr_deck_text_t *text, const dotr_custom_frame_t *custom,
+                          const dotr_editor_frame_t *editor, void *packets,
+                          size_t capacity, size_t *used);
 
 enum { DOTR_DECK_LIBRARY, DOTR_DECK_DETAIL, DOTR_DECK_DIALOG };
 int dotr_deck_layer_append(const dotr_duel_panel_materials_t *materials,

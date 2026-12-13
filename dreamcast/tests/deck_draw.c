@@ -19,16 +19,16 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int)) {
     dotr_deck_materials(&m);
     dotr_terrain_grid_t grid = {.width = {42,0,0,0,0,0,42}};
     dotr_field_packet_buffer_t graph = {packets,415,0};
-    check(dotr_terrain_bars_append(&m,&grid,27,149,0xfffff8,&graph)==-ENOSPC && !graph.bytes);
+    check(dotr_terrain_bars_append(&m.solid,&grid,27,149,0xfffff8,packets,graph.capacity,&graph.bytes)==-ENOSPC && !graph.bytes);
     graph.capacity++;
-    check(!dotr_terrain_bars_append(&m,&grid,27,149,0xfffff8,&graph) && graph.bytes==416);
+    check(!dotr_terrain_bars_append(&m.solid,&grid,27,149,0xfffff8,packets,graph.capacity,&graph.bytes) && graph.bytes==416);
     const pvr_vertex_t *bars = (const pvr_vertex_t *)(packets+32);
     check(!memcmp(packets,&m.solid,32) && bars[0].x==27 && bars[0].y==165);
     check(bars[1].x==69 && bars[2].y==173 && bars[2].argb==0xff10e050u);
     check(bars[5].flags==PVR_CMD_VERTEX_EOL && bars[6].y==261 && bars[6].argb==0xffff0000u);
     check(bars[11].argb==0xff20c030u && bars[11].flags==PVR_CMD_VERTEX_EOL);
     grid.width[9]=85;
-    check(dotr_terrain_bars_append(&m,&grid,27,149,0xfffff8,&graph)==-ERANGE && graph.bytes==416);
+    check(dotr_terrain_bars_append(&m.solid,&grid,27,149,0xfffff8,packets,graph.capacity,&graph.bytes)==-ERANGE && graph.bytes==416);
     dotr_duel_icon_materials_t windows;
     memset(&windows.images[0],6,32);
     memset(&windows.images[1],7,32);
@@ -301,6 +301,54 @@ static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
     --media.assets.frames[0];
     check(!dotr_gallery_bank_retire(&bank) && !bank.owner && !media.assets.frames[0]);
     check_gallery_ghosts(&media,check);
+}
+
+volatile unsigned map_peak;
+void check_map_packets(int mode,unsigned selection,void (*check)(int)) {
+    dotr_field_packet_buffer_t ui={dialog,sizeof(dialog),32};
+    memset(dialog,0x77,32);
+    memset(&media.panel_materials.guide_buttons,0xa9,32);
+    int rc=dotr_gallery_bank_capture(&bank,mode,&media,7,48);
+    check(!rc && bank.owner==&media);
+    if(rc) return;
+    if(mode==9) {
+        const dotr_custom_frame_t *f=&bank.view.custom;
+        unsigned key=selection<24 ? 512+selection : selection<29 ? selection-24 :
+                     selection<34 ? 256+selection-29 : selection-34;
+        check(f->choices[2]==key && f->edit_map==(selection>=34));
+    } else {
+        check(bank.view.editor.selected==selection && bank.view.editor.icon_pulse==selection*12);
+    }
+    check(!dotr_gallery_bank_activate(&bank));
+    rc=dotr_gallery_bank_map(&bank,&ui);
+    check(!rc && ui.bytes>32 && dialog[0]==0x77);
+    if(!rc) {
+        if(map_peak<ui.bytes-32) map_peak=ui.bytes-32;
+        size_t size=ui.bytes;
+        unsigned long hash=packet_hash(size);
+        const pvr_vertex_t *v=(const pvr_vertex_t *)dialog;
+        unsigned cells=0,buttons=0;
+        int match=1;
+        for(size_t i=1;i<size/32;++i) {
+            if(v[i].flags==0xa9a9a9a9) ++buttons;
+            if(mode!=9 || cells==49 || v[i].flags!=PVR_CMD_VERTEX ||
+               v[i].x!=378+16*(cells%7) || v[i].y!=300+16*(cells/7)) continue;
+            unsigned kind=bank.view.custom.preview.field[cells++];
+            unsigned u=kind<7 ? 141+16*kind : 128+16*(kind-7);
+            if(v[i].u!=(u+0.5f)/256 || v[i].v!=((kind<7?240:144)+0.5f)/256 ||
+               v[i+3].x!=v[i].x+16 || v[i+3].y!=v[i].y+16 ||
+               v[i+3].flags!=PVR_CMD_VERTEX_EOL) match=0;
+            /* Its right edge is also the next cell's left coordinate. */
+            i+=3;
+        }
+        check(match && cells==(mode==9?49:0) && buttons);
+        ui.bytes=32;
+        ui.capacity=size-1;
+        check(dotr_gallery_bank_map(&bank,&ui)==-ENOSPC && ui.bytes==32);
+        ui.capacity=size;
+        check(!dotr_gallery_bank_map(&bank,&ui) && ui.bytes==size && packet_hash(size)==hash);
+    }
+    check(!dotr_gallery_bank_retire(&bank) && !bank.owner && !media.assets.frames[0]);
 }
 
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int)) {

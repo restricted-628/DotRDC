@@ -35,6 +35,8 @@ typedef struct {
     union {
         dotr_deck_frame_t deck;
         dotr_trade_frame_t trade;
+        dotr_custom_frame_t custom;
+        dotr_editor_frame_t editor;
     } view;
     unsigned mode;
 } dotr_gallery_bank_t;
@@ -58,6 +60,9 @@ int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,const uint32_t *chec
 int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui);
 /* Publish only a complete Deck Edit frame, in authored layer order. */
 int dotr_gallery_bank_compose(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui);
+/* Append just the Custom Duel chooser or the Map Edit HUD. The surrounding
+ * player panels and 3D stage are separate layers. */
+int dotr_gallery_bank_map(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui);
 /* Before beginning display, after preceding palette readers complete. Only
  * a miss needs aligned one-row scratch. Poll the same bank on -EAGAIN.
  * Scratch can be reused on return. Append after detail and before controls. */

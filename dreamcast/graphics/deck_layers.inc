@@ -5,13 +5,13 @@ typedef struct { uint16_t offset,count,width; } deck_message_t;
 extern const deck_message_t dotr_deck_messages[2028];
 extern const uint8_t dotr_deck_tokens[];
 
-static void deck_message(deck_writer_t *w,const dotr_deck_text_t *text,unsigned id,
-                         int x,int y,unsigned width,bool center) {
+static void deck_message_ink(deck_writer_t *w,const dotr_deck_text_t *text,unsigned id,
+                             int x,int y,unsigned width,bool center,unsigned ink) {
     if(w->status) return;
     const banner_font_line_t *name=banner_line(id);
     if(name) {
         unsigned fit=name->width<width ? name->width : width;
-        w->status=emit_font_line(&w->writer,&text->headers[2],id,
+        w->status=emit_font_line(&w->writer,&text->headers[ink],id,
                                  w->x+x-(center?(int)fit/2:0),w->y+y,width);
         return;
     }
@@ -32,9 +32,14 @@ static void deck_message(deck_writer_t *w,const dotr_deck_text_t *text,unsigned 
         unsigned u=(token&127)%10*24*16, v=(token&127)/10*24*16;
         panel_quad_t q={left+at*sx,w->y+y+row*22*sy,advance*sx,22*sy,
                          {u,v,u+advance*16,v+22*16},0xffffffff,0xffffffff,0};
-        w->status=emit_quad(&w->writer,q,&text->headers[2],0x1p-12f,0x1p-12f);
+        w->status=emit_quad(&w->writer,q,&text->headers[ink],0x1p-12f,0x1p-12f);
         at+=advance;
     }
+}
+
+static void deck_message(deck_writer_t *w,const dotr_deck_text_t *text,unsigned id,
+                         int x,int y,unsigned width,bool center) {
+    deck_message_ink(w,text,id,x,y,width,center,2);
 }
 
 static void deck_picture(deck_writer_t *w,const dotr_deck_art_t *art,

@@ -225,22 +225,27 @@ int dotr_gallery_bank_retire(dotr_gallery_bank_t *bank) {
 static int capture_bank(dotr_gallery_bank_t *bank, unsigned mode,
                         dotr_duel_window_media_t *owner, uint32_t medium,
                         unsigned first_ink,bool indexed) {
-    if(!bank || !owner || !medium || (mode!=6 && mode!=8)) return -EINVAL;
+    if(!bank || !owner || !medium || (mode!=6 && mode!=8 && mode!=9 && mode!=13)) return -EINVAL;
     if(bank->owner) return -EBUSY;
-    int status=mode==6 ? check_inks(owner,first_ink) : 0;
+    if((mode==9 || mode==13) && !owner->deck_font) return -ENOENT;
+    int status=mode==8 ? 0 : check_inks(owner,first_ink);
     if(status) return status;
     status=dotr_duel_window_media_acquire_panels(owner,medium,&bank->media);
     if(status) return status;
     bank->owner=owner;
-    if(mode==6) {
+    if(mode==8) {
+        status=dotr_trade_capture(&bank->view.trade);
+    } else {
         status=dotr_deck_text_bind(&bank->text,&owner->banner_font,first_ink);
-        if(!status) {
+        if(!status && mode==9) {
+            status=dotr_custom_capture(&bank->view.custom);
+        } else if(!status && mode==13) {
+            status=dotr_editor_capture(&bank->view.editor);
+        } else if(!status) {
             dotr_deck_materials(&bank->colors);
             status=dotr_deck_capture_panels(&bank->view.deck,
                                             indexed ? NULL : bank->media.materials->portrait_rows);
         }
-    } else {
-        status=dotr_trade_capture(&bank->view.trade);
     }
     if(status) {
         int release=dotr_gallery_bank_retire(bank);
@@ -334,6 +339,14 @@ int dotr_gallery_bank_compose(const dotr_gallery_bank_t *bank,dotr_field_packet_
     if(!rc) rc=dotr_gallery_bank_controls(bank,0,&next);
     if(!rc) ui->bytes=next.bytes;
     return rc;
+}
+
+int dotr_gallery_bank_map(const dotr_gallery_bank_t *b,dotr_field_packet_buffer_t *ui) {
+    if(!b || !ui || !b->owner || (b->mode!=9 && b->mode!=13)) return -EINVAL;
+    return dotr_setup_map_append(b->media.materials,&b->text,
+                                 b->mode==9 ? &b->view.custom : NULL,
+                                 b->mode==13 ? &b->view.editor : NULL,
+                                 ui->packets,ui->capacity,&ui->bytes);
 }
 
 int dotr_gallery_bank_activate(const dotr_gallery_bank_t *bank) {

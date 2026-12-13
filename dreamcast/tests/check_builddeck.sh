@@ -7,6 +7,7 @@ headers=${4:-} # Optional generated panel/guide/banner includes from the selecte
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/builddeck-XXXXXX); echo "$out"
 python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
+python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 # Independently read original ELF section bytes, not generated resident data or
 # the production comparators. Equal cards are identical IDs; no assumed sort stability.
 python3 -B - "$elf" "$out/deck_oracle.h" <<'PY'
@@ -45,8 +46,9 @@ Path(sys.argv[2]).write_text('\n'.join(lines)+'\n')
 PY
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
-    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
+    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -I"$out" -Iinclude -Isrc
 for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src/duel/szduel_board.c \
+    src/duel/szduel_customduel.c src/duel/szduel_act.c src/duel/szduel_map.c src/duel/szduel_cards.c \
     src/duel/szduel_unit.c src/rules/ta_enchant.c \
     src/duel/szduel_state.c src/duel/szduel_trade.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
     case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
@@ -89,7 +91,7 @@ PY
         panel="$panel dreamcast/graphics/gallery_bank.c dreamcast/graphics/duel_window_assets.c"
         panel="$panel dreamcast/tests/gallery_ghosts.c dreamcast/graphics/picture_draw.c"
         panel="$panel dreamcast/graphics/gallery_texture.c"
-        peak='printf "largest catalog row=%u bytes; composed sample=%u bytes\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes'
+        peak='printf "largest catalog row=%u bytes; composed sample=%u bytes; map layer=%u bytes\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes, *(unsigned int*)&map_peak'
     fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
         $panel dreamcast/tests/deck_draw.c "$sdk/kernel/arch/dreamcast/hardware/pvr/pvr_prim.c"; do
@@ -101,7 +103,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8514
-    if test -n "$headers"; then expected=19722; fi
+    if test -n "$headers"; then expected=20114; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput,--wrap=dotr_picture_read \

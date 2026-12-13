@@ -18,4 +18,4 @@ done
     -ex 'break *main' -ex 'break *setup_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
     -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
 grep '^cases=' "$out/run.log"
-grep -Fxq 'cases=7138 failures=0 first_bad=0' "$out/run.log"
+grep -Fxq 'cases=8720 failures=0 first_bad=0' "$out/run.log"

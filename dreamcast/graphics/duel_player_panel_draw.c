@@ -83,6 +83,7 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,
     pvr_poly_cxt_t context;
     pvr_poly_cxt_col(&context, PVR_LIST_TR_POLY);
     set_overlay_context(&context);
+    context.gen.shading = PVR_SHADE_GOURAUD;
     context.blend.src = PVR_BLEND_ONE;
     context.blend.dst = PVR_BLEND_ZERO;
     pvr_poly_compile(&out->solid, &context);
@@ -323,19 +324,24 @@ static int emit_portrait(panel_writer_t *writer, unsigned side, int index, bool 
     return emit_quad(writer, q, &writer->materials->portraits, 0x1p-11f, 0x1p-9f);
 }
 
-static int emit_large_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value) {
+static int emit_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value,
+                       bool padded, uint32_t tint, const pvr_poly_hdr_t *digits) {
     for(unsigned i = 0; i < width; ++i) {
         const unsigned digit = value % 10, u0 = 384 * (digit % 5) + 8, v0 = 384 * (digit / 5) + 8;
         const panel_quad_t q = {x + (width - 1 - i) * 20, y, 22, 22,
-                               {u0, v0, u0 + 352, v0 + 352}, 0xffffffffu, 0xffffffffu, 0};
-        const int status = emit_quad(writer, q, &writer->materials->digits, 0x1p-11f, 0x1p-10f);
+                               {u0, v0, u0 + 352, v0 + 352}, tint, tint, 0};
+        const int status = emit_quad(writer, q, digits, 0x1p-11f, 0x1p-10f);
         if(status < 0)
             return status;
         value /= 10;
-        if(!value)
+        if(!value && !padded)
             break;
     }
     return 0;
+}
+
+static int emit_large_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value) {
+    return emit_number(writer,x,y,width,value,false,0xffffffffu,&writer->materials->digits);
 }
 
 static int emit_count(panel_writer_t *writer, float x, float y, unsigned value, bool reveal) {
@@ -796,6 +802,7 @@ static int emit_guide_tile(panel_writer_t *writer, guide_tile_t tile, float x, f
 #include "deck_maple.inc"
 #include "deck_chrome.inc"
 #include "deck_layers.inc"
+#include "setup_map.inc"
 
 int dotr_duel_guide_append(const dotr_duel_panel_materials_t *materials,
                           const dotr_duel_player_panels_t *panels, void *packets,

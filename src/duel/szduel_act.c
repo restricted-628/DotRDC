@@ -345,6 +345,20 @@ void SzDuel_ActMapEdit(void) {
     extern void *SzData_GetData(s32);
     ACT_EE_DECL(extern s32 SzDuel_SetField();)
     State_001CC620 *state = (State_001CC620 *)duelState.b;
+#ifdef DOTR_DREAMCAST
+    u16 buttons;
+    u8 tile;
+    /* Read directions from the same state we update. Falling pulses have
+     * negative steps, so don't left-shift the signed two-bit fields. */
+    DuelState *d = &duelState.s;
+    if (d->hold) d->dirs.dir1 = 1;
+    int first = d->wave1 + d->dirs.dir1 * 512;
+    int second = d->wave2 + d->dirs.dir2 * 2048;
+    d->wave1 = first <= 0 ? 0 : first >= 0x8000 ? 0x8000 : first;
+    d->wave2 = second <= 0 ? 0 : second >= 0x8000 ? 0x8000 : second;
+    if (!d->wave1 || d->wave1 == 0x8000) d->dirs.dir1 = -d->dirs.dir1;
+    if (!d->wave2 || d->wave2 == 0x8000) d->dirs.dir2 = -d->dirs.dir2;
+#else
     s32 row;
     s32 column;
     u8 *cell;
@@ -378,15 +392,24 @@ void SzDuel_ActMapEdit(void) {
             p2->flags.second = (s8)-p2->flags.second;
         }
     }
+#endif
     if (*(u8 *)(CUSTOM_DUEL_ADDR+0x91) != 0) {
         --*(u8 *)(CUSTOM_DUEL_ADDR+0x91);
     }
     if (SzPad_Check(0, 0, 0x8C0) != 0) {
 #ifdef DOTR_DREAMCAST
-        /* No saved board is addressable without a valid editor list. */
-        if (!dotr_custom_duel[0x8d] || dotr_custom_duel[0x8d] > 5)
-            return;
-#endif
+        unsigned count = dotr_custom_duel[0x8d], first_map = dotr_custom_duel[0x8c];
+        if (count > 5 || first_map >= count) return;
+        u8 *dst = saved_terrain(0, (first_map + 2) % count);
+        if (!dst) return;
+        /* Never commit a partial edit if a field is invalid. */
+        u8 fields[49];
+        for (unsigned i = 0; i < 49; ++i) {
+            fields[i] = boardSquares[i/7][i%7].field;
+            if (fields[i] >= 10) return;
+        }
+        __builtin_memcpy(dst, fields, sizeof(fields));
+#else
         rowStart = (u8 *)SzData_GetData(0) +
             ((*(u8 *)(CUSTOM_DUEL_ADDR+0x8C) + 2) % *(u8 *)(CUSTOM_DUEL_ADDR+0x8D)) * 49;
         row = 0;
@@ -401,6 +424,7 @@ void SzDuel_ActMapEdit(void) {
             ++row;
             rowStart += 7;
         } while (row < 7);
+#endif
         SzSound_PlaySE(0, 4);
         SzGame_Pop();
         return;
@@ -478,6 +502,7 @@ int dotr_editor_capture(dotr_editor_frame_t *out) {
     int rc = terrain_grid(&frame.grid, fields);
     if (rc) return rc;
     frame.selected = fields[7 * frame.y + frame.x];
+    frame.icon_pulse = duelState.s.wave2 >> 8;
     Bgra color;
     __builtin_memcpy(&color, &editor_color, sizeof(color));
     color.a = (duelState.s.wave1 >> 8) + 0x40;

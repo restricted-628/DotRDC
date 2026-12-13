@@ -324,14 +324,27 @@ struct DotrCustomProcSave {
     unsigned char map[5][7][7];
 };
 #ifdef DOTR_DREAMCAST
+static int valid_map_key(unsigned key) {
+    return key < 0x218 && ((key >> 8) == 2 || (key & 255) < 5);
+}
+
 int dotr_custom_capture(dotr_custom_frame_t *out) {
     extern u8 gSzDuel_MapData[][7][7];
     if (!out) return -EINVAL;
     const struct DotrCustomProc *c = DOTR_CUSTOM_PROC;
+    if (c->mode > 4) return -ERANGE;
     dotr_custom_frame_t frame = {.opponent = c->mode, .yes = c->yes != 0};
     for (unsigned i = 0; i < 2; ++i) {
+        /* The panel describes the committed deck, not the pending cursor. */
+        unsigned active = SzData_GetCurrentDeck(i);
+        if (active >= 3) return -ERANGE;
+        int leader = SzData_GetLeader(i, active);
         frame.players[i] = (dotr_setup_player_t){
             .cursor = c->cur[i], .menu = c->menu[i], .deck = c->deck[i],
+            .duelist = duelState.s.players[i].duelistId, .active_deck = active,
+            .name_message = !i ? 3 : c->mode ? 0x8c + c->mode : 4,
+            .leader = leader, .cost = SzData_GetDeckCost(i, active),
+            .rank = SzData_GetRank(i, leader),
             .charge = SzDuel_GetSummonCharge(i), .pending_charge = c->charge[i],
             .life = SzDuel_GetLP(i), .pending_life = c->lp[i],
             .leader_ability = c->fa[i], .pending_ability = c->f8[i],
@@ -339,32 +352,29 @@ int dotr_custom_capture(dotr_custom_frame_t *out) {
         };
         frame.choose_map |= (c->menu[i] & 0xf0) == 0x40;
         frame.exit |= (c->menu[i] & 0xf0) == 0x30;
-        if (c->menu[i] == 0x17 && (!i || !c->mode)) {
-            frame.edit_map = true;
-            frame.editor_side = i;
-        }
     }
     /* The shared board selector takes precedence over both player menus. */
-    if (frame.choose_map) frame.edit_map = false;
+    /* Only the single-controller menu has entry 7. Its editor reads and
+     * saves profile zero; the shared chooser can still preview both saves. */
+    frame.edit_map = !frame.choose_map && c->mode && c->menu[0] == 0x17;
     if (frame.choose_map || frame.edit_map) {
         unsigned count = frame.choose_map ? c->count : c->maps;
         unsigned first = frame.choose_map ? c->last : c->map;
-        if (!count || count > (frame.choose_map ? 34u : 5u) || first >= count)
+        if (count < (frame.choose_map ? 24u : 1u) ||
+            count > (frame.choose_map ? 34u : 5u) || first >= count)
             return -ERANGE;
         for (unsigned i = 0; i < 5; ++i) {
             unsigned index = (first + i) % count;
-            unsigned key = frame.choose_map ? c->list[index] : (frame.editor_side << 8) | index;
-            if (key >= 0x218 || ((key >> 8) < 2 && (key & 255) >= 5))
-                return -ERANGE;
+            unsigned key = frame.choose_map ? c->list[index] : index;
+            if (!valid_map_key(key)) return -ERANGE;
             frame.choices[i] = key;
         }
         unsigned owner = frame.choices[2] >> 8, index = frame.choices[2] & 255;
         const u8 *cells;
         if (owner == 2) cells = &gSzDuel_MapData[index + 22][0][0];
         else {
-            const struct DotrCustomProcSave *save = SzData_GetData(owner);
-            if (!save) return -ENOENT;
-            cells = &save->map[index][0][0];
+            cells = saved_terrain(owner, index);
+            if (!cells) return -ENOENT;
         }
         int rc = terrain_grid(&frame.preview, cells);
         if (rc) return rc;
@@ -573,6 +583,13 @@ int lSzDuel_ActCustomDuelProc(int side)
             }
             break;
         case 7:
+#ifdef DOTR_DREAMCAST
+            if (side || !DOTR_CUSTOM_PROC->mode || DOTR_CUSTOM_PROC->maps > 5 ||
+                DOTR_CUSTOM_PROC->map >= DOTR_CUSTOM_PROC->maps) {
+                w->menu &= 0xf;
+                break;
+            }
+#endif
             if (SzPad_Check(side, 2, 0x5000)) {
                 if (SzPad_Check(side, 2, 0x1000)) {
                     DOTR_CUSTOM_PROC->map = (DOTR_CUSTOM_PROC->map + DOTR_CUSTOM_PROC->maps - 1) % DOTR_CUSTOM_PROC->maps;
@@ -581,14 +598,24 @@ int lSzDuel_ActCustomDuelProc(int side)
                 }
                 SzSound_PlaySE(0, 3);
             } else if (SzPad_Check(side, 0, 192)) {
+#ifndef DOTR_DREAMCAST
                 struct DotrCustomProcSave *d = SzData_GetData(side);
+#endif
                 int n = (DOTR_CUSTOM_PROC->map + 2) % DOTR_CUSTOM_PROC->maps;
 
+#ifdef DOTR_DREAMCAST
+                const u8 *cells = saved_terrain(0, n);
+                dotr_terrain_grid_t grid = {0};
+                if (!cells || terrain_grid(&grid, cells)) break;
+                for (int i = 0; i < 49; ++i)
+                    SzDuel_SetField(i%7, i/7, grid.field[i]);
+#else
                 for (y = 0; y < 7; y++) {
                     for (x = 0; x < 7; x++) {
                         func_001E2220_b(x, y, d->map[n][y][x]);
                     }
                 }
+#endif
                 SzSound_PlaySE(0, 4);
                 SzGame_SetMenuNum(13, 0);
                 SzGame_Push(13, 2);
@@ -631,6 +658,13 @@ int lSzDuel_ActCustomDuelProc(int side)
         }
         break;
     case 0x40:
+#ifdef DOTR_DREAMCAST
+        if (DOTR_CUSTOM_PROC->count < 24 || DOTR_CUSTOM_PROC->count > 34 ||
+            DOTR_CUSTOM_PROC->last >= DOTR_CUSTOM_PROC->count) {
+            w->menu &= 0xf;
+            break;
+        }
+#endif
         if (SzPad_Check(side, 2, 12)) {
             if (SzPad_Check(side, 2, 4)) {
                 DOTR_CUSTOM_PROC->last = (DOTR_CUSTOM_PROC->last + DOTR_CUSTOM_PROC->count - 5) % DOTR_CUSTOM_PROC->count;
@@ -648,6 +682,15 @@ int lSzDuel_ActCustomDuelProc(int side)
         } else if (SzPad_Check(side, 0, 192)) {
             
             v = DOTR_CUSTOM_PROC->list[(DOTR_CUSTOM_PROC->last + 2) % DOTR_CUSTOM_PROC->count];
+#ifdef DOTR_DREAMCAST
+            /* Confirm may enter the duel without another preview draw. */
+            if (!valid_map_key(v)) break;
+            if ((v >> 8) < 2) {
+                const u8 *cells = saved_terrain(v >> 8, v & 255);
+                dotr_terrain_grid_t grid = {0};
+                if (!cells || terrain_grid(&grid, cells)) break;
+            }
+#endif
             row = v >> 8;
             v = v & 0xff;
             if (row < 2) {
