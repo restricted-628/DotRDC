@@ -187,7 +187,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     generated.extend((banner_cooker, maple_cooker, Path("dreamcast/graphics/tools/maple_art.py"),
                       Path("dreamcast/graphics/assets/vmu.png"),
                       Path("dreamcast/graphics/assets/maple-controller.png"),
-                      dest / "save_vmu.generated.h", dest / "hud_controller.generated.h"))
+                      dest / "save_vmu.generated.h"))
     if vmu_picker:
         picker_cooker = Path("dreamcast/graphics/tools/cook_vmu_picker_font.py")
         subprocess.run([sys.executable, "-B", picker_cooker, original_disc.resolve(strict=True),
@@ -204,8 +204,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if digest(source) != sha:
             raise ValueError(f"unapproved duel banner generated input: {name}")
         shutil.copyfile(source, dest / name)
-    # The practice owner has not selected the banner, so do not add its
-    # cooked atlas to the stock disc asset requirements.
+    # The selected first_practice bundle supplies DUELFONT.PVR.
     base_cooker = Path("dreamcast/graphics/tools/cook_duel_leader_base.py")
     base_inputs = dest / "duel_base"
     subprocess.run([sys.executable, "-B", base_cooker, original_disc.resolve(strict=True),
@@ -251,6 +250,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         # it for both Practice selections, even without the overlay profile.
         generated.extend(practice_profile.lesson_header(root, dest, retail_elf or original_disc,
                                                         iso=retail_elf is None))
+        generated.extend(practice_profile.hud_inputs(dest, disc))
         generated.append(Path("dreamcast/effects/practice_profile.py"))
         from graphics.tools import cook_practice_palette
         pack, header = cook_practice_palette.cook(

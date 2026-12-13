@@ -35,16 +35,19 @@ def native_sprite(name):
 
 def cook(output):
     output.mkdir(exist_ok=True, parents=True)
-    for source, label, file in (("vmu.png", "save_vmu", "VMU.PVR"),
-                                ("maple-controller.png", "hud_controller", "MAPLEPAD.PVR")):
-        texture = native_sprite(source)
-        (output / file).write_bytes(texture)
-        lines = [f"static const _Alignas(32) uint8_t dotr_{label}_pixels[] = {{"]
-        for i in range(0, len(texture), 16):
-            lines.append("    " + ", ".join(f"0x{v:02x}" for v in texture[i:i + 16]) + ",")
-        lines.extend(("};", ""))
-        (output / f"{label}.generated.h").write_text("\n".join(lines))
-        print(file, len(texture), hashlib.sha256(texture).hexdigest())
+    (output / "UI").mkdir(exist_ok=True)
+    pad = native_sprite("maple-controller.png")
+    (output / "UI/MAPLEPAD.PVR").write_bytes(pad)
+    print("UI/MAPLEPAD.PVR", len(pad), hashlib.sha256(pad).hexdigest())
+
+    texture = native_sprite("vmu.png")
+    (output / "VMU.PVR").write_bytes(texture)
+    lines = ["static const _Alignas(32) uint8_t dotr_save_vmu_pixels[] = {"]
+    for i in range(0, len(texture), 16):
+        lines.append("    " + ", ".join(f"0x{v:02x}" for v in texture[i:i + 16]) + ",")
+    lines.extend(("};", ""))
+    (output / "save_vmu.generated.h").write_text("\n".join(lines))
+    print("VMU.PVR", len(texture), hashlib.sha256(texture).hexdigest())
 
 
 if __name__ == "__main__":

@@ -84,10 +84,11 @@ def cook(source, output, *, iso=False):
                 atlas[at // 2] |= shade << (4 * (at & 1))
         visible[code] = any(source)
     lines.append(f"enum {{ LESSON_ATLAS_W = {width}, LESSON_ATLAS_H = {height}, LESSON_CELL = {CELL} }};")
-    lines.append("static const uint8_t lesson_glyphs[] = {")
-    for at in range(0, len(atlas), 16):
-        lines.append("    " + ", ".join(f"0x{b:02x}" for b in atlas[at:at+16]) + ",")
-    lines.append("};")
+    if (width, height) != (256, 256):
+        raise ValueError("lesson atlas no longer fits the selected PAL4 surface")
+    ui = output.parent / "UI"
+    ui.mkdir(exist_ok=True)
+    (ui / "LESSON.PVR").write_bytes(atlas)
     index = {code: i for i, code in enumerate(glyphs)}
     records, words, buttons = [], [], []
     for message, page in zip(messages, recipes, strict=True):

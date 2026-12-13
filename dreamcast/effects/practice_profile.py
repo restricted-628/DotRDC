@@ -74,7 +74,11 @@ ASSETS = {
     "UI/DUELHIT.PVR": "699a36981913db733758c1fb83d3436fad251623b3b991c0aa6b8c115df17f3e",
     "UI/DUELPT2.PVR": "f6ffff0139b5afb9b84206eab09be157178919e19fbeaa3bac54acce2377dc0a",
 }
-LESSON_PAGES_SHA256 = "3ef10b0eda0ac9fda64be6b369700f340205536cbc0bbe045967315a536712e7"
+LESSON_PAGES_SHA256 = "9fbdcbfbcdff4df3b9f2a8566610d514510d4dfd3dcbc33e05cbac790e64dba6"
+HUD_TEXTURES = {
+    "UI/MAPLEPAD.PVR": "9c75fa9252afc4954bd9f4a21cd7062b9d542ca68a45dfee69c0123a78f03081",
+    "UI/LESSON.PVR": "8c0c64f3a54f336c10e5e5214f3e5ac2b8f2ed3e0f2e9c4e3a6d8ca696046b38",
+}
 SH4DER_SHA256 = "492d916afdcb4ac6abf3871f53f125bd3677dfecedfe2c854fac04787e72dca5"
 
 
@@ -92,6 +96,14 @@ def select(bundle, sdk):
     if digest(sh4der) != SH4DER_SHA256:
         raise ValueError("Practice effects need the checked SH4DER archive")
     return sh4der
+
+
+def hud_inputs(dest, disc):
+    for name, expected in HUD_TEXTURES.items():
+        if digest(dest / name) != expected or disc.get(name, expected) != expected:
+            raise ValueError(f"unexpected Practice HUD texture: {name}")
+    disc.update(HUD_TEXTURES)
+    return [dest / name for name in HUD_TEXTURES]
 
 
 def lesson_header(root, dest, source, *, iso=False):

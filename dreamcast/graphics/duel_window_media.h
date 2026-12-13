@@ -66,7 +66,7 @@ typedef struct {
     const dotr_model_extent_t *later_portraits;
     pvr_filter_mode_t base_filter;
     pvr_uv_clamp_t base_clamp;
-    pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller;
+    pvr_txr_surface_t digits, portraits, guide, bases, banner_font, controller, lesson;
     pvr_txr_surface_t effects[DOTR_DUEL_FX_SURFACE_COUNT];
     pvr_txr_surface_t curse[DOTR_DUEL_CURSE_FRAMES];
     pvr_txr_surface_t numerals, sparks, glow[DOTR_DUEL_GLOW_COUNT], bolts, hit, activation_ring;

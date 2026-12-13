@@ -672,7 +672,6 @@ static int finish_close(void) {
         return status;
     if(room.listener_live && cdrom_media_event_handler_remove(room.listener) < 0)
         return errno ? -errno : -EIO;
-    dotr_practice_lesson_close(&room.lesson);
     free(room.gallery);
     free(room.packets);
     free(room.math);
@@ -773,7 +772,7 @@ static int arm(void) {
     int status = dotr_duel_window_media_acquire(&room.windows, room.medium, &windows);
     if(status < 0)
         return status;
-    status = dotr_practice_lesson_open(&room.lesson, &windows);
+    status = dotr_practice_lesson_open(&room.lesson, &windows, &room.windows.lesson);
     const int released = dotr_duel_windows_release(&room.windows.assets, windows.generation);
     if(status < 0 || released < 0)
         return status < 0 ? status : released;

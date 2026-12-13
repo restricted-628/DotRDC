@@ -2,7 +2,6 @@
 #include "practice_palette.h"
 #include "ready_texture_read.h"
 #include "duel_banner_font_asset.h"
-#include "hud_controller.generated.h"
 #include "duel_panel_ranges.h"
 #include "duel_fx_ranges.h"
 #include "duel_curse_ranges.h"
@@ -242,8 +241,9 @@ static unsigned banner_font_chunk(const dotr_duel_window_media_t *owner) {
     return DUEL_BASE_FIRST_CHUNK + (owner->with_bases ? DUEL_BASE_RANGE_COUNT : 0);
 }
 
+/* Both banner users need the Maple pad. Only Practice samples lesson text. */
 static unsigned effects_first_chunk(const dotr_duel_window_media_t *owner) {
-    return banner_font_chunk(owner) + owner->with_banner_font;
+    return banner_font_chunk(owner) + (owner->with_banner_font ? (owner->deck_font ? 2 : 3) : 0);
 }
 
 static unsigned effect_member(const dotr_duel_window_media_t *owner) {
@@ -339,15 +339,6 @@ static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t veri
                             DUEL_PALETTE_STAGING_BYTES, verify, &owner->transfer);
 }
 
-static int upload_panel_surface(pvr_txr_surface_t *surface, unsigned width, unsigned height,
-                                pvr_txr_surface_format_t format, const void *data, size_t bytes) {
-    if(pvr_txr_surface_alloc(surface, width, height, format, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return errno ? -errno : -EIO;
-    if(pvr_txr_surface_upload(surface, data, bytes, PVR_TXR_TRANSFER_DMA) < 0)
-        return errno ? -errno : -EIO;
-    return 0;
-}
-
 static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size_t bytes) {
     void *palette;
     size_t palette_bytes;
@@ -391,6 +382,17 @@ typedef struct {
     pvr_txr_surface_format_t format;
     const dotr_duel_hud_chunk_t *hud;
 } direct_chunk_t;
+
+static const dotr_model_extent_t controller_extent = {
+    .logical_bytes = 2048, .stored_bytes = 2048,
+    .sha256 = {0x9c,0x75,0xfa,0x92,0x52,0xaf,0xc4,0x95,0x4b,0xd9,0xf4,0xa2,0x1c,0xd7,0x06,0x2b,
+               0x9d,0x54,0x2c,0xa6,0x8a,0x45,0xdf,0xee,0x69,0xc0,0x12,0x3a,0x78,0xf0,0x30,0x81}
+};
+static const dotr_model_extent_t lesson_extent = {
+    .logical_bytes = 32768, .stored_bytes = 32768,
+    .sha256 = {0x8c,0x0c,0x64,0xf3,0xa5,0x4f,0x33,0x6c,0x10,0xe5,0xe5,0x21,0x4f,0x3e,0x5a,0xc2,
+               0xb8,0xf2,0xed,0x3e,0x0f,0x2e,0x9c,0x4e,0x3a,0x6d,0x8c,0xa6,0x96,0x04,0x6b,0x38}
+};
 
 static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
     const unsigned n=owner->chunk;
@@ -472,6 +474,12 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
             &owner->effects[DOTR_DUEL_FX_SURFACE_CLASH],DOTR_DUEL_FX_FILE_BYTES,
             dotr_duel_fx_destination_offsets[member],256,256,PVR_TXR_SURFACE_PAL8BPP,NULL};
     }
+    if(owner->with_banner_font && n==banner_font_chunk(owner)+1)
+        return (direct_chunk_t){"/cd/UI/MAPLEPAD.PVR", &controller_extent, &owner->controller,
+            controller_extent.stored_bytes, 0, 32, 32, PVR_TXR_SURFACE_ARGB1555, NULL};
+    if(owner->with_banner_font && !owner->deck_font && n==banner_font_chunk(owner)+2)
+        return (direct_chunk_t){"/cd/UI/LESSON.PVR", &lesson_extent, &owner->lesson,
+            lesson_extent.stored_bytes, 0, 256, 256, PVR_TXR_SURFACE_PAL4BPP, NULL};
     if(owner->with_banner_font && n==banner_font_chunk(owner))
         return (direct_chunk_t){owner->deck_font?"/cd/UI/DECKFONT.PVR":"/cd/UI/DUELFONT.PVR",
             owner->deck_font?&deck_font_extent:&dotr_duel_banner_font_extent,&owner->banner_font,
@@ -527,11 +535,6 @@ static int load_direct(dotr_duel_window_media_t *owner,const direct_chunk_t *chu
     if(chunk->hud)
         return dotr_duel_windows_received(&owner->assets,owner->generation,owner->medium,
             chunk->hud->member,chunk->offset,chunk->extent->logical_bytes);
-    if(chunk->surface == &owner->banner_font) {
-        const int uploaded = upload_panel_surface(&owner->controller, 32, 32, PVR_TXR_SURFACE_ARGB1555,
-            dotr_hud_controller_pixels, sizeof(dotr_hud_controller_pixels));
-        return uploaded == -EAGAIN ? -EBUSY : uploaded;
-    }
     return 0;
 }
 
@@ -895,6 +898,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
         pvr_txr_surface_release(&owner->bases);
         pvr_txr_surface_release(&owner->banner_font);
         pvr_txr_surface_release(&owner->controller);
+        pvr_txr_surface_release(&owner->lesson);
         for(unsigned i = 0; i < DOTR_DUEL_FX_SURFACE_COUNT; ++i)
             pvr_txr_surface_release(&owner->effects[i]);
         for(unsigned i = 0; i < DOTR_DUEL_CURSE_FRAMES; ++i)

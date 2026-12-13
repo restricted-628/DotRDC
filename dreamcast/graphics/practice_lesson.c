@@ -24,9 +24,7 @@ typedef struct {
 } practice_button_t;
 
 /* Inline button cells use the current HUD generation, not the text palette. */
-static const uint8_t lesson_glyphs[] __attribute__((aligned(32)));
 #include "practice_lesson_pages.inc"
-_Static_assert(sizeof(lesson_glyphs) % 32 == 0, "DMA glyph payload");
 
 static void prepare_hand(dotr_practice_lesson_t *owner) {
     extern void RhGeom_GetRotXYZMatrix(void *, void *);
@@ -47,7 +45,10 @@ static void prepare_hand(dotr_practice_lesson_t *owner) {
     }
 }
 
-int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_window_view_t *windows) {
+int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_window_view_t *windows,
+                              const pvr_txr_surface_t *glyphs) {
+    if(!glyphs || !glyphs->vram || glyphs->capacity < LESSON_ATLAS_W * LESSON_ATLAS_H / 2)
+        return -ENODATA;
     int status = dotr_duel_window_icon_bind(&owner->windows, windows);
     if(status < 0)
         return status;
@@ -65,14 +66,9 @@ int dotr_practice_lesson_open(dotr_practice_lesson_t *owner, const dotr_duel_win
     context.blend.dst = PVR_BLEND_ONE;
     pvr_poly_compile(&owner->add, &context);
 
-    if(pvr_txr_surface_alloc(&owner->glyphs, LESSON_ATLAS_W, LESSON_ATLAS_H, PVR_TXR_SURFACE_PAL4BPP,
-                              PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return -errno;
-    if(pvr_txr_surface_upload(&owner->glyphs, lesson_glyphs, sizeof(lesson_glyphs), PVR_TXR_TRANSFER_DMA) < 0)
-        return -errno;
     pvr_sprite_cxt_t font;
     pvr_sprite_cxt_txr(&font, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(PAGE_PALETTE),
-                       LESSON_ATLAS_W, LESSON_ATLAS_H, owner->glyphs.vram, PVR_FILTER_NONE);
+                       LESSON_ATLAS_W, LESSON_ATLAS_H, glyphs->vram, PVR_FILTER_NONE);
     font.gen.culling = PVR_CULLING_NONE;
     font.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     font.depth.write = PVR_DEPTHWRITE_DISABLE;
@@ -286,8 +282,4 @@ int dotr_practice_lesson_append(const dotr_practice_lesson_t *owner,
                                             ui->packets,ui->capacity,&ui->bytes);
     }
     return status;
-}
-
-void dotr_practice_lesson_close(dotr_practice_lesson_t *owner) {
-    pvr_txr_surface_release(&owner->glyphs);
 }
