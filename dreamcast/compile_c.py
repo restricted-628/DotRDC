@@ -312,7 +312,8 @@ def run():
         if args.campaign_opening_assets and args.practice_effect_assets and path.as_posix() in (
                 "src/campaign/taku_camp.c", "src/campaign/taku_camp_act.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
-        if args.first_practice_assets and path.as_posix() in ("src/game/szgame.c", "src/duel/szduel_window.c"):
+        if args.first_practice_assets and path.as_posix() in (
+                "src/game/szgame.c", "src/duel/szduel_window.c", "src/duel/szduel_builddeck.c"):
             flags.append("-DDOTR_DREAMCAST_FIRST_PRACTICE")
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")

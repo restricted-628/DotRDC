@@ -13,6 +13,7 @@
 
 #include "dreamcast/card_popup.h"
 #include "dreamcast/native_scene.h"
+#include "dreamcast/viewer_entry.h"
 #include "../graphics/screen_quad.h"
 #include "../graphics/boot_card_room.h"
 #include "../graphics/title_room.h"
@@ -275,6 +276,13 @@ int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket) {
 
 int dotr_native_world_accepts(int mode) {
     return !world_switching && world_renderer && world_renderer->accepts(mode);
+}
+
+struct dotr_viewer_host *dotr_viewer_deck_host(void) {
+    if(!native_active || faulted || close_phase != OPEN || !tile_major_active ||
+       world_vertex_buffer_bytes < DOTR_VIEWER_TA_BYTES || !dotr_native_world_accepts(6))
+        return NULL;
+    return world_renderer->viewer;
 }
 
 int dotr_native_world_before_view(int mode) {

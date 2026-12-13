@@ -1091,8 +1091,12 @@ static unsigned opening_stones;
  * and the other empty event slots hidden from lMain_LoadModel too. */
 static const int viewer_slots[DOTR_VIEWER_VISIBLE] = {29,34,35,36,37,38};
 
+int dotr_szmodel_viewer_supported(unsigned xax) {
+    return xax < 0x356 && model_physical_id(xax) == 0;
+}
+
 int dotr_szmodel_viewer_reserve(unsigned xax) {
-    if (xax >= 0x356 || model_physical_id(xax) != 0)
+    if (!dotr_szmodel_viewer_supported(xax))
         return -ENOENT;
     if (viewer_claim || opening_stones)
         return -EBUSY;

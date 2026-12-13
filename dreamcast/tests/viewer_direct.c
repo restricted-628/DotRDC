@@ -372,7 +372,7 @@ int dotr_szmodel_viewer_retire(unsigned xax) {
 }
 static int room_pump(int stop) {
     for(unsigned n = 0; n < 300; ++n) {
-        int rc = mode.monster ? dotr_viewer_mode_poll(&mode, 7) : dotr_viewer_room_poll(&room_owner, 7);
+        int rc = mode.monster ? dotr_viewer_poll() : dotr_viewer_room_poll(&room_owner, 7);
         if(callback) {
             if(stop) return -EAGAIN;
             dotr_file_exact_complete_t cb = callback;
@@ -388,7 +388,14 @@ static const dotr_native_world_renderer_t *display;
 static dotr_practice_draw_view_t applied;
 static unsigned epoch = 7, clocks;
 static uint32_t medium_now(void) { return epoch; }
+static int resumed;
+static int resume(void) { ++resumed; return 0; }
 int dotr_native_world_switch(const dotr_native_world_renderer_t *r) {
+    if(!r) {
+        int rc = display->close();
+        if(!rc) display = NULL;
+        return rc;
+    }
     CHECK(!display && r->tile_major && r->vertex_buffer_bytes == 1052672);
     display = r;
     return 0;
@@ -470,10 +477,17 @@ static void room_test(void) {
     dotr_viewer_frame_t frame = {.opaque={storage[0],65536,0}, .cutout={storage[1],65536,0},
                                  .translucent={storage[2],32,0}};
     dotr_viewer_room_view_t v;
-    CHECK(!dotr_viewer_mode_begin(&mode,&room_owner,&slot,0,7,verify));
+    dotr_viewer_host_t host = {
+        .room=&room_owner, .slot=&slot, .mode=&mode, .work=&work,
+        .medium=medium_now, .verify=verify, .resume=resume,
+    };
+    for(int i = 0; i < 3; ++i)
+        host.lists[i] = (dotr_field_packet_buffer_t){storage[i]+32768,32768,0};
+    CHECK(!dotr_viewer_enter(&host,0) && !display->accepts(7) && !mode.monster);
+    CHECK(dotr_viewer_poll() == -EAGAIN && mode.monster && !display->accepts(7));
     CHECK(dotr_viewer_mode_begin(&mode,&room_owner,&slot,0,7,verify) == -EBUSY);
     for(int i = 0; i < 80 && !room_owner.state; ++i) {
-        CHECK(dotr_viewer_mode_poll(&mode,7) == -EAGAIN && !published);
+        CHECK(dotr_viewer_poll() == -EAGAIN && !published);
         if(callback) {
             dotr_file_exact_complete_t cb = callback;
             callback = NULL;
@@ -486,7 +500,7 @@ static void room_test(void) {
     room_result = room_pump(0);
     CHECK(!room_result);
     if(room_result) return;
-    CHECK(!dotr_viewer_mode_poll(&mode,7) && published == 1);
+    CHECK(!dotr_viewer_poll() && published == 1 && display->accepts(7));
     CHECK(room_reads == 7 && room_bytes == 507904);
     /* CPU reads split full sectors from the final authenticated tail. */
     CHECK(room_cpu == 42);
@@ -589,10 +603,7 @@ static void room_test(void) {
 
     /* Two display banks and an incoming capture share only the work arenas. */
     applied = view;
-    lists[0] = lists[1];
-    CHECK(dotr_viewer_world_switch(&mode,medium_now,lists,&work) == -EINVAL && !display);
-    lists[0].packets = storage[0];
-    CHECK(!dotr_viewer_world_switch(&mode,medium_now,lists,&work));
+    CHECK(dotr_viewer_world_switch(&mode,medium_now,lists,&work) == -EBUSY);
     CHECK(display->accepts(7) && !display->accepts(1) && !display->accepts(11));
     const void *frames[3] = {0};
     const unsigned last_follow = follows;
@@ -621,14 +632,17 @@ static void room_test(void) {
     CHECK(!dotr_viewer_room_acquire(&room_owner,7,&v));
     epoch = 8;
     CHECK(display->capture(7,&frames[0]) == -ESTALE && !frames[0] && clocks == 6);
-    CHECK(display->close() == -EAGAIN && !released && retired == 1);
+    CHECK(dotr_viewer_leave() == -EAGAIN && !released && retired == 1);
+    CHECK(dotr_viewer_restore(&host) == -EINVAL && !resumed);
     display->release(frames[2]);
-    CHECK(display->close() == -EAGAIN && !released && retired == 1);
+    CHECK(dotr_viewer_leave() == -EAGAIN && !released && retired == 1);
     CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
     CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
     CHECK(!dotr_viewer_room_release(&room_owner,v.lease));
-    CHECK(!display->close() && released == 11 && retired == 2);
-    CHECK(!display->accepts(7));
+    CHECK(!dotr_viewer_leave() && released == 11 && retired == 2 && !display);
+    CHECK(!dotr_viewer_restore(&host) && resumed == 1);
+    host.lists[0] = host.lists[1];
+    CHECK(dotr_viewer_enter(&host,0) == -EINVAL && !display);
     CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
 }
 #endif

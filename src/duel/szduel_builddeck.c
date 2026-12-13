@@ -4,6 +4,9 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/gallery_selection.h"
 #include "dreamcast/viewer_scene.h"
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+#include "dreamcast/viewer_entry.h"
+#endif
 #include <errno.h>
 #define DECK_EE(...)
 #define DECK_WORD(p) ((s32)(p))
@@ -321,8 +324,12 @@ void SzDuel_ActBuildDeck(void) {
                 }
             }
             if (owned != 0) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+                dotr_game_push_viewer(number);
+#else
                 SzDuel_Init3DView(number);
                 SzGame_Push(7, 2);
+#endif
                 SzSound_PlaySE(0, 4);
             } else {
                 SzSound_PlaySE(0, 6);
@@ -491,8 +498,12 @@ void SzDuel_ActBuildDeck(void) {
                             }
                         }
                         if (owned2 != 0) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+                            dotr_game_push_viewer((s32) card);
+#else
                             SzDuel_Init3DView((s32) card);
                             SzGame_Push(7, 2);
+#endif
                             SzSound_PlaySE(0, 4);
                         } else {
                             SzSound_PlaySE(0, 6);
@@ -653,8 +664,12 @@ void SzDuel_ActBuildDeck(void) {
                         }
                     }
                     if (owned3 != 0) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+                        dotr_game_push_viewer((s32) card2);
+#else
                         SzDuel_Init3DView((s32) card2);
                         SzGame_Push(7, 2);
+#endif
                         SzSound_PlaySE(0, 4);
                     } else {
                         SzSound_PlaySE(0, 6);

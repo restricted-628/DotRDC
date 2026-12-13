@@ -16,6 +16,8 @@
 #include "dreamcast/practice_mode.h"
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #include "dreamcast/practice_entry.h"
+#include "dreamcast/viewer_entry.h"
+#include "dreamcast/viewer_models.h"
 #if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
 #include "../../dreamcast/graphics/campaign_opening_world.h"
 #endif
@@ -1008,6 +1010,11 @@ extern Tail_001A87C0 CurrentInputMenu;
 static int native_practice_requested;
 static int native_practice_init;
 static bool native_practice_return_loading;
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+static struct dotr_viewer_host *viewer_request, *viewer_parent;
+static unsigned viewer_xax;
+static bool viewer_loading;
+#endif
 #endif
 
 /* Fades out and switches to game mode `mode`, replacing the current one; `param` is passed to the new mode. */
@@ -1016,6 +1023,9 @@ void SzGame_Goto(s32 mode, s32 param) {
 
 #ifdef DOTR_DREAMCAST
     native_practice_requested = 0;
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    viewer_request = NULL;
+#endif
 #endif
     SzFade_Entry(0, 1, 1, 0, 60, 0);
     CurrentInputMenu.a = -2;
@@ -1048,6 +1058,9 @@ void SzGame_Push(s32 mode, s32 param) {
     if ((modeIndex + 1) < 8) {
 #ifdef DOTR_DREAMCAST
         native_practice_requested = 0;
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+        viewer_request = NULL;
+#endif
 #endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->field_21F = -2;
@@ -1077,6 +1090,9 @@ void SzGame_Pop(void) {
     if ((modeIndex - 1) >= 0) {
 #ifdef DOTR_DREAMCAST
         native_practice_requested = 0;
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+        viewer_request = NULL;
+#endif
 #endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->state = -2;
@@ -1087,6 +1103,41 @@ void SzGame_Pop(void) {
         }
     }
 }
+
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+/* Keep the authored pre-fade sound request. Do not touch the model slots
+ * until the outgoing deck's render and replay banks have drained. */
+void dotr_game_push_viewer(int card) {
+    if(modeIndex + 1 >= 8)
+        return;
+    struct dotr_viewer_host *host = SzGame_GetMode(1) == 6 ? dotr_viewer_deck_host() : NULL;
+    if(host && (unsigned)card < 0x2ab) {
+        const unsigned xax = SzDuel_New2Xax(card);
+        if(dotr_szmodel_viewer_supported(xax)) {
+            SzSound_TransferSEGrp(2, xax, 0);
+            SzGame_Push(7, 2);
+            viewer_xax = xax;
+            viewer_request = host;
+            return;
+        }
+    }
+    SzDuel_Init3DView(card);
+    SzGame_Push(7, 2);
+}
+
+static void viewer_wait(int (*step)(void), const char *operation) {
+    int rc;
+    while((rc = step()) == -EAGAIN) {
+        SzFile_DoRequestS();
+        thd_pass();
+    }
+    if(rc)
+        dotr_native_unsupported(operation);
+}
+
+static int enter_viewer(void) { return dotr_viewer_enter(viewer_parent, viewer_xax); }
+static int restore_deck(void) { return dotr_viewer_restore(viewer_parent); }
+#endif
 
 #ifdef DOTR_DREAMCAST
 void dotr_game_practice_transition(int replace_mode) {
@@ -1161,6 +1212,25 @@ void SzGame_SetMode(int mode, int depthChange)
     unsigned int prior = state->bytes_1f9[state->field_222];
 #ifdef DOTR_DREAMCAST
     const int practice_from = SzGame_GetMode(1);
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    const bool return_to_deck = viewer_parent && practice_from == 7 &&
+        mode == 6 && depthChange == -1 && prior == 2;
+    if(viewer_parent) {
+        viewer_wait(dotr_viewer_leave, "viewer retirement");
+        viewer_loading = false;
+        if(!return_to_deck)
+            viewer_parent = NULL;
+    }
+    if(viewer_request && practice_from == 6 && mode == 7 && depthChange == 1 &&
+       state->field_222 < 7 && state->bytes_1f9[state->field_222 + 1] == 2) {
+        if(viewer_request != dotr_viewer_deck_host())
+            dotr_native_unsupported("viewer parent changed");
+        viewer_parent = viewer_request;
+        viewer_wait(enter_viewer, "viewer display switch");
+        viewer_loading = true;
+    }
+    viewer_request = NULL;
+#endif
     const int native_practice = native_practice_requested && mode == 1 &&
         (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active()));
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
@@ -1203,6 +1273,12 @@ void SzGame_SetMode(int mode, int depthChange)
     else
         flag = 0;
     SzGame_ComInit();
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+    if(return_to_deck) {
+        viewer_wait(restore_deck, "deck return");
+        viewer_parent = NULL;
+    }
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE) && \
     defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
     if (practice_return) {
@@ -1407,6 +1483,10 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 7: {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+        if(viewer_parent)
+            break;
+#endif
         SzModel_LoadMerge(4, 1, 0);
         if (state->byte_21e == -1)
             SzDuel_Init3DView(state->menu_nums[index]);
@@ -1805,6 +1885,13 @@ struct DotrModeLastColour {
 extern struct DotrModeLastView D_00317250_1a98b0;
 #ifdef DOTR_DREAMCAST
 int dotr_game_boot_dialogs(dotr_card_popups_t *popups) {
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    /* Push(7,2) keeps the screen black during phase 3; no loading atlas. */
+    if(popups && viewer_loading && SzGame_GetMode(1) == 7 && CurrentMode.state == 3) {
+        *popups = (dotr_card_popups_t){0};
+        return 0;
+    }
+#endif
     if(!popups || SzGame_GetMode(1) != 36 || D_00317250_1a98b0.enabled || D_00317250_1a98b0.busy)
         return -1;
     if(CurrentMode.state < 3) return dotr_game_card_popups(popups);
@@ -2141,6 +2228,19 @@ void SzGame_ModeAct(void) {
         if (SzFile_InqRequestEx() != 0) {
             return;
         }
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+        if(event == 7 && viewer_loading) {
+            const int status = dotr_viewer_poll();
+            if(status == -EAGAIN)
+                return;
+            if(status) {
+                viewer_wait(dotr_viewer_leave, "viewer load retirement");
+                dotr_native_unsupported("viewer model readiness");
+            }
+            SzDuel_Init3DView(-1);
+            viewer_loading = false;
+        }
+#endif
 #ifdef DOTR_DREAMCAST
         if (event == 1) {
             const int status = dotr_practice_mode_poll();

@@ -8,7 +8,7 @@ extern int8_t SzModel_GetAnim(int slot);
 extern int SzModel_GetPauseFlag(int slot);
 extern int SzModel_GetStoneFlag(int slot);
 
-enum { BANKS = 3, PACKET_LIMIT = 1024 * 1024 };
+enum { BANKS = 3 };
 
 typedef struct {
     dotr_viewer_bank_t bank;
@@ -18,6 +18,9 @@ typedef struct {
 /* One display owner, driven only by the game thread. */
 static struct {
     dotr_viewer_mode_t *mode;
+    dotr_viewer_host_t *host;
+    unsigned xax;
+    uint32_t epoch;
     uint32_t (*medium)(void);
     dotr_field_packet_buffer_t lists[3];
     dotr_practice_model_work_t *work;
@@ -27,7 +30,7 @@ static struct {
 } world;
 
 static bool accepts(int mode) {
-    return mode == 7 && world.mode && !world.draining && !world.mode->closing;
+    return mode == 7 && world.mode && world.mode->published && !world.draining && !world.mode->closing;
 }
 
 static int before_view(int mode) {
@@ -62,7 +65,7 @@ static int retain(replay_t *next) {
     dotr_field_packet_buffer_t *lists[] = {&f->opaque, &f->cutout, &f->translucent};
     size_t bytes = 0;
     for(unsigned i = 0; i < 3; ++i) {
-        if((lists[i]->bytes & 31) || lists[i]->bytes > PACKET_LIMIT - bytes)
+        if((lists[i]->bytes & 31) || lists[i]->bytes > DOTR_VIEWER_PACKET_LIMIT - bytes)
             return -EOVERFLOW;
         bytes += lists[i]->bytes;
     }
@@ -156,20 +159,18 @@ static int close_world(void) {
     return rc;
 }
 
-int dotr_viewer_world_switch(dotr_viewer_mode_t *mode, uint32_t (*medium)(void),
-                             const dotr_field_packet_buffer_t lists[3],
-                             dotr_practice_model_work_t *work) {
+static int attach(dotr_viewer_mode_t *mode, uint32_t (*medium)(void),
+                  const dotr_field_packet_buffer_t lists[3],
+                  dotr_practice_model_work_t *work) {
     static const dotr_native_world_renderer_t renderer = {
         .accepts=accepts, .before_view=before_view, .capture=capture, .submit=submit,
         .release=release, .close=close_world, .tile_major=true,
-        .vertex_buffer_bytes=PACKET_LIMIT + 4096,
+        .vertex_buffer_bytes=DOTR_VIEWER_TA_BYTES,
     };
     if(world.mode)
         return -EBUSY;
-    if(!mode || !mode->published || mode->closing || mode->failure || !medium || !lists || !work)
+    if(!mode || mode->closing || mode->failure || !medium || !lists || !work)
         return -EINVAL;
-    if(medium() != mode->medium)
-        return -ESTALE;
     for(unsigned i = 0; i < 3; ++i) {
         uintptr_t p = (uintptr_t)lists[i].packets;
         if(!p || (p & 31) || lists[i].bytes || !lists[i].capacity || lists[i].capacity > UINTPTR_MAX-p)
@@ -188,4 +189,58 @@ int dotr_viewer_world_switch(dotr_viewer_mode_t *mode, uint32_t (*medium)(void),
         memcpy(world.lists, lists, sizeof(world.lists));
     }
     return rc;
+}
+
+int dotr_viewer_world_switch(dotr_viewer_mode_t *mode, uint32_t (*medium)(void),
+                             const dotr_field_packet_buffer_t lists[3],
+                             dotr_practice_model_work_t *work) {
+    if(!mode || !mode->published || !medium)
+        return -EINVAL;
+    if(medium() != mode->medium)
+        return -ESTALE;
+    return attach(mode, medium, lists, work);
+}
+
+/* Install before loading: display shutdown must also own a partially
+ * constructed viewer. No packet capture until both archives publish. */
+int dotr_viewer_enter(dotr_viewer_host_t *host, unsigned xax) {
+    if(!host || !host->verify || !host->resume || !host->medium ||
+       !host->mode || !host->room || !host->slot ||
+       host->mode->monster || host->room->state || xax >= 0x356)
+        return -EINVAL;
+    const uint32_t epoch = host->medium();
+    if(!epoch)
+        return -ESTALE;
+    int rc = attach(host->mode, host->medium, host->lists, host->work);
+    if(!rc) {
+        world.host = host;
+        world.epoch = epoch;
+        world.xax = xax;
+    }
+    return rc;
+}
+
+int dotr_viewer_poll(void) {
+    dotr_viewer_host_t *host = world.host;
+    if(!host || world.draining)
+        return -EINVAL;
+    if(world.medium() != world.epoch)
+        return -ESTALE;
+    if(!host->mode->monster) {
+        int rc = dotr_viewer_mode_begin(host->mode, host->room, host->slot,
+                                        world.xax, world.epoch, host->verify);
+        if(rc)
+            return rc;
+    }
+    return dotr_viewer_mode_poll(host->mode, world.epoch);
+}
+
+int dotr_viewer_leave(void) {
+    return world.host ? dotr_native_world_switch(NULL) : -EINVAL;
+}
+
+int dotr_viewer_restore(dotr_viewer_host_t *host) {
+    if(!host || !host->resume || world.mode)
+        return -EINVAL;
+    return host->resume();
 }

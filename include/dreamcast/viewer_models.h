@@ -9,6 +9,7 @@
  * after the matching two asset owners are ready. Retire on load failure
  * or after final render retirement, before SzDuel_Term3DView. */
 enum { DOTR_VIEWER_VISIBLE = 6 };
+int dotr_szmodel_viewer_supported(unsigned xax);
 int dotr_szmodel_viewer_reserve(unsigned xax);
 int dotr_szmodel_viewer_publish(unsigned xax, const float pivot[3],
                                 const dotr_model_node_sphere_t *const roots[DOTR_VIEWER_VISIBLE],

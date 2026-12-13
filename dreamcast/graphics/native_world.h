@@ -52,6 +52,8 @@ typedef struct {
     /* Once per new world frame, before applying the game view. Never called
      * on prepare retries or display replay. A failure stops this draw. */
     int (*before_view)(int mode);
+    /* Only a complete mode-6 renderer with a resumable deck may opt in. */
+    struct dotr_viewer_host *viewer;
 } dotr_native_world_renderer_t;
 
 enum dotr_world_list {

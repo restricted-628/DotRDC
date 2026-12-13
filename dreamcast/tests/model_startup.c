@@ -113,6 +113,8 @@ static void viewer_bookings(void) {
     uint32_t nodes[] = {131,1,2,11,3,2};
     float pivot[3] = {1, 2, -3}, center[4];
     const int slots[] = {29,34,35,36,37,38};
+    check(dotr_szmodel_viewer_supported(0) && !dotr_szmodel_viewer_supported(1));
+    check(!dotr_szmodel_viewer_supported(0x2e1) && !dotr_szmodel_viewer_supported(0x356));
     check(dotr_szmodel_viewer_reserve(1)==-ENOENT);
     u8 *last=(u8 *)modelSlots[73];
     last[0x20c]|=8;
