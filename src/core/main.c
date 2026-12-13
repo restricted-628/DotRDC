@@ -445,6 +445,8 @@ void Main_Draw(void) {
             dotr_native_unsupported("model");
         SzModel_SetMaxOT(slot,0);
     }
+    if(world_mode && dotr_native_world_before_view(mode) != 0)
+        dotr_native_unsupported("native world camera");
     int view_status = dotr_apply_game_view(0);
     dotr_text_finish_effect_requests();
     if (loading_mode) {

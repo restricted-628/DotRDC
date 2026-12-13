@@ -1,6 +1,7 @@
 /* Real libAFS, SHA, CPU queue owner and PVR layout. Controlled I/O and VRAM. */
 #include "viewer_slot.h"
 #include "viewer_room.h"
+#include "viewer_world.h"
 #include "native_world.h"
 #include <kos/regfield.h>
 #include "dreamcast/viewer_scene.h"
@@ -383,6 +384,21 @@ static int room_pump(int stop) {
     return -ETIMEDOUT;
 }
 static volatile int room_result;
+static const dotr_native_world_renderer_t *display;
+static dotr_practice_draw_view_t applied;
+static unsigned epoch = 7, clocks;
+static uint32_t medium_now(void) { return epoch; }
+int dotr_native_world_switch(const dotr_native_world_renderer_t *r) {
+    CHECK(!display && r->tile_major && r->vertex_buffer_bytes == 1052672);
+    display = r;
+    return 0;
+}
+int dotr_rhview_capture_model_view(dotr_model_view_t *out) { *out = applied.view; return 1; }
+int dotr_rhview_model_volume(dotr_model_volume_t *out) { *out = applied.volume; return 1; }
+int8_t SzModel_GetAnim(int id) { CHECK(id == 36 + (int)(clocks++ % 2)); return 0; }
+int SzModel_GetPauseFlag(int id) { return id == 37; }
+int SzModel_GetStoneFlag(int id) { CHECK(id == 36); return 0; }
+
 static const dotr_viewer_bank_t *expected_bank;
 static unsigned submitted;
 int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
@@ -401,7 +417,7 @@ int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORL
     return 0;
 }
 
-static void board_packets(dotr_viewer_bank_t *bank, const dotr_model_view_t *view) {
+static void board_packets(const dotr_viewer_bank_t *bank, const dotr_model_view_t *view) {
     const uint8_t *base = (const uint8_t *)bank->frame.translucent.packets + 30*32;
     const pvr_poly_hdr_t *invert = (const void *)base, *add = (const void *)(base + 5*32);
     CHECK(invert->m0.list_type == PVR_LIST_TR_POLY && add->m0.list_type == PVR_LIST_TR_POLY);
@@ -475,10 +491,10 @@ static void room_test(void) {
     /* CPU reads split full sectors from the final authenticated tail. */
     CHECK(room_cpu == 42);
     CHECK(!dotr_viewer_room_acquire(&room_owner, 7, &v));
-    const unsigned frames[] = {0,601,151,4001,601};
+    const unsigned motion_frames[] = {0,601,151,4001,601};
     unsigned strips = 0;
     for(unsigned i = 0; i < 5; ++i) {
-        CHECK(v.models[i]->asset->slot == 34+i && v.models[i]->asset->motion[0].frames == frames[i]);
+        CHECK(v.models[i]->asset->slot == 34+i && v.models[i]->asset->motion[0].frames == motion_frames[i]);
         strips += v.models[i]->mesh.cache->strip_count;
     }
     CHECK(strips == 542);
@@ -566,14 +582,54 @@ static void room_test(void) {
     const float down = -20, near = 5.25f;
     CHECK(!dotr_viewer_apply_camera(0,slot.assets.draw->source.center_offset,&down) && target[1] == 5);
     CHECK(!dotr_viewer_apply_camera(0,slot.assets.draw->source.center_offset,&near) && target[1] == near);
-    CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
-    CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
     CHECK(!dotr_viewer_bank_release(&b));
     CHECK(dotr_viewer_bank_release(&b) == -EINVAL);
-    CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
     CHECK(!dotr_viewer_bank_release(&a));
     CHECK(dotr_viewer_bank_submit(&a,&fade,1,&ticket) == -ESTALE && submitted == 2);
-    CHECK(!dotr_viewer_mode_close(&mode) && released == 11 && retired == 2);
+
+    /* Two display banks and an incoming capture share only the work arenas. */
+    applied = view;
+    lists[0] = lists[1];
+    CHECK(dotr_viewer_world_switch(&mode,medium_now,lists,&work) == -EINVAL && !display);
+    lists[0].packets = storage[0];
+    CHECK(!dotr_viewer_world_switch(&mode,medium_now,lists,&work));
+    CHECK(display->accepts(7) && !display->accepts(1) && !display->accepts(11));
+    const void *frames[3] = {0};
+    const unsigned last_follow = follows;
+    CHECK(display->capture(7,&frames[0]) == -EINVAL);
+    for(unsigned i = 0; i < 3; ++i) {
+        prepared = placements = 0;
+        CHECK(!display->before_view(7) && display->before_view(7) == -EBUSY);
+        CHECK(!display->capture(7,&frames[i]) && frames[i]);
+        const dotr_viewer_bank_t *saved = frames[i];
+        CHECK(saved->cells[0] == (2+i)%4 && !saved->cells[1]);
+        CHECK(saved->frame.translucent.packets != lists[2].packets);
+        CHECK(saved->frame.opaque.capacity == saved->frame.opaque.bytes);
+        CHECK(placements == 152 && prepared == 6 && clocks == 2*(i+1));
+        memset(lists[2].packets,0xcc,lists[2].capacity);
+    }
+    CHECK(display->before_view(7) == -EBUSY && follows == last_follow+2);
+    expected_bank = frames[0];
+    board_packets(frames[0],&view.view);
+    CHECK(!display->submit(frames[0],&fade,1,&ticket) && ticket.id == 3);
+    CHECK(!display->submit(frames[0],&fade,1,&ticket) && ticket.id == 4);
+    CHECK(follows == last_follow+2 && clocks == 6);
+    display->release(frames[1]);
+    CHECK(display->submit(frames[1],&fade,1,&ticket) == -ESTALE);
+    display->release(frames[0]);
+    CHECK(!display->before_view(7));
+    CHECK(!dotr_viewer_room_acquire(&room_owner,7,&v));
+    epoch = 8;
+    CHECK(display->capture(7,&frames[0]) == -ESTALE && !frames[0] && clocks == 6);
+    CHECK(display->close() == -EAGAIN && !released && retired == 1);
+    display->release(frames[2]);
+    CHECK(display->close() == -EAGAIN && !released && retired == 1);
+    CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
+    CHECK(dotr_viewer_mode_close(&mode) == -EAGAIN && !released && retired == 1);
+    CHECK(!dotr_viewer_room_release(&room_owner,v.lease));
+    CHECK(!display->close() && released == 11 && retired == 2);
+    CHECK(!display->accepts(7));
+    CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
 }
 #endif
 __attribute__((noinline)) void viewer_result(void) { __asm__ volatile(""); }

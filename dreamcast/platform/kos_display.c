@@ -277,6 +277,18 @@ int dotr_native_world_accepts(int mode) {
     return !world_switching && world_renderer && world_renderer->accepts(mode);
 }
 
+int dotr_native_world_before_view(int mode) {
+    if(!world_renderer || !world_renderer->before_view)
+        return 0;
+    if(!native_active || faulted || close_phase != OPEN)
+        return -ENODEV;
+    if(recording || pending_color || pending_world.frame)
+        return -EBUSY;
+    if(!dotr_native_world_accepts(mode))
+        return -ENOTSUP;
+    return world_renderer->before_view(mode);
+}
+
 int dotr_native_world_record(int mode) {
     if(!native_active || faulted || close_phase != OPEN)
         return reject(ENODEV);

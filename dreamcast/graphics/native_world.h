@@ -49,6 +49,9 @@ typedef struct {
     /* Full-scene TA vertex allocation per device bank, including pass and
      * list overhead. Zero retains the selected SDK's default. */
     int vertex_buffer_bytes;
+    /* Once per new world frame, before applying the game view. Never called
+     * on prepare retries or display replay. A failure stops this draw. */
+    int (*before_view)(int mode);
 } dotr_native_world_renderer_t;
 
 enum dotr_world_list {

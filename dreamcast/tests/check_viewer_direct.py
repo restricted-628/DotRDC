@@ -77,6 +77,7 @@ def run(sdk, practice, cc, disc=None):
            "-Wl,--wrap=dotr_practice_model_project",
            out / "viewer.o",
            *(["-DTEST_VIEWER_ROOM", "dreamcast/graphics/viewer_room.c",
+              "dreamcast/graphics/viewer_world.c",
               "dreamcast/graphics/viewer_draw.c", "dreamcast/math/practice_projection.c",
               dc / "hardware/pvr/pvr_frustum.c",
               "dreamcast/graphics/model_texture_motion.c"] if disc else []),
