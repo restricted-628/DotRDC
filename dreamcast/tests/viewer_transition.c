@@ -5,6 +5,7 @@
 #include "dreamcast/deck_entry.h"
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
+#include "dreamcast/loading.h"
 #include <errno.h>
 #include <setjmp.h>
 
@@ -112,12 +113,15 @@ int dotr_practice_mode_poll(void) {
 }
 int dotr_text_prepare_native_practice(void) {
     CHECK(claimed && model_polls==2 && !bgm_wait && bgm_requests==1);
-    CHECK(texture_sets==(cooked_effects ? 1 : 2));
+    CHECK(texture_sets==(cooked_effects ? 0 : 1));
     return ++picture_polls==1 ? -EAGAIN : 0;
 }
 s32 SzText_LoadMerge(s32 set, s32 force) {
     static const int ordinary[] = {11, 12, 4, 1, 2, 3};
-    CHECK(texture_sets < sizeof ordinary / sizeof *ordinary && set==ordinary[texture_sets]);
+    if(claimed)
+        CHECK(!cooked_effects && !texture_sets && set==12);
+    else
+        CHECK(texture_sets < sizeof ordinary / sizeof *ordinary && set==ordinary[texture_sets]);
     CHECK(force==(set==4));
     ++texture_sets;
     return 1;
@@ -135,13 +139,13 @@ void SzDuel_Term(void) {}
 void SzData_SetRoseFlag(s32 side) { CHECK(!side); }
 void SzDuel_SetupDuel(s32 kind, s32 stage, s32 request, void *arg) {
     CHECK(kind==1 && !stage && !arg && !claimed);
-    CHECK(texture_sets==(request && cooked_effects ? 1 : 2));
+    CHECK(texture_sets==(request ? 0 : 2));
     claimed=request==DOTR_SETUP_FIRST_PRACTICE && !decline;
     ++setup;
 }
 void SzDuel_Init(s32 stage, s32 side, s32 fresh) {
     CHECK(!stage && !side && fresh && setup==1);
-    CHECK(texture_sets==(claimed && cooked_effects ? 1 : 2));
+    CHECK(texture_sets==(claimed ? !cooked_effects : 2));
 }
 static void practice(int replace, int request) {
     texture_sets=bgm_requests=setup=picture_polls=model_polls=0;
@@ -152,6 +156,9 @@ static void practice(int replace, int request) {
         SzGame_Push(1,0);
     SzGame_SetMode(1,!replace);
     CHECK(setup==1 && claimed==(request && !decline));
+    dotr_loading_layer_t layer;
+    CHECK(dotr_game_cold_loading(&layer)==claimed);
+    if(claimed) CHECK(layer.draw_atlas);
     busy=1;
     SzGame_ModeAct();
     CHECK(!model_polls && !picture_polls && !bgm_requests);
@@ -174,8 +181,32 @@ static void practice(int replace, int request) {
     SzGame_ModeAct();
     CHECK(((g[0x22c]>>4)&3)==1);
     CHECK(picture_polls==(claimed ? 2 : 0));
-    CHECK(texture_sets==(claimed ? (cooked_effects ? 1 : 2) : 6));
+    CHECK(texture_sets==(claimed ? !cooked_effects : 6));
     CHECK(bgm_requests==1);
+}
+static void loading_clock(int mode, int previous) {
+    dotr_loading_layer_t layer, again;
+    deck();
+    g[0x1f2]=g[0x21f]=mode;
+    g[0x21e]=previous;
+    g[0x22c]=0x34; /* phase 3, positive pulse step */
+    CHECK(!dotr_game_cold_loading(&layer)); /* disabled */
+    g[0x22e]=0x10;
+    for(unsigned i=0;i<=2800;i++) {
+        CHECK(dotr_game_cold_loading(&layer)==1 && layer.draw_atlas);
+        CHECK(layer.prefix_cells==i%560 && layer.page==(i/560)%5);
+        CHECK(layer.draw_previous==(i>=560) && layer.previous_page==(layer.page+4)%5);
+        CHECK(layer.tile_alpha==(i<128 ? i : 128));
+        CHECK(dotr_game_cold_loading(&again)==1 && !__builtin_memcmp(&layer,&again,sizeof layer));
+        dotr_game_loading_advance();
+    }
+    g[0x22c]&=~0x30;
+    g[0x228]=128;
+    for(unsigned fade=128;fade;fade-=4) {
+        CHECK(dotr_game_cold_loading(&layer)==1 && layer.draw_atlas && layer.tile_alpha==fade);
+        dotr_game_loading_advance();
+    }
+    CHECK(!dotr_game_cold_loading(&layer));
 }
 static void enter(void) {
     dotr_card_popups_t empty;
@@ -202,6 +233,8 @@ int main(void) {
         CHECK(reason==1 && left==2 && !draws && !loads && !merges && !resumes);
         return viewer_transition_result();
     }
+    loading_clock(11,10);
+    loading_clock(6,11);
     deck();
     g[0x1f2]=g[0x21f]=11;
     practice(0,1);

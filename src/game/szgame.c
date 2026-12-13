@@ -1440,6 +1440,30 @@ extern void func_001F30B0_b(int, int);
 extern void func_001DDD80_b(int, int);
 #endif
 
+#ifdef DOTR_DREAMCAST
+static void setup_duel(int stage, bool request_practice) {
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    /* Setup confirms ownership. Declined requests still need both packs.
+     * Ordinary duels keep their original pre-setup request order. */
+    if (request_practice) {
+        SzDuel_SetupDuel(1, stage, DOTR_SETUP_FIRST_PRACTICE, NULL);
+        if (!dotr_practice_mode_active()) {
+            SzText_LoadMerge(11, 0);
+            SzText_LoadMerge(12, 0);
+        }
+#ifndef DOTR_DREAMCAST_PRACTICE_CLASH
+        else
+            SzText_LoadMerge(12, 0);
+#endif
+        return;
+    }
+#endif
+    SzText_LoadMerge(11, 0);
+    SzText_LoadMerge(12, 0);
+    SzDuel_SetupDuel(1, stage, request_practice ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
+}
+#endif
+
 /* Starts game mode `index` (title, duel, build deck, trade, campaign...). */
 void SzGame_ModeInit(int index)
 {
@@ -1462,24 +1486,11 @@ void SzGame_ModeInit(int index)
         else
             is_one = 0;
         SzData_SetRoseFlag(state->menu_nums[2]);
-        func_002009E0_b(11, 0);
-#if defined(DOTR_DREAMCAST_FIRST_PRACTICE) && defined(DOTR_DREAMCAST_PRACTICE_CLASH)
-        /* The cooked effects replace TEXEFF only if setup takes the scene.
-         * Keep TEXSYS for the loading clock and ordinary duel order intact. */
-        const int defer_effects = index == 1 && native_practice_init;
-        if (!defer_effects)
-            SzText_LoadMerge(12, 0);
-#else
-        func_002009E0_b(12, 0);
-#endif
 #ifdef DOTR_DREAMCAST
-        SzDuel_SetupDuel(1, state->menu_nums[1],
-            index == 1 && native_practice_init ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
-#if defined(DOTR_DREAMCAST_FIRST_PRACTICE) && defined(DOTR_DREAMCAST_PRACTICE_CLASH)
-        if (defer_effects && !dotr_practice_mode_active())
-            SzText_LoadMerge(12, 0);
-#endif
+        setup_duel(state->menu_nums[1], index == 1 && native_practice_init);
 #else
+        func_002009E0_b(11, 0);
+        func_002009E0_b(12, 0);
         func_001DDD80_b(1, state->menu_nums[1]);
 #endif
         SzDuel_SetPlayer(0, state->menu_nums[3] % 1000);
@@ -1511,7 +1522,9 @@ void SzGame_ModeInit(int index)
     }
     case 6: {
         SzData_SetRoseFlag(0);
+#ifndef DOTR_DREAMCAST_DECK_EDIT
         func_002009E0_b(11, 0);
+#endif
         func_002009E0_b(4, 1);
         SzDuel_InitBuildDeck(state->menu_nums[index]);
         break;
@@ -1540,7 +1553,12 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 36: {
+#ifdef DOTR_DREAMCAST
+        if (!dotr_native_display_active())
+            SzText_LoadMerge(11, 0);
+#else
         func_002009E0_b(11, 0);
+#endif
         lSzGame_InitMemCheck();
         break;
     }
@@ -1548,11 +1566,11 @@ void SzGame_ModeInit(int index)
 #ifdef DOTR_DREAMCAST
         if (state->menu_nums[index] == 0)
             SzGame_PlayMovieNo(0, 1, 1);
-        /* Resume title loads after the movie releases disc and PVR ownership. */
-        func_002009E0_b(11, 0);
+        /* The native title and boot dialogs own their own UI textures. */
         if(dotr_native_display_active()) {
             if(dotr_native_title_release_legacy()<0) dotr_native_unsupported("title texture retirement");
         } else {
+            func_002009E0_b(11, 0);
             func_002009E0_b(15, 0);
         }
 #else
@@ -1577,12 +1595,19 @@ void SzGame_ModeInit(int index)
         SzData_SetRoseFlag(0);
         D_00317250_1a8db0.menu_nums[28] = 3;
         D_00317250_1a8db0.menu_nums[29] = 3;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+        const bool native_opening =
+            ((SzGame_GetMode(-1) == 10 && state->menu_nums[index] == 0) ||
+             native_practice_return_loading) && dotr_campaign_opening_mode_selected();
+        if (!native_opening)
+            SzText_LoadMerge(11, 0);
+#else
         func_002009E0_b(11, 0);
+#endif
         func_002009E0_b(16, 0);
         func_002009E0_b(13, 0);
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-        if (((SzGame_GetMode(-1) == 10 && state->menu_nums[index] == 0) ||
-             native_practice_return_loading) && dotr_campaign_opening_mode_selected())
+        if (native_opening)
             dotr_text_prepare_native_opening();
         else
 #endif
@@ -1951,12 +1976,11 @@ extern int func_001AAF60_b(int a);
 extern int *func_001AF140_b(int index);
 #endif
 #ifdef DOTR_DREAMCAST
-int dotr_game_loading_snapshot(dotr_loading_layer_t *layer,bool texture6) {
+static int loading_snapshot(dotr_loading_layer_t *layer) {
     const struct DotrModeLastView *view=&D_00317250_1a98b0;
     if(!layer) return -1;
     *layer=(dotr_loading_layer_t){0};
     if(!view->enabled || (view->mode<3 && !view->busy)) return 0;
-    if(!texture6) return 1;
     uint32_t count=view->counter;
     layer->draw_atlas=true;
     layer->page=(count/560)%5;
@@ -1971,7 +1995,6 @@ int dotr_game_loading_snapshot(dotr_loading_layer_t *layer,bool texture6) {
 }
 
 int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
-    const struct DotrModeLastView *view = &D_00317250_1a98b0;
     const int current = SzGame_GetMode(1), previous = SzGame_GetMode(-1);
     const bool opening = current == 11 && (previous == 10 ||
                          (previous == 1 && native_practice_return_loading));
@@ -1987,12 +2010,11 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
 #else
         false;
 #endif
-    if ((!opening && !practice && !deck) ||
-        !view->enabled || (view->mode < 3 && !view->busy))
+    if (!opening && !practice && !deck)
         return 0;
-    /* Both the original category-3 LoadRequest and GetReadyItem test
-     * the same registry entry and pending bit. No GS upload is needed. */
-    return dotr_game_loading_snapshot(layer, SzText_GetReadyItem(3, 6) != NULL);
+    /* This describes demand, not residency. Main_LoopProc holds the draw
+     * until LOADING.PVR is verified, without ticking the mode again. */
+    return loading_snapshot(layer);
 }
 
 void dotr_game_loading_advance(void) {

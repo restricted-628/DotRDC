@@ -12,14 +12,11 @@ typedef struct {
     bool draw_atlas, draw_previous;
 } dotr_loading_layer_t;
 
-/* Read game state without advancing it. A positive result always includes
- * the concluding framebuffer sample, even if texture 6 is unavailable. */
-int dotr_game_loading_snapshot(dotr_loading_layer_t *layer,bool texture6);
 /* Called once when the normal game draw records an admitted atlas layer.
  * Display replays and presentation retries only consume the saved bank. */
 void dotr_game_loading_advance(void);
-/* A cold title-to-campaign transition has no base scene while the authored
- * file/BGM phase or the visible busy tail suppresses campaign drawing. */
+/* Snapshot the native loading layer without ticking it. A positive result
+ * requires the verified loading atlas before recording this draw. */
 int dotr_game_cold_loading(dotr_loading_layer_t *layer);
 int dotr_native_loading_record(const dotr_loading_layer_t *layer);
 

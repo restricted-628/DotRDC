@@ -12,7 +12,7 @@ import resident_data
 from effect_entries import image_reader
 
 
-def run(elf, compiler, effects):
+def run(elf, compiler, effects, startup=False):
     cc = shutil.which(compiler)
     prefix = cc[:-3]
     dest = ROOT / "build/dreamcast"
@@ -29,9 +29,9 @@ def run(elf, compiler, effects):
         return subprocess.check_output(args, cwd=ROOT, text=True, timeout=45)
 
     objects = []
-    for src in [out / "screen.S", out / "resident.S", out / "ids.S", "src/game/szgame.c",
-                "src/duel/szduel_builddeck.c", "src/duel/szduel_state.c",
-                "dreamcast/tests/viewer_transition.c"]:
+    scene = ["dreamcast/tests/native_ui_modes.c"] if startup else [
+        "src/duel/szduel_builddeck.c", "src/duel/szduel_state.c", "dreamcast/tests/viewer_transition.c"]
+    for src in [out / "screen.S", out / "resident.S", out / "ids.S", "src/game/szgame.c", *scene]:
         obj = out / (Path(src).stem + ".o")
         call([cc, "-ml", "-m4-single", "-O0", "-std=gnu17", "-ffreestanding",
               "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
@@ -53,10 +53,16 @@ def run(elf, compiler, effects):
         SzModel_SetFilter SzModel_SetIntensity SzModel_SetRot SzModel_SetPos
         SzEffect_SetBlackOutForMonster SzEffect_SetBlackOutForDuel SzEffect_SetBlackOutForBattle
     """.split())
+    if startup:
+        harmless = set("""
+            SzModel_SetDrawFlag SzModel_LoadMerge SzSound_TransferSEGrp SzData_SetRoseFlag
+            SzDuel_Initialize SzDuel_AddUnit SzDuel_SetUnitStatus SzDuel_SetUnitOpenRate
+            SzDuel_SetUnitCtlRateM SzEvent_Init ShFace_Init
+        """.split())
     options = []
     for line in call([prefix+"nm", "-u", core]).splitlines():
         name = line.split()[-1]
-        if name.startswith("__") or name[1:] in {"memcpy", "memset", "longjmp", "setjmp", "strcmp"}:
+        if name.startswith("__") or name[1:] in {"memcmp", "memcpy", "memset", "longjmp", "setjmp", "strcmp"}:
             continue
         target = "_ignore" if name[1:] in harmless else "_unexpected"
         options.append(f"-Wl,--defsym,{name}={target}")
@@ -75,5 +81,8 @@ def run(elf, compiler, effects):
 
 if __name__ == "__main__":
     from effects.practice_profile import RESIDENT_FLAGS
+    image = Path(sys.argv[1]).resolve()
+    compiler = sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc"
+    run(image, compiler, ["-DDOTR_DREAMCAST_CAMPAIGN_OPENING"], startup=True)
     for flags in ((), RESIDENT_FLAGS):
-        run(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc", flags)
+        run(image, compiler, flags)
