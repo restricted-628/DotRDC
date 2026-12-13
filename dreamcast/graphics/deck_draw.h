@@ -3,6 +3,7 @@
 
 #include "dreamcast/deck_frame.h"
 #include "duel_window_icon.h"
+#include "deck_content.h"
 #include "retained_field.h"
 
 typedef struct {
@@ -10,6 +11,13 @@ typedef struct {
 } dotr_deck_materials_t;
 
 void dotr_deck_materials(dotr_deck_materials_t *out);
+
+/* Publish a complete row or none of it. Both the frame and its animation
+ * clocks remain unchanged on retries. */
+int dotr_deck_row_append(const dotr_deck_materials_t *materials,
+                         const dotr_duel_icon_materials_t *windows,
+                         const dotr_deck_text_t *text, const dotr_deck_frame_t *frame,
+                         unsigned side, unsigned row, dotr_field_packet_buffer_t *ordered);
 
 /* Ordered, read-only operations on one capture. The caller retains the
  * window view through replay. Insert row text and icons between begin/end;

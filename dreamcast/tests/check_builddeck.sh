@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 elf=${1:?original NTSC-U executable}; cc=$(command -v "${2:-sh-elf-gcc}")
 sdk=${3:-}
+headers=${4:-} # Optional generated panel/guide/banner includes from the selected game build.
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/builddeck-XXXXXX); echo "$out"
 python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
@@ -51,9 +52,35 @@ for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
 done
 expected=8442
+peak='echo '
 if test -n "$sdk"; then
+    panel=
+    if test -n "$headers"; then
+        python3 -B - "$elf" "$headers" "$out" <<'PY'
+import hashlib, sys
+from pathlib import Path
+sys.path.insert(0, 'dreamcast/graphics/tools')
+from cook_duel_banner_font import cook, image_reader, label_glyphs
+elf=Path(sys.argv[1]).read_bytes()
+source=Path(sys.argv[2])/'duel_banner_font.inc'
+actual=source.read_bytes()
+if (hashlib.sha256(actual).hexdigest()!='6efa78a3c5a2e8d7ef23172c13f9f68c12515d5e9d53417523a1ad38ccbe428a'
+        or actual!=cook(elf)[2].encode()):
+    raise SystemExit('Wrong card-name recipes')
+read=image_reader(elf)
+with (Path(sys.argv[3])/'name_oracle.h').open('w') as out:
+    print('static const unsigned short names[854][2] = {',file=out)
+    for i in range(854):
+        line=label_glyphs(read,320+i)
+        print('{%d,%d},'%(len(line),sum(w for _,w in line)),file=out)
+    print('};',file=out)
+PY
+        set -- "$@" -DDECK_CONTENT_CHECK -I"$out" -I"$headers"
+        panel=dreamcast/graphics/duel_player_panel_draw.c
+        peak='printf "largest catalog row=%u bytes\n", *(unsigned int*)&deck_peak'
+    fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
-        dreamcast/tests/deck_draw.c "$sdk/kernel/arch/dreamcast/hardware/pvr/pvr_prim.c"; do
+        $panel dreamcast/tests/deck_draw.c "$sdk/kernel/arch/dreamcast/hardware/pvr/pvr_prim.c"; do
         "$cc" "$@" -Os -ffp-contract=off -fno-keep-static-functions -D_arch_dreamcast \
             -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$sdk/include" \
             -I"$sdk/addons/include" -I"$sdk/kernel/arch/dreamcast/include" \
@@ -62,11 +89,12 @@ if test -n "$sdk"; then
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
+    if test -n "$headers"; then expected=18086; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \
     "$out"/*.o -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *builddeck_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
-    -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
+    -ex "$peak" -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
 grep -Fx "cases=$expected failures=0 first_bad=0" "$out/run.log"

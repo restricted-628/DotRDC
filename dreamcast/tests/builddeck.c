@@ -6,6 +6,9 @@
 #ifdef DECK_DRAW_CHECK
 void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
 #endif
+#ifdef DECK_CONTENT_CHECK
+void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int));
+#endif
 
 static volatile unsigned cases, failures, first_bad;
 static void expect(int ok) {
@@ -151,6 +154,19 @@ int main(void) {
         expect(scratch[0x71e]==0xa5 && scratch[0x71f]==0xa5 && deck[0]==853);
         expect(SzData_GetLeader(side,selected)==853);
         for (int i=0;i<40;++i) expect(SzData_GetCardNo(side,selected,i)==4+37*(i%20));
+#ifdef DECK_CONTENT_CHECK
+        if(!language) {
+            dotr_deck_frame_t frame;
+            duelState.s.trunkTop=0;
+            duelState.s.trunkCount=854;
+            for(unsigned first=0;first<854;first+=5) {
+                for(unsigned j=0;j<5;++j)
+                    duelState.s.trunkList[j]=first+j<854 ? first+j : 999;
+                expect(!dotr_deck_capture(&frame,false));
+                check_deck_catalogue(&frame,first,expect);
+            }
+        }
+#endif
     }
     return builddeck_result();
 }

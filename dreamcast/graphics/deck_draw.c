@@ -145,3 +145,23 @@ int dotr_deck_row_end(const dotr_deck_materials_t *m, const dotr_deck_frame_t *f
     b->bytes += 3*sizeof(quad_t);
     return 0;
 }
+
+int dotr_deck_row_append(const dotr_deck_materials_t *m, const dotr_duel_icon_materials_t *windows,
+                         const dotr_deck_text_t *text, const dotr_deck_frame_t *f,
+                         unsigned side, unsigned row, dotr_field_packet_buffer_t *b) {
+    if(!b)
+        return -EINVAL;
+    dotr_field_packet_buffer_t next = *b;
+    int rc = dotr_deck_row_begin(m,windows,f,side,row,&next);
+    if(rc || next.bytes==b->bytes)
+        return rc;
+    const dotr_deck_column_t *col = &f->columns[side];
+    rc = dotr_deck_content_append(windows,text,&col->cards[row],f->deck,col->x,
+                                  FIRST_Y+row*ROW_HEIGHT,f->depth,next.packets,
+                                  next.capacity,&next.bytes);
+    if(!rc)
+        rc = dotr_deck_row_end(m,f,side,row,&next);
+    if(!rc)
+        b->bytes = next.bytes;
+    return rc;
+}

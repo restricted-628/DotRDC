@@ -206,20 +206,20 @@ static const banner_font_line_t *banner_line(int message) {
     return NULL;
 }
 
-static int emit_banner_glyph(panel_writer_t *writer, unsigned index, unsigned advance, float x, float y,
-                             float width) {
+static int emit_font_glyph(panel_writer_t *writer, const pvr_poly_hdr_t *header,
+                           unsigned index, unsigned advance, float x, float y, float width) {
     const unsigned columns = DUEL_FONT_WIDTH / DUEL_FONT_CELL;
     const unsigned u = (index % columns) * DUEL_FONT_CELL * 16;
     const unsigned v = (index / columns) * DUEL_FONT_CELL * 16;
     const panel_quad_t glyph = {x, y, width, DUEL_FONT_GLYPH_SIZE,
                                 {u, v, u + advance * 16, v + DUEL_FONT_GLYPH_SIZE * 16},
                                 0xffffffffu, 0xffffffffu, 0};
-    return emit_quad(writer, glyph, &writer->materials->banner_font,
+    return emit_quad(writer, glyph, header,
                      1.0f / (16 * DUEL_FONT_WIDTH), 1.0f / (16 * DUEL_FONT_HEIGHT));
 }
 
-static int emit_banner_line(panel_writer_t *writer, int message, float x, float y,
-                            unsigned limit) {
+static int emit_font_line(panel_writer_t *writer, const pvr_poly_hdr_t *header,
+                          int message, float x, float y, unsigned limit) {
     if(message == -1)
         return 0;
     const banner_font_line_t *line = banner_line(message);
@@ -242,12 +242,21 @@ static int emit_banner_line(panel_writer_t *writer, int message, float x, float 
         const unsigned advance = token & 128 ? 12 : DUEL_FONT_GLYPH_SIZE;
         const float left = x + offset * scale;
         offset += advance;
-        const int status = emit_banner_glyph(writer, token & 127, advance, left, y, x + offset * scale - left);
+        const int status = emit_font_glyph(writer, header, token & 127, advance, left, y,
+                                           x + offset * scale - left);
         if(status < 0)
             return status;
     }
     return 0;
 }
+
+static int emit_banner_line(panel_writer_t *writer, int message, float x, float y,
+                            unsigned limit) {
+    return emit_font_line(writer, &writer->materials->banner_font, message, x, y, limit);
+}
+
+/* Reuse the same named-card recipes, clipping and glyph atlas in the deck. */
+#include "deck_content.inc"
 
 /* The hidden cost plate displays the first 44 pixels of message 0x1c.
  * The stock path narrows the texture rectangle without shrinking it. */
@@ -258,7 +267,8 @@ static int emit_hidden_cost(panel_writer_t *writer, float x, float y) {
         const unsigned token = duel_font_tokens[line->offset + i];
         const unsigned advance = token & 128 ? 12 : DUEL_FONT_GLYPH_SIZE;
         const unsigned width = advance < remaining ? advance : remaining;
-        const int status = emit_banner_glyph(writer, token & 127, width, x, y, width);
+        const int status = emit_font_glyph(writer, &writer->materials->banner_font,
+                                           token & 127, width, x, y, width);
         if(status < 0)
             return status;
         x += width;
@@ -556,8 +566,8 @@ static int emit_banner_bind(panel_writer_t *writer, const dotr_duel_card_info_t 
     if(banner->bind != DOTR_DUEL_BIND_INFINITE)
         return emit_large_number(writer, 503, top + 35, 1, banner->bind);
 
-    return emit_banner_glyph(writer, DUEL_FONT_BIND_DASH, DUEL_FONT_GLYPH_SIZE, 503, top + 35,
-                             DUEL_FONT_GLYPH_SIZE);
+    return emit_font_glyph(writer, &writer->materials->banner_font, DUEL_FONT_BIND_DASH,
+                           DUEL_FONT_GLYPH_SIZE, 503, top + 35, DUEL_FONT_GLYPH_SIZE);
 }
 
 static int append_banner(const dotr_duel_panel_materials_t *materials,

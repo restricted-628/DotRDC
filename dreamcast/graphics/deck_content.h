@@ -1,0 +1,27 @@
+#ifndef DOTR_DECK_CONTENT_H
+#define DOTR_DECK_CONTENT_H
+
+#include "dreamcast/deck_frame.h"
+#include "duel_window_icon.h"
+
+enum { DOTR_DECK_INKS = 3 };
+typedef struct {
+    pvr_poly_hdr_t headers[DOTR_DECK_INKS];
+    uint32_t palettes[DOTR_DECK_INKS][16];
+    unsigned first_bank;
+    bool bound;
+} dotr_deck_text_t;
+
+/* Borrow DUELFONT from the window owner. The caller reserves three adjacent
+ * PAL4 banks, activates the returned palettes and retains the view and banks
+ * through final sample/replay retirement. No allocation or device writes. */
+int dotr_deck_text_bind(dotr_deck_text_t *out, const pvr_txr_surface_t *font,
+                        unsigned first_bank);
+
+/* Draw row contents between the outer frame and its availability mask. */
+int dotr_deck_content_append(const dotr_duel_icon_materials_t *windows,
+                             const dotr_deck_text_t *text, const dotr_deck_card_t *card,
+                             unsigned deck, int x, int y, uint32_t depth,
+                             void *packets, size_t capacity, size_t *written);
+
+#endif

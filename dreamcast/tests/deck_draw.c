@@ -75,3 +75,127 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int)) {
     b.bytes=1;
     check(dotr_deck_base_append(&m,&f,&b)==-EINVAL);
 }
+
+#ifdef DECK_CONTENT_CHECK
+#include "name_oracle.h"
+#include "duel_player_panel_draw.h"
+
+static _Alignas(32) uint8_t rows[32768];
+static dotr_deck_materials_t solids;
+static dotr_duel_icon_materials_t icons;
+static dotr_deck_text_t text;
+volatile unsigned deck_peak;
+
+static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
+    /* Sharing the recipes must leave the HUD on its original single layer. */
+    dotr_duel_panel_materials_t hud={0};
+    dotr_duel_card_info_t banner={.kind=DOTR_DUEL_INFO_CARD, .name_message=320+22,
+                                 .type_message=-1,.rank_message=-1};
+    size_t used=0;
+    check(dotr_duel_banner_text_append(&hud,&banner,rows,sizeof(rows),&used)==-ENOENT);
+    hud.banner_font_bound=true;
+    memset(&hud.banner_font,0x88,32);
+    check(!dotr_duel_banner_text_append(&hud,&banner,rows,sizeof(rows),&used));
+    check(used==32+128*42 && !memcmp(rows,&hud.banner_font,32));
+    const pvr_vertex_t *last=(const pvr_vertex_t *)(rows+used-32);
+    check(last->x==342 && last->y==44);
+    dotr_deck_frame_t f=*frame;
+    dotr_deck_card_t *card=&f.columns[0].cards[1];
+    card->fresh=false;
+    card->dim=true;
+    card->rank=12;
+    size_t bytes=0;
+    check(!dotr_deck_content_append(&icons,&text,card,2,8,112,f.depth,rows,sizeof(rows),&bytes));
+    const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+32);
+    /* Two spaces, then centered five-pixel '1'. */
+    check(v->x==36 && v->y==135 && v->u==208.5f/256);
+    check(rows[160]==7);
+    v=(const pvr_vertex_t *)(rows+192);
+    check(v[0].x==48 && v[0].y==131 && v[0].u==192.5f/256);
+    check(v[4].x==64 && v[4].y==131 && v[8].x==48 && v[12].y==147);
+
+    /* Card 2 has an eight-pixel glyph in a nine-pixel cell. */
+    bytes=0;
+    check(!dotr_deck_content_append(&icons,&text,&f.columns[0].cards[2],2,8,112,
+                                    f.depth,rows,sizeof(rows),&bytes));
+    check(((const pvr_vertex_t *)(rows+32))->x==34.5f);
+    card->fresh=true;
+    card->leader=true;
+    card->color=6;
+    bytes=0;
+    check(!dotr_deck_content_append(&icons,&text,card,2,8,112,f.depth,rows,sizeof(rows),&bytes));
+    v=(const pvr_vertex_t *)(rows+32);
+    check(v->x==16 && v->u==96.5f/256 && v->v==32.5f/256);
+    v=(const pvr_vertex_t *)(rows+736);
+    check(v[8].x==108 && v[8].y==165 && v[8].u==33.5f/256);
+    check(v[48].x==271 && v[48].y==144 && v[48].u==176.5f/256);
+    card->leader=false;
+    card->color=11;
+    dotr_field_packet_buffer_t b={rows,sizeof(rows),32};
+    check(dotr_deck_row_append(&solids,&icons,NULL,&f,0,1,&b)==-ENOENT && b.bytes==32);
+    check(!dotr_deck_row_append(&solids,&icons,&text,&f,0,1,&b));
+    const size_t full=b.bytes;
+    check(!memcmp(rows+full-480,&solids.invert,32));
+    b.capacity=full-1;
+    b.bytes=32;
+    check(dotr_deck_row_append(&solids,&icons,&text,&f,0,1,&b)==-ENOSPC && b.bytes==32);
+    b.capacity=full;
+    check(!dotr_deck_row_append(&solids,&icons,&text,&f,0,1,&b) && b.bytes==full);
+    b.bytes=32;
+    card->rank=13;
+    check(dotr_deck_row_append(&solids,&icons,&text,&f,0,1,&b)==-EBADMSG && b.bytes==32);
+    card->rank=1;
+    card->copies[2]=10;
+    check(dotr_deck_row_append(&solids,&icons,&text,&f,0,1,&b)==-ERANGE && b.bytes==32);
+}
+
+void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int)) {
+    if(!first) {
+        dotr_deck_materials(&solids);
+        memset(&icons.images[0],6,32);
+        memset(&icons.images[1],7,32);
+        pvr_txr_surface_t font = {
+            .vram=(pvr_ptr_t)0xa4100000, .capacity=32768, .byte_size=32768,
+            .layout=PVR_TXR_SURFACE_TWIDDLED, .format=PVR_TXR_SURFACE_PAL4BPP,
+            .width=256, .height=256,
+        };
+        check(dotr_deck_text_bind(&text,&font,62)==-EINVAL && !text.bound);
+        font.capacity--;
+        check(dotr_deck_text_bind(&text,&font,61)==-EBADMSG && !text.bound);
+        font.capacity++;
+        check(!dotr_deck_text_bind(&text,&font,61) && text.bound);
+        check(text.palettes[0][15]==0xbf000000u && text.palettes[1][15]==0xff7f7f7fu);
+        check(text.palettes[2][15]==0xffffffffu && text.palettes[2][8]==0xff3f3f3fu);
+        check(memcmp(text.headers,text.headers+1,32) && memcmp(text.headers+1,text.headers+2,32));
+        check_variants(frame,check);
+    }
+    for(unsigned j=0;j<5;++j) {
+        unsigned id=first+j;
+        dotr_field_packet_buffer_t b={rows,sizeof(rows),32};
+        memset(rows,0x44,32);
+        int rc=dotr_deck_row_append(&solids,&icons,&text,frame,0,j,&b);
+        check(!rc && rows[0]==0x44 && !(b.bytes&31));
+        if(id==671 || id>=854) {
+            check(b.bytes==32+1056);
+            continue;
+        }
+        if(rc) continue;
+        if(b.bytes-32>deck_peak) deck_peak=b.bytes-32;
+        const dotr_deck_card_t *card=&frame->columns[0].cards[j];
+        const unsigned count=names[id][0], width=names[id][1];
+        const unsigned layer=32+count*128;
+        const unsigned tail=card->dim ? 480 : 0;
+        check(b.bytes>=32+tail+3*layer && count>0);
+        if(!count || b.bytes<32+tail+3*layer) continue;
+        const uint8_t *start=rows+b.bytes-tail-3*layer;
+        const unsigned span=width>168 ? (unsigned)(width*(168.0f/width)) : width;
+        for(int i=0;i<3;++i) {
+            const pvr_vertex_t *v=(const pvr_vertex_t *)(start+i*layer+32);
+            check(!memcmp(start+i*layer,&text.headers[i],32));
+            check(v[0].x==86-i && v[0].y==137+j*54-i);
+            const float end=v[4*count-1].x;
+            check(end>=86-i+span-0.001f && end<=86-i+span+0.001f);
+        }
+    }
+}
+#endif
