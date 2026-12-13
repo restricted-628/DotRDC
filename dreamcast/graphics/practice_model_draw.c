@@ -21,14 +21,14 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
                       const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                       const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity, pvr_list_t list,
                       const dotr_practice_actor_binding_t *packed, const float pivot[3],
-                      const dotr_model_node_sphere_t *authored_spheres) {
+                      const dotr_model_node_sphere_t *authored_spheres, const pvr_poly_hdr_t *cells) {
     if(!out || !asset || !base || !headers || !materials)
         return -EINVAL;
     const size_t count = asset->geometry->cache.strip_count;
     if(count > strip_capacity)
         return -ENOSPC;
     dotr_practice_model_draw_t binding = {
-        .asset = asset, .materials = materials, .list = list, .packed = packed,
+        .asset = asset, .materials = materials, .list = list, .packed = packed, .animated_cells = cells,
     };
     size_t samples;
     if(packed) {
@@ -63,7 +63,7 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             return status;
         if(material.list == PVR_LIST_PT_POLY && list == PVR_LIST_OP_POLY)
             binding.has_cutout = true;
-        else if(material.list != list)
+        else if(material.list != list && !(cells && material.list == PVR_LIST_TR_POLY))
             return -ENOTSUP;
         if(packed) {
             size_t existing = 0;
@@ -99,7 +99,7 @@ int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const dotr_practice_model_asset_t *asset,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity) {
-    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset));
+    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL);
 }
 
 int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
@@ -109,7 +109,16 @@ int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
     if(!asset || !spheres || !sphere_count || sphere_count != asset->node_count)
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
-                      PVR_LIST_OP_POLY, NULL, NULL, spheres);
+                      PVR_LIST_OP_POLY, NULL, NULL, spheres, NULL);
+}
+
+int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
+    const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
+    size_t strip_capacity, const pvr_poly_hdr_t cells[4]) {
+    if(!asset || !asset->root || !cells || (asset->slot != 36 && asset->slot != 37))
+        return -EINVAL;
+    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
+                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, cells);
 }
 
 int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
@@ -120,7 +129,7 @@ int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
     if(!packed)
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
-                      PVR_LIST_OP_POLY, packed, pivot, NULL);
+                      PVR_LIST_OP_POLY, packed, pivot, NULL, NULL);
 }
 
 int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
@@ -131,7 +140,7 @@ int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
         return -EINVAL;
     pvr_poly_cxt_t context = *base;
     context.depth.write = PVR_DEPTHWRITE_DISABLE;
-    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset));
+    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset), NULL);
 }
 
 int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {
@@ -330,12 +339,29 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
         return -EINVAL;
     if(state->lighting.suppress_base_draw)
         return 0;
+    const dotr_practice_model_draw_t *model = state->model;
+    if(model->animated_cells || (model->has_cutout && !cutout))
+        return -ENOTSUP;
+    const int result = dotr_practice_model_project(state, view, position, rotation, work);
+    if(result <= 0)
+        return result;
+    return dotr_retained_field_emit_split(&model->mesh, work->project.vertices, work->project.accepted,
+                                          model->materials, viewport_y, opaque,
+                                          model->has_cutout ? cutout : NULL);
+}
+
+int dotr_practice_model_project(const dotr_practice_model_state_t *state,
+                               const dotr_practice_draw_view_t *view,
+                               const float position[3], const int rotation[3],
+                               dotr_practice_model_work_t *work) {
+    if(!state || !state->model || !view || !work)
+        return -EINVAL;
+    if(state->lighting.suppress_base_draw)
+        return 0;
 
     const dotr_practice_model_draw_t *model = state->model;
     if(model->list != PVR_LIST_OP_POLY)
         return -EINVAL;
-    if(model->has_cutout && !cutout)
-        return -ENOTSUP;
     float basis[16];
     dotr_model_draw_bounds_t bounds;
     if(!prepare_bounds(&bounds, basis, state, view, position, rotation, work))
@@ -362,11 +388,7 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
     } else {
         status = retained_model_project(&drawable, &instance, &work->project, &plan);
     }
-    if(status || plan.method == DOTR_MODEL_NO_METHOD)
-        return status;
-    return dotr_retained_field_emit_split(&model->mesh, work->project.vertices, work->project.accepted,
-                                          model->materials, viewport_y, opaque,
-                                          model->has_cutout ? cutout : NULL);
+    return status < 0 ? status : plan.method != DOTR_MODEL_NO_METHOD;
 }
 
 int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,

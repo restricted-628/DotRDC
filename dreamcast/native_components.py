@@ -49,7 +49,7 @@ PRACTICE_GRAPHICS = (
     "practice_actor_slot", "practice_card_frame", "practice_entry", "practice_field_marks",
     "practice_field_preview", "practice_hud_frame", "practice_lesson", "practice_opaque_stage", "practice_scene_owner",
     "practice_model_shot", "practice_selection_tint", "practice_slot_inputs", "practice_stage_frame", "practice_stage_walls",
-    "practice_world", "practice_world_frame", "viewer_slot",
+    "practice_world", "practice_world_frame", "viewer_slot", "viewer_room",
 )
 PRACTICE_INPUTS_SHA256 = "250f541a8ddc6f607555a47c6f2dde333c43ae1dd2878077f3cb3a82df122b29"
 
@@ -232,6 +232,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if first_practice is not None:
             files.update({name: first_practice / "files" / name for name in practice_disc
                           if name.endswith(".AFS")})
+            room = Path("dreamcast/graphics/tools/prepare_viewer_room.py")
+            subprocess.run([sys.executable, "-B", room, original_disc.resolve(strict=True),
+                            files["DATA/MODEL.AFS"], dest / "viewer_room.inc"], cwd=root, check=True)
+            generated.extend((room, dest / "viewer_room.inc"))
         bindings, data_catalog = generate(root, dest, files)
         generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
         sources.append(Path("dreamcast/storage/data_afs.c"))

@@ -334,6 +334,53 @@ typedef struct {
     unsigned fades;
 } viewer_capture_t;
 
+/* Each animated model has one contiguous run of translucent strips.
+ * Keep the ordinary emitter unchanged: submit each same-list run as a
+ * subview of the projected cache, never project an instance twice. */
+static int record_mixed(viewer_capture_t *capture, const float *pos, const int *rot) {
+    const dotr_practice_model_draw_t *draw = capture->state.model;
+    dotr_viewer_frame_t *frame = &capture->frame;
+    unsigned id = draw->asset->slot;
+    if((id != 36 && id != 37) || frame->cell[id - 36] >= 4)
+        return -EINVAL;
+    int status = dotr_practice_model_project(&capture->state, capture->view, pos, rot, capture->work);
+    if(status <= 0)
+        return status;
+    const retained_model_work_t *work = &capture->work->project;
+    const pvr_poly_hdr_t *cells[6];
+    for(unsigned i = 0; i < 6; ++i)
+        cells[i] = &draw->animated_cells[frame->cell[id - 36]];
+    for(size_t first = 0; first < draw->mesh.cache->strip_count;) {
+        bool tr = draw->materials[first]->m0.list_type == PVR_LIST_TR_POLY;
+        size_t end = first + 1;
+        while(end < draw->mesh.cache->strip_count &&
+              (draw->materials[end]->m0.list_type == PVR_LIST_TR_POLY) == tr)
+            ++end;
+        pvr_chunk_model_cache_t cache = *draw->mesh.cache;
+        cache.strips += first;
+        cache.strip_count = end - first;
+        if(tr && cache.strip_count > 6)
+            return -EBADMSG;
+        dotr_retained_field_mesh_t mesh = {&cache, draw->mesh.projected_count};
+        const size_t before = frame->translucent.bytes;
+        status = dotr_retained_field_emit_split(&mesh, work->vertices, work->accepted,
+            tr ? cells : draw->materials + first, 16.0f,
+            tr ? &frame->translucent : &frame->opaque, tr ? NULL : &frame->cutout);
+        if(status < 0)
+            return status;
+        /* One header, then only vertices. The 64-wide clamped view spans
+         * the first quarter of the authored 256-wide atlas UV domain. */
+        if(tr) {
+            uint8_t *base = frame->translucent.packets;
+            for(size_t at = before + sizeof(pvr_poly_hdr_t); at < frame->translucent.bytes;
+                at += sizeof(pvr_vertex_t))
+                ((pvr_vertex_t *)(base + at))->u *= 4.0f;
+        }
+        first = end;
+    }
+    return 0;
+}
+
 static int record_model(void *context, unsigned id, const float pos[4], const int rot[4]) {
     viewer_capture_t *capture = context;
     if(id != 29 && (id < 34 || id > 38))
@@ -346,6 +393,8 @@ static int record_model(void *context, unsigned id, const float pos[4], const in
         if(status < 0)
             return status;
     }
+    if(model->animated_cells)
+        return record_mixed(capture, pos, rot);
     return dotr_practice_opaque_append_split(&capture->state, capture->view, pos, rot,
         capture->work, 16.0f, &capture->frame.opaque, &capture->frame.cutout);
 }
@@ -368,12 +417,18 @@ int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
         return -EINVAL;
     if(frame->lease)
         return -EBUSY;
-    const uintptr_t op = (uintptr_t)frame->opaque.packets, pt = (uintptr_t)frame->cutout.packets;
-    if(!op || !pt || ((op | pt | frame->opaque.bytes | frame->cutout.bytes) & 31u) ||
-       frame->opaque.bytes > frame->opaque.capacity || frame->cutout.bytes > frame->cutout.capacity ||
-       frame->opaque.capacity > UINTPTR_MAX - op || frame->cutout.capacity > UINTPTR_MAX - pt ||
-       (op < pt + frame->cutout.capacity && pt < op + frame->opaque.capacity))
-        return -EINVAL;
+    const dotr_field_packet_buffer_t *lists[] = {&frame->opaque, &frame->cutout, &frame->translucent};
+    for(unsigned i = 0; i < 3; ++i) {
+        const uintptr_t p = (uintptr_t)lists[i]->packets;
+        if(!p || ((p | lists[i]->bytes) & 31u) || lists[i]->bytes > lists[i]->capacity ||
+           lists[i]->capacity > UINTPTR_MAX - p)
+            return -EINVAL;
+        for(unsigned j = 0; j < i; ++j) {
+            const uintptr_t q = (uintptr_t)lists[j]->packets;
+            if(p < q + lists[j]->capacity && q < p + lists[i]->capacity)
+                return -EINVAL;
+        }
+    }
     for(unsigned i = 0; i < DOTR_VIEWER_ROOM_MODELS; ++i) {
         if(!room[i] || !room[i]->asset || room[i]->asset->slot != 34 + i)
             return -ENODATA;
@@ -386,7 +441,8 @@ int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
     if(selected < 0 || (unsigned)selected != xax)
         return -ESTALE;
     viewer_capture_t capture = {
-        .frame = {.opaque=frame->opaque, .cutout=frame->cutout},
+        .frame = {.opaque=frame->opaque, .cutout=frame->cutout, .translucent=frame->translucent,
+                  .cell={frame->cell[0], frame->cell[1]}},
         .room=room, .view=view, .work=work,
     };
     const dotr_viewer_assets_t *assets;

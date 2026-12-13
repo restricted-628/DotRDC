@@ -16,6 +16,8 @@ typedef struct {
     size_t joint_count;
     pvr_list_t list;
     bool has_cutout;
+    /* Non-NULL only for the viewer's mixed-list, four-cell atlas models. */
+    const pvr_poly_hdr_t *animated_cells;
 } dotr_practice_model_draw_t;
 
 typedef struct {
@@ -92,6 +94,16 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
                                 const dotr_practice_draw_view_t *view,
                                 dotr_practice_model_work_t *work,
                                 const dotr_retained_draw_inputs_t *input);
+
+int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
+    const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
+    size_t strip_capacity, const pvr_poly_hdr_t cells[4]);
+
+/* Return 1 for projected vertices, 0 for suppressed/culled, negative on error. */
+int dotr_practice_model_project(const dotr_practice_model_state_t *state,
+                               const dotr_practice_draw_view_t *view,
+                               const float position[3], const int rotation[3],
+                               dotr_practice_model_work_t *work);
 
 /* Apply the source placement offsets and append to the caller's opaque span.
  * Reuse captured slot/material data for all placements of the same model. */

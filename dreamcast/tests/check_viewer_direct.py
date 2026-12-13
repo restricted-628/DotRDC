@@ -11,13 +11,21 @@ sys.path.insert(0, str(ROOT / "dreamcast"))
 from storage.tools.bind_afs_recipes import EXTENT, generate
 
 
-def run(sdk, practice, cc):
+def run(sdk, practice, cc, disc=None):
     (ROOT / "build/dreamcast").mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix="viewer-direct-", dir=ROOT / "build/dreamcast"))
     print(out, flush=True)
     archive = practice / "files/DATA/MONSTER.AFS"
     shutil.copyfile(practice / "headers/practice_actor_plan.inc", out / "practice_actor_plan.inc")
-    generate(ROOT, out, {"DATA/MONSTER.AFS": archive})
+    files = {"DATA/MONSTER.AFS": archive}
+    if disc:
+        files["DATA/MODEL.AFS"] = practice / "files/DATA/MODEL.AFS"
+        for header in ("practice_assets_ranges.inc", "campaign_stone_scene.inc"):
+            folder = practice if header.startswith("practice") else practice.parent / "campaign_opening"
+            shutil.copyfile(folder / "headers" / header, out / header)
+        subprocess.run([sys.executable, "-B", "dreamcast/graphics/tools/prepare_viewer_room.py",
+                        disc, files["DATA/MODEL.AFS"], out / "viewer_room.inc"], cwd=ROOT, check=True)
+    generate(ROOT, out, files)
     table = (ROOT / "dreamcast/storage/monster_viewer_ranges.inc").read_text()
     rows = [(int(m[1]), int(m[3])) for m in EXTENT.finditer(table)]
     if len(rows) != 11:
@@ -34,6 +42,16 @@ def run(sdk, practice, cc):
         asm.append(f'.incbin "DATA/MONSTER.AFS", {off}, {size}')
         lines.append(f"    {{{off}, {size}, {pos}}},")
         pos += size
+    if disc:
+        lines.append("};\nstatic const struct slice room_slices[] = {")
+        with files["DATA/MODEL.AFS"].open("rb") as stream:
+            count = int.from_bytes(stream.read(8)[4:], "little")
+        rows = [(0, (16 + 8*count + 2047) & ~2047)]
+        rows.extend((int(m[1]), int(m[3])) for m in EXTENT.finditer((out / "viewer_room.inc").read_text()))
+        for off, size in rows:
+            asm.append(f'.incbin "DATA/MODEL.AFS", {off}, {size}')
+            lines.append(f"    {{{off}, {size}, {pos}}},")
+            pos += size
     (out / "samples.S").write_text("\n".join(asm) + "\n")
     (out / "samples.inc").write_text("\n".join(lines + ["};"]) + "\n")
     dc = sdk / "kernel/arch/dreamcast"
@@ -43,7 +61,7 @@ def run(sdk, practice, cc):
                     "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
                     "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME", "-Iinclude", "-Isrc",
                     "-c", "src/duel/szduel_builddeck.c", "-o", out / "viewer.o"], cwd=ROOT, check=True)
-    includes = [out, out / "afs-recipes", "include", "dreamcast/storage", "dreamcast/graphics",
+    includes = [out / "afs-recipes", out, "include", "dreamcast/storage", "dreamcast/graphics",
                 practice / "headers", "dreamcast/math", sdk / "addons/libsh4zam/upstream/include",
                 sdk / "include", sdk / "addons/include", dc / "include", afs / "include", sha]
     cmd = [cc, "-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
@@ -56,7 +74,10 @@ def run(sdk, practice, cc):
            "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
            "-Wl,--wrap=aligned_alloc,--wrap=malloc,--wrap=calloc,--wrap=free",
            "-Wl,--wrap=dotr_practice_model_capture,--wrap=dotr_practice_opaque_append_split",
+           "-Wl,--wrap=dotr_practice_model_project",
            out / "viewer.o",
+           *(["-DTEST_VIEWER_ROOM", "dreamcast/graphics/viewer_room.c",
+              "dreamcast/graphics/model_texture_motion.c"] if disc else []),
            out / "samples.S", "dreamcast/tests/viewer_direct.c", "dreamcast/graphics/viewer_slot.c",
            *[f"dreamcast/storage/{x}.c" for x in ("monster_viewer", "model_range",
                                                   "data_afs", "archive_directory")],
@@ -71,7 +92,7 @@ def run(sdk, practice, cc):
     result = subprocess.run([cc[:-3]+"gdb", "-nx", "-q", "-batch", out / "test.elf",
         "-ex", "set endian little", "-ex", "target sim", "-ex", "load",
         "-ex", "break *main", "-ex", "break *viewer_result", "-ex", "run",
-        "-ex", "set $r15=0x600000", "-ex", "continue",
+        "-ex", "set $r15=0x7f0000", "-ex", "continue",
         "-ex", r'printf "checks=%u line=%u errors=%u\n",*(unsigned*)&checks,*(unsigned*)&first_error,*(unsigned*)&errors'],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True)
     (out / "check.log").write_text(result.stdout)
@@ -86,5 +107,6 @@ if __name__ == "__main__":
     parser.add_argument("sdk", type=Path)
     parser.add_argument("practice", type=Path)
     parser.add_argument("cc", nargs="?", default="sh-elf-gcc")
+    parser.add_argument("--room-disc", type=Path, help="verify group 4/1 with matched campaign and practice bundles")
     args = parser.parse_args()
-    run(args.sdk.resolve(), args.practice.resolve(), args.cc)
+    run(args.sdk.resolve(), args.practice.resolve(), args.cc, args.room_disc)

@@ -1,5 +1,6 @@
 /* Real libAFS, SHA, CPU queue owner and PVR layout. Controlled I/O and VRAM. */
 #include "viewer_slot.h"
+#include "viewer_room.h"
 #include "dreamcast/data_afs.h"
 #include "dreamcast/file_disc.h"
 #include "sha256.h"
@@ -15,7 +16,21 @@ static unsigned cursor, live, allocated, released, reads, pending, corrupt, held
 static unsigned fail_mesh, raw_freed;
 static dotr_viewer_slot_t slot;
 static dotr_file_exact_complete_t callback;
+static int discard;
 static void *context;
+#ifdef TEST_VIEWER_ROOM
+static dotr_viewer_room_t room_owner;
+static unsigned room_bytes, room_reads, room_cpu;
+static const uint8_t *room_data(unsigned off, unsigned bytes) {
+    for(unsigned i = 0; i < sizeof(room_slices)/sizeof(*room_slices); ++i) {
+        const struct slice *s = &room_slices[i];
+        if(off >= s->off && bytes <= s->bytes && off - s->off <= s->bytes - bytes)
+            return samples + s->pos + (off - s->off);
+    }
+    CHECK(0);
+    return samples;
+}
+#endif
 
 void *__wrap_aligned_alloc(size_t align, size_t size) {
     if(fail_mesh && reads == 4 && !--fail_mesh) return NULL;
@@ -47,6 +62,14 @@ void __wrap_free(void *p) {
 }
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t bytes) {
+#ifdef TEST_VIEWER_ROOM
+    if(room_owner.state) {
+        pvr_ptr_t p = (pvr_ptr_t)(0xa4100000u + room_bytes);
+        room_bytes += bytes;
+        ++allocated;
+        return p;
+    }
+#endif
     CHECK(bytes == 65536 && allocated < 4);
     return (pvr_ptr_t)(0xa4010000u + 65536 * allocated++);
 }
@@ -64,27 +87,56 @@ static int verify(const void *p, size_t size, const uint8_t *digest) {
     return !memcmp(actual, digest, 32);
 }
 int dotr_disc_read_prefix(const char *path, unsigned bytes, void *p, unsigned n) {
+#ifdef TEST_VIEWER_ROOM
+    if(!strcmp(path, "DATA/MODEL.AFS")) {
+        CHECK(bytes == 21313536 && n == room_slices[0].bytes);
+        memcpy(p, room_data(0, n), n);
+        return 1;
+    }
+#endif
     CHECK(!strcmp(path, "DATA/MONSTER.AFS") && bytes == 484638720 && n == slices[0].bytes);
     memcpy(p, samples, n);
     return 1;
 }
 int dotr_file_read_exact_sectors(const char *path, unsigned size, unsigned off, void *dst,
         unsigned bytes, dotr_file_exact_complete_t cb, void *ctx, uint32_t *ticket) {
-    CHECK(!callback && !strcmp(path, "DATA/MONSTER.AFS") && size == 484638720);
-    CHECK(slot.member < DOTR_VIEWER_CPU_MEMBERS);
-    const struct slice *s = slices + 1 + slot.member;
-    if(off < s->off || bytes > s->bytes || off - s->off > s->bytes - bytes) return -EINVAL;
-    memcpy(dst, samples + s->pos + (off - s->off), bytes);
+#ifdef TEST_VIEWER_ROOM
+    if(!strcmp(path, "DATA/MODEL.AFS")) {
+        CHECK(!callback && size == 21313536 && bytes <= 32768);
+        memcpy(dst, room_data(off, bytes), bytes);
+        ++room_cpu;
+    } else
+#endif
+    {
+        CHECK(!callback && !strcmp(path, "DATA/MONSTER.AFS") && size == 484638720);
+        CHECK(slot.member < DOTR_VIEWER_CPU_MEMBERS);
+        const struct slice *s = slices + 1 + slot.member;
+        if(off < s->off || bytes > s->bytes || off - s->off > s->bytes - bytes) return -EINVAL;
+        memcpy(dst, samples + s->pos + (off - s->off), bytes);
+    }
+    discard = 0;
     callback = cb;
     context = ctx;
     pending = bytes;
     *ticket = 1;
     return 0;
 }
-int dotr_file_cancel_exact(uint32_t ticket) { CHECK(ticket == 1); return 0; }
+int dotr_file_cancel_exact(uint32_t ticket) {
+    CHECK(ticket == 1 && callback);
+    discard = 1;
+    return 0;
+}
 int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t size,
         size_t off, void *dst, size_t bytes, size_t capacity) {
     CHECK(!r->request && !callback && !slot.destination && !slot.read_generation);
+#ifdef TEST_VIEWER_ROOM
+    if(!strcmp(path, "/cd/DATA/MODEL.AFS")) {
+        CHECK(size == 21313536 && capacity == bytes && (uintptr_t)dst >= 0xa4100000u);
+        *r = (dotr_vram_read_t){.request=dst, .destination=(void *)room_data(off, bytes), .bytes=bytes};
+        ++room_reads;
+        return 0;
+    }
+#endif
     CHECK(!strcmp(path, "/cd/DATA/MONSTER.AFS") && size == 484638720);
     const struct slice *s = slices + 1 + slot.member;
     unsigned image = slot.member - DOTR_VIEWER_CPU_MEMBERS;
@@ -192,13 +244,28 @@ int __wrap_dotr_practice_opaque_append_split(const dotr_practice_model_state_t *
     return placements == refuse ? -ENOSPC : 0;
 }
 
+int __wrap_dotr_practice_model_project(const dotr_practice_model_state_t *state,
+        const dotr_practice_draw_view_t *view, const float pos[3], const int rot[3],
+        dotr_practice_model_work_t *work) {
+    unsigned n = placements++;
+    CHECK(state->model->animated_cells && view && pos && rot);
+    if(n != 11 && n != 143) return 0;
+    static dotr_model_vertex_t projected[400];
+    static bool visible[400];
+    CHECK(state->model->mesh.projected_count <= 400);
+    memset(visible, 1, sizeof(visible));
+    work->project.vertices = projected;
+    work->project.accepted = visible;
+    return 1;
+}
 static void scene(void) {
     static dotr_practice_model_asset_t assets[5];
     static dotr_practice_model_draw_t models[5];
     static dotr_practice_draw_view_t view;
     static dotr_practice_model_work_t work;
-    static _Alignas(32) unsigned char buffers[2][8192];
-    dotr_viewer_frame_t frame = {.opaque={buffers[0], 8192, 32}, .cutout={buffers[1], 8192, 0}};
+    static _Alignas(32) unsigned char buffers[3][8192];
+    dotr_viewer_frame_t frame = {.opaque={buffers[0], 8192, 32}, .cutout={buffers[1], 8192, 0},
+                                 .translucent={buffers[2], 8192, 0}};
     const dotr_practice_model_draw_t *room[5] = {0};
     CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -ENODATA);
     for(unsigned i = 0; i < 5; ++i) {
@@ -233,6 +300,75 @@ static void scene(void) {
     CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -EBUSY);
     CHECK(!dotr_viewer_slot_release(&slot, frame.lease));
 }
+#ifdef TEST_VIEWER_ROOM
+static int room_pump(int stop) {
+    for(unsigned n = 0; n < 300; ++n) {
+        int rc = dotr_viewer_room_poll(&room_owner, 7);
+        if(callback) {
+            if(stop) return -EAGAIN;
+            dotr_file_exact_complete_t cb = callback;
+            callback = NULL;
+            cb(context, 1, pending);
+        }
+        if(rc != -EAGAIN) return rc;
+    }
+    return -ETIMEDOUT;
+}
+static volatile int room_result;
+static void room_test(void) {
+    static dotr_practice_draw_view_t view;
+    static dotr_practice_model_work_t work;
+    static _Alignas(32) unsigned char storage[3][65536];
+    dotr_viewer_frame_t frame = {.opaque={storage[0],65536,0}, .cutout={storage[1],65536,0},
+                                 .translucent={storage[2],32,0}};
+    dotr_viewer_room_view_t v;
+    CHECK(!dotr_viewer_room_begin(&room_owner, 7, verify));
+    CHECK(dotr_viewer_room_poll(&room_owner, 8) == -ESTALE);
+    CHECK(dotr_viewer_room_acquire(&room_owner, 7, &v) == -EAGAIN);
+    room_result = room_pump(0);
+    CHECK(!room_result);
+    if(room_result) return;
+    CHECK(room_reads == 7 && room_bytes == 507904);
+    /* CPU reads split full sectors from the final authenticated tail. */
+    CHECK(room_cpu == 42);
+    CHECK(!dotr_viewer_room_acquire(&room_owner, 7, &v));
+    const unsigned frames[] = {0,601,151,4001,601};
+    unsigned strips = 0;
+    for(unsigned i = 0; i < 5; ++i) {
+        CHECK(v.models[i]->asset->slot == 34+i && v.models[i]->asset->motion[0].frames == frames[i]);
+        strips += v.models[i]->mesh.cache->strip_count;
+    }
+    CHECK(strips == 542);
+    for(unsigned i = 0; i < 9; ++i) {
+        CHECK(!dotr_viewer_room_texture_load(&room_owner, 36, 0, 0, &frame.cell[0]));
+        CHECK(frame.cell[0] == i%4);
+    }
+    CHECK(!dotr_viewer_room_texture_load(&room_owner, 36, 0, 1, &frame.cell[0]) && !frame.cell[0]);
+    CHECK(!dotr_viewer_room_texture_load(&room_owner, 36, 0, 0, &frame.cell[0]) && frame.cell[0] == 1);
+    CHECK(!dotr_viewer_room_texture_load(&room_owner, 37, 0, 0, &frame.cell[1]) && !frame.cell[1]);
+    placements = prepared = 0;
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, v.models, &view, &work) == -ENOSPC);
+    CHECK(!frame.lease && !frame.translucent.bytes && !frame.opaque.bytes && !frame.cutout.bytes);
+    placements = prepared = 0;
+    frame.translucent.capacity = 65536;
+    CHECK(!dotr_viewer_capture(&frame, &slot, 0, 7, v.models, &view, &work));
+    CHECK(frame.lease && prepared == 6 && placements == 152 && frame.cutout.bytes);
+    CHECK(frame.translucent.bytes == 30*32);
+    CHECK(!memcmp(storage[2], v.models[2]->animated_cells+1, 32));
+    CHECK(!memcmp(storage[2]+25*32, v.models[3]->animated_cells, 32));
+    for(unsigned i = 1; i < 30; ++i) {
+        if(i == 25) continue;
+        const pvr_vertex_t *vtx = (const void *)(storage[2] + i*32);
+        CHECK(vtx->u == 0.0f || vtx->u == 1.0f);
+        CHECK(vtx->v >= 0.0f && vtx->v <= 1.0f);
+    }
+    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && !released);
+    CHECK(!dotr_viewer_slot_release(&slot, frame.lease));
+    CHECK(!dotr_viewer_room_release(&room_owner, v.lease));
+    CHECK(dotr_viewer_room_release(&room_owner, v.lease) == -ESTALE);
+    CHECK(!dotr_viewer_room_close(&room_owner) && released == 7);
+}
+#endif
 __attribute__((noinline)) void viewer_result(void) { __asm__ volatile(""); }
 int main(void) {
     const dotr_viewer_assets_t *view = NULL;
@@ -283,6 +419,29 @@ int main(void) {
     CHECK(pump(0) == -EBADMSG && reads == 1);
     CHECK(dotr_viewer_slot_acquire(&slot, 7, &view, &lease) == -EBADMSG);
     CHECK(!dotr_viewer_slot_close(&slot) && !live && released == 1);
+#ifdef TEST_VIEWER_ROOM
+    corrupt = 0;
+    start();
+    CHECK(!pump(0));
+    room_test();
+    CHECK(!dotr_viewer_slot_close(&slot) && !live && released == 11);
+    CHECK(!dotr_viewer_room_begin(&room_owner, 7, verify));
+    CHECK(dotr_viewer_room_poll(&room_owner, 7) == -EAGAIN);
+    held = 1;
+    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN);
+    held = 0;
+    CHECK(!dotr_viewer_room_close(&room_owner) && released == 12 && !live);
+    CHECK(!dotr_viewer_room_begin(&room_owner, 7, verify));
+    CHECK(room_pump(1) == -EAGAIN && callback);
+    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && released == 12 && discard);
+    CHECK(dotr_viewer_room_close(&room_owner) == -EAGAIN && released == 12);
+    if(callback) {
+        /* SzFile discards a late transfer even if the device finished it. */
+        callback(context, 1, discard ? -ECANCELED : (int)pending);
+        callback = NULL;
+    }
+    CHECK(!dotr_viewer_room_close(&room_owner) && released == 19 && !live);
+#endif
 done:
     viewer_result();
     return errors != 0;

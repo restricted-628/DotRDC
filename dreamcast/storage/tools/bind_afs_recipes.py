@@ -47,7 +47,10 @@ def generate(root, dest, files):
                     raise ValueError(f"invalid data range: {name}")
                 next_byte = start + ((size+2047) & ~2047)
             plans, used = [], set()
-            for header in PLANS[name]:
+            headers = PLANS[name]
+            if name == "DATA/MODEL.AFS" and (dest / "viewer_room.inc").is_file():
+                headers += ("viewer_room.inc",)
+            for header in headers:
                 src = dest / header
                 if header == "monster_viewer_ranges.inc":
                     src = root / "dreamcast/storage" / header

@@ -76,7 +76,9 @@ typedef struct {
 } dotr_viewer_fade_t;
 
 typedef struct {
-    dotr_field_packet_buffer_t opaque, cutout;
+    dotr_field_packet_buffer_t opaque, cutout, translucent;
+    /* Cell selected by the slot's own texture-load clock, never by placement. */
+    unsigned cell[2];
     dotr_viewer_fade_t fades[DOTR_VIEWER_FADE_BOARDS];
     uint32_t lease;
 } dotr_viewer_frame_t;
