@@ -2,6 +2,7 @@
 #define DOTR_DECK_CONTENT_H
 
 #include "dreamcast/deck_frame.h"
+#include "dreamcast/trade_frame.h"
 #include "duel_window_icon.h"
 #include "duel_player_panel_draw.h"
 
@@ -25,8 +26,14 @@ int dotr_deck_content_append(const dotr_duel_icon_materials_t *windows,
                              unsigned deck, int x, int y, uint32_t depth,
                              void *packets, size_t capacity, size_t *written);
 
-/* Append once after the list cursor using the held DUELGUID button bank
- * and window glyphs. No pad reads during packet generation or replay. */
+/* The cursor precedes the button guide, using the same window lease.
+ * No pad reads during packet generation or replay. */
+int dotr_deck_cursor_append(const dotr_duel_panel_materials_t *materials,
+                            const dotr_deck_frame_t *frame, void *packets,
+                            size_t capacity, size_t *written);
+int dotr_trade_prompts_append(const dotr_duel_panel_materials_t *materials,
+                              const dotr_trade_prompts_t *frame, unsigned port,
+                              void *packets, size_t capacity, size_t *written);
 int dotr_deck_hints_append(const dotr_duel_panel_materials_t *materials,
                            const dotr_deck_frame_t *frame, void *packets,
                            size_t capacity, size_t *written);

@@ -13,6 +13,9 @@ game still owns legality, dialog confirmation, repeat and tutorial scripting.
 | Deck, trunk or trade list | Hold Start + Up / Down | Previous / next secondary sort key |
 | Trunk | Hold Start + X / Y | Reincarnation / password |
 | Trade list, either port | Hold Start + X / Y | Previous / next group |
+| Trade list, port 1 | A / X | Add / remove an offer |
+| Trade list, port 2 | X / A | Add / remove an offer |
+| Trade list, either port | Y / B | Card detail / back when both players are browsing |
 | Card library | Hold Start + L / R | Previous / next page |
 | Trunk / deck / trade list | Tap Start and release | Assign leader / cycle deck / ready |
 
@@ -23,9 +26,14 @@ still page the lists. The board uses its own trigger-release rules.
 AI and scripted lessons keep their authored commands; Start in a scripted
 lesson retains the original lesson exit behavior.
 
-The Practice message writer draws inline controls from the held DUELGUID
-button palette. Deck capture and prompt packets are tested separately;
-the full mode-6 screen still needs to call `dotr_deck_capture_live` once
-and append `dotr_deck_hints_append` after the cursor. Trade prompts and
-other screens are not covered by that writer. See `check_core_platform.sh`
-and the generated-header variant of `check_builddeck.sh` for SH-4 controls.
+The Practice, deck and trade writers use the DUELGUID Maple glyphs. The
+other player's offer list is read-only. Each trade port has its own idle
+timer and shortcut guide, including while the other player is ready.
+
+The gallery frame helpers are not a complete mode-6/8 screen. Capture
+once with `dotr_gallery_bank_capture` after input. For deck building draw
+the lists, then the moving cards, then controls. For trade draw each
+side's controls before its detail/ready fade. Retry packets from that same
+bank; activate before submission and retire only after render completion
+and last replay. See `check_core_platform.sh` and the generated-header
+variant of `check_builddeck.sh` for SH-4 controls.

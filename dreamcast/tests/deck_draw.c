@@ -80,12 +80,154 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int)) {
 #include "name_oracle.h"
 #include "duel_player_panel_draw.h"
 #include "practice_lesson.h"
+#include "gallery_bank.h"
 
 static _Alignas(32) uint8_t rows[32768];
 static dotr_deck_materials_t solids;
 static dotr_duel_icon_materials_t icons;
 static dotr_deck_text_t text;
 volatile unsigned deck_peak;
+volatile unsigned deck_bank_bytes;
+
+/* Use the real generation pool, with controlled texture headers and palette sink. */
+static dotr_duel_window_media_t media;
+static dotr_gallery_bank_t bank;
+static unsigned palette_writes;
+
+int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *owner, uint32_t medium,
+                                          dotr_duel_panel_frame_t *frame) {
+    int rc=dotr_duel_windows_acquire(&owner->assets,medium,&frame->windows);
+    if(!rc) frame->materials=&owner->panel_materials;
+    return rc;
+}
+
+int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
+                                           const dotr_duel_panel_frame_t *frame) {
+    return owner->assets.frames[0]==frame->windows.generation ? 0 : -ESTALE;
+}
+
+int pvr_set_pal_entries(uint32_t first, const uint32_t *values, size_t count) {
+    if(palette_writes>=DOTR_DECK_INKS || first!=(48+palette_writes)*16 ||
+       values!=bank.text.palettes[palette_writes] || count!=16) return -1;
+    ++palette_writes;
+    return 0;
+}
+
+static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
+    static _Alignas(32) uint8_t span[245760];
+    dotr_field_packet_buffer_t ui={span,sizeof(span),0};
+    media.assets.medium=7;
+    media.assets.phase=1; /* LOADING */
+    media.with_banner_font=true;
+    media.digit_bank=32;
+    media.button_bank=33;
+    media.panel_materials.icons=icons;
+    media.banner_font=*font;
+    check(dotr_gallery_bank_capture(&bank,6,&media,7,31)==-EINVAL);
+    check(dotr_gallery_bank_capture(&bank,6,&media,7,48)==-EAGAIN && !bank.owner);
+    media.assets.phase=2; /* READY */
+    media.banner_font.capacity--;
+    check(dotr_gallery_bank_capture(&bank,6,&media,7,48)==-EBADMSG && !media.assets.frames[0]);
+    media.banner_font.capacity++;
+    check(!dotr_gallery_bank_capture(&bank,6,&media,7,48) && media.assets.frames[0]);
+    check(dotr_gallery_bank_capture(&bank,6,&media,7,48)==-EBUSY);
+    check(!dotr_gallery_bank_lists(&bank,&ui) && ui.bytes);
+    size_t lists=ui.bytes;
+    check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes>lists);
+    deck_bank_bytes=ui.bytes;
+    ui.bytes=0;
+    ui.capacity=lists-1;
+    check(dotr_gallery_bank_lists(&bank,&ui)==-ENOSPC && !ui.bytes);
+    ui.capacity=deck_bank_bytes-1;
+    check(!dotr_gallery_bank_lists(&bank,&ui) && ui.bytes==lists);
+    check(dotr_gallery_bank_controls(&bank,0,&ui)==-ENOSPC && ui.bytes==lists);
+    ui.capacity++;
+    check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes==deck_bank_bytes);
+    check(!dotr_gallery_bank_activate(&bank) && palette_writes==3);
+    ++media.assets.frames[0];
+    check(dotr_gallery_bank_activate(&bank)==-ESTALE);
+    check(dotr_gallery_bank_retire(&bank)==-ESTALE && bank.owner==&media);
+    --media.assets.frames[0];
+    check(!dotr_gallery_bank_retire(&bank) && !bank.owner && !media.assets.frames[0]);
+}
+
+void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int)) {
+    dotr_field_packet_buffer_t ui={rows,sizeof(rows),0};
+    check(!dotr_gallery_bank_capture(&bank,8,&media,7,0));
+    check(!dotr_gallery_bank_activate(&bank) && palette_writes==3);
+    check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes);
+    size_t left=ui.bytes;
+    check(!dotr_gallery_bank_controls(&bank,1,&ui) && ui.bytes>left);
+    check(!dotr_gallery_bank_retire(&bank) && !media.assets.frames[0]);
+    dotr_duel_panel_materials_t hud={.icons=icons};
+    memset(&hud.guide_buttons,0xab,32);
+    const unsigned glyphs[][6]={{58,98,118,218,78,218},{98,58,118,218,78,218},
+                                {218,138,158,242,98,118},{118,218,78,218}};
+    for(unsigned port=0;port<2;++port) {
+        for(unsigned variant=0;variant<3;++variant) {
+            dotr_trade_prompts_t t=*f;
+            t.ports[port].shortcuts=variant==1;
+            if(variant==2) t.ports[port].group=2;
+            size_t used=0;
+            int status=dotr_trade_prompts_append(&hud,&t,port,rows,sizeof(rows),&used);
+            check(!status && used>1312);
+            unsigned count=0;
+            int guide=0, match=1;
+            for(size_t at=0;at<used;) {
+                const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+at);
+                if(v->flags!=PVR_CMD_VERTEX) {
+                    guide=!memcmp(v,&hud.guide_buttons,32);
+                    at+=32;
+                    continue;
+                }
+                if(v->x<320*port || v[3].x>320*(port+1) || v[3].y>464)
+                    match=0;
+                if(guide) {
+                    if(count>=6 || v->u*256!=glyphs[variant ? variant+1 : port][count])
+                        match=0;
+                    ++count;
+                }
+                at+=128;
+            }
+            check(match && count==(variant==2 ? 4 : 6));
+            size_t retry=0;
+            check(used && dotr_trade_prompts_append(&hud,&t,port,rows,used-1,&retry)==-ENOSPC && !retry);
+        }
+    }
+    dotr_trade_prompts_t hidden={0};
+    size_t used=0;
+    check(!dotr_trade_prompts_append(&hud,&hidden,0,rows,sizeof(rows),&used) && !used);
+    hidden.ports[0].cursor=true;
+    hidden.ports[0].show_hints=true;
+    check(!dotr_trade_prompts_append(&hud,&hidden,0,rows,sizeof(rows),&used) && used==1312);
+}
+
+static void check_cursor(const dotr_deck_frame_t *frame, void (*check)(int)) {
+    dotr_duel_panel_materials_t hud={.icons=icons};
+    dotr_deck_frame_t f=*frame;
+    for(int side=0;side<2;++side) {
+        f.mode=3+side;
+        for(int row=0;row<5;++row) {
+            f.columns[side].selected=row;
+            size_t used=0;
+            check(!dotr_deck_cursor_append(&hud,&f,rows,sizeof(rows),&used) && used==1312);
+            const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+32);
+            check(rows[0]==7 && v->x==6+320*side && v->y==126+54*row &&
+                  v->v==224/256.f && v[31].x==314+320*side && v[31].y==184+54*row);
+            check(v[32].x==1+320*side && v[39].x==319+320*side &&
+                  v[32].u==50/256.f && v[34].u==0 && v[32].v==116/256.f &&
+                  v[36].v==128/256.f && v[37].v==116/256.f);
+        }
+    }
+    f.mode=3;
+    f.columns[0].x=2;
+    size_t used=0;
+    check(!dotr_deck_cursor_append(&hud,&f,rows,sizeof(rows),&used));
+    const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+32);
+    check(v[32].x==0 && v[32].v==121/256.f);
+    used=32;
+    check(dotr_deck_cursor_append(&hud,&f,rows,1312,&used)==-ENOSPC && used==32);
+}
 
 static void check_lesson_prompts(void (*check)(int)) {
     static const dotr_practice_lesson_t owner={0};
@@ -171,6 +313,7 @@ static void check_prompts(const dotr_deck_frame_t *frame, void (*check)(int)) {
 
 static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
     check_lesson_prompts(check);
+    check_cursor(frame,check);
     check_prompts(frame,check);
     /* Sharing the recipes must leave the HUD on its original single layer. */
     dotr_duel_panel_materials_t hud={0};
@@ -252,6 +395,7 @@ void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (
         check(text.palettes[0][15]==0xbf000000u && text.palettes[1][15]==0xff7f7f7fu);
         check(text.palettes[2][15]==0xffffffffu && text.palettes[2][8]==0xff3f3f3fu);
         check(memcmp(text.headers,text.headers+1,32) && memcmp(text.headers+1,text.headers+2,32));
+        check_bank(&font,check);
         check_variants(frame,check);
     }
     for(unsigned j=0;j<5;++j) {

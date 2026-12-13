@@ -47,7 +47,7 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
 for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src/duel/szduel_board.c \
-    src/duel/szduel_state.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
+    src/duel/szduel_state.c src/duel/szduel_trade.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
     case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
 done
@@ -85,7 +85,8 @@ with (Path(sys.argv[3])/'name_oracle.h').open('w') as out:
 PY
         set -- "$@" -DDECK_CONTENT_CHECK -I"$out" -I"$headers"
         panel="dreamcast/graphics/duel_player_panel_draw.c dreamcast/graphics/practice_lesson.c"
-        peak='printf "largest catalog row=%u bytes\n", *(unsigned int*)&deck_peak'
+        panel="$panel dreamcast/graphics/gallery_bank.c dreamcast/graphics/duel_window_assets.c"
+        peak='printf "largest catalog row=%u bytes; composed sample=%u bytes\n", *(unsigned int*)&deck_peak, *(unsigned int*)&deck_bank_bytes'
     fi
     for f in dreamcast/graphics/deck_draw.c dreamcast/graphics/duel_window_icon.c \
         $panel dreamcast/tests/deck_draw.c "$sdk/kernel/arch/dreamcast/hardware/pvr/pvr_prim.c"; do
@@ -97,7 +98,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
-    if test -n "$headers"; then expected=18408; fi
+    if test -n "$headers"; then expected=18484; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \

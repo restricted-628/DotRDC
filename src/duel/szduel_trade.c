@@ -4,6 +4,9 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/gallery_selection.h"
+#include "dreamcast/maple_controls.h"
+#include "dreamcast/trade_frame.h"
+#include <errno.h>
 /* The row drawer retains old address labels. Use the named definitions'
    SH-4 prototypes, in particular Type2Attr's and DrawRatioX's 64-bit inputs. */
 #define func_001DD0E0(card) ((u8 *)SzDuel_GetCardConstInfo(card))
@@ -807,6 +810,34 @@ typedef struct State_001C35A0 {
 } State_001C35A0;
 
 #ifdef DOTR_DREAMCAST
+int dotr_trade_prompts_capture(dotr_trade_prompts_t *out) {
+    if(!out) return -EINVAL;
+    const DuelState *d = &duelState.s;
+    dotr_trade_prompts_t prompts = {.depth=(unsigned)d->depth & 0xffffff};
+    for(unsigned i=0; i<2; ++i) {
+        const unsigned row = i ? d->deckRow : d->trunkRow;
+        const unsigned first = i ? d->deckTop : d->trunkTop;
+        const unsigned count = i ? d->deckCount : d->trunkCount;
+        const unsigned group = d->pstate[2+i];
+        const u16 *list = i ? d->deckList : d->trunkList;
+        if(row>=5 || first>854-5 || count>854 || group>2 || (count && !list))
+            return -ERANGE;
+        /* The cursor stays underneath the detail/ready fade. Only the
+         * active list may show actionable shortcuts on top of it. */
+        const bool active = dotr_gallery_context(8,i,d->pstate[i])==DOTR_PAD_TRADE;
+        const unsigned card = active && count ? list[first+row] : 999;
+        if(card>=854 && card!=999)
+            return -EBADMSG;
+        prompts.ports[i] = (dotr_trade_controls_t){
+            .cursor=count!=0, .list=active, .row=row, .group=group, .has_card=card!=999,
+            .show_hints=active && !(i ? d->unkC98 : d->idleTimer),
+            .shortcuts=active && dotr_pad_gallery_held(i)!=0,
+        };
+    }
+    *out=prompts;
+    return 0;
+}
+
 static u16 trade_detail_card(const State_001C35A0 *state, unsigned side) {
     return side ? state->values1[state->index1 + state->selection1]
                 : state->values0[state->index0 + state->selection0];

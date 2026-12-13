@@ -54,6 +54,128 @@ static void hint_label(deck_writer_t *w, const char *label) {
     w->x += 12;
 }
 
+/* Frame style 6 and decoration 4 are shared by both deck lists and both
+ * trade ports. Keep the arrows rotated/mirrored even on clipped slides. */
+static void list_cursor(deck_writer_t *w) {
+    extern const uint8_t windowFrameOffsets[], windowDecoOffsets[];
+    const uint8_t *margin = windowFrameOffsets+6*4;
+    const unsigned base = 59+6*9;
+    const deck_cell_t tl=deck_cell(duelIcons,base), br=deck_cell(duelIcons,base+8);
+    const int x[] = {-margin[0], tl.u1-tl.u0-margin[0],
+                     304+margin[1]-(br.u1-br.u0), 304+margin[1]};
+    const int y[] = {-margin[2], tl.v1-tl.v0-margin[2],
+                     54+margin[3]-(br.v1-br.v0), 54+margin[3]};
+    for(unsigned j=0; j<3; ++j)
+        for(unsigned i=0; i<3; ++i)
+            if(i!=1 || j!=1)
+                deck_tile(w,deck_cell(duelIcons,base+3*j+i),x[i],y[j],
+                          x[i+1]-x[i],y[j+1]-y[j],0xffffffffu,0);
+
+    const deck_cell_t c=deck_cell(duelIcons,47+4);
+    const int width=c.v1-c.v0, height=c.u1-c.u0, shift=windowDecoOffsets[4];
+    for(unsigned right=0; !w->status && right<2; ++right) {
+        const int dx=right ? 304+shift-width-1 : 1-shift;
+        size_t before=w->writer.used;
+        deck_tile(w,c,dx,1,width,height,0xffffffffu,0);
+        if(w->status || before==w->writer.used) continue;
+        pvr_vertex_t *v=(pvr_vertex_t *)(w->writer.packets+w->writer.used-4*sizeof(*v));
+        for(unsigned k=0; k<4; ++k) {
+            float offset=v[k].x-(w->x+dx);
+            v[k].u=(k&2 ? c.u0 : c.u1)*0x1p-8f;
+            v[k].v=(right ? c.v1-offset : c.v0+offset)*0x1p-8f;
+        }
+    }
+}
+
+int dotr_deck_cursor_append(const dotr_duel_panel_materials_t *materials,
+                            const dotr_deck_frame_t *frame, void *packets,
+                            size_t capacity, size_t *written) {
+    if(!frame || !materials || !packets || !written || *written>capacity ||
+       (((uintptr_t)packets|*written)&31u) || frame->depth>0xffffffu)
+        return -EINVAL;
+    const dotr_pad_context_t context=dotr_gallery_context(6,0,frame->mode);
+    if(context!=DOTR_PAD_DECK && context!=DOTR_PAD_TRUNK)
+        return 0;
+    const dotr_deck_column_t *col=&frame->columns[context==DOTR_PAD_DECK];
+    if(!col->visible) return 0;
+    if(col->selected>=DOTR_DECK_ROWS) return -EINVAL;
+    deck_writer_t w={
+        .writer={materials,NULL,packets,capacity,*written,0,(frame->depth+1u)*0x1p-24f},
+        .windows=&materials->icons, .x=col->x, .y=112+54*col->selected,
+    };
+    list_cursor(&w);
+    if(!w.status) *written=w.writer.used;
+    return w.status;
+}
+
+int dotr_trade_prompts_append(const dotr_duel_panel_materials_t *materials,
+                              const dotr_trade_prompts_t *frame, unsigned port,
+                              void *packets, size_t capacity, size_t *written) {
+    if(!frame || !materials || !packets || !written || *written>capacity || port>1 ||
+       (((uintptr_t)packets|*written)&31u) || frame->depth>0xffffffu)
+        return -EINVAL;
+    const dotr_trade_controls_t *p=&frame->ports[port];
+    if(!p->list && !p->cursor) return 0;
+    if(p->row>=DOTR_DECK_ROWS || p->group>2) return -EINVAL;
+    const int x=8+320*port, y=112+54*p->row;
+    deck_writer_t w={
+        .writer={materials,NULL,packets,capacity,*written,0,(frame->depth+1u)*0x1p-24f},
+        .windows=&materials->icons, .x=x, .y=y,
+    };
+    if(p->cursor) list_cursor(&w);
+    if(!w.status && p->list && (p->shortcuts || p->show_hints)) {
+        /* Each player has an independent idle timer. Keep both lines
+         * inside this half, including on the fifth selectable row. */
+        const panel_quad_t strip={x,y+54,304,48,{0},0xff14253cu,0xff14253cu,0};
+        w.status=emit_quad(&w.writer,strip,&materials->solid,0,0);
+        w.x=x+4;
+        w.y=y+55;
+        if(p->shortcuts) {
+            hint_label(&w,"HOLD");
+            hint_button(&w,DOTR_KEY_START);
+            w.x+=12;
+            hint_button(&w,dotr_gallery_chords[DOTR_SORT_PREV].key);
+            hint_button(&w,dotr_gallery_chords[DOTR_SORT_NEXT].key);
+            hint_label(&w,"SORT");
+            hint_button(&w,dotr_gallery_chords[DOTR_SECOND_PREV].key);
+            hint_label(&w,"SORT2");
+        } else if(p->has_card) {
+            /* Player two's offer and withdraw buttons are reversed. */
+            if(p->group!=2) {
+                hint_button(&w,port ? DOTR_KEY_X : DOTR_KEY_A);
+                hint_label(&w,"ADD");
+                hint_button(&w,port ? DOTR_KEY_A : DOTR_KEY_X);
+                hint_label(&w,"REMOVE");
+            }
+            hint_button(&w,DOTR_KEY_Y);
+            hint_label(&w,"DETAIL");
+        }
+        if(w.x-12>x+304) return -EOVERFLOW;
+        w.x=x+4;
+        w.y+=23;
+        if(p->shortcuts) {
+            hint_button(&w,dotr_gallery_chords[DOTR_EXTRA_LEFT].key);
+            hint_label(&w,"PREV");
+            hint_button(&w,dotr_gallery_chords[DOTR_EXTRA_RIGHT].key);
+            hint_label(&w,"NEXT");
+            hint_label(&w,"GROUP");
+        } else {
+            hint_button(&w,DOTR_KEY_START);
+            hint_label(&w,"READY");
+            if(frame->ports[port^1].list) {
+                hint_button(&w,DOTR_KEY_B);
+                hint_label(&w,"BACK");
+            }
+            hint_label(&w,"HOLD");
+            hint_button(&w,DOTR_KEY_START);
+            hint_label(&w,"MORE");
+        }
+        if(w.x-12>x+304) return -EOVERFLOW;
+    }
+    if(!w.status) *written=w.writer.used;
+    return w.status;
+}
+
 int dotr_deck_hints_append(const dotr_duel_panel_materials_t *materials,
                            const dotr_deck_frame_t *frame, void *packets,
                            size_t capacity, size_t *written) {

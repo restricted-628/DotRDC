@@ -9,11 +9,14 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
 #ifdef DECK_CONTENT_CHECK
 #include "dreamcast/pad.h"
 #include "dreamcast/maple_controls.h"
+#include "dreamcast/trade_frame.h"
+static unsigned buttons[2]={DOTR_KEY_START|DOTR_KEY_UP,0};
 int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
-    if(port) return 0;
-    *out=(struct dotr_pad_sample){DOTR_KEY_START|DOTR_KEY_UP,{128,128,128,128},0};
+    if((unsigned)port>=2) return 0;
+    *out=(struct dotr_pad_sample){buttons[port],{128,128,128,128},0};
     return 1;
 }
+void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int));
 void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int));
 #endif
 
@@ -182,5 +185,38 @@ int main(void) {
         }
 #endif
     }
+#ifdef DECK_CONTENT_CHECK
+    DuelState *d=&duelState.s;
+    static u16 lists[2][854];
+    d->trunkList=lists[0];
+    d->deckList=lists[1];
+    d->trunkCount=d->deckCount=854;
+    d->trunkRow=d->deckRow=4;
+    d->trunkTop=d->deckTop=849;
+    d->idleTimer=d->unkC98=0;
+    d->pstate[0]=d->pstate[1]=1;
+    d->pstate[2]=0;
+    d->pstate[3]=1;
+    SzPad_Init();
+    SzPad_Status();
+    dotr_pad_select_context(0,DOTR_PAD_TRADE);
+    dotr_pad_select_context(1,DOTR_PAD_TRADE);
+    buttons[0]=0;
+    buttons[1]=DOTR_KEY_START;
+    for(int i=0;i<12;++i) { SzPad_VSync(); SzPad_Act(); }
+    dotr_trade_prompts_t f;
+    expect(!dotr_trade_prompts_capture(&f) && !f.ports[0].shortcuts && f.ports[1].shortcuts);
+    SzPad_Term();
+    check_trade_packets(&f,expect);
+    d->pstate[0]=4;
+    d->unkC98=10;
+    d->pstate[3]=2;
+    lists[1][853]=999;
+    expect(!dotr_trade_prompts_capture(&f) && !f.ports[0].list && f.ports[0].cursor &&
+           !f.ports[0].show_hints && f.ports[1].cursor && !f.ports[1].has_card &&
+           !f.ports[1].show_hints && !f.ports[1].shortcuts && f.ports[1].group==2);
+    d->deckTop=850;
+    expect(dotr_trade_prompts_capture(&f)<0 && f.ports[1].group==2);
+#endif
     return builddeck_result();
 }
