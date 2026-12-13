@@ -3,12 +3,16 @@
 
 #include "duel_card_cache.h"
 #include "duel_large_card_io.h"
+#include "vram_read.h"
 
 struct dotr_duel_field_card_buffers;
 
 typedef struct {
     pvr_txr_residency_t cache;
     dotr_model_reader_t reader;
+    dotr_vram_read_t direct;
+    pvr_txr_residency_handle_t reservation;
+    pvr_txr_surface_t *reserved;
     dotr_duel_small_card_key_t *keys;
     struct dotr_duel_field_card_buffers *buffers;
     dotr_duel_large_card_plan_t plan;
@@ -26,8 +30,8 @@ int dotr_duel_field_card_find(dotr_duel_field_card_media_t *owner, const dotr_du
                               dotr_duel_small_card_loan_t *loan);
 
 /* Prepare only a miss. Call again with the same key and captured material
- * after servicing SzFile. The owner reads the shared detail atlas once,
- * then reads only the source skin and necessary name. */
+ * after servicing SzFile. Untinted non-faces DMA into an unpublished slot.
+ * Keep it reserved through verification, or drain before discarding it. */
 int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
                                  const dotr_duel_card_material_t *material, bool campaign_backs,
                                  dotr_model_verify_t verify);

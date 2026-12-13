@@ -223,6 +223,18 @@ int dotr_duel_large_card_finish(uint16_t *canvas, size_t words, const dotr_duel_
     return 0;
 }
 
+void dotr_duel_field_card_extend_vram(volatile uint32_t *texture) {
+    /* In the second 64x64 tile, each word holds two consecutive Y texels.
+     * Copy the high half (row 91) to the low half (92), preserving row 93. */
+    _Static_assert(DOTR_FIELD_CARD_WIDTH == 64 && DOTR_FIELD_CARD_ROWS == 92, "field edge layout");
+    const unsigned src = (4096 + spread((DOTR_FIELD_CARD_ROWS - 1) & 63)) / 2;
+    const unsigned dst = (4096 + spread(DOTR_FIELD_CARD_ROWS & 63)) / 2;
+    for(unsigned x = 0; x < DOTR_FIELD_CARD_WIDTH; ++x) {
+        const unsigned column = spread(x);
+        texture[dst + column] = (texture[dst + column] & 0xffff0000u) | (texture[src + column] >> 16);
+    }
+}
+
 int dotr_duel_field_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
                                const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail) {
     if(!canvas || words != DOTR_FIELD_CARD_WORDS)

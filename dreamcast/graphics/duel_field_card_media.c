@@ -1,4 +1,5 @@
 #include "duel_field_card_media.h"
+#include "ready_texture_read.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -90,6 +91,49 @@ static int finish_read(dotr_duel_field_card_media_t *owner, size_t *bytes) {
     return status;
 }
 
+static int reserve_slot(dotr_duel_field_card_media_t *owner) {
+    if(owner->reserved)
+        return 0;
+    if(owner->next_id == UINT32_MAX)
+        return -EOVERFLOW;
+    pvr_txr_surface_t *surface;
+    if(pvr_txr_residency_reserve(&owner->cache, owner->next_id + 1, &owner->reservation, &surface) < 0)
+        return transfer_error();
+    ++owner->next_id;
+    owner->reserved = surface;
+    return 0;
+}
+
+static int abort_slot(dotr_duel_field_card_media_t *owner) {
+    if(owner->reserved && pvr_txr_residency_abort(&owner->cache, owner->reservation) < 0) {
+        owner->unknown = true;
+        return transfer_error();
+    }
+    owner->reserved = NULL;
+    owner->base_ready = false;
+    return 0;
+}
+
+static int load_direct(dotr_duel_field_card_media_t *owner, unsigned role) {
+    const dotr_model_extent_t *extent = &duel_field_ranges[duel_field_roles[role]];
+    if(extent->logical_bytes != DOTR_FIELD_CARD_WORDS * sizeof(uint16_t))
+        return -EBADMSG;
+    int status = reserve_slot(owner);
+    if(status < 0)
+        return status;
+    status = dotr_ready_texture_step(&owner->direct, "/cd/UI/DUELFLD.PVR", DUEL_FIELD_FILE_BYTES,
+                                     extent, owner->reserved, 0);
+    if(status == -EAGAIN)
+        return status;
+    if(status < 0) {
+        abort_slot(owner);
+        return status;
+    }
+    dotr_duel_field_card_extend_vram(owner->reserved->vram);
+    owner->base_ready = true;
+    return 0;
+}
+
 static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_model_verify_t verify) {
     if(!owner->transfer) {
         const dotr_model_extent_t *extent = &duel_field_ranges[duel_field_roles[role]];
@@ -126,13 +170,17 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
     if(!owner || !key || !verify || !owner->open || owner->unknown)
         return -EINVAL;
     const int role = dotr_duel_large_card_role(material, campaign_backs);
-    if(role < 0)
-        return role;
+    if(role < 0 || material->tint_mode > 3)
+        return role < 0 ? role : -EINVAL;
+    const dotr_duel_small_card_key_t actual = dotr_duel_card_make_key(material, key->sources, key->row);
+    if(!dotr_duel_card_same_key(key, &actual))
+        return -ESTALE;
+    const bool direct = key->face != DOTR_CARD_FACE && !key->tint_mode;
     if(!owner->loading) {
         const int status = dotr_duel_large_card_plan(material, campaign_backs, &owner->plan);
         if(status < 0)
             return status;
-        if(!owner->buffers) {
+        if(!direct && !owner->buffers) {
             owner->buffers = aligned_alloc(32, sizeof(*owner->buffers));
             if(!owner->buffers)
                 return -ENOMEM;
@@ -143,6 +191,8 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
     } else if(!dotr_duel_card_same_key(&owner->pending, key)) {
         return -EBUSY;
     }
+    if(direct)
+        return owner->base_ready ? 0 : load_direct(owner, role);
     if(!owner->base_ready) {
         const int status = load_base(owner, role, verify);
         if(status < 0)
@@ -193,43 +243,41 @@ int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr
     if(!owner || !material || !loan || !owner->loading || !owner->base_ready ||
        owner->next_read != owner->plan.count || owner->unknown)
         return -EINVAL;
-    if(owner->next_id == UINT32_MAX)
-        return -EOVERFLOW;
+    if(material->tint_mode > 3)
+        return -EINVAL;
     const uint16_t row = art ? art->row : UINT16_MAX;
     const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, owner->pending.sources, row);
     if(!dotr_duel_card_same_key(&key, &owner->pending))
         return -ESTALE;
 
-    dotr_duel_small_card_loan_t next = {.session = owner->session};
-    pvr_txr_surface_t *surface;
-    if(pvr_txr_residency_reserve(&owner->cache, owner->next_id + 1, &next.handle, &surface) < 0)
-        return transfer_error();
-    ++owner->next_id;
-
-    struct dotr_duel_field_card_buffers *buffers = owner->buffers;
-    const dotr_duel_large_card_detail_t detail = {
-        .badge_words = buffers->badges, .digit_masks = buffers->digits, .name_mask = buffers->name,
-        .name_bytes = material->face == DOTR_CARD_FACE ? buffers->name_bytes : 0,
-        .name_message = material->name, .name_width = material->face == DOTR_CARD_FACE ? buffers->name_width : 0,
-    };
-    int status = dotr_duel_field_card_finish(buffers->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
-    if(!status && pvr_txr_surface_upload(surface, buffers->base, sizeof(buffers->base),
-                                         PVR_TXR_TRANSFER_DMA) < 0)
-        status = transfer_error();
-    if(!status && pvr_txr_residency_publish(&owner->cache, next.handle) < 0)
+    int status = 0;
+    if(!owner->reserved) {
+        status = reserve_slot(owner);
+        if(status < 0)
+            return status;
+        struct dotr_duel_field_card_buffers *buffers = owner->buffers;
+        const dotr_duel_large_card_detail_t detail = {
+            .badge_words = buffers->badges, .digit_masks = buffers->digits, .name_mask = buffers->name,
+            .name_bytes = material->face == DOTR_CARD_FACE ? buffers->name_bytes : 0,
+            .name_message = material->name, .name_width = material->face == DOTR_CARD_FACE ? buffers->name_width : 0,
+        };
+        status = dotr_duel_field_card_finish(buffers->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
+        if(!status && pvr_txr_surface_upload(owner->reserved, buffers->base, sizeof(buffers->base),
+                                             PVR_TXR_TRANSFER_DMA) < 0)
+            status = transfer_error();
+    }
+    if(!status && pvr_txr_residency_publish(&owner->cache, owner->reservation) < 0)
         status = transfer_error();
     if(status < 0) {
-        /* The CPU copy is complete or refused before we abandon the slot.
-         * A subsequent attempt reloads the immutable base before stamping. */
-        owner->base_ready = false;
-        if(pvr_txr_residency_abort(&owner->cache, next.handle) < 0)
-            owner->unknown = true;
+        abort_slot(owner);
         return status;
     }
-    owner->keys[next.handle.slot] = key;
+    owner->keys[owner->reservation.slot] = key;
     owner->loading = owner->base_ready = false;
-    next.surface = surface;
-    *loan = next;
+    *loan = (dotr_duel_small_card_loan_t){
+        .session = owner->session, .handle = owner->reservation, .surface = owner->reserved,
+    };
+    owner->reserved = NULL;
     return 0;
 }
 
@@ -251,6 +299,12 @@ int dotr_duel_field_card_discard(dotr_duel_field_card_media_t *owner) {
         return -EINVAL;
     if(owner->unknown)
         return -EBUSY;
+    int drained = dotr_ready_texture_drain(&owner->direct);
+    if(drained < 0)
+        return drained;
+    drained = abort_slot(owner);
+    if(drained < 0)
+        return drained;
     if(owner->transfer) {
         int status;
         if(owner->reader.leased) {

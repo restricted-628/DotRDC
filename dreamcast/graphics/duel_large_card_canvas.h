@@ -45,6 +45,9 @@ enum {
 int dotr_duel_field_card_finish(uint16_t *canvas, size_t words, const dotr_duel_card_material_t *material,
                                const dotr_duel_card_art_view_t *art, const dotr_duel_large_card_detail_t *detail);
 
+/* Only for a verified, unsampled field base with no dynamic layers. */
+void dotr_duel_field_card_extend_vram(volatile uint32_t *texture);
+
 /* Compose one band into two consecutive 32 KiB PVR tiles. The caller
  * uploads them to the returned byte offsets of one private 256×512
  * surface. Band 3 has no authored index rows. Keep read/detail views
