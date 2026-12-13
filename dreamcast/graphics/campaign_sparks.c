@@ -3,31 +3,12 @@
 #include <errno.h>
 #include <string.h>
 
-enum { SPARK_WIDTH = 128, SPARK_HEIGHT = 64, SPARK_TEXELS = SPARK_WIDTH * SPARK_HEIGHT };
+enum { SPARK_WIDTH = 128, SPARK_HEIGHT = 64 };
 
 _Static_assert(sizeof(pvr_vertex_t) == 32 && sizeof(pvr_poly_hdr_t) == 32, "TA packet size");
 _Static_assert(sizeof(dotr_c400_quad_t) == 20, "fixed member quad ABI");
 
 static dotr_campaign_spark_capture_t *active;
-
-int dotr_campaign_sparks_open(dotr_campaign_sparks_t *asset, const void *payload,
-                               size_t bytes, unsigned palette_bank) {
-    if(!asset || !payload || bytes != DOTR_CAMPAIGN_SPARK_BYTES || palette_bank >= 4 ||
-       ((uintptr_t)payload & 31u))
-        return -EINVAL;
-    if(asset->surface.vram)
-        return -EBUSY;
-    if(pvr_txr_surface_alloc(&asset->surface, SPARK_WIDTH, SPARK_HEIGHT,
-           PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return -errno;
-    if(pvr_txr_surface_upload(&asset->surface, payload, SPARK_TEXELS, PVR_TXR_TRANSFER_DMA) < 0) {
-        const int status = -errno;
-        pvr_txr_surface_release(&asset->surface);
-        return status;
-    }
-    return dotr_campaign_sparks_bind_palette(asset, (const uint8_t *)payload + SPARK_TEXELS,
-                                               sizeof(asset->palette), palette_bank);
-}
 
 int dotr_campaign_sparks_bind_palette(dotr_campaign_sparks_t *asset, const void *palette,
                                         size_t bytes, unsigned palette_bank) {

@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { RIBBON_WIDTH = 128, RIBBON_TEXELS = RIBBON_WIDTH * RIBBON_WIDTH };
+enum { RIBBON_WIDTH = 128 };
 
 _Static_assert(sizeof(pvr_poly_hdr_t) == 32 && sizeof(pvr_vertex_t) == 32, "TA packet ABI");
 _Static_assert(sizeof(dotr_c401_ribbon_quad_t) == 36, "fixed member quad ABI");
@@ -19,25 +19,6 @@ static void compile_additive(pvr_poly_hdr_t *header, pvr_poly_cxt_t *context, un
     context->blend.src = source;
     context->blend.dst = PVR_BLEND_ONE;
     pvr_poly_compile(header, context);
-}
-
-int dotr_campaign_ribbon_open(dotr_campaign_ribbon_t *asset, const void *payload,
-                              size_t bytes, unsigned palette_bank) {
-    if(!asset || !payload || bytes != DOTR_CAMPAIGN_RIBBON_BYTES || palette_bank >= 4 ||
-       ((uintptr_t)payload & 31u))
-        return -EINVAL;
-    if(asset->surface.vram)
-        return -EBUSY;
-    if(pvr_txr_surface_alloc(&asset->surface, RIBBON_WIDTH, RIBBON_WIDTH,
-            PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return -errno;
-    if(pvr_txr_surface_upload(&asset->surface, payload, RIBBON_TEXELS, PVR_TXR_TRANSFER_DMA) < 0) {
-        const int status = -errno;
-        pvr_txr_surface_release(&asset->surface);
-        return status;
-    }
-    return dotr_campaign_ribbon_bind_palette(asset, (const uint8_t *)payload + RIBBON_TEXELS,
-                                               sizeof(asset->palette), palette_bank);
 }
 
 int dotr_campaign_ribbon_bind_palette(dotr_campaign_ribbon_t *asset, const void *palette,

@@ -32,10 +32,8 @@ typedef struct {
     int error;
 } dotr_campaign_ribbon_capture_t;
 
-/* Caller owns the palette bank, verified payload and last-sampling ticket.
- * The surface upload and palette copy retire before open returns. */
-int dotr_campaign_ribbon_open(dotr_campaign_ribbon_t *asset, const void *payload,
-                              size_t bytes, unsigned palette_bank);
+/* Bind after the direct texel read retires. Only the palette is copied.
+ * Keep the surface through the last sampling ticket. */
 int dotr_campaign_ribbon_bind_palette(dotr_campaign_ribbon_t *asset, const void *palette,
                                         size_t bytes, unsigned palette_bank);
 int dotr_campaign_ribbon_activate(const dotr_campaign_ribbon_t *asset);

@@ -25,13 +25,10 @@ typedef struct {
     int error;
 } dotr_campaign_spark_capture_t;
 
-/* The scene supplies a zeroed owner, verified named payload and owned PAL8 bank.
- * Upload is synchronous, so the file loan can retire on return. */
-int dotr_campaign_sparks_open(dotr_campaign_sparks_t *asset, const void *payload,
-                               size_t bytes, unsigned palette_bank);
-/* Restore the bank before sampling, after conflicting palette users retire. */
+/* Bind after the direct texel read retires. Only the palette is copied. */
 int dotr_campaign_sparks_bind_palette(dotr_campaign_sparks_t *asset, const void *palette,
                                         size_t bytes, unsigned palette_bank);
+/* Restore the bank before sampling, after conflicting palette users retire. */
 int dotr_campaign_sparks_activate(const dotr_campaign_sparks_t *asset);
 /* Call after the last matching render retires and every bank drops the asset. */
 void dotr_campaign_sparks_close(dotr_campaign_sparks_t *asset);
