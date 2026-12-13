@@ -1,5 +1,6 @@
 /* Real libAFS, SHA, CPU queue owner and PVR layout. Controlled I/O and VRAM. */
 #include "viewer_slot.h"
+#include "practice_assets.h"
 #include "viewer_room.h"
 #include "viewer_world.h"
 #include "native_world.h"
@@ -25,6 +26,8 @@ static int discard;
 static void *context;
 #ifdef TEST_VIEWER_ROOM
 static dotr_viewer_room_t room_owner;
+static dotr_practice_assets_t board;
+static unsigned leader_reads;
 static unsigned room_bytes, room_reads, room_cpu;
 static const uint8_t *room_data(unsigned off, unsigned bytes) {
     for(unsigned i = 0; i < sizeof(room_slices)/sizeof(*room_slices); ++i) {
@@ -68,7 +71,7 @@ void __wrap_free(void *p) {
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t bytes) {
 #ifdef TEST_VIEWER_ROOM
-    if(room_owner.state) {
+    if(room_owner.state || board.state) {
         pvr_ptr_t p = (pvr_ptr_t)(0xa4100000u + room_bytes);
         room_bytes += bytes;
         ++allocated;
@@ -137,6 +140,13 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t siz
 #ifdef TEST_VIEWER_ROOM
     if(!strcmp(path, "/cd/DATA/MODEL.AFS")) {
         CHECK(size == 21313536 && capacity == bytes && (uintptr_t)dst >= 0xa4100000u);
+        if(board.state) {
+            const unsigned end = sizeof(room_slices)/sizeof(*room_slices);
+            if(off == room_slices[end-2].off || off == room_slices[end-1].off) {
+                CHECK(bytes == 65536 && leader_reads < 2 && off == room_slices[end-2+leader_reads].off);
+                ++leader_reads;
+            }
+        }
         *r = (dotr_vram_read_t){.request=dst, .destination=(void *)room_data(off, bytes), .bytes=bytes};
         ++room_reads;
         return 0;
@@ -646,6 +656,40 @@ static void room_test(void) {
     CHECK(dotr_viewer_mode_poll(&mode,7) == -EINVAL);
 }
 #endif
+#ifdef TEST_VIEWER_ROOM
+static void board_test(void) {
+    for(int i=0; i<21; ++i)
+        for(int j=100; j<121; ++j)
+            CHECK(dotr_practice_assets_support_leaders((int[]){i,j}));
+    const int invalid[][2] = {{-1,100},{21,100},{1,99},{1,121},{100,1},{999,999}};
+    for(unsigned i=0; i<sizeof(invalid)/sizeof(*invalid); ++i)
+        CHECK(dotr_practice_assets_begin_selected(&board,7,verify,invalid[i]) == -ENOENT && !board.state);
+    const int pair[] = {20,120};
+    room_bytes = 0;
+    CHECK(!dotr_practice_assets_begin_selected(&board,7,verify,pair));
+    int status = -EAGAIN;
+    for(int i=0; i<512 && status==-EAGAIN; ++i) {
+        status = dotr_practice_assets_poll(&board,7);
+        if(callback) {
+            dotr_file_exact_complete_t cb = callback;
+            callback = NULL;
+            cb(context,1,pending);
+        }
+    }
+    CHECK(!status && leader_reads==2);
+    CHECK(!dotr_practice_assets_begin_selected(&board,7,verify,pair));
+    CHECK(dotr_practice_assets_begin_selected(&board,7,verify,(int[]){1,100})==-EBUSY);
+    uint32_t lease = 0;
+    CHECK(!dotr_practice_assets_acquire(&board,7,&lease));
+    const dotr_practice_model_asset_t *a = dotr_practice_assets_model(&board,lease,5);
+    const dotr_practice_model_asset_t *b = dotr_practice_assets_model(&board,lease,6);
+    CHECK(a && b && a->geometry && a->geometry==b->geometry);
+    CHECK(dotr_practice_assets_close(&board)==-EAGAIN);
+    CHECK(!dotr_practice_assets_release(&board,lease));
+    CHECK(!dotr_practice_assets_close(&board) && !live && allocated==released);
+}
+#endif
+
 __attribute__((noinline)) void viewer_result(void) { __asm__ volatile(""); }
 int main(void) {
     const dotr_viewer_assets_t *view = NULL;
@@ -722,6 +766,7 @@ int main(void) {
         callback = NULL;
     }
     CHECK(!dotr_viewer_room_close(&room_owner) && released == 19 && !live);
+    board_test();
 #endif
 done:
     viewer_result();

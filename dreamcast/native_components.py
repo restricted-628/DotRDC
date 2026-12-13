@@ -289,10 +289,12 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if first_practice is not None:
             files.update({name: first_practice / "files" / name for name in practice_disc
                           if name.endswith(".AFS")})
-            room = Path("dreamcast/graphics/tools/prepare_viewer_room.py")
-            subprocess.run([sys.executable, "-B", room, original_disc.resolve(strict=True),
-                            files["DATA/MODEL.AFS"], dest / "viewer_room.inc"], cwd=root, check=True)
-            generated.extend((room, dest / "viewer_room.inc"))
+            for scene in ("viewer_room", "duel_leaders"):
+                cooker = Path(f"dreamcast/graphics/tools/prepare_{scene}.py")
+                table = dest / f"{scene}.inc"
+                subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
+                                files["DATA/MODEL.AFS"], table], cwd=root, check=True)
+                generated.extend((cooker, table))
         bindings, data_catalog = generate(root, dest, files)
         generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
         sources.append(Path("dreamcast/storage/data_afs.c"))
@@ -315,6 +317,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                       "-I"+str(sdk/"addons/libkosdec/libAFS/include")])
         if "DATA/MONSTER.AFS" in data_catalog:
             flags.append("-DDOTR_AFS_VIEWER_RECIPE")
+        if first_practice is not None:
+            flags.append("-DDOTR_AFS_DUEL_LEADERS")
     for d in (root / "include", root / "dreamcast/graphics", root / "dreamcast/storage", root / "dreamcast/math",
               sdk / "include", sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
               overlay, dest):

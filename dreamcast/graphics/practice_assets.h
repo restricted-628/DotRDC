@@ -36,6 +36,8 @@ typedef struct {
 /* Keep a zero-initialized owner alive across scene/media changes. These
  * calls run on the scene/SzFile owner thread outside the file pump. */
 int dotr_practice_assets_begin(dotr_practice_assets_t *owner, uint32_t medium, dotr_model_verify_t verify);
+/* Board pieces only. Actor meshes and player portraits have separate owners. */
+bool dotr_practice_assets_support_leaders(const int model_numbers[2]);
 /* Use the original SetupDuel selector's model numbers in slot 5/6 order.
  * -ENOENT declines an unenrolled pair before I/O. A claimed pair remains
  * in this owner through ready, failure or retirement. The stage plus both

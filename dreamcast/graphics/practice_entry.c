@@ -680,7 +680,7 @@ static int finish_close(void) {
 }
 
 static int begin(const int leaders[2]) {
-    if(!leaders || leaders[0] != 1 || leaders[1] != 100)
+    if(!dotr_practice_assets_support_leaders(leaders))
         return -ENOENT;
     if(room.started || room.listener_live)
         return -EBUSY;

@@ -37,6 +37,12 @@ typedef struct {
 
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
+#ifdef DOTR_AFS_DUEL_LEADERS
+#include "duel_leaders.inc"
+enum { LEADER_CLASSES = 21 };
+_Static_assert(COUNT(duel_leader_images) == 2 * LEADER_CLASSES, "both leader sets");
+#endif
+
 typedef struct {
     void *memory;
     union {
@@ -61,6 +67,7 @@ typedef struct dotr_practice_asset_state {
     void *staging;
     uint32_t medium, read_generation, leases[FRAME_LEASES];
     unsigned member, member_limit, model_limit, phase;
+    uint8_t leaders[2];
     int failure;
     bool reader_leased, cancel_requested, with_leaders;
 } practice_state_t;
@@ -76,13 +83,14 @@ static void *allocate_input(size_t bytes) {
 }
 
 static int begin_assets(dotr_practice_assets_t *owner, uint32_t medium,
-                        dotr_model_verify_t verify, bool with_leaders) {
+                        dotr_model_verify_t verify, const int *leaders) {
     if(!owner || !medium || !verify)
         return -EINVAL;
     practice_state_t *state = owner->state;
     if(state) {
         const bool same = state->phase == READY && state->medium == medium &&
-                          state->with_leaders == with_leaders;
+                          state->with_leaders == (leaders != NULL) &&
+                          (!leaders || (state->leaders[0] == leaders[0] && state->leaders[1] == leaders[1]));
         return same ? 0 : -EBUSY;
     }
     state = allocate_input(sizeof(*state));
@@ -91,25 +99,41 @@ static int begin_assets(dotr_practice_assets_t *owner, uint32_t medium,
     memset(state, 0, sizeof(*state));
     state->verify = verify;
     state->medium = medium;
-    state->with_leaders = with_leaders;
-    state->member_limit = with_leaders ? COUNT(practice_members) : PRACTICE_STAGE_MEMBER_COUNT;
-    state->model_limit = with_leaders ? COUNT(practice_models) : PRACTICE_STAGE_MODEL_COUNT;
+    state->with_leaders = leaders != NULL;
+    if(leaders) {
+        state->leaders[0] = leaders[0];
+        state->leaders[1] = leaders[1];
+    }
+    state->member_limit = leaders ? COUNT(practice_members) : PRACTICE_STAGE_MEMBER_COUNT;
+    state->model_limit = leaders ? COUNT(practice_models) : PRACTICE_STAGE_MODEL_COUNT;
     owner->state = state;
     return 0;
 }
 
 int dotr_practice_assets_begin(dotr_practice_assets_t *owner, uint32_t medium, dotr_model_verify_t verify) {
-    return begin_assets(owner, medium, verify, false);
+    return begin_assets(owner, medium, verify, NULL);
+}
+
+bool dotr_practice_assets_support_leaders(const int model_numbers[2]) {
+    if(!model_numbers || COUNT(practice_models) != PRACTICE_STAGE_MODEL_COUNT + 2u)
+        return false;
+    if(model_numbers[0] == practice_leader_numbers[0] && model_numbers[1] == practice_leader_numbers[1])
+        return true;
+#ifdef DOTR_AFS_DUEL_LEADERS
+    return (unsigned)model_numbers[0] < LEADER_CLASSES &&
+           (unsigned)model_numbers[1] - 100u < LEADER_CLASSES;
+#else
+    return false;
+#endif
 }
 
 int dotr_practice_assets_begin_selected(dotr_practice_assets_t *owner, uint32_t medium,
                                         dotr_model_verify_t verify, const int model_numbers[2]) {
     if(!model_numbers)
         return -EINVAL;
-    if(COUNT(practice_models) != PRACTICE_STAGE_MODEL_COUNT + 2u ||
-       model_numbers[0] != practice_leader_numbers[0] || model_numbers[1] != practice_leader_numbers[1])
+    if(!dotr_practice_assets_support_leaders(model_numbers))
         return -ENOENT;
-    return begin_assets(owner, medium, verify, true);
+    return begin_assets(owner, medium, verify, model_numbers);
 }
 
 static int read_surface(practice_state_t *state, const practice_member_plan_t *plan) {
@@ -140,8 +164,20 @@ static int read_surface(practice_state_t *state, const practice_member_plan_t *p
         if(surface->byte_size != plan->extent.logical_bytes)
             return -EBADMSG;
     }
+    const dotr_model_extent_t *extent = &plan->extent;
+#ifdef DOTR_AFS_DUEL_LEADERS
+    /* The two leader images are private to slots 5 and 6. The generator
+     * verified the same layout, mesh and bounds for every class. */
+    if(state->member >= PRACTICE_STAGE_MEMBER_COUNT) {
+        for(unsigned side = 0; side < 2; ++side) {
+            const practice_model_plan_t *leader = &practice_models[PRACTICE_STAGE_MODEL_COUNT + side];
+            if(state->member == leader->surfaces[0].member)
+                extent = &duel_leader_images[side * LEADER_CLASSES + state->leaders[side] - 100u * side];
+        }
+    }
+#endif
     const int status = dotr_ready_texture_step(&state->direct, "/cd/DATA/MODEL.AFS",
-        practice_package_bytes, &plan->extent, surface, 0);
+        practice_package_bytes, extent, surface, 0);
     if(status == 0)
         ++state->member;
     return status;

@@ -20,11 +20,12 @@ def run(sdk, practice, cc, disc=None):
     files = {"DATA/MONSTER.AFS": archive}
     if disc:
         files["DATA/MODEL.AFS"] = practice / "files/DATA/MODEL.AFS"
-        for header in ("practice_assets_ranges.inc", "campaign_stone_scene.inc"):
+        for header in ("practice_assets_ranges.inc", "practice_field_bounds.inc", "campaign_stone_scene.inc"):
             folder = practice if header.startswith("practice") else practice.parent / "campaign_opening"
             shutil.copyfile(folder / "headers" / header, out / header)
-        subprocess.run([sys.executable, "-B", "dreamcast/graphics/tools/prepare_viewer_room.py",
-                        disc, files["DATA/MODEL.AFS"], out / "viewer_room.inc"], cwd=ROOT, check=True)
+        for scene in ("viewer_room", "duel_leaders"):
+            subprocess.run([sys.executable, "-B", f"dreamcast/graphics/tools/prepare_{scene}.py",
+                            disc, files["DATA/MODEL.AFS"], out / f"{scene}.inc"], cwd=ROOT, check=True)
     generate(ROOT, out, files)
     table = (ROOT / "dreamcast/storage/monster_viewer_ranges.inc").read_text()
     rows = [(int(m[1]), int(m[3])) for m in EXTENT.finditer(table)]
@@ -48,6 +49,10 @@ def run(sdk, practice, cc, disc=None):
             count = int.from_bytes(stream.read(8)[4:], "little")
         rows = [(0, (16 + 8*count + 2047) & ~2047)]
         rows.extend((int(m[1]), int(m[3])) for m in EXTENT.finditer((out / "viewer_room.inc").read_text()))
+        rows.extend((int(m[1]), int(m[3])) for m in EXTENT.finditer((out / "practice_assets_ranges.inc").read_text()))
+        leaders = list(EXTENT.finditer((out / "duel_leaders.inc").read_text()))
+        for i in (20, 41):
+            rows.append((int(leaders[i][1]), int(leaders[i][3])))
         for off, size in rows:
             asm.append(f'.incbin "DATA/MODEL.AFS", {off}, {size}')
             lines.append(f"    {{{off}, {size}, {pos}}},")
@@ -76,7 +81,8 @@ def run(sdk, practice, cc, disc=None):
            "-Wl,--wrap=dotr_practice_model_capture,--wrap=dotr_practice_opaque_append_split",
            "-Wl,--wrap=dotr_practice_model_project",
            out / "viewer.o",
-           *(["-DTEST_VIEWER_ROOM", "dreamcast/graphics/viewer_room.c",
+           *(["-DTEST_VIEWER_ROOM", "-DDOTR_AFS_DUEL_LEADERS", "dreamcast/graphics/viewer_room.c",
+              "dreamcast/graphics/field_model_bounds.c", dc / "hardware/pvr/pvr_chunk_cache_asset.c",
               "dreamcast/graphics/viewer_world.c",
               "dreamcast/graphics/viewer_draw.c", "dreamcast/math/practice_projection.c",
               dc / "hardware/pvr/pvr_frustum.c",

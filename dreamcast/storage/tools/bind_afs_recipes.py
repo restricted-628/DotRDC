@@ -48,8 +48,9 @@ def generate(root, dest, files):
                 next_byte = start + ((size+2047) & ~2047)
             plans, used = [], set()
             headers = PLANS[name]
-            if name == "DATA/MODEL.AFS" and (dest / "viewer_room.inc").is_file():
-                headers += ("viewer_room.inc",)
+            if name == "DATA/MODEL.AFS":
+                headers += tuple(h for h in ("viewer_room.inc", "duel_leaders.inc")
+                                 if (dest / h).is_file())
             for header in headers:
                 src = dest / header
                 if header == "monster_viewer_ranges.inc":
