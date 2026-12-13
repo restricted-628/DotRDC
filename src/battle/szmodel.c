@@ -1705,11 +1705,10 @@ typedef struct Object_001E9280 {
 static void model_texture_complete(u32 *r, int ok) {
     if (!ok) return; /* Failed transfer: still owned by the queue. */
     s32 *dest = (s32 *)r[7];
-    if (!dest || !rh2_size((const u32 *)r[5], dotr_model_read_span(r))) {
+    if (!dest || !rh2_bind((u32 *)r[5], dotr_model_read_span(r))) {
         dotr_model_discard_payload(r);
         return;
     }
-    RhText_BindAddress((s32)r[5]);
     *dest = (s32)r[5];
 }
 #endif
@@ -2209,6 +2208,7 @@ void lSzModel_LoadEffectTextureFileCB(void *request, s32 ok) {
 #endif
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     s32 id;
     s32 unused;
@@ -2489,6 +2489,7 @@ int SzModel_LoadTexAnim_Pipe(int cursor, int index, int position, void *record_v
     }
     return (DotrTexAnimWord)p;
 }
+#endif
 
 /* Debug viewer controls for one object slot: the pad drives animation, camera, light and fog settings
    depending on the viewer page (func_00205150). */

@@ -74,7 +74,9 @@ for src in "$out/resident.S" "$out/screen.S" "$out/ids.S" "$out/disc_map.c" src/
     src/render/rhmem.c src/render/rhmath.c src/render/rhtext.c src/system/szfile.c src/system/szmem.c \
     src/duel/szduel_state.c src/duel/szduel_ui.c src/sdk/dreamcast/game_runtime.c \
     src/sdk/dreamcast/file_strings.c "dreamcast/tests/$guest.c"; do
-    "$cc" "$@" -c "$src" -o "$out/$(basename "$src").o"
+    extra=
+    if [ "$src" = src/battle/szmodel.c ]; then extra=-DDOTR_DC_LEGACY_SCREEN_TEST; fi
+    "$cc" "$@" $extra -c "$src" -o "$out/$(basename "$src").o"
 done
 kos-cc -O2 -std=gnu17 -ffunction-sections -Iinclude -c dreamcast/platform/kos_disc.c -o "$out/kos_disc.o"
 kos-cc -Wl,--gc-sections "-Wl,-Map,$out/guest.map" "$out"/*.o -lm -o "$out/guest.elf"

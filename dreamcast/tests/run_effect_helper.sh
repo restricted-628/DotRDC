@@ -29,7 +29,7 @@ case "${1:-}" in
   geometry) impl=src/effect_lib/g.c; test=effect_geometry; stop=dotr_geometry_result; cases=16 ;;
   camera) impl='src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/render/ex3d.c src/sdk/lgcc.c'; test=native_camera; stop=dotr_camera_result; cases=9 ;;
   lights) impl='src/render/rhgeom.c src/render/rhgeomex.c src/render/rhmath.c src/sdk/lgcc.c'; test=native_lights; stop=dotr_lights_result; cases=6 ;;
-  textures) impl='src/system/sztext.c src/render/rhmem.c'; test=native_textures; stop=dotr_textures_result; cases=8 ;;
+  textures) impl='src/system/sztext.c src/render/rhmem.c'; test=native_textures; stop=dotr_textures_result; cases=10 ;;
   facing) impl='src/effect_lib/g.c src/effect_lib/shfx.c src/render/rhgeom.c src/render/rhmath.c src/sdk/lgcc.c'; test=effect_facing; stop=dotr_facing_result; cases=32 ;;
   material) impl='src/effect_lib/objlib.c src/effect_lib/shfx.c src/render/exprim.c'; test=effect_material; stop=dotr_material_result; cases=9 ;;
   scene) impl='src/effect_lib/objlib.c src/render/ex3d.c'; test_flags=-DEx3d_RotTransPersAuto=dotr_test_project; test=c051_scene; stop=dotr_scene_result; cases=72 ;;

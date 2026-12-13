@@ -858,7 +858,7 @@ static int bind_pack(Stream_002024D0 *s,Entry_00202220 *parent) {
                 } else if (!free_slots) return 0;
                 else --free_slots;
             } else {
-                RhText_BindAddress((s32)block);
+                rh2_bind_validated((u32 *)block);
                 SzText_AddFile(cat,id,NULL,(s32)block);
                 Entry_00202220 *child=find_00202220(cat,id);
                 item_pack[child-ITEM_VIEW(Entry_00202220)]=token;
@@ -884,8 +884,7 @@ void lSzText_LoadFileCB(void *request, s32 ok) {
     Stream_002024D0 *s=request;
     Entry_00202220 *entry=(void *)s->track;
     if (ok && s->data && s->length<=(u32)s->size &&
-        (entry->group==0 ? bind_pack(s,entry) : rh2_size((u32 *)s->data,s->length)!=0)) {
-        if (entry->group!=0) RhText_BindAddress((s32)s->data);
+        (entry->group==0 ? bind_pack(s,entry) : rh2_bind((u32 *)s->data,s->length))) {
         entry->state=(s32)s->data;
     } else {
         /* Transport failure is cleaned up by lSzFile_TermRequest. An
@@ -1273,6 +1272,7 @@ s32 SzText_Free(s32 category, s32 id) {
     return result;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Sends the requested texture items of `category` to GS memory. */
 s32 SzText_DoRequest(s32 category, s32 address) {
     s32 sp3C;
@@ -1280,6 +1280,7 @@ s32 SzText_DoRequest(s32 category, s32 address) {
     RhBase_SetVifPacketArea(SzText_DoRequest_Pipe(RhBase_GetVifPacketArea(), category, address, &sp3C));
     return sp3C;
 }
+#endif
 
 typedef struct Record_00202B00 {
     s32 data;
@@ -1535,10 +1536,12 @@ s32 SzText_GetClutGsAddr(s32 count) {
     return temp_v0;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Sends a TIM2 picture to GS memory. */
 void SzText_Load(s32 data, s32 address, s32 outSize) {
     RhBase_SetVifPacketArea(SzText_Load_Pipe(RhBase_GetVifPacketArea(), data, address, outSize));
 }
+#endif
 
 typedef struct Tex0_00202FB0 {
     u64 base : 14;
