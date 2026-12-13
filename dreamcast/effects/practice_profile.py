@@ -133,6 +133,12 @@ def validate_imports(rows):
             required.add("_dotr_duel_effect_card_session")
         if not required <= selected.get(member, set()):
             raise ValueError(f"Practice effect needs the typed fixed member: {member}")
+        # A claimed Practice scene no longer mounts TEXEFF or legacy pictures.
+        if selected[member] & {
+            "_LkInitTex2", "_SzText_LoadRequest", "_SzText_GetItem", "_SzText_GetReadyItem",
+            "_SzText_LoadMerge", "_SzText_LoadFileEx",
+        }:
+            raise ValueError(f"Practice effect still requests legacy textures: {member}")
         if (writer == "flame" or member == "c540") and selected[member] & {
             "_LkAssignUVST3", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
             "_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture",
@@ -140,7 +146,7 @@ def validate_imports(rows):
             raise ValueError(f"Flame emitter retains a legacy renderer: {member}")
         if writer in {"homing","seal"} and selected[member] & {
             "_ExGetMyOT","_ExSortAnchor","_ExSetAnchor","_ExSortPrim","_ExSortPrim_Pipe",
-            "_ExAssignAlpha","_ExAssignTexture","_ExAssignClamp","_LkInitTex2","_LkAssignUV","_LkAssignUVST","_LkAssignUVST3",
+            "_ExAssignAlpha","_ExAssignTexture","_ExAssignClamp","_LkAssignUV","_LkAssignUVST","_LkAssignUVST3",
         }:
             raise ValueError(f"{member} retains a legacy draw service")
         if writer == "field_glow" and selected[member] & {
@@ -162,10 +168,8 @@ def validate_imports(rows):
             "_dotr_effect_scratchpad", "_ExGetMyOT", "_SzDuel_SetupCard",
         }:
             raise ValueError("Divided card still carries a legacy packet or scratch dependency")
-        if member == "c523" and selected[member] & {"_LkInitTex2", "_SzText_LoadRequest", "_LkAssignFrameST"}:
+        if member == "c523" and "_LkAssignFrameST" in selected[member]:
             raise ValueError("C523 needs the held mote, trail and hit textures")
-        if member == "c611" and "_LkInitTex2" in selected[member]:
-            raise ValueError("C611 must use the held cloud and slash materials")
         if member in {"c514", "c531", "c532", "c611"} and selected[member] & {
             "_LkAssignUVST", "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe",
             "_ExAssignTexture", "_ExAssignAlpha", "_ExAssignClamp", "_Ex3d_RotTransPers",

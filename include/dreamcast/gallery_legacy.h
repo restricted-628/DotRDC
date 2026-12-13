@@ -13,4 +13,8 @@ int dotr_text_retire_legacy_gallery(void);
  * for legacy modes. The display owner tracks completed mode preparation. */
 int dotr_text_prepare_native_gallery(void);
 
+/* Practice already owns the models and units. Retire just the old duel
+ * pictures/portraits and conflicting packs, or wait for their callbacks. */
+int dotr_text_prepare_native_practice(void);
+
 #endif

@@ -16,11 +16,11 @@
 #include "dreamcast/practice_mode.h"
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #include "dreamcast/practice_entry.h"
+#include "dreamcast/gallery_legacy.h"
 #include "dreamcast/viewer_entry.h"
 #include "dreamcast/viewer_models.h"
 #ifdef DOTR_DREAMCAST_DECK_EDIT
 #include "dreamcast/deck_entry.h"
-#include "dreamcast/gallery_legacy.h"
 #endif
 #if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
 #include "../../dreamcast/graphics/campaign_opening_world.h"
@@ -1463,10 +1463,22 @@ void SzGame_ModeInit(int index)
             is_one = 0;
         SzData_SetRoseFlag(state->menu_nums[2]);
         func_002009E0_b(11, 0);
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE) && defined(DOTR_DREAMCAST_PRACTICE_CLASH)
+        /* The cooked effects replace TEXEFF only if setup takes the scene.
+         * Keep TEXSYS for the loading clock and ordinary duel order intact. */
+        const int defer_effects = index == 1 && native_practice_init;
+        if (!defer_effects)
+            SzText_LoadMerge(12, 0);
+#else
         func_002009E0_b(12, 0);
+#endif
 #ifdef DOTR_DREAMCAST
         SzDuel_SetupDuel(1, state->menu_nums[1],
             index == 1 && native_practice_init ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE) && defined(DOTR_DREAMCAST_PRACTICE_CLASH)
+        if (defer_effects && !dotr_practice_mode_active())
+            SzText_LoadMerge(12, 0);
+#endif
 #else
         func_001DDD80_b(1, state->menu_nums[1]);
 #endif
@@ -2316,14 +2328,17 @@ void SzGame_ModeAct(void) {
         }
         switch (event) {
         case 1:
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+            /* Phase 3 has published both HUD portraits and the VQ gallery. */
+            if (dotr_practice_mode_active()) {
+                const int status = dotr_text_prepare_native_practice();
+                if (status == -EAGAIN) return;
+                if (status) dotr_native_unsupported("practice picture retirement");
+                break;
+            }
+#endif
             SzText_LoadMerge(4, 1);
             SzText_LoadMerge(1, 0);
-#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-            /* The armed Practice owner resolves visible card pictures from
-             * the native gallery. The two authored decks remain in game state. */
-            if (dotr_practice_mode_active())
-                break;
-#endif
             SzText_LoadMerge(2, 0);
             SzText_LoadMerge(3, 0);
             break;

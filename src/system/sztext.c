@@ -1161,6 +1161,34 @@ int dotr_text_retire_legacy_gallery(void) {
     return 0;
 }
 
+/* Match the picture resets of sets 4 and 1, including the high-numbered
+ * set-0 parents. Do not run prepare_gallery_context: it deletes live units. */
+static bool practice_picture(const Slot_002029B0 *slot) {
+    switch(slot->category) {
+    case 0: {
+        const unsigned kind = slot->id & 15;
+        /* A whole PICMINI parent may still supply non-player portraits.
+         * Wait for its publication, but remove only the two player views. */
+        return kind <= 1 || (kind == 2 && *pending_for(slot)) || kind == 5 || kind == 6;
+    }
+    case 2:
+        return slot->id == 0 || slot->id == 1;
+    default:
+        return slot->category == 1 || slot->category == 7 || slot->category == 8;
+    }
+}
+
+int dotr_text_prepare_native_practice(void) {
+    const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
+    for(unsigned i = 0; i < 1024; ++i)
+        if(item_pending[i] && practice_picture(&slots[i]))
+            return -EAGAIN;
+    for(unsigned i = 0; i < 1024; ++i)
+        if(slots[i].data && practice_picture(&slots[i]))
+            release_texture_slot(i);
+    return 0;
+}
+
 int dotr_text_prepare_native_starter(void) {
     const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
     for(unsigned i = 0; i < 1024; ++i) {

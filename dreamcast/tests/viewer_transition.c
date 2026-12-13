@@ -4,6 +4,7 @@
 #include "dreamcast/viewer_entry.h"
 #include "dreamcast/deck_entry.h"
 #include "dreamcast/native_scene.h"
+#include "dreamcast/practice_mode.h"
 #include <errno.h>
 #include <setjmp.h>
 
@@ -95,6 +96,87 @@ static void deck(void) {
     fades=sound=loads=merges=entered=pumps=polls=left=resets=resumes=draws=0;
     expected_id=ready=busy=0;
 }
+static int claimed, decline, setup, picture_polls, model_polls, bgm_wait;
+static unsigned texture_sets, bgm_requests;
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+enum { cooked_effects=1 };
+#else
+enum { cooked_effects=0 };
+#endif
+int dotr_practice_mode_active(void) { return claimed; }
+int dotr_first_practice_enter(void) { CHECK(!claimed); return 0; }
+int dotr_first_practice_leave(void) { CHECK(claimed); claimed=0; return 0; }
+int dotr_practice_mode_poll(void) {
+    CHECK(!busy && setup);
+    return claimed && ++model_polls==1 ? -EAGAIN : 0;
+}
+int dotr_text_prepare_native_practice(void) {
+    CHECK(claimed && model_polls==2 && !bgm_wait && bgm_requests==1);
+    CHECK(texture_sets==(cooked_effects ? 1 : 2));
+    return ++picture_polls==1 ? -EAGAIN : 0;
+}
+s32 SzText_LoadMerge(s32 set, s32 force) {
+    static const int ordinary[] = {11, 12, 4, 1, 2, 3};
+    CHECK(texture_sets < sizeof ordinary / sizeof *ordinary && set==ordinary[texture_sets]);
+    CHECK(force==(set==4));
+    ++texture_sets;
+    return 1;
+}
+s32 SzSound_StopBGM(s64 fade) { CHECK(fade==256); return 1; }
+s32 SzSound_IsLoadingBGM(void) { return bgm_wait; }
+s32 SzSound_PlayBGM(s32 id, s32 mode) {
+    CHECK(id==7 && mode==1 && !busy && !picture_polls);
+    ++bgm_requests;
+    return 1;
+}
+void TkCamp_Term(void) {}
+void ShFace_Term(void) {}
+void SzDuel_Term(void) {}
+void SzData_SetRoseFlag(s32 side) { CHECK(!side); }
+void SzDuel_SetupDuel(s32 kind, s32 stage, s32 request, void *arg) {
+    CHECK(kind==1 && !stage && !arg && !claimed);
+    CHECK(texture_sets==(request && cooked_effects ? 1 : 2));
+    claimed=request==DOTR_SETUP_FIRST_PRACTICE && !decline;
+    ++setup;
+}
+void SzDuel_Init(s32 stage, s32 side, s32 fresh) {
+    CHECK(!stage && !side && fresh && setup==1);
+    CHECK(texture_sets==(claimed && cooked_effects ? 1 : 2));
+}
+static void practice(int replace, int request) {
+    texture_sets=bgm_requests=setup=picture_polls=model_polls=0;
+    g[0x190]=1; /* request the duel music once phase 3 is ready */
+    if(request)
+        dotr_game_practice_transition(replace);
+    else
+        SzGame_Push(1,0);
+    SzGame_SetMode(1,!replace);
+    CHECK(setup==1 && claimed==(request && !decline));
+    busy=1;
+    SzGame_ModeAct();
+    CHECK(!model_polls && !picture_polls && !bgm_requests);
+    busy=0;
+    if(claimed) {
+        SzGame_ModeAct();
+        CHECK(model_polls==1 && ((g[0x22c]>>4)&3)==3 && !bgm_requests);
+    }
+    SzGame_ModeAct();
+    CHECK(((g[0x22c]>>4)&3)==2 && !picture_polls);
+    g[0x22e] |= 0x20; /* displayControlFlags.enabled: wait for BGM */
+    bgm_wait=1;
+    SzGame_ModeAct();
+    CHECK(((g[0x22c]>>4)&3)==2 && !picture_polls);
+    bgm_wait=0;
+    if(claimed) {
+        SzGame_ModeAct();
+        CHECK(picture_polls==1 && ((g[0x22c]>>4)&3)==2);
+    }
+    SzGame_ModeAct();
+    CHECK(((g[0x22c]>>4)&3)==1);
+    CHECK(picture_polls==(claimed ? 2 : 0));
+    CHECK(texture_sets==(claimed ? (cooked_effects ? 1 : 2) : 6));
+    CHECK(bgm_requests==1);
+}
 static void enter(void) {
     dotr_card_popups_t empty;
     deck();
@@ -120,6 +202,16 @@ int main(void) {
         CHECK(reason==1 && left==2 && !draws && !loads && !merges && !resumes);
         return viewer_transition_result();
     }
+    deck();
+    g[0x1f2]=g[0x21f]=11;
+    practice(0,1);
+    practice(1,1);
+    practice(1,1);
+    decline=1;
+    practice(1,1);
+    deck();
+    g[0x1f2]=g[0x21f]=11;
+    practice(0,0);
     deck();
     g[0x222]=7;
     dotr_game_push_viewer(0);

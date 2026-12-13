@@ -37,8 +37,18 @@ class RenderBoundary(unittest.TestCase):
                 names.append("_dotr_duel_effect_card_session")
             rows.append(row(member, *names))
         practice_profile.validate_imports(rows)
+        for r in rows:
+            for sym in ("_LkInitTex2", "_SzText_LoadRequest", "_SzText_GetItem",
+                        "_SzText_GetReadyItem", "_SzText_LoadMerge", "_SzText_LoadFileEx"):
+                r["imports"].append({"name": sym})
+                with self.subTest(member=r["member"], symbol=sym), self.assertRaisesRegex(
+                        ValueError, "legacy textures"):
+                    practice_profile.validate_imports(rows)
+                r["imports"].pop()
+        # Unselected overlays can still require the ordinary duel assets.
+        practice_profile.validate_imports(rows + [row("c620", "_LkInitTex2")])
         for r in (r for r in rows if practice_profile.draw_writer(r["member"]) in {"homing","seal"}):
-            for sym in ("_ExSortPrim","_ExSetAnchor","_ExAssignTexture","_LkInitTex2","_LkAssignUV"):
+            for sym in ("_ExSortPrim","_ExSetAnchor","_ExAssignTexture","_LkAssignUV"):
                 r["imports"].append({"name":sym})
                 with self.subTest(member=r["member"],symbol=sym), self.assertRaises(ValueError):
                     practice_profile.validate_imports(rows)
@@ -56,7 +66,7 @@ class RenderBoundary(unittest.TestCase):
                     practice_profile.validate_imports(rows)
                 r["imports"].pop()
         motes = next(r for r in rows if r["member"] == "c523")
-        for sym in ("_LkInitTex2", "_SzText_LoadRequest", "_LkAssignFrameST"):
+        for sym in ("_LkAssignFrameST",):
             motes["imports"].append({"name": sym})
             with self.subTest(symbol=sym), self.assertRaises(ValueError):
                 practice_profile.validate_imports(rows)
@@ -76,8 +86,6 @@ class RenderBoundary(unittest.TestCase):
             marker["imports"] = saved
         for effect in (r for r in rows if r["member"] in {"c514", "c531", "c532", "c611"}):
             forbidden = ["_ExSortPrim", "_ExAssignTexture", "_ExGetMyOT", "_LkAssignUVST", "_Ex3d_RotTransPers"]
-            if effect["member"] == "c611":
-                forbidden.append("_LkInitTex2")
             for sym in forbidden:
                 effect["imports"].append({"name": sym})
                 with self.subTest(member=effect["member"], symbol=sym), self.assertRaises(ValueError):

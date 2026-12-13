@@ -319,7 +319,8 @@ def run():
                 flags.append("-DDOTR_DREAMCAST_DECK_EDIT")
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
-        if args.practice_effect_assets and path.as_posix() in ("src/core/main.c", "src/battle/szeffect.c"):
+        if args.practice_effect_assets and path.as_posix() in (
+                "src/core/main.c", "src/battle/szeffect.c", "src/game/szgame.c"):
             from effects.practice_profile import RESIDENT_FLAGS
             flags.extend(RESIDENT_FLAGS)
         if args.vmu_file_picker and path.as_posix() in (

@@ -1,4 +1,4 @@
-"""SH-4 game mode-7 dispatcher with controlled display and model endpoints."""
+"""SH-4 Practice, deck and viewer dispatcher with controlled device endpoints."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +12,7 @@ import resident_data
 from effect_entries import image_reader
 
 
-def run(elf, compiler):
+def run(elf, compiler, effects):
     cc = shutil.which(compiler)
     prefix = cc[:-3]
     dest = ROOT / "build/dreamcast"
@@ -36,7 +36,7 @@ def run(elf, compiler):
         call([cc, "-ml", "-m4-single", "-O0", "-std=gnu17", "-ffreestanding",
               "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
               "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME", "-DDOTR_DREAMCAST_FIRST_PRACTICE",
-              "-DDOTR_DREAMCAST_DECK_EDIT",
+              "-DDOTR_DREAMCAST_DECK_EDIT", *effects,
               "-Iinclude", "-Isrc", "-c", src, "-o", obj])
         objects.append(obj)
     core = out / "path.o"
@@ -45,7 +45,7 @@ def run(elf, compiler):
     # Other game modes share the dispatch switch. A call outside the named
     # reset/device endpoints below must trip the test, never silently pass.
     harmless = set("""
-        dotr_practice_mode_active thd_pass SzDuel_InitMapColor SzDuel_InitFieldRate
+        thd_pass SzDuel_InitMapColor SzDuel_InitFieldRate
         SzView_SetRoll SzView_SetScreenDistance SzView_SetCamera SzView_RollCamera
         SzView_SetFogParamZ SzView_SetFogParamY SzView_SetStraightLight SzView_SetPointLight
         SzView_SetCP SzModel_SetDeform SzModel_SetDeformRatio SzModel_SetScale SzModel_SetRotC
@@ -74,4 +74,6 @@ def run(elf, compiler):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc")
+    from effects.practice_profile import RESIDENT_FLAGS
+    for flags in ((), RESIDENT_FLAGS):
+        run(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc", flags)
