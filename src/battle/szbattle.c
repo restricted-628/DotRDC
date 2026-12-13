@@ -550,6 +550,11 @@ s32 SzBattle_DrawStage_Pipe(s32 packet) {
     }
     return packet;
 }
+#else
+#include "dreamcast/battle_stage.h"
+#include <errno.h>
+#define DOTR_NATIVE_STAGE
+#endif
 
 typedef struct Vec3_001E55E0 {
     f32 x;
@@ -573,7 +578,11 @@ typedef struct Stage_001E55E0 {
 } Stage_001E55E0;
 
 /* Draws the battle stage for the field type of the battle square (wasteland, grass, sea or the normal stages). */
+#ifdef DOTR_NATIVE_STAGE
+static void advance_stage(void) {
+#else
 s32 lSzBattle_DrawStage_Pipe(s32 packet) {
+#endif
     extern Stage_001E55E0 battleStageParams[];
     extern Camera_001E55E0 D_002921F0;
     extern Vec3_001E55E0 D_00292280;
@@ -598,11 +607,15 @@ s32 lSzBattle_DrawStage_Pipe(s32 packet) {
     f32 scale;
     f32 u;
     f32 t;
+#ifndef DOTR_NATIVE_STAGE
     s32 i;
     s32 id;
+#endif
     s32 value;
+#ifndef DOTR_NATIVE_STAGE
     s32 id2;
     s32 j;
+#endif
 
     scale = (u8)SzEffect_GetBlackOutForBattle() / 128.0f;
     if (battleLoadedStage == 7) {
@@ -690,6 +703,11 @@ s32 lSzBattle_DrawStage_Pipe(s32 packet) {
     }
     SzEffect_SetIntensityOnly(2, scale);
     SzEffect_SetIntensityOnly(3, scale);
+#ifdef DOTR_NATIVE_STAGE
+}
+#include "native_stage.inc"
+#undef DOTR_NATIVE_STAGE
+#else
     for (i = 0; i < 12; i++) {
         id = i + 8;
         value = SzModel_GetModelNo(id) % 100;

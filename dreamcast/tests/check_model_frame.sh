@@ -19,6 +19,8 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -fno-strict-aliasing \
 "${cc%gcc}ld" -EL -r --gc-sections -u _SzModel_IsModelReady -u _SzModel_GetModelType \
     -u _dotr_szmodel_next_pending -u _dotr_szmodel_set_retained_motion -u _SzModel_Motion \
     -u _dotr_szmodel_advance_all -u _dotr_szmodel_clear_order_hints \
+    -u _SzModel_GetAnimFrameMax -u _SzModel_GetAnimFrame -u _SzModel_SetAnimFrame \
+    -u _SzModel_SetAnimSpeed -u _SzModel_GetAnimFrameParam -u _SzModel_SetAnimFrameParam \
     -u _SzModel_GetMaxOT -u _SzModel_SetMaxOT "$out/model.o" -o "$out/steps.o"
 "$cc" "$@" dreamcast/tests/model_frame.c "$out/load.o" "$out/steps.o" \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections -lc -lgcc -o "$out/guest.elf"

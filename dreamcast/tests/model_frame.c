@@ -104,10 +104,35 @@ static void motion(void) {
     CHECK(!SzModel_Motion(-1) && !SzModel_Motion(N) && !SzModel_Motion(12));
 }
 
+static void controls(void) {
+    /* Slot 1 has Compact frame counts only. Slot 2 has a legacy backing. */
+    for(int i=1; i<=2; ++i) {
+        Obj_0031ABB0 *obj=modelSlots[i];
+        obj->lv[0]=0;
+        obj->lv[1]=6;
+        CHECK(SzModel_GetAnimFrameMax(i,-1)==24 && SzModel_GetAnimFrameMax(i,6)==29);
+        CHECK(SzModel_SetAnimSpeed(i,1.5f) && *(float *)(slots[i]+0x198)==1.5f);
+        CHECK(SzModel_SetAnimFrame(i,45) && SzModel_GetAnimFrame(i)==24);
+        CHECK(SzModel_SetAnimFrame(i,0) && SzModel_GetAnimFrame(i)==1);
+        CHECK(SzModel_SetAnimFrameParam(i,1,27.5f) && SzModel_GetAnimFrameParam(i,1)==27.5f);
+        CHECK(!SzModel_SetAnimFrameParam(i,-1,5) && !SzModel_SetAnimFrameParam(i,4,5));
+        CHECK(SzModel_GetAnimFrame(i)==1);
+        for(int j=0; j<3; ++j) {
+            obj->lv[0]=j==0 ? -1 : j==1 ? 2 : 8;
+            CHECK(SzModel_GetAnimFrameMax(i,-1)==-1 && SzModel_GetAnimFrame(i)==-1);
+            CHECK(!SzModel_SetAnimFrame(i,5) && !SzModel_SetAnimSpeed(i,2));
+        }
+    }
+    modelSlots[1]->lv[0]=0;
+    CHECK(dotr_szmodel_set_retained_motion(1,NULL));
+    CHECK(!SzModel_SetAnimFrame(1,2) && SzModel_GetAnimFrameMax(1,-1)==-1);
+}
+
 __attribute__((noinline)) void model_frame_done(void) { __asm__ volatile(""); }
 int main(void) {
     bookings();
     motion();
+    controls();
     model_frame_done();
     return failures != 0;
 }

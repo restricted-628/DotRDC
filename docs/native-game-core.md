@@ -68,6 +68,10 @@ With Deck Edit selected, mode 15 uses the gallery renderer. `ShSlot_Act` handles
 
 Build `UI/SLOT.PVR` with `cook_deck_slot.py` from the original NTSC-U ISO or TEXETC.MRG. The five VQ views take 153,600 bytes. Load them directly into VRAM and check each digest before use. Visible cards share verified 18,432-byte rows from `DATA/PICTURE.VQ` across up to three banks. Only unreferenced rows can be replaced. Drain unfinished transfers and retire all sampled banks before releasing textures.
 
+## Full battle stages
+
+`dotr_battle_capture_stage` runs the original light, sound and animation updates once. Consume each placement immediately, including the water parts' temporary animation frames. Keep mirror and shadow requests in sequence. Replaying a submitted frame must not repeat this callback. Compact models use their admitted clip mask and frame counts for speed, frame, and maximum-frame access, without installing dummy MOT pointers.
+
 ## Campaign map
 
 `dotr_campaign_capture_map` visits the ground, castles, route markers and ship in the original order. Copy the optional XYZ and rotation values during each visit. The game still advances travel, requests the departure effect, records arrival and updates the leader. Capture once per game tick; a visitor failure is fatal to that capture. Replay retained data, never the state update.
@@ -80,6 +84,8 @@ Build `UI/SLOT.PVR` with `cook_deck_slot.py` from the original NTSC-U ISO or TEX
 - **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 
 ## Checks
+
+Run `sh dreamcast/tests/check_stage_capture.sh <NTSC-U ELF>` to compare all ten battle stage layouts and their draw-time changes with controlled model and sound endpoints. `KOS_BASE=<SDK> sh dreamcast/tests/check_model_frame.sh` checks the live animation APIs and frame advance on retained and original slots.
 
 Run `sh dreamcast/tests/check_duel_setup.sh <NTSC-U ELF>` for the 49 cursor positions, both saved profiles, map confirmation, editor controls and Trade state. Pass the SH compiler, KOS tree and generated headers after the ELF to `sh dreamcast/tests/check_builddeck.sh` for the retained gallery bank and PVR packet checks, including all 34 map selections, five editable slots and ten terrain types.
 

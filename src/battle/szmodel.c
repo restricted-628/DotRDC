@@ -6350,10 +6350,14 @@ s32 SzModel_SetAnimSpeedParam(s32 index, s32 which, f32 value) {
         return 0;
     }
     slot = obj->lv[which];
+#ifdef DOTR_DREAMCAST
+    if (!dotr_szmodel_clip_ready(obj, slot, dotr_szmodel_motion_mask(index, obj))) {
+#else
     if (slot < 0) {
         return 0;
     }
     if (obj->slots[slot] == NULL) {
+#endif
         return 0;
     }
     view->m[which][0] = value;
@@ -6388,10 +6392,14 @@ f32 SzModel_GetAnimFrameParam(s32 index, s32 which) {
         return -1.0f;
     }
     slot = obj->lv[which];
+#ifdef DOTR_DREAMCAST
+    if (!dotr_szmodel_clip_ready(obj, slot, dotr_szmodel_motion_mask(index, obj))) {
+#else
     if (slot < 0) {
         return -1.0f;
     }
     if (obj->slots[slot] == NULL) {
+#endif
         return -1.0f;
     }
     return view->m[which][0];
@@ -6422,11 +6430,17 @@ s32 SzModel_SetAnimFrameParam(s32 index, s32 which, f32 value) {
     if (obj == NULL) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    if ((unsigned)which >= 4) return 0;
+    slot = obj->lv[which];
+    if (!dotr_szmodel_clip_ready(obj, slot, dotr_szmodel_motion_mask(index, obj))) {
+#else
     slot = obj->lv[which];
     if (slot < 0) {
         return 0;
     }
     if (obj->slots[slot] == NULL) {
+#endif
         return 0;
     }
     maximum = (f32) (u32) obj->vals[slot] - 1.0f;
@@ -6458,7 +6472,11 @@ s32 SzModel_GetAnimFrameMax(s32 index, s32 anim) {
     if (obj == NULL) {
         return -1;
     }
+#ifdef DOTR_DREAMCAST
+    if (!dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
+#else
     if (obj->slots[anim] == NULL) {
+#endif
         return -1;
     }
     return obj->vals[anim] - 1;

@@ -71,7 +71,7 @@ for unit in src/battle/szbattle.c src/render/rhmodel.c src/game/szmsg.c \
 done
 "$nm" -g "$out"/szduel_*.o "$out"/taku_*.o "$out/tkcamp.o" "$out/szmsg.o" \
     "$out/sztext.o" "$out/szbattle.o" "$out/rhmodel.o" >"$out/menu-symbols"
-for sym in dotr_campaign_capture_map dotr_campaign_dialogue_capture dotr_campaign_window_emit \
+for sym in dotr_battle_capture_stage dotr_campaign_capture_map dotr_campaign_dialogue_capture dotr_campaign_window_emit \
     dotr_campaign_cinema_capture dotr_viewer_visit_scene dotr_duel_capture_units \
     dotr_native_deck_detail_pictures dotr_trade_prompts_capture dotr_duel_window_icon_capture \
     dotr_trade_capture dotr_editor_capture dotr_custom_capture \
