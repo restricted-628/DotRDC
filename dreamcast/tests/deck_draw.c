@@ -17,6 +17,18 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int)) {
     dotr_deck_frame_t f = *frame;
     dotr_deck_materials_t m;
     dotr_deck_materials(&m);
+    dotr_terrain_grid_t grid = {.width = {42,0,0,0,0,0,42}};
+    dotr_field_packet_buffer_t graph = {packets,415,0};
+    check(dotr_terrain_bars_append(&m,&grid,27,149,0xfffff8,&graph)==-ENOSPC && !graph.bytes);
+    graph.capacity++;
+    check(!dotr_terrain_bars_append(&m,&grid,27,149,0xfffff8,&graph) && graph.bytes==416);
+    const pvr_vertex_t *bars = (const pvr_vertex_t *)(packets+32);
+    check(!memcmp(packets,&m.solid,32) && bars[0].x==27 && bars[0].y==165);
+    check(bars[1].x==69 && bars[2].y==173 && bars[2].argb==0xff10e050u);
+    check(bars[5].flags==PVR_CMD_VERTEX_EOL && bars[6].y==261 && bars[6].argb==0xffff0000u);
+    check(bars[11].argb==0xff20c030u && bars[11].flags==PVR_CMD_VERTEX_EOL);
+    grid.width[9]=85;
+    check(dotr_terrain_bars_append(&m,&grid,27,149,0xfffff8,&graph)==-ERANGE && graph.bytes==416);
     dotr_duel_icon_materials_t windows;
     memset(&windows.images[0],6,32);
     memset(&windows.images[1],7,32);
@@ -295,6 +307,9 @@ void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int)) {
     dotr_field_packet_buffer_t ui={rows,sizeof(rows),0};
     unsigned before=palette_writes;
     check(!dotr_gallery_bank_capture(&bank,8,&media,7,0));
+    check(bank.view.trade.lists[0].rows[4].card==37 &&
+          bank.view.trade.lists[1].rows[4].card==71 &&
+          bank.view.trade.lists[1].rows[4].offered==2);
     check(!dotr_gallery_bank_activate(&bank) && palette_writes==before);
     check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes);
     size_t left=ui.bytes;

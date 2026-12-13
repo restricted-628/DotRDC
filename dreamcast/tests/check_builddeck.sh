@@ -100,8 +100,8 @@ PY
             -c "$f" -o "$out/$(basename "$(dirname "$f")")-$(basename "$f").o"
     done
     set -- "$@" -DDECK_DRAW_CHECK
-    expected=8500
-    if test -n "$headers"; then expected=19695; fi
+    expected=8514
+    if test -n "$headers"; then expected=19710; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput,--wrap=dotr_picture_read \

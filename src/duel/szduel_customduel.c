@@ -2,6 +2,7 @@
 
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "terrain_grid.h"
 /* Numeric names in the recovered menus are aliases, not alternate ABIs:
  * in particular the frame/portrait depth and ratio-draw coordinates are
  * 64-bit parameters. Always let the named callee's prototype place them. */
@@ -322,6 +323,56 @@ struct DotrCustomProcSave {
     unsigned char pad[0xfea3];
     unsigned char map[5][7][7];
 };
+#ifdef DOTR_DREAMCAST
+int dotr_custom_capture(dotr_custom_frame_t *out) {
+    extern u8 gSzDuel_MapData[][7][7];
+    if (!out) return -EINVAL;
+    const struct DotrCustomProc *c = DOTR_CUSTOM_PROC;
+    dotr_custom_frame_t frame = {.opponent = c->mode, .yes = c->yes != 0};
+    for (unsigned i = 0; i < 2; ++i) {
+        frame.players[i] = (dotr_setup_player_t){
+            .cursor = c->cur[i], .menu = c->menu[i], .deck = c->deck[i],
+            .charge = SzDuel_GetSummonCharge(i), .pending_charge = c->charge[i],
+            .life = SzDuel_GetLP(i), .pending_life = c->lp[i],
+            .leader_ability = c->fa[i], .pending_ability = c->f8[i],
+            .show_cards = c->fe[i], .pending_cards = c->fc[i]
+        };
+        frame.choose_map |= (c->menu[i] & 0xf0) == 0x40;
+        frame.exit |= (c->menu[i] & 0xf0) == 0x30;
+        if (c->menu[i] == 0x17 && (!i || !c->mode)) {
+            frame.edit_map = true;
+            frame.editor_side = i;
+        }
+    }
+    /* The shared board selector takes precedence over both player menus. */
+    if (frame.choose_map) frame.edit_map = false;
+    if (frame.choose_map || frame.edit_map) {
+        unsigned count = frame.choose_map ? c->count : c->maps;
+        unsigned first = frame.choose_map ? c->last : c->map;
+        if (!count || count > (frame.choose_map ? 34u : 5u) || first >= count)
+            return -ERANGE;
+        for (unsigned i = 0; i < 5; ++i) {
+            unsigned index = (first + i) % count;
+            unsigned key = frame.choose_map ? c->list[index] : (frame.editor_side << 8) | index;
+            if (key >= 0x218 || ((key >> 8) < 2 && (key & 255) >= 5))
+                return -ERANGE;
+            frame.choices[i] = key;
+        }
+        unsigned owner = frame.choices[2] >> 8, index = frame.choices[2] & 255;
+        const u8 *cells;
+        if (owner == 2) cells = &gSzDuel_MapData[index + 22][0][0];
+        else {
+            const struct DotrCustomProcSave *save = SzData_GetData(owner);
+            if (!save) return -ENOENT;
+            cells = &save->map[index][0][0];
+        }
+        int rc = terrain_grid(&frame.preview, cells);
+        if (rc) return rc;
+    }
+    *out = frame;
+    return 0;
+}
+#endif
 extern unsigned char D_002BEAC0_1c6170[2][2][5];
 CUSTOM_EE(extern void func_00215920_b(int side, int deck);)
 CUSTOM_EE(extern void func_002029B0_b(int a, int b);)

@@ -2,6 +2,7 @@
 #define DOTR_DECK_DRAW_H
 
 #include "dreamcast/deck_frame.h"
+#include "dreamcast/duel_setup.h"
 #include "duel_window_icon.h"
 #include "deck_content.h"
 #include "retained_field.h"
@@ -11,6 +12,12 @@ typedef struct {
 } dotr_deck_materials_t;
 
 void dotr_deck_materials(dotr_deck_materials_t *out);
+
+/* First bar origin in game coordinates (before the 16-line display inset).
+ * Windows, field icons and cursor belong to the surrounding screen. */
+int dotr_terrain_bars_append(const dotr_deck_materials_t *materials,
+                             const dotr_terrain_grid_t *grid, int x, int y,
+                             uint32_t depth, dotr_field_packet_buffer_t *ordered);
 
 /* Offscreen row, before the flying card's single composite fade. */
 int dotr_deck_ghost_row(const dotr_deck_materials_t *materials,

@@ -840,6 +840,48 @@ int dotr_trade_prompts_capture(dotr_trade_prompts_t *out) {
     return 0;
 }
 
+int dotr_trade_capture(dotr_trade_frame_t *out) {
+    if (!out) return -EINVAL;
+    const DuelState *d = &duelState.s;
+    dotr_trade_frame_t f = {0};
+    int status = dotr_trade_prompts_capture(&f.prompts);
+    if (status) return status;
+    const u8 *picked[2];
+    __builtin_memcpy(picked, duelState.b + 0x6e0, sizeof(picked));
+    for (unsigned side = 0; side < 2; ++side) {
+        dotr_trade_list_t *list = &f.lists[side];
+        const u16 *ids = side ? d->deckList : d->trunkList;
+        unsigned mode = d->pstate[side], slide = side ? d->scrollTo : d->scroll;
+        if (slide > 320) return -ERANGE;
+        list->first = side ? d->deckTop : d->trunkTop;
+        list->count = side ? d->deckCount : d->trunkCount;
+        list->detail_x = side ? -(int)slide : (int)slide;
+        list->detail_alpha = slide * 64 / 320;
+        list->ready = mode == 4 || mode == 6 || mode == 7;
+        f.exit |= mode == 5;
+        f.confirm |= mode == 6;
+        f.notice |= mode == 8;
+        __builtin_memcpy(list->sort, side ? d->sort2 : d->sort, sizeof(list->sort));
+        unsigned source = side ^ (f.prompts.ports[side].group == 2);
+        for (unsigned i = 0; i < 5; ++i) {
+            dotr_trade_row_t *row = &list->rows[i];
+            unsigned id = list->count ? ids[list->first + i] : 999;
+            row->card = id;
+            if (id == 999) continue;
+            if (id >= 854 || !picked[source]) return -EBADMSG;
+            row->offered = picked[source][id];
+            int available = SzData_GetBagCount(side, id, 3);
+            row->available = available < 0 ? 0 : available;
+            row->full = SzData_GetBagCount(side, id, -1) >= 9;
+            row->is_new = SzData_IsBagNew(side, id) != 0;
+            row->rank = SzData_GetRank(side, id);
+        }
+    }
+    f.selection = d->sel != 0;
+    *out = f;
+    return 0;
+}
+
 static u16 trade_detail_card(const State_001C35A0 *state, unsigned side) {
     return side ? state->values1[state->index1 + state->selection1]
                 : state->values0[state->index0 + state->selection0];
@@ -848,10 +890,15 @@ static u16 trade_detail_card(const State_001C35A0 *state, unsigned side) {
 unsigned dotr_native_trade_detail_pictures(dotr_native_picture_t pictures[2]) {
     const State_001C35A0 *state = (const State_001C35A0 *)duelState.b;
     unsigned sides = 0;
-    if(state->amount0 && dotr_native_basic_detail_picture(
+    if (!pictures) return 0;
+    if(state->amount0 > 0 && state->amount0 <= 320 && duelState.s.trunkCount &&
+       state->values0 && state->selection0 < 5 && state->index0 <= 849 &&
+       trade_detail_card(state, 0) < 854 && dotr_native_basic_detail_picture(
         trade_detail_card(state, 0), state->amount0, 0, &pictures[0]))
         sides |= 1u;
-    if(state->amount1 && dotr_native_basic_detail_picture(
+    if(state->amount1 > 0 && state->amount1 <= 320 && duelState.s.deckCount &&
+       state->values1 && state->selection1 < 5 && state->index1 <= 849 &&
+       trade_detail_card(state, 1) < 854 && dotr_native_basic_detail_picture(
         trade_detail_card(state, 1), -state->amount1, 1, &pictures[1]))
         sides |= 2u;
     return sides;

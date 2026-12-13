@@ -7,6 +7,7 @@
 #include "dreamcast/duel_leader_base.h"
 #include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/maple_controls.h"
+#include "terrain_grid.h"
 #include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
 #define ACT_EE_DECL(...)
@@ -381,6 +382,11 @@ void SzDuel_ActMapEdit(void) {
         --*(u8 *)(CUSTOM_DUEL_ADDR+0x91);
     }
     if (SzPad_Check(0, 0, 0x8C0) != 0) {
+#ifdef DOTR_DREAMCAST
+        /* No saved board is addressable without a valid editor list. */
+        if (!dotr_custom_duel[0x8d] || dotr_custom_duel[0x8d] > 5)
+            return;
+#endif
         rowStart = (u8 *)SzData_GetData(0) +
             ((*(u8 *)(CUSTOM_DUEL_ADDR+0x8C) + 2) % *(u8 *)(CUSTOM_DUEL_ADDR+0x8D)) * 49;
         row = 0;
@@ -460,6 +466,36 @@ void SzDuel_ActMapEdit(void) {
     }
 }
 #pragma conditional_move reset
+
+#ifdef DOTR_DREAMCAST
+int dotr_editor_capture(dotr_editor_frame_t *out) {
+    extern u32 editor_color __asm__("_D_002914D0");
+    if (!out) return -EINVAL;
+    dotr_editor_frame_t frame = {.x = dotr_custom_duel[0x8f], .y = dotr_custom_duel[0x90]};
+    if (frame.x >= 7 || frame.y >= 7) return -ERANGE;
+    u8 fields[49];
+    for (unsigned i = 0; i < 49; ++i) fields[i] = boardSquares[i/7][i%7].field;
+    int rc = terrain_grid(&frame.grid, fields);
+    if (rc) return rc;
+    frame.selected = fields[7 * frame.y + frame.x];
+    Bgra color;
+    __builtin_memcpy(&color, &editor_color, sizeof(color));
+    color.a = (duelState.s.wave1 >> 8) + 0x40;
+    SzDuel_InitMapColor2(0, 0, 0, 0);
+    for (unsigned i = 0; i < 7; ++i) {
+        SzDuel_SetMapColor2(i, frame.y, 1, (s32)&color, 0, 0);
+        if (i != frame.y) SzDuel_SetMapColor2(frame.x, i, 1, (s32)&color, 0, 0);
+    }
+    for (unsigned i = 0; i < 49; ++i) {
+        MapInfo *cell = &boardSquares[i/7][i%7];
+        SzDuel_CalcMapColor(i%7, i/7);
+        __builtin_memcpy(frame.highlight_bgra[i], &cell->Highlight, sizeof(Bgra));
+    }
+    SzDuel_SetWindowDefPrioZ(0xfffff8);
+    *out = frame;
+    return 0;
+}
+#endif
 
 #if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the map editor. */

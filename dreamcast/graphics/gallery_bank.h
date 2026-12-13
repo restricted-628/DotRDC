@@ -34,7 +34,7 @@ typedef struct {
     uint8_t tile[DOTR_DECK_GHOSTS];
     union {
         dotr_deck_frame_t deck;
-        dotr_trade_prompts_t trade;
+        dotr_trade_frame_t trade;
     } view;
     unsigned mode;
 } dotr_gallery_bank_t;

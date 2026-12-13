@@ -1,0 +1,38 @@
+#ifndef DOTR_DUEL_SETUP_H
+#define DOTR_DUEL_SETUP_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Both custom previews and the editor use the same ten terrain rows.
+ * The middle of five choices is selected. Map keys are owner:index,
+ * with owner 2 for the 24 built-in boards. No save pointers escape. */
+typedef struct {
+    uint8_t field[49], count[10], width[10];
+} dotr_terrain_grid_t;
+
+typedef struct {
+    uint8_t cursor, menu, deck, charge, pending_charge;
+    uint16_t life, pending_life;
+    bool leader_ability, pending_ability, show_cards, pending_cards;
+} dotr_setup_player_t;
+
+typedef struct {
+    dotr_setup_player_t players[2];
+    uint8_t opponent, editor_side;
+    bool choose_map, edit_map, exit, yes;
+    uint16_t choices[5];
+    dotr_terrain_grid_t preview;
+} dotr_custom_frame_t;
+
+typedef struct {
+    dotr_terrain_grid_t grid;
+    uint8_t x, y, selected;
+    uint8_t highlight_bgra[49][4];
+} dotr_editor_frame_t;
+
+int dotr_custom_capture(dotr_custom_frame_t *out);
+/* Updates the original pulse once. Reuse the snapshot on redraw. */
+int dotr_editor_capture(dotr_editor_frame_t *out);
+
+#endif

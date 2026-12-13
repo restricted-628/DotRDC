@@ -240,7 +240,7 @@ static int capture_bank(dotr_gallery_bank_t *bank, unsigned mode,
                                             indexed ? NULL : bank->media.materials->portrait_rows);
         }
     } else {
-        status=dotr_trade_prompts_capture(&bank->view.trade);
+        status=dotr_trade_capture(&bank->view.trade);
     }
     if(status) {
         int release=dotr_gallery_bank_retire(bank);
@@ -312,7 +312,7 @@ int dotr_gallery_bank_controls(const dotr_gallery_bank_t *bank, unsigned port,
                                dotr_field_packet_buffer_t *ui) {
     if(!bank || !ui || !bank->owner) return -EINVAL;
     if(bank->mode==8)
-        return dotr_trade_prompts_append(bank->media.materials,&bank->view.trade,port,
+        return dotr_trade_prompts_append(bank->media.materials,&bank->view.trade.prompts,port,
                                           ui->packets,ui->capacity,&ui->bytes);
     if(bank->mode!=6 || port) return -EINVAL;
     if(bank->view.deck.mode>=7) return layer(bank,DOTR_DECK_DIALOG,ui);

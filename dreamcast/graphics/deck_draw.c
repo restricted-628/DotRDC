@@ -61,6 +61,42 @@ int dotr_deck_base_append(const dotr_deck_materials_t *m, const dotr_deck_frame_
     return valid(m,f,b) ? gradient(m,b,f->depth,0,0,2,true) : -EINVAL;
 }
 
+int dotr_terrain_bars_append(const dotr_deck_materials_t *m,
+                             const dotr_terrain_grid_t *grid, int x, int y,
+                             uint32_t depth, dotr_field_packet_buffer_t *b) {
+    extern const uint8_t fieldColors[];
+    if (!m || !grid || depth > 0xffffffu || !b || !b->packets ||
+        b->bytes > b->capacity || (((uintptr_t)b->packets | b->bytes) & 31u))
+        return -EINVAL;
+    unsigned bars = 0;
+    for (unsigned i = 0; i < 10; ++i) {
+        if (grid->width[i] > 84) return -ERANGE;
+        bars += grid->width[i] != 0;
+    }
+    if (!bars) return 0;
+    size_t bytes = sizeof(m->solid) + bars * 6 * sizeof(pvr_vertex_t);
+    if (bytes > b->capacity - b->bytes) return -ENOSPC;
+    uint8_t *dst = (uint8_t *)b->packets + b->bytes;
+    memcpy(dst, &m->solid, sizeof(m->solid));
+    pvr_vertex_t *v = (pvr_vertex_t *)(dst + sizeof(m->solid));
+    for (unsigned i = 0; i < 10; ++i) {
+        if (!grid->width[i]) continue;
+        /* One strip per row. The lower edge isn't always the top colour. */
+        for (unsigned j = 0; j < 6; ++j) {
+            const uint8_t *p = fieldColors + 12*i + 4*(j/2);
+            *v++ = (pvr_vertex_t){
+                .flags = j == 5 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+                .x = (float)x + ((j&1) ? grid->width[i] : 0),
+                .y = (float)y + 16 + i*16 + (j/2)*8,
+                .z = (depth+1)*0x1p-24f,
+                .argb = 0xff000000u | (p[2]<<16) | (p[1]<<8) | p[0],
+            };
+        }
+    }
+    b->bytes += bytes;
+    return 0;
+}
+
 static bool visible(int x) {
     return x > -ROW_WIDTH && x < 640;
 }

@@ -248,6 +248,13 @@ int main(void) {
 #ifdef DECK_CONTENT_CHECK
     DuelState *d=&duelState.s;
     static u16 lists[2][854];
+    static u8 offers[2][854];
+    u8 *picked[2]={offers[0],offers[1]};
+    __builtin_memcpy(duelState.b+0x6e0,picked,sizeof(picked));
+    lists[0][853]=37;
+    lists[1][853]=71;
+    offers[1][71]=2;
+    d->scroll=d->scrollTo=0;
     d->trunkList=lists[0];
     d->deckList=lists[1];
     d->trunkCount=d->deckCount=854;

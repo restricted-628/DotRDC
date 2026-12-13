@@ -74,6 +74,7 @@ done
 for sym in dotr_campaign_capture_map dotr_campaign_dialogue_capture dotr_campaign_window_emit \
     dotr_campaign_cinema_capture dotr_viewer_visit_scene dotr_duel_capture_units \
     dotr_native_deck_detail_pictures dotr_trade_prompts_capture dotr_duel_window_icon_capture \
+    dotr_trade_capture dotr_editor_capture dotr_custom_capture \
     SzDuel_ActMapEdit SzDuel_ActCustomDuel SzDuel_ActTrade SzMsg_Initialize SzText_FreeRequest; do
     grep -q " T _${sym}$" "$out/menu-symbols"
 done

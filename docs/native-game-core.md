@@ -42,6 +42,12 @@ The native opening captures stone transforms and animated face parts without iss
 
 The practice board, wall, cursor, leader-base, card, panel and join layers use retained captures. The old stage, card-session, dialog and join dispatchers are comparison-only. Native card setup resets the draw priority and clears only bit 5 of the card state byte. The campaign starter records its three cards before advancing the slide; the native build does not open a card render target.
 
+## Trade and duel setup (modes 8, 9, 13)
+
+The gallery bank snapshots both Trade lists, offer counts, slides, dialog state and Maple prompts before either player can resort the live rows. Custom Duel copies the centered selection and preview from the 24 built-in and up to ten saved maps. Map Edit applies the cursor cross and advances its highlights once at capture; reuse that snapshot on retry. Both map views count the terrain in one pass. The PVR graph uses one header and a six-vertex strip per nonempty row.
+
+These are inputs and drawing routines, not installed mode renderers. The deck world accepts mode 6 only. Trade still needs both panel and card-detail layers composed with the dialogs. Custom Duel and Map Edit need their window owners, preview and board presentation before selection.
+
 ## Slot machine (mode 15)
 
 `ShSlot_Act` still handles input. Call `dotr_slot_capture` once at the authored draw point; it advances the reels, checks lines, snapshots lamps before decay, dispatches rewards and ticks flares. Reuse the returned frame on retries. It contains card IDs and clipped texture rows, not borrowed image pointers. A mode-15 renderer and texture owner are still needed before enabling presentation.
@@ -58,6 +64,8 @@ The practice board, wall, cursor, leader-base, card, panel and join layers use r
 - **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 
 ## Checks
+
+Run `sh dreamcast/tests/check_duel_setup.sh <NTSC-U ELF>` for the 49 cursor positions, both saved profiles, built-in maps and Trade state. Pass the SH compiler, KOS tree and generated headers after the ELF to `sh dreamcast/tests/check_builddeck.sh` for the retained gallery bank and PVR packet checks.
 
 Run `python3 -B dreamcast/tests/check_model_spans.py <NTSC-U ISO>` for the 297 scene/leader and 683 monster members. Run `sh dreamcast/tests/check_model_startup.sh <NTSC-U ELF> sh-elf-gcc '' <NTSC-U ISO>` for the real merged pair, load requests and motion callbacks under SH simulation.
 
