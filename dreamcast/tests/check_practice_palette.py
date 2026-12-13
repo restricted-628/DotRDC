@@ -108,7 +108,7 @@ def check_starters(practice, generated, base):
     """Independently sample the two atlas rectangles, not the cooker's runs."""
     data = (generated / "files/UI/PRACPAL.PVR").read_bytes()
     original = (base / "files/UI/PRACPAL.PVR").read_bytes()
-    assert data[:len(original)] == original and len(data) == len(original) + 131072
+    assert data[:len(original)] == original and len(data) == len(original) + 131072 + 163840
     text = (generated / "practice_actor_plan.inc").read_text()
     extents = list(EXTENT.finditer(text.split("dotr_actor_extents[] = {")[1].split("};")[0]))
     pairs = (generated / "practice_palette.inc").read_text().split("actor_pairs[] = {")[1].split("};")[0]
@@ -141,6 +141,60 @@ def check_starters(practice, generated, base):
                     src = at(x-dx+sx, y-dy+sy) if dx <= x < dx+w and dy <= y < dy+h else dst
                     assert pair[32768+dst:32770+dst] == source[src:src+2]
     print("PASS: unchanged Practice prefix; 2 direct starter pairs, 32768 alternate texels")
+    check_atlases(practice, data, text, extents, len(original) + 131072)
+
+
+def check_atlases(practice, data, text, extents, start):
+    """Compare all guarded texels with full source-space rectangle copies."""
+    def at(x, y, side):
+        block = (x//side + y//side) * side * side
+        return block + sum(((y & (1<<b)) | ((x & (1<<b)) << 1)) << b
+                           for b in range(side.bit_length()-1))
+
+    checked = 0
+    with (practice / "files/DATA/MONSTER.AFS").open("rb") as stream:
+        for physical, surface, side in ((510,1,128), (622,5,256)):
+            block = text.split(f".physical_id = {physical},")[1].split(".surface = {")[1]
+            surfaces = re.findall(r"\{(\d+), (\d+), (\d+)\}", block.split("\n        },")[0])
+            ordinal, width, height = map(int, surfaces[surface])
+            stream.seek(int(extents[ordinal][1]))
+            raw = struct.unpack(f"<{width*height}H", stream.read(2*width*height))
+            source = [[raw[at(x,y,min(width,height))] for x in range(width)] for y in range(height)]
+            size = 2*side*side
+            payload = data[start:start+size]
+            descriptor = text.split(f"atlas_{physical} = {{",1)[1].split("};",1)[0]
+            assert f".offset = {start}, .logical_bytes = {size}" in descriptor
+            assert sha256(payload).digest() == bytes(int(v,16) for v in re.findall(r"0x(..)", descriptor))
+            start += size
+            image = struct.unpack(f"<{side*side}H",payload)
+            views = text.split(f"atlas_views_{physical}[] = {{")[1].split("};")[0]
+            rows = [tuple(map(int,re.findall(r"-?\d+", r))) for r in views.splitlines() if r.strip()]
+            if physical == 510:
+                origins = [(64,0),(32,0),(0,0)] + [(16*i,32) for i in range(8)] + [(64,16)]
+            else:
+                origins = [(x,y) for y in (0,80) for x in range(0,256,32)]
+            assert [r[:2] for r in rows] == origins
+            for sx, sy, dx, dy, du, dv, flip in rows:
+                if physical == 622:
+                    w,h,xs,ys = 32,80,range(32),range(-1,80)
+                    assert (dx,dy) == (0,0)
+                elif sy == 32:
+                    w,h,xs,ys = 16,32,range(-1,17),range(31,64)
+                    assert (dx,dy) == (0,32)
+                else:
+                    w,h,xs,ys = 32,12,range(68,128),range(-1,32)
+                    assert (dx,dy) == (64,0)
+                reference = [line[:] for line in source]
+                for n in range(h):
+                    reference[dy+n][dx:dx+w] = source[sy+n][sx:sx+w]
+                for y in ys:
+                    for x in xs:
+                        u,v = (y,x) if flip else (x,y)
+                        assert 0 <= u+du < side and 0 <= v+dv < side
+                        assert image[at(u+du,v+dv,side)] == reference[max(y,0)][max(x,0)]
+                        checked += 1
+    assert start == len(data)
+    print(f"PASS: 2 immutable atlases, 28 views, {checked} guarded texels")
 
 
 if __name__ == "__main__":

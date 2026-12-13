@@ -7,6 +7,7 @@ import struct
 from cook_practice import ELF, MONSTER, convert
 from cook_practice_actor_plan import BODY, animation_lines, animation_plan, extent_lines, plan_lines
 from cook_practice_palette import cook
+import cook_actor_atlas
 from monster_inventory import Iso, digest, extent, image_reader
 from prepare_field_bounds import node_spheres, sphere_initializer
 from storage.tools.bind_afs_recipes import EXTENT
@@ -15,7 +16,7 @@ BASE = "ec7634beeb9ab85a25c1c3ae9e869a9d63d0e641595489e35126baad8a47d4bb"
 ARCHIVE = "ef9f5bd6b840f8a633473e4b157d7217762b089e0e010d22162d80b96a28235c"
 # Physical ordinals, NOT XAX card numbers. Other starters require additional
 # animation, texture formats or ordered blend support.
-STARTERS = (34, 86, 132, 136, 223, 266, 291, 392, 458)
+STARTERS = (34, 86, 132, 136, 223, 266, 291, 392, 458, 510, 622)
 
 
 class References:
@@ -71,6 +72,7 @@ def generate(disc, package, base, output, hud):
     catalog = dict(members(package))
     added, actors, bounds = [], [], []
     pairs = []
+    atlases = {}
 
     def record(ref):
         key = ref["sha256"], ref["bytes"]
@@ -107,6 +109,10 @@ def generate(disc, package, base, output, hud):
             ordinal = record(surface["payload"])
             surfaces.append((ordinal, width, height))
             if surface["motion"]:
+                if physical in (510, 622) and animation is None:
+                    animation = cook_actor_atlas.bake(physical, model, surface)
+                    atlases[physical] = (i, animation)
+                    continue
                 if animation or physical not in (291, 392):
                     raise ValueError(f"unsupported texture motion: {physical}/{i}")
                 animation = animation_plan(lambda ref: ref["data"], row, surface, disc)
@@ -125,11 +131,15 @@ def generate(disc, package, base, output, hud):
         bounds.extend(f"        {sphere_initializer(s)}," for s in spheres)
         bounds.extend(["    },", "};"])
         actors.append((row, body, clips, surfaces, animation))
-    if len(pairs) != 2:
+    if len(pairs) != 2 or len(atlases) != 2:
         raise ValueError("missing starter animation")
-    cook(base, package, hud, output.parent, extra_pairs=pairs)
+    cook(base, package, hud, output.parent, extra_pairs=pairs,
+         atlases=[atlas for _, atlas in atlases.values()])
+    for tag, (index, atlas) in atlases.items():
+        bounds.extend(cook_actor_atlas.declarations(tag, index, atlas))
+    simple = [a for a in actors if a[0]["physical_id"] not in atlases]
     output.write_text("\n".join([before.rstrip(), f"#define DOTR_STARTER_ACTORS {len(actors)}",
-                                 *bounds, *animation_lines(actors, include_runs=False),
+                                 *bounds, *animation_lines(simple, include_runs=False),
                                  "static const dotr_model_extent_t dotr_actor_extents[] = {" + ranges,
                                  *extent_lines(added), "};" + plans, *plan_lines(actors), "};" + end]))
 

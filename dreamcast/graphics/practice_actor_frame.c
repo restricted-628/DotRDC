@@ -1,4 +1,5 @@
 #include "practice_actor_frame.h"
+#include "practice_actor_atlas.h"
 
 #include <errno.h>
 #include <string.h>
@@ -62,13 +63,15 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     if(result < 0 || model.lighting.suppress_base_draw)
         return result;
 
-    if(assets->plan->animation) {
+    uint8_t views[2];
+    const dotr_actor_texture_plan_t *texture = assets->plan->animation;
+    if(texture) {
         const unsigned clip = (unsigned)SzModel_GetAnim(slot);
         const float motion_frame = model.motion.kind == DOTR_MODEL_REST ? -1.0f : model.motion.time[0];
         const bool paused_or_stoned = SzModel_GetPauseFlag(slot) || SzModel_GetStoneFlag(slot);
         bool animated;
         result = dotr_practice_actor_slot_texture_draw(owner, frame->lease[i], clip,
-            (uint32_t)func_001A23B0(motion_frame), paused_or_stoned, &animated);
+            (uint32_t)func_001A23B0(motion_frame), paused_or_stoned, &animated, views);
         if(result < 0)
             return result;
         if(animated) {
@@ -79,6 +82,8 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;
+    dotr_field_packet_buffer_t *target = &capture->opaque;
+    dotr_field_packet_buffer_t *cutout = &capture->cutout;
     if(filtered(&filter)) {
         if(draw->has_cutout)
             return -ENOTSUP;
@@ -90,15 +95,23 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         layer->filter = filter;
         layer->depth = flags & 0x7fffffffu;
         memcpy(layer->fog_rgba, light->fog_rgba, sizeof(layer->fog_rgba));
-        return dotr_practice_opaque_append_split(&model, capture->view, position, rotation,
-            capture->work, 16.0f, &layer->coverage, NULL);
-    }
-
-    if((light->depth_fog || light->height_fog) &&
-       memcmp(capture->scene_fog, light->fog_rgba, 3))
+        target = &layer->coverage;
+        cutout = NULL;
+    } else if((light->depth_fog || light->height_fog) &&
+              memcmp(capture->scene_fog, light->fog_rgba, 3))
         return -ENOTSUP;
+    if(texture && texture->atlas) {
+        if(draw->has_cutout || draw->animated_cells)
+            return -ENOTSUP;
+        result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+        if(result <= 0)
+            return result;
+        return dotr_actor_atlas_emit(texture->atlas, views, &assets->plan->surface[texture->surface],
+            &draw->mesh, capture->work->project.vertices, capture->work->project.accepted,
+            draw->materials, 16.0f, target);
+    }
     return dotr_practice_opaque_append_split(&model, capture->view, position, rotation,
-        capture->work, 16.0f, &capture->opaque, &capture->cutout);
+        capture->work, 16.0f, target, cutout);
 }
 
 static bool buffers_disjoint(const dotr_field_packet_buffer_t *opaque,

@@ -51,10 +51,10 @@ const struct dotr_practice_actor_mesh *dotr_practice_actor_slot_mesh(const dotr_
                                                                      uint32_t lease);
 
 /* Advance the original texture track once for the source draw and select
- * the held base or animated mesh. Do not call during render-ticket retries.
- * Both prepared addresses are immutable for the duration of the lease. */
+ * the held base, animated mesh or per-region atlas views. Do not call
+ * during render-ticket retries. All textures remain immutable. */
 int dotr_practice_actor_slot_texture_draw(dotr_practice_actor_slot_t *owner, uint32_t lease,
-    unsigned animation, uint32_t frame, bool paused_or_stoned, bool *animated);
+    unsigned animation, uint32_t frame, bool paused_or_stoned, bool *animated, uint8_t views[2]);
 
 /* A captured frame releases only after every bank replay has retired. */
 int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *owner, uint32_t lease);

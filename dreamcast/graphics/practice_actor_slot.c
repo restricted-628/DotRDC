@@ -20,6 +20,7 @@ typedef struct actor_texture {
     pvr_txr_surface_t surface;
     const dotr_indexed_actor_t *indexed;
     const dotr_actor_pair_t *pair;
+    const dotr_actor_atlas_t *atlas;
     struct actor_texture *next;
     dotr_model_verify_t verify;
     uint32_t medium;
@@ -168,11 +169,12 @@ static int release_reader(actor_state_t *state) {
 }
 
 static actor_texture_t *find_texture(const actor_state_t *state, const dotr_actor_surface_extent_t *asset,
-                                     const dotr_indexed_actor_t *indexed, const dotr_actor_pair_t *pair) {
+                                     const dotr_indexed_actor_t *indexed, const dotr_actor_pair_t *pair,
+                                     const dotr_actor_atlas_t *atlas) {
     for(actor_texture_t *entry = resident_textures; entry; entry = entry->next) {
         if(entry->medium == state->medium && entry->verify == state->verify &&
            entry->extent == asset->extent && entry->indexed == indexed && entry->pair == pair &&
-           entry->surface.width == asset->width && entry->surface.height == asset->height)
+           entry->atlas == atlas && entry->surface.width == asset->width && entry->surface.height == asset->height)
             return entry;
     }
     return NULL;
@@ -218,25 +220,35 @@ static int allocate_pair(actor_pair_texture_t *pair, const dotr_actor_surface_ex
 }
 
 static int load_texture(actor_state_t *state, unsigned index, const dotr_model_extent_t *extent) {
-    const dotr_actor_surface_extent_t *asset = &state->view.plan->surface[index];
+    dotr_actor_surface_extent_t layout = state->view.plan->surface[index];
+    const dotr_actor_surface_extent_t *asset = &layout;
     const dotr_actor_texture_plan_t *motion = state->view.plan->animation;
     const dotr_practice_palette_t *profile = state->palette;
     const dotr_indexed_actor_t *indexed = NULL;
     const dotr_actor_pair_t *pair = NULL;
+    const dotr_actor_atlas_t *atlas = NULL;
     if(motion && index == motion->surface) {
-        for(size_t i = 0; profile && i < profile->pair_count; ++i) {
+        if(!profile)
+            return -ENODATA;
+        atlas = motion->atlas;
+        for(size_t i = 0; !atlas && i < profile->pair_count; ++i) {
             if(profile->pairs[i].extent == asset->extent) {
                 pair = &profile->pairs[i];
                 break;
             }
         }
-        if(!pair)
+        if(!pair && !atlas)
             return -ENODATA;
-        extent = &pair->images;
+        if(atlas)
+            layout.width = layout.height = atlas->side;
+        extent = atlas ? &atlas->image : &pair->images;
         if(!state->animation) {
             state->animation = calloc(1, sizeof(*state->animation));
             if(!state->animation)
                 return -ENOMEM;
+            if(atlas)
+                for(unsigned t = 0; t < motion->track_count; ++t)
+                    state->animation->cursors[t].direction = motion->tracks[t].kind == 3;
         }
     } else {
         for(size_t i = 0; profile && i < profile->count; ++i) {
@@ -248,7 +260,7 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         }
     }
     if(!state->pending_texture) {
-        actor_texture_t *shared = find_texture(state, asset, indexed, pair);
+        actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas);
         if(shared) {
             bind_texture(state, index, shared);
             ++state->member;
@@ -263,6 +275,7 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         entry->extent = asset->extent;
         entry->indexed = indexed;
         entry->pair = pair;
+        entry->atlas = atlas;
         if(pair) {
             const int status = allocate_pair((actor_pair_texture_t *)entry, asset);
             if(status < 0)
@@ -279,7 +292,7 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
     actor_texture_t *entry = state->pending_texture;
     if(!state->direct.request) {
         /* For pairs, DMA owns both views until the combined digest matches. */
-        const bool packed = pair || indexed;
+        const bool packed = pair || indexed || atlas;
         const int status = dotr_ready_texture_begin(&state->direct,
             packed ? "/cd/" DOTR_PRACTICE_PALETTE_PATH : "/cd/DATA/MONSTER.AFS",
             packed ? profile->pack_bytes : dotr_actor_asset_bytes, extent,
@@ -290,7 +303,7 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
     const int status = dotr_ready_texture_poll(&state->direct, extent);
     if(status < 0)
         return status;
-    actor_texture_t *shared = find_texture(state, asset, indexed, pair);
+    actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas);
     if(shared) {
         free_texture(entry);
         entry = shared;
@@ -354,7 +367,7 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
         const pvr_chunk_texture_table_t textures = {state->bindings, state->view.plan->surface_count};
         if(pvr_chunk_texture_table_open(&textures, &state->view.textures) < 0)
             return failure(state, -errno);
-        if(state->animation) {
+        if(state->animation && !state->view.plan->animation->atlas) {
             actor_animation_t *animation = state->animation;
             memcpy(animation->bindings, state->bindings, sizeof(animation->bindings));
             const unsigned index = state->view.plan->animation->surface;
@@ -443,18 +456,39 @@ const dotr_practice_actor_mesh_t *dotr_practice_actor_slot_mesh(const dotr_pract
 }
 
 int dotr_practice_actor_slot_texture_draw(dotr_practice_actor_slot_t *owner, uint32_t lease,
-    unsigned animation, uint32_t frame, bool paused_or_stoned, bool *animated) {
+    unsigned animation, uint32_t frame, bool paused_or_stoned, bool *animated, uint8_t views[2]) {
     if(!animated || !dotr_practice_actor_slot_mesh(owner, lease))
         return -EINVAL;
     actor_state_t *state = owner->state;
     const dotr_actor_texture_plan_t *plan = state->view.plan->animation;
     if(plan) {
         dotr_texture_copy_t copies[DOTR_ACTOR_TEXTURE_TRACKS];
-        const int selected = dotr_texture_motion_load(plan->tracks, plan->track_count, &plan->cell,
+        const dotr_actor_atlas_t *atlas = plan->atlas;
+        if(atlas && !views)
+            return -EINVAL;
+        const int selected = dotr_texture_motion_load(plan->tracks, plan->track_count,
+            atlas ? atlas->cells : &plan->cell,
             state->animation->cursors, animation, frame, paused_or_stoned, copies, DOTR_ACTOR_TEXTURE_TRACKS);
         if(selected < 0)
             return -errno;
-        *animated = selected != 0;
+        *animated = !atlas && selected != 0;
+        if(atlas) {
+            memcpy(views, atlas->base, sizeof(atlas->base));
+            for(int i = 0; i < selected; ++i) {
+                const dotr_texture_copy_t *c = copies+i;
+                unsigned v = 0;
+                for(; v < atlas->view_count; ++v) {
+                    const dotr_actor_uv_view_t *cell = atlas->views+v;
+                    if(cell->sx == c->src_x && cell->sy == c->src_y &&
+                       cell->dx == c->dst_x && cell->dy == c->dst_y)
+                        break;
+                }
+                if(v == atlas->view_count)
+                    return -EBADMSG;
+                const dotr_actor_uv_view_t *base = atlas->views + atlas->base[0];
+                views[c->dst_x != base->dx || c->dst_y != base->dy] = v;
+            }
+        }
     } else {
         *animated = false;
     }

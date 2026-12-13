@@ -82,7 +82,7 @@ def actor_bank(stream, extents, group):
     return b"".join(struct.pack("<I", expand(w)) for w in colors).ljust(1024, b"\0"), images
 
 
-def cook(plan, monster, hud_path, dest, *, extra_pairs=()):
+def cook(plan, monster, hud_path, dest, *, extra_pairs=(), atlases=()):
     source = plan.read_bytes()
     hud = hud_path.read_bytes()
     if sha256(source).hexdigest() != PLAN or sha256(hud).hexdigest() != HUD:
@@ -133,6 +133,9 @@ def cook(plan, monster, hud_path, dest, *, extra_pairs=()):
             seen.add(ordinal)
             lines.append(f"    {{{ordinal}, {append(pair)}}},")
         lines.append("};")
+    for atlas in atlases:
+        atlas.offset = len(pack)
+        append(atlas.payload)
     lines += [f"enum {{ PRACTICE_PACK_BYTES = {len(pack)} }};",
               "static const dotr_practice_palette_t practice_profiles[] = {", *profiles, "};"]
     output = dest / "files" / PATH

@@ -1,15 +1,16 @@
 /* Real window owner and KOS surface layout, controlled PVR and transfers. */
 #include "duel_window_icon.h"
 #include "practice_palette.h"
+#include "practice_actor_atlas.h"
 #include "practice_palette.inc"
 #include "../graphics/practice_actor_slot.c"
 #include <errno.h>
 #include <string.h>
 
 #ifdef DOTR_STARTER_ACTORS
-enum { PAIR_COUNT = 6 };
+enum { PAIR_COUNT = 6, ATLAS_COUNT = 2 };
 #else
-enum { PAIR_COUNT = 4 };
+enum { PAIR_COUNT = 4, ATLAS_COUNT = 0 };
 #endif
 
 static volatile unsigned checks, errors;
@@ -24,6 +25,7 @@ static actor_pair_texture_t paired;
 static actor_animation_t cursors[2];
 static actor_state_t actors[2];
 static const dotr_actor_pair_t *expected_pair;
+static const dotr_actor_atlas_t *expected_atlas;
 static unsigned cursor_count;
 static bool pending;
 static bool busy;
@@ -36,7 +38,7 @@ __asm__(".section .rodata.practice,\"a\"\n.balign 32\n_practice_pack:\n"
 extern uint8_t practice_pack[];
 
 void *__wrap_calloc(size_t count, size_t size) {
-    if(expected_pair && size == sizeof(actor_animation_t)) {
+    if((expected_pair || expected_atlas) && size == sizeof(actor_animation_t)) {
         CHECK(count == 1 && cursor_count < 2);
         memset(&cursors[cursor_count], 0, size);
         return &cursors[cursor_count++];
@@ -66,7 +68,8 @@ void __wrap_free(void *p) {
 int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path, size_t file,
                                size_t off, void *dest, size_t bytes, size_t cap) {
     CHECK(!read->request && !strcmp(path, "/cd/UI/PRACPAL.PVR") && file == PRACTICE_PACK_BYTES);
-    const dotr_model_extent_t *range = expected_pair ? &expected_pair->images : &expected_actor->indices;
+    const dotr_model_extent_t *range = expected_pair ? &expected_pair->images :
+        expected_atlas ? &expected_atlas->image : &expected_actor->indices;
     CHECK(off == range->offset && bytes == range->stored_bytes);
     CHECK(dest == (expected_pair ? paired.backing : texture.surface.vram) && cap == bytes && off + bytes <= file);
     *read = (dotr_vram_read_t){.request = dest, .destination = practice_pack + off, .bytes = bytes};
@@ -85,6 +88,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *read, dotr_vram_verify_t verify) {
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t size) {
     CHECK(size == (expected_pair ? expected_pair->images.stored_bytes :
+                   expected_atlas ? expected_atlas->image.stored_bytes :
                    expected_actor ? expected_actor->indices.logical_bytes :
                    practice ? 67584u : 65536u));
     return (pvr_ptr_t)(0xa4010000u + 0x20000u * (allocated++ % 2));
@@ -214,8 +218,8 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
         a->leases[0] = 1;
         for(unsigned tick = 0; tick < 180; ++tick) {
             bool active = true;
-            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, true, &active) && !active);
-            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, false, &active));
+            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, true, &active, NULL) && !active);
+            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, false, &active, NULL));
             CHECK(active == (tick%80 < 4 || (tick >= first && tick <= last)));
         }
         CHECK(transfers == before+1);
@@ -262,6 +266,124 @@ static int no_read(const void *data, size_t n, const uint8_t digest[32]) {
     return -EIO;
 }
 
+static void test_packets(const dotr_actor_surface_extent_t *surface, const uint8_t views[2]) {
+    static pvr_chunk_cached_strip_t strips[830];
+    static const pvr_poly_hdr_t *materials[830];
+    static _Alignas(32) pvr_poly_hdr_t header;
+    static _Alignas(32) pvr_vertex_t packets[6*36];
+    static const pvr_vertex_t base[5] = {
+        {.u=.5f, .v=.25f}, {.u=.75f, .v=.125f}, {.u=.75f, .v=.125f},
+        {.u=.75f, .v=.125f}, {.u=.75f, .v=.125f}};
+    static const uint16_t indices[] = {0,1,1,1,1};
+    static const bool visible[] = {false,true};
+    static const dotr_model_vertex_t projected[2] = {0};
+    const dotr_actor_atlas_t *atlas = expected_atlas;
+    const unsigned count = atlas->spans[atlas->span_count-1].end + 1;
+    CHECK(count <= 830);
+    memset(strips, 0, sizeof(strips));
+    for(unsigned i = 0; i < count; i++)
+        materials[i] = &header;
+    strips[0].vertex_count = strips[count-1].vertex_count = 5;
+    for(unsigned i = 0; i < atlas->span_count; ++i)
+        for(unsigned j = atlas->spans[i].first; j < atlas->spans[i].end; ++j)
+            strips[j].vertex_count = 5;
+    const pvr_chunk_model_cache_t cache = {.strips=strips, .strip_count=count,
+        .vertices=base, .vertex_count=5, .source_indices=indices};
+    const dotr_retained_field_mesh_t mesh = {&cache,2};
+    dotr_field_packet_buffer_t out = {packets,sizeof(packets),32};
+    CHECK(!dotr_actor_atlas_emit(atlas, views, surface, &mesh, projected, visible, materials, 16, &out));
+    unsigned packet = 1;
+    for(unsigned i = 0; i < count; ++i) {
+        if(!strips[i].vertex_count) continue;
+        float u = .75f, v = .125f;
+        for(unsigned j = 0; j < atlas->span_count; ++j) {
+            const dotr_actor_uv_span_t *s = atlas->spans+j;
+            if(i < s->first || i >= s->end) continue;
+            const unsigned k = views[s->group];
+            if(surface->width == 256) {
+                u += (k%8)*.125f;
+                v += (1+81*(k/8))/256.0f;
+            } else if(!s->group) {
+                const unsigned cell = k == 11 ? 3 : k;
+                u = (96.0f-68+60*(cell%2))/128;
+                v = (8.0f+1+33*(cell/2))/128;
+            } else {
+                u = (8.0f-31+33*((k-3)%3))/128;
+                v = (96.0f+67+18*((k-3)/3))/128;
+            }
+        }
+        if(!packets[packet].flags) ++packet;
+        for(unsigned n = 0; n < 5; ++n, ++packet) {
+            CHECK(packets[packet].flags == (n == 4 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX));
+            CHECK(packets[packet].u == u && packets[packet].v == v && packets[packet].y == 16);
+        }
+    }
+    CHECK(packet * 32 == out.bytes);
+    out.capacity = out.bytes-32;
+    out.bytes = 32;
+    CHECK(dotr_actor_atlas_emit(atlas, views, surface, &mesh, projected, visible, materials, 16, &out) == -ENOSPC);
+    CHECK(out.bytes == 32);
+}
+
+static void atlas_test(const dotr_practice_actor_plan_t *plan) {
+    expected_actor = NULL;
+    expected_pair = NULL;
+    expected_atlas = plan->animation->atlas;
+    const unsigned i = plan->animation->surface;
+    const dotr_actor_surface_extent_t *surface = plan->surface+i;
+    const dotr_model_extent_t *original = dotr_actor_extents + surface->extent;
+    actor_state_t *a = actors, *b = actors+1;
+    *a = *b = (actor_state_t){.palette=practice_profiles, .medium=1, .view.plan=plan};
+    dotr_practice_actor_slot_t one = {.state=a}, two = {.state=b};
+    unsigned before = transfers;
+    CHECK(load_texture(a, i, original) == -EAGAIN && a->direct.request);
+    pending = true;
+    CHECK(load_texture(a, i, original) == -EAGAIN && !a->surfaces[i]);
+    pending = false;
+    CHECK(load_texture(a, i, original) == -EAGAIN && a->surfaces[i] == &texture);
+    CHECK(load_texture(b, i, original) == -EAGAIN && b->surfaces[i] == &texture);
+    CHECK(!a->staging && !b->staging && a->animation != b->animation && texture.references == 2);
+    CHECK(texture.surface.width == expected_atlas->side && texture.surface.height == expected_atlas->side);
+    a->mesh = (void *)a;
+    a->leases[0] = 1;
+    unsigned seen = 0;
+    for(unsigned t = 0; t < 180; ++t) {
+        uint8_t views[2];
+        bool alt = true;
+        dotr_texture_cursor_t saved[4];
+        memcpy(saved, a->animation->cursors, sizeof(saved));
+        CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, true, &alt, views) && !alt);
+        CHECK(!memcmp(saved, a->animation->cursors, sizeof(saved)));
+        CHECK(!memcmp(views, expected_atlas->base, 2));
+        CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, false, &alt, views) && !alt);
+        seen |= 1u << views[0];
+        if(plan->physical_id == 510) {
+            CHECK(views[0] == (t/3%4 <= 2 ? t/3%4 : 1));
+            CHECK(views[1] >= 3 && views[1] <= 10);
+            seen |= 1u << views[1];
+        } else {
+            CHECK(views[0] < 16);
+        }
+        if(t == 0 || t == 45) test_packets(surface, views);
+    }
+    CHECK(seen == (plan->physical_id == 510 ? 0x7ff : 0xffff));
+    if(plan->physical_id == 510) {
+        uint8_t views[2];
+        bool alt;
+        CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, 20, false, &alt, views));
+        CHECK(views[0] == 11 && views[1] == 10 && !alt);
+        test_packets(surface, views);
+    }
+    CHECK(!b->animation->cursors[0].counter && !b->animation->cursors[0].cell);
+    CHECK(transfers == before+1);
+    a->mesh = NULL;
+    CHECK(!dotr_practice_actor_slot_close(&two) && texture.references == 1);
+    CHECK(dotr_practice_actor_slot_close(&one) == -EAGAIN && allocated == released+1);
+    CHECK(!dotr_practice_actor_slot_release(&one, 1));
+    CHECK(!dotr_practice_actor_slot_close(&one) && !busy && allocated == released);
+    expected_atlas = NULL;
+}
+
 static void roster(void) {
     const dotr_practice_actor_plan_t *unique[sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans)];
     unsigned count = 0, lessons = 0;
@@ -282,10 +404,10 @@ static void roster(void) {
         if(k == count && leader) unique[count++] = leader;
     }
 #ifdef DOTR_STARTER_ACTORS
-    CHECK(DOTR_STARTER_ACTORS == 9 && count == 36);
+    CHECK(DOTR_STARTER_ACTORS == 11 && count == 38);
     static const uint16_t starter[DOTR_STARTER_ACTORS][2] = {
         {769,34}, {758,86}, {759,132}, {754,136}, {757,223}, {755,266},
-        {760,291}, {762,392}, {764,458}
+        {760,291}, {762,392}, {764,458}, {766,510}, {768,622}
     };
     for(unsigned i = 0; i < DOTR_STARTER_ACTORS; ++i) {
         const unsigned card = starter[i][0], physical = starter[i][1];
@@ -337,9 +459,11 @@ int main(void) {
             actor(&practice_profiles[i], practice_profiles[i].actors + j);
     CHECK(transfers == 11 && released == 21);
     for(size_t i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i)
-        if(dotr_actor_plans[i].animation)
+        if(dotr_actor_plans[i].animation && dotr_actor_plans[i].animation->atlas)
+            atlas_test(&dotr_actor_plans[i]);
+        else if(dotr_actor_plans[i].animation)
             animate(&dotr_actor_plans[i]);
-    CHECK(transfers == 11 + 3*PAIR_COUNT && released == 21 + 3*PAIR_COUNT);
+    CHECK(transfers == 11 + 3*PAIR_COUNT + ATLAS_COUNT && released == 21 + 3*PAIR_COUNT + ATLAS_COUNT);
     roster();
     palette_result();
     return errors != 0;

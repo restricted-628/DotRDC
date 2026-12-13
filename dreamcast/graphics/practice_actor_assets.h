@@ -11,7 +11,7 @@ enum {
     DOTR_ACTOR_SKIN, DOTR_ACTOR_MATERIAL, DOTR_ACTOR_BOUNDS, DOTR_ACTOR_BODY_MEMBERS,
     DOTR_ACTOR_MOTIONS = 8,
     DOTR_ACTOR_SURFACES = 11,
-    DOTR_ACTOR_TEXTURE_TRACKS = 2,
+    DOTR_ACTOR_TEXTURE_TRACKS = 4,
     DOTR_ACTOR_FIRST_UNIT_SLOT = 20,
     DOTR_ACTOR_FIRST_LEADER_SLOT = 30,
     DOTR_ACTOR_SLOT_LIMIT = 32,
@@ -28,11 +28,30 @@ typedef struct {
     uint16_t extent, width, height;
 } dotr_actor_surface_extent_t;
 
-/* The supported tracks select the same immutable alternative image.
- * The cooker resolves their shared Morton copy runs. */
+/* A moving surface either selects a whole alternate or uses sparse
+ * per-strip UV views of one immutable atlas. */
 typedef struct {
     uint16_t destination, source, bytes;
 } dotr_actor_texture_run_t;
+
+typedef struct {
+    uint16_t first, end, group;
+} dotr_actor_uv_span_t;
+
+typedef struct {
+    uint16_t sx, sy, dx, dy;
+    int16_t u, v;
+    bool transpose;
+} dotr_actor_uv_view_t;
+
+typedef struct {
+    const dotr_atlas_point_t *cells;
+    const dotr_actor_uv_span_t *spans;
+    const dotr_actor_uv_view_t *views;
+    uint16_t side;
+    uint8_t span_count, view_count, base[2];
+    dotr_model_extent_t image;
+} dotr_actor_atlas_t;
 
 typedef struct {
     uint8_t surface, track_count;
@@ -41,6 +60,7 @@ typedef struct {
     dotr_atlas_point_t cell;
     const dotr_actor_texture_run_t *runs;
     size_t count;
+    const dotr_actor_atlas_t *atlas;
 } dotr_actor_texture_plan_t;
 
 typedef struct {

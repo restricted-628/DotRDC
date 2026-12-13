@@ -301,6 +301,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             pack = dest / "files" / cook_practice_palette.PATH
             disc[cook_practice_palette.PATH] = digest(pack)
             generated.extend((Path("dreamcast/graphics/tools/cook_practice_palette.py"),
+                              Path("dreamcast/graphics/tools/cook_actor_atlas.py"),
                               dest / "practice_palette.inc", pack))
             generated.extend((cooker, actor_plan, Path("dreamcast/graphics/tools/cook_practice_actor_plan.py")))
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan)

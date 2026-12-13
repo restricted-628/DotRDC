@@ -17,7 +17,7 @@ pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
     -Wl,--wrap=pvr_txr_surface_upload_part,--wrap=calloc,--wrap=free \
     "$KOS_BASE/addons/libkosoverlay/sha256.c" \
     dreamcast/tests/practice_palette.c dreamcast/graphics/duel_window_assets.c \
-    dreamcast/graphics/model_texture_motion.c \
+    dreamcast/graphics/model_texture_motion.c dreamcast/graphics/retained_field.c \
     dreamcast/graphics/duel_window_icon.c "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c" \
     -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \
