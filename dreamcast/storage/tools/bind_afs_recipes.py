@@ -21,7 +21,7 @@ EXTENT = re.compile(r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*\{\s*"
                     r"((?:0x[0-9a-fA-F]{2}\s*,\s*){31}0x[0-9a-fA-F]{2})\s*,?\s*\}\s*\}")
 
 
-def generate(root, dest, files):
+def generate(root, dest, files, *, actor_plan=None):
     """files: selected relative path -> authenticated archive. dest contains sealed headers."""
     output = dest / "afs-recipes"
     output.mkdir()
@@ -53,6 +53,8 @@ def generate(root, dest, files):
                                  if (dest / h).is_file())
             for header in headers:
                 src = dest / header
+                if header == "practice_actor_plan.inc" and actor_plan is not None:
+                    src = actor_plan
                 if header == "monster_viewer_ranges.inc":
                     src = root / "dreamcast/storage" / header
                 source = src.read_text()

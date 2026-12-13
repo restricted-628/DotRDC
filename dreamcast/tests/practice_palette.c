@@ -261,7 +261,19 @@ static void roster(void) {
         while(k < count && unique[k] != leader) ++k;
         if(k == count && leader) unique[count++] = leader;
     }
+#ifdef DOTR_STARTER_ACTORS
+    CHECK(DOTR_STARTER_ACTORS == 7 && count == 34);
+    static const uint16_t starter[7][2] = {
+        {769,34}, {758,86}, {759,132}, {754,136}, {757,223}, {755,266}, {764,458}
+    };
+    for(unsigned i = 0; i < 7; ++i) {
+        const unsigned card = starter[i][0], physical = starter[i][1];
+        CHECK(actor_plan(30,5,card,physical) && actor_plan(20,4,card,physical));
+        CHECK(!actor_plan(30,5,card,starter[(i+1)%7][1]));
+    }
+#else
     CHECK(count == 27);
+#endif
     for(unsigned i = 0; i < count; ++i) {
         for(unsigned j = 0; j < count; ++j) {
             dotr_practice_actor_slot_t slots[2] = {0};

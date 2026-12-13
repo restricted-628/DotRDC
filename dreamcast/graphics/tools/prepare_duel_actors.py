@@ -1,0 +1,123 @@
+"""Extend the frozen Practice plans with verified opaque starter actors."""
+import argparse
+from hashlib import file_digest, sha256
+from pathlib import Path
+import struct
+
+from cook_practice import ELF, MONSTER, convert
+from cook_practice_actor_plan import BODY, extent_lines, plan_lines
+from monster_inventory import Iso, digest, extent, image_reader
+from prepare_field_bounds import node_spheres, sphere_initializer
+from storage.tools.bind_afs_recipes import EXTENT
+
+BASE = "ec7634beeb9ab85a25c1c3ae9e869a9d63d0e641595489e35126baad8a47d4bb"
+ARCHIVE = "ef9f5bd6b840f8a633473e4b157d7217762b089e0e010d22162d80b96a28235c"
+# Physical ordinals, NOT XAX card numbers. Other starters require additional
+# animation, texture formats or ordered blend support.
+STARTERS = (34, 86, 132, 136, 223, 266, 458)
+
+
+class References:
+    @staticmethod
+    def put(data):
+        return dict(sha256=digest(data), bytes=len(data))
+
+
+def members(package):
+    with package.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != ARCHIVE:
+            raise ValueError("unexpected MONSTER.AFS")
+        stream.seek(0)
+        _, count = struct.unpack("<4sI", stream.read(8))
+        directory = stream.read(8*count)
+        for start, size in struct.iter_unpack("<II", directory):
+            stream.seek(start)
+            yield (digest(stream.read(size)), size), start
+
+
+def source_slots(disc):
+    with disc.open("rb") as stream:
+        iso = Iso(stream)
+        elf = iso.read(*iso.find("SLUS_205.15"))
+        lba, total = iso.find("DATA/MONSTER.MRG")
+        if digest(elf) != ELF or total != 683 << 20:
+            raise ValueError("unexpected original disc")
+        cards = struct.unpack("<854H", image_reader(elf)(0x2cd8a0, 1708))
+        checksum, slots = sha256(), {}
+        for i in range(683):
+            data = iso.read(lba + 512*i, 1 << 20)
+            checksum.update(data)
+            if i in STARTERS:
+                if cards.count(i) != 1:
+                    raise ValueError(f"ambiguous actor {i}")
+                slots[i] = cards.index(i), data
+        if checksum.hexdigest() != MONSTER:
+            raise ValueError("unexpected monster source")
+        return slots
+
+
+def generate(disc, package, base, output):
+    original = base.read_bytes()
+    if digest(original) != BASE or output.resolve() == base.resolve():
+        raise ValueError("expected separate output and unchanged Practice plan")
+    text = original.decode()
+    before, ranges = text.split("static const dotr_model_extent_t dotr_actor_extents[] = {")
+    ranges, rest = ranges.split("\n};", 1)
+    plans, end = rest.rsplit("\n};", 1)
+    existing = list(EXTENT.finditer(ranges))
+    indices = {(bytes(int(b, 16) for b in m[4].split(",")).hex(), int(m[2])): i
+               for i, m in enumerate(existing)}
+    catalog = dict(members(package))
+    added, actors, bounds = [], [], []
+
+    def record(ref):
+        key = ref["sha256"], ref["bytes"]
+        if key not in indices:
+            offset = catalog[key]
+            indices[key] = len(existing) + len(added)
+            added.append((offset, key[1], (key[1]+2047) & ~2047, key[0]))
+        return indices[key]
+
+    for physical, (card, data) in source_slots(disc).items():
+        model = convert(data, References())
+        h = struct.unpack_from("<28I", data)
+        spheres = node_spheres(extent(data, h[4], h[5]))
+        streams = model["streams"]
+        if (not 2 <= len(spheres) == model["nodes"] <= 132 or spheres[0][3] <= 0
+                or model["vertices"] > 7040 or streams["material"]["bytes"] not in (48, 96)
+                or model["inherited_blend"] or model["composition"]
+                or any(d.get("blend_enabled", d["section"] == 4) for d in model["draws"])):
+            raise ValueError(f"unsupported geometry: {physical}")
+        body = [record(streams[k]) for k in BODY] + ["DOTR_ACTOR_NO_EXTENT"]
+        clips = {c["index"]: (record(c["payload"]), c["frames"], c["channels"])
+                 for c in model["motions"]}
+        if set(clips) != {0, 2, 4, 5, 6}:
+            raise ValueError(f"unsupported motions: {physical}")
+        surfaces = []
+        for i, surface in enumerate(model["surfaces"]):
+            layout = surface["layout"]
+            width, height = layout["width"], layout["height"]
+            if (i >= 11 or surface["texture"] != i or not surface["opaque"] or surface["motion"]
+                    or layout["format"] != "twiddled-argb1555"
+                    or width*height*2 != surface["payload"]["bytes"]):
+                raise ValueError(f"unsupported surface: {physical}/{i}")
+            surfaces.append((record(surface["payload"]), width, height))
+        bounds.extend(["static const struct {", "    float translation_factor;",
+                       f"    dotr_model_node_sphere_t spheres[{len(spheres)}];",
+                       f"}} dotr_lesson1_bounds_{physical} = {{",
+                       f"    .translation_factor = {model['translation_factor'].hex()}f,",
+                       "    .spheres = {"])
+        bounds.extend(f"        {sphere_initializer(s)}," for s in spheres)
+        bounds.extend(["    },", "};"])
+        row = dict(kind=4, xax=card, physical_id=physical, node_count=len(spheres), bounds={})
+        actors.append((row, body, clips, surfaces, None))
+    output.write_text("\n".join([before.rstrip(), f"#define DOTR_STARTER_ACTORS {len(actors)}",
+                                 *bounds, "static const dotr_model_extent_t dotr_actor_extents[] = {" + ranges,
+                                 *extent_lines(added), "};" + plans, *plan_lines(actors), "};" + end]))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("disc", "package", "base", "output"):
+        parser.add_argument(key, type=Path)
+    generate(**vars(parser.parse_args()))

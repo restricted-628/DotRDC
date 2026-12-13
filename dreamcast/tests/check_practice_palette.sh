@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: KOS_BASE=... sh dreamcast/tests/check_practice_palette.sh <compile-dir> [sh-elf-gcc]
+# Usage: KOS_BASE=... sh dreamcast/tests/check_practice_palette.sh <compile-dir> [sh-elf-gcc] [actor-headers]
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select the KOS SDK}"
@@ -10,7 +10,7 @@ out=$(mktemp -d build/dreamcast/palette-test-XXXXXX)
 pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
 "$cc" -ml -m4-single -std=gnu17 -Os -ffreestanding -D_arch_dreamcast \
     -ffunction-sections -fdata-sections -Iinclude -Idreamcast/storage -Idreamcast/graphics \
-    -I"$headers" -Idreamcast/math -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
+    -I"${3:-$headers}" -I"$headers" -Idreamcast/math -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" \
     -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/libkosoverlay" \
     -Wa,-I"$headers" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \

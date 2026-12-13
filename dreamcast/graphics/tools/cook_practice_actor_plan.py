@@ -281,10 +281,17 @@ def generate(receipt_path, archive_path, lesson_path=None, bounds_path=None, iso
     return byte_count, extents, plans, bounds_source
 
 
-def emit(byte_count, extents, plans, bounds_source):
-    def csv(items):
-        return ", ".join(map(str, items))
+def extent_lines(extents):
+    for offset, logical, stored, digest in extents:
+        sha = ", ".join(f"0x{byte:02x}" for byte in bytes.fromhex(digest))
+        yield f"    {{{offset}, {logical}, {stored}, {{{sha}}}}},"
 
+
+def csv(items):
+    return ", ".join(map(str, items))
+
+
+def emit(byte_count, extents, plans, bounds_source):
     yield "/* Generated from the verified selected practice board manifest. */"
     yield '#include "practice_actor_assets.h"'
     if bounds_source is not None:
@@ -292,9 +299,7 @@ def emit(byte_count, extents, plans, bounds_source):
     yield f"static const char dotr_actor_asset_path[] = {json.dumps(ARCHIVE.removeprefix('/cd/'))};"
     yield f"static const uint32_t dotr_actor_asset_bytes = {byte_count}u;"
     yield "static const dotr_model_extent_t dotr_actor_extents[] = {"
-    for offset, logical, stored, digest in extents:
-        sha = ", ".join(f"0x{byte:02x}" for byte in bytes.fromhex(digest))
-        yield f"    {{{offset}, {logical}, {stored}, {{{sha}}}}},"
+    yield from extent_lines(extents)
     yield "};"
     for row, _, _, _, animation in plans:
         if animation is None:
@@ -317,6 +322,11 @@ def emit(byte_count, extents, plans, bounds_source):
         yield f"    .runs = dotr_actor_runs_{tag}, .count = {len(runs)},"
         yield "};"
     yield "static const dotr_practice_actor_plan_t dotr_actor_plans[] = {"
+    yield from plan_lines(plans)
+    yield "};"
+
+
+def plan_lines(plans):
     for row, body, motion, surfaces, animation in plans:
         yield "    {"
         for key in ("slot", "kind", "xax", "physical_id", "node_count"):
@@ -338,7 +348,6 @@ def emit(byte_count, extents, plans, bounds_source):
         if animation is not None:
             yield f"        .animation = &dotr_actor_animation_{row['physical_id']},"
         yield "    },"
-    yield "};"
 
 
 def main():

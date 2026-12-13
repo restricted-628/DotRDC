@@ -287,6 +287,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         from storage.tools.bind_afs_recipes import generate
         files = {name: campaign_opening / "files" / name for name in opening_disc
                  if name.endswith(".AFS")}
+        actor_plan = None
         if first_practice is not None:
             files.update({name: first_practice / "files" / name for name in practice_disc
                           if name.endswith(".AFS")})
@@ -296,7 +297,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
                                 files["DATA/MODEL.AFS"], table], cwd=root, check=True)
                 generated.extend((cooker, table))
-        bindings, data_catalog = generate(root, dest, files)
+            cooker = Path("dreamcast/graphics/tools/prepare_duel_actors.py")
+            actor_plan = dest / "duel_actor_plan.inc"
+            subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
+                            files["DATA/MONSTER.AFS"], dest / "practice_actor_plan.inc",
+                            actor_plan], cwd=root, check=True)
+            generated.extend((cooker, actor_plan, Path("dreamcast/graphics/tools/cook_practice_actor_plan.py")))
+        bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan)
         generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
         sources.append(Path("dreamcast/storage/data_afs.c"))
     if practice_effect_assets is not None:
