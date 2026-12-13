@@ -140,7 +140,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     }
     status = dotr_practice_actor_frame_capture(&frame->actors, actors, sources->medium, &view,
         sources->model_scratch, frame->stage.fog_rgba, &frame->stage.spans[DOTR_WORLD_OPAQUE],
-        &frame->stage.spans[DOTR_WORLD_CUTOUT], coverage);
+        &frame->stage.spans[DOTR_WORLD_CUTOUT], &frame->stage.spans[DOTR_WORLD_SORTED_WORLD], coverage);
     if(status < 0)
         return refuse(frame, status);
 

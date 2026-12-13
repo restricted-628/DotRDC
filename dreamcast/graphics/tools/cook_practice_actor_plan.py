@@ -72,13 +72,13 @@ def animation_plan(read, row, surface, iso_path):
     records = list(struct.iter_unpack("<BBBB7H", read(motion["tracks"])))
     cells = list(struct.iter_unpack("<2H", read(motion["cells"])))
     cursors = read(motion["cursors"])
-    require(0 < len(records) <= 2 and len(cells) == len(records) and
+    require(0 < len(records) <= 4 and len(cells) == len(records) and
             cursors == bytes(8 * len(records)), "unsupported moving practice cursor")
     first = records[0]
     kind, counted, mask, count, period, second, cell, w, h, dx, dy = first
     sx, sy = cells[0]
     require((kind, counted, count, cell) == (6, 1, 1, 0) and period, "unsupported moving practice track")
-    whole_upload = (row["physical_id"], index) in ((368, 0), (291, 2))
+    whole_upload = (row["physical_id"], index) in ((368, 0), (291, 2), (152, 0))
     if (row["physical_id"], index) == (156, 4):
         require((width, height) == (128, 128) and
                 records == [(6, 1, 255, 1, 80, 4, 0, 28, 29, 0, 100),
@@ -94,15 +94,19 @@ def animation_plan(read, row, surface, iso_path):
         require((width, height) == (128, 64) and
                 records == [(6, 1, 255, 1, 80, 4, 0, 32, 64, 64, 0)] and cells == [(96, 0)],
                 "physical-157 authored transfer changed")
-    elif row["physical_id"] in (291, 392):
-        # A counted blink and an animation-4 hold use the very same cell.
-        # Keep both clocks, but resolve a single immutable alternate.
-        expected = {291: (2, (0, 96), (37, 32, 37, 12), (60, 85)),
-                    392: (3, (64, 0), (64, 128, 0, 0), (8, 60))}
-        slot, source, rect, hold = expected[row["physical_id"]]
-        require((index, width, height) == (slot, 128, 128) and cells == [source]*2 and
-                records == [(6, 1, 255, 1, 80, 4, 0, *rect),
-                            (4, 0, 16, 1, *hold, 1, *rect)],
+    elif row["physical_id"] in (95, 152, 291, 392, 539, 612, 670):
+        # A counted blink and every hold use the same cell. Keep all
+        # clocks, but resolve a single immutable alternate.
+        ident = row["physical_id"]
+        slot = {95:1, 152:0, 291:2, 392:3, 539:1, 612:2, 670:1}[ident]
+        holds = {291:[(16,60,85)], 392:[(16,8,60)], 539:[(16,8,45),(4,20,90)],
+                 612:[(16,10,300),(32,15,135),(4,135,245)]}.get(ident, [])
+        source = (0,96) if ident in (152,291) else (64,0)
+        rect = {152:(128,32,0,4), 291:(37,32,37,12)}.get(ident, (64,128,0,0))
+        expected = [(6,1,255,1,80,4,0,*rect)]
+        expected.extend((4,0,mask,1,a,b,i,*rect) for i,(mask,a,b) in enumerate(holds,1))
+        require((index, width, height) == (slot, 128, 128) and cells == [source]*len(expected) and
+                records == expected,
                 "unexpected starter animation")
     elif whole_upload:
         require((width, height) == (128, 128) and
@@ -363,6 +367,8 @@ def plan_lines(plans):
         yield "        },"
         if animation is not None:
             yield f"        .animation = &dotr_actor_animation_{row['physical_id']},"
+        if row.get("second_atlas"):
+            yield f"        .secondary = &dotr_actor_animation_{row['physical_id']}_sheet,"
         yield "    },"
 
 

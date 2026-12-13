@@ -16,6 +16,7 @@ typedef struct {
     size_t joint_count;
     pvr_list_t list;
     bool has_cutout;
+    bool has_blend;
     /* Non-NULL only for the viewer's mixed-list, four-cell atlas models. */
     const pvr_poly_hdr_t *animated_cells;
 } dotr_practice_model_draw_t;

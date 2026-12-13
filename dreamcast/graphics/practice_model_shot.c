@@ -12,7 +12,7 @@ int dotr_practice_shot_record(void *context, const dotr_model_shot_key_t *key) {
         return -EBUSY;
     if(source->model->asset->slot != key->slot)
         return -ESTALE;
-    if(source->model->has_cutout || source->model->list != PVR_LIST_OP_POLY)
+    if(source->model->has_cutout || source->model->has_blend || source->model->list != PVR_LIST_OP_POLY)
         return -ENOTSUP;
 
     /* Snapshot placement, lighting and motion now: the module can restore

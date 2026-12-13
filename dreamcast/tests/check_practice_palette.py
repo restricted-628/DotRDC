@@ -105,16 +105,16 @@ def check(practice, opening, dest):
 
 
 def check_starters(practice, generated, base):
-    """Independently sample the two atlas rectangles, not the cooker's runs."""
+    """Independently sample every alternate, not the cooker's runs."""
     data = (generated / "files/UI/PRACPAL.PVR").read_bytes()
     original = (base / "files/UI/PRACPAL.PVR").read_bytes()
-    assert data[:len(original)] == original and len(data) == len(original) + 131072 + 163840
+    assert data[:len(original)] == original and len(data) == len(original) + 7*65536 + 163840 + 6144
     text = (generated / "practice_actor_plan.inc").read_text()
     extents = list(EXTENT.finditer(text.split("dotr_actor_extents[] = {")[1].split("};")[0]))
     pairs = (generated / "practice_palette.inc").read_text().split("actor_pairs[] = {")[1].split("};")[0]
     table = {int(line.split("{")[1].split(",")[0]): EXTENT.search(line)
              for line in pairs.splitlines() if line.strip()}
-    assert len(table) == 6
+    assert len(table) == 11
 
     def at(x, y):
         # Morton offset of the first byte of this ARGB1555 texel.
@@ -122,6 +122,9 @@ def check_starters(practice, generated, base):
 
     with (practice / "files/DATA/MONSTER.AFS").open("rb") as stream:
         for physical, surface, sx, sy, dx, dy, w, h in (
+                (95, 1, 64, 0, 0, 0, 64, 128), (152, 0, 0, 96, 0, 4, 128, 32),
+                (539, 1, 64, 0, 0, 0, 64, 128), (612, 2, 64, 0, 0, 0, 64, 128),
+                (670, 1, 64, 0, 0, 0, 64, 128),
                 (291, 2, 0, 96, 37, 12, 37, 32), (392, 3, 64, 0, 0, 0, 64, 128)):
             block = text.split(f".physical_id = {physical},")[1].split(".surface = {")[1]
             surfaces = re.findall(r"\{(\d+), (\d+), (\d+)\}", block.split("\n        },")[0])
@@ -140,8 +143,8 @@ def check_starters(practice, generated, base):
                     dst = at(x, y)
                     src = at(x-dx+sx, y-dy+sy) if dx <= x < dx+w and dy <= y < dy+h else dst
                     assert pair[32768+dst:32770+dst] == source[src:src+2]
-    print("PASS: unchanged Practice prefix; 2 direct starter pairs, 32768 alternate texels")
-    check_atlases(practice, data, text, extents, len(original) + 131072)
+    print("PASS: unchanged Practice prefix; 7 direct starter pairs, 114688 alternate texels")
+    check_atlases(practice, data, text, extents, len(original) + 7*65536)
 
 
 def check_atlases(practice, data, text, extents, start):
@@ -193,8 +196,31 @@ def check_atlases(practice, data, text, extents, start):
                         assert 0 <= u+du < side and 0 <= v+dv < side
                         assert image[at(u+du,v+dv,side)] == reference[max(y,0)][max(x,0)]
                         checked += 1
-    assert start == len(data)
-    print(f"PASS: 2 immutable atlases, 28 views, {checked} guarded texels")
+        block = text.split(".physical_id = 670,")[1].split(".surface = {")[1]
+        ordinal = int(re.findall(r"\{(\d+), \d+, \d+\}", block.split("\n        },")[0])[8])
+        stream.seek(int(extents[ordinal][1]))
+        original = stream.read(2656)
+        sheet = data[start:]
+        descriptor = text.split("atlas_670_sheet = {",1)[1].split("};",1)[0]
+        assert len(sheet) == 6144 and f".offset = {start}, .logical_bytes = 6144" in descriptor
+        assert sha256(sheet).digest() == bytes(int(v,16) for v in re.findall(r"0x(..)", descriptor))
+
+        def sample(image, base, side, x, y):
+            code = image[8*(256-base)+at(x//2,y//2,side//2)]
+            assert code >= base
+            pos = 8*(code-base) + 4*(x%2) + 2*(y%2)
+            return image[pos:pos+2]
+
+        for cell in range(8):
+            for y in range(34):
+                for x in range(-2,34):
+                    u, v = max(0,x), y
+                    if u < 32 and v < 32:
+                        u += 32*(cell%4)
+                        v += 32*(cell//4)
+                    assert sample(original,180,64,u,v) == sample(sheet,0,128,36*(cell%3)+2+x,34*(cell//3)+y)
+                    checked += 1
+    print(f"PASS: 3 immutable atlases, 36 views, {checked} guarded texels")
 
 
 if __name__ == "__main__":

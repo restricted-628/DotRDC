@@ -10,8 +10,9 @@ typedef struct {
 } dotr_duel_unit_filter_t;
 
 /* Sample within the synchronous unit draw callback while its temporary
- * filter is still installed. A nonzero overlay mode and raw alpha
- * require the original offscreen route even if overlay_alpha rounds to zero. */
+ * filter is still installed. A nonzero overlay mode and raw alpha select
+ * filtering even if overlay_alpha rounds to zero. Opaque actors use the
+ * offscreen route; mixed actors retain per-fragment coverage. */
 bool dotr_szmodel_capture_unit_filter(int slot, dotr_duel_unit_filter_t *out);
 
 /* Consume one authored model invocation while its current filter remains

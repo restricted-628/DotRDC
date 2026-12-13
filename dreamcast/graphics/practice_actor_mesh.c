@@ -24,7 +24,7 @@ struct dotr_practice_actor_mesh {
     dotr_practice_actor_binding_t packed;
     retained_skin_run_t *skin_runs;
     dotr_practice_model_draw_t draw;
-    dotr_model_material_t materials[2];
+    dotr_model_material_t materials[7];
     float pivot[3];
     _Alignas(32) pvr_poly_hdr_t headers[ACTOR_HEADERS];
 };

@@ -8,13 +8,13 @@
 #include <string.h>
 
 #ifdef DOTR_STARTER_ACTORS
-enum { PAIR_COUNT = 6, ATLAS_COUNT = 2 };
+enum { PAIR_COUNT = 11, ATLAS_COUNT = 3 };
 #else
 enum { PAIR_COUNT = 4, ATLAS_COUNT = 0 };
 #endif
 
-static volatile unsigned checks, errors;
-#define CHECK(x) do { ++checks; if(!(x)) ++errors; } while(0)
+static volatile unsigned checks, errors, first_failure;
+#define CHECK(x) do { ++checks; if(!(x)) { if(!errors) first_failure=__LINE__; ++errors; } } while(0)
 static dotr_duel_window_assets_t owner;
 static _Alignas(32) uint32_t colors[512];
 static unsigned reads, allocated, released, headers;
@@ -211,16 +211,26 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
     CHECK(load_texture(a, i, original) == -EAGAIN && a->surfaces[i] == &paired.base);
     CHECK(load_texture(b, i, original) == -EAGAIN && b->surfaces[i] == a->surfaces[i]);
     CHECK(transfers == before+1 && a->animation != b->animation && paired.base.references == 2);
-    if(plan->physical_id == 291 || plan->physical_id == 392) {
-        const unsigned first = plan->physical_id == 291 ? 60 : 8;
-        const unsigned last = plan->physical_id == 291 ? 85 : 60;
+    if(plan->xax >= 754 && plan->xax <= 770) {
         a->mesh = (void *)a;
         a->leases[0] = 1;
-        for(unsigned tick = 0; tick < 180; ++tick) {
+        for(unsigned turn = 0; turn < 3*320; ++turn) {
+            const unsigned tick = turn%320;
+            uint8_t views[2] = {0};
+            unsigned clip = turn < 320 ? 4 : turn < 640 ? 5 : 2;
             bool active = true;
-            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, true, &active, NULL) && !active);
-            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 4, tick, false, &active, NULL));
-            CHECK(active == (tick%80 < 4 || (tick >= first && tick <= last)));
+            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, clip, tick, true, &active, views) && !active);
+            CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, clip, tick, false, &active, views));
+            const unsigned id = plan->physical_id;
+            bool hold = (id == 291 && clip == 4 && tick >= 60 && tick <= 85) ||
+                        (id == 392 && clip == 4 && tick >= 8 && tick <= 60) ||
+                        (id == 539 && clip == 4 && tick >= 8 && tick <= 45) ||
+                        (id == 539 && clip == 2 && tick >= 20 && tick <= 90) ||
+                        (id == 612 && clip == 4 && tick >= 10 && tick <= 300) ||
+                        (id == 612 && clip == 5 && tick >= 15 && tick <= 135) ||
+                        (id == 612 && clip == 2 && tick >= 135 && tick <= 245);
+            CHECK(active == (tick%80 < 4 || hold));
+            if(plan->secondary) CHECK(views[0] == tick/2%8);
         }
         CHECK(transfers == before+1);
         a->mesh = NULL;
@@ -328,8 +338,9 @@ static void test_packets(const dotr_actor_surface_extent_t *surface, const uint8
 static void atlas_test(const dotr_practice_actor_plan_t *plan) {
     expected_actor = NULL;
     expected_pair = NULL;
-    expected_atlas = plan->animation->atlas;
-    const unsigned i = plan->animation->surface;
+    const dotr_actor_texture_plan_t *motion = plan->secondary ? plan->secondary : plan->animation;
+    expected_atlas = motion->atlas;
+    const unsigned i = motion->surface;
     const dotr_actor_surface_extent_t *surface = plan->surface+i;
     const dotr_model_extent_t *original = dotr_actor_extents + surface->extent;
     actor_state_t *a = actors, *b = actors+1;
@@ -355,8 +366,13 @@ static void atlas_test(const dotr_practice_actor_plan_t *plan) {
         CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, true, &alt, views) && !alt);
         CHECK(!memcmp(saved, a->animation->cursors, sizeof(saved)));
         CHECK(!memcmp(views, expected_atlas->base, 2));
-        CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, false, &alt, views) && !alt);
+        CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, false, &alt, views));
+        CHECK(alt == (plan->secondary && t%80 < 4));
         seen |= 1u << views[0];
+        if(plan->secondary) {
+            CHECK(views[0] == t/2%8 && texture.surface.byte_size == 6144);
+            continue;
+        }
         if(plan->physical_id == 510) {
             CHECK(views[0] == (t/3%4 <= 2 ? t/3%4 : 1));
             CHECK(views[1] >= 3 && views[1] <= 10);
@@ -366,7 +382,7 @@ static void atlas_test(const dotr_practice_actor_plan_t *plan) {
         }
         if(t == 0 || t == 45) test_packets(surface, views);
     }
-    CHECK(seen == (plan->physical_id == 510 ? 0x7ff : 0xffff));
+    CHECK(seen == (plan->secondary ? 0xff : plan->physical_id == 510 ? 0x7ff : 0xffff));
     if(plan->physical_id == 510) {
         uint8_t views[2];
         bool alt;
@@ -404,10 +420,11 @@ static void roster(void) {
         if(k == count && leader) unique[count++] = leader;
     }
 #ifdef DOTR_STARTER_ACTORS
-    CHECK(DOTR_STARTER_ACTORS == 11 && count == 38);
+    CHECK(DOTR_STARTER_ACTORS == 17 && count == 44);
     static const uint16_t starter[DOTR_STARTER_ACTORS][2] = {
         {769,34}, {758,86}, {759,132}, {754,136}, {757,223}, {755,266},
-        {760,291}, {762,392}, {764,458}, {766,510}, {768,622}
+        {760,291}, {762,392}, {764,458}, {766,510}, {768,622},
+        {770,95}, {756,152}, {761,365}, {767,539}, {765,612}, {763,670}
     };
     for(unsigned i = 0; i < DOTR_STARTER_ACTORS; ++i) {
         const unsigned card = starter[i][0], physical = starter[i][1];
@@ -458,11 +475,12 @@ int main(void) {
         for(size_t j = 0; j < practice_profiles[i].count; ++j)
             actor(&practice_profiles[i], practice_profiles[i].actors + j);
     CHECK(transfers == 11 && released == 21);
-    for(size_t i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i)
-        if(dotr_actor_plans[i].animation && dotr_actor_plans[i].animation->atlas)
+    for(size_t i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i) {
+        if(dotr_actor_plans[i].secondary || (dotr_actor_plans[i].animation && dotr_actor_plans[i].animation->atlas))
             atlas_test(&dotr_actor_plans[i]);
-        else if(dotr_actor_plans[i].animation)
+        if(dotr_actor_plans[i].animation && !dotr_actor_plans[i].animation->atlas)
             animate(&dotr_actor_plans[i]);
+    }
     CHECK(transfers == 11 + 3*PAIR_COUNT + ATLAS_COUNT && released == 21 + 3*PAIR_COUNT + ATLAS_COUNT);
     roster();
     palette_result();

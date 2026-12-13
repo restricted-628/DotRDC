@@ -49,6 +49,19 @@ int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
                                    dotr_field_packet_buffer_t *opaque,
                                    dotr_field_packet_buffer_t *cutout);
 
+/* Extra per-instance state for leaders whose coverage cannot be flattened
+ * into an opaque selection texture. The optional UV span is half-open. */
+typedef struct {
+    uint32_t additive;
+    size_t first, end;
+    float du, dv, scale_v;
+} dotr_field_mixed_t;
+
+int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
+    dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted);
+
 /* Project each source vertex once per placed instance. The owner resolves
  * the live view, pose, light/fog and matching texture generation. */
 typedef int (*dotr_field_project_t)(const dotr_field_placement_t *placement,

@@ -72,6 +72,8 @@ typedef struct {
     uint8_t surface_count;
     dotr_actor_surface_extent_t surface[DOTR_ACTOR_SURFACES];
     const dotr_actor_texture_plan_t *animation;
+    /* Independent VQ motion alongside a whole-surface alternate. */
+    const dotr_actor_texture_plan_t *secondary;
 } dotr_practice_actor_plan_t;
 
 #endif

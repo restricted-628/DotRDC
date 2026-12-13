@@ -83,7 +83,8 @@ static const dotr_practice_actor_plan_t *actor_plan(unsigned slot, unsigned kind
 
 static bool uses_static_extent(const dotr_practice_actor_plan_t *plan, unsigned extent) {
     for(unsigned i = 0; i < plan->surface_count; ++i) {
-        if(plan->surface[i].extent == extent && (!plan->animation || i != plan->animation->surface))
+        if(plan->surface[i].extent == extent && (!plan->animation || i != plan->animation->surface) &&
+           (!plan->secondary || i != plan->secondary->surface))
             return true;
     }
     return false;
@@ -223,6 +224,10 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
     dotr_actor_surface_extent_t layout = state->view.plan->surface[index];
     const dotr_actor_surface_extent_t *asset = &layout;
     const dotr_actor_texture_plan_t *motion = state->view.plan->animation;
+    const dotr_actor_texture_plan_t *sheet = state->view.plan->secondary;
+    const bool vq = sheet && index == sheet->surface;
+    if(vq)
+        motion = sheet;
     const dotr_practice_palette_t *profile = state->palette;
     const dotr_indexed_actor_t *indexed = NULL;
     const dotr_actor_pair_t *pair = NULL;
@@ -281,9 +286,13 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
             if(status < 0)
                 return status;
         } else {
-            if(pvr_txr_surface_alloc(&entry->surface, asset->width, asset->height,
+            int allocated = vq ?
+                pvr_txr_surface_alloc_vq(&entry->surface, asset->width, asset->height,
+                                         PVR_TXR_SURFACE_ARGB1555, 256, false) :
+                pvr_txr_surface_alloc(&entry->surface, asset->width, asset->height,
                                      indexed ? PVR_TXR_SURFACE_PAL8BPP : PVR_TXR_SURFACE_ARGB1555,
-                                     PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+                                     PVR_TXR_SURFACE_TWIDDLED, false);
+            if(allocated < 0)
                 return errno ? -errno : -EIO;
             if(entry->surface.byte_size != extent->logical_bytes)
                 return -EBADMSG;
@@ -463,15 +472,29 @@ int dotr_practice_actor_slot_texture_draw(dotr_practice_actor_slot_t *owner, uin
     const dotr_actor_texture_plan_t *plan = state->view.plan->animation;
     if(plan) {
         dotr_texture_copy_t copies[DOTR_ACTOR_TEXTURE_TRACKS];
+        const dotr_actor_texture_plan_t *sheet = state->view.plan->secondary;
         const dotr_actor_atlas_t *atlas = plan->atlas;
+        if(sheet && (atlas || !sheet->atlas || !views ||
+           plan->track_count + sheet->track_count > DOTR_ACTOR_TEXTURE_TRACKS))
+            return -EINVAL;
         if(atlas && !views)
             return -EINVAL;
-        const int selected = dotr_texture_motion_load(plan->tracks, plan->track_count,
+        int selected = dotr_texture_motion_load(plan->tracks, plan->track_count,
             atlas ? atlas->cells : &plan->cell,
             state->animation->cursors, animation, frame, paused_or_stoned, copies, DOTR_ACTOR_TEXTURE_TRACKS);
         if(selected < 0)
             return -errno;
         *animated = !atlas && selected != 0;
+        if(sheet) {
+            /* No extra cursor allocation: the two clocks occupy separate
+             * lanes in the same four-track state, one tick per draw. */
+            atlas = sheet->atlas;
+            selected = dotr_texture_motion_load(sheet->tracks, sheet->track_count, atlas->cells,
+                state->animation->cursors + plan->track_count, animation, frame, paused_or_stoned,
+                copies, DOTR_ACTOR_TEXTURE_TRACKS);
+            if(selected < 0)
+                return -errno;
+        }
         if(atlas) {
             memcpy(views, atlas->base, sizeof(atlas->base));
             for(int i = 0; i < selected; ++i) {

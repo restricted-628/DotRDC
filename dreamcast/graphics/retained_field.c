@@ -55,13 +55,26 @@ static bool buffer_valid(const dotr_field_packet_buffer_t *buffer) {
            !(((uintptr_t)buffer->packets | buffer->bytes) & 31u);
 }
 
-static int emit_bound(const pvr_chunk_model_cache_t *cache,
+static uint32_t add_rgb(uint32_t color, uint32_t add) {
+    uint32_t result = color & 0xff000000u; /* vertex fog */
+    for(unsigned shift = 0; shift < 24; shift += 8) {
+        unsigned sum = ((color >> shift) & 255u) + ((add >> shift) & 255u);
+        result |= (sum > 255 ? 255 : sum) << shift;
+    }
+    return result;
+}
+
+/* Keep the regular field path free of mixed-material corner work. */
+static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_model_cache_t *cache,
                       const dotr_model_vertex_t *vertices, const bool *visible,
                       const pvr_poly_hdr_t *const *materials,
                       float viewport_y,
-                      dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
+                      dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout,
+                      dotr_field_packet_buffer_t *sorted, const dotr_field_mixed_t *mixed) {
     _Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "32-byte TA packet");
-    field_writer_t writers[2] = {{.buffer = *opaque}};
+    field_writer_t writers[3] = {{.buffer = *opaque}};
+    if(sorted)
+        writers[2].buffer = *sorted;
     if(cutout)
         writers[1].buffer = *cutout;
 
@@ -71,7 +84,9 @@ static int emit_bound(const pvr_chunk_model_cache_t *cache,
         const size_t count = record->vertex_count;
         const uint16_t *indices = cache->source_indices + first;
         const pvr_poly_hdr_t *header = materials[strip];
-        field_writer_t *writer = &writers[cutout && header->m0.list_type == PVR_LIST_PT_POLY];
+        const bool blend = sorted && header->m0.list_type == PVR_LIST_TR_POLY;
+        const bool moving = mixed && strip >= mixed->first && strip < mixed->end;
+        field_writer_t *writer = &writers[blend ? 2 : (cutout && header->m0.list_type == PVR_LIST_PT_POLY)];
         dotr_field_packet_buffer_t *buffer = &writer->buffer;
         uint8_t *packets = buffer->packets;
         for(size_t begin = 0; begin < count;) {
@@ -90,7 +105,12 @@ static int emit_bound(const pvr_chunk_model_cache_t *cache,
                 if(packet_count > (buffer->capacity - buffer->bytes) / sizeof(pvr_vertex_t))
                     return -ENOSPC;
                 if(header != writer->active) {
-                    memcpy(packets + buffer->bytes, header, sizeof(*header));
+                    if(mixed && mixed->additive) {
+                        pvr_poly_hdr_t tinted = *header;
+                        tinted.m0.oargb_en = true;
+                        memcpy(packets + buffer->bytes, &tinted, sizeof(tinted));
+                    } else
+                        memcpy(packets + buffer->bytes, header, sizeof(*header));
                     buffer->bytes += sizeof(*header);
                     writer->active = header;
                 }
@@ -99,6 +119,14 @@ static int emit_bound(const pvr_chunk_model_cache_t *cache,
                     pvr_vertex_t packet = make_vertex(&cache->vertices[first + source],
                         &vertices[indices[source]], viewport_y,
                         corner + 1 == end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
+                    if(blend)
+                        packet.argb = (packet.argb & 0xffffffu) | (record->state.diffuse_argb & 0xff000000u);
+                    if(mixed && mixed->additive)
+                        packet.oargb = add_rgb(packet.oargb, mixed->additive);
+                    if(moving) {
+                        packet.u += mixed->du;
+                        packet.v = packet.v * mixed->scale_v + mixed->dv;
+                    }
                     memcpy(packets + buffer->bytes, &packet, sizeof(packet));
                     buffer->bytes += sizeof(packet);
                 }
@@ -109,7 +137,25 @@ static int emit_bound(const pvr_chunk_model_cache_t *cache,
     opaque->bytes = writers[0].buffer.bytes;
     if(cutout)
         cutout->bytes = writers[1].buffer.bytes;
+    if(sorted)
+        sorted->bytes = writers[2].buffer.bytes;
     return 0;
+}
+
+static int emit_bound(const pvr_chunk_model_cache_t *cache,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
+    return emit_lists(cache, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL);
+}
+
+int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
+    dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted) {
+    if(!buffer_valid(opaque) || !buffer_valid(cutout) || !buffer_valid(sorted) ||
+       !mixed || mixed->first > mixed->end || mixed->end > mesh->cache->strip_count)
+        return -EINVAL;
+    return emit_lists(mesh->cache, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed);
 }
 
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,

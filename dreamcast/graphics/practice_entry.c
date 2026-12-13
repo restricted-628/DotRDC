@@ -65,7 +65,7 @@ enum {
     /* Overlays sample ordinary 32-byte TA vertices. Leave the remainder of
      * the opening's 1,052,672-byte TA layout for scene/list overhead. */
     WORLD_BYTES = OPAQUE_BYTES + CUTOUT_BYTES + ORDERED_BYTES + SORTED_BYTES + UI_BYTES,
-    MAX_MODEL_VERTICES = 7040, MAX_MODEL_NODES = 132, MAX_MODEL_JOINTS = 132,
+    MAX_MODEL_VERTICES = 7040, MAX_MODEL_NODES = 155, MAX_MODEL_JOINTS = 132,
     MAX_MODEL_MATERIALS = 256,
 };
 

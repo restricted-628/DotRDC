@@ -1,4 +1,4 @@
-"""Extend the frozen Practice plans with verified opaque starter actors."""
+"""Extend the frozen Practice plans with the full starter roster."""
 import argparse
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -14,9 +14,8 @@ from storage.tools.bind_afs_recipes import EXTENT
 
 BASE = "ec7634beeb9ab85a25c1c3ae9e869a9d63d0e641595489e35126baad8a47d4bb"
 ARCHIVE = "ef9f5bd6b840f8a633473e4b157d7217762b089e0e010d22162d80b96a28235c"
-# Physical ordinals, NOT XAX card numbers. Other starters require additional
-# animation, texture formats or ordered blend support.
-STARTERS = (34, 86, 132, 136, 223, 266, 291, 392, 458, 510, 622)
+# Physical ordinals, NOT XAX card numbers.
+STARTERS = (34, 86, 95, 132, 136, 152, 223, 266, 291, 365, 392, 458, 510, 539, 612, 622, 670)
 
 
 class References:
@@ -58,7 +57,7 @@ def source_slots(disc, starters=STARTERS):
         return slots
 
 
-def generate(disc, package, base, output, hud, *, check_cutout=False):
+def generate(disc, package, base, output, hud):
     original = base.read_bytes()
     if digest(original) != BASE or output.resolve() == base.resolve():
         raise ValueError("expected separate output and unchanged Practice plan")
@@ -82,20 +81,16 @@ def generate(disc, package, base, output, hud, *, check_cutout=False):
             added.append((offset, key[1], (key[1]+2047) & ~2047, key[0]))
         return indices[key]
 
-    # Test the real cutout geometry independently of selected-unit tint.
-    # Never register an unfinished actor in the playable plan.
-    if check_cutout and output.name != "actor_probe.inc":
-        raise ValueError("cutout control requires an isolated actor_probe.inc")
-    starters = STARTERS + (365,) if check_cutout else STARTERS
-    for physical, (card, data) in source_slots(disc, starters).items():
+    for physical, (card, data) in source_slots(disc).items():
         model = convert(data, References())
         h = struct.unpack_from("<28I", data)
         spheres = node_spheres(extent(data, h[4], h[5]))
         streams = model["streams"]
-        if (not 2 <= len(spheres) == model["nodes"] <= 132 or spheres[0][3] <= 0
-                or model["vertices"] > 7040 or streams["material"]["bytes"] not in (48, 96)
+        blend = sum(d["corners"] for d in model["draws"] if d.get("blend_enabled", d["section"] == 4))
+        if (not 2 <= len(spheres) == model["nodes"] <= 155 or spheres[0][3] <= 0
+                or model["vertices"] > 7040 or streams["material"]["bytes"] not in (48, 96, 144, 192, 336)
                 or model["inherited_blend"] or model["composition"]
-                or any(d.get("blend_enabled", d["section"] == 4) for d in model["draws"])):
+                or blend != {95:80,152:37,539:382,612:318,670:1582}.get(physical,0)):
             raise ValueError(f"unsupported geometry: {physical}")
         body = [record(streams[k]) for k in BODY] + ["DOTR_ACTOR_NO_EXTENT"]
         clips = {c["index"]: (record(c["payload"]), c["frames"], c["channels"])
@@ -107,8 +102,14 @@ def generate(disc, package, base, output, hud, *, check_cutout=False):
         for i, surface in enumerate(model["surfaces"]):
             layout = surface["layout"]
             width, height = layout["width"], layout["height"]
-            cutout = check_cutout and physical == 365 and i == 3
-            if cutout and (card != 761 or (width, height) != (128, 64) or
+            if (physical, i) == (670, 8):
+                sheet = cook_actor_atlas.bake(physical, model, surface)
+                atlases["670_sheet"] = (i, sheet)
+                row["second_atlas"] = True
+                surfaces.append((record(surface["payload"]), width, height))
+                continue
+            cutout = (physical,i) in ((365,3),(612,8))
+            if physical == 365 and cutout and (card != 761 or (width, height) != (128, 64) or
                     surface["payload"]["sha256"] != "b6c6506b41b01f3f64dcdd668567229ea09ef14312760f091c89395dec0889a0" or
                     streams["polygon"]["sha256"] != "ad0893ca7cdb79b7cef5b8c64c11ffe51e06823eef54525cd991eba94fe0a117"):
                 raise ValueError("unexpected cutout plan")
@@ -123,7 +124,7 @@ def generate(disc, package, base, output, hud, *, check_cutout=False):
                     animation = cook_actor_atlas.bake(physical, model, surface)
                     atlases[physical] = (i, animation)
                     continue
-                if animation or physical not in (291, 392):
+                if animation or physical not in (95, 152, 291, 392, 539, 612, 670):
                     raise ValueError(f"unsupported texture motion: {physical}/{i}")
                 animation = animation_plan(lambda ref: ref["data"], row, surface, disc)
                 primary = surface["payload"]["data"]
@@ -141,7 +142,7 @@ def generate(disc, package, base, output, hud, *, check_cutout=False):
         bounds.extend(f"        {sphere_initializer(s)}," for s in spheres)
         bounds.extend(["    },", "};"])
         actors.append((row, body, clips, surfaces, animation))
-    if len(pairs) != 2 or len(atlases) != 2:
+    if len(pairs) != 7 or len(atlases) != 3:
         raise ValueError("missing starter animation")
     cook(base, package, hud, output.parent, extra_pairs=pairs,
          atlases=[atlas for _, atlas in atlases.values()])

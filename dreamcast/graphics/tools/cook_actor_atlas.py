@@ -1,4 +1,4 @@
-"""Immutable, filter-safe motion cells for two opaque Compact actors."""
+"""Immutable, filter-safe motion cells for Compact actors."""
 from dataclasses import dataclass
 from hashlib import sha256
 import struct
@@ -69,6 +69,13 @@ def bake(physical, model, surface):
         if index != 5 or size != (256,256):
             raise ValueError("changed sixteen-cell sampler")
         spans = strip_spans(model, index, size, [(0.5,0,31.5,79.5)], 25)
+    elif physical == 670:
+        side = 128
+        expected = [(1,1,255,8,2,4101,0,32,32,0,0)]
+        locations = [(32*(i%4), 32*(i//4)) for i in range(8)]
+        if index != 8 or size != (128,64) or surface["layout"]["format"] != "vq-argb1555":
+            raise ValueError("changed moving VQ sampler")
+        spans = strip_spans(model, index, size, [(0,0.5,33.5,33.5)], 371)
     else:
         raise ValueError("unknown atlas")
     if (tracks != expected or cells != locations or
@@ -76,13 +83,25 @@ def bake(physical, model, surface):
             not surface["bindings"] or any(b["clamp"] != 5 for b in surface["bindings"])):
         raise ValueError("unexpected animation or edge behavior")
     source = surface["payload"]["data"]
+    if physical == 670:
+        base = surface["layout"]["index_base"]
+        book = 8*(256-base)
+        if len(source) != book + 2048 or min(source[book:]) < base:
+            raise ValueError("invalid compact VQ sheet")
+        source = b"".join(source[8*(n-base):8*(n-base+1)] for n in source[book:])
     image = bytearray(side*side*2)
     occupied = set()
     views = []
     for i, (sx, sy) in enumerate(cells):
         if physical == 510 and i == 12:
             continue  # hold selects the same source as cell 10
-        if physical == 622:
+        if physical == 670:
+            # Stay on vector boundaries. Clamp the left edge, but retain
+            # static taps past the right and bottom of the copied region.
+            dx, dy, w, h = 0, 0, 32, 32
+            left, top, width, height = -2, 0, 36, 34
+            x0, y0, swap = 36*(i%3), 34*(i//3), False
+        elif physical == 622:
             # Retain one clamped top row between successive 80-row frames.
             dx, dy, w, h = 0, 0, 32, 80
             left, top, width, height = 0, -1, 32, 81
@@ -112,6 +131,13 @@ def bake(physical, model, surface):
                 occupied.add((a,b))
                 src, dst = 2*twiddled(u,v,min(size)), 2*twiddled(a,b,side)
                 image[dst:dst+2] = source[src:src+2]
+    if physical == 670:
+        from rh2_surface import representation
+        payload, layout = representation(bytes(image), side, side, False)
+        if layout["format"] != "vq-argb1555":
+            raise ValueError("VQ atlas lost exact representation")
+        # Full hardware book: direct sector transfer, no address bias.
+        image = bytes(8*layout["index_base"]) + payload
     return Atlas(side, tracks, cells, spans, views, bytes(image))
 
 

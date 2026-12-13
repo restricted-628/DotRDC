@@ -17,10 +17,10 @@ def run(sdk, practice, disc, cc):
     print(out, flush=True)
     probe = out/"actor_probe.inc"
     generate(disc, practice/"files/DATA/MONSTER.AFS", practice/"headers/practice_actor_plan.inc",
-             probe, practice.parent/"campaign_opening/files/UI/DUELHUD.PVR", check_cutout=True)
+             probe, practice.parent/"campaign_opening/files/UI/DUELHUD.PVR")
     plan = probe.read_text()
     rows = list(EXTENT.finditer(plan.split("dotr_actor_extents[] = {")[1].split("};")[0]))
-    starters = plan.split("dotr_actor_plans[] = {")[1].split(".physical_id = ")[-12:]
+    starters = plan.split("dotr_actor_plans[] = {")[1].split(".physical_id = ")[-17:]
     parts = ["static const unsigned body_offsets[][5] = {"]
     asm = [".section .data", ".balign 32", ".global _bodies", "_bodies:"]
     pos = 0
@@ -63,12 +63,16 @@ def run(sdk, practice, disc, cc):
     result = subprocess.run([cc[:-3]+"gdb", "-nx", "-q", "-batch", elf, "-ex", "set endian little",
         "-ex", "target sim", "-ex", "load", "-ex", "break *main", "-ex", "break *mesh_result",
         "-ex", "run", "-ex", "set $r15=0x7f0000", "-ex", "continue",
-        "-ex", "x/48uw &results", "-ex",
+        "-ex", "x/85uw &results", "-ex",
         r'printf "checks=%u errors=%u line=%u\n",*(unsigned*)&checks,*(unsigned*)&errors,*(unsigned*)&line'],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True)
     (out/"check.log").write_text(result.stdout)
-    print("Physical ID, strip count, opaque bytes, punch-through bytes")
-    print("\n".join(result.stdout.splitlines()[-13:]))
+    print("Physical ID, strip count, opaque bytes, punch-through bytes, translucent bytes")
+    values = [int(n) for line in result.stdout.splitlines() if "<results" in line
+              for n in line.split(":",1)[1].split()]
+    for i in range(0, len(values), 5):
+        print(*values[i:i+5])
+    print(result.stdout.splitlines()[-1])
     if "in mesh_result" not in result.stdout or " errors=0 line=0" not in result.stdout:
         raise SystemExit("mesh check failed")
 

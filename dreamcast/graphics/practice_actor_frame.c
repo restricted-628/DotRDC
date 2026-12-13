@@ -18,7 +18,7 @@ typedef struct {
     const dotr_practice_draw_view_t *view;
     dotr_practice_model_work_t *work;
     const uint8_t *scene_fog;
-    dotr_field_packet_buffer_t opaque, cutout;
+    dotr_field_packet_buffer_t opaque, cutout, sorted;
     const dotr_field_packet_buffer_t *coverage;
     uint32_t medium;
 } actor_capture_t;
@@ -63,7 +63,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     if(result < 0 || model.lighting.suppress_base_draw)
         return result;
 
-    uint8_t views[2];
+    uint8_t views[2] = {0};
     const dotr_actor_texture_plan_t *texture = assets->plan->animation;
     if(texture) {
         const unsigned clip = (unsigned)SzModel_GetAnim(slot);
@@ -84,9 +84,36 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     const dotr_practice_light_state_t *light = &model.lighting.light;
     dotr_field_packet_buffer_t *target = &capture->opaque;
     dotr_field_packet_buffer_t *cutout = &capture->cutout;
-    if(filtered(&filter)) {
-        if(draw->has_cutout)
+    if(draw->has_blend || draw->has_cutout) {
+        /* An opaque RTT would fill punched holes and flatten translucent
+         * layers. Apply the selected-unit gain on surviving fragments. */
+        static const uint8_t nominal[] = {128, 128, 128, 128};
+        dotr_field_mixed_t mixed = {0};
+        if((light->depth_fog || light->height_fog) &&
+           memcmp(capture->scene_fog, light->fog_rgba, 3))
             return -ENOTSUP;
+        if(filtered(&filter)) {
+            if(filter.overlay_mode != 1 || !filter.overlay_raw_alpha || filter.composite_mode ||
+               memcmp(filter.composite_rgba, nominal, sizeof(nominal)))
+                return -ENOTSUP;
+            for(unsigned c = 0; c < 3; ++c) {
+                unsigned value = (filter.overlay_rgb[c] * filter.overlay_alpha) >> 7;
+                mixed.additive = (mixed.additive << 8) | (value > 255 ? 255 : value);
+            }
+        }
+        if(assets->plan->secondary) {
+            result = dotr_actor_sheet_view(&mixed, assets->plan, views[0]);
+            if(result < 0)
+                return result;
+        }
+        result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+        if(result <= 0)
+            return result;
+        return dotr_retained_field_emit_mixed(&model.model->mesh, capture->work->project.vertices,
+            capture->work->project.accepted, model.model->materials, 16.0f, &mixed, target,
+            cutout, &capture->sorted);
+    }
+    if(filtered(&filter)) {
         if(frame->count == DOTR_PRACTICE_ACTOR_TINTS)
             return -ENOSPC;
         const unsigned index = frame->count++;
@@ -116,8 +143,9 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
 
 static bool buffers_disjoint(const dotr_field_packet_buffer_t *opaque,
                              const dotr_field_packet_buffer_t *cutout,
+                             const dotr_field_packet_buffer_t *sorted,
                              const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]) {
-    const dotr_field_packet_buffer_t *all[] = {opaque, cutout, &coverage[0], &coverage[1]};
+    const dotr_field_packet_buffer_t *all[] = {opaque, cutout, sorted, &coverage[0], &coverage[1]};
     for(unsigned i = 0; i < sizeof(all) / sizeof(*all); ++i) {
         const dotr_field_packet_buffer_t *buffer = all[i];
         const uintptr_t start = (uintptr_t)buffer->packets;
@@ -137,9 +165,10 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
     dotr_practice_actor_slot_t *const actors[DOTR_PRACTICE_ACTOR_COUNT],
     uint32_t medium, const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,
     const uint8_t scene_fog[4], dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout,
+    dotr_field_packet_buffer_t *sorted,
     const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]) {
     if(!frame || !actors || !medium || !view || !work || !scene_fog || !opaque || !cutout || !coverage ||
-       !buffers_disjoint(opaque, cutout, coverage))
+       !sorted || !buffers_disjoint(opaque, cutout, sorted, coverage))
         return -EINVAL;
     if(frame->captured)
         return -EBUSY;
@@ -147,7 +176,7 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
         frame->owner[i] = actors[i];
     actor_capture_t capture = {
         .frame = frame, .view = view, .work = work, .scene_fog = scene_fog,
-        .opaque = *opaque, .cutout = *cutout, .coverage = coverage, .medium = medium,
+        .opaque = *opaque, .cutout = *cutout, .sorted = *sorted, .coverage = coverage, .medium = medium,
     };
     frame->captured = true;
     const int result = dotr_duel_capture_units(capture_unit, &capture);
@@ -155,6 +184,7 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
         return result == -EAGAIN ? -EBUSY : result < 0 ? result : -EIO;
     opaque->bytes = capture.opaque.bytes;
     cutout->bytes = capture.cutout.bytes;
+    sorted->bytes = capture.sorted.bytes;
     return result;
 }
 

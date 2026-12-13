@@ -153,13 +153,13 @@ int main(int argc, char **argv) {
             off += dotr_packed_skin_row_bytes(row);
         }
         dotr_practice_actor_binding_t binding;
-        const dotr_model_material_t mat[] = {
+        const dotr_model_material_t mat[7] = {
             {{15, 12, 8}, {1, 1, 1}, {255, 255, 255}, 255},
             {{32, 16, 4}, {2, 1, 1}, {200, 200, 200}, 170},
         };
         size_t bytes = dotr_actor_extents[p->body[DOTR_ACTOR_MATERIAL]].logical_bytes;
         size_t materials = bytes / sizeof(dotr_model_material_record_t);
-        assert(bytes == materials * sizeof(dotr_model_material_record_t) && materials <= 2);
+        assert(bytes == materials * sizeof(dotr_model_material_record_t) && materials <= 7);
         assert(!dotr_practice_actor_bind(&binding, &src, mat, materials));
         dotr_practice_actor_source_t copy = src;
         copy.skeleton = memcpy(malloc(src.skeleton_bytes), src.skeleton, src.skeleton_bytes);
@@ -171,7 +171,7 @@ int main(int argc, char **argv) {
         assert(!dotr_practice_actor_compact_joints(&sorted, (void *)copy.skeleton, (void *)copy.skin));
         assert(!dotr_practice_actor_bind(&dense, &copy, mat, materials));
         assert(dense.topology.model.joint_count == sorted.model.joint_count);
-        assert(sorted.model.joint_count <= 132 && sorted.model.node_count <= 132 && src.sample_count <= 7040);
+        assert(sorted.model.joint_count <= 132 && sorted.model.node_count <= 155 && src.sample_count <= 7040);
         if(binding.topology.model.joint_count > max_before) max_before = binding.topology.model.joint_count;
         if(sorted.model.joint_count > max_after) max_after = sorted.model.joint_count;
         retained_skin_run_t *runs = dotr_practice_actor_schedule(&sorted);

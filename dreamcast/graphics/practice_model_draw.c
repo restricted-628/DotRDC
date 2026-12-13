@@ -61,9 +61,21 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         status = dotr_practice_compile_material(&material, asset, i, base);
         if(status < 0)
             return status;
-        if(material.list == PVR_LIST_PT_POLY && list == PVR_LIST_OP_POLY)
+        if(material.list == PVR_LIST_PT_POLY && list == PVR_LIST_OP_POLY) {
             binding.has_cutout = true;
-        else if(material.list != list && !(cells && material.list == PVR_LIST_TR_POLY))
+            if(packed)
+                material.header.m2.txralpha_dis = false;
+        } else if(packed && material.list == PVR_LIST_TR_POLY &&
+                asset->slot >= 20 && asset->slot <= 31 &&
+                material.header.m2.blend_src == PVR_BLEND_SRCALPHA &&
+                material.header.m2.blend_dst == PVR_BLEND_INVSRCALPHA) {
+            binding.has_blend = true;
+            material.header.m1.depth_write_dis = true;
+            material.header.m2.alpha = true;
+            /* MODULATE alone would discard the Compact diffuse alpha. */
+            material.header.m2.shading = PVR_TXRENV_MODULATEALPHA;
+            material.header.m2.txralpha_dis = false;
+        } else if(material.list != list && !(cells && material.list == PVR_LIST_TR_POLY))
             return -ENOTSUP;
         if(packed) {
             size_t existing = 0;
@@ -340,7 +352,7 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
     if(state->lighting.suppress_base_draw)
         return 0;
     const dotr_practice_model_draw_t *model = state->model;
-    if(model->animated_cells || (model->has_cutout && !cutout))
+    if(model->animated_cells || model->has_blend || (model->has_cutout && !cutout))
         return -ENOTSUP;
     const int result = dotr_practice_model_project(state, view, position, rotation, work);
     if(result <= 0)

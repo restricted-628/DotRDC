@@ -22,5 +22,8 @@ pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
     -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *palette_result' -ex run -ex 'set $r15=0x700000' -ex continue \
-    -ex 'printf "checks=%u errors=%u\n",*(unsigned*)&checks,*(unsigned*)&errors' >"$out/check.log" 2>&1
-grep -E '^checks=[1-9][0-9]* errors=0$' "$out/check.log"
+    -ex 'printf "checks=%u errors=%u line=%u\n",*(unsigned*)&checks,*(unsigned*)&errors,*(unsigned*)&first_failure' >"$out/check.log" 2>&1
+grep -E '^checks=[1-9][0-9]* errors=0 line=0$' "$out/check.log" || {
+    tail -10 "$out/check.log"
+    exit 1
+}
