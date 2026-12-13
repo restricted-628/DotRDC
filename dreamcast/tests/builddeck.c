@@ -7,6 +7,13 @@
 void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int));
 #endif
 #ifdef DECK_CONTENT_CHECK
+#include "dreamcast/pad.h"
+#include "dreamcast/maple_gallery.h"
+int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
+    if(port) return 0;
+    *out=(struct dotr_pad_sample){DOTR_KEY_START|DOTR_KEY_UP,{128,128,128,128},0};
+    return 1;
+}
 void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (*check)(int));
 #endif
 
@@ -159,6 +166,13 @@ int main(void) {
             dotr_deck_frame_t frame;
             duelState.s.trunkTop=0;
             duelState.s.trunkCount=854;
+            SzPad_Init();
+            SzPad_Status();
+            dotr_pad_gallery_select(0,dotr_gallery_context(6,0,duelState.s.mode));
+            SzPad_VSync();
+            SzPad_Act();
+            expect(!dotr_deck_capture_live(&frame) && frame.shortcuts && frame.columns[1].secondary);
+            SzPad_Term();
             for(unsigned first=0;first<854;first+=5) {
                 for(unsigned j=0;j<5;++j)
                     duelState.s.trunkList[j]=first+j<854 ? first+j : 999;

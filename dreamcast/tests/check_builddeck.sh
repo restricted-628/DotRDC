@@ -47,7 +47,7 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
 for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src/duel/szduel_board.c \
-    src/duel/szduel_state.c src/system/szdata.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
+    src/duel/szduel_state.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
     case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"
 done
@@ -68,6 +68,11 @@ if (hashlib.sha256(actual).hexdigest()!='6efa78a3c5a2e8d7ef23172c13f9f68c12515d5
         or actual!=cook(elf)[2].encode()):
     raise SystemExit('Wrong card-name recipes')
 read=image_reader(elf)
+from cook_duel_guide import cook as cook_guide
+dest=Path(sys.argv[3])
+cook_guide(read,dest)
+if hashlib.sha256((dest/'duel_guide_layout.inc').read_bytes()).hexdigest()!='86ba2af0aa871de1a2366b7eea443d5d419ff3741bd9c18ea34701feaa7cfa9b':
+    raise SystemExit('Wrong Maple guide layout')
 with (Path(sys.argv[3])/'name_oracle.h').open('w') as out:
     print('static const unsigned short names[854][2] = {',file=out)
     for i in range(854):
@@ -89,7 +94,7 @@ PY
     done
     set -- "$@" -DDECK_DRAW_CHECK
     expected=8500
-    if test -n "$headers"; then expected=18086; fi
+    if test -n "$headers"; then expected=18103; fi
 fi
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -I"$out" -c dreamcast/tests/builddeck.c -o "$out/guest.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzSound_SetOutput \

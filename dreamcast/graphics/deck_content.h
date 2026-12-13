@@ -3,6 +3,7 @@
 
 #include "dreamcast/deck_frame.h"
 #include "duel_window_icon.h"
+#include "duel_player_panel_draw.h"
 
 enum { DOTR_DECK_INKS = 3 };
 typedef struct {
@@ -23,5 +24,11 @@ int dotr_deck_content_append(const dotr_duel_icon_materials_t *windows,
                              const dotr_deck_text_t *text, const dotr_deck_card_t *card,
                              unsigned deck, int x, int y, uint32_t depth,
                              void *packets, size_t capacity, size_t *written);
+
+/* Append once after the list cursor using the held DUELGUID button bank
+ * and window glyphs. No pad reads during packet generation or replay. */
+int dotr_deck_hints_append(const dotr_duel_panel_materials_t *materials,
+                           const dotr_deck_frame_t *frame, void *packets,
+                           size_t capacity, size_t *written);
 
 #endif

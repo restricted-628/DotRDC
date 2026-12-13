@@ -37,11 +37,13 @@ typedef struct {
     int16_t scroll, detail_card;
     uint16_t deck_cost;
     uint8_t player, deck, deck_count, mode, ghost_count, detail_page;
-    bool library, has_picture, show_hints;
+    bool library, has_picture, show_hints, shortcuts;
 } dotr_deck_frame_t;
 
 /* Capture once at the authored draw edge, not on media or packet retries.
  * secondary_sort is the current pad 0 held 0x100 bit. The resulting value
  * owns no pointers into the campaign workspace. */
 int dotr_deck_capture(dotr_deck_frame_t *out, bool secondary_sort);
+/* Production capture samples the modifier and sort selector with the rows. */
+int dotr_deck_capture_live(dotr_deck_frame_t *out);
 #endif

@@ -1,6 +1,7 @@
 /* The game still decides which cards, sort keys and panes are visible.
  * Keep numeric state only: no DMA tags, framebuffer session or font upload. */
 #include "dreamcast/deck_frame.h"
+#include "dreamcast/maple_gallery.h"
 
 static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leader, bool bag) {
     if(card >= 854 && card != 999)
@@ -32,6 +33,13 @@ static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leade
         out->dim = bag && !out->copies[3];
     }
     return 0;
+}
+
+int dotr_deck_capture_live(dotr_deck_frame_t *out) {
+    const int rc = dotr_deck_capture(out,SzPad_Check(0,1,0x100)!=0);
+    if(!rc)
+        out->shortcuts = dotr_pad_gallery_held(0)!=0;
+    return rc;
 }
 
 int dotr_deck_capture(dotr_deck_frame_t *out, bool secondary_sort) {

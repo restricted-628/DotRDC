@@ -86,7 +86,56 @@ static dotr_duel_icon_materials_t icons;
 static dotr_deck_text_t text;
 volatile unsigned deck_peak;
 
+/* Decode actual guide UVs, including two triggers under one PVR header. */
+static void check_prompts(const dotr_deck_frame_t *frame, void (*check)(int)) {
+    const struct {
+        unsigned mode, held, count, u[6];
+    } scenes[] = {
+        {3,0,6,{58,98,118,218,78,218}},
+        {2,1,6,{218,138,158,242,98,118}},
+        {4,1,4,{218,138,158,242}},
+        {5,1,4,{218,138,158,242}},
+        {0,1,3,{218,138,158}},
+        {0,0,3,{58,78,218}},
+        {9,1,0,{0}},
+    };
+    dotr_duel_panel_materials_t hud={0};
+    memset(&hud.guide_buttons,0xab,32);
+    dotr_deck_frame_t f=*frame;
+    for(unsigned i=0;i<sizeof(scenes)/sizeof(*scenes);++i) {
+        f.mode=scenes[i].mode;
+        f.shortcuts=scenes[i].held;
+        f.show_hints=!f.shortcuts;
+        size_t used=0;
+        check(!dotr_deck_hints_append(&hud,&f,rows,sizeof(rows),&used));
+        unsigned n=0;
+        int guide=0, match=1;
+        for(size_t pos=0;pos<used;) {
+            const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+pos);
+            if(v->flags!=PVR_CMD_VERTEX) {
+                guide=!memcmp(v,&hud.guide_buttons,32);
+                pos+=32;
+                continue;
+            }
+            if(guide) {
+                if(n>=scenes[i].count || v->u*256!=scenes[i].u[n] ||
+                   v->v*128!=(scenes[i].u[n]==242 ? 0 : 100))
+                    match=0;
+                ++n;
+            }
+            pos+=128;
+        }
+        check(match && n==scenes[i].count && ((used==0)==(n==0)));
+    }
+    size_t used=32;
+    f.mode=3;
+    check(dotr_deck_hints_append(&hud,&f,rows,320,&used)==-ENOSPC && used==32);
+    f.columns[0].visible=false;
+    check(!dotr_deck_hints_append(&hud,&f,rows,sizeof(rows),&used) && used==32);
+}
+
 static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
+    check_prompts(frame,check);
     /* Sharing the recipes must leave the HUD on its original single layer. */
     dotr_duel_panel_materials_t hud={0};
     dotr_duel_card_info_t banner={.kind=DOTR_DUEL_INFO_CARD, .name_message=320+22,

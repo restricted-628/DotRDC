@@ -248,6 +248,10 @@ def cook(read, out, buttons=None):
     for message in field_ids:
         lines.append(f"    {{{tile(message)}, {fields[message]}}},\n")
     lines.append("};\n")
+    # Named views into the *same* packed Maple cells for prompts outside the
+    # duel guide. Never recover coordinates from an unrelated guide row.
+    for key in ("A", "B", "X", "Y", "L", "R", "START", "up_down"):
+        lines.append(f"static const guide_tile_t maple_{key} = {tile(key)};\n")
     (out / "duel_guide_layout.inc").write_text("".join(lines))
     manifest = dict(schema="dotrdc-duel-guide-v1", path=PATH, bytes=length, sha256=GUIDE_TEXTURE_SHA,
                     source_elf_sha256=ELF, maple_atlas_sha256=MAPLE_ATLAS_SHA,
