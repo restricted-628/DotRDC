@@ -2,6 +2,7 @@
  * Only prepare may advance game draw clocks. */
 #include "dreamcast/deck_entry.h"
 #include "gallery_bank.h"
+#include "slot_room.h"
 #include "editor_board.h"
 #include "gallery_window.h"
 #include "native_world.h"
@@ -31,6 +32,7 @@ typedef struct {
 typedef struct {
     dotr_gallery_bank_t bank;
     dotr_editor_bank_t board;
+    dotr_slot_bank_t slot;
     dotr_picture_frame_t pictures;
     portrait_t *loans[6];
     dotr_card_popups_t message;
@@ -44,6 +46,7 @@ typedef struct {
 typedef struct {
     dotr_duel_window_media_t windows;
     dotr_editor_board_t *editor;
+    dotr_slot_room_t *slot;
     dotr_gallery_flight_cache_t flights;
     dotr_vram_read_t read;
     int mode, slots;
@@ -94,6 +97,7 @@ int dotr_deck_poll(void) {
     }
     int rc=dotr_duel_window_media_poll(&scene->windows,scene->epoch,verify);
     if(!rc && scene->editor) rc=dotr_editor_board_poll(scene->editor,scene->epoch);
+    if(!rc && scene->mode==15) rc=dotr_slot_poll(&scene->slot);
     if(!rc) scene->ready=true;
     return rc;
 }
@@ -157,17 +161,19 @@ static int prepare(int mode) {
     if(scene->editor)
         return dotr_editor_board_prepare(scene->editor,&f->board,&f->bank,&scene->windows,scene->epoch);
     if((mode==8 || mode==9) && (rc=prepare_dialog(f))) return rc;
-    if(mode==9) {
+    if(mode==9 || mode==15) {
         if(!f->bank.owner) {
             rc=dotr_gallery_bank_capture(&f->bank,mode,&scene->windows,scene->epoch,48);
             if(rc) return rc;
         }
-        for(unsigned i=0;i<6;++i) {
+        if(mode==15) {
+            if((rc=dotr_slot_prepare(scene->slot,&f->slot,gallery_native_crc32))) return rc;
+        } else for(unsigned i=0;i<6;++i) {
             int row=f->bank.view.custom.players[i/3].portraits[i%3];
             if((rc=prepare_portrait(f,i,row))) return rc;
         }
         if(!f->packets) {
-            f->capacity=INITIAL_BYTES;
+            f->capacity=mode==15 ? 64*1024 : INITIAL_BYTES;
             f->packets=aligned_alloc(32,f->capacity);
             if(!f->packets) return -ENOMEM;
         }
@@ -223,6 +229,8 @@ static int capture(int mode,const void **out) {
                 if(f->loans[i]) bindings[i]=&f->loans[i]->materials;
             rc=dotr_custom_append(f->bank.media.materials,&f->bank.text,&f->bank.view.custom,
                                   bindings,f->packets,f->capacity,&ui.bytes);
+        } else if(mode==15) {
+            rc=dotr_slot_append(&f->bank,dotr_slot_materials(scene->slot),&f->slot,&ui);
         } else rc=dotr_gallery_bank_compose(&f->bank,&ui);
         if(!rc && f->message.count) rc=append_dialog(f,&ui);
         if(rc==-ENOSPC && f->capacity<PACKET_LIMIT) {
@@ -272,6 +280,7 @@ static int retire(frame_t *f) {
         int rc=dotr_gallery_bank_retire(&f->bank);
         if(rc) return rc;
     }
+    if(scene->slot) dotr_slot_release(&f->slot);
     for(unsigned i=0;i<6;++i) {
         if(f->loans[i]) --f->loans[i]->refs;
         f->loans[i]=NULL;
@@ -302,6 +311,7 @@ static int close_scene(void) {
     int rc=dotr_ready_texture_drain(&scene->read);
     if(rc) return rc;
     if((rc=drain_dialog())) return rc;
+    if((rc=dotr_slot_drain(scene->slot))) return rc;
     if(scene->pending) {
         if(scene->pending->open && (rc=dotr_picture_cancel(&scene->pending->pictures))) return rc;
         if((rc=retire(scene->pending))) return rc;
@@ -321,6 +331,7 @@ static int close_scene(void) {
     for(int i=0;i<scene->slots;++i)
         if(scene->portraits[i].refs) return -EBUSY;
     if((rc=dotr_editor_board_close(&scene->editor))) return rc;
+    if((rc=dotr_slot_close(&scene->slot))) return rc;
     if(scene->dialog) {
         if((rc=dotr_card_text_close(&scene->dialog->text))) return rc;
         free(scene->dialog);
@@ -367,6 +378,7 @@ int dotr_deck_enter(void) { return enter(6); }
 int dotr_custom_enter(void) { return enter(9); }
 int dotr_trade_enter(void) { return enter(8); }
 int dotr_editor_enter(void) { return enter(13); }
+int dotr_slot_enter(void) { return enter(15); }
 
 int dotr_deck_leave(void) {
     return scene ? dotr_native_world_switch(NULL) : 0;

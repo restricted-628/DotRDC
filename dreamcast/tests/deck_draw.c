@@ -93,6 +93,7 @@ void check_deck_packets(const dotr_deck_frame_t *frame, void (*check)(int)) {
 #include "duel_player_panel_draw.h"
 #include "practice_lesson.h"
 #include "gallery_bank.h"
+#include "slot_room.h"
 
 static _Alignas(32) uint8_t rows[32768];
 static dotr_deck_materials_t solids;
@@ -256,6 +257,47 @@ void check_deck_layers(unsigned mode,unsigned page,void (*check)(int)) {
     check(!dotr_gallery_bank_compose(&bank,&ui) &&
           ui.bytes==size && packet_hash(size)==hash);
     check(!dotr_gallery_bank_retire(&bank) && !cache.count && unpinned==polls-1);
+}
+
+static void check_slot_packets(void (*check)(int)) {
+    static dotr_slot_materials_t m;
+    static dotr_slot_face_t face={.row=60,.refs=13};
+    dotr_slot_bank_t b={.captured=true};
+    dotr_field_packet_buffer_t ui={dialog,sizeof(dialog),32};
+    check(!dotr_gallery_bank_capture(&bank,15,&media,7,48));
+    b.frame.state=b.frame.flashing=1;
+    b.frame.possible=b.frame.available=31;
+    memset(b.frame.cells,16,sizeof(b.frame.cells));
+    memset(b.frame.lines,16,sizeof(b.frame.lines));
+    for(int i=0;i<13;++i) b.faces[i]=&face;
+    for(int i=0;i<3;++i) {
+        b.frame.reels[i].angle=i ? 176*i-1 : 0;
+        b.frame.reels[i].spinning=1;
+        b.frame.flares[i]=(dotr_slot_flare_t){.alpha=90,.divisions=9,.radius=32,.x=300,.y=200};
+        for(int j=0;j<4;++j)
+            b.frame.reels[i].cards[j]=(dotr_slot_card_t){60,48+j*88,88,0,118};
+    }
+    check(!dotr_slot_append(&bank,&m,&b,&ui) && ui.bytes>10000);
+    b.frame.reward=60;
+    for(int i=12;i<=13;++i) {
+        b.frame.dialog=i;
+        ui.bytes=32;
+        check(!dotr_slot_append(&bank,&m,&b,&ui) && ui.bytes<65536);
+        size_t n=ui.bytes;
+        unsigned long hash=packet_hash(n);
+        ui.capacity=n-1;
+        ui.bytes=32;
+        check(dotr_slot_append(&bank,&m,&b,&ui)==-ENOSPC && ui.bytes==32);
+        ui.capacity=sizeof(dialog);
+        check(!dotr_slot_append(&bank,&m,&b,&ui) && ui.bytes==n && packet_hash(n)==hash);
+    }
+    ui.bytes=32;
+    b.frame.cells[0][0]=17;
+    check(dotr_slot_append(&bank,&m,&b,&ui)==-ERANGE && ui.bytes==32);
+    b.frame.cells[0][0]=0;
+    b.faces[12]=NULL;
+    check(dotr_slot_append(&bank,&m,&b,&ui)==-ESTALE && ui.bytes==32);
+    check(!dotr_gallery_bank_retire(&bank));
 }
 
 static void check_bank(const pvr_txr_surface_t *font, void (*check)(int)) {
@@ -695,6 +737,7 @@ void check_deck_catalogue(const dotr_deck_frame_t *frame, unsigned first, void (
         check(text.palettes[2][15]==0xffffffffu && text.palettes[2][8]==0xff3f3f3fu);
         check(memcmp(text.headers,text.headers+1,32) && memcmp(text.headers+1,text.headers+2,32));
         check_bank(&font,check);
+        check_slot_packets(check);
         check_variants(frame,check);
     }
     for(unsigned j=0;j<5;++j) {

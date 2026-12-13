@@ -805,6 +805,7 @@ static int emit_guide_tile(panel_writer_t *writer, guide_tile_t tile, float x, f
 #include "setup_map.inc"
 #include "custom_duel.inc"
 #include "trade_screen.inc"
+#include "slot_draw.inc"
 
 int dotr_duel_guide_append(const dotr_duel_panel_materials_t *materials,
                           const dotr_duel_player_panels_t *panels, void *packets,

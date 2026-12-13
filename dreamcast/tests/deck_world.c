@@ -38,7 +38,7 @@ int pvr_render_ticket_get_stage(const pvr_render_ticket_t *t,pvr_render_stage_t 
 int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
         const dotr_fade_color_t *f,size_t n,pvr_render_ticket_t *t) {
     size_t size=spans[DOTR_WORLD_ORDERED_UI].bytes;
-    CHECK(!n && !f && !t && (size==262144 || size==262176));
+    CHECK(!n && !f && !t && (size==262144 || size==262176 || (scene->mode==15 && size==32)));
     ++submits;
     return 0;
 }
@@ -103,6 +103,14 @@ int dotr_duel_panel_bind(dotr_duel_panel_materials_t *out,const dotr_duel_window
 }
 int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,pvr_txr_surface_format_t fmt,
                           pvr_txr_surface_layout_t layout,bool mip) {
+    if(layout==PVR_TXR_SURFACE_VQ) {
+        CHECK(w==h && (w==128 || w==256 || w==512) && fmt==PVR_TXR_SURFACE_ARGB1555 && !mip);
+        size_t n=2048+w*h/4;
+        *s=(pvr_txr_surface_t){.width=w,.height=h,.layout=layout,.format=fmt,
+            .capacity=n,.byte_size=n,.vram=__wrap_aligned_alloc(32,n)};
+        ++allocated;
+        return s->vram ? 0 : -1;
+    }
     CHECK(w==128 && h==32 && fmt==PVR_TXR_SURFACE_ARGB1555 &&
           layout==PVR_TXR_SURFACE_TWIDDLED && !mip && allocated-released<3);
     s->vram=textures[allocated++%3];
@@ -112,6 +120,20 @@ int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,pvr_txr_sur
 void pvr_txr_surface_release(pvr_txr_surface_t *s) { CHECK(s->vram); ++released; s->vram=NULL; }
 int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t length,size_t offset,
                               void *dest,size_t bytes,size_t capacity) {
+#ifdef SLOT_DATA
+    if(scene->mode==15) {
+        extern const unsigned char slot_data[];
+        int sheet=!strcmp(path,"/cd/UI/SLOT.PVR");
+        CHECK(sheet || !strcmp(path,"/cd/DATA/PICTURE.VQ"));
+        CHECK(length==(sheet ? 153600 : DOTR_PICTURE_COUNT*DOTR_PICTURE_BYTES));
+        CHECK(offset+bytes<=(sheet ? 153600 : 55296) && capacity==bytes && !r->request);
+        r->destination=dest; r->bytes=bytes; r->request=r;
+        memcpy(dest,slot_data+(sheet ? 0 : 153600)+offset,bytes);
+        if(damage) ((unsigned char *)dest)[5]^=1;
+        ++reads;
+        return 0;
+    }
+#endif
     CHECK(!strcmp(path,"/cd/UI/DECKFACE.PVR") && length==2867200 && offset==desired/2*8192);
     CHECK(bytes==8192 && capacity==8192 && !r->request);
     r->destination=dest; r->bytes=bytes; r->request=r;
@@ -130,6 +152,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verifier) {
 
 #include "editor_board.inc"
 #include "gallery_dialog.inc"
+#include "slot_owner.inc"
 int dotr_custom_append(const dotr_duel_panel_materials_t *m,const dotr_deck_text_t *t,
                        const dotr_custom_frame_t *f,const dotr_duel_panel_materials_t *const faces[6],
                        void *dst,size_t cap,size_t *used_bytes) {
@@ -227,6 +250,7 @@ int main(void) {
     driver->release(a);
     CHECK(!dotr_deck_leave() && allocated==released);
     dialog_checks();
+    slot_checks();
     editor_checks();
     return deck_result();
 }

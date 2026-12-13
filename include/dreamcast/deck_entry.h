@@ -8,6 +8,7 @@ int dotr_deck_enter(void);
 int dotr_editor_enter(void);
 int dotr_custom_enter(void);
 int dotr_trade_enter(void);
+int dotr_slot_enter(void);
 int dotr_deck_leave(void);
 int dotr_deck_poll(void);
 int dotr_deck_open_viewer(struct dotr_viewer_host *parent,unsigned xax);

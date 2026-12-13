@@ -280,7 +280,12 @@ void ShSlot_HitCardRequest(void) {
 
     nextSlotDrop = 0xFFFF;
     while (nextSlotDropNumber < 8) {
+#ifdef DOTR_NATIVE_SLOT_CAPTURE
+        /* Rewards 3..7 are line bonuses, not additional live reels. */
+        id = nextSlotDropNumber < 3 ? slotReels[nextSlotDropNumber].center : 0xffff;
+#else
         id = slotReels[nextSlotDropNumber].center;
+#endif
         switch (nextSlotDropNumber) {
         case 0:
             if (id != 0xFFFF) {
@@ -1523,6 +1528,10 @@ s32 ShSlot_Draw_Pipe(s32 packet) {
             }
         }
 #ifdef DOTR_NATIVE_SLOT_CAPTURE
+        if(slotReels[0].state==3 && gSh_DlgInfo==2 && nextSlotDrop!=0xffff) {
+            out->dialog=nextSlotDropNumber>3 ? 13 : 12;
+            out->reward=nextSlotDrop;
+        }
         for (j = 0; j < 3; ++j)
             capture_flare(&out->flares[j], (Particle_00280060 *)&slotFlares[j]);
 #else

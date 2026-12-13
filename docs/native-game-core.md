@@ -64,7 +64,9 @@ For the public release, K is always available. Unlock S after finishing the Lanc
 
 ## Slot machine (mode 15)
 
-`ShSlot_Act` still handles input. Call `dotr_slot_capture` once at the authored draw point; it advances the reels, checks lines, snapshots lamps before decay, dispatches rewards and ticks flares. Reuse the returned frame on retries. It contains card IDs and clipped texture rows, not borrowed image pointers. A mode-15 renderer and texture owner are still needed before enabling presentation.
+With Deck Edit selected, mode 15 uses the gallery renderer. `ShSlot_Act` handles the X/Y/B reel stops. Preparation calls `dotr_slot_capture` once per draw for reel positions, clipped cards, lamps, rewards and flares. A late read or a packet retry must reuse that snapshot. The ordered UI draws the reels, frame and regular or fever award. The lamp blend and reel shading still need a visual comparison.
+
+Build `UI/SLOT.PVR` with `cook_deck_slot.py` from the original NTSC-U ISO or TEXETC.MRG. The five VQ views take 153,600 bytes. Load them directly into VRAM and check each digest before use. Visible cards share verified 18,432-byte rows from `DATA/PICTURE.VQ` across up to three banks. Only unreferenced rows can be replaced. Drain unfinished transfers and retire all sampled banks before releasing textures.
 
 ## Campaign map
 
@@ -87,7 +89,7 @@ Run `python3 -B dreamcast/tests/check_model_spans.py <NTSC-U ISO>` for the 297 s
 
 Run `sh dreamcast/tests/check_campaign_map.sh <NTSC-U ELF>` to compare native and original model order, transforms and travel state over five destinations. It uses controlled math, effect and leader endpoints, not a rendered frame.
 
-Run `sh dreamcast/tests/check_slot_mode.sh <NTSC-U ELF>` to compare the native and legacy spin, stop and payout traces and test card clipping across a complete symbol scroll. `sh dreamcast/tests/check_card_node.sh` exercises native card projection.
+Run `sh dreamcast/tests/check_slot_mode.sh <NTSC-U ELF>` to compare the native and legacy spin, stop and payout traces and test card clipping across a complete symbol scroll. Append `<SH compiler> <DATA directory>` to the deck-world check to exercise the reel sheets and card-row lifetime with TEXETC.MRG and PICTURE.VQ. `sh dreamcast/tests/check_card_node.sh` exercises native card projection.
 
 Run `sh dreamcast/tests/check_face_slots.sh` for both native and original face controls. The texture fixture (`sh dreamcast/tests/run_effect_helper.sh textures`) checks malformed, repeated and shared-pack reads. The core platform check verifies that native capture symbols survive without the retired packet entry points.
 

@@ -31,6 +31,12 @@ static unsigned deck_polls,retirements;
 static unsigned editor_opens, editor_polls, editor_leaves, editor_init;
 static unsigned custom_opens,custom_leaves,custom_polls;
 static unsigned trade_opens,trade_polls,trade_retire,trade_init;
+static unsigned slot_opens,slot_polls,slot_init;
+int dotr_slot_enter(void) {
+    CHECK(SzGame_GetMode(1)==15 && !slot_init);
+    return ++slot_opens==1 ? -EAGAIN : 0;
+}
+void ShSlot_Init(s32 use) { CHECK(slot_opens==2 && !use); ++slot_init; }
 static unsigned texture_sets, bgm_requests;
 int dotr_trade_enter(void) {
     CHECK(SzGame_GetMode(1)==8 && !trade_init);
@@ -51,6 +57,10 @@ void SzDuel_InitMapEdit(s32 keep) {
 }
 void SzDuel_TermMapEdit(void) { CHECK(editor_leaves==2); }
 int dotr_deck_poll(void) {
+    if(SzGame_GetMode(1)==15) {
+        CHECK(slot_init==1 && !busy);
+        return ++slot_polls==1 ? -EAGAIN : 0;
+    }
     if(SzGame_GetMode(1)==8) {
         CHECK(trade_init==1 && !busy);
         return ++trade_polls==1 ? -EAGAIN : 0;
@@ -250,6 +260,21 @@ static void loading_clock(int mode, int previous) {
     }
     CHECK(!dotr_game_cold_loading(&layer));
 }
+static void reels(void) {
+    deck();
+    g[0x1f2]=g[0x21f]=11;
+    SzGame_Push(15,0);
+    SzGame_SetMode(15,1);
+    CHECK(slot_opens==2 && slot_init==1 && !texture_sets);
+    busy=1;
+    SzGame_ModeAct();
+    CHECK(!slot_polls);
+    busy=0;
+    SzGame_ModeAct();
+    SzGame_ModeAct();
+    CHECK(slot_polls==2 && ((g[0x22c]>>4)&3)==2 && !texture_sets);
+}
+
 static void trade(void) {
     deck();
     g[0x1f2]=g[0x21f]=11;
@@ -328,6 +353,7 @@ int main(void) {
     loading_clock(11,10);
     loading_clock(6,11);
     editor();
+    reels();
     trade();
     deck();
     g[0x1f2]=g[0x21f]=11;

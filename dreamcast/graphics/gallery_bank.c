@@ -225,9 +225,9 @@ int dotr_gallery_bank_retire(dotr_gallery_bank_t *bank) {
 static int capture_bank(dotr_gallery_bank_t *bank, unsigned mode,
                         dotr_duel_window_media_t *owner, uint32_t medium,
                         unsigned first_ink,bool indexed) {
-    if(!bank || !owner || !medium || (mode!=6 && mode!=8 && mode!=9 && mode!=13)) return -EINVAL;
+    if(!bank || !owner || !medium || (mode!=6 && mode!=8 && mode!=9 && mode!=13 && mode!=15)) return -EINVAL;
     if(bank->owner) return -EBUSY;
-    if((mode==8 || mode==9 || mode==13) && !owner->deck_font) return -ENOENT;
+    if(mode!=6 && !owner->deck_font) return -ENOENT;
     int status=check_inks(owner,first_ink);
     if(status) return status;
     status=dotr_duel_window_media_acquire_panels(owner,medium,&bank->media);
@@ -243,7 +243,7 @@ static int capture_bank(dotr_gallery_bank_t *bank, unsigned mode,
             status=dotr_custom_capture(&bank->view.custom);
         } else if(!status && mode==13) {
             status=dotr_editor_capture(&bank->view.editor);
-        } else if(!status) {
+        } else if(mode==6) {
             dotr_deck_materials(&bank->colors);
             status=dotr_deck_capture_panels(&bank->view.deck,
                                             indexed ? NULL : bank->media.materials->portrait_rows);

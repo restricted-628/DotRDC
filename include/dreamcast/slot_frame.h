@@ -27,6 +27,8 @@ typedef struct {
     dotr_slot_reel_t reels[3];
     dotr_slot_flare_t flares[3]; /* divisions == 0 means inactive */
     uint16_t tick;
+    uint16_t reward;
+    uint8_t dialog; /* 12 regular, 13 fever, 0 closed */
     uint8_t state, available, possible, flashing;
     uint8_t lines[5], cells[3][3]; /* pre-decrement lamp indices */
 } dotr_slot_frame_t;

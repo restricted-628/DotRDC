@@ -50,7 +50,7 @@ PRACTICE_GRAPHICS = (
     "practice_field_preview", "practice_hud_frame", "practice_lesson", "practice_opaque_stage", "practice_scene_owner",
     "practice_model_shot", "practice_selection_tint", "practice_slot_inputs", "practice_stage_frame", "practice_stage_walls",
     "practice_world", "practice_world_frame", "viewer_slot", "viewer_room", "viewer_draw",
-    "viewer_world", "deck_draw", "gallery_bank", "deck_world", "editor_board",
+    "viewer_world", "deck_draw", "gallery_bank", "deck_world", "editor_board", "slot_room",
 )
 PRACTICE_INPUTS_SHA256 = "250f541a8ddc6f607555a47c6f2dde333c43ae1dd2878077f3cb3a82df122b29"
 
@@ -60,6 +60,7 @@ def deck_inputs(root, dest, disc_image, digest, disc):
     for suffix, name, expected in (
         ("font", "DECKFONT.PVR", "81f5fe77de56b4503d5ba89f7e86e9c6c80e6704786042618f0ae4499dc9310e"),
         ("portraits", "DECKFACE.PVR", "44f7998a9ff42e5ca576f54dd318058b634c68deb91bc39ae86a449025e04cfe"),
+        ("slot", "SLOT.PVR", "943e2f616f74af104973528f619e5190bfa4a3c21f727f0ce7c562c40b51e22d"),
     ):
         tool = Path(f"dreamcast/graphics/tools/cook_deck_{suffix}.py")
         subprocess.run([sys.executable, "-B", tool, disc_image.resolve(strict=True),

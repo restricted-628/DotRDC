@@ -84,6 +84,9 @@ static void draw(void) {
     dotr_slot_frame_t f;
     expect(dotr_slot_capture(&f)==0);
     expect(f.tick==frames && f.state==slotReels[0] && f.available==3);
+    if(f.state==3 && gSh_DlgInfo==2 && nextSlotDrop!=0xffff)
+        expect(f.reward==nextSlotDrop && f.dialog==(nextSlotDropNumber>3 ? 13 : 12));
+    else expect(!f.dialog);
     ++frames;
     for (int r=0;r<3;r++) {
         expect(f.reels[r].spinning==(reel(r)[10]!=4));

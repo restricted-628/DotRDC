@@ -52,7 +52,7 @@ int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *f,
 }
 int dotr_gallery_bank_capture(dotr_gallery_bank_t *b,unsigned mode,dotr_duel_window_media_t *w,
                               uint32_t m,unsigned ink) {
-    if(mode==8) {
+    if(mode==8 || mode==15) {
         CHECK(ink==48 && m==w->medium);
         b->mode=mode;
         b->owner=w;

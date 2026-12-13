@@ -1260,7 +1260,8 @@ void SzGame_SetMode(int mode, int depthChange)
         viewer_loading = true;
     }
 #ifdef DOTR_DREAMCAST_DECK_EDIT
-    if((practice_from==6 && !viewer_parent) || practice_from==8 || practice_from==9 || practice_from==13)
+    if((practice_from==6 && !viewer_parent) || practice_from==8 || practice_from==9 ||
+       practice_from==13 || practice_from==15)
         viewer_wait(dotr_deck_leave, "deck renderer retirement");
 #endif
     viewer_request = NULL;
@@ -1320,6 +1321,8 @@ void SzGame_SetMode(int mode, int depthChange)
         viewer_wait(dotr_custom_enter, "custom duel renderer entry");
     else if(mode==8)
         viewer_wait(dotr_trade_enter, "trade renderer entry");
+    else if(mode==15)
+        viewer_wait(dotr_slot_enter, "slot renderer entry");
 #endif
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE) && \
@@ -1675,11 +1678,13 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 15: {
+#ifndef DOTR_DREAMCAST_DECK_EDIT
         func_002009E0_b(11, 0);
         func_002009E0_b(12, 0);
         func_002009E0_b(17, 0);
         if (state->menu_nums[index] != 0)
             func_002009E0_b(0, 0);
+#endif
         ShSlot_Init(state->menu_nums[index]);
         state->menu_nums[index] = 0;
         break;
@@ -2051,7 +2056,7 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
 #endif
     const bool deck =
 #ifdef DOTR_DREAMCAST_DECK_EDIT
-        current==6 || current==8 || current==9 || current==13;
+        current==6 || current==8 || current==9 || current==13 || current==15;
 #else
         false;
 #endif
@@ -2063,7 +2068,7 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
 #ifdef DOTR_DREAMCAST_DECK_EDIT
     /* Push(13,2) can leave the atlas disabled. The incoming board flags
      * are already set, but phase 3 still owns a black frame in that case. */
-    if(!status && (current==8 || current==9 || current==13) && CurrentMode.state==3) return 1;
+    if(!status && deck && current!=6 && CurrentMode.state==3) return 1;
 #endif
     return status;
 }
@@ -2353,7 +2358,7 @@ void SzGame_ModeAct(void) {
         }
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #ifdef DOTR_DREAMCAST_DECK_EDIT
-        if(event == 6 || event == 8 || event == 9 || event == 13) {
+        if(event == 6 || event == 8 || event == 9 || event == 13 || event == 15) {
             const int status = dotr_deck_poll();
             if(status == -EAGAIN) return;
             if(status) dotr_native_unsupported("deck window readiness");
