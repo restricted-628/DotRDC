@@ -1,6 +1,9 @@
 /* Run the real deck owner against controlled display, file and game edges.
  * Texture verification uses the actual SHA routine and two cooked pairs. */
+#include <arch/timer.h>
+#define timer_ms_gettime64() 500u
 #include "../graphics/deck_world.c"
+#undef timer_ms_gettime64
 #include "../graphics/practice_field_preview.c"
 
 extern const unsigned char pairs[];
@@ -34,7 +37,8 @@ int pvr_render_ticket_get_stage(const pvr_render_ticket_t *t,pvr_render_stage_t 
 }
 int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
         const dotr_fade_color_t *f,size_t n,pvr_render_ticket_t *t) {
-    CHECK(!n && !f && !t && spans[DOTR_WORLD_ORDERED_UI].bytes==262144);
+    size_t size=spans[DOTR_WORLD_ORDERED_UI].bytes;
+    CHECK(!n && !f && !t && (size==262144 || size==262176));
     ++submits;
     return 0;
 }
@@ -125,6 +129,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verifier) {
 }
 
 #include "editor_board.inc"
+#include "gallery_dialog.inc"
 int dotr_custom_append(const dotr_duel_panel_materials_t *m,const dotr_deck_text_t *t,
                        const dotr_custom_frame_t *f,const dotr_duel_panel_materials_t *const faces[6],
                        void *dst,size_t cap,size_t *used_bytes) {
@@ -221,6 +226,7 @@ int main(void) {
     CHECK(!driver->submit(a,NULL,0,NULL) && !driver->submit(a,NULL,0,NULL));
     driver->release(a);
     CHECK(!dotr_deck_leave() && allocated==released);
+    dialog_checks();
     editor_checks();
     return deck_result();
 }

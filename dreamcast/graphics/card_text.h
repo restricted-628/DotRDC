@@ -35,6 +35,11 @@ typedef struct {
  * Keep ARGB8888 active and the granted entries immutable through close. */
 int dotr_card_text_open(dotr_card_text_scene_t *scene, unsigned bank,
                         const uint32_t palette[16]);
+/* A world renderer supplies its own palette binding and render retirement.
+ * Build into CPU storage only; the caller pins both textures through COMPLETE. */
+int dotr_card_text_attach(dotr_card_text_scene_t *scene, unsigned bank);
+int dotr_card_popup_pack(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
+                         unsigned tick, unsigned selection, dotr_card_commands_t *commands);
 /* A miss keeps the destination private until direct I/O and verification
  * retire. Retry the same slot and asset or drain before changing requests. */
 int dotr_card_text_load(dotr_card_text_scene_t *scene, unsigned slot,

@@ -7,6 +7,9 @@
 #include "native_world.h"
 #include "ready_texture_read.h"
 #include "viewer_world.h"
+#include "card_frame_io.h"
+#include "card_text_io.h"
+#include <arch/timer.h>
 #include <dc/cdrom.h>
 #include <stdlib.h>
 
@@ -30,6 +33,9 @@ typedef struct {
     dotr_editor_bank_t board;
     dotr_picture_frame_t pictures;
     portrait_t *loans[6];
+    dotr_card_popups_t message;
+    unsigned age;
+    bool frozen,dialog_ready;
     void *packets;
     size_t bytes,capacity;
     bool open;
@@ -45,6 +51,7 @@ typedef struct {
     uint32_t epoch;
     int fault;
     bool ready,closing;
+    struct gallery_dialog *dialog;
     portrait_t portraits[];
 } scene_t;
 
@@ -73,6 +80,8 @@ static int verify(const void *data,size_t bytes,const uint8_t expected[32]) {
 static bool accepts(int mode) {
     return scene && scene->ready && !scene->closing && mode==scene->mode;
 }
+
+#include "gallery_dialog.inc"
 
 int dotr_deck_poll(void) {
     if(!scene || scene->closing) return -ENOENT;
@@ -147,6 +156,7 @@ static int prepare(int mode) {
     frame_t *f=scene->pending;
     if(scene->editor)
         return dotr_editor_board_prepare(scene->editor,&f->board,&f->bank,&scene->windows,scene->epoch);
+    if((mode==8 || mode==9) && (rc=prepare_dialog(f))) return rc;
     if(mode==9) {
         if(!f->bank.owner) {
             rc=dotr_gallery_bank_capture(&f->bank,mode,&scene->windows,scene->epoch,48);
@@ -214,6 +224,7 @@ static int capture(int mode,const void **out) {
             rc=dotr_custom_append(f->bank.media.materials,&f->bank.text,&f->bank.view.custom,
                                   bindings,f->packets,f->capacity,&ui.bytes);
         } else rc=dotr_gallery_bank_compose(&f->bank,&ui);
+        if(!rc && f->message.count) rc=append_dialog(f,&ui);
         if(rc==-ENOSPC && f->capacity<PACKET_LIMIT) {
             free(f->packets);
             f->capacity=f->capacity>PACKET_LIMIT/2 ? PACKET_LIMIT : f->capacity*2;
@@ -241,6 +252,8 @@ static int submit(const void *frame,const dotr_fade_color_t *fades,size_t n,
     if(!f || scene->epoch!=medium()) return -ESTALE;
     int rc=dotr_gallery_bank_activate(&f->bank);
     if(rc) return rc;
+    if(f->message.count && pvr_set_pal_entries(DIALOG_INK*16,dotr_card_palette(),16)<0)
+        return failed();
     if(scene->editor) return dotr_editor_board_submit(&f->board,fades,n,ticket);
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT]={
         [DOTR_WORLD_ORDERED_UI]={f->packets,f->bytes}
@@ -270,6 +283,9 @@ static int retire(frame_t *f) {
         f->packets=NULL;
         f->capacity=0;
     }
+    f->frozen=false;
+    f->dialog_ready=false;
+    f->message.count=0;
     f->bytes=0;
     return 0;
 }
@@ -285,6 +301,7 @@ static int close_scene(void) {
     scene->closing=true;
     int rc=dotr_ready_texture_drain(&scene->read);
     if(rc) return rc;
+    if((rc=drain_dialog())) return rc;
     if(scene->pending) {
         if(scene->pending->open && (rc=dotr_picture_cancel(&scene->pending->pictures))) return rc;
         if((rc=retire(scene->pending))) return rc;
@@ -304,6 +321,11 @@ static int close_scene(void) {
     for(int i=0;i<scene->slots;++i)
         if(scene->portraits[i].refs) return -EBUSY;
     if((rc=dotr_editor_board_close(&scene->editor))) return rc;
+    if(scene->dialog) {
+        if((rc=dotr_card_text_close(&scene->dialog->text))) return rc;
+        free(scene->dialog);
+        scene->dialog=NULL;
+    }
     if(scene->windows.medium && (rc=dotr_duel_window_media_close(&scene->windows))) return rc;
     if(listener>=0 && cdrom_media_event_handler_remove(listener)<0) return failed();
     listener=-1;

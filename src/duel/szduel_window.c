@@ -21,11 +21,11 @@
 #endif
 
 #ifdef DOTR_DREAMCAST
-int dotr_game_card_popups(dotr_card_popups_t *result) {
+static int capture_card_slots(dotr_card_popups_t *result, unsigned first) {
     dotr_card_popups_t next = {0};
     if(!result) return -1;
     next.selection = duelState.b[0xd35] != 0;
-    for(unsigned slot = 0; slot < 4; ++slot) {
+    for(unsigned slot = first; slot < 4; ++slot) {
         unsigned kind = duelState.b[0xcb2 + slot];
         if(kind == 24) continue;
         if(kind < 20 || kind > 22) return -1;
@@ -37,6 +37,20 @@ int dotr_game_card_popups(dotr_card_popups_t *result) {
         __builtin_memcpy(&item->dy, duelState.b + 0xc9c + 4 * slot, 2);
     }
     *result = next;
+    return 0;
+}
+
+int dotr_game_card_popups(dotr_card_popups_t *result) {
+    return capture_card_slots(result, 0);
+}
+
+int dotr_game_gallery_popup(dotr_card_popups_t *result) {
+    if(!result) return -EINVAL;
+    /* Only SzDuel_OpenMsgPopup commands 5/6/7 use the card text pack.
+     * Don't reinterpret the other modes' options or an unused zeroed slot. */
+    unsigned kind = duelState.b[0xcb5];
+    if(kind >= 20 && kind <= 22) return capture_card_slots(result, 3);
+    *result = (dotr_card_popups_t){0};
     return 0;
 }
 #endif

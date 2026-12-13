@@ -64,6 +64,17 @@ int pvr_set_pal_entries(uint32_t bank,const uint32_t *data,size_t count) {
 }
 void pvr_set_pal_format(pvr_palfmt_t fmt) { CHECK(fmt==PVR_PAL_ARGB8888); }
 void pvr_scene_begin(void) { CHECK(!scene.pending); }
+int pvr_prim(const void *ptr,size_t n) { (void)ptr; (void)n; CHECK(0); return -1; }
+void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,pvr_list_t l,int fmt,int w,int h,
+                      pvr_ptr_t addr,pvr_filter_mode_t m) {
+    CHECK(l==PVR_LIST_TR_POLY && w && h && addr && m==PVR_FILTER_NONE);
+    CHECK(fmt==(PVR_TXRFMT_PAL4BPP|PVR_TXRFMT_4BPP_PAL(34)));
+    memset(c,0,sizeof(*c));
+}
+void pvr_poly_compile(pvr_poly_hdr_t *h,const pvr_poly_cxt_t *c) {
+    CHECK(c->depth.write==PVR_DEPTHWRITE_DISABLE);
+    memset(h,0x11,sizeof(*h));
+}
 int dotr_pvr_enter_ordered_pass(void) { return 0; }
 int pvr_scene_finish_tracked(pvr_render_ticket_t *ticket) { ticket->id=17; return 0; }
 int pvr_render_ticket_get_stage(const pvr_render_ticket_t *ticket,pvr_render_stage_t *out) {
@@ -132,6 +143,25 @@ int main(void) {
     CHECK(dotr_card_text_prepare(&scene,&source,&ui)==-EAGAIN);
     ui.dialogs[0].message=UINT16_MAX;
     CHECK(dotr_card_text_prepare(&scene,&source,&ui)==-ENOENT && !scene.pending);
+    CHECK(!dotr_card_text_close(&scene) && allocated==released);
+    CHECK(!dotr_card_text_attach(&scene,34));
+    scene.frame.atlas.vram=memory[3];
+    scene.frame.vmu.vram=memory[2];
+    static dotr_card_commands_t commands;
+    for(unsigned i=0;i<source.asset_count;++i) {
+        ui.dialogs[0]=(dotr_card_popup_t){.slot=0,.message=card_text_assets[i].message};
+        CHECK(dotr_card_text_prepare(&scene,&source,&ui)==-EAGAIN);
+        CHECK(dotr_card_popup_pack(&scene,&ui.dialogs[0],0,0,&commands)==-EBUSY);
+        CHECK(!dotr_card_text_prepare(&scene,&source,&ui));
+        for(unsigned kind=20;kind<=22;++kind) {
+            ui.dialogs[0].kind=kind;
+            CHECK(!dotr_card_popup_pack(&scene,&ui.dialogs[0],0,i&1,&commands));
+            CHECK(commands.bytes && commands.bytes<=sizeof(commands.data) && !(commands.bytes&31));
+        }
+    }
+    ui.dialogs[0].message=UINT16_MAX;
+    CHECK(dotr_card_popup_pack(&scene,&ui.dialogs[0],0,0,&commands)==-ESTALE && !commands.bytes);
+    scene.frame.atlas.vram=scene.frame.vmu.vram=NULL;
     CHECK(!dotr_card_text_close(&scene) && allocated==released);
     card_result();
 }

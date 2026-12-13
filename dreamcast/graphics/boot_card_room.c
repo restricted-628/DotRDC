@@ -22,6 +22,9 @@ static const dotr_card_text_source_t source = {
     .assets = card_text_assets, .asset_count = sizeof(card_text_assets)/sizeof(card_text_assets[0])
 };
 
+const dotr_card_text_source_t *dotr_card_catalogue(void) { return &source; }
+const uint32_t *dotr_card_palette(void) { return card_text_palette; }
+
 typedef struct {
     dotr_card_text_scene_t scene;
     dotr_card_frame_io_t atlas;

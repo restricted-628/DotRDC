@@ -21,5 +21,7 @@ typedef struct {
 
 /* Collect the active memory-card dialog slots in authored order. */
 int dotr_game_card_popups(dotr_card_popups_t *result);
+/* Trade and Custom Duel only use the message slot, not the other duel windows. */
+int dotr_game_gallery_popup(dotr_card_popups_t *result);
 
 #endif

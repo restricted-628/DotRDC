@@ -16,6 +16,12 @@ int dotr_card_text_open(dotr_card_text_scene_t *scene, unsigned bank,
     if(scene->state != CLOSED) return -EBUSY;
     if(pvr_set_pal_entries(16 * bank, palette, 16) < 0) return pvr_error();
     pvr_set_pal_format(PVR_PAL_ARGB8888);
+    return dotr_card_text_attach(scene, bank);
+}
+
+int dotr_card_text_attach(dotr_card_text_scene_t *scene, unsigned bank) {
+    if(!scene || bank >= 64) return -EINVAL;
+    if(scene->state != CLOSED) return -EBUSY;
     scene->bank = bank;
     scene->state = READY;
     return 0;
@@ -149,7 +155,7 @@ static int card_message(const dotr_card_text_scene_t *scene, const dotr_card_pop
                         dotr_card_commands_t *commands) {
     if(!scene || !popup || popup->slot >= 4 || popup->kind < 20 || popup->kind > 22)
         return -EINVAL;
-    if(scene->state != ISSUING) return -EBUSY;
+    if(scene->state != ISSUING && !(commands && scene->state == READY)) return -EBUSY;
     const dotr_card_text_slot_t *slot = &scene->slots[popup->slot];
     const dotr_card_text_asset_t *asset = slot->asset;
     if(!asset || asset->message != popup->message) return -ESTALE;
@@ -202,7 +208,7 @@ static int card_composite(const dotr_card_text_scene_t *scene, const dotr_card_p
                           unsigned selection, dotr_card_commands_t *commands) {
     if(!scene || !popup || selection > 1 || popup->slot >= 4 ||
        popup->kind < 20 || popup->kind > 22) return -EINVAL;
-    if(scene->state != ISSUING) return -EBUSY;
+    if(scene->state != ISSUING && !(commands && scene->state == READY)) return -EBUSY;
     const dotr_card_text_asset_t *asset = scene->slots[popup->slot].asset;
     if(!asset || asset->message != popup->message) return -ESTALE;
     if(!scene->frame.atlas.vram) return -ENOENT;
@@ -217,12 +223,27 @@ static int card_composite(const dotr_card_text_scene_t *scene, const dotr_card_p
     return result;
 }
 
-int dotr_card_popup_draw(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
-                         unsigned tick, unsigned selection) {
-    int result = card_composite(scene, popup, selection, NULL);
+static int compose_dialog(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
+                          unsigned tick, unsigned selection, dotr_card_commands_t *commands) {
+    int result = card_composite(scene, popup, selection, commands);
     if(result || !dotr_card_popup_is_saving(popup)) return result;
     dotr_card_window_t window = card_window(popup, scene->slots[popup->slot].asset);
-    return dotr_card_frame_saving(&scene->frame, &window, tick, NULL);
+    return dotr_card_frame_saving(&scene->frame, &window, tick, commands);
+}
+
+int dotr_card_popup_draw(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
+                         unsigned tick, unsigned selection) {
+    return compose_dialog(scene, popup, tick, selection, NULL);
+}
+
+int dotr_card_popup_pack(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,
+                         unsigned tick, unsigned selection, dotr_card_commands_t *commands) {
+    if(!scene || !commands) return -EINVAL;
+    if(scene->state != READY) return -EBUSY;
+    commands->bytes = 0;
+    int rc = compose_dialog(scene, popup, tick, selection, commands);
+    if(rc) commands->bytes = 0;
+    return rc;
 }
 
 int dotr_card_popup_replay(const dotr_card_text_scene_t *scene, const dotr_card_popup_t *popup,

@@ -54,7 +54,7 @@ Custom Duel (9) uses the same renderer with Deck Edit enabled. It freezes the tw
 
 Trade (8) uses the Deck Edit renderer for both five-row panels, independent card details, Ready, confirmation and exit. Each side retains its own artwork, including when both players inspect different variants of the same card. Inventory totals refresh on entry and after exchange. Rebuild `DECKFONT.PVR` together with the resident text records: the combined labels use 92 cells in the same 32 KiB texture.
 
-Trade VMU writes and their status screens, the Custom Duel save modal, entry into an ordinary duel and visual comparison with both controllers still need end-to-end verification.
+Trade and Custom Duel capture the VMU message from duel window 3. The gallery submits the popup above both panels and below fades, using the existing card text and frame packages. PAL4 bank 34 avoids the two window banks, digits, buttons and deck text. A changed message cannot replace a surface pinned by an older frame. The separate numbered Save/Load picker still owns its own screen. Actual VMU writes, entry into an ordinary duel and visual comparison with both controllers need end-to-end verification.
 
 ### Custom Duel opponent selection — planned, not implemented
 
@@ -73,7 +73,7 @@ For the public release, K is always available. Unlock S after finishing the Lanc
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
-- **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. Removing unused writers does not install complete campaign map, custom duel, trade or full battle renderers.
+- **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. The campaign map and full battle still need complete presenters.
 - **Native providers with historical names:** `g.c` uses the SH4ZAM vector provider, `sd.c` enters native sound initialization, and `sd_queue.c` reads to the caller through the sound queue.
 - **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 

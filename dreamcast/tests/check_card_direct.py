@@ -27,6 +27,8 @@ subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-Iinclude", "-Idreamcast/graphics", "-Idreamcast/storage", "-I", headers,
                 "-I", sdk/"include", "-I", sdk/"kernel/arch/dreamcast/include", "-I", sdk/"addons/include",
                 "-I", overlay, overlay/"sha256.c", "dreamcast/tests/card_direct.c",
+                "-isystem", sdk/"addons/libsh4zam/upstream/include",
+                "dreamcast/graphics/card_frame.c", "dreamcast/graphics/card_commands.c",
                 "dreamcast/graphics/card_text.c", "dreamcast/storage/card_text_io.c",
                 sdk/"kernel/arch/dreamcast/hardware/pvr/pvr_texture_layout.c", data, "-nostdlib",
                 "-Wl,-e,_main,-Ttext,0x1000,--gc-sections", "-lc", "-lgcc", "-o", guest], check=True)
