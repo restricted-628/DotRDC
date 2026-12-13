@@ -7,7 +7,8 @@ import struct
 
 # Tabs, leader abilities, modal copy and every card's special text.
 MESSAGES = (*range(101,114), 124, *range(146,167), 170, 173, *range(1174,2028),
-            *range(71,81), *range(136,141), 3, 4, *range(129,136), *range(141,146))
+            *range(71,81), *range(136,141), 3, 4, *range(129,136), *range(141,146),
+            *range(125,129))  # Trade confirmation, exit, warning and notice
 
 
 def recipes(read):

@@ -30,6 +30,7 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     return 1;
 }
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int));
+void check_trade_details(void (*check)(int));
 void check_map_packets(int mode, unsigned selection, void (*check)(int));
 void check_custom_packets(void (*check)(int));
 void check_deck_layers(unsigned mode,unsigned page,void (*check)(int));
@@ -293,6 +294,7 @@ int main(void) {
         expect(dotr_native_trade_detail_pictures(panes)==3);
         expect(panes[0].row==863 && panes[1].row==864 && d->player==reverse);
         expect(panes[0].left==157 && panes[1].left==477);
+        check_trade_details(expect);
         d->sort3=1;
         expect(dotr_native_trade_detail_pictures(panes)==2);
         ((u8 *)SzData_GetData(1))[0xfe90+9]=255;

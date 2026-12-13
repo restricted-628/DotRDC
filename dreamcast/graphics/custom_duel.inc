@@ -3,8 +3,8 @@
 extern const char D_002BF03A[],D_002BF047[],D_002BF04E[],D_002BF051[],D_002BF056[];
 extern const char D_002BF05B[],D_002BF062[],D_002BF066[];
 
-static void custom_background(deck_writer_t *w) {
-    const uint8_t *colors=sideColors+32;
+static void setup_background(deck_writer_t *w,unsigned index) {
+    const uint8_t *colors=sideColors+8*index;
     for(int i=0;i<2 && !w->status;++i) {
         const uint8_t *l=colors+4*i,*r=colors+4*(1-i);
         uint32_t left=0xff000000u|(l[2]<<16)|(l[1]<<8)|l[0];
@@ -18,6 +18,10 @@ static void custom_background(deck_writer_t *w) {
             end[-2].argb=left;
         }
     }
+}
+
+static void custom_background(deck_writer_t *w) {
+    setup_background(w,4);
     setup_panel(w,224,32,192,32,2,4);
     deck_caption(w,D_002BF047,320,39,2,true,0xffffffff);
     deck_caption(w,D_002BF04E,320,70,2,true,0xffffffff);

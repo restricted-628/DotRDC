@@ -44,8 +44,17 @@ extern u8 gSzDuel_NameIndex0[];
 extern u8 gSzDuel_NameIndex1[];
 #pragma opt_propagation off
 
+#ifdef DOTR_DREAMCAST
+/* Changing an offer doesn't move inventory. Invalidate the expensive
+ * two-profile bag counts on entry and only at the exchange boundary. */
+static int trade_inventory[2]={-1,-1};
+#endif
+
 /* Opens the card trade screen: empties both sides' lists and fills them from the trunks. */
 void SzDuel_InitTrade(void) {
+#ifdef DOTR_DREAMCAST
+    trade_inventory[0]=trade_inventory[1]=-1;
+#endif
     u8 *state;
     s16 *bag0;
     s16 *bag1;
@@ -735,6 +744,9 @@ void lSzDuel_TradeDoSide(s32 player) {
             }
             SzData_AddBag2(opponent, entry->id, entry->position, id);
             SzData_ClearCardInfo(entry);
+#ifdef DOTR_DREAMCAST
+            trade_inventory[0]=trade_inventory[1]=-1;
+#endif
             (*count)--;
         }
         id++;
@@ -850,6 +862,12 @@ int dotr_trade_capture(dotr_trade_frame_t *out) {
     __builtin_memcpy(picked, duelState.b + 0x6e0, sizeof(picked));
     for (unsigned side = 0; side < 2; ++side) {
         dotr_trade_list_t *list = &f.lists[side];
+        if(!picked[side]) return -EBADMSG;
+        unsigned total=count_001C2720(side);
+        if(total>9999) return -ERANGE;
+        list->offered_total=total;
+        if(trade_inventory[side]<0) trade_inventory[side]=SzData_GetBagCountAll(side);
+        list->bag_total=trade_inventory[side];
         const u16 *ids = side ? d->deckList : d->trunkList;
         unsigned mode = d->pstate[side], slide = side ? d->scrollTo : d->scroll;
         if (slide > 320) return -ERANGE;

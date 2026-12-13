@@ -233,6 +233,7 @@ static void trade(void) {
     offers[0][37] = 1;
     expect(SzData_AddBag2(0, 17, 111, 37));
     expect(!dotr_trade_capture(&f));
+    expect(f.lists[0].offered_total==1 && f.lists[1].offered_total==0);
     expect(f.lists[0].rows[4].available == 1 && f.lists[1].rows[4].offered == 1);
     expect(f.lists[0].detail_x == 320 && f.lists[1].detail_x == -320 && f.lists[1].detail_alpha == 64);
     expect(f.prompts.ports[1].shortcuts && !f.prompts.ports[0].shortcuts);

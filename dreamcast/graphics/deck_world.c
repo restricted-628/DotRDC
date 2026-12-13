@@ -1,4 +1,4 @@
-/* Deck Edit, Custom Duel and Map Edit share the window owner and three replay banks.
+/* Deck Edit, Trade, Custom Duel and Map Edit share the window owner and three replay banks.
  * Only prepare may advance game draw clocks. */
 #include "dreamcast/deck_entry.h"
 #include "gallery_bank.h"
@@ -168,10 +168,11 @@ static int prepare(int mode) {
         f->open=true;
     }
     if(!f->bank.owner) {
-        rc=dotr_gallery_bank_freeze_deck(&f->bank,&scene->windows,scene->epoch);
+        rc=mode==8 ? dotr_gallery_bank_capture(&f->bank,8,&scene->windows,scene->epoch,48) :
+                     dotr_gallery_bank_freeze_deck(&f->bank,&scene->windows,scene->epoch);
         if(rc) return rc;
     }
-    if(dotr_deck_portrait_visible(&f->bank.view.deck) &&
+    if(mode==6 && dotr_deck_portrait_visible(&f->bank.view.deck) &&
        (rc=prepare_portrait(f,0,f->bank.view.deck.portrait_row))) return rc;
     if((rc=dotr_gallery_bank_prepare_art(&f->bank,gallery_native_crc32,&f->pictures))) return rc;
     pvr_render_ticket_t prior;
@@ -186,6 +187,7 @@ static int prepare(int mode) {
         f->packets=aligned_alloc(32,f->capacity);
         if(!f->packets) return -ENOMEM;
     }
+    if(mode==8) return 0;
     return dotr_gallery_bank_prepare_ghosts(&f->bank,&scene->flights,
                                            f->packets,DOTR_GALLERY_FLIGHT_ROW_BYTES);
 }
@@ -341,6 +343,7 @@ static int enter(int mode) {
 
 int dotr_deck_enter(void) { return enter(6); }
 int dotr_custom_enter(void) { return enter(9); }
+int dotr_trade_enter(void) { return enter(8); }
 int dotr_editor_enter(void) { return enter(13); }
 
 int dotr_deck_leave(void) {

@@ -34,7 +34,10 @@ typedef struct {
     uint8_t tile[DOTR_DECK_GHOSTS];
     union {
         dotr_deck_frame_t deck;
-        dotr_trade_frame_t trade;
+        struct {
+            dotr_trade_frame_t trade;
+            dotr_deck_frame_t panes[2];
+        };
         dotr_custom_frame_t custom;
         dotr_editor_frame_t editor;
     } view;
@@ -58,7 +61,8 @@ int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,const uint32_t *chec
 /* Deck title, library, detail and lists. Ghosts precede cursor/dialogs. For trade
  * call controls once per side, before its detail fade and ready overlay. */
 int dotr_gallery_bank_lists(const dotr_gallery_bank_t *bank, dotr_field_packet_buffer_t *ui);
-/* Publish only a complete Deck Edit frame, in authored layer order. */
+int dotr_trade_append(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui);
+/* Publish only a complete Deck Edit or Trade frame, in authored layer order. */
 int dotr_gallery_bank_compose(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui);
 /* Append just the Custom Duel chooser or the Map Edit HUD. The surrounding
  * player panels and 3D stage are separate layers. */

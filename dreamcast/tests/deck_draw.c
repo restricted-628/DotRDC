@@ -393,17 +393,54 @@ void check_map_packets(int mode,unsigned selection,void (*check)(int)) {
     check(!dotr_gallery_bank_retire(&bank) && !bank.owner && !media.assets.frames[0]);
 }
 
+void check_trade_details(void (*check)(int)) {
+    static dotr_picture_frame_t cache={.state=1,.session=54};
+    static const uint32_t checksums[DOTR_PICTURE_COUNT];
+    dotr_field_packet_buffer_t ui={dialog,sizeof(dialog),0};
+    attempts=unpinned=0;
+    check(!dotr_gallery_bank_capture(&bank,8,&media,7,48));
+    check(bank.view.panes[0].picture.row==863 && bank.view.panes[1].picture.row==864);
+    check(dotr_gallery_bank_prepare_art(&bank,checksums,&cache)==-EAGAIN && !cache.count);
+    check(dotr_gallery_bank_prepare_art(&bank,checksums,&cache)==-EAGAIN && cache.count==1);
+    check(dotr_gallery_bank_compose(&bank,&ui)==-EAGAIN && !ui.bytes);
+    check(!dotr_gallery_bank_prepare_art(&bank,checksums,&cache) && cache.count==2 && attempts==4);
+    check(!dotr_gallery_bank_compose(&bank,&ui) && ui.bytes);
+    size_t n=ui.bytes;
+    unsigned long hash=packet_hash(n);
+    ui.bytes=0;
+    ++cache.session;
+    check(dotr_gallery_bank_compose(&bank,&ui)==-ESTALE && !ui.bytes);
+    --cache.session;
+    check(!dotr_gallery_bank_compose(&bank,&ui) && ui.bytes==n && packet_hash(n)==hash);
+    check(!dotr_gallery_bank_retire(&bank) && !cache.count && unpinned==2);
+}
+
 void check_trade_packets(const dotr_trade_prompts_t *f, void (*check)(int)) {
     dotr_field_packet_buffer_t ui={rows,sizeof(rows),0};
     unsigned before=palette_writes;
-    check(!dotr_gallery_bank_capture(&bank,8,&media,7,0));
+    check(!dotr_gallery_bank_capture(&bank,8,&media,7,48));
     check(bank.view.trade.lists[0].rows[4].card==37 &&
           bank.view.trade.lists[1].rows[4].card==71 &&
           bank.view.trade.lists[1].rows[4].offered==2);
-    check(!dotr_gallery_bank_activate(&bank) && palette_writes==before);
+    check(!dotr_gallery_bank_activate(&bank) && palette_writes==before+3);
     check(!dotr_gallery_bank_controls(&bank,0,&ui) && ui.bytes);
     size_t left=ui.bytes;
     check(!dotr_gallery_bank_controls(&bank,1,&ui) && ui.bytes>left);
+    for(unsigned i=0;i<5;++i) {
+        bank.view.trade.confirm=i==1;
+        bank.view.trade.exit=i==2;
+        bank.view.trade.notice=i==3;
+        bank.view.trade.lists[1].ready=i==4;
+        ui=(dotr_field_packet_buffer_t){dialog,sizeof(dialog),32};
+        memset(dialog,0x77,32);
+        check(!dotr_gallery_bank_compose(&bank,&ui) && ui.bytes>32 && dialog[0]==0x77);
+        size_t n=ui.bytes;
+        unsigned long hash=packet_hash(n);
+        ui.capacity=n-1; ui.bytes=32;
+        check(dotr_gallery_bank_compose(&bank,&ui)==-ENOSPC && ui.bytes==32);
+        ui.capacity=n;
+        check(!dotr_gallery_bank_compose(&bank,&ui) && ui.bytes==n && packet_hash(n)==hash);
+    }
     check(!dotr_gallery_bank_retire(&bank) && !media.assets.frames[0]);
     dotr_duel_panel_materials_t hud={.icons=icons};
     memset(&hud.guide_buttons,0xab,32);

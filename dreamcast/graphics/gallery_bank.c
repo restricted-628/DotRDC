@@ -227,17 +227,19 @@ static int capture_bank(dotr_gallery_bank_t *bank, unsigned mode,
                         unsigned first_ink,bool indexed) {
     if(!bank || !owner || !medium || (mode!=6 && mode!=8 && mode!=9 && mode!=13)) return -EINVAL;
     if(bank->owner) return -EBUSY;
-    if((mode==9 || mode==13) && !owner->deck_font) return -ENOENT;
-    int status=mode==8 ? 0 : check_inks(owner,first_ink);
+    if((mode==8 || mode==9 || mode==13) && !owner->deck_font) return -ENOENT;
+    int status=check_inks(owner,first_ink);
     if(status) return status;
     status=dotr_duel_window_media_acquire_panels(owner,medium,&bank->media);
     if(status) return status;
     bank->owner=owner;
-    if(mode==8) {
-        status=dotr_trade_capture(&bank->view.trade);
-    } else {
-        status=dotr_deck_text_bind(&bank->text,&owner->banner_font,first_ink);
-        if(!status && mode==9) {
+    status=dotr_deck_text_bind(&bank->text,&owner->banner_font,first_ink);
+    if(!status) {
+        if(mode==8) {
+            dotr_deck_materials(&bank->colors);
+            status=dotr_trade_capture(&bank->view.trade);
+            if(!status) status=dotr_trade_cards(&bank->view.trade,bank->view.panes);
+        } else if(mode==9) {
             status=dotr_custom_capture(&bank->view.custom);
         } else if(!status && mode==13) {
             status=dotr_editor_capture(&bank->view.editor);
@@ -268,12 +270,13 @@ int dotr_gallery_bank_freeze_deck(dotr_gallery_bank_t *bank,
 
 int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,const uint32_t *checksums,
                                   dotr_picture_frame_t *cache) {
-    if(!bank || bank->mode!=6 || !checksums || !cache) return -EINVAL;
+    if(!bank || (bank->mode!=6 && bank->mode!=8) || !checksums || !cache) return -EINVAL;
     dotr_deck_art_t *art=&bank->art;
     if(art->frame ? art->frame!=cache : cache->count!=0) return -EBUSY;
     const dotr_deck_frame_t *f=&bank->view.deck;
-    for(unsigned i=0;i<4;++i) {
-        const dotr_native_picture_t *p=i ? &f->rewards[i-1] : &f->picture;
+    for(unsigned i=0;i<(bank->mode==8?2u:4u);++i) {
+        const dotr_native_picture_t *p=bank->mode==8 ? &bank->view.panes[i].picture :
+                                       i ? &f->rewards[i-1] : &f->picture;
         if(!p->extent || p->left>=640 || p->left+p->extent<=0 || (art->ready&(1u<<i))) continue;
         art->frame=cache;
         int rc=dotr_picture_read(cache,p->row,checksums,&art->pins[i]);
@@ -332,6 +335,7 @@ int dotr_gallery_bank_controls(const dotr_gallery_bank_t *bank, unsigned port,
 }
 
 int dotr_gallery_bank_compose(const dotr_gallery_bank_t *bank,dotr_field_packet_buffer_t *ui) {
+    if(bank && bank->mode==8) return dotr_trade_append(bank,ui);
     if(!bank || !bank->owner || !ui || bank->mode!=6) return -EINVAL;
     dotr_field_packet_buffer_t next=*ui;
     int rc=dotr_gallery_bank_lists(bank,&next);
@@ -352,7 +356,7 @@ int dotr_gallery_bank_map(const dotr_gallery_bank_t *b,dotr_field_packet_buffer_
 int dotr_gallery_bank_activate(const dotr_gallery_bank_t *bank) {
     if(!bank || !bank->mode || !bank->owner) return -EINVAL;
     int status=dotr_duel_window_media_activate_panels(bank->owner,&bank->media);
-    if(status || bank->mode==8) return status;
+    if(status) return status;
     for(unsigned i=0;i<DOTR_DECK_INKS;++i)
         if(pvr_set_pal_entries((bank->text.first_bank+i)*16,bank->text.palettes[i],16)<0)
             return errno ? -errno : -EIO;

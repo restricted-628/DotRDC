@@ -30,6 +30,13 @@ int dotr_szmodel_viewer_supported(unsigned xax) { return xax == 0; }
 static unsigned deck_polls,retirements;
 static unsigned editor_opens, editor_polls, editor_leaves, editor_init;
 static unsigned custom_opens,custom_leaves,custom_polls;
+static unsigned trade_opens,trade_polls,trade_retire,trade_init;
+static unsigned texture_sets, bgm_requests;
+int dotr_trade_enter(void) {
+    CHECK(SzGame_GetMode(1)==8 && !trade_init);
+    return ++trade_opens==1 ? -EAGAIN : 0;
+}
+void SzDuel_InitTrade(void) { CHECK(trade_opens==2); ++trade_init; }
 int dotr_custom_enter(void) {
     CHECK(SzGame_GetMode(1)==9 && editor_leaves==2);
     return ++custom_opens==1 ? -EAGAIN : 0;
@@ -44,6 +51,10 @@ void SzDuel_InitMapEdit(s32 keep) {
 }
 void SzDuel_TermMapEdit(void) { CHECK(editor_leaves==2); }
 int dotr_deck_poll(void) {
+    if(SzGame_GetMode(1)==8) {
+        CHECK(trade_init==1 && !busy);
+        return ++trade_polls==1 ? -EAGAIN : 0;
+    }
     if(SzGame_GetMode(1)==9) {
         CHECK(custom_opens==2 && !busy);
         return ++custom_polls==1 ? -EAGAIN : 0;
@@ -56,6 +67,10 @@ int dotr_deck_poll(void) {
     return ++deck_polls==1 ? -EAGAIN : 0;
 }
 int dotr_text_prepare_native_gallery(void) {
+    if(SzGame_GetMode(1)==8) {
+        CHECK(trade_polls==2 && !texture_sets);
+        return ++trade_retire==1 ? -EAGAIN : 0;
+    }
     CHECK(deck_polls==2 && !loads && !merges);
     return ++retirements==1 ? -EAGAIN : 0;
 }
@@ -126,7 +141,6 @@ static void deck(void) {
     expected_id=ready=busy=0;
 }
 static int claimed, decline, setup, picture_polls, model_polls, bgm_wait;
-static unsigned texture_sets, bgm_requests;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 enum { cooked_effects=1 };
 #else
@@ -236,6 +250,29 @@ static void loading_clock(int mode, int previous) {
     }
     CHECK(!dotr_game_cold_loading(&layer));
 }
+static void trade(void) {
+    deck();
+    g[0x1f2]=g[0x21f]=11;
+    SzGame_Push(8,0);
+    SzGame_SetMode(8,1);
+    CHECK(trade_opens==2 && trade_init==1 && !texture_sets);
+    busy=1;
+    SzGame_ModeAct();
+    CHECK(!trade_polls);
+    busy=0;
+    SzGame_ModeAct();
+    SzGame_ModeAct();
+    CHECK(trade_polls==2 && ((g[0x22c]>>4)&3)==2);
+    g[0x22e]|=0x20;
+    bgm_wait=1;
+    SzGame_ModeAct();
+    CHECK(!trade_retire);
+    bgm_wait=0;
+    SzGame_ModeAct();
+    CHECK(trade_retire==1 && ((g[0x22c]>>4)&3)==2);
+    SzGame_ModeAct();
+    CHECK(trade_retire==2 && ((g[0x22c]>>4)&3)==1 && !texture_sets);
+}
 static void editor(void) {
     dotr_loading_layer_t loading;
     deck();
@@ -291,6 +328,7 @@ int main(void) {
     loading_clock(11,10);
     loading_clock(6,11);
     editor();
+    trade();
     deck();
     g[0x1f2]=g[0x21f]=11;
     practice(0,1);

@@ -78,7 +78,8 @@ int dotr_gallery_bank_prepare_ghosts(dotr_gallery_bank_t *b,dotr_gallery_flight_
     CHECK(b->owner && c && scratch && n==32768); return 0;
 }
 int dotr_gallery_bank_compose(const dotr_gallery_bank_t *b,dotr_field_packet_buffer_t *ui) {
-    CHECK(b->leader && b->leader->portrait_rows[desired%2]==(int)desired);
+    if(b->mode==8) CHECK(!b->leader);
+    else CHECK(b->leader && b->leader->portrait_rows[desired%2]==(int)desired);
     ++attempts;
     if(ui->capacity<262144) return -ENOSPC;
     ui->bytes=262144;
@@ -209,6 +210,16 @@ int main(void) {
     driver->release(a);
     CHECK(lookup(b)->loans[2]->refs==2);
     driver->release(b);
+    CHECK(!dotr_deck_leave() && allocated==released);
+    used=0;
+    was=ticks; io=reads;
+    CHECK(!dotr_trade_enter() && !dotr_deck_poll());
+    CHECK(driver->accepts(8) && !driver->accepts(9));
+    art_delay=1;
+    CHECK(driver->prepare(8)==-EAGAIN);
+    CHECK(!driver->prepare(8) && !driver->capture(8,&a) && ticks==was+1 && reads==io);
+    CHECK(!driver->submit(a,NULL,0,NULL) && !driver->submit(a,NULL,0,NULL));
+    driver->release(a);
     CHECK(!dotr_deck_leave() && allocated==released);
     editor_checks();
     return deck_result();

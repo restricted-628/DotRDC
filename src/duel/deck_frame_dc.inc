@@ -1,6 +1,7 @@
 /* The game still decides which cards, sort keys and panes are visible.
  * Keep numeric state only: no DMA tags, framebuffer session or font upload. */
 #include "dreamcast/deck_frame.h"
+#include "dreamcast/trade_frame.h"
 #include "dreamcast/maple_controls.h"
 
 static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leader, bool bag) {
@@ -38,6 +39,17 @@ static int deck_row(dotr_deck_card_t *out, int player, unsigned card, bool leade
 static unsigned deck_ability_flags(int player,int card);
 static int capture_deck(dotr_deck_frame_t *out, bool secondary_sort, const int16_t *portraits);
 
+static int extra_detail(dotr_deck_frame_t *f,int player,int id) {
+    if(id<683 && !f->detail.empty) {
+        if(f->detail_page==2) {
+            int n=TaEnc_GetEnchantLst(id,f->equip);
+            if((unsigned)n>12) return -EBADMSG;
+            f->equip_count=n;
+        } else if(f->detail_page==3) f->abilities=deck_ability_flags(player,id);
+    }
+    return 0;
+}
+
 static int deck_overlay(dotr_deck_frame_t *f,const DuelState *d) {
     if(f->library) {
         if(d->digit[0]>76 || d->digit[1]>9 || d->digit[2]>9) return -ERANGE;
@@ -63,13 +75,8 @@ static int deck_overlay(dotr_deck_frame_t *f,const DuelState *d) {
         if(f->detail_page>3 || id>=854) return -ERANGE;
         int rc=deck_row(&f->detail,d->player,id,false,false);
         if(rc) return rc;
-        if(id<683 && !f->detail.empty) {
-            if(f->detail_page==2) {
-                int n=TaEnc_GetEnchantLst(id,f->equip);
-                if((unsigned)n>12) return -EBADMSG;
-                f->equip_count=n;
-            } else if(f->detail_page==3) f->abilities=deck_ability_flags(d->player,id);
-        }
+        rc=extra_detail(f,d->player,id);
+        if(rc) return rc;
     }
     if(d->mode<7) return 0;
     f->selection=d->sel;
@@ -96,6 +103,43 @@ static int deck_overlay(dotr_deck_frame_t *f,const DuelState *d) {
             f->rewards[0]=(dotr_native_picture_t){.row=d->pick->ids[0],.extent=128,
                                                  .depth=f->depth,.left=256,.top=181};
         }
+    }
+    return 0;
+}
+
+/* Trade reuses the card rules but never changes DeckBuildingSide. Both
+ * players may open different detail pages on the same game tick. */
+int dotr_trade_cards(const dotr_trade_frame_t *frame,dotr_deck_frame_t panes[2]) {
+    if(!frame || !panes) return -EINVAL;
+    const DuelState *d=&duelState.s;
+    for(unsigned side=0;side<2;++side) {
+        const dotr_trade_list_t *list=&frame->lists[side];
+        const dotr_trade_controls_t *controls=&frame->prompts.ports[side];
+        dotr_deck_frame_t *f=&panes[side];
+        if(controls->row>=DOTR_DECK_ROWS) return -ERANGE;
+        *f=(dotr_deck_frame_t){.depth=frame->prompts.depth,.player=side,.detail_card=-1,
+            .scroll=list->detail_x,.pulse=d->wave2>>8,.bag_total=list->bag_total};
+        dotr_deck_column_t *col=&f->columns[side];
+        col->x=8+320*side;
+        col->visible=true;
+        col->secondary=controls->list && SzPad_Check(side,1,0x100);
+        col->sort=list->sort[col->secondary];
+        if(col->sort>=10) return -ERANGE;
+        for(unsigned i=0;i<DOTR_DECK_ROWS;++i) {
+            int rc=deck_row(&col->cards[i],side,list->rows[i].card,false,true);
+            if(rc) return rc;
+        }
+        if(!f->scroll) continue;
+        int id=list->rows[controls->row].card;
+        if(id>=854) return -ERANGE;
+        f->detail_card=id;
+        f->detail_page=side ? d->sort4 : d->sort3;
+        f->mode=6;
+        f->has_picture=dotr_native_profile_detail_picture(id,f->scroll,side,side,&f->picture)!=0;
+        if(f->detail_page>3) return -ERANGE;
+        f->detail=col->cards[controls->row];
+        int rc=extra_detail(f,side,id);
+        if(rc) return rc;
     }
     return 0;
 }

@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "dreamcast/deck_frame.h"
 
 typedef struct {
     uint8_t row, group;
@@ -26,7 +27,7 @@ typedef struct {
 
 typedef struct {
     dotr_trade_row_t rows[5];
-    uint16_t first, count;
+    uint16_t first, count, offered_total, bag_total;
     int16_t detail_x;
     uint8_t sort[3], detail_alpha;
     bool ready;
@@ -39,5 +40,7 @@ typedef struct {
 } dotr_trade_frame_t;
 
 int dotr_trade_capture(dotr_trade_frame_t *out);
+/* Called in the same acquisition, before any subsequent sort or game tick. */
+int dotr_trade_cards(const dotr_trade_frame_t *frame,dotr_deck_frame_t panes[2]);
 
 #endif

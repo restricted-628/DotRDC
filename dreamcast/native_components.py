@@ -58,7 +58,7 @@ PRACTICE_INPUTS_SHA256 = "250f541a8ddc6f607555a47c6f2dde333c43ae1dd2878077f3cb3a
 def deck_inputs(root, dest, disc_image, digest, disc):
     generated = []
     for suffix, name, expected in (
-        ("font", "DECKFONT.PVR", "543397b7ab5d8a51ec98e9fe9f6f90dcc750a7a9cd63491c96712547a40a5359"),
+        ("font", "DECKFONT.PVR", "81f5fe77de56b4503d5ba89f7e86e9c6c80e6704786042618f0ae4499dc9310e"),
         ("portraits", "DECKFACE.PVR", "44f7998a9ff42e5ca576f54dd318058b634c68deb91bc39ae86a449025e04cfe"),
     ):
         tool = Path(f"dreamcast/graphics/tools/cook_deck_{suffix}.py")
