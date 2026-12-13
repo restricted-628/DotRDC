@@ -31,6 +31,10 @@ int dotr_duel_window_icon_capture(dotr_duel_window_icon_t *out, const void *reco
     return 0;
 }
 
+#endif
+
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#ifdef DOTR_DREAMCAST
 /* Short form disables both UV flips and draws at the original full alpha. */
 s32 lSzDuel_DrawWindow_Icon_Pipe(s32 packet, const void *src, s32 x, s32 y,
                    s32 background, s32 image, s32 border, s32 shrink,
@@ -230,3 +234,4 @@ s32 lSzDuel_DrawWindow_ExIcon_Pipe(s32 packet, u16 *src, s32 x, s32 y,
     }
     return packet;
 }
+#endif

@@ -62,6 +62,22 @@ for unit in szduel_act szduel_window szduel_main; do
     "$cc" "$@" -O0 -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "src/duel/$unit.c" -o "$out/$unit.o"
 done
 "$cc" "$@" -O0 -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c src/campaign/taku_camp_act.c -o "$out/taku_camp_act.o"
+# Check both ends of the old menu/session chain at object level. Retiring
+# only the leaf writer would leave unresolved callers hidden by link GC.
+for unit in src/battle/szbattle.c src/render/rhmodel.c src/game/szmsg.c \
+            src/campaign/taku_ui.c src/campaign/taku_camp_cinema.c \
+            src/duel/szduel_builddeck.c src/duel/szduel_customduel.c src/duel/szduel_trade.c; do
+    "$cc" "$@" -O0 -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "$unit" -o "$out/$(basename "$unit" .c).o"
+done
+"$nm" -g "$out"/szduel_*.o "$out"/taku_*.o "$out/tkcamp.o" "$out/szmsg.o" \
+    "$out/sztext.o" "$out/szbattle.o" "$out/rhmodel.o" >"$out/menu-symbols"
+for sym in dotr_campaign_capture_map dotr_campaign_dialogue_capture dotr_campaign_window_emit \
+    dotr_campaign_cinema_capture dotr_viewer_visit_scene dotr_duel_capture_units \
+    dotr_native_deck_detail_pictures dotr_trade_prompts_capture dotr_duel_window_icon_capture \
+    SzDuel_ActMapEdit SzDuel_ActCustomDuel SzDuel_ActTrade SzMsg_Initialize SzText_FreeRequest; do
+    grep -q " T _${sym}$" "$out/menu-symbols"
+done
+if grep -E ' _(RhBase_.*(VifPacketArea|UserGsAddress|ZBufferMode)|RhText_SetTextureFlush|ExGetMyOT|ExSortPrim(_Pipe)?|SzMsg_.*_Pipe|SzModel_(Draw.*|ExSort)_Pipe|SzText_(.*_Pipe|GetClutGsAddr)|l?SzDuel_(Draw.*|StartWindowSession.*)_Pipe|SzBattle_DrawStage_Pipe|RhModel_Draw|Taku_Prim_Set_.*)$' "$out/menu-symbols"; then exit 1; fi
 # Look before section GC too: a dead fallback must not keep GS uploads or
 # the scratchpad cursor chain in the game objects.
 "$nm" "$out/szduel_cards.o" "$out/szduel_main.o" >"$out/card-stage-symbols"

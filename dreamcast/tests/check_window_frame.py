@@ -130,7 +130,8 @@ def main():
     emit_aliases(ROOT, out/"dotr_resident_aliases.generated.h")
     flags = ["-ml","-m4-single","-Wa,--isa=sh4","-std=gnu17","-O0","-ffreestanding",
              "-fno-strict-aliasing","-ffunction-sections","-fdata-sections",
-             "-DDOTR_DREAMCAST","-DDOTR_DREAMCAST_GAME","-Iinclude","-Isrc","-I"+str(out)]
+             "-DDOTR_DREAMCAST","-DDOTR_DREAMCAST_GAME","-DDOTR_DC_LEGACY_SCREEN_TEST",
+             "-Iinclude","-Isrc","-I"+str(out)]
     objects = []
     for src in [out/"resident.S", Path("src/render/exprim.c"), Path("src/duel/szduel_window.c"),
                 Path("dreamcast/tests/window_frame.c")]:

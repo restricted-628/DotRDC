@@ -21,6 +21,7 @@ void SzMsg_Initialize(void) {
     RhMem_FillMemory((s8 *)textState, 0, 0x27C);
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Starts the message system with palette `palette` at GS address `address`. */
 s32 SzMsg_Init(s32 palette, s32 address) {
     s32 sp3C;
@@ -97,12 +98,14 @@ s32 SzMsg_Init_Pipe(s32 packet, s32 palette, s32 address, s32 *outSize) {
 #endif
     return packet;
 }
+#endif
 
 /* Sets the depth messages are drawn at. */
 void SzMsg_SetDefPrioZ(s32 z) {
     Msg_DefPrioZ = z;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef union Packet_001FD4C0 {
     u64 words[14];
     struct {
@@ -381,6 +384,7 @@ s32 SzMsg_LoadFont_Pipe(s32 cursorIn, s32 slot, s32 msg, s32 x, s32 y) {
     ((s32 *)packet)[3] = (u16)length | 0x51000000;
     return (s32)out;
 }
+#endif
 
 struct DotrSlotTableEntry {
     unsigned int unknown_000 : 31;
@@ -437,6 +441,7 @@ int lSzMsg_FontTrace(unsigned short *p, char (*half)[53], short (*code)[53], uns
     return ret;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u64 TBP0 : 14;
     u64 TBW : 6;
@@ -920,6 +925,7 @@ s32 SzMsg_DrawGlass_Pipe(s32 out, s32 arg1, s32 arg2, s32 rectIn, s32 colorIn) {
     packet.second.fog = 0;
     return ExSortPrim_Pipe(out, (s32)&packet, 0, 0);
 }
+#endif
 
 typedef struct Vec4_001FEA80 {
     f32 x, y, z, w;

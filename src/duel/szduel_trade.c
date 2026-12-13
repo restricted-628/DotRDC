@@ -783,10 +783,12 @@ void lSzDuel_SortTrade(s32 side) {
     func_00199BC0(list, 0x356, 2, compare);
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the card trade screen. */
 void SzDuel_DrawTrade(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawTrade_Pipe(RhBase_GetVifPacketArea()));
 }
+#endif
 
 typedef struct State_001C35A0 {
     u8 pad0[0x6D8];
@@ -856,6 +858,7 @@ unsigned dotr_native_trade_detail_pictures(dotr_native_picture_t pictures[2]) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 extern u16 D_0031811C;
 
 /* Draws the card trade screen: background, title, both lists, cursors, the card detail and the dialogs over them. */
@@ -1685,4 +1688,5 @@ typedef struct {
 extern u16 D_00318118;
 extern u8 D_003181F3;
 extern PulseFlags_001CC620 D_003181F4;
+#endif
 #endif

@@ -27,8 +27,6 @@ int main(void) {
     u32 request[8]={0};
     SzText_Init();
     CHECK(!SzText_GetItem(4,15) && !SzText_LoadRequest(4,15));
-    CHECK(SzText_InitClutManage(100,1)==32 && SzText_GetClutGsAddr(31)==100);
-    CHECK(SzText_GetClutGsAddr(2)==-1 && SzText_GetClutGsAddr(1)==131);
     ++cases;
     /* Neither mapped address is dereferenced. Use both real SH-4 RAM aliases. */
     CHECK(SzText_AddFile(4,15,NULL,(s32)0x8c120040u));

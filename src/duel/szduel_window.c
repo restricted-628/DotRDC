@@ -41,6 +41,7 @@ int dotr_game_card_popups(dotr_card_popups_t *result) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Starts drawing duel windows (palette 0). */
 s32 SzDuel_StartWindowSession_Pipe(s32 packet) {
     return SzDuel_StartWindowSessionWithPalette_Pipe(packet, 0);
@@ -89,6 +90,7 @@ s32 SzDuel_FinishWindowSession_Pipe(s32 packet) {
     SzMsg_Free(0);
     return packet;
 }
+#endif
 
 typedef struct {
     u8 pad[0x6A0];
@@ -817,6 +819,7 @@ s32 SzDuel_DrawDialog_Pipe(s32 packetStart) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws a dialog window at (x, y), at least width x height (a negative width keeps it fixed), with an optional
    title font and text. */
 s32 lSzDuel_DrawDialog_Window_Pipe(s32 packet, s32 side, s32 image, s32 font, s32 x, s32 y, s32 width, s32 height,
@@ -924,6 +927,7 @@ s32 lSzDuel_DrawDialog_Window_Pipe(s32 packet, s32 side, s32 image, s32 font, s3
     }
     return id;
 }
+#endif
 
 #if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the duel's info windows. */
@@ -2071,6 +2075,7 @@ static int duel_command_guide_choice(void) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the button guide for side `side` at (left, top): which commands the square under the cursor allows. */
 s32 lSzDuel_DrawWindow_CommandGuide_Pipe(s32 packet, s32 side, s64 left, s64 top) {
     extern s32 lSzDuel_DrawWindow_Icon_Pipe();
@@ -2169,6 +2174,7 @@ s32 lSzDuel_DrawWindow_Field_Pipe(s32 packet, s32 field, s32 x, s32 y) {
     SzMsg_Free(1);
     return result;
 }
+#endif
 
 typedef struct {
     u16 count;
@@ -2302,6 +2308,7 @@ int dotr_duel_capture_field_preview(const dotr_duel_player_panels_t *hud,
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws a small 3D board piece of `card` in a window, rendered into a texture. */
 s32 lSzDuel_DrawWindow_FieldPiece_Pipe(s32 start, s32 colorIndex, s32 card, s32 x, s32 y, f32 scale) {
 #ifdef DOTR_DREAMCAST
@@ -2413,8 +2420,10 @@ s32 lSzDuel_DrawWindow_FieldPiece_Pipe(s32 start, s32 colorIndex, s32 card, s32 
     }
     return id;
 }
+#endif
 
 #include "window_icon.inc"
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 extern u16 D_00290864[];
 #pragma opt_propagation off
 
@@ -3338,6 +3347,7 @@ s32 SzDuel_DrawWindow_FontDigit_Pipe(s32 packet, s32 x, s32 y, s32 font,
     }
     return SzDuel_DrawWindow_Font_Pipe(packet, x, y, font, flags, width, text, 0);
 }
+#endif
 
 typedef struct {
     u8 texture;
@@ -3382,6 +3392,7 @@ typedef struct {
     u64 extra[4];
 } Sprite_001B6F70;
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 static s32 lSzDuel_GetFontIndex(s8 character);
 
 /* Draws `count` characters of `text` in window font `font` at (x, y), in `color` (or white). */
@@ -3548,6 +3559,7 @@ s32 SzDuel_DrawWindow_Font_Pipe(s32 packet, s32 x, s32 y, s32 font, s32 flags, s
     return packet;
 }
 
+#endif
 /* The glyph index of a character in the window font (A-Z, 0-9, ?), or -1. */
 static s32 lSzDuel_GetFontIndex(s8 character) {
     s32 result = -1;
@@ -3645,6 +3657,7 @@ void lSzDuel_GetFontSize(s32 font, s32 flags, s32 count, s8 *text, s32 *outWidth
     }
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u16 count;
     u16 flags;
@@ -3973,6 +3986,7 @@ s32 lSzDuel_DrawWindow_PicMini_Pipe(s32 cursor, s32 picture, s32 left, s32 top, 
     }
     return cursor;
 }
+#endif
 
 #if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the fade over the screen while two cards join. */
@@ -3991,6 +4005,7 @@ s32 SzDuel_DrawJoinFade_Pipe(s32 packet) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u16 count;
     u16 flags;
@@ -4046,6 +4061,7 @@ s32 lSzDuel_Draw_Fade_Pipe(s32 cursor, s32 left, s32 top, s32 w, s32 h, s32 alph
     cursor = ExSortPrim_Pipe(cursor, (s32) &packet, 0, 0);
     return RhBase_SetZBufferMode(cursor, 1);
 }
+#endif
 
 #if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the two cards being joined (fusion or equip). */

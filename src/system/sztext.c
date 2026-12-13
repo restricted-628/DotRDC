@@ -1299,6 +1299,7 @@ typedef struct Record_00202B00 {
     s16 padding;
 } Record_00202B00;
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Sends the requested texture items of `category` (-1 for all) to GS memory from `address`; the space used through
    `outSize`. */
 s32 SzText_DoRequest_Pipe(s32 packet, s32 category, s32 address, s32 *outSize) {
@@ -1325,6 +1326,7 @@ s32 SzText_DoRequest_Pipe(s32 packet, s32 category, s32 address, s32 *outSize) {
     }
     return packet;
 }
+#endif
 
 typedef struct Entry_00202BF0 {
     s32 value;
@@ -1470,6 +1472,7 @@ void dotr_text_finish_effect_requests(void) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Starts handing out palette space at GS address `address`, `pages` pages of it. */
 u16 SzText_InitClutManage(s16 address, s32 pages) {
     clutState = address;
@@ -1536,12 +1539,10 @@ s32 SzText_GetClutGsAddr(s32 count) {
     return temp_v0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Sends a TIM2 picture to GS memory. */
 void SzText_Load(s32 data, s32 address, s32 outSize) {
     RhBase_SetVifPacketArea(SzText_Load_Pipe(RhBase_GetVifPacketArea(), data, address, outSize));
 }
-#endif
 
 typedef struct Tex0_00202FB0 {
     u64 base : 14;
@@ -1642,3 +1643,4 @@ s32 SzText_Load_Pipe(s32 out, s32 data, s32 address, s32 outSize) {
     }
     return out;
 }
+#endif

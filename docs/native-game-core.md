@@ -46,14 +46,20 @@ The practice board, wall, cursor, leader-base, card, panel and join layers use r
 
 `ShSlot_Act` still handles input. Call `dotr_slot_capture` once at the authored draw point; it advances the reels, checks lines, snapshots lamps before decay, dispatches rewards and ticks flares. Reuse the returned frame on retries. It contains card IDs and clipped texture rows, not borrowed image pointers. A mode-15 renderer and texture owner are still needed before enabling presentation.
 
+## Campaign map
+
+`dotr_campaign_capture_map` visits the ground, castles, route markers and ship in the original order. Copy the optional XYZ and rotation values during each visit. The game still advances travel, requests the departure effect, records arrival and updates the leader. Capture once per game tick; a visitor failure is fatal to that capture. Replay retained data, never the state update.
+
 ## Remaining boundaries
 
 - **Files:** model, motion, texture and camera reads enter the queue by name and file-relative offset. Sound reads transfer exact bytes to the caller with no game-owned bounce sector. Original mapped names resolve to a canonical path; `Mnnn.GRP` reads stay inside the selected `SEGRP.MRG` member. The legacy sector lookup remains for callers that supply a tagged sector number. Exact AFS reads bypass basename aliases.
-- **Game presentation:** battle, duel menus, campaign UI and text still have object-level ordering-table, VIF or GS imports. The map's ship code advances travel in its draw routine. Preserve that tick when separating game state from packet output.
-- **Texture uploads:** `SzText_DoRequest_Pipe` and `SzText_Load_Pipe` still serve shared window sessions and picture helpers used by menu code. The map and viewer adapters still call model packet writers. An object reference alone does not establish live frame usage.
-- **Sound:** follow `SDRPC_*` and `SDFS_ReadToEE` to the selected provider. A historical name backed by native code is not evidence of IOP execution; an archived object alone does not establish a live route.
+- **Game presentation:** the original battle, model, menu, campaign, message, GS upload and palette packet paths are comparison-only. Native unit capture requires a visitor. Removing unused writers does not install complete map, map editor, custom duel, trade or full battle renderers.
+- **Native providers with historical names:** `g.c` uses the SH4ZAM vector provider, `sd.c` enters native sound initialization, and `sd_queue.c` reads to the caller through the sound queue. In `szmodel.c`, `RhText_BindAddress` relocates CPU descriptors; it does not upload to GS. Embedded model texture bounds still need separate verification.
+- **Shared overlay dependencies:** `objlib.c`, `exprim.c`, `rhbase.c`, `rhtext.c` and `sdk/dreamcast/game_packets.c` retain the shared ordering, depth, texture flush and packet builders. Replace these alongside their overlay consumers. An object reference alone does not establish live frame usage.
 
 ## Checks
+
+Run `sh dreamcast/tests/check_campaign_map.sh <NTSC-U ELF>` to compare native and original model order, transforms and travel state over five destinations. It uses controlled math, effect and leader endpoints, not a rendered frame.
 
 Run `sh dreamcast/tests/check_slot_mode.sh <NTSC-U ELF>` to compare the native and legacy spin, stop and payout traces and test card clipping across a complete symbol scroll. `sh dreamcast/tests/check_card_node.sh` exercises native card projection.
 

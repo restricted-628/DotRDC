@@ -10,7 +10,7 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
 for src in src/render/exprim.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
-"$cc" "$@" -include common.h -x c -c src/duel/window_icon.inc -o "$out/icon.o"
+"$cc" "$@" -DDOTR_DC_LEGACY_SCREEN_TEST -include common.h -x c -c src/duel/window_icon.inc -o "$out/icon.o"
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/window_icon.c -o "$out/check.o"
 "${cc%gcc}nm" -u "$out/check.o" | grep -w _lSzDuel_DrawWindow_ExIcon_Pipe
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lc -lgcc -o "$out/check.elf"

@@ -1688,7 +1688,26 @@ extern s16 D_00298DEE;
 extern Item_0022A710 D_00298E10;
 
 /* Draws the campaign map in 3D: the ground, the castles, the leaders' models. */
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#define NATIVE_MAP_CAPTURE
+static int capture_markers(dotr_campaign_map_draw_t draw, void *context);
+static int capture_ship(dotr_campaign_map_draw_t draw, void *context, s16 side, s16 route, s16 model);
+
+/* Position overrides can point to a three-float marker or a four-float
+ * castle record. Only XYZ belongs to the model invocation. */
+#define MAP_POSITION(p) (p)
+#define MAP_MODEL(slot, pos, rot) do { \
+    int result = draw(context, (slot), (const float *)(pos), (rot)); \
+    if (result) return result < 0 ? result : -EIO; \
+} while (0)
+int dotr_campaign_capture_map(dotr_campaign_map_draw_t draw, void *context) {
+    if (!draw || (unsigned)campaignWork.shipTo > 4)
+        return -EINVAL;
+#else
+#define MAP_POSITION(p) CAMP_WORD(p)
+#define MAP_MODEL(slot, pos, rot) packet = SzModel_Draw_Pipe(packet, slot, pos, rot, 0, 0, 0)
 s32 Taku_Camp_3D(s32 packet) {
+#endif
     CAMP_EE(extern s32 SzModel_Draw_Pipe();)
     extern f32 campaignPlaces_2[] CAMP_STORAGE(campaignPlaces);
     s16 side;
@@ -1706,14 +1725,14 @@ s32 Taku_Camp_3D(s32 packet) {
     f32 height;
 
     animating = 0;
-    packet = SzModel_Draw_Pipe(packet, 0x22, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, 0x23, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, 0x24, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, 0x25, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, 0x26, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, 0x27, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, D_00298DEC + 0x22, CAMP_WORD(&D_00298DDC), 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, D_00298DEE + 0x22, CAMP_WORD(&D_00298DDC), 0, 0, 0, 0);
+    MAP_MODEL(0x22, 0, 0);
+    MAP_MODEL(0x23, 0, 0);
+    MAP_MODEL(0x24, 0, 0);
+    MAP_MODEL(0x25, 0, 0);
+    MAP_MODEL(0x26, 0, 0);
+    MAP_MODEL(0x27, 0, 0);
+    MAP_MODEL(D_00298DEC + 0x22, MAP_POSITION(&D_00298DDC), 0);
+    MAP_MODEL(D_00298DEE + 0x22, MAP_POSITION(&D_00298DDC), 0);
     src = (Item_0022A710 *)campaignPlaces_2;
     dst = positions;
     i = 0;
@@ -1818,15 +1837,15 @@ disabled:
         state->unk006E = 0;
     }
 control_updated:
-    packet = SzModel_Draw_Pipe(packet, D_00298BB0 + 0x22, CAMP_WORD(positions), 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, D_00298BB2 + 0x22, CAMP_WORD(positions), 0, 0, 0, 0);
+    MAP_MODEL(D_00298BB0 + 0x22, MAP_POSITION(positions), 0);
+    MAP_MODEL(D_00298BB2 + 0x22, MAP_POSITION(positions), 0);
     if (state->unk018C != 0) {
         s32 first = 1;
         Vector_0022A710 *firstPos = &positions[1];
         Item_0022A710 *firstSrc = &D_00298BD4;
         while (1) {
-            packet = SzModel_Draw_Pipe(packet, firstSrc->draw0 + 0x22, CAMP_WORD(firstPos), 0, 0, 0, 0);
-            packet = SzModel_Draw_Pipe(packet, firstSrc->draw1 + 0x22, CAMP_WORD(firstPos), 0, 0, 0, 0);
+            MAP_MODEL(firstSrc->draw0 + 0x22, MAP_POSITION(firstPos), 0);
+            MAP_MODEL(firstSrc->draw1 + 0x22, MAP_POSITION(firstPos), 0);
             first++;
             firstPos++;
             firstSrc++;
@@ -1843,8 +1862,8 @@ control_updated:
         secondPos = &positions[12];
         secondSrc = &D_00298E10;
         while (1) {
-            packet = SzModel_Draw_Pipe(packet, secondSrc->draw0 + 0x22, CAMP_WORD(secondPos), 0, 0, 0, 0);
-            packet = SzModel_Draw_Pipe(packet, secondSrc->draw1 + 0x22, CAMP_WORD(secondPos), 0, 0, 0, 0);
+            MAP_MODEL(secondSrc->draw0 + 0x22, MAP_POSITION(secondPos), 0);
+            MAP_MODEL(secondSrc->draw1 + 0x22, MAP_POSITION(secondPos), 0);
             second++;
             secondPos++;
             secondSrc++;
@@ -1862,8 +1881,8 @@ control_updated:
         firstPos = &positions[1];
         firstSrc = &D_00298BD4;
         while (1) {
-            packet = SzModel_Draw_Pipe(packet, firstSrc->draw0 + 0x22, CAMP_WORD(firstPos), 0, 0, 0, 0);
-            packet = SzModel_Draw_Pipe(packet, firstSrc->draw1 + 0x22, CAMP_WORD(firstPos), 0, 0, 0, 0);
+            MAP_MODEL(firstSrc->draw0 + 0x22, MAP_POSITION(firstPos), 0);
+            MAP_MODEL(firstSrc->draw1 + 0x22, MAP_POSITION(firstPos), 0);
             first++;
             firstPos++;
             firstSrc++;
@@ -1880,8 +1899,8 @@ control_updated:
         secondPos = &positions[12];
         secondSrc = &D_00298E10;
         while (1) {
-            packet = SzModel_Draw_Pipe(packet, secondSrc->draw0 + 0x22, CAMP_WORD(secondPos), 0, 0, 0, 0);
-            packet = SzModel_Draw_Pipe(packet, secondSrc->draw1 + 0x22, CAMP_WORD(secondPos), 0, 0, 0, 0);
+            MAP_MODEL(secondSrc->draw0 + 0x22, MAP_POSITION(secondPos), 0);
+            MAP_MODEL(secondSrc->draw1 + 0x22, MAP_POSITION(secondPos), 0);
             second++;
             secondPos++;
             secondSrc++;
@@ -1891,7 +1910,12 @@ control_updated:
             break;
         }
     }
+#ifdef NATIVE_MAP_CAPTURE
+    int status = capture_markers(draw, context);
+    if (status) return status;
+#else
     packet = Taku_Camp_3D_POLE(packet);
+#endif
     switch (state->shipTo) {
     case 0:
         choice = 15;
@@ -1924,11 +1948,21 @@ control_updated:
     } else {
         state->unk01AC = 1;
     }
+#ifdef NATIVE_MAP_CAPTURE
+    status = capture_ship(draw, context, side, choice, kind);
+    if (status) return status;
+#else
     packet = Taku_Camp_3D_SHIP(packet, side, choice, kind);
-    packet = SzModel_Draw_Pipe(packet, 0x29, 0, 0, 0, 0, 0);
-    packet = SzModel_Draw_Pipe(packet, 0x28, 0, 0, 0, 0, 0);
+#endif
+    MAP_MODEL(0x29, 0, 0);
+    MAP_MODEL(0x28, 0, 0);
+#ifdef NATIVE_MAP_CAPTURE
+    return Taku_Camp_3D_LeaderModel(0);
+#else
     return Taku_Camp_3D_LeaderModel(packet);
+#endif
 }
+#undef MAP_POSITION
 
 struct DotrLeaderModelSpot {
     float x, y, z, w;
@@ -2362,7 +2396,13 @@ extern struct DotrGlideList D_00299020_22c570[2][16] CAMP_STORAGE(campaignRoutes
 CAMP_EE(int func_001EE4B0_b(int cursor, int index, struct DotrGlideVector3 *position, void *d, int e, int f, int g);)
 
 /* Draws the place markers (bou: poles) on the campaign map. (original: Taku_Camp_3D_BOU) */
+#ifdef NATIVE_MAP_CAPTURE
+#define MAP_MARKER() MAP_MODEL(model + 34, &pos, NULL)
+static int capture_markers(dotr_campaign_map_draw_t draw, void *context)
+#else
+#define MAP_MARKER() cursor = func_001EE4B0_b(cursor, model + 34, &pos, 0, 0, 0, 0)
 int Taku_Camp_3D_POLE(int cursor)
+#endif
 {
     struct DotrGlideVector3 pos;
     CampaignWork *bank = &campaignWork;
@@ -2436,6 +2476,12 @@ int Taku_Camp_3D_POLE(int cursor)
                     break;
                 }
             }
+#ifdef NATIVE_MAP_CAPTURE
+            if (kind && ((unsigned)count >= 64 ||
+                         ((kind == 1 || kind == 2) &&
+                          (unsigned)bank->routeDrawn[side][row] > (unsigned)count)))
+                return -ERANGE;
+#endif
             if (kind == 1) {
                 for (i = 0; i <= bank->routeDrawn[side][row]; i++) {
                     if (bank->routePointRise[side][row][i] < 256) {
@@ -2447,7 +2493,7 @@ int Taku_Camp_3D_POLE(int cursor)
                         pos.y = D_00298BA0_22c570[0].unknown_04;
                         pos.z = bank->routes[side][row].z[i];
                     }
-                    cursor = func_001EE4B0_b(cursor, model + 34, &pos, 0, 0, 0, 0);
+                    MAP_MARKER();
                     if (i == bank->routeDrawn[side][row] && bank->routePointRise[side][row][i] >= 64) {
                         if (bank->routeDrawn[side][row] < count) {
                             bank->routeDrawn[side][row]++;
@@ -2483,7 +2529,7 @@ int Taku_Camp_3D_POLE(int cursor)
                         pos.y = D_00298BA0_22c570[0].unknown_04;
                         pos.z = bank->routes[side][row].z[i];
                     }
-                    cursor = func_001EE4B0_b(cursor, model + 34, &pos, 0, 0, 0, 0);
+                    MAP_MARKER();
                     if (i == bank->routeDrawn[side][row] && bank->routePointRise[side][row][i] >= 64) {
                         if (0 < bank->routeDrawn[side][row]) {
                             bank->routeDrawn[side][row]--;
@@ -2513,16 +2559,25 @@ int Taku_Camp_3D_POLE(int cursor)
                     pos.x = bank->routes[side][row].x[i];
                     pos.y = D_00298BA0_22c570[0].unknown_04;
                     pos.z = bank->routes[side][row].z[i];
-                    cursor = func_001EE4B0_b(cursor, model + 34, &pos, 0, 0, 0, 0);
+                    MAP_MARKER();
                 }
             }
         }
     }
+#ifdef NATIVE_MAP_CAPTURE
+    return 0;
+#else
     return cursor;
+#endif
 }
+#undef MAP_MARKER
 
 /* Draws the ship (fune) moving between two places. (original: Taku_Camp_3D_FUNE) */
+#ifdef NATIVE_MAP_CAPTURE
+static int capture_ship(dotr_campaign_map_draw_t draw, void *context, s16 arg1, s16 arg2, s16 arg3) {
+#else
 s32 Taku_Camp_3D_SHIP(s32 packet, s16 arg1, s16 arg2, s16 arg3) {
+#endif
     CAMP_EE(extern s32 func_001A22C0(f32);)
     extern s16 D_00299066[][16][38];
     /* The routes as rows of 129 floats (a CampaignRoute is 0x204 bytes), as the original reads them:
@@ -2541,11 +2596,27 @@ s32 Taku_Camp_3D_SHIP(s32 packet, s16 arg1, s16 arg2, s16 arg3) {
     s32 angle;
 
     point = campaignWork.shipPoint;
+#ifdef NATIVE_MAP_CAPTURE
+    /* count is the last valid index. At arrival, face along the preceding
+     * segment; never read the next coordinate array for lookahead. */
+    int last = countData[arg1][arg2][0];
+    if ((unsigned)last >= 64 || (unsigned)point > (unsigned)last)
+        return -ERANGE;
+    if (!last)
+        return campaignWork.shipOn || campaignWork.shipState > 0 ? -EINVAL : 0;
+    int next = point < last ? point + 1 : point;
+    int ahead = next < last ? next + 1 : next;
+    dx1 = xData[arg1][arg2][ahead] - xData[arg1][arg2][next];
+    dz1 = zData[arg1][arg2][ahead] - zData[arg1][arg2][next];
+    dx0 = xData[arg1][arg2][next] - xData[arg1][arg2][point];
+    dz0 = zData[arg1][arg2][next] - zData[arg1][arg2][point];
+#else
     dx1 = xData[arg1][arg2][point + 2] - xData[arg1][arg2][point + 1];
     dz1 = zData[arg1][arg2][point + 2] - zData[arg1][arg2][point + 1];
     func_001A6C18(dx1, dz1);
     dx0 = xData[arg1][arg2][point + 1] - xData[arg1][arg2][point];
     dz0 = zData[arg1][arg2][point + 1] - zData[arg1][arg2][point];
+#endif
     x = &xData[arg1][arg2][point];
     z = &zData[arg1][arg2][point];
     angle = func_001A22C0(65536.0f * (func_001A6C18(dx0, dz0) / 6.2831855f)) % 65536;
@@ -2575,7 +2646,11 @@ s32 Taku_Camp_3D_SHIP(s32 packet, s16 arg1, s16 arg2, s16 arg3) {
     }
     campaignWork.shipAngle = rotation[1];
     if (campaignWork.shipOn != 0) {
+#ifdef NATIVE_MAP_CAPTURE
+        MAP_MODEL(arg3 + 0x22, campaignWork.shipPos, rotation);
+#else
         packet = SzModel_Draw_Pipe(packet, arg3 + 0x22, (s32)campaignWork.shipPos, (s32)rotation, 0, 0, 0);
+#endif
     }
     if (campaignWork.shipState > 0) {
         if (campaignWork.shipT < 1024 && campaignWork.shipPoint < countData[arg1][arg2][0]) {
@@ -2599,8 +2674,14 @@ s32 Taku_Camp_3D_SHIP(s32 packet, s16 arg1, s16 arg2, s16 arg3) {
             }
         }
     }
+#ifdef NATIVE_MAP_CAPTURE
+    return 0;
+#else
     return packet;
+#endif
 }
+#undef MAP_MODEL
+#undef NATIVE_MAP_CAPTURE
 
 /* Works out which campaign text (bun) to show next and when it ends (hantei: judgement). (original: Taku_Camp_BUN_HANTEI) */
 s32 Taku_Camp_TEXT_PICK(void) {
@@ -3602,18 +3683,25 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
             const int status = campaign_continue_icon(native, &local, arg2, arg3);
             if (status < 0)
                 return status;
-        } else
+        }
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+        else
+            packet = Taku_Obj_Set(packet, &local, arg2, arg3);
 #endif
+#else
         packet = Taku_Obj_Set(packet, &local, arg2, arg3);
+#endif
         *(u8 *)&campaignWork.unk53B2 += 1;
     }
     return packet;
 }
 
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
     return campaign_button_wait(packet, arg1, arg2, arg3, NULL);
 }
+#endif
 
 int dotr_campaign_continue_capture(dotr_duel_window_icon_t *out) {
     if (!out || (unsigned)campaignWork.talkSpeaker > 3u)
@@ -3696,6 +3784,7 @@ CAMP_EE(extern s32 Taku_G4_Set_b(s32 cursor, void *src, s16 x, s16 y);)
 CAMP_EE(extern s32 Taku_GT4_Set_b(s32 cursor, void *src, s16 x, s16 y, s16 dx, s16 dy);)
 CAMP_EE(extern s32 Taku_Obj_Set_b(s32 cursor, void *src, s16 dx, s16 dy);)
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws one campaign sprite. */
 static inline s32 obj_0022F3C0(s32 cursor, void *src, s32 x, s32 y) {
     return Taku_Obj_Set_b(cursor, src, x, y);
@@ -4312,6 +4401,7 @@ s32 Taku_Camp_Event_Picture(s32 cursor) {
     }
     return cursor;
 }
+#endif
 
 typedef struct {
     s16 x0, y0, x1, y1;
@@ -4392,6 +4482,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
     w->opponentLook = 0;
     if (w->talkStep != 0) {
         if (w->talkSpeaker == 0) {
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
             BunInfo *info;
             s32 x;
             s16 n;
@@ -4627,6 +4718,9 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 y = (s16)(y + 0x16);
             }
             SzMsg_Free(1);
+#else
+            return -ENOTSUP;
+#endif
         } else if (w->talkSpeaker == 1) {
             s16 done;
 
@@ -4839,10 +4933,12 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 opening_text_quad(native, 0x59, 0x150, 0, height, col);
             } else {
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
             p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
             p = RhText_SetTextureFlush(p);
             p = func_001FE7D0_b(p, 1, 0x59, 0x150, col, SzMsg_DrawRectG_Pipe);
             SzMsg_Free(1);
+#endif
 #ifdef DOTR_DREAMCAST
             }
 #endif
@@ -4860,10 +4956,12 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 info = NULL;
             } else {
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
             p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
             p = RhText_SetTextureFlush(p);
             info = SzMsg_GetInfo(1);
             box2 = info->box;
+#endif
 #ifdef DOTR_DREAMCAST
             }
 #endif
@@ -5125,26 +5223,31 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                                       i * 22, 22, col);
                 } else {
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
                 info->box.y = box2.y + i * 0x16;
                 info->box.h = 0x16;
                 if (w->unk5483 == 0) {
                     p = SzMsg_DrawRectG_Pipe(p, 1, x, ty + yy, &rect, col[0]);
                 }
+#endif
 #ifdef DOTR_DREAMCAST
                 }
 #endif
                 y = (s16)(y + 0x16);
             }
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 #ifdef DOTR_DREAMCAST
             if (!native)
 #endif
             SzMsg_Free(1);
+#endif
         }
     }
 #ifdef DOTR_DREAMCAST
     if (native)
         return 0;
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
     if (w->unk006E != 0 && w->windowOpen == 0 && w->unk5374 == 0 && w->unk0004 == 0 &&
         w->unk0072 == 0 && w->cursorOnIcon == 0 && w->unk5481 != 0 && SzEffect_IsUse2(-1, -1) == 0 &&
         w->routesIdle != 0 && w->placesReached == 0) {
@@ -5198,13 +5301,16 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
         p = SzMsg_DrawRatioX_Pipe_b(p, 1, x + 6, 0xE6, 1.0f, 1.0f, col, SzMsg_DrawRect_Pipe_b);
         SzMsg_Free(1);
     }
+#endif
     return p;
 }
 
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 s32 Taku_Camp_TEXT_SHOW(s32 p) {
     return campaign_text_show(p, NULL, 0, 0);
 }
+#endif
 
 static bool native_dialogue_event(s16 event, int speaker) {
     switch (event) {

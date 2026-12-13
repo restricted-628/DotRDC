@@ -3550,6 +3550,7 @@ typedef struct {
     u8 r, g, b, a;
 } Color_002232F0;
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws a number in the campaign windows' digits. (original: Taku_Camp_Kazu_Disp) */
 s32 Taku_Camp_Number_Disp(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
     CAMP_EE(extern s32 SzMsg_GetInfo();)
@@ -3614,6 +3615,7 @@ s32 Taku_Camp_Number_Disp(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
     }
     return arg0;
 }
+#endif
 
 typedef struct {
     s16 x, y;
@@ -3854,6 +3856,7 @@ int dotr_campaign_name_emit_chrome(const dotr_campaign_ui_sink_t *sink,
 
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the campaign event window's title: the place's name, the opponent's name and portrait. (original: Taku_Camp_Ivent_Name) */
 s32 Taku_Camp_Event_Name(s32 packet) {
     extern s32 SzDuel_DrawWindow_Font_Pipe();
@@ -4350,6 +4353,7 @@ s32 Taku_Camp_Event_Name(s32 packet) {
     }
     return packet;
 }
+#endif
 
 typedef struct Tables_00224A40 {
     s32 pad[8];
@@ -4769,6 +4773,7 @@ int dotr_campaign_starter_stats_emit(const dotr_campaign_starter_stats_sink_t *s
 
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the campaign event window: the event's text, the opponent, the rewards and the duel choice. (original: Taku_Camp_Ivent_Window) */
 s32 Taku_Camp_Event_Window(s32 arg0) {
     s16 ny;
@@ -5192,6 +5197,7 @@ s32 Taku_Camp_Event_Window(s32 arg0) {
     }
     return arg0;
 }
+#endif
 
 typedef struct Packet_00226120 {
     s16 x0, y0, x1, y1, x2, y2, x3, y3;

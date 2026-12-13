@@ -21,7 +21,7 @@ Path(sys.argv[2]).write_text('static const u16 indices[]='+row(indices)+';\nstat
 PY
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
-    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out"
+    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_LEGACY_SCREEN_TEST -Iinclude -Isrc -I"$out"
 for name in resident screen; do
     python3 -B "dreamcast/${name}_data.py" "$elf" "$out/$name.S"
     "$cc" -ml -m4-single -c "$out/$name.S" -o "$out/$name.o"

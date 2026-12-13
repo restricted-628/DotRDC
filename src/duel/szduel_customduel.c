@@ -713,6 +713,7 @@ int lSzDuel_ActCustomDuelProc(int side)
 #undef MIN
 #undef CLAMP
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the custom duel setup screen. */
 void SzDuel_DrawCustomDuel(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawCustomDuel_Pipe(RhBase_GetVifPacketArea()));
@@ -1904,3 +1905,4 @@ s32 lSzDuel_DrawCustomDuel_Menu_SelectMap_Pipe(s32 id, s32 player, s32 x, s32 y)
                          hint != 0 ? CUSTOM_RGB(D_002BE944) : 0);
 }
 #pragma optimization_level reset
+#endif

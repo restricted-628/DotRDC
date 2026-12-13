@@ -7,7 +7,7 @@ out=$(mktemp -d build/dreamcast/message-startup-XXXXXX)
 echo "$out"
 python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections \
-    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
+    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_LEGACY_SCREEN_TEST -Iinclude -Isrc
 for f in "$out/resident.S" src/system/szdebug.c src/game/szmsg.c src/system/sztext.c src/render/rhmem.c; do
     "$cc" "$@" -c "$f" -o "$out/$(basename "$f").o"
 done

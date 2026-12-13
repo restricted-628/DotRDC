@@ -15,6 +15,14 @@ typedef int (*dotr_campaign_stone_draw_t)(void *context, unsigned slot, const in
 
 int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context);
 
+/* Visit the map's ground, castles, route markers and ship in draw order.
+ * Copy optional XYZ overrides during the call. The visitor returns zero or
+ * a fatal error; do not replay a tick to retry a partially captured scene.
+ * The leader is still published through game slot 30 after the last visit. */
+typedef int (*dotr_campaign_map_draw_t)(void *context, unsigned slot,
+                                        const float position[3], const int rotation[3]);
+int dotr_campaign_capture_map(dotr_campaign_map_draw_t draw, void *context);
+
 /* The first event holds the opaque cloud curtain during narration. */
 bool dotr_campaign_opening_cloud_holds(void);
 

@@ -4,6 +4,8 @@ extern u8 debugState[], debugFlags, textState[], MessageArray[], textColors[][16
 extern s32 nSaveCount;
 static unsigned cases, failures;
 static void check(int truth) { ++cases; failures += !truth; }
+/* Cold startup owns no live pack or loose allocation. */
+void SzMem_Free(s32 block) { check(0); }
 #ifdef DOTR_STARTUP_DISC
 extern int printf(const char *, ...);
 extern int setenv(const char *, const char *, int), unsetenv(const char *);
@@ -46,6 +48,8 @@ int main(void) {
     check(!bad && !SzMsg_GetInfo(-1) && !SzMsg_GetInfo(30));
     for(int i=0;i<30;i++) check(SzMsg_GetInfo(i)==MessageArray+20*i);
     SzText_Init();
+    check(SzText_InitClutManage(100,1)==32 && SzText_GetClutGsAddr(31)==100);
+    check(SzText_GetClutGsAddr(2)==-1 && SzText_GetClutGsAddr(1)==131);
     for(int pass=0;pass<2;pass++) {
         int size=-1, start=0x123+pass*100, cbp=0x123+pass*3;
         __builtin_memset(packet,0xcd,sizeof(packet));

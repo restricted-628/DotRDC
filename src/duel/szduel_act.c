@@ -19,6 +19,7 @@ _Alignas(16) u8 dotr_custom_duel[0xa0];
 #endif
 extern u8 duelIcons[]; /* original: gSzDuel_Icon */
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u16 count;
     u16 flags;
@@ -256,6 +257,7 @@ s32 lSzDuel_DrawCustomDuel_Exit_Pipe(s32 packet, s32 left, s32 top) {
     return SzDuel_DrawWindow_Font_Pipe(id, left + 0x190, top + 0x108, 2, 3, func_0019BEF0((char *)text3), text3,
                   *(u8 *)(CUSTOM_DUEL_ADDR+0x8E) != 0 ? ACT_COLOUR(D_002BE944) : 0);
 }
+#endif
 
 typedef struct {
     u8 enabled : 1;
@@ -459,6 +461,7 @@ void SzDuel_ActMapEdit(void) {
 }
 #pragma conditional_move reset
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the map editor. */
 void SzDuel_DrawMapEdit(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawMapEdit_Pipe(RhBase_GetVifPacketArea()));
@@ -655,6 +658,7 @@ s32 lSzDuel_DrawMapEdit_Graph_Pipe(s32 out, s32 x, s32 y) {
     }
     return id;
 }
+#endif
 
 typedef struct Draw_001CD560 {
     s32 f00;
@@ -1249,10 +1253,12 @@ s32 SzDuel_DoCardControl0(void *control) {
     return 0;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the monsters and cards on the board. */
 void SzDuel_DrawUnit(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawUnit_Pipe(RhBase_GetVifPacketArea()));
 }
+#endif
 
 typedef union Color_001CE430 {
     f32 value;
@@ -1394,12 +1400,10 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
                         SzModel_SetFilter(model, 1, tint);
                     }
 #ifdef DOTR_DREAMCAST
-                    int status = 0;
-                    if(draw)
-                        status = draw(context, model, pos, render.words, 0x80FFFFF6);
-                    else
-#endif
+                    const int status = draw(context, model, pos, render.words, 0x80FFFFF6);
+#else
                     packet = SzModel_ExSort_Pipe(packet, model, (s32)pos, (s32)&render, 0, 0, 0x80FFFFF6);
+#endif
                     if (selected) {
                         SzModel_SetFilter(model, 1, NULL);
                     }
@@ -1418,12 +1422,9 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
         extraModel = extra + 0x20;
         if (SzModel_IsModelDisp(extraModel)) {
 #ifdef DOTR_DREAMCAST
-            if(draw) {
-                const int status = draw(context, extraModel, NULL, NULL, 0x80FFFFF6);
-                if(status != 0)
-                    return status < 0 ? status : -EIO;
-            } else
-                packet = SzModel_ExSort_Pipe(packet, extraModel, 0, 0, 0, 0, 0x80FFFFF6);
+            const int status = draw(context, extraModel, NULL, NULL, 0x80FFFFF6);
+            if(status != 0)
+                return status < 0 ? status : -EIO;
 #else
             packet = SzModel_ExSort_Pipe(packet, extraModel, NULL, NULL, 0, 0, 0x80FFFFF6);
 #endif
@@ -1434,9 +1435,18 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
 }
 
 #ifdef DOTR_DREAMCAST
-s32 SzDuel_DrawUnit_Pipe(s32 packet) {
-    return draw_units(packet, NULL, NULL);
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+static int draw_unit_packet(void *context, unsigned slot, const float *pos, const int *rot, uint32_t color) {
+    s32 *cursor = context;
+    *cursor = SzModel_ExSort_Pipe(*cursor, slot, (s32)pos, (s32)rot, 0, 0, color);
+    return 0;
 }
+
+s32 SzDuel_DrawUnit_Pipe(s32 packet) {
+    draw_units(0, draw_unit_packet, &packet);
+    return packet;
+}
+#endif
 
 int dotr_duel_capture_units(dotr_duel_unit_draw_t draw, void *context) {
     if(!draw)

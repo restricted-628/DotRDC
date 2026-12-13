@@ -20,6 +20,7 @@ static int camera_owned;
 #define battleStateWords battleState
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u16 count;
     u16 flags;
@@ -214,6 +215,7 @@ s32 lSzDuel_OpenHandCursor_Pipe(s32 packet, s32 angle, s32 x, s32 y) {
     sprite.corners[3].xyz.y = (originY << 4) + (s32)(16.0f * ((f32 *)SCRATCHPAD_ADDR)[29]);
     return ExSortPrim_Pipe(packet, (s32)&sprite, 0, 0);
 }
+#endif
 
 /* Closes the hand cursor. */
 void SzDuel_CloseHandCursor(void) {
@@ -540,6 +542,7 @@ void SzBattle_Return(s32 side, s32 restore) {
     }
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the battle stage if it is shown. */
 s32 SzBattle_DrawStage_Pipe(s32 packet) {
     if (SzModel_GetDrawFlag(8) != 0) {
@@ -1513,6 +1516,7 @@ s32 lSzBattle_DrawFakeShadow(s32 arg0, s32 model, s32 arg2, f32 fparg0, f32 fpar
 #undef saved
 #endif
 #pragma opt_dead_assignments reset
+#endif
 
 /* Ends the 3D battle: sends both monsters back. */
 void SzBattle_Term(void) {

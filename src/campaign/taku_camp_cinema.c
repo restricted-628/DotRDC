@@ -175,6 +175,7 @@ int dotr_campaign_speaker_emit(const dotr_campaign_speaker_sink_t *sink,
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the speaker's name (dare: who) of a campaign text. (original: Taku_Camp_BUN_DARE) */
 int Taku_Camp_TEXT_WHO(int cursor)
 {
@@ -313,6 +314,7 @@ int Taku_Camp_TEXT_WHO(int cursor)
     }
     return cursor;
 }
+#endif
 
 /* Starts a campaign cut-scene (sinema) `scene`. (original: Taku_Camp_SINEMA_Init) */
 void Taku_Camp_CINEMA_Init(s8 scene) {
@@ -512,8 +514,10 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                 continue;
             }
 #endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
             q.flag = 0;
             cursor = func_00218970_b(cursor, (struct DotrTikeiItem *)&q, 0, 0);
+#endif
         }
     } else {
         if (campaignWork.cinemaState == 1) {
@@ -545,6 +549,7 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                 }
             }
         }
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
         for (i = 0; i < 2; i++) {
             for (j = 0; j < 8; j++) {
                 q.w[j] = cinemaBlackBars[i].w[j];
@@ -552,19 +557,23 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
             q.col[3] = q.col[7] = q.col[11] = q.col[15] = b->cinemaCut[0];
             cursor = func_00218970_b(cursor, (struct DotrTikeiItem *)&q, 0, 0);
         }
+#endif
     }
     return cursor;
 }
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade) {
     return campaign_cinema_cut(cursor, fade, NULL);
 }
+#endif
 
 void dotr_campaign_cinema_capture(dotr_campaign_cinema_bar_t bars[2]) {
     campaign_cinema_cut(0, 0, bars);
 }
 #endif
 #undef DOTR_SINEMA_C0
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 #undef DOTR_SINEMA_C1
 #undef DOTR_SINEMA_C2
 
@@ -894,3 +903,4 @@ void *Taku_Camp_SYS_ICON(void *packet) {
     }
     return packet;
 }
+#endif

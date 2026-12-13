@@ -1,5 +1,6 @@
 /* Exercise the game's actual request traversal and transfer builder, with
  * private, unmodified RH2 header/packet tables supplied by the verifier. */
+#define DOTR_DC_LEGACY_SCREEN_TEST 1
 #include "system/sztext.c"
 #include "homing_tables.inc"
 static _Alignas(16) unsigned char packets[4096];
