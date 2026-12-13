@@ -83,6 +83,25 @@ def hand_inputs(bundle, dest, digest, disc):
     return [Path("dreamcast/graphics/tools/cook_hand_bases.py"), pack, header]
 
 
+def campaign_label_inputs(root, bundle, dest, digest, disc, executable, *, iso=False):
+    cooker = Path("dreamcast/graphics/tools/cook_campaign_speaker_names.py")
+    start, name = "UI/CAMSTART.PVR", "UI/CAMLABEL.PVR"
+    header = dest / "campaign_labels.inc"
+    pack = dest / name
+    expected = "bb2631993d409f3d56909e2eb23cd9b52fabe2c96e3b3caa6233ec3702a40047"
+    if disc.get(start) != "1aedd7dd7eb454886b48a2a33a786297211687d0fe127bc69ca3f88704a9d87d" or name in disc:
+        raise ValueError("unexpected campaign label selection")
+    subprocess.run([sys.executable, "-B", cooker, executable.resolve(strict=True), header,
+                    "--start", bundle / "files" / start, *(["--iso"] if iso else [])],
+                   cwd=root, check=True)
+    if (digest(pack) != expected or
+            digest(header) != "2b1ceaee8200a852e8d027cbbb8cd349fe3b3713556556c763d793dbc4c88552"):
+        raise ValueError("campaign labels differ from the verified textures")
+    del disc[start]
+    disc[name] = expected
+    return [cooker, Path("dreamcast/graphics/tools/cook_campaign_dialogue_pages.py"), header, pack]
+
+
 def selected_inputs(bundle, dest, digest, expected_hash, profile):
     manifest = bundle / "inputs.json"
     if digest(manifest) != expected_hash:
@@ -227,6 +246,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     if campaign_opening is not None:
         opening_disc, opening_headers = selected_inputs(campaign_opening.resolve(strict=True), dest,
             digest, opening_sha, "campaign_opening")
+        generated.extend(campaign_label_inputs(root, campaign_opening.resolve(strict=True), dest, digest,
+                                               opening_disc, retail_elf or original_disc, iso=retail_elf is None))
         for name, sha256 in opening_disc.items():
             if name in disc and disc[name] != sha256:
                 raise ValueError(f"campaign opening conflicts with selected disc file: {name}")

@@ -38,12 +38,6 @@ enum {
 #include "campaign_opening_palettes.inc"
 
 typedef struct {
-    const uint8_t *pixels;
-    uint16_t width, height, text_width, text_height;
-} speaker_plan_t;
-#include "campaign_speaker_names.generated.h"
-
-typedef struct {
     uint32_t medium, name, choice, dialogue, windows;
     dotr_campaign_opening_view_t assets;
     dotr_campaign_opening_frame_t base;
@@ -72,8 +66,6 @@ typedef struct {
     dotr_campaign_starter_media_t starter;
     dotr_campaign_narration_t departure_panels;
 #endif
-    pvr_txr_surface_t speaker_surfaces[2];
-    dotr_campaign_speaker_label_t speaker_labels[2];
     dotr_practice_model_work_t work;
     void *model_scratch;
     uint8_t *packet_scratch;
@@ -124,37 +116,8 @@ static uint32_t current_medium(void *context) {
     return __atomic_load_n(&owner->observed, __ATOMIC_ACQUIRE) + 1;
 }
 
-static int prepare_speakers(opening_world_t *owner) {
-    for(unsigned i = 0; i < 2; ++i) {
-        const speaker_plan_t *plan = &speaker_plan[i];
-        pvr_txr_surface_t *surface = &owner->speaker_surfaces[i];
-        if(pvr_txr_surface_alloc(surface, plan->width, plan->height, PVR_TXR_SURFACE_PAL4BPP,
-                                  PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-            return errno ? -errno : -EIO;
-        if(pvr_txr_surface_upload(surface, plan->pixels, plan->width * plan->height / 2,
-                                  PVR_TXR_TRANSFER_DMA) < 0)
-            return errno ? -errno : -EIO;
-        dotr_campaign_speaker_label_t *label = &owner->speaker_labels[i];
-        *label = (dotr_campaign_speaker_label_t){
-            .width = plan->width, .height = plan->height,
-            .text_width = plan->text_width, .text_height = plan->text_height,
-        };
-        pvr_poly_cxt_t cxt;
-        pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(DIALOGUE_BANK),
-                        plan->width, plan->height, surface->vram, PVR_FILTER_NONE);
-        cxt.gen.culling = PVR_CULLING_NONE;
-        cxt.gen.fog_type = PVR_FOG_DISABLE;
-        cxt.depth.comparison = PVR_DEPTHCMP_GEQUAL;
-        cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
-        cxt.txr.env = PVR_TXRENV_MODULATEALPHA;
-        cxt.txr.uv_clamp = PVR_UVCLAMP_UV;
-        pvr_poly_compile(&label->header, &cxt);
-    }
-    return 0;
-}
-
 /* The original phase-3 gate pumps these asset owners in series. Stone
- * staging has already retired before either name media or choice borrows it. */
+ * staging has already retired before name media or dialogue borrows it. */
 static int prepare_ui(void *context, uint32_t medium) {
     opening_world_t *owner = context;
     int status;
@@ -166,12 +129,11 @@ static int prepare_ui(void *context, uint32_t medium) {
                                                        RIBBON_BANK, owner->staging); break;
         case 3: status = dotr_campaign_name_media_poll(&owner->name, medium, verify); break;
         case 4: status = dotr_campaign_choice_media_begin(&owner->choice, 0x2742, medium,
-                    DIALOGUE_BANK, START_BANK, owner->staging, sizeof(owner->staging)); break;
-        case 5: status = dotr_campaign_choice_media_poll(&owner->choice, medium, verify); break;
+                    DIALOGUE_BANK, START_BANK); break;
+        case 5: status = dotr_campaign_choice_media_poll(&owner->choice, medium); break;
         case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, DIALOGUE_BANK,
                     owner->staging, sizeof(owner->staging), verify); break;
-        case 7: status = prepare_speakers(owner); break;
-        case 8: status = owner->narration_requested ?
+        case 7: status = owner->narration_requested ?
                     dotr_campaign_narration_poll(&owner->narration, medium) : 0;
                 break;
         default: return 0;
@@ -357,16 +319,20 @@ static bool uses_windows(const dotr_campaign_opening_after_t *after) {
            after->speakers[0].visible || after->speakers[1].visible;
 }
 
+static bool uses_start(const dotr_campaign_opening_after_t *after) {
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    if(after->starter_stats.visible)
+        return true;
+#endif
+    return after->choice.visible;
+}
+
 static int finish_capture(opening_frame_t *frame) {
     const dotr_campaign_opening_after_t *after = &frame->after;
     if(frame->medium != current_medium(&world))
         return -ESTALE;
     if((frame->effects & DOTR_OPENING_SAMPLES_RIBBON) &&
-       (after->name.visible || after->choice.visible
-#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
-        || after->starter_stats.visible
-#endif
-        ))
+       (after->name.visible || uses_start(after)))
         return -ENOTSUP;
     int status = dotr_campaign_dialogue_acquire(&world.dialogue, frame->medium, &after->dialogue, &frame->dialogue);
     if(status < 0)
@@ -394,12 +360,13 @@ static int finish_capture(opening_frame_t *frame) {
             status = dotr_campaign_name_append(&world.window_materials, &world.name.font_header,
                                                 &world.name.tile_header, &after->name, &ui);
     }
-    if(status == 0 && after->choice.visible) {
+    if(status == 0 && (uses_start(after) || after->speakers[0].visible || after->speakers[1].visible))
         status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
+    if(status == 0 && after->choice.visible) {
         const dotr_campaign_choice_materials_t *choices = frame->choices;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
         dotr_campaign_choice_materials_t allegiance;
-        if(status == 0 && after->choice.event == 0x276a) {
+        if(after->choice.event == 0x276a) {
             status = dotr_campaign_allegiance_materials(&world.starter, choices, &allegiance);
             choices = &allegiance;
         }
@@ -410,9 +377,7 @@ static int finish_capture(opening_frame_t *frame) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     if(status == 0 && after->starter_stats.visible) {
         dotr_campaign_starter_stats_materials_t stats;
-        status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
-        if(status == 0)
-            status = dotr_campaign_starter_stats_materials(&world.starter, frame->choices, &after->starter_stats, &stats);
+        status = dotr_campaign_starter_stats_materials(&world.starter, frame->choices, &after->starter_stats, &stats);
         if(status == 0)
             status = dotr_campaign_starter_stats_append(&world.window_materials, &stats, &after->starter_stats, &ui);
     }
@@ -424,7 +389,7 @@ static int finish_capture(opening_frame_t *frame) {
     if(status == 0 && frame->dialogue)
         status = dotr_campaign_dialogue_append(&world.dialogue, frame->dialogue, &after->dialogue, &ui);
     if(status == 0 && (after->speakers[0].visible || after->speakers[1].visible))
-        status = dotr_campaign_speaker_append(&world.window_materials, world.speaker_labels, after->speakers, &ui);
+        status = dotr_campaign_speaker_append(&world.window_materials, world.choice.speakers, after->speakers, &ui);
     if(status == 0 && after->continue_icon.width) {
         unsigned previous = 0;
         status = dotr_duel_window_icon_append(&world.window_materials.icons, &after->continue_icon,
@@ -532,9 +497,7 @@ static int submit(const void *handle, const dotr_fade_color_t *fades, size_t fad
     if(status == 0 && frame->name)
         status = dotr_campaign_name_media_activate(&world.name, frame->name);
     if(status == 0 && frame->choice)
-        status = dotr_campaign_choice_media_activate(&world.choice, frame->choice);
-    if(status == 0 && (frame->after.speakers[0].visible || frame->after.speakers[1].visible || frame->choice))
-        status = pvr_set_pal_entries(DIALOGUE_BANK * 16, speaker_palette, 16) < 0 ? -EIO : 0;
+        status = dotr_campaign_choice_media_activate(&world.choice, frame->choice, uses_start(&frame->after));
     if(status == 0 && frame->dialogue)
         status = dotr_campaign_dialogue_activate(&world.dialogue, frame->dialogue);
     if(status < 0)
@@ -568,8 +531,6 @@ static int close_world(void) {
         return status;
     if(world.listener_live && cdrom_media_event_handler_remove(world.listener) < 0)
         return errno ? -errno : -EIO;
-    for(unsigned i = 0; i < 2; ++i)
-        pvr_txr_surface_release(&world.speaker_surfaces[i]);
     free(world.packet_scratch);
     free(world.model_scratch);
     memset(&world, 0, sizeof(world));

@@ -38,8 +38,8 @@ typedef struct {
     unsigned width, height, text_width, text_height;
 } dotr_campaign_label_shape_t;
 
-/* Choice captions use the same authored palette as dialogue. A caller
- * owns the staged buffer and the long-lived surface for each caption. */
+/* Choice captions use the dialogue palette. The caller owns the direct
+ * reader and retains the surface and any sector padding through last use. */
 int dotr_campaign_label_shape(unsigned message, dotr_campaign_label_shape_t *shape);
 int dotr_campaign_label_read(dotr_vram_read_t *read, unsigned message,
                              pvr_txr_surface_t *surface, pvr_ptr_t *backing);

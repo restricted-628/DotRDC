@@ -2,11 +2,12 @@
 
 import argparse
 from pathlib import Path
+import struct
 
 from cook_campaign_dialogue_pages import ELF, image_reader, recipe, render, sha
 
 
-def cook(executable, output):
+def cook(executable, output, start=None):
     if sha(executable) != ELF:
         raise ValueError("unexpected campaign executable")
     read = image_reader(executable)
@@ -18,16 +19,37 @@ def cook(executable, output):
     lines = ["static const uint32_t speaker_palette[16] = {",
              "    " + ", ".join(f"0x{color:08x}" for color in palette), "};"]
     shapes = []
+    pack = bytearray()
     for message in (196, 197):
         payload, shape = render(read, recipe(read, message))
         if shape["line_count"] != 1 or shape["text_width"] >= 324:
             raise ValueError("speaker name requires authored squeeze")
-        lines.append(f"_Alignas(32) static const uint8_t speaker_{message}[] = {{")
-        lines.extend("    " + ", ".join(f"0x{b:02x}" for b in payload[i:i+16]) + ","
-                     for i in range(0, len(payload), 16))
-        lines.append("};")
-        shapes.append(f"    {{speaker_{message}, {shape['width']}, {shape['height']}, {shape['text_width']}, {shape['text_height']}}},")
+        if start is None:
+            lines.append(f"_Alignas(32) static const uint8_t speaker_{message}[] = {{")
+            lines.extend("    " + ", ".join(f"0x{b:02x}" for b in payload[i:i+16]) + ","
+                         for i in range(0, len(payload), 16))
+            lines.append("};")
+            address = f"speaker_{message}"
+        else:
+            if len(payload) != shape["width"] * shape["height"] // 2 or len(payload) % 32:
+                raise ValueError("invalid PAL4 speaker surface")
+            address = len(pack)
+            pack.extend(payload)
+        shapes.append(f"    {{{address}, {shape['width']}, {shape['height']}, {shape['text_width']}, {shape['text_height']}}},")
     lines.extend(("static const speaker_plan_t speaker_plan[2] = {", *shapes, "};", ""))
+    if start is not None:
+        button = start.read_bytes()
+        if sha(button) != "1aedd7dd7eb454886b48a2a33a786297211687d0fe127bc69ca3f88704a9d87d":
+            raise ValueError("unexpected Maple Start asset")
+        lines.extend(("static const uint32_t start_palette[16] = {",
+                      "    " + ", ".join(f"0x{c:08x}" for c in struct.unpack_from("<16I", button)), "};"))
+        lines.append(f"enum {{ START_OFFSET = {len(pack)} }};")
+        pack.extend(button[64:64 + 512])
+        digest = ", ".join(f"0x{b:02x}" for b in bytes.fromhex(sha(pack)))
+        stored = (len(pack) + 2047) & ~2047
+        lines.append(f"static const dotr_model_extent_t label_range = {{0, {len(pack)}, {stored}, {{{digest}}}}};")
+        (output.parent / "UI").mkdir(exist_ok=True)
+        (output.parent / "UI/CAMLABEL.PVR").write_bytes(pack.ljust(stored, b"\0"))
     output.write_text("\n".join(lines))
 
 
@@ -35,5 +57,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--iso", action="store_true")
+    parser.add_argument("--start", type=Path, help="pack both names and the native Maple Start tile")
     args = parser.parse_args()
-    cook(args.executable.read_bytes(), args.output)
+    if args.iso:
+        from cook_card_frame import Iso
+        with args.executable.open("rb") as stream:
+            disc = Iso(stream)
+            executable = disc.read(*disc.find("SLUS_205.15"))
+    else:
+        executable = args.executable.read_bytes()
+    cook(executable, args.output, args.start)
