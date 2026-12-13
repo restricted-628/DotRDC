@@ -11,7 +11,6 @@ typedef struct {
     uint32_t frames[DOTR_DUEL_WINDOWS_FRAMES];
     uint32_t medium, generation, last_frame;
     unsigned bank, chunk, phase;
-    int failure;
     bool active;
     const struct dotr_practice_palette *practice;
 } dotr_duel_window_assets_t;
@@ -27,13 +26,11 @@ typedef struct {
  * its last sampling ticket have retired. */
 int dotr_duel_windows_begin(dotr_duel_window_assets_t *owner, uint32_t medium,
                              unsigned first_bank, uint32_t *generation);
-/* The Storage reader delivers five verified chunks: member 0 at offset 0,
- * then a low/high pair for each of members 1 and 2. Practice prefixes
- * each low half with a 2 KiB private book and uses member 0 for actors. The upload
- * borrows the chunk until this call returns. */
-int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,
-                             uint32_t medium, unsigned member, size_t offset,
-                             const void *data, size_t bytes);
+/* Only member 0 (palette) is copied from the reader. For members 1 and 2
+ * request the VRAM target for each half, then acknowledge the verified read.
+ * Practice prefixes each low half with a 2 KiB private VQ codebook. */
+int dotr_duel_windows_palette(dotr_duel_window_assets_t *owner, uint32_t generation,
+                               uint32_t medium, const void *data, size_t bytes);
 int dotr_duel_windows_target(dotr_duel_window_assets_t *owner,uint32_t generation,
                               uint32_t medium,unsigned member,size_t offset,size_t bytes,
                               pvr_txr_surface_t **surface);

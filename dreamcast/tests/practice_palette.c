@@ -118,7 +118,11 @@ static void run(const dotr_practice_palette_t *profile) {
     CHECK(!owner.practice && !owner.active);
     owner.practice = profile;
     colors[511] = gen;
-    CHECK(!dotr_duel_windows_write(&owner, gen, 1, 0, 0, colors, sizeof(colors)));
+    CHECK(dotr_duel_windows_palette(&owner, gen + 1, 1, colors, sizeof(colors)) == -ESTALE);
+    CHECK(dotr_duel_windows_palette(&owner, gen, 2, colors, sizeof(colors)) == -ESTALE);
+    CHECK(dotr_duel_windows_palette(&owner, gen, 1, colors, sizeof(colors) - 1) == -EINVAL);
+    CHECK(!dotr_duel_windows_palette(&owner, gen, 1, colors, sizeof(colors)));
+    CHECK(dotr_duel_windows_palette(&owner, gen, 1, colors, sizeof(colors)) == -EINVAL);
     pvr_txr_surface_t *dst;
     CHECK(dotr_duel_windows_target(&owner, gen, 1, 1, 0, practice ? 32768 : 34816, &dst) == -EINVAL);
     for(unsigned n = 0; n < 4; ++n) {

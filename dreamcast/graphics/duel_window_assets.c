@@ -3,17 +3,11 @@
 #include <errno.h>
 #include <string.h>
 
-enum { CLOSED, LOADING, READY, FAILED, CLOSING };
+enum { CLOSED, LOADING, READY, CLOSING };
 enum { HUD_SIDE = 256, HUD_CHUNK_BYTES = 32768, HUD_CHUNK_COUNT = 5 };
 
 static int device_error(void) {
     return errno ? -errno : -EIO;
-}
-
-static int fail(dotr_duel_window_assets_t *owner, int status) {
-    owner->phase = FAILED;
-    owner->failure = status;
-    return status;
 }
 
 int dotr_duel_windows_begin(dotr_duel_window_assets_t *owner, uint32_t medium,
@@ -82,20 +76,14 @@ int dotr_duel_windows_received(dotr_duel_window_assets_t *owner,uint32_t generat
     return 0;
 }
 
-int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,
-                             uint32_t medium, unsigned member, size_t offset,
-                             const void *data, size_t bytes) {
-    if(!data || ((uintptr_t)data&31u)) return -EINVAL;
-    int status=check_chunk(owner,generation,medium,member,offset,bytes);
-    if(status<0) return status;
-    if(!member) memcpy(owner->palette,data,bytes);
-    else {
-        pvr_txr_surface_t *surface;
-        status=dotr_duel_windows_target(owner,generation,medium,member,offset,bytes,&surface);
-        if(status<0) return fail(owner,status);
-        if(pvr_txr_surface_upload_part(surface,offset,data,bytes,PVR_TXR_TRANSFER_DMA)<0)
-            return fail(owner,device_error());
-    }
+int dotr_duel_windows_palette(dotr_duel_window_assets_t *owner, uint32_t generation,
+                               uint32_t medium, const void *data, size_t bytes) {
+    if(!data || ((uintptr_t)data & 31u))
+        return -EINVAL;
+    const int status = check_chunk(owner, generation, medium, 0, 0, bytes);
+    if(status < 0)
+        return status;
+    memcpy(owner->palette, data, bytes);
     receive_chunk(owner);
     return 0;
 }
@@ -105,8 +93,6 @@ int dotr_duel_windows_ready(const dotr_duel_window_assets_t *owner, uint32_t med
         return -EINVAL;
     if(owner->phase == CLOSED || owner->phase == CLOSING)
         return -ENOENT;
-    if(owner->phase == FAILED)
-        return owner->failure;
     if(medium != owner->medium)
         return -ESTALE;
     return owner->phase == READY ? 0 : -EAGAIN;
@@ -174,7 +160,6 @@ int dotr_duel_windows_close(dotr_duel_window_assets_t *owner) {
         pvr_txr_surface_release(&owner->surfaces[i]);
     owner->active = false;
     owner->practice = NULL;
-    owner->failure = 0;
     owner->phase = CLOSED;
     return 0;
 }

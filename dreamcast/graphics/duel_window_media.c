@@ -362,8 +362,8 @@ static int consume_chunk(dotr_duel_window_media_t *owner, const void *data, size
         palette = owner->digit_palette;
         palette_bytes = DOTR_DUEL_PANEL_PALETTE_BYTES;
     } else if(n == 0) {
-        return dotr_duel_windows_write(&owner->assets, owner->generation, owner->medium,
-                                       dotr_duel_hud_chunk(n)->member, 0, data, bytes);
+        return dotr_duel_windows_palette(&owner->assets, owner->generation, owner->medium,
+                                         data, bytes);
     } else {
         return -EINVAL;
     }
@@ -585,7 +585,7 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
     const int copied = consume_chunk(owner, data, bytes);
     status = release_chunk(owner);
     if(copied < 0 || status < 0) {
-        /* An upload or release refusal after acquiring is terminal. Only
+        /* A palette or release refusal after acquiring is terminal. Only
          * the file request's pending result is retryable. */
         const int failure = copied < 0 ? copied : status;
         return failure == -EAGAIN ? -EBUSY : failure;
