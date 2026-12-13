@@ -720,7 +720,8 @@ static int prepare_windows_and_cards(void) {
         int16_t portrait_rows[2];
         dotr_duel_player_panel_portraits(portrait_rows);
         int status = dotr_duel_window_media_begin_practice(&room.windows, room.medium, FIRST_WINDOW_PALETTE,
-                                                           DIGIT_PALETTE, BUTTON_PALETTE, portrait_rows);
+                                                           DIGIT_PALETTE, BUTTON_PALETTE, portrait_rows,
+                                                           dotr_practice_actor_game_palette());
         if(status == 0)
             status = dotr_duel_window_media_enable_bases(&room.windows, LEADER_PALETTE,
                                                         PVR_FILTER_BILINEAR, PVR_UVCLAMP_UV);

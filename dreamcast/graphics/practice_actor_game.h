@@ -2,6 +2,7 @@
 #define DOTR_PRACTICE_ACTOR_GAME_H
 
 #include "practice_actor_slot.h"
+#include "practice_palette.h"
 #include "dreamcast/practice_actor_game_bridge.h"
 
 enum {
@@ -23,6 +24,7 @@ static inline unsigned dotr_practice_actor_index(int slot) {
  * real slots have verified assets, draw bindings and published game state. */
 int dotr_practice_actor_game_begin(uint32_t medium, dotr_model_verify_t verify, const pvr_poly_cxt_t *base);
 int dotr_practice_actor_game_poll(uint32_t medium);
+const dotr_practice_palette_t *dotr_practice_actor_game_palette(void);
 
 /* Service ordinary units after their authored booking. Pending units leave
  * the previous display state live until the original standby can see them. */

@@ -1,4 +1,5 @@
 #include "duel_window_media.h"
+#include "practice_palette.h"
 #include "ready_texture_read.h"
 #include "duel_banner_font_asset.h"
 #include "hud_controller.generated.h"
@@ -11,7 +12,7 @@
 #include "duel_bolt_range.h"
 #include "duel_hit_range.h"
 
-_Static_assert(DOTR_DUEL_SPARK_COLORS == DOTR_DUEL_SPARK_PALETTE_COUNT, "spark palette span");
+_Static_assert(DOTR_DUEL_SPARK_COLORS == (unsigned)DOTR_DUEL_SPARK_PALETTE_COUNT, "spark palette span");
 #include "duel_later_portraits.h"
 #include "duel_guide_assets.inc"
 #include "duel_guide_extent.inc"
@@ -60,8 +61,11 @@ int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t mediu
 
 int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint32_t medium,
                                          unsigned first_bank, unsigned digit_bank, unsigned button_bank,
-                                         const int16_t portrait_rows[2]) {
-    if(!portrait_rows || first_bank > 2 || digit_bank > 63 || button_bank > 63 ||
+                                         const int16_t portrait_rows[2],
+                                         const dotr_practice_palette_t *profile) {
+    if(!portrait_rows || !profile || !profile->hud || first_bank != 0 ||
+       memcmp(portrait_rows, profile->leaders, sizeof(profile->leaders)) ||
+       digit_bank > 63 || button_bank > 63 ||
        digit_bank == button_bank || button_bank / 16 == first_bank ||
        button_bank / 16 == first_bank + 1 ||
        digit_bank / 16 == first_bank || digit_bank / 16 == first_bank + 1)
@@ -80,6 +84,7 @@ int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint3
     int status = dotr_duel_window_media_begin(owner, medium, first_bank);
     if(!status) {
         owner->with_panels = true;
+        owner->assets.practice = profile;
         owner->digit_bank = digit_bank;
         owner->button_bank = button_bank;
         memcpy(owner->portrait_rows, portrait_rows, sizeof(owner->portrait_rows));
@@ -271,6 +276,11 @@ static int release_chunk(dotr_duel_window_media_t *owner) {
 
 static int start_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
     const unsigned n = owner->chunk;
+    const dotr_practice_palette_t *profile = owner->assets.practice;
+    if(n == 0 && profile)
+        return dotr_model_begin(&owner->reader, DOTR_PRACTICE_PALETTE_PATH, profile->pack_bytes,
+                                &profile->colors, owner->staging, DUEL_PALETTE_STAGING_BYTES,
+                                verify, &owner->transfer);
     if(n == 0)
         return dotr_duel_hud_begin(&owner->reader, n, owner->staging,
                                    DUEL_PALETTE_STAGING_BYTES, verify, &owner->transfer);
@@ -365,6 +375,12 @@ typedef struct {
 static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
     const unsigned n=owner->chunk;
     if(n<DOTR_DUEL_HUD_CHUNKS) {
+        const dotr_practice_palette_t *profile = owner->assets.practice;
+        if(profile && n) {
+            const dotr_duel_hud_chunk_t *part = &profile->hud[n-1];
+            return (direct_chunk_t){.path="/cd/" DOTR_PRACTICE_PALETTE_PATH, .extent=&part->extent,
+                .file_bytes=profile->pack_bytes, .offset=part->destination_offset, .hud=part};
+        }
         const dotr_duel_hud_chunk_t *hud=dotr_duel_hud_chunk(n);
         return hud->member ? (direct_chunk_t){.path="/cd/UI/DUELHUD.PVR",.extent=&hud->extent,
             .file_bytes=2048+2*256*256,.offset=hud->destination_offset,.hud=hud} : (direct_chunk_t){0};
@@ -691,8 +707,8 @@ int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *owner,
 }
 
 enum { SLASH_FIRST = 81, SLASH_COUNT = 31 };
-_Static_assert(SLASH_FIRST == DOTR_DUEL_CURSE_PALETTE_FIRST &&
-               SLASH_COUNT <= DOTR_DUEL_CURSE_COLORS, "shared effect palette range");
+_Static_assert(SLASH_FIRST == (unsigned)DOTR_DUEL_CURSE_PALETTE_FIRST &&
+               SLASH_COUNT <= (unsigned)DOTR_DUEL_CURSE_COLORS, "shared effect palette range");
 
 static unsigned tint_channel(unsigned texel, unsigned color) {
     const unsigned value = texel * color >> 7;

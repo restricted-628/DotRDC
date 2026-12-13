@@ -19,6 +19,7 @@ typedef struct {
 
 typedef struct actor_texture {
     pvr_txr_surface_t surface;
+    const dotr_indexed_actor_t *indexed;
     struct actor_texture *next;
     dotr_model_verify_t verify;
     uint32_t medium;
@@ -33,6 +34,7 @@ typedef struct dotr_practice_actor_state {
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
     actor_texture_t *pending_texture;
+    const dotr_practice_palette_t *palette;
     dotr_practice_actor_view_t view;
     dotr_practice_actor_mesh_t *mesh;
     actor_animation_t *animation;
@@ -120,10 +122,11 @@ static int upload_surface(pvr_txr_surface_t *out, const dotr_actor_surface_exten
     return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_DMA) < 0 ? -errno : 0;
 }
 
-static actor_texture_t *find_texture(const actor_state_t *state, const dotr_actor_surface_extent_t *asset) {
+static actor_texture_t *find_texture(const actor_state_t *state, const dotr_actor_surface_extent_t *asset,
+                                     const dotr_indexed_actor_t *indexed) {
     for(actor_texture_t *entry = resident_textures; entry; entry = entry->next) {
         if(entry->medium == state->medium && entry->verify == state->verify &&
-           entry->extent == asset->extent &&
+           entry->extent == asset->extent && entry->indexed == indexed &&
            entry->surface.width == asset->width && entry->surface.height == asset->height)
             return entry;
     }
@@ -135,12 +138,13 @@ static void bind_texture(actor_state_t *state, unsigned index, actor_texture_t *
     state->surfaces[index] = entry;
     state->bindings[index] = (pvr_chunk_texture_binding_t){
         .identifier = index, .surface = &entry->surface,
+        .palette = entry->indexed ? entry->indexed->bank : 0,
     };
 }
 
 static int load_texture(actor_state_t *state, unsigned index, const void *data, size_t bytes) {
     const dotr_actor_surface_extent_t *asset = &state->view.plan->surface[index];
-    actor_texture_t *entry = find_texture(state, asset);
+    actor_texture_t *entry = find_texture(state, asset, NULL);
     if(!entry) {
         entry = malloc(sizeof(*entry));
         if(!entry)
@@ -173,8 +177,17 @@ static void free_texture(actor_texture_t *entry) {
 static int load_static_texture(actor_state_t *state, unsigned index,
                                const dotr_model_extent_t *extent) {
     const dotr_actor_surface_extent_t *asset = &state->view.plan->surface[index];
+    const dotr_indexed_actor_t *indexed = NULL;
+    const dotr_practice_palette_t *profile = state->palette;
+    for(size_t i = 0; profile && i < profile->count; ++i) {
+        if(profile->actors[i].extent == asset->extent) {
+            indexed = &profile->actors[i];
+            extent = &indexed->indices;
+            break;
+        }
+    }
     if(!state->pending_texture) {
-        actor_texture_t *shared = find_texture(state, asset);
+        actor_texture_t *shared = find_texture(state, asset, indexed);
         if(shared) {
             bind_texture(state, index, shared);
             ++state->member;
@@ -187,18 +200,21 @@ static int load_static_texture(actor_state_t *state, unsigned index,
         entry->verify = state->verify;
         entry->medium = state->medium;
         entry->extent = asset->extent;
-        if(pvr_txr_surface_alloc(&entry->surface, asset->width, asset->height, PVR_TXR_SURFACE_ARGB1555,
+        entry->indexed = indexed;
+        if(pvr_txr_surface_alloc(&entry->surface, asset->width, asset->height,
+                                 indexed ? PVR_TXR_SURFACE_PAL8BPP : PVR_TXR_SURFACE_ARGB1555,
                                  PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return errno ? -errno : -EIO;
         if(entry->surface.byte_size != extent->logical_bytes)
             return -EBADMSG;
     }
     actor_texture_t *entry = state->pending_texture;
-    const int status = dotr_ready_texture_step(&state->direct, "/cd/DATA/MONSTER.AFS",
-        dotr_actor_asset_bytes, extent, &entry->surface, 0);
+    const int status = dotr_ready_texture_step(&state->direct,
+        indexed ? "/cd/" DOTR_PRACTICE_PALETTE_PATH : "/cd/DATA/MONSTER.AFS",
+        indexed ? profile->pack_bytes : dotr_actor_asset_bytes, extent, &entry->surface, 0);
     if(status < 0)
         return status;
-    actor_texture_t *shared = find_texture(state, asset);
+    actor_texture_t *shared = find_texture(state, asset, indexed);
     if(shared) {
         free_texture(entry);
         entry = shared;
@@ -349,9 +365,14 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
 }
 
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
-                                          const pvr_poly_cxt_t *base) {
-    if(!base)
+                                          const pvr_poly_cxt_t *base, const dotr_practice_palette_t *palette) {
+    if(!base || !owner || !owner->state || !palette)
         return -EINVAL;
+    if(owner->state->palette != palette) {
+        if(owner->state->palette || owner->state->member >= SURFACE_START)
+            return -ESTALE;
+        owner->state->palette = palette;
+    }
     const int ready = dotr_practice_actor_slot_poll(owner, medium);
     if(ready < 0)
         return ready;

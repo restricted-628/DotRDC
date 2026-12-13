@@ -216,6 +216,12 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError(f"first practice conflicts with selected disc file: {name}")
             disc[name] = sha256
         generated.extend(practice_headers)
+        from graphics.tools import cook_practice_palette
+        pack, header = cook_practice_palette.cook(
+            dest / "practice_actor_plan.inc", first_practice / "files/DATA/MONSTER.AFS",
+            campaign_opening / "files/UI/DUELHUD.PVR", dest)
+        disc[cook_practice_palette.PATH] = digest(pack)
+        generated.extend((Path("dreamcast/graphics/tools/cook_practice_palette.py"), header, pack))
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
     native_archives = {}
     data_catalog = {}
@@ -283,9 +289,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if path.stem in PRACTICE_GRAPHICS:
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
-        if practice_effect_assets is not None and path.stem == "duel_window_media":
-            select.append("-DDOTR_DREAMCAST_PRACTICE_BOARDS")
-        if practice_effect_assets is not None and path.stem in (*PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
+        # HOMING and SEALS change the shared window owner's layout. All
+        # consumers (including the campaign instance) need the same flags.
+        if practice_effect_assets is not None and path.stem in (
+                "duel_window_media", "campaign_opening_world", *PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
             select.extend(practice_profile.RESIDENT_FLAGS)
             if path.stem in practice_profile.GRAPHICS:
                 select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))

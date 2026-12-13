@@ -3,6 +3,7 @@
 
 #include "practice_actor_assets.h"
 #include "practice_assets.h"
+#include "practice_palette.h"
 
 enum { DOTR_ACTOR_SLOT_WARM = 1, DOTR_ACTOR_FRAME_LEASES = 3 };
 
@@ -40,7 +41,7 @@ int dotr_practice_actor_slot_acquire(dotr_practice_actor_slot_t *owner, uint32_t
  * may be held during the first call. Subsequent frame leases cover the
  * bound cache, remaining CPU data and sampled surfaces. */
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
-                                          const pvr_poly_cxt_t *base);
+                                          const pvr_poly_cxt_t *base, const dotr_practice_palette_t *palette);
 const struct dotr_practice_actor_mesh *dotr_practice_actor_slot_mesh(const dotr_practice_actor_slot_t *owner,
                                                                      uint32_t lease);
 

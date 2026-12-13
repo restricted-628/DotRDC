@@ -27,6 +27,7 @@ int dotr_duel_windows_begin(dotr_duel_window_assets_t *owner, uint32_t medium,
     owner->phase = LOADING;
     owner->medium = medium;
     owner->bank = first_bank;
+    owner->practice = NULL;
     owner->chunk = 0;
     *generation = ++owner->generation;
     return 0;
@@ -44,7 +45,8 @@ static int check_chunk(dotr_duel_window_assets_t *owner,uint32_t generation,
     if(!owner->chunk)
         return !member && !offset && bytes==sizeof(owner->palette) ? 0 : -EINVAL;
     const unsigned half=owner->chunk-1;
-    return member==1+half/2 && offset==(half%2)*HUD_CHUNK_BYTES && bytes==HUD_CHUNK_BYTES
+    const size_t low = HUD_CHUNK_BYTES + (owner->practice ? 2048u : 0u);
+    return member==1+half/2 && offset==(half%2 ? low : 0) && bytes==(half%2 ? HUD_CHUNK_BYTES : low)
         ? 0 : -EINVAL;
 }
 
@@ -62,8 +64,10 @@ int dotr_duel_windows_target(dotr_duel_window_assets_t *owner,uint32_t generatio
     *surface=&owner->surfaces[member-1];
     if(!(*surface)->vram) {
         if(offset) return -ENODATA;
-        if(pvr_txr_surface_alloc(*surface,HUD_SIDE,HUD_SIDE,PVR_TXR_SURFACE_PAL8BPP,
-                                 PVR_TXR_SURFACE_TWIDDLED,false)<0)
+        const unsigned side = owner->practice ? 2 * HUD_SIDE : HUD_SIDE;
+        if(pvr_txr_surface_alloc(*surface, side, side,
+                owner->practice ? PVR_TXR_SURFACE_ARGB1555 : PVR_TXR_SURFACE_PAL8BPP,
+                owner->practice ? PVR_TXR_SURFACE_VQ : PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return device_error();
     }
     return 0;
@@ -169,6 +173,7 @@ int dotr_duel_windows_close(dotr_duel_window_assets_t *owner) {
     for(unsigned i = 0; i < DOTR_DUEL_WINDOWS_SURFACES; ++i)
         pvr_txr_surface_release(&owner->surfaces[i]);
     owner->active = false;
+    owner->practice = NULL;
     owner->failure = 0;
     owner->phase = CLOSED;
     return 0;

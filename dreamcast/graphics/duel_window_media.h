@@ -97,7 +97,8 @@ int dotr_duel_window_media_begin(dotr_duel_window_media_t *owner, uint32_t mediu
  * An unenrolled pair is refused before allocating or opening either file. */
 int dotr_duel_window_media_begin_practice(dotr_duel_window_media_t *owner, uint32_t medium,
                                          unsigned first_bank, unsigned digit_bank, unsigned button_bank,
-                                         const int16_t portrait_rows[2]);
+                                         const int16_t portrait_rows[2],
+                                         const struct dotr_practice_palette *profile);
 /* Select the third PAL8 bank after practice begin and before the first
  * poll. The same window generation then covers the leader-base atlas. */
 int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,

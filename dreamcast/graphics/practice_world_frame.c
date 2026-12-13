@@ -216,6 +216,16 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
     status = dotr_practice_stage_frame_finish(&frame->stage, preceding, frame->spans);
     if(status < 0)
         return status == -EAGAIN ? status : refuse(frame, status);
+    /* Actor coverage can sample PAL8 in an RTT before the main submit.
+     * Publish once per scene, never over the outgoing palette user. */
+    dotr_duel_window_assets_t *assets = &frame->hud.windows->assets;
+    if(assets->practice && !assets->active) {
+        if(preceding && pvr_render_ticket_wait(preceding, PVR_RENDER_STAGE_COMPLETE, 5000) < 0)
+            return refuse(frame, errno ? -errno : -EIO);
+        status = dotr_duel_windows_activate(assets, frame->hud.media.windows.generation);
+        if(status < 0)
+            return refuse(frame, status);
+    }
     while(frame->next_actor_tint < frame->actors.count) {
         dotr_practice_tint_t *tint = &frame->actor_tint[frame->next_actor_tint];
         status = dotr_practice_tint_render(tint, preceding);

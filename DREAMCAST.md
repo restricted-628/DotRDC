@@ -20,6 +20,21 @@ changing that pin requires a rebuild of the game and its addon consumers.
 disc and cooked-input options. A per-unit compile or the split-overlay pilot
 does not establish a playable, stock-memory link.
 
+With `--first-practice-assets`, also stage the generated
+`<compile-dir>/files/UI/PRACPAL.PVR` at `/cd/UI/PRACPAL.PVR`. Keep the
+campaign HUD and monster archive. The two point-sampled practice HUDs use
+private ARGB1555 VQ codebooks, leaving PAL8 banks 0 and 1 for selected
+static actor surfaces. The leader pair selects the palette; animated
+surfaces retain their original format. This does not require PAL8+VQ
+hardware support.
+
+Check the source pixels and the SH-4 window owner independently:
+
+```sh
+python3 -B dreamcast/tests/check_practice_palette.py <practice-bundle> <opening-bundle>
+KOS_BASE=<sdk> sh dreamcast/tests/check_practice_palette.sh <compile-dir>
+```
+
 For native music, pass `--bgm-volumes <stage>/BGM` with `--adx-bgm`.
 The build indexes and hashes the actual ACX volumes. At runtime libACX
 resolves the requested member and libADX supplies the rate, inserted frames

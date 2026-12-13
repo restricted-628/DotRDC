@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <stdlib.h>
 
+#include "practice_palette.inc"
+
 const int dotr_practice_actor_slots[DOTR_PRACTICE_ACTOR_COUNT] = {
     30, 31, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
 };
@@ -16,6 +18,8 @@ static struct {
     actor_admission_t *active[DOTR_PRACTICE_ACTOR_COUNT], *retiring;
     pvr_poly_cxt_t base;
     dotr_model_verify_t verify;
+    const dotr_practice_palette_t *palette;
+    int physical[DOTR_PRACTICE_LEADER_COUNT];
     uint32_t medium;
     unsigned ready;
     int failure;
@@ -41,6 +45,10 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
         return board.failure;
     if(board.closing)
         return -EBUSY;
+    if(i < DOTR_PRACTICE_LEADER_COUNT &&
+       ((board.active[i] && board.physical[i] != physical) ||
+        (board.palette && board.palette->leaders[i] != physical)))
+        return board.failure = -ESTALE;
     const unsigned bit = 1u << i;
     if(board.active[i])
         return (board.ready & bit) ? DOTR_ACTOR_SLOT_WARM : 0;
@@ -56,6 +64,8 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
         return board.failure = result == -ENOENT ? -ENODATA : result;
     }
     board.active[i] = entry;
+    if(i < DOTR_PRACTICE_LEADER_COUNT)
+        board.physical[i] = physical;
     return 0;
 }
 
@@ -80,7 +90,7 @@ int dotr_practice_actor_game_status(int slot) {
 
 static int prepare_actor(unsigned i, uint32_t medium) {
     dotr_practice_actor_slot_t *actor = &board.active[i]->assets;
-    const int prepared = dotr_practice_actor_slot_prepare_mesh(actor, medium, &board.base);
+    const int prepared = dotr_practice_actor_slot_prepare_mesh(actor, medium, &board.base, board.palette);
     if(prepared < 0)
         return prepared;
     const dotr_practice_actor_view_t *view;
@@ -125,7 +135,24 @@ static int advance(uint32_t medium, unsigned first, unsigned end, bool required)
 }
 
 int dotr_practice_actor_game_poll(uint32_t medium) {
+    if(!board.palette && board.medium && !board.closing && !board.failure && medium == board.medium) {
+        if(!board.active[0] || !board.active[1])
+            return -EAGAIN;
+        for(size_t i = 0; i < sizeof(practice_profiles)/sizeof(*practice_profiles); ++i) {
+            const dotr_practice_palette_t *profile = &practice_profiles[i];
+            if(profile->leaders[0] == board.physical[0] && profile->leaders[1] == board.physical[1]) {
+                board.palette = profile;
+                break;
+            }
+        }
+        if(!board.palette)
+            return board.failure = -ENODATA;
+    }
     return advance(medium, 0, DOTR_PRACTICE_LEADER_COUNT, true);
+}
+
+const dotr_practice_palette_t *dotr_practice_actor_game_palette(void) {
+    return board.closing || board.failure ? NULL : board.palette;
 }
 
 static int collect_retiring(void) {
@@ -196,6 +223,7 @@ int dotr_practice_actor_game_close(void) {
     if(drained < 0)
         return drained;
     board.medium = 0;
+    board.palette = NULL;
     board.verify = NULL;
     board.failure = 0;
     board.closing = false;

@@ -13,6 +13,7 @@ typedef struct {
     unsigned bank, chunk, phase;
     int failure;
     bool active;
+    const struct dotr_practice_palette *practice;
 } dotr_duel_window_assets_t;
 
 typedef struct {
@@ -27,7 +28,8 @@ typedef struct {
 int dotr_duel_windows_begin(dotr_duel_window_assets_t *owner, uint32_t medium,
                              unsigned first_bank, uint32_t *generation);
 /* The Storage reader delivers five verified chunks: member 0 at offset 0,
- * then a low/high 32 KiB pair for each of members 1 and 2. The upload
+ * then a low/high pair for each of members 1 and 2. Practice prefixes
+ * each low half with a 2 KiB private book and uses member 0 for actors. The upload
  * borrows the chunk until this call returns. */
 int dotr_duel_windows_write(dotr_duel_window_assets_t *owner, uint32_t generation,
                              uint32_t medium, unsigned member, size_t offset,

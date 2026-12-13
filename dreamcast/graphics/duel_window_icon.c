@@ -11,17 +11,28 @@ int dotr_duel_window_icon_bind(dotr_duel_icon_materials_t *out,
                                const dotr_duel_window_view_t *view) {
     if(!out || !view || !view->surfaces || !view->generation || view->first_bank > 2)
         return -EINVAL;
+    /* Practice repeats each source texel across a private 2x2 VQ entry.
+     * Normalized UVs stay logical; never request bilinear on this layout. */
+    const bool vq = view->surfaces[0].layout == PVR_TXR_SURFACE_VQ;
+    const unsigned side = vq ? 512 : 256;
     for(unsigned i = 0; i < DOTR_DUEL_WINDOWS_SURFACES; ++i) {
         const pvr_txr_surface_t *surface = &view->surfaces[i];
-        if(!surface->vram || surface->format != PVR_TXR_SURFACE_PAL8BPP ||
-           surface->width != 256 || surface->height != 256)
+        if(!surface->vram || surface->mipmapped ||
+           surface->layout != (vq ? PVR_TXR_SURFACE_VQ : PVR_TXR_SURFACE_TWIDDLED) ||
+           surface->format != (vq ? PVR_TXR_SURFACE_ARGB1555 : PVR_TXR_SURFACE_PAL8BPP) ||
+           (vq && surface->codebook_size != 2048) ||
+           surface->width != side || surface->height != side)
             return -EBADMSG;
     }
     for(unsigned i = 0; i < DOTR_DUEL_WINDOWS_SURFACES; ++i) {
         const pvr_txr_surface_t *surface = &view->surfaces[i];
         pvr_poly_cxt_t context;
-        const unsigned format = pvr_txr_surface_pvr_format(surface) | PVR_TXRFMT_8BPP_PAL(view->first_bank + i);
-        pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, format, 256, 256, surface->vram, PVR_FILTER_NONE);
+        unsigned format = pvr_txr_surface_pvr_format(surface);
+        if(format == UINT32_MAX)
+            return -EBADMSG;
+        if(!vq)
+            format |= PVR_TXRFMT_8BPP_PAL(view->first_bank + i);
+        pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, format, side, side, surface->vram, PVR_FILTER_NONE);
         context.gen.culling = PVR_CULLING_NONE;
         context.gen.fog_type = PVR_FOG_DISABLE;
         context.txr.uv_clamp = PVR_UVCLAMP_UV;
