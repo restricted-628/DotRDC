@@ -12,7 +12,6 @@ enum { LOADING, READY, FAILED, CLOSING };
 enum { MOTION_START = DOTR_ACTOR_BODY_MEMBERS, SURFACE_START = MOTION_START + DOTR_ACTOR_MOTIONS };
 
 typedef struct {
-    pvr_txr_surface_t surface;
     pvr_chunk_texture_binding_t bindings[DOTR_ACTOR_SURFACES];
     dotr_texture_cursor_t cursors[DOTR_ACTOR_TEXTURE_TRACKS];
 } actor_animation_t;
@@ -20,14 +19,20 @@ typedef struct {
 typedef struct actor_texture {
     pvr_txr_surface_t surface;
     const dotr_indexed_actor_t *indexed;
+    const dotr_actor_pair_t *pair;
     struct actor_texture *next;
     dotr_model_verify_t verify;
     uint32_t medium;
     unsigned extent, references;
 } actor_texture_t;
 
-/* Game-thread owners retain verified, immutable base textures. Materials
- * and animated alternates stay with their actor. */
+typedef struct {
+    actor_texture_t base;
+    pvr_txr_surface_t alternate;
+    pvr_ptr_t backing;
+} actor_pair_texture_t;
+
+/* Only immutable texels are shared. Track cursors stay with their actor. */
 static actor_texture_t *resident_textures;
 
 typedef struct dotr_practice_actor_state {
@@ -114,19 +119,11 @@ static int release_reader(actor_state_t *state) {
     return result;
 }
 
-static int upload_surface(pvr_txr_surface_t *out, const dotr_actor_surface_extent_t *texture,
-                          const void *data, size_t bytes) {
-    if(pvr_txr_surface_alloc(out, texture->width, texture->height, PVR_TXR_SURFACE_ARGB1555,
-                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-        return -errno;
-    return pvr_txr_surface_upload(out, data, bytes, PVR_TXR_TRANSFER_DMA) < 0 ? -errno : 0;
-}
-
 static actor_texture_t *find_texture(const actor_state_t *state, const dotr_actor_surface_extent_t *asset,
-                                     const dotr_indexed_actor_t *indexed) {
+                                     const dotr_indexed_actor_t *indexed, const dotr_actor_pair_t *pair) {
     for(actor_texture_t *entry = resident_textures; entry; entry = entry->next) {
         if(entry->medium == state->medium && entry->verify == state->verify &&
-           entry->extent == asset->extent && entry->indexed == indexed &&
+           entry->extent == asset->extent && entry->indexed == indexed && entry->pair == pair &&
            entry->surface.width == asset->width && entry->surface.height == asset->height)
             return entry;
     }
@@ -142,58 +139,74 @@ static void bind_texture(actor_state_t *state, unsigned index, actor_texture_t *
     };
 }
 
-static int load_texture(actor_state_t *state, unsigned index, const void *data, size_t bytes) {
-    const dotr_actor_surface_extent_t *asset = &state->view.plan->surface[index];
-    actor_texture_t *entry = find_texture(state, asset, NULL);
-    if(!entry) {
-        entry = malloc(sizeof(*entry));
-        if(!entry)
-            return -ENOMEM;
-        *entry = (actor_texture_t){
-            .verify = state->verify, .medium = state->medium, .extent = asset->extent,
-        };
-        const int status = upload_surface(&entry->surface, asset, data, bytes);
-        if(status < 0) {
-            if(entry->surface.vram)
-                pvr_txr_surface_release(&entry->surface);
-            free(entry);
-            return status;
-        }
-        entry->next = resident_textures;
-        resident_textures = entry;
+static void free_texture(actor_texture_t *entry) {
+    if(!entry)
+        return;
+    pvr_txr_surface_release(&entry->surface);
+    if(entry->pair) {
+        actor_pair_texture_t *pair = (actor_pair_texture_t *)entry;
+        pvr_txr_surface_release(&pair->alternate);
+        if(pair->backing)
+            pvr_mem_free(pair->backing);
     }
-    bind_texture(state, index, entry);
+    free(entry);
+}
+
+static int allocate_pair(actor_pair_texture_t *pair, const dotr_actor_surface_extent_t *asset) {
+    const dotr_model_extent_t *images = &pair->base.pair->images;
+    const size_t bytes = (size_t)asset->width * asset->height * 2;
+    if(images->stored_bytes != 2 * bytes || images->logical_bytes != images->stored_bytes)
+        return -EBADMSG;
+    pair->backing = pvr_mem_malloc(images->stored_bytes);
+    if(!pair->backing)
+        return -ENOMEM;
+    if(pvr_txr_surface_bind(&pair->base.surface, pair->backing, bytes, asset->width, asset->height,
+                            PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false) < 0 ||
+       pvr_txr_surface_bind(&pair->alternate, (uint8_t *)pair->backing + bytes, bytes,
+                            asset->width, asset->height, PVR_TXR_SURFACE_ARGB1555,
+                            PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return errno ? -errno : -EIO;
     return 0;
 }
 
-static void free_texture(actor_texture_t *entry) {
-    if(entry) {
-        if(entry->surface.vram)
-            pvr_txr_surface_release(&entry->surface);
-        free(entry);
-    }
-}
-
-static int load_static_texture(actor_state_t *state, unsigned index,
-                               const dotr_model_extent_t *extent) {
+static int load_texture(actor_state_t *state, unsigned index, const dotr_model_extent_t *extent) {
     const dotr_actor_surface_extent_t *asset = &state->view.plan->surface[index];
-    const dotr_indexed_actor_t *indexed = NULL;
+    const dotr_actor_texture_plan_t *motion = state->view.plan->animation;
     const dotr_practice_palette_t *profile = state->palette;
-    for(size_t i = 0; profile && i < profile->count; ++i) {
-        if(profile->actors[i].extent == asset->extent) {
-            indexed = &profile->actors[i];
-            extent = &indexed->indices;
-            break;
+    const dotr_indexed_actor_t *indexed = NULL;
+    const dotr_actor_pair_t *pair = NULL;
+    if(motion && index == motion->surface) {
+        for(size_t i = 0; profile && i < profile->pair_count; ++i) {
+            if(profile->pairs[i].extent == asset->extent) {
+                pair = &profile->pairs[i];
+                break;
+            }
+        }
+        if(!pair)
+            return -ENODATA;
+        extent = &pair->images;
+        if(!state->animation) {
+            state->animation = calloc(1, sizeof(*state->animation));
+            if(!state->animation)
+                return -ENOMEM;
+        }
+    } else {
+        for(size_t i = 0; profile && i < profile->count; ++i) {
+            if(profile->actors[i].extent == asset->extent) {
+                indexed = &profile->actors[i];
+                extent = &indexed->indices;
+                break;
+            }
         }
     }
     if(!state->pending_texture) {
-        actor_texture_t *shared = find_texture(state, asset, indexed);
+        actor_texture_t *shared = find_texture(state, asset, indexed, pair);
         if(shared) {
             bind_texture(state, index, shared);
             ++state->member;
             return -EAGAIN;
         }
-        actor_texture_t *entry = calloc(1, sizeof(*entry));
+        actor_texture_t *entry = calloc(1, pair ? sizeof(actor_pair_texture_t) : sizeof(*entry));
         if(!entry)
             return -ENOMEM;
         state->pending_texture = entry;
@@ -201,20 +214,35 @@ static int load_static_texture(actor_state_t *state, unsigned index,
         entry->medium = state->medium;
         entry->extent = asset->extent;
         entry->indexed = indexed;
-        if(pvr_txr_surface_alloc(&entry->surface, asset->width, asset->height,
-                                 indexed ? PVR_TXR_SURFACE_PAL8BPP : PVR_TXR_SURFACE_ARGB1555,
-                                 PVR_TXR_SURFACE_TWIDDLED, false) < 0)
-            return errno ? -errno : -EIO;
-        if(entry->surface.byte_size != extent->logical_bytes)
-            return -EBADMSG;
+        entry->pair = pair;
+        if(pair) {
+            const int status = allocate_pair((actor_pair_texture_t *)entry, asset);
+            if(status < 0)
+                return status;
+        } else {
+            if(pvr_txr_surface_alloc(&entry->surface, asset->width, asset->height,
+                                     indexed ? PVR_TXR_SURFACE_PAL8BPP : PVR_TXR_SURFACE_ARGB1555,
+                                     PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+                return errno ? -errno : -EIO;
+            if(entry->surface.byte_size != extent->logical_bytes)
+                return -EBADMSG;
+        }
     }
     actor_texture_t *entry = state->pending_texture;
-    const int status = dotr_ready_texture_step(&state->direct,
-        indexed ? "/cd/" DOTR_PRACTICE_PALETTE_PATH : "/cd/DATA/MONSTER.AFS",
-        indexed ? profile->pack_bytes : dotr_actor_asset_bytes, extent, &entry->surface, 0);
+    if(!state->direct.request) {
+        /* For pairs, DMA owns both views until the combined digest matches. */
+        const bool packed = pair || indexed;
+        const int status = dotr_ready_texture_begin(&state->direct,
+            packed ? "/cd/" DOTR_PRACTICE_PALETTE_PATH : "/cd/DATA/MONSTER.AFS",
+            packed ? profile->pack_bytes : dotr_actor_asset_bytes, extent,
+            pair ? ((actor_pair_texture_t *)entry)->backing : entry->surface.vram,
+            pair ? extent->stored_bytes : entry->surface.capacity);
+        return !status || status == -EBUSY ? -EAGAIN : status;
+    }
+    const int status = dotr_ready_texture_poll(&state->direct, extent);
     if(status < 0)
         return status;
-    actor_texture_t *shared = find_texture(state, asset, indexed);
+    actor_texture_t *shared = find_texture(state, asset, indexed, pair);
     if(shared) {
         free_texture(entry);
         entry = shared;
@@ -238,36 +266,6 @@ static void drop_texture(actor_texture_t *entry) {
     free_texture(entry);
 }
 
-static int prepare_animated_surface(actor_state_t *state, void *data, size_t bytes) {
-    actor_animation_t *animation = aligned_alloc(32, (sizeof(*animation) + 31u) & ~(size_t)31u);
-    if(!animation)
-        return -ENOMEM;
-    memset(animation, 0, sizeof(*animation));
-    state->animation = animation;
-    const dotr_practice_actor_plan_t *plan = state->view.plan;
-    const dotr_actor_texture_plan_t *texture = plan->animation;
-    uint8_t *pixels = data;
-    if(texture->whole_upload) {
-        /* The cooker proved source and destination sets do not overlap.
-         * This staging allocation belongs solely to Graphics after release. */
-        for(size_t i = 0; i < texture->count; ++i) {
-            const dotr_actor_texture_run_t *run = &texture->runs[i];
-            memcpy(pixels + run->destination, pixels + run->source, run->bytes);
-        }
-        return upload_surface(&animation->surface, &plan->surface[texture->surface], pixels, bytes);
-    }
-    const int uploaded = upload_surface(&animation->surface, &plan->surface[texture->surface], pixels, bytes);
-    if(uploaded < 0)
-        return uploaded;
-    for(size_t i = 0; i < texture->count; ++i) {
-        const dotr_actor_texture_run_t *run = &texture->runs[i];
-        if(pvr_txr_surface_upload_part(&animation->surface, run->destination, pixels + run->source,
-                                      run->bytes, PVR_TXR_TRANSFER_DMA) < 0)
-            return -errno;
-    }
-    return 0;
-}
-
 static int commit_member(actor_state_t *state, const void *data, size_t bytes) {
     const dotr_practice_actor_plan_t *plan = state->view.plan;
     const unsigned member = state->member;
@@ -278,21 +276,10 @@ static int commit_member(actor_state_t *state, const void *data, size_t bytes) {
     dotr_practice_span_t span = {data, bytes};
     if(member < MOTION_START) {
         state->view.body[member] = span;
-    } else if(member < SURFACE_START) {
+    } else {
         const unsigned clip = member - MOTION_START;
         const dotr_actor_motion_extent_t *motion = &plan->motion[clip];
         state->view.motion[clip] = (dotr_practice_motion_asset_t){span, motion->channels, motion->frames};
-    } else {
-        const unsigned surface = member - SURFACE_START;
-        const int uploaded = load_texture(state, surface, data, bytes);
-        if(uploaded < 0)
-            return uploaded;
-        if(plan->animation && surface == plan->animation->surface) {
-            const int alternate = prepare_animated_surface(state, state->staging, bytes);
-            if(alternate < 0)
-                return alternate;
-        }
-        free(state->staging);
     }
     state->staging = NULL;
     ++state->member;
@@ -322,7 +309,9 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
         if(state->animation) {
             actor_animation_t *animation = state->animation;
             memcpy(animation->bindings, state->bindings, sizeof(animation->bindings));
-            animation->bindings[state->view.plan->animation->surface].surface = &animation->surface;
+            const unsigned index = state->view.plan->animation->surface;
+            const actor_pair_texture_t *pair = (const actor_pair_texture_t *)state->surfaces[index];
+            animation->bindings[index].surface = &pair->alternate;
             const pvr_chunk_texture_table_t alternate = {animation->bindings, textures.binding_count};
             if(pvr_chunk_texture_table_open(&alternate, &state->view.animated_textures) < 0)
                 return failure(state, -errno);
@@ -334,12 +323,8 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
     const dotr_model_extent_t *range = &dotr_actor_extents[member_extent(state)];
     if(state->member >= SURFACE_START) {
         const unsigned index = state->member - SURFACE_START;
-        const dotr_actor_texture_plan_t *animation = state->view.plan->animation;
-        /* The animated binding uses CPU texels for its private alternate. */
-        if((!animation || index != animation->surface) && range->logical_bytes == range->stored_bytes) {
-            const int status = load_static_texture(state, index, range);
-            return status == -EAGAIN ? status : failure(state, status);
-        }
+        const int status = load_texture(state, index, range);
+        return status == -EAGAIN ? status : failure(state, status);
     }
     if(!state->read_generation) {
         state->staging = aligned_alloc(32, (range->logical_bytes + 31u) & ~(size_t)31u);
@@ -514,11 +499,7 @@ int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner) {
         free((void *)state->view.motion[i].span.data);
     for(unsigned i = 0; i < state->view.plan->surface_count; ++i)
         drop_texture(state->surfaces[i]);
-    if(state->animation) {
-        if(state->animation->surface.vram)
-            pvr_txr_surface_release(&state->animation->surface);
-        free(state->animation);
-    }
+    free(state->animation);
     free(state);
     owner->state = NULL;
     return 0;

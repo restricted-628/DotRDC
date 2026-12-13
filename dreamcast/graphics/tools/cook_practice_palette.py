@@ -1,5 +1,6 @@
-"""Prepare two private VQ HUDs and immutable PAL8 actor banks per lesson."""
+"""Prepare VQ HUDs, lesson palettes and immutable actor animation pairs."""
 from hashlib import sha256
+import re
 import struct
 
 from storage.tools.bind_afs_recipes import EXTENT
@@ -35,18 +36,43 @@ def private_hud(hud, slot):
     return book + hud[start:start + 65536]
 
 
+def actor_image(stream, extents, ordinal):
+    row = extents[ordinal]
+    start, length, stored = map(int, row.groups()[:3])
+    stream.seek(start)
+    data = stream.read(length)
+    digest = bytes(int(v, 16) for v in row[4].split(","))
+    if (len(data) != length or stored != length or length % 4096 or
+            sha256(data).digest() != digest):
+        raise ValueError(f"wrong actor extent {ordinal}")
+    return data
+
+
+def animation_pairs(stream, extents, source):
+    # The pinned plan uses a single alternate per moving surface. Read from
+    # the original Morton bytes even for the sub-cell runs of physical 368.
+    for physical, ordinal in ((60, 12), (156, 46), (157, 192), (368, 303)):
+        base = actor_image(stream, extents, ordinal)
+        alternate = bytearray(base)
+        rows = source.split(f"dotr_actor_runs_{physical}[] = {{")[1].split("};")[0]
+        end = 0
+        for row in rows.strip().splitlines():
+            dst, src, size = map(int, re.findall(r"\d+", row))
+            if not size or dst < end or max(dst, src) + size > len(base):
+                raise ValueError(f"invalid actor {physical} texture run")
+            alternate[dst:dst+size] = base[src:src+size]
+            end = dst + size
+        if alternate == base:
+            raise ValueError(f"missing actor {physical} alternate")
+        yield ordinal, base + alternate
+
+
 def actor_bank(stream, extents, group):
     colors = {}
     images = {}
     for ordinal in group:
-        row = extents[ordinal]
-        start, length, stored = map(int, row.groups()[:3])
-        stream.seek(start)
-        data = stream.read(length)
-        digest = bytes(int(v, 16) for v in row[4].split(","))
-        if (len(data) != length or stored != length or length % 4096 or
-                sha256(data).digest() != digest):
-            raise ValueError(f"wrong static actor extent {ordinal}")
+        data = actor_image(stream, extents, ordinal)
+        length = len(data)
         pixels = struct.unpack(f"<{length // 2}H", data)
         for w in sorted(set(pixels)):
             colors.setdefault(w, len(colors))
@@ -97,7 +123,12 @@ def cook(plan, monster, hud_path, dest):
                     lines.append(f"    {{{ordinal}, {bank}, {descriptor}}},")
             lines.append("};")
             profiles.append(f"    {{{{{left}, {right}}}, PRACTICE_PACK_BYTES, {append(colors)}, "
-                            f"practice_vq_hud, {entries}, sizeof({entries})/sizeof(*{entries})}},")
+                            f"practice_vq_hud, {entries}, sizeof({entries})/sizeof(*{entries}), "
+                            "actor_pairs, sizeof(actor_pairs)/sizeof(*actor_pairs)},")
+        lines.append("static const dotr_actor_pair_t actor_pairs[] = {")
+        for ordinal, pair in animation_pairs(stream, extents, source.decode()):
+            lines.append(f"    {{{ordinal}, {append(pair)}}},")
+        lines.append("};")
     lines += [f"enum {{ PRACTICE_PACK_BYTES = {len(pack)} }};",
               "static const dotr_practice_palette_t practice_profiles[] = {", *profiles, "};"]
     output = dest / "files" / PATH

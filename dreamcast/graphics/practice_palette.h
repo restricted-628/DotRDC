@@ -10,6 +10,12 @@ typedef struct {
     dotr_model_extent_t indices;
 } dotr_indexed_actor_t;
 
+/* Consecutive twiddled ARGB1555 images, covered by one range digest. */
+typedef struct {
+    unsigned extent;
+    dotr_model_extent_t images;
+} dotr_actor_pair_t;
+
 /* One immutable assignment per pair of physical leaders. The HUD owns
  * the two global banks on behalf of the actors until the last replay. */
 typedef struct dotr_practice_palette {
@@ -19,6 +25,8 @@ typedef struct dotr_practice_palette {
     const dotr_duel_hud_chunk_t *hud;
     const dotr_indexed_actor_t *actors;
     size_t count;
+    const dotr_actor_pair_t *pairs;
+    size_t pair_count;
 } dotr_practice_palette_t;
 
 #endif

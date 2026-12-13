@@ -14,6 +14,12 @@ static unsigned reads, allocated, released, headers;
 static bool practice;
 static const dotr_indexed_actor_t *expected_actor;
 static actor_texture_t texture;
+static actor_pair_texture_t paired;
+static actor_animation_t cursors[2];
+static actor_state_t actors[2];
+static const dotr_actor_pair_t *expected_pair;
+static unsigned cursor_count;
+static bool pending;
 static bool busy;
 static unsigned transfers;
 
@@ -24,30 +30,56 @@ __asm__(".section .rodata.practice,\"a\"\n.balign 32\n_practice_pack:\n"
 extern uint8_t practice_pack[];
 
 void *__wrap_calloc(size_t count, size_t size) {
+    if(expected_pair && size == sizeof(actor_animation_t)) {
+        CHECK(count == 1 && cursor_count < 2);
+        memset(&cursors[cursor_count], 0, size);
+        return &cursors[cursor_count++];
+    }
+    if(expected_pair) {
+        CHECK(!busy && count == 1 && size == sizeof(paired));
+        busy = true;
+        memset(&paired, 0, sizeof(paired));
+        return &paired;
+    }
     CHECK(!busy && count == 1 && size == sizeof(texture));
     busy = true;
     memset(&texture, 0, sizeof(texture));
     return &texture;
 }
-void __wrap_free(void *p) { CHECK(busy && p == &texture); busy = false; }
+void __wrap_free(void *p) {
+    if(!p) return;
+    if(p == &actors[0] || p == &actors[1]) return;
+    if(p == &cursors[0] || p == &cursors[1]) {
+        CHECK(cursor_count);
+        --cursor_count;
+        return;
+    }
+    CHECK(busy && (p == &texture || p == &paired));
+    busy = false;
+}
 int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path, size_t file,
                                size_t off, void *dest, size_t bytes, size_t cap) {
     CHECK(!read->request && !strcmp(path, "/cd/UI/PRACPAL.PVR") && file == PRACTICE_PACK_BYTES);
-    CHECK(off == expected_actor->indices.offset && bytes == expected_actor->indices.stored_bytes);
-    CHECK(dest == texture.surface.vram && cap >= bytes && off + bytes <= file);
+    const dotr_model_extent_t *range = expected_pair ? &expected_pair->images : &expected_actor->indices;
+    CHECK(off == range->offset && bytes == range->stored_bytes);
+    CHECK(dest == (expected_pair ? paired.backing : texture.surface.vram) && cap == bytes && off + bytes <= file);
     *read = (dotr_vram_read_t){.request = dest, .destination = practice_pack + off, .bytes = bytes};
     ++transfers;
     return 0;
 }
+void dotr_vram_read_cancel(dotr_vram_read_t *read) { CHECK(read->request); read->cancelled = 1; }
 int dotr_vram_read_poll(dotr_vram_read_t *read, dotr_vram_verify_t verify) {
     CHECK(read->request && !verify);
+    if(pending) return -EAGAIN;
+    const int rc = read->cancelled ? -ECANCELED : 0;
     *read = (dotr_vram_read_t){0};
-    return 0;
+    return rc;
 }
 
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t size) {
-    CHECK(size == (expected_actor ? expected_actor->indices.logical_bytes :
+    CHECK(size == (expected_pair ? expected_pair->images.stored_bytes :
+                   expected_actor ? expected_actor->indices.logical_bytes :
                    practice ? 67584u : 65536u));
     return (pvr_ptr_t)(0xa4010000u + 0x20000u * (allocated++ % 2));
 }
@@ -120,11 +152,11 @@ static void actor(const dotr_practice_palette_t *profile, const dotr_indexed_act
             CHECK(!plan->animation || plan->animation->surface != i);
             actor_state_t a = {.palette = profile, .view.plan = plan, .medium = 1}, b = a;
             const dotr_model_extent_t *original = &dotr_actor_extents[image->extent];
-            CHECK(load_static_texture(&a, i, original) == -EAGAIN && !a.surfaces[i]);
-            CHECK(load_static_texture(&a, i, original) == -EAGAIN && a.surfaces[i] == &texture);
+            CHECK(load_texture(&a, i, original) == -EAGAIN && !a.surfaces[i]);
+            CHECK(load_texture(&a, i, original) == -EAGAIN && a.surfaces[i] == &texture);
             CHECK(a.bindings[i].palette == image->bank && texture.surface.format == PVR_TXR_SURFACE_PAL8BPP);
             CHECK(texture.surface.byte_size * 2 == original->logical_bytes);
-            CHECK(load_static_texture(&b, i, original) == -EAGAIN && b.surfaces[i] == &texture);
+            CHECK(load_texture(&b, i, original) == -EAGAIN && b.surfaces[i] == &texture);
             drop_texture(a.surfaces[i]);
             CHECK(busy && texture.references == 1);
             drop_texture(b.surfaces[i]);
@@ -133,6 +165,63 @@ static void actor(const dotr_practice_palette_t *profile, const dotr_indexed_act
         }
     }
     ++errors;
+}
+
+/* Start after the CPU spans have been consumed. The only live writer
+ * must be the combined VRAM read, not the staged model reader. */
+void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) { CHECK(!mesh); }
+int dotr_model_cancel(dotr_model_reader_t *r, uint32_t g) { (void)r; (void)g; CHECK(0); return -EINVAL; }
+int dotr_model_release(dotr_model_reader_t *r, uint32_t g) { return dotr_model_cancel(r, g); }
+int dotr_model_discard(dotr_model_reader_t *r, uint32_t g) { return dotr_model_cancel(r, g); }
+
+static void animate(const dotr_practice_actor_plan_t *plan) {
+    unsigned i = plan->animation->surface;
+    const dotr_model_extent_t *original = &dotr_actor_extents[plan->surface[i].extent];
+    dotr_practice_palette_t profile = practice_profiles[0];
+    expected_actor = NULL;
+    expected_pair = NULL;
+    for(size_t k = 0; k < profile.pair_count; ++k)
+        if(profile.pairs[k].extent == plan->surface[i].extent)
+            expected_pair = profile.pairs + k;
+    CHECK(expected_pair && expected_pair->images.stored_bytes == 2 * original->logical_bytes);
+    actor_state_t *a = &actors[0], *b = &actors[1];
+    *a = *b = (actor_state_t){.palette=&profile, .medium=1, .view.plan=plan, .member=SURFACE_START+i};
+    dotr_practice_actor_slot_t one = {.state=a}, two = {.state=b};
+    unsigned before = transfers;
+    CHECK(load_texture(a, i, original) == -EAGAIN && a->direct.request);
+    CHECK(!a->staging && !a->surfaces[i] && !resident_textures);
+    CHECK(paired.base.surface.vram == paired.backing);
+    CHECK((uint8_t *)paired.alternate.vram == (uint8_t *)paired.backing + original->logical_bytes);
+    CHECK(paired.base.surface.byte_size == original->logical_bytes &&
+          paired.alternate.byte_size == original->logical_bytes);
+    CHECK(load_texture(a, i, original) == -EAGAIN && a->surfaces[i] == &paired.base);
+    CHECK(load_texture(b, i, original) == -EAGAIN && b->surfaces[i] == a->surfaces[i]);
+    CHECK(transfers == before+1 && a->animation != b->animation && paired.base.references == 2);
+    a->animation->cursors[0].counter = 7;
+    CHECK(!b->animation->cursors[0].counter);
+    a->leases[0] = 1;
+    CHECK(!dotr_practice_actor_slot_close(&two) && paired.base.references == 1);
+    CHECK(dotr_practice_actor_slot_close(&one) == -EAGAIN && allocated == released+1);
+    CHECK(!dotr_practice_actor_slot_release(&one, 1));
+    CHECK(!dotr_practice_actor_slot_close(&one) && !busy && allocated == released);
+
+    *a = (actor_state_t){.palette=&profile, .medium=1, .view.plan=plan};
+    one.state = a;
+    CHECK(load_texture(a, i, original) == -EAGAIN);
+    pending = true;
+    CHECK(dotr_practice_actor_slot_close(&one) == -EAGAIN && a->direct.cancelled && busy);
+    pending = false;
+    CHECK(!dotr_practice_actor_slot_close(&one) && !busy && allocated == released);
+
+    dotr_actor_pair_t bad = *expected_pair;
+    bad.images.sha256[31] ^= 1;
+    profile.pairs = &bad;
+    profile.pair_count = 1;
+    *a = (actor_state_t){.palette=&profile, .medium=1, .view.plan=plan};
+    one.state = a;
+    CHECK(load_texture(a, i, original) == -EAGAIN);
+    CHECK(load_texture(a, i, original) == -EBADMSG && !resident_textures && !a->surfaces[i]);
+    CHECK(!dotr_practice_actor_slot_close(&one) && !busy && allocated == released && !cursor_count);
 }
 
 __attribute__((noinline)) void palette_result(void) { __asm__ volatile(""); }
@@ -146,6 +235,10 @@ int main(void) {
         for(size_t j = 0; j < practice_profiles[i].count; ++j)
             actor(&practice_profiles[i], practice_profiles[i].actors + j);
     CHECK(transfers == 11 && released == 21);
+    for(size_t i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i)
+        if(dotr_actor_plans[i].animation)
+            animate(&dotr_actor_plans[i]);
+    CHECK(transfers == 23 && released == 33);
     palette_result();
     return errors != 0;
 }

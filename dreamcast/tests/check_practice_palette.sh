@@ -20,6 +20,6 @@ pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
     dreamcast/graphics/duel_window_icon.c "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c" \
     -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \
-    -ex 'break *main' -ex 'break *palette_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
+    -ex 'break *main' -ex 'break *palette_result' -ex run -ex 'set $r15=0x700000' -ex continue \
     -ex 'printf "checks=%u errors=%u\n",*(unsigned*)&checks,*(unsigned*)&errors' >"$out/check.log" 2>&1
 grep -E '^checks=[1-9][0-9]* errors=0$' "$out/check.log"
