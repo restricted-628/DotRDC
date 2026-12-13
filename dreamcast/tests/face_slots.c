@@ -1,8 +1,10 @@
 /* Synthetic faces, real reader, manager and primitive builder. Capture the
  * packet at the sort boundary, without requiring a texture or display. */
 #include "common.h"
+#include "dreamcast/campaign_face.h"
+#include <errno.h>
 static volatile unsigned cases, failures;
-static unsigned issued, requests, rng;
+static unsigned rng;
 static void check(int ok) { ++cases; failures+=!ok; }
 static u16 rects[3][4]={{0},{2,5,9,16},{4,7,14,22}};
 static u8 patterns[1][8]={{2,1}};
@@ -11,6 +13,8 @@ static u16 records[5][4]={{0},{2,0x101,12,34},{0x8000,1,2,3},
 static void *table[]={rects,patterns,records};
 struct Quad_00245980 **faceSetIndex[]={(void *)table};
 s32 func_0019A5C8(void) { ++rng; return 0; }
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+static unsigned issued, requests;
 s32 SzText_LoadRequest(s32 cat,s32 id) { check(cat==7 && !id); ++requests; return 0x12000; }
 s32 RhBase_GetUserGsAddress(void) { return 16; }
 u16 SzText_InitClutManage(s16 a,s32 n) { check(a==16 && n==2); return 4; }
@@ -45,6 +49,12 @@ s32 ExSortPrim_Pipe(s32 cursor,s32 prim,s32 ot,s32 z) {
     }
     ++issued; return cursor+1;
 }
+#else
+static int ready(void *context, unsigned resource) {
+    check(resource==0);
+    return *(int *)context;
+}
+#endif
 __attribute__((noinline)) int dotr_face_result(void) { return failures!=0; }
 int main(void) {
     struct { u8 slot,resource,pat,mask; u16 x,y; } req={255,0,0,2,10,18};
@@ -55,9 +65,36 @@ int main(void) {
     req.slot=255; check(!ShFace_Request(&req) && req.slot==255);
     for(u8 i=0;i<7;++i) ShFace_Close(&i);
     req.slot=0; check(!ShFace_Request(&req));
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
     for(int i=0;i<3;++i) check(ShFace_Draw_Pipe(100)==104);
     check(rng==9 && requests==3 && issued==6);
     ShFace_Init(0); check(!gSh_FaceMode && ShFace_Draw_Pipe(100)==102);
     req.slot=255; check(ShFace_Request(&req) && req.slot==0);
+#else
+    dotr_campaign_face_part_t parts[2];
+    int state=0;
+    size_t n=99;
+    check(dotr_campaign_face_capture(parts,2,&n,ready,&state)==-ENOTSUP);
+    ShFace_Init(0);
+    req.slot=255; check(ShFace_Request(&req) && req.slot==0);
+    state=-EAGAIN;
+    check(dotr_campaign_face_capture(parts,2,&n,ready,&state)==-EAGAIN);
+    state=0;
+    check(dotr_campaign_face_capture(parts,1,&n,ready,&state)==-ENOSPC);
+    check(n==99 && !rng);
+    for(int tick=0; tick<3; ++tick) {
+        check(!dotr_campaign_face_capture(parts,2,&n,ready,&state) && n==2);
+        check(rng==3*(tick+1));
+        for(int i=0;i<2;++i) {
+            const u16 *r=rects[i+1];
+            check(parts[i].u0==r[1] && parts[i].v0==r[0] &&
+                  parts[i].u1==r[3] && parts[i].v1==r[2]);
+            check(!parts[i].resource && parts[i].x==10+(i?(tick==2?5:3):12) &&
+                  parts[i].y==18+(i?(tick==2?6:4):34));
+        }
+    }
+    ShFace_Close(&req.slot);
+    check(!dotr_campaign_face_capture(parts,2,&n,ready,&state) && !n && rng==9);
+#endif
     return dotr_face_result();
 }

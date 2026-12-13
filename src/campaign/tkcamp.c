@@ -681,6 +681,7 @@ void Taku_Screen_Init(void) {
     campaignWork.cursorY = 0xBE;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the campaign map's 3D layer: the map, the clouds, the stone. */
 void TkCamp_Draw(void) {
     if (campaignMoveDone == 0) {
@@ -767,6 +768,7 @@ void TkCamp_Draw_After(void) {
         RhBase_SetVifPacketArea((s32) var_s6);
     }
 }
+#endif
 
 #ifdef DOTR_DREAMCAST
 static bool campaign_uses_stone(int scene, int event, int step) {
@@ -854,6 +856,7 @@ void dotr_campaign_opening_windows_finish(void) {
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the campaign map into the packet. */
 s32 TkCamp_Draw_Pipe(s32 packet) {
     extern s16 CutSceneNumber;
@@ -1062,6 +1065,7 @@ void *Taku_Camp_EnemyModel_Disp(void *packet, s32 id, s32 x, s32 y, f32 depth, s
     }
     return packet;
 }
+#endif
 
 #include "game.h"
 #include "m2c_macros.h"
@@ -5331,6 +5335,7 @@ void *Taku_Camp_Clouds(void *packetIn) {
 }
 
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 void *Taku_Camp_Clouds(void *packetIn) {
     Packet_00226120 packet;
     if (campaign_cloud_quad(&packet))
@@ -5338,6 +5343,7 @@ void *Taku_Camp_Clouds(void *packetIn) {
     Taku_Coord_Set(&campaignCoord);
     return packetIn;
 }
+#endif
 
 bool dotr_campaign_opening_cloud_holds(void) {
     /* These two cloud states keep full opacity when sampled by

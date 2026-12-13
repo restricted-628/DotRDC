@@ -13,10 +13,18 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-s
 for unit in kos_disc kos_hsync kos_boot_services; do
     "$cc" "$@" -c "dreamcast/platform/$unit.c" -o "$out/$unit.o"
 done
-for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/battle/szevent.c src/game/szview_look.c src/system/szpad.c src/rules/ta_misc.c; do
+for unit in src/core/main.c src/ai/talogic.c src/render/rhbase.c src/game/szgame.c src/battle/szevent.c src/game/szview_look.c src/system/szpad.c src/rules/ta_misc.c \
+            src/game/shface.c src/campaign/tkcamp.c src/campaign/taku_camp.c src/battle/szmodel.c src/system/sztext.c; do
     "$cc" "$@" -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 nm=${cc%gcc}nm
+"$nm" "$out/tkcamp.o" "$out/taku_camp.o" "$out/shface.o" "$out/szmodel.o" "$out/sztext.o" >"$out/capture-symbols"
+for sym in dotr_campaign_capture_stone dotr_campaign_capture_opening dotr_campaign_face_capture dotr_text_finish_effect_requests dotr_szmodel_advance_all; do
+    grep -q " T _${sym}$" "$out/capture-symbols"
+done
+if grep -E ' _(SzModel_LoadTex(ture|Anim)_Pipe|ShFace_(Prim|Draw|DrawOne|Draw_Pipe)|TkCamp_Draw(_After|_Pipe)?|Taku_Camp_(2D|STONE|Clouds|EnemyModel_Disp)|SzText_(Load|DoRequest)|RhBase_.*(Vif|Gs).*|ExSortPrim_Pipe)$' "$out/capture-symbols"; then exit 1; fi
+"$nm" "$out/sztext.o" >"$out/registry-symbols"
+if grep -q ' _RhText_BindAddress$' "$out/registry-symbols"; then exit 1; fi
 "$nm" "$out/szgame.o" "$out/szevent.o" >"$out/screen-symbols"
 for sym in dotr_game_boot_dialogs dotr_game_title_snapshot dotr_game_cold_loading dotr_game_loading_advance SzEvent_Init SzEvent_Term; do
     grep -q " T _${sym}$" "$out/screen-symbols"

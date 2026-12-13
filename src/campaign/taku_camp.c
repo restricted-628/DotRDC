@@ -1122,6 +1122,7 @@ s32 Taku_Focus_move_winlose(s32 won, s16 place) {
     return 0;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the campaign map's 2D parts: place marks, routes, the cursor, the ship and the windows. */
 void *Taku_Camp_2D(s32 packet) {
     extern u8 te_data[];
@@ -1318,6 +1319,7 @@ void *Taku_Camp_2D(s32 packet) {
     return (void *)func_0022A140(func_001AF110(Taku_Camp_BUTTON_WAIT_b(result)));
 #endif
 }
+#endif
 
 typedef union {
     __int128 value;
@@ -1343,6 +1345,7 @@ int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) 
     return 0;
 }
 
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 static int legacy_stone_model(void *context, unsigned slot, const int rotation[3]) {
     s32 *packet = context;
     *packet = SzModel_Draw_Pipe(*packet, slot, 0, (s32)rotation, 0, 0, 0);
@@ -1353,6 +1356,7 @@ s32 Taku_Camp_STONE(s32 packet) {
     dotr_campaign_capture_stone(legacy_stone_model, &packet);
     return packet;
 }
+#endif
 #else
 /* Draws the stone in the middle of the campaign map, turning. (original: Taku_Camp_STON) */
 s32 Taku_Camp_STONE(s32 packet) {

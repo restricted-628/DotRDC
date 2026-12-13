@@ -92,6 +92,7 @@ void ShFace_Close(u8 *req) {
     faceSlots[*req].value = 0;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     u16 count;
     u16 flags;
@@ -178,6 +179,7 @@ void ShFace_Prim(void *face, void *rectIn, s32 dx, s32 dy) {
         facePacket = ExSortPrim_Pipe(facePacket, (s32)packet.tag, 0, 0);
     }
 }
+#endif
 
 typedef struct {
     u8 kind;
@@ -218,10 +220,12 @@ typedef struct {
 
 static void face_part(native_face_t *native, Slot_00245BE0 *face,
                       const u16 rect[4], int dx, int dy) {
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
     if(!native) {
         ShFace_Prim(face, (void *)rect, dx, dy);
         return;
     }
+#endif
     *native->next++ = (dotr_campaign_face_part_t){
         .u0 = rect[1], .v0 = rect[0], .u1 = rect[3], .v1 = rect[2],
         .x = (s16)(face->d + dx), .y = (s16)(face->e + dy), .resource = face->a,
@@ -257,12 +261,16 @@ void ShFace_DrawOne(void *face) {
 
     randomSmall = (func_0019A5C8() >> 4) & 7;
     if (face != NULL) {
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+        header[0] = native->parts;
+#else
 #ifdef DOTR_DREAMCAST
         if(native)
             header[0] = native->parts;
         else
 #endif
         ShAnime_GetPatInfo(state->resource, state->object, header);
+#endif
         slot = 0;
         for (part = 0; part < header[0]; part++) {
             ShAnime_GetFixInfo(state->resource, state->object, (u8)part, &entry);
@@ -322,9 +330,11 @@ void ShFace_DrawOne(void *face) {
 }
 
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_LEGACY_SCREEN_TEST
 void ShFace_DrawOne(void *face) {
     draw_face(face, NULL);
 }
+#endif
 
 int dotr_campaign_face_capture(dotr_campaign_face_part_t *parts, size_t capacity,
     size_t *count, dotr_campaign_face_ready_t ready, void *context) {
@@ -362,6 +372,7 @@ int dotr_campaign_face_capture(dotr_campaign_face_part_t *parts, size_t capacity
 }
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 typedef struct {
     s32 value;
     u8 kind;
@@ -399,10 +410,13 @@ s32 ShFace_Draw_Pipe(s32 packet) {
     }
     return facePacket;
 }
+#endif
 
 /* Starts the face system for game mode `mode`. */
 void ShFace_Init(s32 mode) {
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
     extern s32 facePacket;
+#endif
     s32 i;
     Entry_00245D80 *entry;
 
@@ -414,13 +428,17 @@ void ShFace_Init(s32 mode) {
         entry->value = 0;
         entry++;
     } while (i < 8);
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
     facePacket = 0;
+#endif
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws every shown face. */
 void ShFace_Draw(void) {
     RhBase_SetVifPacketArea(ShFace_Draw_Pipe(RhBase_GetVifPacketArea()));
 }
+#endif
 
 /* Advances the faces' animations. */
 void ShFace_Act(void) {
