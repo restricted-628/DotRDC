@@ -39,6 +39,10 @@ def run(sdk, practice, cc):
     dc = sdk / "kernel/arch/dreamcast"
     afs = sdk / "addons/libkosdec/libAFS"
     sha = sdk / "addons/libkosoverlay"
+    subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O0", "-ffreestanding",
+                    "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
+                    "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME", "-Iinclude", "-Isrc",
+                    "-c", "src/duel/szduel_builddeck.c", "-o", out / "viewer.o"], cwd=ROOT, check=True)
     includes = [out, out / "afs-recipes", "include", "dreamcast/storage", "dreamcast/graphics",
                 practice / "headers", "dreamcast/math", sdk / "addons/libsh4zam/upstream/include",
                 sdk / "include", sdk / "addons/include", dc / "include", afs / "include", sha]
@@ -51,6 +55,8 @@ def run(sdk, practice, cc):
            "-Wa,-I" + str(practice / "files"), *["-I" + str(d) for d in includes],
            "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
            "-Wl,--wrap=aligned_alloc,--wrap=malloc,--wrap=calloc,--wrap=free",
+           "-Wl,--wrap=dotr_practice_model_capture,--wrap=dotr_practice_opaque_append_split",
+           out / "viewer.o",
            out / "samples.S", "dreamcast/tests/viewer_direct.c", "dreamcast/graphics/viewer_slot.c",
            *[f"dreamcast/storage/{x}.c" for x in ("monster_viewer", "model_range",
                                                   "data_afs", "archive_directory")],

@@ -149,6 +149,90 @@ static void packets(const dotr_practice_model_draw_t *draw) {
                                                 ? lists[1] : lists[0]) + 32);
     CHECK(first->x == draw->mesh.cache->source_indices[0] && first->y == 48 && first->z == 1);
 }
+/* Nonzero sentinels exercise every component the room loops should preserve.
+ * Only slot capture and projection are controlled here; packets() above runs
+ * the real emitter against the authenticated monster cache. */
+const float D_00291460[4] = {13, 0, 27, 1};
+const int D_00291470[4] = {31, 0, 42, 0};
+static unsigned prepared, placements, refuse;
+static int loading, selected;
+int SzModel_IsModelLoading(int id) { return id == loading; }
+int SzModel_IsModelDisp(int id) { return id == 29 || (id >= 34 && id <= 38); }
+int16_t SzModel_GetModelNo(int id) { CHECK(id == 29); return selected; }
+int __wrap_dotr_practice_model_capture(dotr_practice_model_state_t *out,
+        const dotr_practice_model_draw_t *model, const dotr_practice_draw_view_t *view,
+        dotr_practice_model_work_t *work) {
+    static const unsigned order[] = {38, 36, 37, 34, 35, 29};
+    CHECK(view && work && prepared < 6 && model->asset->slot == order[prepared]);
+    ++prepared;
+    *out = (dotr_practice_model_state_t){.model=model};
+    return 0;
+}
+int __wrap_dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
+        const dotr_practice_draw_view_t *view, const float pos[3], const int rot[3],
+        dotr_practice_model_work_t *work, float y, dotr_field_packet_buffer_t *op,
+        dotr_field_packet_buffer_t *pt) {
+    const unsigned n = placements++, id = state->model->asset->slot;
+    CHECK(view && work && y == 16 && pt);
+    if(n < 151) {
+        CHECK(pos && pos[0] == 13 && pos[2] == 27);
+        if(n < 11)
+            CHECK(id == 38 && pos[1] == 2500 - 500 * (int)n && !rot);
+        else if(n < 143)
+            CHECK(id == 36 && pos[1] == 2500 - 500 * (int)((n-11)/12) && rot &&
+                  rot[0] == 31 && rot[1] == (int)((n-11)%12)*65536/12 && rot[2] == 42);
+        else if(n < 149)
+            CHECK(id == 37 && pos[1] == 0 && rot && rot[1] == (int)(n-143)*65536/6);
+        else
+            CHECK(id == 34 + n-149 && pos[1] == -500 && !rot);
+    } else {
+        CHECK(n == 151 && id == 29 && state->model == slot.assets.draw && !pos && !rot);
+    }
+    op->bytes += 32;
+    return placements == refuse ? -ENOSPC : 0;
+}
+
+static void scene(void) {
+    static dotr_practice_model_asset_t assets[5];
+    static dotr_practice_model_draw_t models[5];
+    static dotr_practice_draw_view_t view;
+    static dotr_practice_model_work_t work;
+    static _Alignas(32) unsigned char buffers[2][8192];
+    dotr_viewer_frame_t frame = {.opaque={buffers[0], 8192, 32}, .cutout={buffers[1], 8192, 0}};
+    const dotr_practice_model_draw_t *room[5] = {0};
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -ENODATA);
+    for(unsigned i = 0; i < 5; ++i) {
+        assets[i].slot = 34 + i;
+        models[i].asset = &assets[i];
+        room[i] = &models[i];
+    }
+    loading = 37;
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -EAGAIN);
+    loading = 29;
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -EAGAIN);
+    loading = 0;
+    selected = 1;
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -ESTALE);
+    CHECK(dotr_viewer_capture(&frame, &slot, 1, 7, room, &view, &work) == -ESTALE);
+    selected = 0;
+    frame.cutout.packets = buffers[0];
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -EINVAL);
+    frame.cutout.packets = buffers[1];
+    CHECK(!prepared && !placements && !frame.lease);
+    refuse = 17;
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -ENOSPC);
+    CHECK(placements == 17 && prepared == 2 && frame.opaque.bytes == 32 && !frame.lease);
+    placements = prepared = refuse = 0;
+    CHECK(!dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work));
+    CHECK(placements == 152 && prepared == 6 && frame.opaque.bytes == 153*32 && frame.lease);
+    for(int i = 0; i < 10; ++i) {
+        const dotr_viewer_fade_t *f = &frame.fades[i];
+        CHECK(f->position[1] == (i < 5 ? 1 : -1)*(2500-(i%5)*100) && f->alpha == 16 &&
+              f->width == 1500 && f->depth == 1500 && f->position[3] == 1);
+    }
+    CHECK(dotr_viewer_capture(&frame, &slot, 0, 7, room, &view, &work) == -EBUSY);
+    CHECK(!dotr_viewer_slot_release(&slot, frame.lease));
+}
 __attribute__((noinline)) void viewer_result(void) { __asm__ volatile(""); }
 int main(void) {
     const dotr_viewer_assets_t *view = NULL;
@@ -165,12 +249,18 @@ int main(void) {
     CHECK(view->draw && view->draw->packed && view->draw->asset->slot == 29);
     CHECK(view->draw->asset->motion[0].frames == 61 && view->draw->asset->motion[0].channels == 2);
     CHECK(view->draw->asset->textures.table.binding_count == 4);
+#ifdef DOTR_COMPACT_JOINT_SPANS
+    CHECK(view->draw->packed->topology.runs && view->draw->packed->topology.run_count);
+#else
+    CHECK(!view->draw->packed->topology.runs);
+#endif
     CHECK(raw_freed == 2);
     for(unsigned i = 0; i < 4; ++i) {
         CHECK(slot.bindings[i].identifier == i && slot.bindings[i].surface == &view->surface[i]);
         CHECK(view->surface[i].vram == (pvr_ptr_t)(0xa4010000u + 65536 * i));
     }
     CHECK(!view->cpu[DOTR_MONSTER_VIEWER_VERTEX].data && !view->cpu[DOTR_MONSTER_VIEWER_POLYGON].data);
+    scene();
     CHECK(dotr_viewer_slot_close(&slot) == -EAGAIN && !released);
     packets(view->draw);
     CHECK(!dotr_viewer_slot_release(&slot, lease));

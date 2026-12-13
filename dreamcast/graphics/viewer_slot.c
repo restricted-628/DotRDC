@@ -1,10 +1,15 @@
 #include "viewer_slot.h"
 #include "ready_texture_read.h"
+#include "dreamcast/viewer_scene.h"
 
 #include <errno.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern int SzModel_IsModelDisp(int slot);
+extern int SzModel_IsModelLoading(int slot);
+extern int16_t SzModel_GetModelNo(int slot);
 
 enum { EMPTY, LOADING, READY, FAILED, CLOSING };
 enum { SURFACE_WIDTH = 256, SURFACE_HEIGHT = 128, SURFACE_BYTES = SURFACE_WIDTH * SURFACE_HEIGHT * 2 };
@@ -316,5 +321,87 @@ int dotr_viewer_slot_close(dotr_viewer_slot_t *slot) {
     slot->verify = NULL;
     slot->cancel_requested = false;
     slot->phase = EMPTY;
+    return 0;
+}
+
+typedef struct {
+    dotr_viewer_frame_t frame;
+    const dotr_practice_model_draw_t *const *room;
+    const dotr_practice_model_draw_t *monster;
+    const dotr_practice_draw_view_t *view;
+    dotr_practice_model_work_t *work;
+    dotr_practice_model_state_t state;
+    unsigned fades;
+} viewer_capture_t;
+
+static int record_model(void *context, unsigned id, const float pos[4], const int rot[4]) {
+    viewer_capture_t *capture = context;
+    if(id != 29 && (id < 34 || id > 38))
+        return -ENOTSUP;
+    const dotr_practice_model_draw_t *model = id == 29 ? capture->monster : capture->room[id - 34];
+    /* Slots are contiguous runs. Only the placement changes inside a run;
+     * the current material and motion scratch stays valid until the next. */
+    if(capture->state.model != model) {
+        int status = dotr_practice_model_capture(&capture->state, model, capture->view, capture->work);
+        if(status < 0)
+            return status;
+    }
+    return dotr_practice_opaque_append_split(&capture->state, capture->view, pos, rot,
+        capture->work, 16.0f, &capture->frame.opaque, &capture->frame.cutout);
+}
+
+static int record_fade(void *context, const float pos[4], unsigned alpha, float width, float depth) {
+    viewer_capture_t *capture = context;
+    if(capture->fades == DOTR_VIEWER_FADE_BOARDS)
+        return -EOVERFLOW;
+    dotr_viewer_fade_t *fade = &capture->frame.fades[capture->fades++];
+    *fade = (dotr_viewer_fade_t){.alpha=alpha, .width=width, .depth=depth};
+    memcpy(fade->position, pos, sizeof(fade->position));
+    return 0;
+}
+
+int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
+                        unsigned xax, uint32_t medium,
+                        const dotr_practice_model_draw_t *const room[DOTR_VIEWER_ROOM_MODELS],
+                        const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work) {
+    if(!frame || !slot || !room || !view || !work)
+        return -EINVAL;
+    if(frame->lease)
+        return -EBUSY;
+    const uintptr_t op = (uintptr_t)frame->opaque.packets, pt = (uintptr_t)frame->cutout.packets;
+    if(!op || !pt || ((op | pt | frame->opaque.bytes | frame->cutout.bytes) & 31u) ||
+       frame->opaque.bytes > frame->opaque.capacity || frame->cutout.bytes > frame->cutout.capacity ||
+       frame->opaque.capacity > UINTPTR_MAX - op || frame->cutout.capacity > UINTPTR_MAX - pt ||
+       (op < pt + frame->cutout.capacity && pt < op + frame->opaque.capacity))
+        return -EINVAL;
+    for(unsigned i = 0; i < DOTR_VIEWER_ROOM_MODELS; ++i) {
+        if(!room[i] || !room[i]->asset || room[i]->asset->slot != 34 + i)
+            return -ENODATA;
+        if(SzModel_IsModelLoading(34 + i) || !SzModel_IsModelDisp(34 + i))
+            return -EAGAIN;
+    }
+    if(SzModel_IsModelLoading(29) || !SzModel_IsModelDisp(29))
+        return -EAGAIN;
+    const int selected = SzModel_GetModelNo(29);
+    if(selected < 0 || (unsigned)selected != xax)
+        return -ESTALE;
+    viewer_capture_t capture = {
+        .frame = {.opaque=frame->opaque, .cutout=frame->cutout},
+        .room=room, .view=view, .work=work,
+    };
+    const dotr_viewer_assets_t *assets;
+    int status = dotr_viewer_slot_acquire(slot, medium, &assets, &capture.frame.lease);
+    if(status < 0)
+        return status;
+    capture.monster = assets->draw;
+    const dotr_viewer_scene_sink_t sink = {record_model, record_fade, &capture};
+    status = assets->xax == xax ? dotr_viewer_visit_scene(&sink) : -ESTALE;
+    if(!status && capture.fades != DOTR_VIEWER_FADE_BOARDS)
+        status = -EBADMSG;
+    if(status < 0) {
+        dotr_viewer_slot_release(slot, capture.frame.lease);
+        return status;
+    }
+    *frame = capture.frame;
     return 0;
 }

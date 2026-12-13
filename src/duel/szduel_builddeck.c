@@ -3,6 +3,8 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/gallery_selection.h"
+#include "dreamcast/viewer_scene.h"
+#include <errno.h>
 #define DECK_EE(...)
 #define DECK_WORD(p) ((s32)(p))
 #define DECK_CALLBACK(p) ((void (*)(void))(p))
@@ -3977,9 +3979,21 @@ static s32 deck_fade_cursor(s32 packet, f32 *position, u8 alpha, f32 width, f32 
 #define func_001F2920_b SzModel_GetModelNo
 #define func_001F9AD0_b SzView_GetSP
 #define func_001F9940_b(i,p,l) SzView_SetPointLight(i,p,(s32)(l))
-#define func_001EFA80_b(p,i,c,d,e,f,g) SzModel_DrawWithOutCalc_Pipe(p,i,(s32)(c),(s32)(d),e,f,g)
-#define func_001C1FE0_b(p,c,a,w,h) deck_fade_cursor(p,&(c)->x,a,w,h)
-#define func_001EE4B0_b(p,i,c,d,e,f,g) SzModel_Draw_Pipe(p,i,(s32)(c),(s32)(d),e,f,g)
+/* The original packet caller is an adapter, not the retained scene API. */
+static int viewer_pipe_model(void *context, unsigned slot, const float pos[4], const int rot[4]) {
+    int *packet = context;
+    if (slot == 29)
+        *packet = SzModel_Draw_Pipe(*packet, slot, 0, 0, 0, 0, 0);
+    else
+        *packet = SzModel_DrawWithOutCalc_Pipe(*packet, slot, (s32)pos, (s32)rot, 0, 0, 0);
+    return 0;
+}
+
+static int viewer_pipe_fade(void *context, const float pos[4], unsigned alpha, float width, float depth) {
+    int *packet = context;
+    *packet = deck_fade_cursor(*packet, (float *)pos, alpha, width, depth);
+    return 0;
+}
 #else
 extern void *func_001FAF60_b(int index);
 extern void *func_001F9D30_b(int index);
@@ -3999,14 +4013,18 @@ extern int func_001EE4B0_b(int cursor, int index, int c, void *d, int e, int f, 
 int SzDuel_Draw3DView_Pipe(int cursor)
 {
     struct DotrView3dControl *control = &D_00317490_b;
+#ifndef DOTR_DREAMCAST
     struct DotrView3dVector pos = D_00291460;
     struct DotrView3dAngles rot = D_00291470;
+#endif
     struct DotrView3dVector centre;
     struct DotrView3dVector cp;
     struct DotrView3dVector look;
     float dist;
+#ifndef DOTR_DREAMCAST
     int i;
     int j;
+#endif
 
     if (SzModel_IsModelDisp(29)) {
         func_001FAF60_b(0);
@@ -4035,6 +4053,51 @@ int SzDuel_Draw3DView_Pipe(int cursor)
             control->unknown_d35++;
         }
     }
+#ifdef DOTR_DREAMCAST
+    const dotr_viewer_scene_sink_t sink = {viewer_pipe_model, viewer_pipe_fade, &cursor};
+    dotr_viewer_visit_scene(&sink);
+    return cursor;
+}
+
+int dotr_viewer_visit_scene(const dotr_viewer_scene_sink_t *sink) {
+    if (!sink || !sink->model || !sink->fade)
+        return -EINVAL;
+    float pos[4] = {D_00291460.x, D_00291460.y, D_00291460.z, D_00291460.w};
+    int rot[4] = {D_00291470.x, D_00291470.y, D_00291470.z, D_00291470.w};
+    int status;
+    for (int i = 5; i >= -5; --i) {
+        pos[1] = (float)(i * 500);
+        status = sink->model(sink->context, 38, pos, NULL);
+        if (status < 0) return status;
+    }
+    for (int i = 5; i >= -5; --i) {
+        pos[1] = (float)(i * 500);
+        for (int j = 0; j < 12; ++j) {
+            rot[1] = j * 0x10000 / 12;
+            status = sink->model(sink->context, 36, pos, rot);
+            if (status < 0) return status;
+        }
+    }
+    pos[1] = 0;
+    for (int j = 0; j < 6; ++j) {
+        rot[1] = j * 0x10000 / 6;
+        status = sink->model(sink->context, 37, pos, rot);
+        if (status < 0) return status;
+    }
+    for (int side = 1; side >= -1; side -= 2) {
+        for (int i = 0; i < 5; ++i) {
+            pos[1] = (float)(side * (2500 - i * 100));
+            status = sink->fade(sink->context, pos, 16, 1500.0f, 1500.0f);
+            if (status < 0) return status;
+        }
+    }
+    pos[1] = -500.0f;
+    for (unsigned slot = 34; slot <= 35; ++slot) {
+        status = sink->model(sink->context, slot, pos, NULL);
+        if (status < 0) return status;
+    }
+    return sink->model(sink->context, 29, NULL, NULL);
+#else
     for (i = 5; i >= -5; i--) {
         pos.y = (float)(i * 500);
         cursor = func_001EFA80_b(cursor, 38, &pos, 0, 0, 0, 0);
@@ -4063,6 +4126,7 @@ int SzDuel_Draw3DView_Pipe(int cursor)
     cursor = func_001EFA80_b(cursor, 34, &pos, 0, 0, 0, 0);
     cursor = func_001EFA80_b(cursor, 35, &pos, 0, 0, 0, 0);
     return func_001EE4B0_b(cursor, 29, 0, 0, 0, 0, 0);
+#endif
 }
 #undef VIEW3D_MAX
 #undef VIEW3D_MIN

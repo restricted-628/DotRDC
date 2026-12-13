@@ -69,4 +69,25 @@ int dotr_viewer_slot_release(dotr_viewer_slot_t *slot, uint32_t lease);
  * custody. Close the asset owner before shutting down the PVR allocator. */
 int dotr_viewer_slot_close(dotr_viewer_slot_t *slot);
 
+enum { DOTR_VIEWER_ROOM_MODELS = 5, DOTR_VIEWER_FADE_BOARDS = 10 };
+typedef struct {
+    float position[4], width, depth;
+    unsigned alpha;
+} dotr_viewer_fade_t;
+
+typedef struct {
+    dotr_field_packet_buffer_t opaque, cutout;
+    dotr_viewer_fade_t fades[DOTR_VIEWER_FADE_BOARDS];
+    uint32_t lease;
+} dotr_viewer_frame_t;
+
+/* After applying the viewer camera, capture the complete placement sequence.
+ * Caller pins room slots 34..38 in order and supplies disjoint bank storage.
+ * Publish only on success; keep the room and returned slot lease until the
+ * last replay retires. The ordered pass still has to project the fade boards. */
+int dotr_viewer_capture(dotr_viewer_frame_t *frame, dotr_viewer_slot_t *slot,
+                        unsigned xax, uint32_t medium,
+                        const dotr_practice_model_draw_t *const room[DOTR_VIEWER_ROOM_MODELS],
+                        const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work);
+
 #endif
