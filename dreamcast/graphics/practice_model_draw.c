@@ -21,7 +21,8 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
                       const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                       const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity, pvr_list_t list,
                       const dotr_practice_actor_binding_t *packed, const float pivot[3],
-                      const dotr_model_node_sphere_t *authored_spheres, const pvr_poly_hdr_t *cells) {
+                      const dotr_model_node_sphere_t *authored_spheres, const pvr_poly_hdr_t *cells,
+                      bool battle) {
     if(!out || !asset || !base || !headers || !materials)
         return -EINVAL;
     const size_t count = asset->geometry->cache.strip_count;
@@ -63,8 +64,14 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             return status;
         if(material.list == PVR_LIST_PT_POLY && list == PVR_LIST_OP_POLY) {
             binding.has_cutout = true;
-            if(packed)
+            if(packed || battle)
                 material.header.m2.txralpha_dis = false;
+        } else if(battle && material.list == PVR_LIST_TR_POLY) {
+            binding.has_blend = true;
+            material.header.m1.depth_write_dis = true;
+            material.header.m2.alpha = true;
+            material.header.m2.shading = PVR_TXRENV_MODULATEALPHA;
+            material.header.m2.txralpha_dis = false;
         } else if(packed && material.list == PVR_LIST_TR_POLY &&
                 asset->slot >= 20 && asset->slot <= 31 &&
                 material.header.m2.blend_src == PVR_BLEND_SRCALPHA &&
@@ -77,7 +84,7 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             material.header.m2.txralpha_dis = false;
         } else if(material.list != list && !(cells && material.list == PVR_LIST_TR_POLY))
             return -ENOTSUP;
-        if(packed) {
+        if(packed || battle) {
             size_t existing = 0;
             while(existing < headers_used &&
                   memcmp(&headers[existing], &material.header, sizeof(material.header)))
@@ -111,7 +118,7 @@ int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const dotr_practice_model_asset_t *asset,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity) {
-    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL);
+    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL, false);
 }
 
 int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
@@ -121,7 +128,16 @@ int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
     if(!asset || !spheres || !sphere_count || sphere_count != asset->node_count)
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
-                      PVR_LIST_OP_POLY, NULL, NULL, spheres, NULL);
+                      PVR_LIST_OP_POLY, NULL, NULL, spheres, NULL, false);
+}
+
+int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
+    const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
+    size_t strip_capacity, size_t header_capacity) {
+    if(!asset || !asset->root || asset->slot < 7 || asset->slot > 19)
+        return -EINVAL;
+    return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
+                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
 }
 
 int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
@@ -130,7 +146,7 @@ int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     if(!asset || !asset->root || !cells || (asset->slot != 36 && asset->slot != 37))
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
-                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, cells);
+                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, cells, false);
 }
 
 int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
@@ -141,7 +157,7 @@ int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
     if(!packed)
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
-                      PVR_LIST_OP_POLY, packed, pivot, NULL, NULL);
+                      PVR_LIST_OP_POLY, packed, pivot, NULL, NULL, false);
 }
 
 int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
@@ -152,7 +168,7 @@ int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
         return -EINVAL;
     pvr_poly_cxt_t context = *base;
     context.depth.write = PVR_DEPTHWRITE_DISABLE;
-    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset), NULL);
+    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset), NULL, false);
 }
 
 int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {

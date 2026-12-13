@@ -1,0 +1,163 @@
+/* Actual MODEL.AFS, directory, SHA, Compact caches and material compiler.
+ * Simulate only storage completion, allocation, and hardware endpoints. */
+#include "battle_fields.h"
+#include "dreamcast/data_afs.h"
+#include "dreamcast/file_disc.h"
+#include "vram_read.h"
+#include "sha256.h"
+#include <kos/regfield.h>
+#include <errno.h>
+#include <string.h>
+
+extern const unsigned char samples[];
+static volatile unsigned checks, errors, first, stage, draws, strips;
+static volatile int status;
+#define CHECK(x) do { ++checks; if(!(x)) { if(!errors) first=__LINE__; ++errors; } } while(0)
+static _Alignas(32) unsigned char pool[6*1024*1024];
+static unsigned cursor, live, vram, allocated, pending, colors, hold, outstanding;
+static dotr_file_exact_complete_t callback;
+static void *context;
+int battleLoadedStage;
+static dotr_battle_field_view_t view;
+int16_t SzModel_GetModelNo(int slot) { return view.numbers[slot-7]; }
+int dotr_scene_capture_battle(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models) {
+    for(unsigned i=0;i<13;++i) CHECK(models->slots[i+7]==view.slots[i]);
+    return 0;
+}
+
+void *__wrap_aligned_alloc(size_t align, size_t n) {
+    unsigned end = cursor + ((n+31)&~31u);
+    CHECK(align && align<=32 && end<=sizeof pool);
+    if(end>sizeof pool) return NULL;
+    void *p=pool+cursor;
+    cursor=end;
+    ++live;
+    return p;
+}
+void *__wrap_malloc(size_t n) { return __wrap_aligned_alloc(32,n); }
+void *__wrap_calloc(size_t n,size_t m) {
+    void *p=__wrap_malloc(n*m);
+    return p ? memset(p,0,n*m) : NULL;
+}
+void __wrap_free(void *p) {
+    if(!p) return;
+    CHECK(live && (unsigned char *)p>=pool && (unsigned char *)p<pool+cursor);
+    if(!--live) cursor=0;
+}
+int hardware_sys_mode(int *region) { return HW_TYPE_RETAIL; }
+pvr_ptr_t pvr_mem_malloc(size_t bytes) {
+    pvr_ptr_t p=(pvr_ptr_t)(0xa4100000u+vram);
+    vram+=bytes;
+    ++allocated;
+    CHECK(vram<=950272);
+    return p;
+}
+void pvr_mem_free(pvr_ptr_t p) {
+    CHECK(allocated && !outstanding);
+    if(!--allocated) vram=0;
+}
+int pvr_set_pal_entries(uint32_t first_bank,const uint32_t *words,size_t n) {
+    CHECK(first_bank==256*(1+colors) && words && n==256);
+    ++colors;
+    return 0;
+}
+static int verify(const void *p,size_t n,const uint8_t *want) {
+    ovl_sha256_t h;
+    uint8_t actual[32];
+    ovl_sha256_init(&h);
+    ovl_sha256_update(&h,p,n);
+    ovl_sha256_final(&h,actual);
+    return !memcmp(actual,want,32);
+}
+int dotr_disc_read_prefix(const char *path,unsigned bytes,void *p,unsigned n) {
+    CHECK(!strcmp(path,"DATA/MODEL.AFS") && bytes==21313536);
+    memcpy(p,samples,n);
+    return 1;
+}
+int dotr_file_read_exact_sectors(const char *path,unsigned size,unsigned off,void *dst,
+        unsigned bytes,dotr_file_exact_complete_t cb,void *ctx,uint32_t *ticket) {
+    CHECK(!callback && !outstanding && !strcmp(path,"DATA/MODEL.AFS") && size==21313536);
+    CHECK(bytes<=32768 && off+bytes<=size);
+    memcpy(dst,samples+off,bytes);
+    callback=cb; context=ctx; pending=bytes; *ticket=1;
+    return 0;
+}
+int dotr_file_cancel_exact(uint32_t ticket) {
+    CHECK(ticket==1 && callback);
+    pending=0;
+    return 0;
+}
+int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t size,size_t off,
+                               void *dst,size_t bytes,size_t capacity) {
+    CHECK(!callback && !outstanding && !strcmp(path,"/cd/DATA/MODEL.AFS") && size==21313536);
+    CHECK(bytes<=32768 && bytes<=capacity && off+bytes<=size && !((uintptr_t)dst&31u));
+    *r=(dotr_vram_read_t){.request=dst,.destination=(void *)(samples+off),.bytes=bytes};
+    ++outstanding;
+    return 0;
+}
+void dotr_vram_read_cancel(dotr_vram_read_t *r) { r->cancelled=1; }
+int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t v) {
+    CHECK(r->request && !v && outstanding==1);
+    if(hold) return -EAGAIN;
+    int rc=r->cancelled ? -ECANCELED : 0;
+    *r=(dotr_vram_read_t){0};
+    --outstanding;
+    return rc;
+}
+__attribute__((noinline)) void field_result(void) { __asm__ volatile("nop"); }
+int main(void) {
+    dotr_battle_fields_t owner={0};
+    dotr_battle_field_view_t replay={0};
+    CHECK(!dotr_data_afs_mount());
+    CHECK(dotr_battle_fields_begin(&owner,0,1,2,7,verify)==-ENOSPC);
+    CHECK(!dotr_battle_fields_begin(&owner,0,1,3,7,verify));
+    CHECK(dotr_battle_fields_poll(&owner,7)==-EAGAIN && outstanding);
+    hold=1;
+    CHECK(dotr_battle_fields_close(&owner)==-EAGAIN && allocated);
+    hold=0;
+    CHECK(!dotr_battle_fields_close(&owner) && !allocated && !live);
+    for(stage=0;stage<10;++stage) {
+        CHECK(!dotr_battle_fields_begin(&owner,stage,1,3,7,verify));
+        CHECK(dotr_battle_fields_poll(&owner,8)==-ESTALE);
+        CHECK(dotr_battle_fields_acquire(&owner,7,&view)==-EAGAIN);
+        for(int i=0;i<3000;++i) {
+            status=dotr_battle_fields_poll(&owner,7);
+            if(callback) {
+                dotr_file_exact_complete_t cb=callback;
+                callback=NULL;
+                cb(context,1,pending);
+            }
+            if(status!=-EAGAIN) break;
+        }
+        CHECK(!status);
+        if(status) break;
+        CHECK(!dotr_battle_fields_acquire(&owner,7,&view) && view.stage==stage);
+        if(stage==3) CHECK(!view.slots[12] && view.slots[11]);
+        if(stage==7) CHECK(view.numbers[1]==707 && view.numbers[2]==700);
+        battleLoadedStage=stage;
+        ++view.numbers[1];
+        CHECK(dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL)==-ESTALE);
+        --view.numbers[1];
+        CHECK(!dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL));
+        battleLoadedStage=-1;
+        CHECK(dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL)==-ESTALE);
+        CHECK(!dotr_battle_fields_acquire(&owner,7,&replay));
+        for(unsigned i=0;i<13;++i) {
+            const dotr_practice_model_draw_t *d=view.slots[i];
+            if(!d) continue;
+            CHECK(d->asset->slot==7+i && d->materials && d->mesh.cache->strip_count);
+            ++draws;
+            strips+=d->mesh.cache->strip_count;
+        }
+        CHECK(dotr_battle_fields_close(&owner)==-EAGAIN && allocated);
+        CHECK(!dotr_battle_fields_release(&owner,view.lease));
+        CHECK(dotr_battle_fields_release(&owner,view.lease)==-ESTALE);
+        colors=0;
+        CHECK(!dotr_battle_fields_activate(&owner,replay.lease));
+        CHECK(colors==dotr_battle_field_palettes(stage));
+        CHECK(!dotr_battle_fields_release(&owner,replay.lease));
+        CHECK(!dotr_battle_fields_close(&owner) && !allocated && !live && !callback);
+    }
+    field_result();
+    return !!errors;
+}

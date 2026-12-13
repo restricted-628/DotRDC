@@ -96,6 +96,10 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
                                 dotr_practice_model_work_t *work,
                                 const dotr_retained_draw_inputs_t *input);
 
+int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
+    const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
+    size_t strip_capacity, size_t header_capacity);
+
 int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
     const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
     size_t strip_capacity, const pvr_poly_hdr_t cells[4]);

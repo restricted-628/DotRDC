@@ -60,8 +60,11 @@ The build repacks the ten NTSC-U battle camera tracks unchanged into
 The camera queue reads one or two sectors, retains priority 1 and discards
 obsolete completions. The extra light preset has no camera.
 
-For the current full selection the seven archives retain 661 offset/length
-pairs (5,288 bytes), and overlays retain 762 offsets (3,048 bytes). The
+The battle field recipes reuse the same `MODEL.AFS`. The generator checks
+the two merge groups, keeps slot 7 and the 74 selected field bodies, and
+skips the unbooked final grass body. Read the selected build's `data_afs`
+report for the retained rows (8 bytes per offset/length pair). Additional
+recipes can reuse a row. Overlays retain 762 offsets (3,048 bytes). The
 largest temporary directory prefix is 90,112 bytes for MONSTER and is freed
 at mount. These are source allocation sizes, not measured game peaks.
 
@@ -70,13 +73,20 @@ four are supplemental scene archives. The nine original UI families
 and SEGRP still need their own cooked media and live caller cutovers
 for a full-game release. This selection does not rename or delete legacy files.
 
-To verify all 1,000 cue IDs and the failure paths against the selected archive:
+To exercise the archive readers and battle field bindings:
 
 ```sh
 python3 -B dreamcast/storage/tests/check_sectl_archive.py "$KOS_BASE" /local/staged/SOUND/CARD/SECTL.AFS
 python3 -B dreamcast/storage/tests/check_data_afs_runtime.py "$KOS_BASE" /local/staged /local/sealed-build-headers
 python3 -B dreamcast/tests/check_stage_camera.py "$DOTR_ISO" "$KOS_BASE" sh-elf-gcc
+python3 -B dreamcast/tests/check_battle_fields.py "$KOS_BASE" /local/sealed-build-headers "$DOTR_ISO" /local/staged/DATA/MODEL.AFS sh-elf-gcc
 ```
+
+The field test uses SH simulation with the archive embedded as a disc fixture.
+The field owner needs a contiguous reservation of 0–3 PAL8 banks, a matching
+media generation, and one lease per replayable bank. Activate the colors only
+when the palette is safe to replace; release after the final render completion.
+The field binding test does not install a mode or simulate PVR scanout.
 
 Generate bindings from verified manifests: original request identity to the
 new named AFS and exact member/range. Do not reuse an original MRG byte offset

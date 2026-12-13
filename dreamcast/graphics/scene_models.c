@@ -47,6 +47,14 @@ static int emit(scene_capture_t *scene,unsigned slot,const float *position,
         rc=dotr_practice_alpha_append(state,&scene->view,position,work,16.0f,
             frame->ordered.packets,frame->ordered.capacity,&frame->ordered.bytes);
         if(rotation) memcpy(state->placement.rotation,saved,sizeof(saved));
+    } else if(model->list==PVR_LIST_OP_POLY && model->has_blend) {
+        if(model->packed || model->animated_cells) return -ENOTSUP;
+        rc=dotr_practice_model_project(state,&scene->view,position,rotation,work);
+        if(rc<=0) return rc;
+        const dotr_field_mixed_t fixed={0};
+        rc=dotr_retained_field_emit_mixed(&model->mesh,work->project.vertices,
+            work->project.accepted,model->materials,16.0f,&fixed,
+            &frame->opaque,&frame->cutout,&frame->ordered);
     } else if(model->list==PVR_LIST_OP_POLY) {
         rc=dotr_practice_opaque_append_split(state,&scene->view,position,rotation,work,
                                             16.0f,&frame->opaque,&frame->cutout);

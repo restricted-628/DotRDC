@@ -1,0 +1,33 @@
+#ifndef DOTR_BATTLE_FIELDS_H
+#define DOTR_BATTLE_FIELDS_H
+#include "scene_models.h"
+
+typedef struct {
+    struct dotr_battle_fields_state *state;
+    uint32_t serial;
+} dotr_battle_fields_t;
+
+typedef struct {
+    const dotr_practice_model_draw_t *slots[13]; /* 7..19; empty slots NULL */
+    uint16_t numbers[13]; /* Authored IDs, not always in slot order; 999 absent. */
+    unsigned stage;
+    uint32_t lease;
+} dotr_battle_field_view_t;
+
+/* Zero initialize. Caller reserves the selected contiguous PAL8 banks until
+ * close, and activates them outside any incompatible render or replay. */
+int dotr_battle_field_palettes(unsigned stage);
+int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsigned first_bank,
+                             unsigned banks, uint32_t medium, dotr_model_verify_t verify);
+int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium);
+int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
+                               dotr_battle_field_view_t *view);
+int dotr_battle_fields_activate(const dotr_battle_fields_t *owner, uint32_t lease);
+/* Capture once after the game has published the matching slots and view. */
+int dotr_battle_fields_capture(const dotr_battle_fields_t *owner, uint32_t lease,
+    dotr_scene_model_frame_t *frame, dotr_practice_model_work_t *work,
+    dotr_scene_special_t special, void *context);
+int dotr_battle_fields_release(dotr_battle_fields_t *owner, uint32_t lease);
+/* Retry after observed reader retirement / last sampling ticket COMPLETE. */
+int dotr_battle_fields_close(dotr_battle_fields_t *owner);
+#endif

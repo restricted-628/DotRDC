@@ -42,7 +42,7 @@ STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
 PRACTICE_GRAPHICS = (
-    "battle_flare_pvr",
+    "battle_flare_pvr", "battle_fields",
     "duel_card_cache", "duel_card_canvas", "duel_card_draw_pvr", "duel_field_card_media",
     "duel_hand_media", "duel_large_card_canvas", "duel_large_card_io", "duel_large_card_upload",
     "field_model_bounds", "practice_actor_frame", "practice_actor_game", "practice_actor_mesh",
@@ -287,7 +287,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if first_practice is not None:
             files.update({name: first_practice / "files" / name for name in practice_disc
                           if name.endswith(".AFS")})
-            for scene in ("viewer_room", "duel_leaders"):
+            for scene in ("viewer_room", "duel_leaders", "battle_fields"):
                 cooker = Path(f"dreamcast/graphics/tools/prepare_{scene}.py")
                 table = dest / f"{scene}.inc"
                 subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),

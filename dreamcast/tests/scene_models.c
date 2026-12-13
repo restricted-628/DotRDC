@@ -35,6 +35,21 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,const dotr_prac
     out->lighting.light.fog_rgba[1]=55;
     return 0;
 }
+int dotr_practice_model_project(const dotr_practice_model_state_t *state,
+        const dotr_practice_draw_view_t *view,const float *pos,const int *rot,
+        dotr_practice_model_work_t *w) {
+    CHECK(state->model==&binding[8] && view && w==&work);
+    return 1;
+}
+int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
+        const dotr_model_vertex_t *vertices,const bool *visible,const pvr_poly_hdr_t *const *materials,
+        float y,const dotr_field_mixed_t *mix,dotr_field_packet_buffer_t *op,
+        dotr_field_packet_buffer_t *pt,dotr_field_packet_buffer_t *tr) {
+    CHECK(mesh==&binding[8].mesh && y==16 && !mix->end && op && pt);
+    if(tr->capacity-tr->bytes<32) return -ENOSPC;
+    tr->bytes+=32;
+    return 0;
+}
 int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
         const dotr_practice_draw_view_t *view,const float *pos,const int *rot,
         dotr_practice_model_work_t *w,float y,dotr_field_packet_buffer_t *op,dotr_field_packet_buffer_t *pt) {
@@ -87,6 +102,14 @@ int main(void) {
             CHECK(samples[13]==10 && placements[13]==10 && specials[DOTR_STAGE_MIRROR]==1);
     }
     CHECK(specials[DOTR_STAGE_SHADOW]==6);
+    battleLoadedStage=0;
+    binding[8].has_blend=true;
+    frame=empty;
+    CHECK(!dotr_scene_capture_battle(&frame,&models) && frame.ordered.bytes==32 && frame.opaque.bytes);
+    frame=empty;
+    frame.ordered.capacity=0;
+    CHECK(dotr_scene_capture_battle(&frame,&models)==-ENOSPC && !frame.opaque.bytes);
+    binding[8].has_blend=false;
     frame=empty;
     models.special=NULL;
     battleLoadedStage=4;

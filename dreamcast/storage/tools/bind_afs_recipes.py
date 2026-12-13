@@ -56,7 +56,7 @@ def generate(root, dest, files, *, actor_plan=None):
                     raise ValueError("wrong stage camera archive")
                 used.update(range(count))
             if name == "DATA/MODEL.AFS":
-                headers += tuple(h for h in ("viewer_room.inc", "duel_leaders.inc")
+                headers += tuple(h for h in ("viewer_room.inc", "duel_leaders.inc", "battle_fields.inc")
                                  if (dest / h).is_file())
             for header in headers:
                 src = dest / header
