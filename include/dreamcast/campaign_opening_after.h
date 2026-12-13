@@ -36,7 +36,6 @@ int dotr_campaign_opening_windows(dotr_campaign_opening_after_t *out);
 void dotr_campaign_opening_windows_finish(void);
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
-bool dotr_campaign_departure_panels_event(void);
 void dotr_campaign_departure_panels_capture(dotr_campaign_opening_after_t *out);
 #endif
 

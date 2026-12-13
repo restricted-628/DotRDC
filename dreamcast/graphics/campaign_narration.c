@@ -92,7 +92,7 @@ static int poll(dotr_campaign_narration_t *owner, const media_plan_t *plan, uint
         const int status=cancel_read(owner);
         return status<0 ? status : -ESTALE;
     }
-    if(owner->failure || owner->next_read==plan->read_count)
+    if(owner->failure || owner->next_read>=plan->read_count)
         return owner->failure;
     const int status=read_band(owner,plan,&plan->reads[owner->next_read]);
     if(status<0)
@@ -108,8 +108,18 @@ int dotr_campaign_narration_poll(dotr_campaign_narration_t *owner, uint32_t medi
 }
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
-int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32_t medium) {
-    return poll(owner,&departure,medium);
+/* The first four bands are the 256x256 left portrait. Keep the same
+   owner and continue through the 512x256 right portrait only on demand. */
+enum { LEFT_BANDS = 4 };
+_Static_assert(COUNT(departure_reads) == LEFT_BANDS * 3, "campaign portrait layout");
+
+int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32_t medium, bool right) {
+    media_plan_t plan = departure;
+    if(!right) {
+        plan.surface_count = 1;
+        plan.read_count = LEFT_BANDS;
+    }
+    return poll(owner, &plan, medium);
 }
 #endif
 
@@ -191,14 +201,15 @@ int dotr_campaign_departure_panels_append(const dotr_campaign_narration_t *owner
                                           dotr_field_packet_buffer_t *ui) {
     if(!after->draw_portraits || !after->portrait_zoom)
         return 0;
-    if(owner->medium != medium || owner->next_read != departure.read_count)
+    const bool right = after->portrait_zoom < 0;
+    if(owner->medium != medium || owner->failure ||
+       owner->next_read < (right ? departure.read_count : LEFT_BANDS))
         return -ENODATA;
     if(!ui->packets || ui->bytes > ui->capacity || (((uintptr_t)ui->packets | ui->bytes) & 31u))
         return -EINVAL;
 
     /* At positive zoom only the left picture intersects the viewport.
      * At negative zoom only the right picture can enter. */
-    const bool right = after->portrait_zoom < 0;
     const unsigned width = departure.surfaces[right].width;
     const int x = right ? 640 + 576 * after->portrait_zoom / 100
                         : -256 + 448 * after->portrait_zoom / 100;

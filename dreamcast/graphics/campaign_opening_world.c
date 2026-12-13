@@ -340,6 +340,16 @@ static int finish_capture(opening_frame_t *frame) {
     if((frame->effects & DOTR_OPENING_SAMPLES_RIBBON) &&
        (after->name.visible || uses_start(after)))
         return -ENOTSUP;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+    /* Retry only the held snapshot. Do not tick the dialogue or camera
+       again while the first visible picture is still arriving. */
+    if(after->draw_portraits && after->portrait_zoom) {
+        int ready = dotr_campaign_departure_panels_poll(&world.departure_panels, frame->medium,
+                                                        after->portrait_zoom < 0);
+        if(ready < 0)
+            return ready;
+    }
+#endif
     int status = dotr_campaign_dialogue_acquire(&world.dialogue, frame->medium, &after->dialogue, &frame->dialogue);
     if(status < 0)
         return status;
@@ -453,11 +463,6 @@ static int prepare(int mode) {
             status = 0;
         if(status < 0)
             return status == -EAGAIN ? status : (world.failure = status);
-        if(dotr_campaign_departure_panels_event()) {
-            status = dotr_campaign_departure_panels_poll(&world.departure_panels, current_medium(&world));
-            if(status < 0)
-                return status == -EAGAIN ? status : (world.failure = status);
-        }
 #endif
         status = first_capture(frame);
         if(status < 0) {

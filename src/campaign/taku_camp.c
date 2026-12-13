@@ -5212,15 +5212,13 @@ static bool native_dialogue_event(s16 event, int speaker) {
 }
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
-bool dotr_campaign_departure_panels_event(void) {
-    const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
-    return event == 0x2760 || event == 0x276a || event == 0x2af8 || event == 0x2ee0;
-}
-
 void dotr_campaign_departure_panels_capture(dotr_campaign_opening_after_t *out) {
     CampaignWork *w = &campaignWork;
     const unsigned event = *(u16 *)((u8 *)&campaignState + 0xc2);
-    if(!dotr_campaign_departure_panels_event())
+    /* Taku_Camp_2D selects TEXEVE 17/18 from Simon's first appearance,
+       independently of the small ShFace window. Capture before TEXT_SHOW
+       advances eventPictureZoom, just like Taku_Camp_Event_Picture. */
+    if(!(event >= 0x2738 && event < 0x276b) && event != 0x2af8 && event != 0x2ee0)
         return;
 
     out->draw_portraits = w->unk5436 != 0;
