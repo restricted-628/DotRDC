@@ -15,7 +15,9 @@ static void bind_font(dotr_map_hud_t *hud) {
         c.gen.fog_type=PVR_FOG_DISABLE;
         c.depth.comparison=PVR_DEPTHCMP_GEQUAL;
         c.depth.write=PVR_DEPTHWRITE_DISABLE;
-        c.txr.env=PVR_TXRENV_REPLACE;
+        /* Labels use white vertices. Dialogue additionally modulates
+         * the same ink with four independent game-owned fade weights. */
+        c.txr.env=PVR_TXRENV_MODULATEALPHA;
         pvr_poly_compile(&hud->font.ink[i],&c);
         for(unsigned j=0; j<16; ++j) {
             unsigned gray=(textColors[j]*gain[i])>>7;

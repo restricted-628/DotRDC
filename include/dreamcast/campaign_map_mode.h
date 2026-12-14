@@ -5,4 +5,9 @@
  * map handles the request; unselected campaigns retain the normal merge. */
 int dotr_campaign_map_request(void);
 int dotr_campaign_map_poll(void);
+int dotr_map_route_enter(void);
+int dotr_map_route_leave(void);
+int dotr_map_route_active(void);
+int dotr_map_entry_selected(int menu);
+int dotr_map_departing(void);
 #endif

@@ -7,7 +7,7 @@
 
 int dotr_campaign_face_bind(dotr_campaign_face_binding_t *out, unsigned resource,
                             const pvr_txr_surface_t *surface) {
-    if(!out || resource < 1 || resource > 2 || !surface || !surface->vram ||
+    if(!out || resource >= 22 || !surface || !surface->vram ||
        surface->width != FACE_EDGE || surface->height != FACE_EDGE ||
        surface->layout != PVR_TXR_SURFACE_TWIDDLED || surface->format != PVR_TXR_SURFACE_ARGB1555)
         return -EINVAL;
@@ -27,22 +27,23 @@ int dotr_campaign_face_bind(dotr_campaign_face_binding_t *out, unsigned resource
     return 0;
 }
 
-int dotr_campaign_face_append(const dotr_campaign_face_part_t *parts, size_t count,
-    const dotr_campaign_face_binding_t bindings[2], dotr_field_packet_buffer_t *ordered) {
+int dotr_campaign_face_append_set(const dotr_campaign_face_part_t *parts, size_t count,
+    const dotr_campaign_face_binding_t *bindings, unsigned first, unsigned length,
+    dotr_field_packet_buffer_t *ordered) {
     if((count && !parts) || !bindings || !ordered || !ordered->packets ||
        ordered->bytes > ordered->capacity || (((uintptr_t)ordered->packets | ordered->bytes) & 31u))
         return -EINVAL;
 
     size_t used = ordered->bytes;
-    unsigned previous = 0;
+    unsigned previous = 22;
     for(size_t i = 0; i < count; ++i) {
         const dotr_campaign_face_part_t *part = &parts[i];
-        if(part->resource < 1 || part->resource > 2)
+        if(part->resource < first || part->resource-first >= length || part->resource >= 22)
             return -ENOTSUP;
         if(part->u1 <= part->u0 || part->v1 <= part->v0 ||
            part->u1 > FACE_EDGE || part->v1 > FACE_EDGE)
             return -EBADMSG;
-        const dotr_campaign_face_binding_t *binding = &bindings[part->resource - 1];
+        const dotr_campaign_face_binding_t *binding = &bindings[part->resource - first];
         if(binding->resource != part->resource)
             return -ESTALE;
 
@@ -77,4 +78,9 @@ int dotr_campaign_face_append(const dotr_campaign_face_part_t *parts, size_t cou
     }
     ordered->bytes = used;
     return 0;
+}
+
+int dotr_campaign_face_append(const dotr_campaign_face_part_t *parts, size_t count,
+    const dotr_campaign_face_binding_t bindings[2], dotr_field_packet_buffer_t *ordered) {
+    return dotr_campaign_face_append_set(parts,count,bindings,1,2,ordered);
 }

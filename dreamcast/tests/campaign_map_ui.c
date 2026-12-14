@@ -3,6 +3,8 @@
 #include "common.h"
 #include "campaign.h"
 #include "dreamcast/campaign_map_ui.h"
+#include "dreamcast/campaign_map_script.h"
+#include "dreamcast/campaign_map_mode.h"
 #include <errno.h>
 
 _Alignas(32) u8 dotr_campaign_work[0x10000];
@@ -151,6 +153,79 @@ static int draw(void) {
     return rc;
 }
 
+static unsigned pictures, solids, pages, labels;
+int dotr_campaign_dialogue_capture_page(dotr_campaign_dialogue_frame_t *f,unsigned id,
+                                       unsigned *width,unsigned *height) {
+    CHECK(0); return -ENOTSUP;
+}
+static int picture(void *user,const dotr_campaign_ui_quad_t *q) {
+    if(q->texture==DOTR_CAMPAIGN_UI_SOLID) ++solids;
+    else {
+        CHECK(q->texture<24);
+        pictures|=1u<<q->texture;
+        const dotr_campaign_ui_corner_t *a=q->corners;
+        CHECK(a[0].x==a[2].x && a[1].x==a[3].x && a[0].y==a[1].y && a[2].y==a[3].y);
+        CHECK(a[0].u==0 && a[0].v==0 && a[1].u==16*(a[1].x-a[0].x) &&
+              a[2].v==16*(a[2].y-a[0].y));
+    }
+    return 0;
+}
+static int measure_page(void *user,int id,unsigned *width,unsigned *height) {
+    *width=240; *height=66;
+    return 0;
+}
+static int capture_page(void *user,const dotr_campaign_dialogue_frame_t *f) {
+    CHECK(f->message==0x886 && f->count && f->count<=3);
+    ++pages;
+    return 0;
+}
+static int capture_label(void *user,unsigned id,int x,int y) {
+    CHECK(id==0x886 || id==0x8ab || id==0x8ad || id==0x8df || (id>=195 && id<=216));
+    ++labels;
+    return 0;
+}
+static void scripts(void) {
+    extern s8 practiceDuelEnd;
+    CampaignWork *w=&campaignWork;
+    __builtin_memset(w,0,sizeof *w);
+    __builtin_memset(save,0,332);
+    save[0x3c]=1;
+    for(int n=0;n<12;++n)
+        CHECK(dotr_map_entry_selected(n)==(n==1 || n==2 || (n>=4 && n<=7)));
+    practiceDuelEnd=1;
+    CHECK(!dotr_map_entry_selected(1));
+    save[1]=save[2]=1;
+    CHECK(dotr_map_entry_selected(1));
+    practiceDuelEnd=0;
+    dotr_map_script_t s={{picture,NULL},measure_page,capture_page,capture_label};
+    const int ids[]={0x2b0c,0x2b72,0x2b86,0x2b88,0x2b8a,0x2bae,0x2f7a,
+                     0x2af8,0x2ee0,0x2b84,0x2b8c,0x2b98,0x2b9a,0x2bac,0x2f62,0x2f64,0x2f76,0x2f78};
+    for(unsigned i=0;i<sizeof ids/sizeof *ids;++i) {
+        *(s16 *)(save+194)=ids[i];
+        w->eventPictureState=1;
+        w->eventPictureFade=1;
+        w->eventPictureAlpha=128;
+        w->eventPictureZoom=64;
+        CHECK(dotr_map_script_pictures(&s,ids[i]+1)==-ESTALE);
+        CHECK(!dotr_map_script_pictures(&s,ids[i]));
+        if(i<7) CHECK(w->eventPictureAlpha==126);
+    }
+    CHECK(solids>=7 && (pictures&0xffffff)==0xdfffff);
+    /* Plate 21 belongs only to the separate opening narration. */
+    for(unsigned speaker=0;speaker<3;++speaker) {
+        __builtin_memset(w,0,sizeof *w);
+        *(s16 *)(save+194)=200;
+        w->talkMessage=0x886;
+        w->talkSpeaker=speaker;
+        w->talkStep=1;
+        CHECK(!dotr_map_script_dialogue(&s));
+        CHECK(w->talkStep==2);
+        w->talkStep=4;
+        __builtin_memset(w->unk5380,128,sizeof w->unk5380);
+        CHECK(!dotr_map_script_dialogue(&s));
+    }
+    CHECK(pages>=3);
+}
 __attribute__((noinline)) void map_ui_result(void) { __asm__ volatile("nop"); }
 int main(void) {
     CampaignWork *w=&campaignWork;
@@ -258,6 +333,7 @@ int main(void) {
     if(!error) error=status;
     CHECK(!status);
     CHECK(w->unk53B2==3);
+    scripts();
     map_ui_result();
     return 0;
 }

@@ -18,6 +18,7 @@ static int cloudPairStartError;
 #include "dreamcast/campaign_draw.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
 #include "dreamcast/campaign_map_mode.h"
+#include "dreamcast/native_scene.h"
 #include "dreamcast/practice_actor_game_bridge.h"
 #include "map_panel.h"
 #endif
@@ -142,6 +143,43 @@ static void load_direct_stones(int entry) {
 #endif
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+int dotr_map_entry_selected(int menu) {
+    const struct DotrCampEntryBoard *b=&D_00299E10_b;
+    if(menu!=1 && menu!=2 && (menu<4 || menu>7)) return 0;
+    return (b->done0 && b->done1) || (!practiceDuelEnd && b->started);
+}
+
+static int map_departure;
+int dotr_map_departing(void) { return map_departure; }
+
+static void book_player(int leader) {
+    const int xax=SzDuel_New2Xax(leader);
+    struct DotrCampEntryQuad pos=D_0029A790, rot=D_0029A7A0;
+    if(!SzModel_Preset(30,5,xax)) dotr_native_unsupported("campaign leader preset");
+    SzModel_SetPos(30,&pos);
+    SzModel_SetRot(30,&rot);
+    if(!SzModel_Load(30,-1,xax,1)) dotr_native_unsupported("campaign leader booking");
+}
+
+/* The departure does not call SetMode. Stay on the authored black frame
+ * while the previous render tickets and the new field reads retire. */
+static int start_map_departure(void) {
+    map_departure=1;
+    int rc=dotr_map_route_enter();
+    if(rc==-EAGAIN) return 0;
+    if(rc) dotr_native_unsupported("campaign departure retirement");
+    campaignWork.leaderCard=SzData_GetLeader(0,SzData_GetCurrentDeck(0));
+    book_player(campaignWork.leaderCard);
+    return 1;
+}
+
+static int departure_ready(void) {
+    if(!map_departure) return 1;
+    int rc=dotr_campaign_map_poll();
+    if(rc==-EAGAIN) return 0;
+    if(rc) dotr_native_unsupported("campaign departure readiness");
+    return 1;
+}
 static void load_campaign_map(void) {
     if (!dotr_campaign_map_request())
         SzModel_LoadMerge(3, 2, 0);
@@ -225,6 +263,12 @@ void TkCamp_Init(int mode)
     case 5:
     case 6:
     case 7:
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+        if(dotr_map_route_active()) {
+            campaignWork.leaderCard=SzData_GetLeader(0,SzData_GetCurrentDeck(0));
+            book_player(campaignWork.leaderCard);
+        } else
+#endif
         if (SzModel_IsModelLoading(30) == 0) {
             pos = D_0029A790;
             rot = D_0029A7A0;
@@ -1751,7 +1795,9 @@ dflt_3:
             break;
         case 3:                                     /* switch 11 */
             if (campaignWork.cloudState == 0x17) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+                if(!start_map_departure()) goto end_0021E330;
+#elif defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
                 /* The standalone tutorial ends on the authored full-black
                  * departure frame, before the interactive map loads. */
                 if (dotr_campaign_opening_mode_selected())
@@ -1767,14 +1813,24 @@ dflt_3:
                 campaignWork.eventWindowState = 0;
                 campaignWork.eventWindowOpen = 0;
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+                load_campaign_map();
+#else
                 func_001E7F70(3, 2, 0);
+#endif
                 func_001F93F0(0, 7, 0, NULL);
                 func_001F6E80(7, 1.0f);
                 goto end_0021E330;
             }
             break;
         case 4:                                     /* switch 11 */
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+            if(!departure_ready()) goto end_0021E330;
+#endif
             if (func_001FF300() == 0) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+                map_departure=0;
+#endif
                 campaignWork.cameraMode = 0;
                 campaignWork.cameraTarget[0] = D_00298DDC;
                 campaignWork.cameraTarget[2] = D_00298DE4;
@@ -3060,7 +3116,9 @@ block_534:
             break;
         case 3:                                     /* switch 29 */
             if (campaignWork.cloudState == 0x17) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+                if(!start_map_departure()) goto end_0021E330;
+#elif defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
                 if (dotr_campaign_opening_mode_selected())
                     goto end_0021E330;
 #endif
@@ -3074,14 +3132,24 @@ block_534:
                 campaignWork.eventWindowState = 0;
                 campaignWork.eventWindowOpen = 0;
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+                load_campaign_map();
+#else
                 func_001E7F70(3, 2, 0);
+#endif
                 func_001F93F0(0, 7, 0, NULL);
                 func_001F6E80(7, 1.0f);
                 goto end_0021E330;
             }
             break;
         case 4:                                     /* switch 29 */
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+            if(!departure_ready()) goto end_0021E330;
+#endif
             if (func_001FF300() == 0) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+                map_departure=0;
+#endif
                 campaignWork.cameraMode = 0;
                 campaignWork.cameraTarget[0] = D_00298DDC;
                 campaignWork.cameraTarget[2] = D_00298DE4;

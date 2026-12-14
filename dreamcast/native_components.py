@@ -41,7 +41,8 @@ STARTER_INPUTS_SHA256 = "e5f6a9d22f867b2c51892d5724ce1c45d2eaa74c9744ec9724f9140
 STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
-MAP_GRAPHICS = ("campaign_map_world", "campaign_map_hud", "campaign_map_fade", "campaign_map_present")
+MAP_GRAPHICS = ("campaign_map_world", "campaign_map_hud", "campaign_map_fade", "campaign_map_present",
+                "campaign_map_route")
 
 PRACTICE_GRAPHICS = (
     "battle_flare_pvr", "battle_fields", "battle_room",
@@ -289,6 +290,22 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError("unexpected campaign map font")
             disc["UI/MAPFONT.PVR"] = font_sha
             generated.extend((font_tool, dest / "campaign_map_font.inc", dest / "UI/MAPFONT.PVR"))
+            face_tool = Path("dreamcast/graphics/tools/cook_map_faces.py")
+            subprocess.run([sys.executable, "-B", face_tool, original_disc.resolve(strict=True),
+                            dest], cwd=root, check=True)
+            face_sha = "fb79c828489b5a42e34418d072016aa3f894dcdfb9c6873034165f7f9fb09d69"
+            if digest(dest / "UI/MAPFACE.PVR") != face_sha or disc.get("UI/MAPFACE.PVR", face_sha) != face_sha:
+                raise ValueError("unexpected campaign map portraits")
+            disc["UI/MAPFACE.PVR"] = face_sha
+            generated.extend((face_tool, dest / "campaign_map_faces.inc", dest / "UI/MAPFACE.PVR"))
+            event_tool = Path("dreamcast/graphics/tools/cook_map_events.py")
+            subprocess.run([sys.executable, "-B", event_tool, original_disc.resolve(strict=True),
+                            dest], cwd=root, check=True)
+            event_sha = "dbd30ce3bcf5964f0b2c2362c959d24af2b3bfee2eab634c5350ca380f4e3d97"
+            if digest(dest / "UI/MAPEVENT.PVR") != event_sha or disc.get("UI/MAPEVENT.PVR", event_sha) != event_sha:
+                raise ValueError("unexpected campaign map pictures")
+            disc["UI/MAPEVENT.PVR"] = event_sha
+            generated.extend((event_tool, dest / "campaign_map_events.inc", dest / "UI/MAPEVENT.PVR"))
             sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in MAP_GRAPHICS)
     native_archives = {}
     data_catalog = {}

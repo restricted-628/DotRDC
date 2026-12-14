@@ -49,6 +49,11 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
     dotr_field_packet_buffer_t *sorted,
     const dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]);
 
+/* Slot 31 is drawn under its temporary camera, outside the board walk. */
+int dotr_actor_capture_rival(dotr_practice_actor_frame_t *frame, uint32_t medium,
+    dotr_practice_model_work_t *work, uint8_t fog[4], dotr_field_packet_buffer_t *op,
+    dotr_field_packet_buffer_t *pt, dotr_field_packet_buffer_t *tr);
+
 /* Retire after every replay of the frame and its associated RTT are done.
  * Safe to retry an interrupted release without releasing a generation twice. */
 int dotr_practice_actor_frame_retire(dotr_practice_actor_frame_t *frame);

@@ -49,7 +49,7 @@ def run():
     parser.add_argument("--first-practice-assets", type=Path,
                         help="select the authored first Practice Duel owner's private asset bundle")
     parser.add_argument("--campaign-map-models", action="store_true",
-                        help="build the retained map, leader and panel components; does not change the demo endpoint")
+                        help="enter the retained campaign map after departure or on a saved campaign return")
     parser.add_argument("--practice-effect-assets", type=Path,
                         help="select typed Practice effects, retained campaign/custom duel boards and arena callbacks")
     parser.add_argument("--vmu-file-picker", action="store_true",
@@ -345,7 +345,7 @@ def run():
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
         if args.campaign_map_models and path.as_posix() in (
-                "src/campaign/tkcamp.c", "src/campaign/taku_camp_act.c",
+                "src/campaign/tkcamp.c", "src/campaign/taku_camp_act.c", "src/campaign/taku_camp.c",
                 "src/campaign/taku_camp_cinema.c", "src/campaign/taku_ui.c", "src/game/szgame.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_MAP")
         if args.practice_effect_assets and path.as_posix() in (

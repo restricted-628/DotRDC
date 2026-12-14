@@ -22,6 +22,7 @@ int dotr_campaign_map_after(const dotr_campaign_map_ui_t *input) {
 static dotr_practice_model_work_t work;
 static dotr_practice_draw_view_t *camera;
 static unsigned mixed, renders, allocations, passes, runs, palette_calls, wrong_ticket;
+static bool rival;
 static _Alignas(32) pvr_vertex_t packets[4][32];
 static _Alignas(32) uint16_t pixels[16*16];
 static _Alignas(32) unsigned char vmu[2048];
@@ -99,7 +100,10 @@ int pvr_prim(const void *data,size_t bytes) {
     for(unsigned i=0;i<bytes/32;++i) {
         if(v[i].flags!=PVR_CMD_VERTEX && v[i].flags!=PVR_CMD_VERTEX_EOL) continue;
         CHECK(v[i].argb==0x456789ab && v[i].z==.75f);
-        CHECK((v[i].x==0 || v[i].x==11) && (v[i].y==0 || v[i].y==9));
+        /* SH-4 maps the fractional rival sample at 403.2 to 0x41100001.
+         * The integer field crop must still be exact. */
+        CHECK((v[i].x==0 || v[i].x==11) &&
+              (v[i].y==0 || v[i].y==9 || (rival && v[i].y==0x1.200002p+3f)));
     }
     return 0;
 }
@@ -349,6 +353,37 @@ static void crop_checks(dotr_campaign_map_frame_t *f) {
     mixed=0;
 }
 
+static void rival_checks(void) {
+    rival=true;
+    dotr_campaign_map_frame_t f={0};
+    dotr_field_packet_buffer_t *s[]={&f.scene.opaque,&f.scene.cutout,&f.scene.ordered,&f.sorted};
+    _Alignas(32) pvr_vertex_t sprite[5];
+    dotr_field_packet_buffer_t panel={sprite,128,0};
+    dotr_map_opponent_t o={.x=-5,.y=32,.width=12,.height=10,.crop_left=128,.crop_width=384,.alpha=64};
+    for(unsigned i=0;i<4;++i) {
+        *s[i]=(dotr_field_packet_buffer_t){packets[i],sizeof packets[i],0};
+        strip(s[i],146,4,false);
+        for(unsigned j=0;j<4;++j) {
+            packets[i][j+1].x=128+(j&1 ? 352 : 0);
+            packets[i][j+1].y=16+(j&2 ? 403.2f : 0);
+        }
+    }
+    completed=0;
+    CHECK(dotr_map_rival_prepare(&f,&o,&panel)==-ENOSPC && !allocations && !panel.bytes);
+    panel.capacity=sizeof sprite;
+    CHECK(!dotr_map_rival_prepare(&f,&o,&panel) && panel.bytes==160 && allocations==1);
+    CHECK(sprite[1].x==-5 && sprite[4].x==7 && sprite[1].y==48 && sprite[4].y==58);
+    CHECK(sprite[4].argb==0x80ffffffu && sprite[4].u==.75f && sprite[4].v==.625f);
+    unsigned before=renders;
+    CHECK(dotr_map_rival_finish(&f,NULL)==-EAGAIN);
+    CHECK(dotr_campaign_crop_retire(&f)==-EAGAIN && allocations==1);
+    CHECK(dotr_map_rival_finish(&f,NULL)==-EAGAIN && renders==before+1);
+    completed=1;
+    CHECK(!dotr_map_rival_finish(&f,NULL) && renders==before+1);
+    CHECK(!dotr_campaign_crop_retire(&f) && !allocations);
+    rival=false;
+}
+
 static void crop_refusals(void) {
     /* Isolate the ambiguous ticket case: these dummy resources must never
      * be handed back to the allocator even after a later completion. */
@@ -440,6 +475,7 @@ int main(void) {
     CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
     CHECK(dotr_practice_actor_game_poll(8)==-EAGAIN && !published);
     CHECK(!dotr_practice_actor_game_close() && !busy);
+    rival_checks();
     crop_refusals();
     map_world_result();
     return failures!=0;

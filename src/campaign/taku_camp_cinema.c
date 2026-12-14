@@ -96,6 +96,14 @@ static void update_speaker_face(unsigned slot, int x, int y) {
     campaignWork.duelistState[slot] = 2;
 }
 
+static bool speaker_supported(unsigned message) {
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    return message>=195 && message<217;
+#else
+    return message==196 || message==197;
+#endif
+}
+
 int dotr_campaign_speaker_capture(dotr_campaign_speaker_window_t out[2]) {
     if (!out)
         return -EINVAL;
@@ -112,7 +120,7 @@ int dotr_campaign_speaker_capture(dotr_campaign_speaker_window_t out[2]) {
             const int state = campaignWork.duelistState[slot];
             if ((unsigned)slide > 1024 || side_style > 1 || look > 3)
                 return -EBADMSG;
-            if (message != 196 && message != 197)
+            if (!speaker_supported(message))
                 return -ENOTSUP;
             const unsigned id = campaignWork.duelistFace[slot].id;
             if ((state == 100 && id >= 8) ||
@@ -153,7 +161,7 @@ int dotr_campaign_speaker_emit(const dotr_campaign_speaker_sink_t *sink,
         const dotr_campaign_speaker_window_t *s = &speakers[slot];
         if(!s->visible)
             continue;
-        if(s->side_style > 1 || (s->message != 196 && s->message != 197))
+        if(s->side_style > 1 || !speaker_supported(s->message))
             return -ENOTSUP;
         const int label_x = s->slide_x + (slot ? 144 : 0), label_y = slot ? 304 : 0;
         const int frame_x = slot ? -480 : 0, frame_y = s->slide_y + (slot ? 320 : 0);

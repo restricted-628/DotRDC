@@ -94,7 +94,9 @@ int dotr_campaign_map_retire(dotr_campaign_map_frame_t *b) {
     return 0;
 }
 int dotr_campaign_map_close(void) {
+    static unsigned attempts;
     REQUIRE(!active);
+    if(!attempts++) return -EAGAIN;
     return 0;
 }
 static int event(const dotr_map_layer_sink_t *s,int id) { (void)s; (void)id; return -ENOTSUP; }
@@ -183,7 +185,9 @@ int map_present_test(void) {
     REQUIRE(display->close()==-EAGAIN);
     display->release(frames[2]);
     display->release(frames[1]);
-    REQUIRE(display->close()==-EAGAIN && !active && held==1);
+    REQUIRE(display->close()==-EAGAIN && !active && held==1 && !closing);
+    /* The card bases belong to the room until the last layer closes. */
+    REQUIRE(display->close()==-EAGAIN && closing==1 && held==1 && !map_hud_drained());
     REQUIRE(!display->close() && !held && releases==4 && map_hud_drained());
     return failure;
 }

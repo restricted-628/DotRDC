@@ -16,6 +16,9 @@ typedef struct {
  * live across every replay and through its last COMPLETE. */
 int dotr_campaign_face_bind(dotr_campaign_face_binding_t *out, unsigned resource,
                             const pvr_txr_surface_t *surface);
+int dotr_campaign_face_append_set(const dotr_campaign_face_part_t *, size_t count,
+    const dotr_campaign_face_binding_t *, unsigned first, unsigned length,
+    dotr_field_packet_buffer_t *);
 int dotr_campaign_face_append(const dotr_campaign_face_part_t *parts, size_t count,
     const dotr_campaign_face_binding_t bindings[2], dotr_field_packet_buffer_t *ordered);
 

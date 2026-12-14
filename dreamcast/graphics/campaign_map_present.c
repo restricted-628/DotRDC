@@ -235,9 +235,11 @@ static int close_world(void) {
             if(room->pending == b) room->pending = NULL;
         }
     }
-    int rc = room->host.layers.close();
+    /* The layer owner provides the media listener and the route's active
+     * flag. Retain both across delayed scene and HUD teardown. */
+    int rc = dotr_campaign_map_close();
     if(!rc) rc = dotr_map_hud_close(&room->hud);
-    if(!rc) rc = dotr_campaign_map_close();
+    if(!rc) rc = room->host.layers.close();
     if(!rc) {
         for(unsigned i = 0; i < 3; ++i)
             if(room->bases[i].vram) pvr_txr_surface_release(&room->bases[i]);

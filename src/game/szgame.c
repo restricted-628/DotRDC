@@ -1254,6 +1254,10 @@ void SzGame_SetMode(int mode, int depthChange)
 #ifdef DOTR_DREAMCAST
     const int practice_from = SzGame_GetMode(1);
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    if(practice_from==11 && dotr_map_route_active())
+        viewer_wait(dotr_map_route_leave,"campaign map retirement");
+#endif
     const bool return_to_deck = viewer_parent && practice_from == 7 &&
         mode == 6 && depthChange == -1 && prior == 2;
     if(viewer_parent) {
@@ -1653,11 +1657,19 @@ void SzGame_ModeInit(int index)
         /* TkCamp_Init changes the menu number to 1; latch the actual
          * incoming entry for the duration of the loading screen. */
         native_direct_stone_loading = dotr_campaign_direct_stones(state->menu_nums[index]);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+        const bool entering_map=dotr_map_entry_selected(state->menu_nums[index]);
+        if(entering_map) viewer_wait(dotr_map_route_enter,"campaign map entry");
+#endif
         const bool native_opening = native_direct_stone_loading ||
             (((previous == 10 && state->menu_nums[index] == 0) ||
               (previous == 1 && native_practice_return_loading)) && dotr_campaign_opening_mode_selected());
         opening_pictures_pending = false;
-        if (native_opening) {
+        if (native_opening
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+            || entering_map
+#endif
+        ) {
             /* Stone, face, card and window media are supplied by the
              * retained scene. Reset models before TkCamp_Init books them. */
             dotr_text_prepare_native_opening();
@@ -2071,6 +2083,13 @@ static int loading_snapshot(dotr_loading_layer_t *layer) {
 
 int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     const int current = SzGame_GetMode(1), previous = SzGame_GetMode(-1);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    if(current==11 && (dotr_map_departing() || dotr_map_route_active())) {
+        int rc=loading_snapshot(layer);
+        if(!rc && (dotr_map_departing() || CurrentMode.state==3)) return 1;
+        return rc;
+    }
+#endif
     const bool opening = current == 11 && (previous == 10 || native_direct_stone_loading ||
                          (previous == 1 && native_practice_return_loading));
     const bool practice =

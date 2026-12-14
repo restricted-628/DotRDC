@@ -25,7 +25,7 @@ DEPARTURE_PANELS = (
 )
 
 
-def decode_image(record, width):
+def decode_image(record, width, height=HEIGHT):
     palette_at, packet_bytes = words(record, 24, 2)
     if packet_bytes != 608:
         raise ValueError('unexpected PSMCT16 palette transfer')
@@ -35,13 +35,13 @@ def decode_image(record, width):
         color = source[(i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1)]
         palette.append((color & 0x83e0) | (color & 31) << 10 | (color >> 10 & 31))
 
-    packed, direct = indexed_uploads(record, width, HEIGHT)
+    packed, direct = indexed_uploads(record, width, height)
     if direct:
         raise ValueError('unexpected direct plate upload')
     gs_page = storage_order(128, 64)
     linear_page = storage_order(128, 64, True)
-    image = [0] * (width * HEIGHT)
-    for page_y in range(0, HEIGHT, 64):
+    image = [0] * (width * height)
+    for page_y in range(0, height, 64):
         for page_x in range(0, width, 128):
             source_base = (page_y // 64 * (width // 128) + page_x // 128) * 8192
             for gs, linear in zip(gs_page, linear_page):

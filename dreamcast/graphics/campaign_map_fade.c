@@ -142,7 +142,8 @@ static int submit(dotr_campaign_map_frame_t *f, const dotr_battle_fields_t *fiel
     if(previous && pvr_render_ticket_wait(previous, PVR_RENDER_STAGE_COMPLETE, 100) < 0)
         return device_error();
     if(pvr_wait_ready() < 0) return device_error();
-    int rc = dotr_battle_fields_activate(fields, f->lease);
+    /* The rival preview has no field and uses standalone model textures. */
+    int rc = fields ? dotr_battle_fields_activate(fields, f->lease) : 0;
     if(rc) return rc;
     if(pvr_txr_surface_begin_render(&c->target, c->width, c->height) < 0) return device_error();
     c->uncertain = true;
@@ -177,17 +178,19 @@ static int poll(dotr_campaign_crop_t *c) {
     return stage < PVR_RENDER_STAGE_COMPLETE ? -EAGAIN : 0;
 }
 
-int dotr_campaign_crop_finish(dotr_campaign_map_frame_t *f, const dotr_battle_fields_t *fields,
-                              const pvr_render_ticket_t *previous) {
+static int resolve(dotr_campaign_map_frame_t *f, const dotr_battle_fields_t *fields,
+                   const pvr_render_ticket_t *previous) {
     dotr_campaign_crop_t *c = &f->crop;
     if(!c->target.vram) return 0;
     if(!c->submitted && !c->uncertain) {
         int rc = submit(f, fields, previous);
         if(rc) return rc;
     }
-    int rc = poll(c);
-    if(rc) return rc;
+    return poll(c);
+}
 
+static void composite(const dotr_campaign_crop_t *c, uint8_t *out, int x, int y,
+                      unsigned opacity, unsigned depth) {
     pvr_poly_cxt_t context;
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(&c->target),
                      c->target.width, c->target.height, c->target.vram, PVR_FILTER_NONE);
@@ -199,23 +202,68 @@ int dotr_campaign_crop_finish(dotr_campaign_map_frame_t *f, const dotr_battle_fi
     context.txr.uv_clamp = PVR_UVCLAMP_UV;
     context.blend.src = PVR_BLEND_SRCALPHA;
     context.blend.dst = PVR_BLEND_INVSRCALPHA;
-    restore(f);
-    dotr_field_packet_buffer_t *dst = &f->scene.ordered;
-    uint8_t *out = (uint8_t *)dst->packets + dst->bytes;
     pvr_poly_compile((pvr_poly_hdr_t *)out, &context);
-    const unsigned alpha = (f->leader.mixed_fade*255u + 64u) >> 7;
+    const unsigned alpha = (opacity*255u + 64u) >> 7;
     for(unsigned i=0; i<4; ++i) {
         unsigned dx = i&1 ? c->width : 0, dy = i&2 ? c->height : 0;
         pvr_vertex_t v = {
             .flags = i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = c->x+dx, .y = c->y+dy, .z = (0xfffff6u+1u)*0x1p-24f,
+            .x = x+(int)dx, .y = y+(int)dy, .z = (depth+1u)*0x1p-24f,
             .u = (float)dx/c->target.width, .v = (float)dy/c->target.height,
             .argb = (alpha<<24) | 0xffffffu,
         };
         memcpy(out+32*(i+1), &v, 32);
     }
-    dst->bytes += 5*32;
+}
+
+int dotr_campaign_crop_finish(dotr_campaign_map_frame_t *f, const dotr_battle_fields_t *fields,
+                              const pvr_render_ticket_t *previous) {
+    if(!f->crop.target.vram) return 0;
+    int rc = resolve(f, fields, previous);
+    if(rc) return rc;
+    restore(f);
+    dotr_field_packet_buffer_t *dst = &f->scene.ordered;
+    composite(&f->crop, (uint8_t *)dst->packets + dst->bytes,
+              f->crop.x, f->crop.y, f->leader.mixed_fade, 0xfffff6);
+    dst->bytes += 160;
     return 0;
+}
+
+/* Scale after homogeneous projection. Preserve the original 448-line
+ * center crop, but render only the panel-sized destination, not 640x448.
+ * The source clears the separate enemy render frame to black. */
+int dotr_map_rival_prepare(dotr_campaign_map_frame_t *f, const dotr_map_opponent_t *o,
+                           dotr_field_packet_buffer_t *ui) {
+    if(!o->crop_width || o->width<=0 || o->height<=0 || o->width>640 || o->height>448 ||
+       o->alpha>128 || f->crop.target.vram) return -EINVAL;
+    if(ui->bytes>ui->capacity || ui->capacity-ui->bytes<160) return -ENOSPC;
+    dotr_campaign_crop_t *c=&f->crop;
+    c->width=o->width;
+    c->height=o->height;
+    const float sx=(float)o->width/o->crop_width, sy=(float)o->height/448;
+    for(unsigned i=0; i<LISTS; ++i) {
+        dotr_field_packet_buffer_t *s=span(f,i);
+        if((s->bytes&31) || s->bytes>s->capacity) return -EBADMSG;
+        for(size_t at=0; at<s->bytes; at+=32) {
+            uint8_t *packet=(uint8_t *)s->packets+at;
+            pvr_vertex_t v;
+            memcpy(&v,packet,32);
+            if(!vertex(v.flags)) continue;
+            v.x=(v.x-o->crop_left)*sx;
+            v.y=(v.y-16)*sy;
+            memcpy(packet,&v,32);
+        }
+    }
+    if(pvr_txr_surface_alloc(&c->target,dimension(c->width),dimension(c->height),
+                             PVR_TXR_SURFACE_RGB565,PVR_TXR_SURFACE_LINEAR,false)<0)
+        return device_error();
+    composite(c,(uint8_t *)ui->packets+ui->bytes,o->x,o->y+16,o->alpha,0xfffffa);
+    ui->bytes+=160;
+    return 0;
+}
+
+int dotr_map_rival_finish(dotr_campaign_map_frame_t *f, const pvr_render_ticket_t *previous) {
+    return resolve(f,NULL,previous);
 }
 
 int dotr_campaign_crop_retire(dotr_campaign_map_frame_t *f) {

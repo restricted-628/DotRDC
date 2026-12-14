@@ -19,6 +19,7 @@ typedef struct {
     const dotr_practice_draw_view_t *view;
     dotr_practice_model_work_t *work;
     const uint8_t *scene_fog;
+    uint8_t *private_fog;
     dotr_field_packet_buffer_t opaque, cutout, sorted;
     const dotr_field_packet_buffer_t *coverage;
     uint32_t medium;
@@ -164,6 +165,12 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;
+    if(capture->private_fog) {
+        /* A separate render target has its own fog. The panel alpha is
+         * applied once to the resolved image, not to individual strips. */
+        memcpy(capture->private_fog, light->fog_rgba, 4);
+        if(filtered(&filter)) return -ENOTSUP;
+    }
     static const uint8_t nominal[] = {128, 128, 128, 128};
     const unsigned alpha = filter.composite_rgba[3];
     if(frame->map_leader && alpha != 128) {
@@ -320,6 +327,28 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
     *cutout = capture.cutout;
     *sorted = capture.sorted;
     return result;
+}
+
+int dotr_actor_capture_rival(dotr_practice_actor_frame_t *frame, uint32_t medium,
+    dotr_practice_model_work_t *work, uint8_t fog[4], dotr_field_packet_buffer_t *op,
+    dotr_field_packet_buffer_t *pt, dotr_field_packet_buffer_t *tr) {
+    dotr_practice_draw_view_t view;
+    if(!medium || !frame || !work || !op || !pt || !tr || !fog) return -EINVAL;
+    if(frame->captured) return -EBUSY;
+    int rc = dotr_practice_draw_capture_view(&view);
+    if(rc) return rc;
+    frame->owner[dotr_practice_actor_index(31)] = dotr_practice_actor_game_draw_slot(31);
+    actor_capture_t capture = {
+        .frame=frame, .view=&view, .work=work, .private_fog=fog, .scene_fog=fog,
+        .opaque=*op, .cutout=*pt, .sorted=*tr, .medium=medium
+    };
+    frame->captured = true;
+    rc = capture_unit(&capture,31,NULL,NULL,0x80000000u | FORCED_DEPTH);
+    if(rc) return rc == -EAGAIN ? -EBUSY : rc;
+    *op = capture.opaque;
+    *pt = capture.cutout;
+    *tr = capture.sorted;
+    return 0;
 }
 
 int dotr_practice_actor_frame_retire(dotr_practice_actor_frame_t *frame) {
