@@ -1,5 +1,9 @@
 #include "practice_world.h"
 #include "practice_actor_game.h"
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+#include "battle_pool.h"
+extern int SzEffect_IsUse2(int group, int card);
+#endif
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 #include "battle_world.h"
 static dotr_battle_room_t arena;
@@ -35,6 +39,12 @@ static int prepare(int mode) {
         dotr_practice_world_frame_t *frame = &owner->frames[bank];
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
         if(arena.active) {
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+            if(SzEffect_IsUse2(1,96) & 1) {
+                status = dotr_battle_pool_service(owner->sources.medium);
+                if(status) return status;
+            }
+#endif
             if(!frame->battle) {
                 frame->battle = aligned_alloc(32, (sizeof(*frame->battle)+31u)&~31u);
                 if(!frame->battle) return -ENOMEM;
@@ -146,6 +156,10 @@ static int close_world(void) {
     arena.active = false;
     status = dotr_battle_room_leave(&arena);
     if(status) return status;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    status = dotr_battle_pool_close();
+    if(status) return status;
+#endif
 #endif
     if(owner->sources.scene) {
         status = dotr_practice_actor_game_close();
@@ -216,6 +230,9 @@ int dotr_practice_world_battle_leave(void) {
             return errno ? -errno : -EIO;
     }
     int rc = dotr_battle_room_leave(&arena);
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    if(!rc && !installed->failure) rc = dotr_battle_pool_close();
+#endif
     return installed->failure ? installed->failure : rc;
 }
 #endif

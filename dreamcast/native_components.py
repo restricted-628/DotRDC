@@ -366,6 +366,15 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if first_practice is None or retail_elf is None:
             raise ValueError("Practice effect assets require the selected Practice bundle and ELF")
         sh4der = practice_profile.select(practice_effect_assets, sdk)
+        pool = Path("dreamcast/graphics/tools/cook_battle_pool.py")
+        subprocess.run([sys.executable, "-B", pool, original_disc.resolve(strict=True), dest],
+                       cwd=root, check=True)
+        pool_key = "UI/BATPOOL.PVR"
+        pool_sha = "44d89d012174bfc54724c289b1d787fb74a6a821d2dbecd441bc24ceebc0271d"
+        if digest(dest / pool_key) != pool_sha or disc.get(pool_key, pool_sha) != pool_sha:
+            raise ValueError("B096 particle cells changed")
+        disc[pool_key] = pool_sha
+        generated.extend((pool, pool.with_name("cook_battle_textures.py"), dest / pool_key))
         native_archives[str(sh4der)] = practice_profile.SH4DER_SHA256
         sources.append(Path("dreamcast/graphics/battle_sea.c"))
         sources.append(Path("dreamcast/graphics/battle_sea_pass.c"))

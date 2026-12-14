@@ -3,7 +3,7 @@
 
 /* Callbacks use the archive selector. C cards retain their numeric IDs;
  * M000 must not alias C000 (or the frame's zero/no-owner sentinel). */
-enum { DOTR_EFFECT_M000 = 2u << 16 };
+enum { DOTR_EFFECT_B096 = (1u << 16) | 96u, DOTR_EFFECT_M000 = 2u << 16 };
 
 /* Native renderers must select the matching typed fixed-member packages
  * and hold their sampled assets.

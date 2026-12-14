@@ -980,6 +980,9 @@ static inline void b010_01E04D20_tag(Pk_b010_01E04D20 *p, s32 size, s32 flags, u
 #pragma optimization_level 2
 
 static s32 func_01E02820_b843(Part_b010_01E04D20 *arg0, s32 id, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_POOL
+#include "dreamcast/battle_pool_step.inc"
+#else
     extern void func_001020B0(void *, s32, u32);
     DOTR_PS2_IMPORT(extern void func_00101D20(void *prim, void *rect, void *texture);)
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
@@ -1107,6 +1110,7 @@ static s32 func_01E02820_b843(Part_b010_01E04D20 *arg0, s32 id, s32 n) {
         func_002075F0((void *)&pk, id, (u32)(zf));
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 

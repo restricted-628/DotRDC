@@ -700,6 +700,9 @@ static unsigned capture_selector(const Entry_001F40D0 *entry) {
 
 static unsigned practice_capture_family(unsigned card) {
     switch (card) {
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+        case DOTR_EFFECT_B096: return card;
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
         case 501: case 502: return card;
 #endif
@@ -769,6 +772,10 @@ static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
                               enum effect_capture_route route) {
     if (entry->kind != 1 && entry->kind != 2)
         return 0;
+#if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DREAMCAST_BATTLE_POOL)
+    if (route == CAPTURE_PRACTICE && entry->source == 1 && entry->target == 96)
+        return dotr_shared_matches(slot, 1, 96) ? 0 : -ESTALE;
+#endif
 #if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DREAMCAST_PRACTICE_MARKERS)
     if (route == CAPTURE_PRACTICE && entry->source == 2 && entry->target == 0)
         return dotr_shared_matches(slot, 2, 0) ? 0 : -ESTALE;

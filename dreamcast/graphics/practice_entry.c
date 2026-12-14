@@ -41,6 +41,9 @@
 #include "practice_c513.h"
 #endif
 #include "dreamcast/campaign_effect_draw.h"
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+#include "battle_pool.h"
+#endif
 #endif
 
 #include <dc/cdrom.h>
@@ -307,6 +310,16 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         return -ENOTSUP;
 #endif
     int status;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    if(card == DOTR_EFFECT_B096) {
+        status = dotr_battle_pool_begin(frame->span, frame->x, frame->y);
+        if(!status) {
+            frame->active_card = frame->single_card = card;
+            frame->slot = slot;
+        }
+        return status;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_SEALS
     if(card==518 || card==533) {
         status=dotr_seal_begin(&frame->capture.seal,frame->span,&room.seal,card,frame->x,frame->y);
@@ -478,6 +491,10 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         invoke_status = -ESTALE;
     card = frame->active_card;
     frame->active_card = 0;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    if(card == DOTR_EFFECT_B096)
+        return dotr_battle_pool_finish(invoke_status);
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_SEALS
     if(card==518 || card==533) {
         int status=dotr_seal_finish(&frame->capture.seal,invoke_status);

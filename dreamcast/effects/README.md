@@ -24,6 +24,16 @@ All members use the same 56 KiB execution reservation; their logical work
 and verified package loans are separate. A successful link verifies imports
 and layout, not gameplay rendering, DMA retirement or physical timing.
 
+## Overlay draw coverage
+
+Run `python3 dreamcast/effects/render_source_progress.py` to count whole
+draw paths. A shared helper alone does not qualify a member. The selected
+profile uses the model marker for M000 and the particle pool for B096.
+The other 48 users of the same particle step still have separate draw work;
+do not select the pool switch globally. B096 needs the cooked BATPOOL.PVR
+in UI with the pinned digest in battle_pool.c. Rebuild the import list and
+resident together after selecting either member.
+
 ## Practice clash capture
 
 Select the private effect assets with `compile_c.py --practice-effect-assets

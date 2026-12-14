@@ -9,6 +9,7 @@ import sys
 
 NAME = "practice-effects-v1"
 RESIDENT_FLAGS = (
+    "-DDOTR_DREAMCAST_BATTLE_POOL",
     "-DDOTR_DREAMCAST_PRACTICE_CLASH",
     "-DDOTR_DREAMCAST_PRACTICE_MARKERS",
     "-DDOTR_DREAMCAST_PRACTICE_AFTERIMAGES",
@@ -22,11 +23,13 @@ RESIDENT_FLAGS = (
     *("-DDOTR_DREAMCAST_PRACTICE_C" + card for card in ("500", "513", "514", "557", "601", "603", "612", "613")),
 )
 GRAPHICS = (
+    "battle_pool",
     "practice_seal", "practice_homing", "practice_c500", "practice_c500_flash", "practice_c500_strip", "practice_c500_tail",
     "practice_field_glow", "practice_c513", "practice_c557", "practice_c604_numeral", "practice_c605_flakes",
     "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_flame",
 )
 MEMBER_FLAGS = {
+    "b096": ("",),
     "m000": ("",),
     "c518": ("",), "c533": ("",),
     "c509": ("",), "c547": ("",),
@@ -121,6 +124,8 @@ def lesson_header(root, dest, source, *, iso=False):
 
 
 def member_flags(member):
+    if member == "b096":
+        return ["-DDOTR_BATTLE_NATIVE_POOL"]
     prefix = f"-DDOTR_{member.upper()}_NATIVE"
     return [prefix + (f"_{variant}" if variant else "") for variant in MEMBER_FLAGS[member]]
 
@@ -136,6 +141,12 @@ def validate_projection_workspace(member, source):
 
 def validate_imports(rows):
     selected = {row["member"]: {item["name"] for item in row["imports"]} for row in rows}
+    pool = selected.get("b096", set())
+    if "_dotr_battle_particle_record" not in pool or pool & {
+        "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe", "_SzText_LoadRequest",
+        "_ShFx_SetTexFT4", "_ExAssignTexture", "_ExAssignClamp", "_ExAssignAlpha",
+    }:
+        raise ValueError("B096 requires the retained battle pool")
     for member, names in selected.items():
         if "_dotr_effect_scratchpad" in names:
             raise ValueError(f"rebuild overlay against its bounded projection workspace: {member}")

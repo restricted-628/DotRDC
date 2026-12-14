@@ -77,6 +77,9 @@ static inline void b010_01E04D20_tag(Pk_b010_01E04D20 *p, s32 size, s32 flags, u
 #pragma optimization_level 2
 
 static s32 func_01E00080_b096(Part_b010_01E04D20 *arg0, s32 id, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_POOL
+#include "dreamcast/battle_pool_step.inc"
+#else
     extern void func_001020B0(void *, s32, u32);
     DOTR_PS2_IMPORT(extern void func_00101D20(void *prim, void *rect, void *texture);)
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
@@ -204,6 +207,7 @@ static s32 func_01E00080_b096(Part_b010_01E04D20 *arg0, s32 id, s32 n) {
         func_002075F0((void *)&pk, id, (u32)(zf));
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -274,7 +278,11 @@ static s32 func_01E00AA0_b096(Scene_b096_01E00AA0 *g, s32 code) {
     s32 k;
     f32 s;
 
+#ifdef DOTR_BATTLE_NATIVE_POOL
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code == -3 || code == -2) {
         return 8;
     }
@@ -283,10 +291,12 @@ static s32 func_01E00AA0_b096(Scene_b096_01E00AA0 *g, s32 code) {
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         func_001F6160(g->unitA, g->cam);
+#ifndef DOTR_BATTLE_NATIVE_POOL
         func_00202BF0(4, 0xF);
         for (i = 0; i < 2; i++) {
             func_00202BF0(5, i);
         }
+#endif
         g->m[0] = func_001F5560(g->unitA, 0xD, 1);
         g->m[1] = func_001F5560(g->unitA, 0x10, 0);
         g->m[2] = func_001F5560(g->unitA, 0xC, 0);
