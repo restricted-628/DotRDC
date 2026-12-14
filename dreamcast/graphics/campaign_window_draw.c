@@ -33,7 +33,11 @@ static unsigned weight(unsigned value) {
     return (value * 255u + 64u) >> 7;
 }
 
-static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float offset_x) {
+static unsigned modulation(unsigned channel) {
+    return channel >= 128 ? 255 : weight(channel);
+}
+
+static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float offset_x, bool map) {
     window_writer_t *writer = user;
     const dotr_campaign_ui_corner_t *corner = quad->corners;
     if (corner[3].x + offset_x <= 0 || corner[0].x + offset_x >= 640 || corner[3].y <= 0 || corner[0].y >= 448 ||
@@ -52,15 +56,15 @@ static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float of
         return -ENOSPC;
     for (unsigned i = 0; i < 4; ++i) {
         const dotr_campaign_ui_corner_t c = corner[i];
-        /* Authored window texture pieces use unity modulation. Solid RGB
-         * is a direct GS color, with only alpha in the 0..128 range. */
+        /* Map sprites can carry a tint. Solid RGB is direct color, not
+         * a modulation weight. Other bound window textures are neutral. */
         const uint32_t rgb = solid ? (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b :
-                             0xffffffu;
+            map ? modulation(c.r) << 16 | modulation(c.g) << 8 | modulation(c.b) : 0xffffffu;
         vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = c.x + offset_x, .y = c.y + 16, .z = (quad->depth + 1) * 0x1p-24f,
             .u = c.u * 0x1p-12f, .v = c.v * 0x1p-12f,
-            .argb = weight(c.a) << 24 | rgb,
+            .argb = modulation(c.a) << 24 | rgb,
         };
     }
     unsigned char *destination = (unsigned char *)buffer->packets + buffer->bytes;
@@ -73,7 +77,22 @@ static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float of
 }
 
 static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
-    return emit_offset(user, quad, 0.0f);
+    return emit_offset(user, quad, 0.0f, false);
+}
+
+int dotr_campaign_map_quad_append(dotr_map_quad_writer_t *writer, const dotr_campaign_ui_quad_t *quad) {
+    if(!writer || !writer->materials || !writer->ordered || !quad) return -EINVAL;
+    dotr_field_packet_buffer_t *span = writer->ordered;
+    if(!span->packets || span->bytes > span->capacity || (((uintptr_t)span->packets | span->bytes)&31))
+        return -EINVAL;
+    const bool adjacent = span->bytes && span->bytes == writer->last_end;
+    window_writer_t next = {writer->materials, *span, adjacent ? writer->last : UINT32_MAX};
+    int rc = emit_offset(&next, quad, 0, true);
+    if(!rc && next.buffer.bytes != span->bytes) {
+        writer->last = next.last;
+        writer->last_end = span->bytes = next.buffer.bytes;
+    }
+    return rc;
 }
 
 int dotr_campaign_window_append(const dotr_campaign_window_materials_t *materials,
@@ -324,7 +343,7 @@ static int starter_window_caption(starter_writer_t *writer, unsigned index, int 
                 .r = 128, .g = 128, .b = 128, .a = 128,
             };
         }
-        const int status = emit_offset(&writer->window, &quad, glyph->offset_x * 0x1p-4f);
+        const int status = emit_offset(&writer->window, &quad, glyph->offset_x * 0x1p-4f, false);
         if(status < 0)
             return status;
     }

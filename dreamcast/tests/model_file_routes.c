@@ -27,11 +27,11 @@ void SzMem_Free(s32 p) { (void)p; CHECK(0); }
 int dotr_practice_mode_active(void) { return practice; }
 static bool campaign;
 bool dotr_campaign_leader_active(void) { return campaign; }
-bool dotr_practice_actor_game_owns(int slot) { CHECK(slot==30); return owned; }
+bool dotr_practice_actor_game_owns(int slot) { CHECK(slot==30 || (campaign && slot==31)); return owned; }
 static int actor_status=-EAGAIN;
 int dotr_practice_actor_game_status(int slot) { CHECK(slot==30 || slot==22); return actor_status; }
 int dotr_practice_actor_game_claim(int slot,int kind,int xax,int physical) {
-    ++claims; CHECK(slot==30 && kind==5 && xax==737 && physical==671); return claim;
+    ++claims; CHECK((slot==30 || (campaign && slot==31)) && kind==5 && xax==737 && physical==671); return claim;
 }
 s32 test_free_model(s32 slot) { CHECK(slot==30); return 1; }
 void test_no_bind(void) { CHECK(0); }
@@ -73,6 +73,11 @@ int main(void) {
         CHECK(SzModel_Load(30,k,n,1)==mapped && requests==mapped);
     }
     campaign=true; claim=0; expect(NULL,0,0);
+    modelSlots[31]=(void *)storage;
+    CHECK(SzModel_Load(31,5,737,1) && !requests && claims==1);
+    claim=-ENODATA;
+    CHECK(!SzModel_Load(31,-1,737,1) && !requests && claims==2);
+    claims=claim=0;
     CHECK(SzModel_Load(30,5,737,1) && !requests && claims==1);
     claim=-EIO;
     CHECK(!SzModel_Load(30,-1,737,1) && !requests && claims==2);

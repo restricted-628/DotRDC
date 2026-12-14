@@ -277,17 +277,20 @@ static void ordinary_duels(void) {
     SzGame_ModeAct();
     CHECK(custom_polls==2 && ((g[0x22c]>>4)&3)==2);
 
+    const int tracks[22]={[0]=7,[1]=10,[19]=11,[20]=12,[21]=44};
     for (rose=0;rose<2;++rose) {
-        deck();
-        g[0x1f2]=g[0x21f]=11;
-        board_map=SelectedBattleArena=12;
-        campaignState=rose;
-        expected_music=rose ? 9 : 8;
-        Taku_Camp_Set_Go_Duel();
-        CHECK(SzGame_GetMenuNum(3+rose)==1100 && SzGame_GetMenuNum(4-rose)==1012);
-        board_transition(0,0);
-        CHECK(SzDuel_GetPlayer(rose)==100 && SzDuel_GetPlayer(1-rose)==12);
-        CHECK(!dotr_first_practice_leave());
+        for (int arena=0;arena<22;++arena) {
+            deck();
+            g[0x1f2]=g[0x21f]=11;
+            board_map=SelectedBattleArena=arena;
+            campaignState=rose;
+            expected_music=tracks[arena] ? tracks[arena] : (rose ? 9 : 8);
+            Taku_Camp_Set_Go_Duel();
+            CHECK(SzGame_GetMenuNum(3+rose)==1100 && SzGame_GetMenuNum(4-rose)==1000+arena);
+            board_transition(0,0);
+            CHECK(SzDuel_GetPlayer(rose)==100 && SzDuel_GetPlayer(1-rose)==arena);
+            CHECK(!dotr_first_practice_leave());
+        }
     }
     ordinary=rose=board_map=0;
     expected_music=7;

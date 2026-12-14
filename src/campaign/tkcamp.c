@@ -18,6 +18,8 @@ static int cloudPairStartError;
 #include "dreamcast/campaign_draw.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
 #include "dreamcast/campaign_map_mode.h"
+#include "dreamcast/practice_actor_game_bridge.h"
+#include "map_panel.h"
 #endif
 #include "dreamcast/campaign_name.h"
 #include "dreamcast/campaign_name_chrome.h"
@@ -692,6 +694,85 @@ void Taku_Screen_Init(void) {
     campaignWork.cursorX = 0x140;
     campaignWork.cursorY = 0xBE;
 }
+
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+static int map_opponent(MapPanel *p) {
+    extern s16 teki_a_seru[];
+    extern Vec4f D_0029A7B0, D_0029A7C0;
+    CampaignWork *w = &campaignWork;
+    const int x = w->unk5440 * -640 / 100, y = w->windowOpen - 256;
+    if(w->unk5488) {
+        panel_gradient(p, teki_a_seru, x, y, 0, 0);
+        if(p->error) return p->error;
+        w->unk5488 = 0;
+    }
+    if(w->unk5406 == 1 && !SzModel_IsModelLoading(31)) {
+        const int leader = SzData_GetLeader(1, 0);
+        const int xax = SzDuel_New2Xax(leader);
+        /* Retire even a warm previous opponent before rebinding. Its
+         * outstanding render leases keep the old generation alive. */
+        if(!SzModel_Preset(31, 5, xax)) return -EBUSY;
+        SzModel_SetPos(31, &D_0029A7B0);
+        SzModel_SetRot(31, &D_0029A7C0);
+        if(!SzModel_Load(31, -1, xax, 1)) return -ENODATA;
+        w->leaderCard = leader;
+        w->unk5406 = 2;
+        w->unk543A = 0;
+    }
+    if(w->unk5406 != 2 || !SzModel_IsModelStandby(31)) return 0;
+    int rc = dotr_practice_actor_game_status(31);
+    if(rc) return rc;
+    w->unk543A = w->unk543A < 120 ? w->unk543A + 8 : 128;
+    const dotr_map_opponent_t opponent = {
+        .x=teki_a_seru[0]+x, .y=teki_a_seru[1]+y,
+        .width=teki_a_seru[2]-teki_a_seru[0], .height=teki_a_seru[5]-teki_a_seru[1],
+        .distance=SzDuel_GetCamDist(w->leaderCard), .alpha=w->unk543A, .leader=w->leaderCard
+    };
+    SzModel_SetDrawFlag(31, 1);
+    rc = p->ui->opponent(p->ui->quads.user, &opponent);
+    if(!rc) SzModel_Motion(31);
+    SzModel_SetDrawFlag(31, 0);
+    return rc;
+}
+
+int dotr_campaign_map_after(const dotr_campaign_map_ui_t *ui) {
+    extern u8 te_data[], D_002964C6[], D_002964EC[];
+    CampaignWork *w = &campaignWork;
+    const u8 *state = (const u8 *)&campaignState;
+    if(campaignMoveDone) return 0;
+    if(!ui || !ui->quads.emit || !ui->width || !ui->button || !ui->text ||
+       !ui->event || !ui->dialogue || !ui->opponent || !ui->reward) return -EINVAL;
+    if(!dotr_campaign_leader_active()) return -ENODEV;
+    if(state[0] > 1 || state[0xc6] >= 22)
+        return -ERANGE;
+    const int angle = (w->unk5478 >> 2) - 512;
+    MapPanel p = {.ui=ui};
+    void *user = ui->quads.user;
+    Taku_Camp_SYS_ICON(&p);
+    if(!w->unk5374 && w->unk5481 && !SzEffect_IsUse2(-1,-1) && w->routesIdle && !w->placesReached) {
+        panel_hand(&p, w->unk0004 ? D_002964C6 : te_data, w->cursorX, w->cursorY);
+        if(w->unk0004 > 1) panel_hand(&p, D_002964EC, w->cursorX, w->cursorY);
+    }
+    if(p.error) return p.error;
+    const int event = D_00299E10_b.ticks;
+    if(event >= 0x2710) {
+        int rc = ui->event(user, event);
+        if(rc) return rc;
+    }
+    Taku_Camp_ST_WINDOW((s32)&p);
+    if(!p.error) Taku_Camp_ENEMY_WINDOW((s32)&p);
+    if(!p.error) Taku_Camp_TERRAIN_WINDOW((s32)&p);
+    if(!p.error && w->iconUnderCursor == 3) Taku_Camp_Help_Window((s32)&p);
+    if(p.error) return p.error;
+    dotr_campaign_cinema_bar_t bars[2] = {0};
+    dotr_campaign_cinema_capture(bars);
+    int rc = ui->dialogue(user, bars);
+    if(!rc && w->windowOpen) rc = map_opponent(&p);
+    if(!rc && w->unk5472) rc = ui->reward(user, state[0]^1, angle, w->unk5474);
+    if(!rc) w->unk5481 = 0;
+    return rc;
+}
+#endif
 
 #if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
 /* Draws the campaign map's 3D layer: the map, the clouds, the stone. */

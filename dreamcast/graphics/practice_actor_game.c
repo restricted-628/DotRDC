@@ -60,7 +60,7 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     const unsigned i = dotr_practice_actor_index(slot);
     if(!board.medium || i == DOTR_PRACTICE_ACTOR_COUNT || kind != (i < DOTR_PRACTICE_LEADER_COUNT ? 5 : 4))
         return -ENOENT;
-    if(dotr_campaign_leader_active() && i != 0)
+    if(dotr_campaign_leader_active() && i >= DOTR_PRACTICE_LEADER_COUNT)
         return -ENOENT;
     if(board.failure)
         return board.failure;
@@ -200,6 +200,10 @@ int dotr_practice_actor_game_service(uint32_t medium) {
      * mesh loans before staging it so the replacement fits the same pool. */
     if(result < 0)
         return result;
+    /* The rival is booked by the challenge window after map readiness.
+     * It must not gate initial entry or be mistaken for a board unit. */
+    if(dotr_campaign_leader_active())
+        return advance(medium, 1, DOTR_PRACTICE_LEADER_COUNT, false);
     return advance(medium, DOTR_PRACTICE_LEADER_COUNT, DOTR_PRACTICE_ACTOR_COUNT, false);
 }
 

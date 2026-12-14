@@ -4,6 +4,7 @@
 #include "practice_actor_frame.h"
 #include "practice_selection_tint.h"
 #include "dreamcast/campaign_map_mode.h"
+#include "dreamcast/campaign_map_ui.h"
 
 typedef struct {
     pvr_txr_surface_t target;
@@ -32,11 +33,12 @@ int dotr_campaign_map_arm(unsigned bank, uint32_t medium, dotr_model_verify_t ve
 int dotr_campaign_map_close(void);
 
 /* Start with a zeroed bank. Supply empty scene/sorted spans, disjoint
- * coverage and dedicated color scratch. Capture once after mode readiness;
+ * coverage and dedicated color scratch. The UI sink uses its own ordered
+ * span, not the map or crop prefixes. Capture once after mode readiness;
  * retry only finish while the offscreen render is pending. */
 int dotr_campaign_map_capture(dotr_campaign_map_frame_t *frame, uint32_t medium,
     dotr_practice_model_work_t *work, const dotr_field_packet_buffer_t coverage[2],
-    void *color, size_t capacity);
+    void *color, size_t capacity, const dotr_campaign_map_ui_t *ui);
 int dotr_campaign_map_finish(dotr_campaign_map_frame_t *frame, const pvr_render_ticket_t *previous);
 int dotr_campaign_map_activate(const dotr_campaign_map_frame_t *frame);
 /* Also retire a failed capture. Wait for all replays and the last sampling

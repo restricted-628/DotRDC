@@ -1,0 +1,13 @@
+#undef Taku_Window_Set
+#undef Taku_Obj_Set
+#undef Taku_FT4_Set
+#undef Taku_G4_Set
+#undef Taku_G4_Set2
+#undef SzDuel_DrawWindow_FontDigit_Pipe
+#undef SzDuel_DrawWindow_Font_Pipe
+#undef SzMsg_LoadFont_Pipe
+#undef RhText_SetTextureFlush
+#undef SzMsg_GetInfo
+#undef SzMsg_DrawRatioX_Pipe
+#undef SzMsg_Free
+#undef Taku_Text_Set

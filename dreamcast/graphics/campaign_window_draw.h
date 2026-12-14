@@ -17,6 +17,17 @@ typedef struct {
 
 int dotr_campaign_window_bind(dotr_campaign_window_materials_t *materials,
                               const dotr_duel_window_view_t *windows);
+
+/* One zero-initialized writer per capture. Other map layers append to the
+ * same ordered buffer; a changed byte count breaks material reuse. */
+typedef struct {
+    const dotr_campaign_window_materials_t *materials;
+    dotr_field_packet_buffer_t *ordered;
+    size_t last_end;
+    unsigned last;
+} dotr_map_quad_writer_t;
+
+int dotr_campaign_map_quad_append(dotr_map_quad_writer_t *writer, const dotr_campaign_ui_quad_t *quad);
 /* Same scoped render lease as the underlying window view. The span is
  * published only after all authored parts fit the ordered list. */
 int dotr_campaign_window_append(const dotr_campaign_window_materials_t *materials,

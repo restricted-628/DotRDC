@@ -578,7 +578,11 @@ void dotr_campaign_cinema_capture(dotr_campaign_cinema_bar_t bars[2]) {
 }
 #endif
 #undef DOTR_SINEMA_C0
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#define DOTR_MAP_PANELS
+#include "map_panel_begin.h"
+#endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST) || defined(DOTR_MAP_PANELS)
 #undef DOTR_SINEMA_C1
 #undef DOTR_SINEMA_C2
 
@@ -610,7 +614,11 @@ struct DotrStWindowBoard {
     char unknown_42[132];
     signed char kind;           
 };
+#ifdef DOTR_MAP_PANELS
+#define D_00299E10_b (*(struct DotrStWindowBoard *)(void *)&campaignState)
+#else
 extern struct DotrStWindowBoard D_00299E10_b;
+#endif
 extern struct DotrStWindowRec campaignPlaces[]; /* original: model_data */
 extern struct DotrStWindowWindow campaignPlayerWindow[]; /* original: camp_window_My_data */
 extern struct DotrStWindowItem roseSprites[]; /* original: tex_bara_data */
@@ -908,4 +916,7 @@ void *Taku_Camp_SYS_ICON(void *packet) {
     }
     return packet;
 }
+#endif
+#ifdef DOTR_MAP_PANELS
+#include "map_panel_end.h"
 #endif

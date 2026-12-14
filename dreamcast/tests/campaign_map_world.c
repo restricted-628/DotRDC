@@ -1,4 +1,4 @@
-/* Real map and single-actor ownership, controlled data and PVR endpoints. */
+/* Real map and leader ownership, controlled data and PVR endpoints. */
 #include "campaign_map_world.h"
 #include "campaign_map_fade.h"
 #include <errno.h>
@@ -9,7 +9,16 @@ volatile unsigned checks, failures, first;
 #define CHECK(x) do { ++checks; if(!(x)) { if(!first) first=__LINE__; ++failures; } } while(0)
 static unsigned busy, published, held, draws, ticks, submitted, completed, actor_ready;
 static int reserve, draw_error;
-static _Alignas(32) char storage[256];
+static _Alignas(32) char storage[3][256];
+static dotr_practice_actor_slot_t *pinned;
+static unsigned opponent, prepares;
+static const dotr_campaign_map_ui_t ui;
+static unsigned after;
+int dotr_campaign_map_after(const dotr_campaign_map_ui_t *input) {
+    CHECK(input==&ui && held && ticks);
+    ++after;
+    return 0;
+}
 static dotr_practice_model_work_t work;
 static dotr_practice_draw_view_t *camera;
 static unsigned mixed, renders, allocations, passes, runs, palette_calls, wrong_ticket;
@@ -101,11 +110,21 @@ void pvr_poly_compile(pvr_poly_hdr_t *hdr,const pvr_poly_cxt_t *c) {
 }
 
 void *malloc(size_t bytes) {
-    CHECK(!busy && bytes<=sizeof storage);
-    busy=1;
-    return storage;
+    CHECK(busy<7 && bytes<=sizeof storage[0]);
+    for(int i=0;i<3;i++) if(!(busy&(1u<<i))) {
+        busy|=1u<<i;
+        return storage[i];
+    }
+    return NULL;
 }
-void free(void *p) { CHECK(busy && p==storage); busy=0; }
+void free(void *p) {
+    for(int i=0;i<3;i++) if(p==storage[i]) {
+        CHECK(busy&(1u<<i));
+        busy&=~(1u<<i);
+        return;
+    }
+    CHECK(0);
+}
 static int verify(const void *p,size_t n,const uint8_t hash[32]) {
     (void)p; (void)n; (void)hash;
     return 0;
@@ -116,7 +135,7 @@ void pvr_poly_cxt_col(pvr_poly_cxt_t *base,pvr_list_t list) {
 }
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *slot,unsigned index,unsigned kind,
     unsigned xax,unsigned physical,uint32_t medium,dotr_model_verify_t hash) {
-    CHECK(slot && index==30 && kind==5 && xax==737 && physical==671 && medium==8 && hash==verify);
+    CHECK(slot && (index==30 || index==31) && kind==5 && xax==737 && physical==671 && medium==8 && hash==verify);
     return 0;
 }
 const dotr_practice_palette_t *dotr_practice_actor_select_palette(
@@ -129,6 +148,7 @@ const dotr_practice_palette_t *dotr_practice_actor_select_palette(
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *slot,uint32_t medium,
     const pvr_poly_cxt_t *base,const dotr_practice_palette_t *palette) {
     CHECK(slot && medium==8 && base->depth.comparison==PVR_DEPTHCMP_GEQUAL);
+    ++prepares;
     CHECK(palette && !palette->hud && !palette->count && palette->pairs && palette->pair_count);
     return actor_ready ? 0 : -EAGAIN;
 }
@@ -159,13 +179,18 @@ int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *s,uint32_t leas
 int dotr_szmodel_publish_practice_actor(int slot,unsigned xax,const dotr_model_node_sphere_t *root,
     const uint32_t frames[8]) {
     (void)root;
-    CHECK(slot==30 && xax==737 && frames[0]==12 && !published);
-    published=1;
+    CHECK((slot==30 || slot==31) && xax==737 && frames[0]==12);
+    if(slot==30) { CHECK(!published); published=1; }
+    else { CHECK(!opponent); opponent=1; }
     return 1;
 }
-void dotr_szmodel_retire_practice_actor(int slot) { CHECK(slot==30 && published); published=0; }
+void dotr_szmodel_retire_practice_actor(int slot) {
+    if(slot==30) { CHECK(published); published=0; }
+    else { CHECK(slot==31 && opponent); opponent=0; }
+}
 int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *s) {
-    CHECK(s && !held && !published);
+    if(s==pinned) return -EAGAIN;
+    CHECK(s && ((void *)s!=storage[0] || (!held && !published)));
     return 0;
 }
 
@@ -279,7 +304,7 @@ static void crop_checks(dotr_campaign_map_frame_t *f) {
         f->scene.cutout=(dotr_field_packet_buffer_t){packets[1],sizeof packets[1],0};
         f->scene.ordered=(dotr_field_packet_buffer_t){packets[2],sizeof packets[2],0};
         f->sorted=(dotr_field_packet_buffer_t){packets[3],sizeof packets[3],0};
-        CHECK(!dotr_campaign_map_capture(f,8,&work,coverage,NULL,0));
+        CHECK(!dotr_campaign_map_capture(f,8,&work,coverage,NULL,0,&ui));
         CHECK(f->crop.x==100 && f->crop.y==66 && allocations==1);
         CHECK(dotr_campaign_map_finish(f,&previous)==-EAGAIN);
         CHECK(dotr_campaign_map_retire(f)==-EAGAIN && held && allocations==1);
@@ -337,7 +362,7 @@ int main(void) {
     CHECK(!dotr_campaign_map_arm(2,8,verify));
     CHECK(dotr_campaign_map_arm(2,8,verify)==-EBUSY);
     CHECK(dotr_campaign_leader_active() && !dotr_practice_actor_game_palette());
-    CHECK(dotr_practice_actor_game_claim(31,5,737,671)==-ENOENT);
+    CHECK(dotr_practice_actor_game_claim(31,4,737,671)==-ENOENT);
     CHECK(dotr_practice_actor_game_claim(20,4,737,671)==-ENOENT);
     CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
     reserve=-EAGAIN;
@@ -347,26 +372,40 @@ int main(void) {
     actor_ready=1;
     CHECK(!dotr_campaign_map_poll() && published);
     CHECK(dotr_practice_actor_game_claim(30,5,737,671)==DOTR_ACTOR_SLOT_WARM);
-    CHECK(dotr_campaign_map_capture(&f,9,&work,coverage,color,32)==-ESTALE && !ticks);
+    CHECK(dotr_campaign_map_capture(&f,9,&work,coverage,color,32,&ui)==-ESTALE && !ticks);
     draw_error=-EIO;
-    CHECK(dotr_campaign_map_capture(&f,8,&work,coverage,color,32)==-EIO);
+    CHECK(dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui)==-EIO);
     CHECK(dotr_campaign_map_finish(&f,NULL)==-EIO && held);
     CHECK(!dotr_campaign_map_retire(&f) && !held);
     draw_error=0;
-    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32));
-    CHECK(dotr_campaign_map_capture(&f,8,&work,coverage,color,32)==-EBUSY);
+    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui));
+    CHECK(dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui)==-EBUSY);
     CHECK(dotr_campaign_map_activate(&f)==-EAGAIN);
     CHECK(dotr_campaign_map_finish(&f,NULL)==-EAGAIN);
     CHECK(dotr_campaign_map_finish(&f,NULL)==-EAGAIN && ticks==2 && draws==2);
     completed=1;
     CHECK(!dotr_campaign_map_finish(&f,NULL) && !dotr_campaign_map_finish(&f,NULL));
     CHECK(f.scene.ordered.bytes==96 && !dotr_campaign_map_activate(&f));
+    CHECK(after==1);
     CHECK(!dotr_campaign_map_retire(&f) && !held);
     crop_checks(&f);
-    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32));
+    CHECK(!dotr_practice_actor_game_claim(31,5,737,671));
+    actor_ready=0;
+    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui) && !opponent);
+    CHECK(!dotr_campaign_map_retire(&f));
+    actor_ready=1;
+    CHECK(!dotr_practice_actor_game_service(8) && opponent);
+    pinned=dotr_practice_actor_game_draw_slot(31);
+    CHECK(pinned && !dotr_practice_actor_game_release(31) && !opponent);
+    CHECK(!dotr_practice_actor_game_claim(31,5,737,671));
+    const unsigned before=prepares;
+    CHECK(dotr_practice_actor_game_service(8)==-EAGAIN && prepares==before && busy==7);
+    pinned=NULL;
+    CHECK(!dotr_practice_actor_game_service(8) && opponent && prepares==before+1);
+    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui));
     CHECK(dotr_campaign_map_close()==-EAGAIN && held && published && busy);
     CHECK(!dotr_campaign_map_retire(&f) && !held);
-    CHECK(!dotr_campaign_map_close() && !published && !busy && !dotr_campaign_leader_active());
+    CHECK(!dotr_campaign_map_close() && !published && !opponent && !busy && !dotr_campaign_leader_active());
     pvr_poly_cxt_t base={0};
     CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
     CHECK(!dotr_practice_actor_game_claim(30,5,737,671));

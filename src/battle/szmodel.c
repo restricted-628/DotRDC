@@ -960,7 +960,8 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         const int status = dotr_practice_actor_game_status(slotIndex);
         return status == 0 || status == -EAGAIN;
     }
-    if (dotr_practice_mode_active() || (slotIndex == 30 && dotr_campaign_leader_active())) {
+    if (dotr_practice_mode_active() ||
+        ((slotIndex == 30 || slotIndex == 31) && dotr_campaign_leader_active())) {
         /* A mode-1 duel is not necessarily a retained Practice scene.
          * While the scene owns the board, its Compact plan is exclusive.
          * Never retry an unclaimed actor as a 1 MiB pack or loose RH0. */

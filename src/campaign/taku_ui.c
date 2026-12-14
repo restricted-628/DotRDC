@@ -1175,7 +1175,6 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
             WINDOW_PART(p, sprite_002195E0, &q, dx, dy);
         }
         break;
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
     case 4:
         hr = r >> 1;
         hg = g >> 1;
@@ -1249,11 +1248,16 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 q.y2 = y0 + 2;
                 q.x3 = x0 + 0x10;
                 q.y3 = y0 + 2;
+#ifdef DOTR_DREAMCAST
+                if (sink)
+                    return dotr_campaign_ui_ft4(sink, &q, (s16)dx, (s16)dy, false);
+#endif
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
                 p = (s32)func_00218020((void *)p, &q, dx, dy, 0);
+#endif
             }
         }
         break;
-#endif
     case 5:
         if (style == 2) {
             x0 = rect->x0 + 6;
@@ -1538,8 +1542,8 @@ int dotr_campaign_window_emit_depth(const dotr_campaign_ui_sink_t *sink,
     if (!sink || !sink->emit || !rect || alpha > 128 || depth > 7 ||
         x < -2048 || x > 2048 || y < -2048 || y > 2048)
         return -EINVAL;
-    /* Kind 4 uses a different four-corner UV record. */
-    if (rect->kind < 0 || rect->kind == 4 || rect->kind > 10 || style > 5)
+    if (rect->kind < 0 || rect->kind > 10 ||
+        (style > 5 && style != 10 && style != 11))
         return -ENOTSUP;
     Rect_002195E0 source = {rect->x0, rect->y0, rect->x1, rect->y1, rect->kind};
     return campaign_window_set(0, &source, style, 0, x, y, depth, 128, alpha, sink);
@@ -1553,6 +1557,7 @@ int dotr_campaign_window_emit(const dotr_campaign_ui_sink_t *sink, const dotr_ca
 int dotr_campaign_ui_object(const dotr_campaign_ui_sink_t *sink, const void *object, int dx, int dy) {
     Sprite_00217BD0 sprite = {0};
     __builtin_memcpy(&sprite, object, __builtin_offsetof(Sprite_00217BD0, index) + sizeof(sprite.index));
+    if(sprite.index >= 256) return -ERANGE;
     const Entry_00217BD0 *texture = &((const Entry_00217BD0 *)campaignSprites)[sprite.index];
     if(texture->field10 > 1)
         return -ENOTSUP;
@@ -1574,6 +1579,7 @@ int dotr_campaign_ui_ft4(const dotr_campaign_ui_sink_t *sink, const void *object
                          int dx, int dy, bool flip_v) {
     Sprite_00218020 sprite = {0};
     __builtin_memcpy(&sprite, object, __builtin_offsetof(Sprite_00218020, texture) + sizeof(sprite.texture));
+    if(sprite.texture >= 256) return -ERANGE;
     const Texture_00218020 *texture = &((const Texture_00218020 *)campaignSprites)[sprite.texture];
     if(texture->texture > 1)
         return -ENOTSUP;

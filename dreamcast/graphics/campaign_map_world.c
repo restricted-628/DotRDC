@@ -70,11 +70,15 @@ int dotr_campaign_map_close(void) {
 
 int dotr_campaign_map_capture(dotr_campaign_map_frame_t *frame, uint32_t medium,
     dotr_practice_model_work_t *work, const dotr_field_packet_buffer_t coverage[2],
-    void *color, size_t capacity) {
-    if(!frame || !work || !coverage) return -EINVAL;
+    void *color, size_t capacity, const dotr_campaign_map_ui_t *ui) {
+    if(!frame || !work || !coverage || !ui) return -EINVAL;
     if(frame->lease || frame->failure || frame->leader.captured) return -EBUSY;
     if(map.failure) return map.failure;
     if(!map.ready || map.closing || medium != map.medium) return -ESTALE;
+    /* A pending opponent never stalls the map. Continue to replace old
+     * display banks so the previous opponent's leases can actually drain. */
+    int service = dotr_practice_actor_game_service(medium);
+    if(service && service != -EAGAIN) return map.failure = service;
     dotr_practice_actor_slot_t *actors[DOTR_PRACTICE_ACTOR_COUNT] = {
         dotr_practice_actor_game_draw_slot(30)
     };
@@ -105,6 +109,9 @@ int dotr_campaign_map_capture(dotr_campaign_map_frame_t *frame, uint32_t medium,
         rc = dotr_campaign_tint_prepare_leader(&frame->fade, frame->leader.layer, color, capacity);
         if(rc < 0) return frame->failure = rc;
     }
+    rc = dotr_campaign_map_after(ui);
+    /* A partly advanced game frame cannot be retried as media I/O. */
+    if(rc) return frame->failure = rc == -EAGAIN ? -EBUSY : rc;
     return 0;
 }
 
