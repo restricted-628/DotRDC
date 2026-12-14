@@ -130,7 +130,8 @@ static int prepare_actor(unsigned i, uint32_t medium) {
     for(unsigned clip = 0; clip < DOTR_ACTOR_MOTIONS; ++clip)
         frame_counts[clip] = view->motion[clip].frames;
     const bool published = draw && dotr_szmodel_publish_practice_actor(dotr_practice_actor_slots[i],
-                                      view->plan->xax, draw->asset->root, frame_counts);
+                                      view->plan->xax, draw->asset->root, draw->asset->node_count,
+                                      draw->source.center_offset, frame_counts);
     const int released = dotr_practice_actor_slot_release(actor, lease);
     return released < 0 ? released : published ? 0 : -EIO;
 }

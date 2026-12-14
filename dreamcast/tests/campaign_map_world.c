@@ -198,8 +198,9 @@ const dotr_practice_actor_mesh_t *dotr_practice_actor_slot_mesh(
     return (const void *)slot;
 }
 const dotr_practice_model_draw_t *dotr_practice_actor_mesh_draw(const dotr_practice_actor_mesh_t *mesh) {
-    static const dotr_practice_model_asset_t asset={.slot=30};
-    static const dotr_practice_model_draw_t model={.asset=&asset};
+    static const float pivot[3]={1,2,3};
+    static const dotr_practice_model_asset_t asset={.slot=30,.node_count=7};
+    static const dotr_practice_model_draw_t model={.asset=&asset,.source.center_offset=pivot};
     CHECK(mesh);
     return &model;
 }
@@ -208,8 +209,9 @@ int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *s,uint32_t leas
     return 0;
 }
 int dotr_szmodel_publish_practice_actor(int slot,unsigned xax,const dotr_model_node_sphere_t *root,
-    const uint32_t frames[8]) {
+    size_t nodes, const float pivot[3], const uint32_t frames[8]) {
     (void)root;
+    CHECK(nodes==7 && pivot && pivot[0]==1 && pivot[1]==2 && pivot[2]==3);
     CHECK((slot==30 || slot==31) && xax==737 && frames[0]==12);
     if(slot==30) { CHECK(!published); published=1; }
     else { CHECK(!opponent); opponent=1; }

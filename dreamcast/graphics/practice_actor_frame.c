@@ -1,6 +1,7 @@
 #include "practice_actor_frame.h"
 #include "practice_actor_atlas.h"
 #include "battle_room.h"
+#include "dreamcast/practice_actor_game_bridge.h"
 
 #include <errno.h>
 #include <string.h>
@@ -145,6 +146,12 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     if(result < 0 || model.lighting.suppress_base_draw)
         return result;
 
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    /* Only the main actor draw owns effect anchors, not the sea reflection,
+     * ground shadow, map leader or a private portrait. */
+    if(!frame->map_leader && !capture->private_fog)
+        model.publish_coordinates = dotr_szmodel_actor_coordinates;
+#endif
     uint8_t views[2] = {0};
     const dotr_actor_texture_plan_t *texture = assets->plan->animation;
     if(texture || assets->sheet) {

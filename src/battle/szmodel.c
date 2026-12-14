@@ -17,6 +17,7 @@
 #include "dreamcast/title_state.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
 #include "dreamcast/practice_actor_game_bridge.h"
+#include "dreamcast/matrix_math.h"
 #include "dreamcast/practice_mode.h"
 #endif
 #define __errno dotr_newlib_errno_declaration
@@ -1571,10 +1572,16 @@ int dotr_szmodel_battle_actor_ready(int slot, unsigned card) {
 }
 
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+static float actor_pivot[DOTR_SUMMON_SLOT - 20 + 1][3];
+_Static_assert(__builtin_offsetof(struct DotrModelLoadObject, level) == 0x1fe,
+               "reference traversal count");
+
 int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
                                         const dotr_model_node_sphere_t *root,
+                                        size_t nodes, const float pivot[3],
                                         const uint32_t frame_counts[8]) {
-    if (!dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
+    if (slot < 20 || slot > DOTR_SUMMON_SLOT || !pivot || nodes < 2 || nodes > 255 ||
+        !dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
         return 0;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
     const int summon = slot == DOTR_SUMMON_SLOT && obj->kind == 6 && xax == DOTR_SUMMON_XAX;
@@ -1583,6 +1590,8 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
     if (!lSzModel_Clean(slot) || !dotr_szmodel_publish_retained_bounds(slot, root) ||
         !dotr_szmodel_set_retained_motion(slot, frame_counts))
         return 0;
+    __builtin_memcpy(actor_pivot[slot - 20], pivot, sizeof(actor_pivot[0]));
+    obj->level = (s8)nodes;
     obj->loaded_id = obj->id;
     obj->look = gSzDuel_Camera[AlternateCardIds[obj->id]] & 0x3fff;
     obj->loading = 0;
@@ -1591,11 +1600,53 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
     return 1;
 }
 
+/* Match the normal draw's GetAnyCoordinate results without rewalking the
+ * skeleton. IDs are traversal numbers, not palette joint indices. */
+int dotr_szmodel_actor_coordinates(int slot, const dotr_model_pose_t *pose,
+                                   size_t nodes, const float root_view[4]) {
+    if (slot < 20 || slot > DOTR_SUMMON_SLOT || !dotr_practice_actor_game_owns(slot))
+        return -ESTALE;
+    struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+    if (!obj || obj->index != slot || obj->loaded_id != obj->id || obj->base ||
+        nodes < 2 || nodes != (u8)obj->level || (!pose && !root_view))
+        return -ESTALE;
+    u8 *state = (u8 *)obj;
+    if (!(state[0x20c] & 0x40) || motionBlurMode)
+        return 0;
+    float inverse[16], world[4];
+    __builtin_memcpy(inverse, InvertView, sizeof(inverse));
+    dotr_transform(inverse, pose ? pose[1].position_basis + 12 : root_view, world);
+    world[3] = 1.0f;
+    __builtin_memcpy(state + 0x80, world, sizeof(world));
+    u16 *matrix = (u16 *)(state + 0x1f0);
+    *matrix &= 0x7fff;
+    unsigned node = (u8)*matrix;
+    if (pose && node && node < nodes) {
+        dotr_multiply(state + 0x40, inverse, pose[node].position_basis);
+        *matrix |= 0x8000;
+    }
+    u16 *refs = (u16 *)(state + 0x1b0);
+    for (unsigned i = 0; i < 8; ++i) {
+        refs[i] &= 0x7fff;
+        node = (u8)refs[i];
+        if (!pose || !node || node >= nodes)
+            continue;
+        dotr_transform(inverse, pose[node].position_basis + 12, world);
+        world[3] = 1.0f;
+        __builtin_memcpy(state + 0xa0 + i * 16, world, sizeof(world));
+        refs[i] |= 0x8000;
+    }
+    state[0x20c] |= 0x20;
+    return 0;
+}
+
 void dotr_szmodel_retire_practice_actor(int slot) {
     if (!dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
         return;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
     obj->index = -1;
+    obj->level = 0;
+    ((u8 *)obj)[0x20c] &= ~0x20;
     dotr_szmodel_set_retained_motion(slot, NULL);
     SzView_FreeRequest(0, 1);
     s32 *effect = (void *)((u8 *)obj + 0x1EC);
@@ -6930,6 +6981,15 @@ s32 SzModel_GetCenterOfs(s32 index, f32 *out) {
         return 0;
     }
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    if (index >= 20 && index <= DOTR_SUMMON_SLOT && dotr_practice_actor_game_owns(index)) {
+        if (!out)
+            return 0;
+        __builtin_memcpy(out, actor_pivot[index - 20], sizeof(actor_pivot[0]));
+        out[3] = 1.0f;
+        return 1;
+    }
+#endif
     if (viewer_owns(index)) {
         if (index != 29 || !out)
             return 0;

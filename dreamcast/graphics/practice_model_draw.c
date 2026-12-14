@@ -4,6 +4,7 @@
 #include "model_palette.h"
 #include "practice_meadow.h"
 #include "retained_skin.h"
+#include "dreamcast/matrix_math.h"
 
 #include <errno.h>
 #include <string.h>
@@ -448,7 +449,24 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     } else {
         status = retained_model_project(&drawable, &instance, &work->project, &plan);
     }
-    return status < 0 ? status : plan.method != DOTR_MODEL_NO_METHOD;
+    if(status < 0)
+        return status;
+    if(state->publish_coordinates) {
+        /* Motion bounds always populated a view-space pose, even if the
+         * volume was rejected. A rest pose may contain screen coordinates. */
+        const dotr_model_pose_t *pose = instance.reuse_view_pose ? work->project.pose : NULL;
+        float root[4];
+        if(!pose) {
+            const float *center = state->placement.root_center;
+            const float local[4] = {center[0], center[1], center[2], 1.0f};
+            dotr_transform(basis, local, root);
+        }
+        status = state->publish_coordinates(asset->slot, pose, asset->node_count,
+                                             pose ? NULL : root);
+        if(status < 0)
+            return status;
+    }
+    return plan.method != DOTR_MODEL_NO_METHOD;
 }
 
 int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
