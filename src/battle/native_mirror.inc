@@ -45,13 +45,12 @@ int dotr_battle_capture_mirror(dotr_battle_mirror_t *out) {
     if (!(RhGeom_InnerProduct(toward, normal) > 0)) return 0;
 
     dotr_battle_mirror_t plan = {.count=1, .slots={15}};
+    int actors[2];
+    int result = dotr_battle_actor_slots(actors);
+    if (result) return result;
     for (int side = 0; side < 2; ++side) {
-        int unit = battleStateWords[side];
-        if (unit < 0) continue;
-        const u8 *card = (const u8 *)SzDuel_GetUnit(unit >> 8, unit & 255);
-        if (!card) continue;
-        unsigned slot = card[0x46];
-        if (!SzModel_IsModelDisp(slot)) continue;
+        if (actors[side] < 0) continue;
+        unsigned slot = actors[side];
         u8 color[4];
         if (SzModel_GetRgba(slot, color) < 0) return -ESTALE;
         plan.actor_alpha[plan.count-1] = color[3];

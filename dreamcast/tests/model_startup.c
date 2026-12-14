@@ -162,6 +162,47 @@ static void viewer_bookings(void) {
     check(SzModel_Preset(29,-1,1) && SzModel_GetModelNo(29)==1);
 }
 
+static void map_bookings(void) {
+    static const dotr_model_node_sphere_t root = {.center={1,2,3},.radius=45};
+    dotr_battle_slot_t slots[DOTR_MAP_COUNT]={0};
+    u8 *last=(u8 *)modelSlots[73];
+    unsigned before=deleted;
+    merge_test=1;
+    last[0x20c]|=8;
+    check(dotr_szmodel_map_reserve(slots)==-EAGAIN && deleted==before);
+    last[0x20c]&=~8;
+    check(SzModel_Preset(30,-1,60));
+    check(!dotr_szmodel_map_reserve(slots) && SzModel_GetModelNo(30)==60);
+    check(!dotr_szmodel_map_retire(slots));
+    check(!dotr_szmodel_map_reserve(slots));
+    check(dotr_szmodel_viewer_reserve(0)==-EBUSY);
+    check(!SzModel_LoadMerge(3,4,0) && !SzModel_Preset(34,-1,999) && !SzModel_Destroy(73));
+    for(unsigned i=0;i<40;++i) {
+        int slot=DOTR_MAP_FIRST+i;
+        check(SzModel_GetModelNo(slot)==(i<DOTR_MAP_COUNT?200+i:999));
+        check(!SzModel_IsModelStandby(slot) && !(((u8 *)modelSlots[slot])[0x20c]&4));
+        if(i<DOTR_MAP_COUNT) {
+            unsigned frames=i==6?301:i==7?601:0;
+            slots[i]=(dotr_battle_slot_t){&root,200+i,frames?3:1,frames};
+        }
+    }
+    slots[31].number++;
+    check(dotr_szmodel_map_publish(slots,slots)==-EBADMSG && !SzModel_IsModelStandby(34));
+    slots[31].number--;
+    check(!dotr_szmodel_map_publish(slots,slots));
+    for(unsigned i=0;i<DOTR_MAP_COUNT;++i) {
+        int slot=DOTR_MAP_FIRST+i;
+        check(SzModel_IsModelStandby(slot) && SzModel_GetRadius(slot)==45);
+        check(SzModel_GetRefNum(slot)==slots[i].nodes);
+        check(SzModel_GetAnimFrameMax(slot,0)==(int)slots[i].frames-1);
+    }
+    check(dotr_szmodel_map_retire(&root)==-ESTALE);
+    check(!dotr_szmodel_map_retire(slots));
+    for(int i=34;i<74;++i)
+        check(!SzModel_IsModelStandby(i) && SzModel_GetModelNo(i)==999);
+    check(SzModel_Preset(30,-1,999));
+    merge_test=0;
+}
 static void battle_bookings(void) {
     extern u8 gSzDuel_StageData[];
     extern s16 gSzDuel_RingData[];
@@ -447,6 +488,7 @@ int main(void) {
 #if !defined(DOTR_MODEL_RETAIL) && !defined(DOTR_MODEL_DISC)
     viewer_bookings();
     board_bookings();
+    map_bookings();
 #endif
     for(int i=0;i<84;i++)
         check(SzModel_Destroy(i)==1 && !modelSlots[i] && !SzModel_Destroy(i));

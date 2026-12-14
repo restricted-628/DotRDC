@@ -60,12 +60,14 @@ enum {
     ORDERED_BYTES = 64 * 1024,
 #endif
     SORTED_BYTES = 112 * 1024, UI_BYTES = 32 * 1024,
-    TINT_BYTES = 256 * 1024, PREVIEW_OP_BYTES = 96 * 1024, PREVIEW_PT_BYTES = 32 * 1024,
-    ACTOR_COVERAGE_BYTES = 256 * 1024,
+    /* Physical 372: 8,462 corners + five material runs at full coverage. */
+    ACTOR_COVERAGE_BYTES = (8462 + 5) * 32,
+    TINT_BYTES = ACTOR_COVERAGE_BYTES, PREVIEW_OP_BYTES = 96 * 1024, PREVIEW_PT_BYTES = 32 * 1024,
     /* Overlays sample ordinary 32-byte TA vertices. Leave the remainder of
      * the opening's 1,052,672-byte TA layout for scene/list overhead. */
     WORLD_BYTES = OPAQUE_BYTES + CUTOUT_BYTES + ORDERED_BYTES + SORTED_BYTES + UI_BYTES,
-    MAX_MODEL_VERTICES = 7040, MAX_MODEL_NODES = 155, MAX_MODEL_JOINTS = 132,
+    MAX_MODEL_VERTICES = DOTR_WORLD_VERTICES, MAX_MODEL_NODES = DOTR_ACTOR_MAX_NODES,
+    MAX_MODEL_JOINTS = DOTR_ACTOR_MAX_JOINTS,
     MAX_MODEL_MATERIALS = 256,
 };
 
@@ -777,7 +779,7 @@ static int arm(void) {
     if(status < 0 || released < 0)
         return status < 0 ? status : released;
     const size_t math_sizes[] = {
-        MAX_MODEL_VERTICES * sizeof(retained_sample_t),
+        DOTR_BOARD_SAMPLES * sizeof(retained_sample_t),
         MAX_MODEL_MATERIALS * sizeof(dotr_model_material_t),
         2 * MAX_MODEL_NODES * sizeof(dotr_model_motion_tracks_t),
         MAX_MODEL_NODES * sizeof(dotr_model_pose_t),
@@ -798,7 +800,7 @@ static int arm(void) {
 
     uint8_t *math = room.math;
     room.model_work = (dotr_practice_model_work_t){
-        .samples = (void *)(math + offsets[0]), .sample_capacity = MAX_MODEL_VERTICES,
+        .samples = (void *)(math + offsets[0]), .sample_capacity = DOTR_BOARD_SAMPLES,
         .materials = (void *)(math + offsets[1]), .material_capacity = MAX_MODEL_MATERIALS,
         .tracks = (void *)(math + offsets[2]), .track_capacity = 2 * MAX_MODEL_NODES,
         .project = {
@@ -811,13 +813,13 @@ static int arm(void) {
     dotr_practice_frame_buffers_t scratch;
     dotr_practice_frame_buffer_t *ranges[] = {
         &scratch.lists[DOTR_WORLD_OPAQUE],
-        &scratch.lists[DOTR_WORLD_ORDERED_FIELD], &scratch.lists[DOTR_WORLD_CUTOUT],
-        &scratch.lists[DOTR_WORLD_SORTED_WORLD], &scratch.lists[DOTR_WORLD_ORDERED_UI],
-        &scratch.tint, &scratch.preview_opaque, &scratch.preview_cutout,
-        &scratch.actor_coverage[0], &scratch.actor_coverage[1],
+        &scratch.lists[DOTR_WORLD_SORTED_WORLD], &scratch.lists[DOTR_WORLD_ORDERED_FIELD],
+        &scratch.lists[DOTR_WORLD_CUTOUT], &scratch.lists[DOTR_WORLD_ORDERED_UI],
+        &scratch.preview_opaque, &scratch.preview_cutout,
+        &scratch.actor_coverage[0], &scratch.actor_coverage[1], &scratch.tint,
     };
-    const size_t sizes[] = { OPAQUE_BYTES, ORDERED_BYTES, CUTOUT_BYTES, SORTED_BYTES, UI_BYTES,
-        TINT_BYTES, PREVIEW_OP_BYTES, PREVIEW_PT_BYTES, ACTOR_COVERAGE_BYTES, ACTOR_COVERAGE_BYTES };
+    const size_t sizes[] = { OPAQUE_BYTES, SORTED_BYTES, ORDERED_BYTES, CUTOUT_BYTES, UI_BYTES,
+        PREVIEW_OP_BYTES, PREVIEW_PT_BYTES, ACTOR_COVERAGE_BYTES, ACTOR_COVERAGE_BYTES, TINT_BYTES };
     uint8_t *next = room.packets;
     for(unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
         *ranges[i] = (dotr_practice_frame_buffer_t){next, sizes[i]};
@@ -865,8 +867,19 @@ static int close_mode(void) {
     return dotr_native_world_switch(NULL);
 }
 
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+static int enter_arena(unsigned stage) {
+    return dotr_practice_world_battle_enter(stage, medium(), verify);
+}
+#endif
+
 int dotr_first_practice_enter(void) {
-    static const dotr_practice_mode_t mode = {.begin = begin, .poll = poll, .close = close_mode};
+    static const dotr_practice_mode_t mode = {
+        .begin = begin, .poll = poll, .close = close_mode,
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+        .battle_enter = enter_arena, .battle_leave = dotr_practice_world_battle_leave,
+#endif
+    };
     const int status = dotr_practice_world_select(&room.world, finish_close);
     if(status)
         return status;

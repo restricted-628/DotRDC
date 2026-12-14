@@ -6,6 +6,14 @@
 
 #include "practice_palette.inc"
 
+/* No board HUD or shared PAL8 banks on the map. Use the original direct
+ * surfaces and retain the common, authenticated animation pairs. */
+static const dotr_practice_palette_t campaign_surfaces = {
+    .pack_bytes = PRACTICE_PACK_BYTES,
+    .pairs = actor_pairs,
+    .pair_count = sizeof(actor_pairs) / sizeof(*actor_pairs),
+};
+
 const int dotr_practice_actor_slots[DOTR_PRACTICE_ACTOR_COUNT] = {
     30, 31, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
 };
@@ -37,15 +45,28 @@ int dotr_practice_actor_game_begin(uint32_t medium, dotr_model_verify_t verify, 
     return 0;
 }
 
+int dotr_campaign_leader_begin(uint32_t medium, dotr_model_verify_t verify, const pvr_poly_cxt_t *base) {
+    int rc = dotr_practice_actor_game_begin(medium, verify, base);
+    if(!rc)
+        board.palette = &campaign_surfaces;
+    return rc;
+}
+
+bool dotr_campaign_leader_active(void) {
+    return board.palette == &campaign_surfaces;
+}
+
 int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     const unsigned i = dotr_practice_actor_index(slot);
     if(!board.medium || i == DOTR_PRACTICE_ACTOR_COUNT || kind != (i < DOTR_PRACTICE_LEADER_COUNT ? 5 : 4))
+        return -ENOENT;
+    if(dotr_campaign_leader_active() && i != 0)
         return -ENOENT;
     if(board.failure)
         return board.failure;
     if(board.closing)
         return -EBUSY;
-    if(i < DOTR_PRACTICE_LEADER_COUNT && (board.active[i] || board.palette) &&
+    if(i < DOTR_PRACTICE_LEADER_COUNT && (board.active[i] || (board.palette && !dotr_campaign_leader_active())) &&
        (board.physical[i] != physical || board.leader_xax[i] != xax))
         return board.failure = -ESTALE;
     const unsigned bit = 1u << i;
@@ -135,7 +156,13 @@ static int advance(uint32_t medium, unsigned first, unsigned end, bool required)
     return 0;
 }
 
+static int collect_retiring(void);
+
 int dotr_practice_actor_game_poll(uint32_t medium) {
+    if(dotr_campaign_leader_active()) {
+        int rc = collect_retiring();
+        return rc ? rc : advance(medium, 0, 1, true);
+    }
     if(!board.palette && board.medium && !board.closing && !board.failure && medium == board.medium) {
         if(!board.active[0] || !board.active[1])
             return -EAGAIN;
@@ -148,7 +175,7 @@ int dotr_practice_actor_game_poll(uint32_t medium) {
 }
 
 const dotr_practice_palette_t *dotr_practice_actor_game_palette(void) {
-    return board.closing || board.failure ? NULL : board.palette;
+    return board.closing || board.failure || dotr_campaign_leader_active() ? NULL : board.palette;
 }
 
 static int collect_retiring(void) {

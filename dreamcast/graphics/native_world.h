@@ -122,4 +122,8 @@ int dotr_native_world_install(const dotr_native_world_renderer_t *renderer);
  * outgoing owner drains. The PVR and its fixed layout stay live. */
 int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer);
 
+/* Same-owner board/arena handoff at full black. Poll the last COMPLETE
+ * before dropping replay banks. Neither the renderer nor its assets close. */
+int dotr_native_world_drain(const dotr_native_world_renderer_t *renderer);
+
 #endif

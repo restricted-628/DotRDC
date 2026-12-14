@@ -73,11 +73,11 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
     if (method->clipped) {
         projected = project(method->view_to_screen, position);
         const float view[3] = {position.x, position.y, position.z};
-        if (dotr_model_clip_reject(&method->clip, view, projected.w))
+        if (!method->homogeneous && dotr_model_clip_reject(&method->clip, view, projected.w))
             return false;
         depth = position.z;
     }
-    if (!(projected.w > 0.0f))
+    if (!method->homogeneous && !(projected.w > 0.0f))
         return false;
 
     float world_y = 0.0f;
@@ -89,9 +89,9 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
     } else {
         fog.height_offset = fog.height_slope = 0.0f;
     }
-    float q = 1.0f / projected.w;
+    float q = method->homogeneous ? 1.0f : 1.0f / projected.w;
     const dotr_model_vertex_t result = {
-        .screen = {projected.x * q, projected.y * q, projected.z * q},
+        .screen = {projected.x * q, projected.y * q, method->homogeneous ? projected.w : projected.z * q},
         .q = q,
         .rgba = {material_channel(light.x, material, 0),
                  material_channel(light.y, material, 1),

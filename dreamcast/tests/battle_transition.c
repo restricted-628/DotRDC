@@ -3,6 +3,7 @@
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
 #include "dreamcast/practice_model_groups.h"
+#include "dreamcast/duel_unit_draw.h"
 #include <errno.h>
 
 volatile unsigned cases, failures;
@@ -43,8 +44,34 @@ s32 SzModel_Load(s32 slot, s32 kind, s32 number, s32 packed) { ++loads; return 1
 static int ready(void) { return 0; }
 static int begin(const int pair[2]) { return dotr_szmodel_prepare_practice_groups(pair); }
 static int close_board(void) { check(published < 0); ++closes; return closing; }
-static int enter(unsigned stage) { ++enters; check(stage < 10); return entering; }
-static int leave(void) { ++leaves; return leaving; }
+#ifdef DOTR_TEST_BATTLE_ROOM
+extern int room_enter_tick(unsigned stage, int wait);
+extern int room_leave_tick(int wait);
+static int with_room;
+#endif
+static int enter(unsigned stage) {
+    ++enters;
+    check(stage < 10);
+#ifdef DOTR_TEST_BATTLE_ROOM
+    if(with_room) {
+        int status = room_enter_tick(stage, entering);
+        if(!status) published = stage;
+        return status;
+    }
+#endif
+    return entering;
+}
+static int leave(void) {
+    ++leaves;
+#ifdef DOTR_TEST_BATTLE_ROOM
+    if(with_room) {
+        int status = room_leave_tick(leaving);
+        if(!status) published = -1;
+        return status;
+    }
+#endif
+    return leaving;
+}
 
 /* Real SzDuel_Act, SetupDuel and GetField. Observe the calls on each
  * side of the fade, holding the normal file wait after each transition. */
@@ -53,6 +80,35 @@ MapInfo boardSquares[7][7];
 u8 D_003181E4, Player_GameState;
 static unsigned starts, units, music, returns, results, com, locks;
 static int terrain;
+static int waiting;
+static Unit fighters[2];
+u32 D_002914E0, D_002914E8, D_002914F0;
+_Alignas(16) s32 D_00291500[4];
+u16 D_00318116;
+s64 SzGame_GetMode(s32 which) { check(which==1); return 1; }
+u8 SzEffect_GetBlackOutForMonster(void) { return 128; }
+void SzEffect_SetIntensityOnly(s32 group, f32 gain) {
+    check((group==4 || group==5) && gain==1.0f);
+}
+s32 SzDuel_GetUnit(s32 side, s32 slot) {
+    for(unsigned i=0; i<2; ++i)
+        if(fighters[i].team==side && fighters[i].slot==slot) return (s32)&fighters[i];
+    return 0;
+}
+s32 SzModel_IsModelDisp(s32 slot) { return slot==31 || slot==22; }
+static int visit(void *ctx, unsigned slot, const float pos[3], const int rot[3], uint32_t flags) {
+    unsigned *draws=ctx;
+    /* Board order is the reverse of battle side order here. Neither
+     * busy combatant should inherit the previous tile offset or facing. */
+    check(slot==(*draws ? 31 : 22) && flags==0x80fffff6u);
+    check(pos && !pos[0] && !pos[1] && !pos[2] && rot && !rot[1]);
+    ++*draws;
+    return 0;
+}
+int dotr_szmodel_battle_actor_ready(int slot, unsigned card) {
+    check((slot==31 && card==61) || (slot==22 && card==75));
+    return slot==waiting ? -EAGAIN : 0;
+}
 Vec4f *SzView_GetSP(s32 v) { return NULL; }
 s32 SzDuel_GetLP(s32 side) { return 4000; }
 u8 SzDuel_GetPlayer(s32 side) { return 100; }
@@ -88,27 +144,46 @@ void SzEffect_SetBlackOutForDuel(s32 value) {}
 void lSzDuel_LockCamera2(s32 frames, s32 x, s32 z, s32 x2, s32 z2) { ++locks; }
 
 static void duel_steps(void) {
-    static _Alignas(4) u8 unit[2][0x60], view[2][0x44];
+    static _Alignas(4) u8 view[2][0x44];
     u8 *d = duelState.b;
     d[0xd57] = 0x15; /* board running, past the leader introductions */
     for (unsigned side = 0; side < 2; ++side) {
-        *(u8 **)(d + 0x6c8 + 4 * side) = unit[side];
-        *(u8 **)(unit[side] + 4) = view[side];
+        Unit *u = fighters+side;
+        *(Unit **)(d + 0x6c8 + 4 * side) = u;
+        u->cardModel = (void *)view[side];
+        u->team = side ? 0 : 1;
+        u->slot = side ? 3 : 0;
+        u->cardNo = side ? 75 : 61;
+        u->modelId = side ? 22 : 31;
+        u->ctlGoalM = 128;
+        u->xOffsetTerrain = u->VisualRelated = 17;
+        u->modelStatusFlags.fModelBusy = 1;
     }
     unsigned before = effects;
     for (unsigned i = 0; i < 10; ++i) {
         boardSquares[0][0].field = terrain = i;
         d[0xd38] = 2;
         entering = -EAGAIN;
+        unsigned prior = enters;
+        waiting = 31;
+        SzDuel_Act();
+        waiting = 22;
+        SzDuel_Act();
+        check(enters == prior && d[0xd38] == 2 && starts == i && music == i && units == 2*i);
+        waiting = 0;
         SzDuel_Act();
         SzDuel_Act();
         check(d[0xd38] == 2 && music == i && starts == i && units == 2*i && com == 2*i);
         entering = 0;
+#ifndef DOTR_TEST_BATTLE_ROOM
         published = i;
+#endif
         SzDuel_Act();
         SzDuel_Act();
         check(d[0xd38] == 3 && music == i+1 && starts == i+1 && units == 2*i+2);
         check(battle_effects == i+1 && com == 2*i+1);
+        unsigned draws=0;
+        check(!dotr_duel_capture_units(visit,&draws) && draws==2);
         /* Combat itself is outside this control. Resume at completed fade. */
         d[0xd38] = 7;
         leaving = -EAGAIN;
@@ -116,7 +191,9 @@ static void duel_steps(void) {
         SzDuel_Act();
         check(d[0xd38] == 7 && returns == 2*i && results == 2*i && locks == i);
         leaving = 0;
+#ifndef DOTR_TEST_BATTLE_ROOM
         published = -1;
+#endif
         SzDuel_Act();
         SzDuel_Act();
         check(d[0xd38] == 8 && returns == 2*i+2 && results == 2*i+2 && locks == i+1);
@@ -137,7 +214,7 @@ int main(void) {
     check(dotr_practice_mode_install(&mode) == -EINVAL);
     mode.battle_leave = leave;
     check(dotr_practice_mode_install(&mode) == 0);
-    SzDuel_SetupDuel(1, 0, DOTR_SETUP_FIRST_PRACTICE, NULL);
+    SzDuel_SetupDuel(1, 55, DOTR_SETUP_DUEL, NULL);
     check(dotr_practice_mode_poll() == 0 && dotr_practice_mode_active());
     check(dotr_practice_battle_enter(10) == -EINVAL && !enters);
     for (unsigned i = 0; i < 10; ++i) {
@@ -159,7 +236,13 @@ int main(void) {
         check(dotr_practice_battle_leave() == -ESTALE);
         check(closes == 1 && retired == 1 && !loads && effects == 2);
     }
+#ifdef DOTR_TEST_BATTLE_ROOM
+    with_room = 1;
+#endif
     duel_steps();
+#ifdef DOTR_TEST_BATTLE_ROOM
+    with_room = 0;
+#endif
     /* Abort a partially loaded stage. Keep the board until both drains finish. */
     entering = 1;
     check(dotr_practice_battle_enter(3) == -EIO);
@@ -175,9 +258,14 @@ int main(void) {
     unsigned drained = leaves;
     closing = 0;
     check(dotr_practice_mode_close() == 0 && leaves == drained && retired == 2);
+    for (unsigned map = 0; map < 56; ++map) {
+        SzDuel_SetupDuel(1, map, DOTR_SETUP_DUEL, NULL);
+        check(dotr_practice_mode_active() && !loads && effects == map + 13);
+        check(!dotr_practice_mode_close() && retired == map + 3);
+    }
     check(!dotr_practice_mode_active() && dotr_practice_mode_install(NULL) == 0);
     SzDuel_SetupDuel(1, 0, 0, NULL);
-    check(loads == 4 && effects == 13);
+    check(loads == 4 && effects == 69);
     battle_result();
     return 0;
 }

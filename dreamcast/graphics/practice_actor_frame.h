@@ -15,17 +15,33 @@ typedef struct dotr_practice_actor_layer {
 } dotr_practice_actor_layer_t;
 
 typedef struct {
+    /* A full battle already holds its two active generations for the
+     * stage pass. Borrow those exact views; never reacquire by slot. */
+    const struct dotr_battle_frame *battle;
     dotr_practice_actor_slot_t *owner[DOTR_PRACTICE_ACTOR_COUNT];
     uint32_t lease[DOTR_PRACTICE_ACTOR_COUNT];
     dotr_practice_actor_layer_t layer[DOTR_PRACTICE_ACTOR_TINTS];
+    /* For effects that require source order rather than tile depth sorting. */
+    dotr_field_packet_buffer_t ordered;
     unsigned visited, count;
     bool captured;
+    /* Slot 30 on the campaign map only. A mixed fade is resolved after
+     * the actor has emitted all of its lists, never per triangle. */
+    bool map_leader;
+    uint8_t mixed_fade;
 } dotr_practice_actor_frame_t;
+
+/* Read immutable texture bindings under the battle's existing frame loans.
+ * Only the later authored unit draw advances the texture clock. */
+int dotr_practice_actor_reflections(const struct dotr_battle_frame *battle,
+    const dotr_practice_model_draw_t *out[2]);
 
 /* Visit the authored board draw once. Route mixed actors to their material
  * lists and keep opaque filtered shapes in their own ranges for compositing.
  * On a captured error, the caller still retires the recorded asset leases.
- * Pass disjoint ranges with zero initial coverage extents. */
+ * Pass disjoint ranges with zero initial coverage extents. Adjacent
+ * opaque/sorted/ordered/cutout storage and adjacent coverage ranges
+ * must each belong to one allocation; their splits can move. */
 int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
     dotr_practice_actor_slot_t *const actors[DOTR_PRACTICE_ACTOR_COUNT],
     uint32_t medium, const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,

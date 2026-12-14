@@ -55,6 +55,7 @@ typedef struct {
     /* The caller filled work->pose in normal view space for this instance.
      * The same pose can feed the final volume test, opaque and alpha draws. */
     bool reuse_view_pose;
+    bool homogeneous; /* Surface consumer performs clipping before division. */
 } retained_instance_t;
 
 typedef struct {

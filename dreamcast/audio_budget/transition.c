@@ -176,7 +176,7 @@ int main(void) {
     check(bgm && loading && !bank && !SzSound_PlaySE(0, 4));
     SzSound_VSync();
     check(bgm && bank);
-    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_320.SFD", 1, 1) == 0);
+    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_US.AVI", 1, 1) == 0);
     check(movie_calls == 1 && movie_overlap[0] == 6 && stop_calls == 1 &&
           !device_clears && SzSound_IsStandby() && !suspended);
 
@@ -187,12 +187,12 @@ int main(void) {
 
     queued_io = 2;
     hold_bgm = 1;
-    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_320.SFD", 1, 1) < 0);
+    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_US.AVI", 1, 1) < 0);
     check(movie_calls == 1 && bgm && stop_calls == 2 &&
           !device_clears && SzSound_IsStandby() && !suspended);
 
     hold_bgm = 0;
-    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_320.SFD", 1, 1) == 0);
+    check(SzGame_PlayMovie((u8 *)"MOVIE/OPMV_US.AVI", 1, 1) == 0);
     check(movie_calls == 2 && movie_overlap[1] == 6 && !bgm && !device_clears &&
           SzSound_IsStandby() && !suspended);
 

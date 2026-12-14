@@ -64,6 +64,11 @@ int dotr_szmodel_capture_scaled_draw(int slot, dotr_retained_draw_inputs_t *out,
 int dotr_szmodel_capture_retained_shot(int slot, dotr_retained_draw_inputs_t *out,
                                        const dotr_retained_draw_source_t *source);
 
+/* The reflected pass replaces actor intensity when alpha differs from 128.
+ * A non-null three-component intensity replaces all three slot coefficients. */
+int dotr_szmodel_capture_reflection(int slot, dotr_retained_draw_inputs_t *out,
+    const dotr_retained_draw_source_t *source, unsigned alpha, const float intensity[3]);
+
 /* Resolve a saved trail against the held model's current bounds/lighting and
  * asset clip mask at its authored draw boundary. Never install the saved
  * pose in the live slot. Retain the resolved inputs/packets and the matching

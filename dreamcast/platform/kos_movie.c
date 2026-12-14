@@ -1,6 +1,6 @@
 /* Native NTSC-U movie handoff. Prepared SFDs, not renamed PSS payloads. */
 #include <kos.h>
-#include <arch/mmu.h>
+#include <dc/mmu.h>
 #include <dc/cache.h>
 #include <dc/memory.h>
 #include <dc/sound/stream.h>

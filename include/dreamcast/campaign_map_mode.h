@@ -1,0 +1,8 @@
+#ifndef DOTR_CAMPAIGN_MAP_MODE_H
+#define DOTR_CAMPAIGN_MAP_MODE_H
+
+/* The original group 3/set 2 site, then ModeAct phase 3. Only an armed
+ * map handles the request; unselected campaigns retain the normal merge. */
+int dotr_campaign_map_request(void);
+int dotr_campaign_map_poll(void);
+#endif

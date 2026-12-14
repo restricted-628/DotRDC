@@ -24,6 +24,10 @@ typedef struct {
  * Offsets are native scene pixels, opacity uses the game's 0..128 scale. */
 int dotr_battle_capture_mirror(dotr_battle_mirror_t *out);
 
+/* Visible model slots in battle order (near, far), or -1 for a missing
+ * side. Resolve from the current units, not from the two deck leaders. */
+int dotr_battle_actor_slots(int slots[2]);
+
 typedef struct {
     dotr_stage_kind_t kind;
     unsigned slot;

@@ -6,6 +6,10 @@
 #include "practice_actor_binding.h"
 #include "dreamcast/model_draw_inputs.h"
 
+/* One shared projection workspace: the largest terrain is Labyrinth
+ * 807. Only board scenery needs expanded sample descriptors (max 1949). */
+enum { DOTR_WORLD_VERTICES = 7860, DOTR_BOARD_SAMPLES = 2048 };
+
 typedef struct {
     const dotr_practice_model_asset_t *asset;
     const dotr_model_node_sphere_t *spheres;
@@ -16,7 +20,12 @@ typedef struct {
     size_t joint_count;
     pvr_list_t list;
     bool has_cutout;
-    bool has_blend;
+    /* The reflection can reuse this binding without sampling a texture clock. */
+    bool fixed_actor_textures;
+    /* Full-visibility vertices and list-local headers, in 32-byte units. */
+    uint16_t blend_packets, opaque_packets, cutout_packets;
+    /* Immutable strip policy: animated UVs, blend operations or arena bounds. */
+    const dotr_field_mixed_t *sheet_phase;
     /* Non-NULL only for the viewer's mixed-list, four-cell atlas models. */
     const pvr_poly_hdr_t *animated_cells;
 } dotr_practice_model_draw_t;
@@ -36,6 +45,7 @@ typedef struct {
     dotr_model_point_light_t point;
     float directional[3][3];
     bool point_ready;
+    bool homogeneous;
 } dotr_practice_model_state_t;
 
 /* Reusable scene scratch. It may be shared by successive model types,

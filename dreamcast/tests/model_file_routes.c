@@ -3,6 +3,7 @@
 #include "common.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/practice_actor_game_bridge.h"
+#include "dreamcast/practice_model_groups.h"
 #include <errno.h>
 
 extern s32 modelFileOffsets[];
@@ -24,8 +25,11 @@ void *dotr_file_queue_model(const char *path,int owner,void *dst,int cap,int off
 s32 SzFile_DoRequestS(void) { CHECK(0); return 0; }
 void SzMem_Free(s32 p) { (void)p; CHECK(0); }
 int dotr_practice_mode_active(void) { return practice; }
+static bool campaign;
+bool dotr_campaign_leader_active(void) { return campaign; }
 bool dotr_practice_actor_game_owns(int slot) { CHECK(slot==30); return owned; }
-int dotr_practice_actor_game_status(int slot) { CHECK(slot==30); return -EAGAIN; }
+static int actor_status=-EAGAIN;
+int dotr_practice_actor_game_status(int slot) { CHECK(slot==30 || slot==22); return actor_status; }
 int dotr_practice_actor_game_claim(int slot,int kind,int xax,int physical) {
     ++claims; CHECK(slot==30 && kind==5 && xax==737 && physical==671); return claim;
 }
@@ -68,6 +72,12 @@ int main(void) {
         expect(mapped?"DATA/MONSTER.MRG":NULL,mapped?(int)(id<<20):0,0x100000);
         CHECK(SzModel_Load(30,k,n,1)==mapped && requests==mapped);
     }
+    campaign=true; claim=0; expect(NULL,0,0);
+    CHECK(SzModel_Load(30,5,737,1) && !requests && claims==1);
+    claim=-EIO;
+    CHECK(!SzModel_Load(30,-1,737,1) && !requests && claims==2);
+    CHECK(!SzModel_Load(30,5,737,0) && !requests && claims==2);
+    campaign=false; claims=0;
     practice=1; claim=-ENOENT; expect(NULL,0,0);
     CHECK(!SzModel_Load(30,5,737,1) && !requests && claims==1);
     CHECK(!SzModel_Load(30,1,1,1) && !requests && claims==1);
@@ -80,6 +90,28 @@ int main(void) {
     CHECK(!(storage[0x20c]&4));
     owned=1; CHECK(SzModel_Load(30,-1,-1,1) && !requests && claims==3);
     CHECK(!SzModel_Load(30,4,737,1) && !requests);
+    CHECK(dotr_szmodel_battle_actor_ready(30,671)==-EAGAIN);
+    CHECK(dotr_szmodel_battle_actor_ready(30,670)==-ESTALE);
+    CHECK(dotr_szmodel_battle_actor_ready(32,671)==-EINVAL);
+    actor_status=-EIO;
+    CHECK(dotr_szmodel_battle_actor_ready(30,671)==-EIO);
+    actor_status=0;
+    CHECK(dotr_szmodel_battle_actor_ready(30,671)==-ESTALE);
+    storage[0x1f2]=30;
+    *(u16 *)(storage+0x206)=737;
+    CHECK(!dotr_szmodel_battle_actor_ready(30,671));
+    modelSlots[22]=(void *)storage;
+    CHECK(dotr_szmodel_battle_actor_ready(22,671)==-ESTALE);
+    storage[0x1f3]=4;
+    storage[0x20c]=4;
+    CHECK(dotr_szmodel_battle_actor_ready(22,671)==-EAGAIN);
+    storage[0x20c]=0;
+    CHECK(dotr_szmodel_battle_actor_ready(22,671)==-ESTALE);
+    storage[0x1f2]=22;
+    CHECK(!dotr_szmodel_battle_actor_ready(22,671));
+    *(u16 *)(storage+0x206)=736;
+    CHECK(dotr_szmodel_battle_actor_ready(22,671)==-ESTALE);
+    modelSlots[22]=NULL;
     owned=0; practice=0;
     expect("DATA/MONSTER.MRG",671<<20,0x100000);
     CHECK(SzModel_Load(30,5,737,1) && requests==1 && claims==3);

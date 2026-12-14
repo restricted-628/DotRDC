@@ -1,6 +1,7 @@
 /* Real effect entry, slot inputs, crop, submission and ticket checks.
  * Supply one controlled mesh projection and a delayed PVR endpoint. */
 #include "battle_flare_pvr.h"
+#include "practice_actor_frame.h"
 #include <errno.h>
 #include <string.h>
 
@@ -13,7 +14,7 @@ static _Alignas(16) uint8_t slot[0x220];
 static _Alignas(32) pvr_vertex_t coverage[4], color[4];
 static _Alignas(32) uint8_t pixels[512];
 static volatile unsigned checks, failures;
-static unsigned submitted, released, clipped, completed, bad_ticket;
+static unsigned submitted, released, clipped, completed, bad_ticket, actor_pass;
 #define CHECK(c) do { ++checks; if(!(c)) ++failures; } while(0)
 
 int SzDuel_GetUnitModelID(int side, int unit) {
@@ -103,8 +104,16 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t *c, pvr_list_t list, int fmt, int w, int h,
     memset(c, 0, sizeof(*c));
 }
 void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *c) {
-    CHECK(c->depth.write == PVR_DEPTHWRITE_DISABLE && c->blend.src == PVR_BLEND_SRCALPHA &&
-          c->blend.dst == PVR_BLEND_ONE && c->txr.env == PVR_TXRENV_MODULATEALPHA);
+    if(actor_pass == 2)
+        CHECK(c->depth.write == PVR_DEPTHWRITE_ENABLE && c->depth.comparison == PVR_DEPTHCMP_GREATER &&
+              c->blend.src == PVR_BLEND_SRCALPHA && c->blend.dst == PVR_BLEND_INVSRCALPHA &&
+              c->txr.env == PVR_TXRENV_MODULATEALPHA);
+    else if(actor_pass)
+        CHECK(c->depth.write == PVR_DEPTHWRITE_ENABLE && c->blend.src == PVR_BLEND_ONE &&
+              c->blend.dst == PVR_BLEND_ZERO && c->txr.env == PVR_TXRENV_REPLACE);
+    else
+        CHECK(c->depth.write == PVR_DEPTHWRITE_DISABLE && c->blend.src == PVR_BLEND_SRCALPHA &&
+              c->blend.dst == PVR_BLEND_ONE && c->txr.env == PVR_TXRENV_MODULATEALPHA);
     memset(h, 0, sizeof(*h));
 }
 void pvr_fog_vertex_color(float r, float g, float b) { CHECK(!r && !g && !b); }
@@ -176,6 +185,49 @@ static void flare(dotr_practice_shot_source_t *src) {
     CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &again) == -ESTALE);
 }
 
+static void actor_retry(void) {
+    /* A zero post-gain alpha still takes the filtered path. Reuse the
+     * reserved output only after the offscreen render completes. */
+    dotr_practice_actor_layer_t layer = {
+        .coverage={coverage,sizeof coverage,sizeof coverage}, .depth=0xfffff6,
+        .filter={.overlay_mode=1,.overlay_raw_alpha=1,.composite_rgba={128,128,128,128}},
+    };
+    dotr_field_packet_buffer_t dst={color,sizeof color,0};
+    dotr_practice_tint_t tint={0};
+    actor_pass=1;
+    completed=0;
+    const unsigned before=submitted;
+    CHECK(dotr_practice_tint_prepare_actor(&tint,&layer,color,sizeof color)==1);
+    CHECK(dotr_practice_tint_render(&tint,NULL)==-EAGAIN);
+    CHECK(dotr_practice_tint_render(&tint,NULL)==-EAGAIN && submitted==before+1);
+    CHECK(dotr_practice_tint_append(&tint,&dst)==-EAGAIN && !dst.bytes && !color[1].x);
+    completed=1;
+    CHECK(!dotr_practice_tint_render(&tint,NULL) && submitted==before+1);
+    CHECK(!dotr_practice_tint_append(&tint,&dst) && dst.bytes==sizeof color);
+    CHECK(color[1].x==100 && color[1].y==66 && color[2].u==11/16.f && color[3].v==9/16.f);
+    CHECK(!dotr_practice_tint_retire(&tint,true));
+    actor_pass=2;
+    CHECK(dotr_campaign_tint_prepare_leader(&tint,&layer,color,sizeof color)==-ENOTSUP);
+    layer.filter.overlay_mode=0;
+    layer.filter.composite_rgba[3]=0;
+    CHECK(!dotr_campaign_tint_prepare_leader(&tint,&layer,NULL,0) && !tint.target.vram);
+    for(unsigned alpha=4;alpha<128;alpha+=4) {
+        layer.filter.composite_rgba[3]=alpha;
+        dst.bytes=0;
+        completed=0;
+        CHECK(dotr_campaign_tint_prepare_leader(&tint,&layer,color,sizeof color)==1);
+        CHECK(dotr_practice_tint_render(&tint,NULL)==-EAGAIN);
+        CHECK(dotr_practice_tint_retire(&tint,false)==-EAGAIN);
+        completed=1;
+        CHECK(!dotr_practice_tint_render(&tint,NULL));
+        CHECK(!dotr_practice_tint_append(&tint,&dst) && dst.bytes==sizeof color);
+        CHECK((color[1].argb>>24)==((alpha*255+64)>>7) && color[1].argb==color[3].argb &&
+              color[1].z==color[3].z && color[1].z>0);
+        CHECK(!dotr_practice_tint_retire(&tint,alpha==124) && !tint.fade_alpha);
+    }
+    actor_pass=0;
+}
+
 __attribute__((noinline)) int shot_result(void) { return failures != 0; }
 int main(void) {
     static dotr_practice_model_work_t work;
@@ -227,11 +279,12 @@ int main(void) {
     CHECK(!dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) && !img);
     CHECK(!dotr_practice_shot_retire(&shot, true) && released == 1);
     clipped = 0;
+    actor_retry();
     bad_ticket = 1;
     CHECK(!dotr_model_shots_begin(&sink));
     CHECK(SzEffect_ModelShotTexture2(0, 0, a, b));
     CHECK(!dotr_model_shots_end(&sink));
     CHECK(dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) == -EIO && !img);
-    CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == 1);
+    CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == 3);
     return shot_result();
 }

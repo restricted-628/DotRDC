@@ -4,6 +4,7 @@
 #include <dc/pvr_chunk_cache.h>
 #include "field_placements.h"
 #include "model_vertex.h"
+#include "practice_actor_assets.h"
 
 typedef struct {
     const pvr_chunk_model_cache_t *cache;
@@ -49,18 +50,39 @@ int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
                                    dotr_field_packet_buffer_t *opaque,
                                    dotr_field_packet_buffer_t *cutout);
 
-/* Extra per-instance state for leaders whose coverage cannot be flattened
- * into an opaque selection texture. The optional UV span is half-open. */
+/* Optional half-open strip ranges for independently animated sheets. */
 typedef struct {
-    uint32_t additive;
     size_t first, end;
     float du, dv, scale_v;
+} dotr_field_uv_range_t;
+
+typedef struct {
+    uint32_t additive;
+    dotr_field_uv_range_t sheets[4];
+    /* Only for adjacent [opaque][sorted] spans in one actor scratch block.
+     * The sorted prefix can move; consume the returned descriptors. */
+    bool borrow_opaque;
+    /* Arena display coordinates. Smaller reflection targets also fit
+     * inside this conservative rectangle. Never apply to clip-space XYZ. */
+    bool trim_display;
+    const dotr_sheet_state_t *program;
+    const pvr_poly_hdr_t *invert;
+    size_t subtract_end;
 } dotr_field_mixed_t;
 
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted);
+
+/* Under cutout pressure the board may move live prefixes within the
+ * single [opaque][sorted][ordered][cutout] allocation. Keep all four
+ * returned spans. Non-adjacent layouts retain the normal list limits. */
+int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
+    dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted,
+    dotr_field_packet_buffer_t *ordered);
 
 /* Project each source vertex once per placed instance. The owner resolves
  * the live view, pose, light/fog and matching texture generation. */

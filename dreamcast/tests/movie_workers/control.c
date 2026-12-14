@@ -9,6 +9,12 @@
 #include <kosdec/sfd_system.h>
 #include <kosdec/sfd_audio_stream.h>
 #include <kosdec/sfd_mpeg.h>
+#ifdef DOTR_SFD_CHECKED_PULL
+#include "mpeg_internal.h"
+static int checkpoints, checked, yields;
+extern __typeof__(sfd_mpeg_pull_checked) __wrap_sfd_mpeg_pull_checked;
+#define __real_kosdec_sfd_mpeg_stream_pull kosdec_sfd_mpeg_stream_pull
+#endif
 #include "dreamcast/media_executor.h"
 #include "dreamcast/movie_workers.h"
 
@@ -45,6 +51,24 @@ static struct {
     int state, result;
 } slots[2];
 static int worker = -1, calls[2], turns, use_audio, audio_error;
+#ifdef DOTR_SFD_CHECKED_PULL
+int fiber_service_yield(fiber_service_t *self) {
+    assert(!self && worker==DOTR_MEDIA_SFD && slots[1].state==2);
+    ++yields;
+    worker=DOTR_MEDIA_ADX;
+    slots[1].result=slots[1].fn(NULL,slots[1].ctx);
+    slots[1].state=3;
+    worker=DOTR_MEDIA_SFD;
+    return 0;
+}
+enum kosdec_sfd_mpeg_stream_result __real_sfd_mpeg_pull_checked(struct kosdec_sfd_mpeg_stream *s,
+        struct kosdec_sfd_mpeg_frame *f, const struct sfd_checkpoint *check) {
+    assert(worker==DOTR_MEDIA_SFD);
+    check->run(check->context);
+    check->run(check->context);
+    return kosdec_sfd_mpeg_stream_pull(s,f);
+}
+#endif
 int dotr_media_bind(struct dotr_media_executor *e, enum dotr_media_service i,
                     dotr_media_slice_t fn, void *ctx, uint32_t *gen) {
     assert(e == &ex && worker == -1);
@@ -80,11 +104,25 @@ enum kosdec_sfd_mpeg_stream_result __real_kosdec_sfd_mpeg_stream_pull(struct kos
 int __real_kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *s) {
     assert(!s && worker==DOTR_MEDIA_ADX); ++calls[1]; return audio_error;
 }
+#ifdef DOTR_SFD_CHECKED_PULL
+static void refill(void *arg) {
+    assert(current == &turn && worker == -1 && arg == &turns);
+    if(++checkpoints == 1) return; /* timer not due */
+    assert(__wrap_kosdec_sfd_audio_stream_decode(NULL) == audio_error);
+    assert(current == &turn && worker == -1);
+}
+#endif
 int kosdec_sfd_system_service_playback(struct kosdec_sfd_system *s, struct kosdec_sfd_playback *p) {
     assert(!p && !s && current==&turn);
     ++turns;
     struct kosdec_sfd_mpeg_frame f={0};
+#ifdef DOTR_SFD_CHECKED_PULL
+    const struct sfd_checkpoint watch = {refill, &turns};
+    assert(__wrap_sfd_mpeg_pull_checked(NULL,&f,checked ? &watch : NULL)==FRAME && f.id==calls[0]);
+    if(checked) return audio_error;
+#else
     assert(__wrap_kosdec_sfd_mpeg_stream_pull(NULL,&f)==FRAME && f.id==calls[0]);
+#endif
     return use_audio ? __wrap_kosdec_sfd_audio_stream_decode(NULL) : 0;
 }
 static int cue(fiber_service_t *self, void *ctx) {
@@ -115,6 +153,26 @@ int main(void) {
         do { result=dotr_movie_workers_service(&done); if(!done) thd_pass(); } while(!done);
         assert(result==audio_error); dotr_movie_workers_finish();
     }
+#ifdef DOTR_SFD_CHECKED_PULL
+    checked=1;
+    for(int skip=0;skip<=1;skip++) {
+        int video=calls[0], audio=calls[1];
+        checkpoints=0;
+        audio_error=skip ? 0 : EIO;
+        assert(!dotr_movie_workers_begin(NULL,NULL,true));
+        for(int i=0;i<3;i++) assert(!dotr_movie_workers_service(&done) && !done);
+        assert(checkpoints==2 && slots[0].state==2 && slots[1].state==2);
+        if(!skip) {
+            thd_pass();
+            assert(!dotr_movie_workers_service(&done) && !done);
+            assert(dotr_movie_workers_service(&done)==EIO && done);
+        }
+        dotr_movie_workers_finish();
+        assert(calls[0]==video+1 && calls[1]==audio+1 && !slots[0].state && !slots[1].state);
+    }
+    assert(yields==2);
+    puts("PASS checked SFD polling, sibling ADX yield, separate receipts and simultaneous skip");
+#endif
     assert(!dotr_movie_set_media_executor(NULL));
     puts("PASS pending decode, skip drain, ADX rebind, bind rollback, silent movie, decode error");
 }

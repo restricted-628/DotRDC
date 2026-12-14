@@ -64,13 +64,47 @@ static uint32_t add_rgb(uint32_t color, uint32_t add) {
     return result;
 }
 
+/* In an ordered pass, 1 - clamp((1 - dst) + src) implements a
+ * saturating subtraction. Surround only the visible subtractive prefix. */
+static int invert_destination(field_writer_t *w, const pvr_poly_hdr_t *header, bool measure) {
+    dotr_field_packet_buffer_t *b = &w->buffer;
+    if(b->capacity - b->bytes < 5*32) return -ENOSPC;
+    if(!measure) {
+        uint8_t *dst = (uint8_t *)b->packets + b->bytes;
+        memcpy(dst, header, 32);
+        for(unsigned i=0; i<4; ++i) {
+            pvr_vertex_t v = {.flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+                .x=i&1 ? 640 : 0, .y=i&2 ? 480 : 0, .z=1, .argb=0xffffffff};
+            memcpy(dst+32*(1+i), &v, 32);
+        }
+    }
+    b->bytes += 5*32;
+    w->active = NULL;
+    return 0;
+}
+
+/* Reject only by a shared outside half-plane. Offscreen endpoints can
+ * still span the whole screen. Compare final TA coordinates, including
+ * the display inset, and retain triangles touching the boundary. */
+static inline unsigned outside(const dotr_model_vertex_t *p, float viewport_y) {
+    float x = p->screen[0], y = p->screen[1] + viewport_y;
+    return (x < 0) | ((x > 640) << 1) | ((y < 0) << 2) | ((y > 480) << 3);
+}
+
+static bool offscreen(const dotr_model_vertex_t *v, const uint16_t *index, float viewport_y) {
+    unsigned mask = outside(&v[index[0]], viewport_y);
+    if(mask) mask &= outside(&v[index[1]], viewport_y);
+    return mask && (mask & outside(&v[index[2]], viewport_y));
+}
+
 /* Keep the regular field path free of mixed-material corner work. */
 static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_model_cache_t *cache,
                       const dotr_model_vertex_t *vertices, const bool *visible,
                       const pvr_poly_hdr_t *const *materials,
                       float viewport_y,
                       dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout,
-                      dotr_field_packet_buffer_t *sorted, const dotr_field_mixed_t *mixed) {
+                      dotr_field_packet_buffer_t *sorted, const dotr_field_mixed_t *mixed,
+                      bool measure) {
     _Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "32-byte TA packet");
     field_writer_t writers[3] = {{.buffer = *opaque}};
     if(sorted)
@@ -78,14 +112,41 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
     if(cutout)
         writers[1].buffer = *cutout;
 
+    unsigned sheet = 0;
+    const dotr_sheet_state_t *state = mixed ? mixed->program : NULL;
+    bool inverted = false;
+    size_t run = 0;
     for(size_t strip = 0; strip < cache->strip_count; ++strip) {
+        if(mixed && inverted && strip == mixed->subtract_end) {
+            if(invert_destination(&writers[2], mixed->invert, measure)) return -ENOSPC;
+            inverted = false;
+        }
         const pvr_chunk_cached_strip_t *record = &cache->strips[strip];
         const size_t first = record->first_vertex;
         const size_t count = record->vertex_count;
         const uint16_t *indices = cache->source_indices + first;
         const pvr_poly_hdr_t *header = materials[strip];
         const bool blend = sorted && header->m0.list_type == PVR_LIST_TR_POLY;
-        const bool moving = mixed && strip >= mixed->first && strip < mixed->end;
+        const dotr_field_uv_range_t *moving = NULL;
+        float scale_u = 1;
+        dotr_field_uv_range_t chosen;
+        if(state) {
+            const dotr_sheet_program_t *p = state->program;
+            while(run < p->span_count && strip >= p->spans[run].end) ++run;
+            if(run < p->span_count && strip >= p->spans[run].first) {
+                unsigned g = p->spans[run].group;
+                chosen = (dotr_field_uv_range_t){.du=state->uv[g].du,.dv=state->uv[g].dv,
+                                                  .scale_v=state->uv[g].v};
+                scale_u = state->uv[g].u;
+                moving = &chosen;
+            }
+        } else if(mixed) {
+            while(sheet < 3 && mixed->sheets[sheet].end && strip >= mixed->sheets[sheet].end)
+                ++sheet;
+            const dotr_field_uv_range_t *s = &mixed->sheets[sheet];
+            if(strip >= s->first && strip < s->end)
+                moving = s;
+        }
         field_writer_t *writer = &writers[blend ? 2 : (cutout && header->m0.list_type == PVR_LIST_PT_POLY)];
         dotr_field_packet_buffer_t *buffer = &writer->buffer;
         uint8_t *packets = buffer->packets;
@@ -97,13 +158,32 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
             size_t end = begin + 1;
             while(end < count && visible[indices[end]])
                 ++end;
+            const size_t next = end + (end < count);
+            if(mixed && mixed->trim_display) {
+                /* Never split a run or increase its packet count. The
+                 * existing odd-start correction preserves source winding. */
+                while(end - begin >= 3 && offscreen(vertices, indices + begin, viewport_y))
+                    ++begin;
+                while(end - begin > 3 && offscreen(vertices, indices + end - 3, viewport_y))
+                    --end;
+            }
             if(end - begin >= 3) {
                 /* Beginning at an odd source corner needs one degenerate
                  * triangle to preserve every surviving triangle's winding. */
+                if(mixed && strip < mixed->subtract_end && !inverted) {
+                    if(invert_destination(&writers[2], mixed->invert, measure)) return -ENOSPC;
+                    inverted = true;
+                }
                 const size_t parity = begin & 1u;
                 const size_t packet_count = end - begin + parity + (header != writer->active);
                 if(packet_count > (buffer->capacity - buffer->bytes) / sizeof(pvr_vertex_t))
                     return -ENOSPC;
+                if(measure) {
+                    buffer->bytes += packet_count * sizeof(pvr_vertex_t);
+                    writer->active = header;
+                    begin = next;
+                    continue;
+                }
                 if(header != writer->active) {
                     if(mixed && mixed->additive) {
                         pvr_poly_hdr_t tinted = *header;
@@ -124,14 +204,14 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
                     if(mixed && mixed->additive)
                         packet.oargb = add_rgb(packet.oargb, mixed->additive);
                     if(moving) {
-                        packet.u += mixed->du;
-                        packet.v = packet.v * mixed->scale_v + mixed->dv;
+                        packet.u = packet.u * scale_u + moving->du;
+                        packet.v = packet.v * moving->scale_v + moving->dv;
                     }
                     memcpy(packets + buffer->bytes, &packet, sizeof(packet));
                     buffer->bytes += sizeof(packet);
                 }
             }
-            begin = end + (end < count);
+            begin = next;
         }
     }
     opaque->bytes = writers[0].buffer.bytes;
@@ -145,17 +225,71 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
 static int emit_bound(const pvr_chunk_model_cache_t *cache,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
-    return emit_lists(cache, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL);
+    return emit_lists(cache, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false);
 }
 
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted) {
+    return dotr_retained_field_emit_actor(mesh, vertices, visible, materials, viewport_y, mixed,
+                                          opaque, cutout, sorted, NULL);
+}
+
+static void shift_prefix(dotr_field_packet_buffer_t *span, size_t distance) {
+    if(!distance) return;
+    uint8_t *dst = (uint8_t *)span->packets - distance;
+    memmove(dst, span->packets, span->bytes);
+    span->packets = dst;
+}
+
+int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
+    dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted,
+    dotr_field_packet_buffer_t *ordered) {
     if(!buffer_valid(opaque) || !buffer_valid(cutout) || !buffer_valid(sorted) ||
-       !mixed || mixed->first > mixed->end || mixed->end > mesh->cache->strip_count)
+       !mixed || (mixed->subtract_end && (!mixed->invert || mixed->subtract_end >= mesh->cache->strip_count)))
         return -EINVAL;
-    return emit_lists(mesh->cache, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed);
+    for(unsigned i = 0; i < 4; ++i) {
+        const dotr_field_uv_range_t *s = &mixed->sheets[i];
+        if(s->first > s->end || s->end > mesh->cache->strip_count ||
+           (i && s->end && (!mixed->sheets[i-1].end || s->first < mixed->sheets[i-1].end)))
+            return -EINVAL;
+    }
+    const pvr_chunk_model_cache_t *cache = mesh->cache;
+    /* A clipped run's parity vertex replaces a rejected corner. One
+     * header per strip bounds the rest. Count exact visible packets only
+     * if this bound threatens the split, without replaying the draw. */
+    bool move_cutout = ordered && buffer_valid(ordered) &&
+        (uint8_t *)sorted->packets + sorted->capacity == ordered->packets &&
+        (uint8_t *)ordered->packets + ordered->capacity == cutout->packets;
+    const bool move_blend = mixed->borrow_opaque &&
+        cache->vertex_count + cache->strip_count + (mixed->invert ? 10 : 0) >
+            (sorted->capacity - sorted->bytes) / 32;
+    if((move_cutout || move_blend) &&
+       (uint8_t *)opaque->packets + opaque->capacity == sorted->packets) {
+        dotr_field_packet_buffer_t op = *opaque, pt = *cutout, tr = *sorted;
+        if(move_cutout) pt.capacity = SIZE_MAX;
+        if(mixed->borrow_opaque) tr.capacity = SIZE_MAX;
+        int rc = emit_lists(cache, vertices, visible, materials, viewport_y, &op, &pt, &tr, mixed, true);
+        if(rc < 0) return rc;
+        const size_t punch = pt.bytes > cutout->capacity ? pt.bytes - cutout->capacity : 0;
+        const size_t blend = tr.bytes > sorted->capacity ? tr.bytes - sorted->capacity : 0;
+        const size_t free_bytes = opaque->capacity - op.bytes;
+        if(punch > free_bytes || blend > free_bytes - punch) return -ENOSPC;
+        /* Move left in address order only after the whole mesh fits.
+         * No material, projection or game-clock callback is repeated. */
+        opaque->capacity -= punch + blend;
+        shift_prefix(sorted, punch + blend);
+        sorted->capacity += blend;
+        if(punch) {
+            shift_prefix(ordered, punch);
+            shift_prefix(cutout, punch);
+            cutout->capacity += punch;
+        }
+    }
+    return emit_lists(cache, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed, false);
 }
 
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,

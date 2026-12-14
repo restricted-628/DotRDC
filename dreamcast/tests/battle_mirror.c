@@ -92,6 +92,18 @@ int main(void) {
     battleLoadedStage=4;
     unit[0][0x46]=20; unit[1][0x46]=21;
     power[0]=power[1]=1;
+    int slots[2]={-2,-2};
+    entries[0]=entries[1]=0;
+    CHECK(dotr_battle_actor_slots(slots)==-ESTALE && slots[0]==-2 && slots[1]==-2);
+    entries[1]=-1;
+    unit[0][0x46]=19;
+    CHECK(!dotr_battle_actor_slots(slots) && slots[0]==-1 && slots[1]==-1);
+    tick=1;
+    CHECK(dotr_battle_actor_slots(slots)==-ESTALE);
+    tick=0;
+    unit[0][0x46]=20;
+    CHECK(!dotr_battle_actor_slots(slots) && slots[0]==20 && slots[1]==-1);
+    entries[0]=-1;
     origin[1]=40; viewStackIndex=1;
     CHECK(dotr_battle_capture_mirror(&got)==-EBUSY && viewStackIndex==1);
     viewStackIndex=0;

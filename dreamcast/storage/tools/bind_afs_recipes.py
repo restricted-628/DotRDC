@@ -8,7 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import struct
-from storage.tools import cook_stage_camera
+from storage.tools import cook_stage_camera, field_actor_pages
 
 PLANS = {
     "DATA/MONSTER.AFS": ("practice_actor_plan.inc", "monster_viewer_ranges.inc"),
@@ -22,7 +22,7 @@ EXTENT = re.compile(r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*\{\s*"
                     r"((?:0x[0-9a-fA-F]{2}\s*,\s*){31}0x[0-9a-fA-F]{2})\s*,?\s*\}\s*\}")
 
 
-def generate(root, dest, files, *, actor_plan=None):
+def generate(root, dest, files, *, actor_plan=None, field_actors=None):
     """files: selected relative path -> authenticated archive. dest contains sealed headers."""
     output = dest / "afs-recipes"
     output.mkdir()
@@ -84,6 +84,10 @@ def generate(root, dest, files, *, actor_plan=None):
                 if not rows:
                     raise ValueError(f"no authenticated extent records in {header}")
                 plans.append((header, source, rows))
+            pages = None
+            if name == "DATA/MONSTER.AFS" and field_actors is not None:
+                pages, members = field_actor_pages.collect(field_actors, catalog, stream)
+                used.update(members)
             ordinals = sorted(used)
             index = {ordinal: i for i, ordinal in enumerate(ordinals)}
             if len(index) > 32768:
@@ -92,6 +96,10 @@ def generate(root, dest, files, *, actor_plan=None):
                 for (begin, end), ordinal, sector in reversed(rows):
                     key = 0x80000000 | index[ordinal] << 16 | sector
                     source = source[:begin] + f"0x{key:08x}u" + source[end:]
+                if header == "practice_actor_plan.inc" and pages:
+                    pack, directory_text = field_actor_pages.write(dest, pages, index)
+                    generated.append(pack)
+                    source += "\n" + directory_text
                 if header == "monster_viewer_ranges.inc":
                     source, n = re.subn(r"viewer_package_bytes = \d+", f"viewer_package_bytes = {file_bytes}", source)
                     if n != 1: raise ValueError("missing viewer file-size binding")

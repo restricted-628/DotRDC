@@ -83,16 +83,14 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
                 if not Path(unit["source"]).is_relative_to("src/mod")}
     extras = [b/report[k] for k in ('disc_map','screen_data','resident_data','kos_hsync',
               'kos_display','kos_boot_services','kos_pad','kos_disc','kos_sfx','kos_voice') if report.get(k)]
-    extras += [b/report[k]['object'] for k in ('adx_bgm','sfd_movie','module_tables') if report.get(k)]
+    extras += [b/report[k]['object'] for k in ('adx_bgm','tm2x_movie','module_tables') if report.get(k)]
     extras.extend(b/obj for obj in (report.get("native_scene") or {}).get("objects", []))
     media_workers = report.get("shared_media_executor") or {}
-    if report.get("sfd_movie") and not media_workers:
-        raise ValueError("rebuild the movie profile with the game-owned SFD and ADX services")
-    media_wraps = (['--wrap=kosdec_sfd_mpeg_stream_pull', '--wrap=kosdec_sfd_audio_stream_decode']
-                   if media_workers else [])
+    if report.get("sfd_movie") or (report.get("tm2x_movie") and not media_workers):
+        raise ValueError("rebuild with --tm2x-port and checked ADX music")
     if media_workers:
-        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o", "kos_movie_workers.o"}
-                or not (report.get("adx_bgm") or {}).get("checked_restart") or not report.get("sfd_movie")):
+        if (set(media_workers) != {"media_executor.o", "adx_buffered_input.o"}
+                or not (report.get("adx_bgm") or {}).get("checked_restart") or not report.get("tm2x_movie")):
             raise ValueError("shared executor requires the checked game media objects")
         for name, digest in media_workers.items():
             obj = b/name
@@ -201,7 +199,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         batch = sorted(needed)
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             selected.update(zip(batch,pool.map(prepare,batch)))
-        run([tool('ld'),'-EL','-r','--gc-sections',*media_wraps,'-u',target,'-o',linked,*selected.values()])
+        run([tool('ld'),'-EL','-r','--gc-sections','-u',target,'-o',linked,*selected.values()])
         # nm -u still includes imports belonging only to discarded code.
         undefined = {l.split()[-1] for l in run([tool('nm'),'-u',linked]).splitlines()}
         missing = collections.defaultdict(set)
@@ -222,7 +220,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         if run(['git','-C',kos,'rev-parse','HEAD']).strip() != report['kos_head']:
             raise ValueError('KOS revision differs from object build')
         music = (report.get('adx_bgm') or {}).get('archives',{})
-        movie = report.get('sfd_movie') or {}
+        movie = report.get('tm2x_movie') or {}
         native_libraries = (report.get('native_scene') or {}).get('archives', {})
         for f,h in (music | movie.get('archives',{}) | movie.get('headers',{}) | native_libraries).items():
             if hashlib.sha256(Path(f).read_bytes()).hexdigest()!=h:
@@ -252,7 +250,6 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         image = out/("overlay-link-probe.elf" if shared and not shared_bindings else "game.elf")
         with (out/'game-link.log').open('w') as log:
             status = subprocess.run([kos_cc,'-Wl,--gc-sections',
-                *('-Wl,' + wrap for wrap in media_wraps),
                 '-Wl,-Map,'+str(out/'game.map'),'-o',image,
                 *(f"-Wl,-u,{name}" for name in shared_roots),
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),
@@ -282,11 +279,10 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             forbidden = {'___wrap_kosdec_sfd_audio_stream_start', '___wrap_sfd_audio_stream_has_prefill',
                          '_movieFileNames', '_movie_play', '_readMpeg', '_viBufAddDMA',
                          '_audioDecSendToIOP', '_sceMpegGetPicture', '_sceMpegInit'}
-            required = {'_dotr_movie_play_id', '_kosdec_sfd_system_service_playback'}
-            if media_workers:
-                required.update({'___wrap_kosdec_sfd_mpeg_stream_pull',
-                                 '___wrap_kosdec_sfd_audio_stream_decode',
-                                 '_dotr_movie_workers_service', '_dotr_media_take'})
+            forbidden.update(n for n in names if n.startswith(('_kosdec_sfd_', '___wrap_kosdec_sfd_')))
+            required = {'_dotr_movie_play_id', '_kosdec_tm2x_open_disc_async', '_kosdec_tm2x_create',
+                        '_kosdec_tm2x_poll', '_kosdec_tm2x_close', '_kosdec_tm2x_disc_close',
+                        '_kosdec_dk4_decode', '_dotr_media_take'}
             if required - names or names & forbidden:
                 raise ValueError(f'native movie: missing {sorted(required-names)}, legacy {sorted(names & forbidden)}')
         if split and status == 0:

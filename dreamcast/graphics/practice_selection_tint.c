@@ -127,6 +127,28 @@ int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
                         fog, color_packets, capacity);
 }
 
+int dotr_campaign_tint_prepare_leader(dotr_practice_tint_t *tint,
+                                     const dotr_practice_actor_layer_t *layer,
+                                     void *color_packets, size_t capacity) {
+    if(!tint || !layer)
+        return -EINVAL;
+    if(tint->phase != TINT_IDLE)
+        return -EBUSY;
+    const dotr_duel_unit_filter_t *filter = &layer->filter;
+    const unsigned alpha = filter->composite_rgba[3];
+    static const uint8_t neutral[] = {128, 128, 128};
+    if(layer->depth != 0xfffff6u || (filter->overlay_mode && filter->overlay_raw_alpha) ||
+       filter->composite_mode || memcmp(filter->composite_rgba, neutral, sizeof neutral) || alpha >= 128)
+        return -ENOTSUP;
+    if(!alpha)
+        return 0;
+    int rc = dotr_practice_tint_prepare_snapshot(tint, &layer->coverage, layer->fog_rgba,
+                                                 color_packets, capacity);
+    if(rc > 0)
+        tint->fade_alpha = (alpha * 255u + 64u) >> 7;
+    return rc;
+}
+
 int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
                                      const dotr_practice_actor_layer_t *layer,
                                      void *color_packets, size_t capacity) {
@@ -290,6 +312,17 @@ int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
     c.txr.uv_clamp = PVR_UVCLAMP_UV;
     c.blend.src = PVR_BLEND_ONE;
     c.blend.dst = PVR_BLEND_ZERO;
+    uint32_t color = 0xffffffffu;
+    if(tint->fade_alpha) {
+        /* Replay the resolved crop once per covered pixel. Every strip
+         * writes the same forced depth in the ordered pass; equal-depth
+         * overlaps must not apply the fade a second time. */
+        c.depth.comparison = PVR_DEPTHCMP_GREATER;
+        c.txr.env = PVR_TXRENV_MODULATEALPHA;
+        c.blend.src = PVR_BLEND_SRCALPHA;
+        c.blend.dst = PVR_BLEND_INVSRCALPHA;
+        color = ((uint32_t)tint->fade_alpha << 24) | 0xffffffu;
+    }
     pvr_poly_hdr_t composite;
     pvr_poly_compile(&composite, &c);
 
@@ -301,7 +334,7 @@ int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
             v.u = (v.x - tint->x) * inv_w;
             v.v = (v.y - tint->y) * inv_h;
             v.z = (0xFFFFF6u + 1u) * 0x1p-24f;
-            v.argb = 0xffffffffu;
+            v.argb = color;
             v.oargb = 0;
             memcpy(target + at, &v, sizeof(v));
         } else {
@@ -327,6 +360,7 @@ int dotr_practice_tint_retire(dotr_practice_tint_t *tint, bool close) {
     }
     tint->phase = TINT_IDLE;
     tint->snapshot = false;
+    tint->fade_alpha = 0;
     tint->failure = 0;
     tint->coverage = NULL;
     tint->color_packets = NULL;

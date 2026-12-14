@@ -5,6 +5,11 @@
 
 enum { DOTR_PRACTICE_WORLD_BANKS = 3 };
 
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+int dotr_practice_world_battle_enter(unsigned stage, uint32_t medium, dotr_model_verify_t verify);
+int dotr_practice_world_battle_leave(void);
+#endif
+
 typedef struct {
     dotr_practice_world_frame_t frames[DOTR_PRACTICE_WORLD_BANKS];
     dotr_practice_frame_sources_t sources;

@@ -14,9 +14,7 @@ and private authored bank directory read-only.
   stop refuses the intervening movie; a later retry succeeds. This checks
   ownership, not AICA mixer output.
 - `sh dreamcast/audio_budget/measure_movie.sh /path/to/sh-elf-gcc /path/to/pinned/kos [/path/to/pinned/sh4zam]`
-  links only the sizing calls for the current `kos_movie.c` configuration.
-  It runs the SDK's real measure function using the target's structure
-  sizes. Update the probe if the movie workspace configuration changes.
+  measures the retired SFD profile only. Do not count this as TM2X memory.
 - `python3 dreamcast/audio_budget/banks.py /path/to/existing/full-sfb-output`
   verifies the private authoring manifest and measures images, metadata
   and aligned upload payloads. It reports arithmetic bounds for four

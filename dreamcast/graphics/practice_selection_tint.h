@@ -13,6 +13,7 @@ typedef struct {
     uint32_t additive_rgb;
     uint8_t fog[3];
     bool snapshot;
+    uint8_t fade_alpha; /* nonzero only for a partially visible map leader */
     int failure;
 } dotr_practice_tint_t;
 
@@ -35,6 +36,9 @@ int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
  * Texture coverage was verified by the private actor plan. Preserve
  * private-target routing when post-gain alpha rounds to zero. */
 struct dotr_practice_actor_layer;
+int dotr_campaign_tint_prepare_leader(dotr_practice_tint_t *tint,
+                                     const struct dotr_practice_actor_layer *layer,
+                                     void *color_packets, size_t capacity);
 int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
                                      const struct dotr_practice_actor_layer *layer,
                                      void *color_packets, size_t capacity);

@@ -10,6 +10,25 @@ static int stage_emit(StageSink sink, dotr_stage_draw_t draw) {
     return rc > 0 ? -EIO : rc;
 }
 
+int dotr_battle_actor_slots(int slots[2]) {
+    if(!slots) return -EINVAL;
+    int visible[2] = {-1,-1};
+    for(int side=0; side<2; ++side) {
+        int unit = battleStateWords[side];
+        if(unit < 0) continue;
+        const Unit *card = (const Unit *)SzDuel_GetUnit(unit >> 8, unit & 255);
+        if(!card) continue;
+        int slot = card->modelId;
+        if(!SzModel_IsModelDisp(slot)) continue;
+        if(slot < 20 || slot > 31) return -ESTALE;
+        if(side && visible[0] == slot) return -ESTALE;
+        visible[side] = slot;
+    }
+    slots[0] = visible[0];
+    slots[1] = visible[1];
+    return 0;
+}
+
 static int stage_shadows(StageSink sink, float plane, float distance) {
     dotr_stage_draw_t shadow = {.kind=DOTR_STAGE_SHADOW, .slot=7,
                                 .plane=plane, .distance=distance};

@@ -108,17 +108,17 @@ bool dotr_model_point_vertex(const dotr_model_point_t *method,
 
     shz_vec4_t projected = project(method->view_to_screen, position);
     const float view[3] = {position.x, position.y, position.z};
-    if (!(projected.w > 0.0f) ||
-        (method->clipped && dotr_model_clip_reject(&method->clip, view, projected.w)))
+    if (!method->homogeneous && (!(projected.w > 0.0f) ||
+        (method->clipped && dotr_model_clip_reject(&method->clip, view, projected.w))))
         return false;
 
     const shz_vec3_t point = point_color(&method->light, position, normal);
     const bool separate = weighted || method->clipped;
-    const float q = 1.0f / projected.w;
+    const float q = method->homogeneous ? 1.0f : 1.0f / projected.w;
     dotr_model_fog_t fog = method->fog;
     fog.height_offset = fog.height_slope = 0.0f;
     const dotr_model_vertex_t result = {
-        .screen = {projected.x * q, projected.y * q, projected.z * q},
+        .screen = {projected.x * q, projected.y * q, method->homogeneous ? projected.w : projected.z * q},
         .q = q,
         .rgba = {point_material_channel(directional.x, point.x, material, 0, separate),
                  point_material_channel(directional.y, point.y, material, 1, separate),

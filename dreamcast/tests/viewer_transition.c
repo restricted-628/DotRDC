@@ -29,7 +29,11 @@ struct dotr_viewer_host *dotr_viewer_deck_host(void) { return has_host ? host : 
 int dotr_szmodel_viewer_supported(unsigned xax) { return xax == 0; }
 static unsigned deck_polls,retirements;
 static unsigned editor_opens, editor_polls, editor_leaves, editor_init;
-static unsigned custom_opens,custom_leaves,custom_polls;
+static unsigned custom_opens,custom_leaves,custom_polls,custom_returns;
+void SzDuel_InitCustomDuel(int mode) {
+    CHECK(mode==-1 && SzGame_GetMode(1)==9);
+    ++custom_returns;
+}
 static unsigned trade_opens,trade_polls,trade_retire,trade_init;
 static unsigned slot_opens,slot_polls,slot_init;
 int dotr_slot_enter(void) {
@@ -151,14 +155,25 @@ static void deck(void) {
     expected_id=ready=busy=0;
 }
 static int claimed, decline, setup, picture_polls, model_polls, bgm_wait;
+static int board_map, rose, expected_music=7, ordinary;
+static unsigned board_opens, board_closes;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 enum { cooked_effects=1 };
 #else
 enum { cooked_effects=0 };
 #endif
 int dotr_practice_mode_active(void) { return claimed; }
-int dotr_first_practice_enter(void) { CHECK(!claimed); return 0; }
-int dotr_first_practice_leave(void) { CHECK(claimed); claimed=0; return 0; }
+int dotr_first_practice_enter(void) {
+    CHECK(!claimed);
+    if (ordinary && ++board_opens==1) return -EAGAIN;
+    return 0;
+}
+int dotr_first_practice_leave(void) {
+    CHECK(claimed);
+    if (ordinary && ++board_closes==1) return -EAGAIN;
+    claimed=0;
+    return 0;
+}
 int dotr_practice_mode_poll(void) {
     CHECK(!busy && setup);
     return claimed && ++model_polls==1 ? -EAGAIN : 0;
@@ -181,36 +196,39 @@ s32 SzText_LoadMerge(s32 set, s32 force) {
 s32 SzSound_StopBGM(s64 fade) { CHECK(fade==256); return 1; }
 s32 SzSound_IsLoadingBGM(void) { return bgm_wait; }
 s32 SzSound_PlayBGM(s32 id, s32 mode) {
-    CHECK(id==7 && mode==1 && !busy && !picture_polls);
+    CHECK(id==expected_music && mode==1 && !busy && !picture_polls);
     ++bgm_requests;
     return 1;
 }
 void TkCamp_Term(void) {}
 void ShFace_Term(void) {}
 void SzDuel_Term(void) {}
-void SzData_SetRoseFlag(s32 side) { CHECK(!side); }
+void SzData_SetRoseFlag(s32 side) { CHECK(side==rose); }
 void SzDuel_SetupDuel(s32 kind, s32 stage, s32 request, void *arg) {
-    CHECK(kind==1 && !stage && !arg && !claimed);
+    CHECK(kind==1 && stage==board_map && !arg && !claimed);
+    CHECK((request==DOTR_SETUP_DUEL)==ordinary);
     CHECK(texture_sets==(request ? 0 : 2));
-    claimed=request==DOTR_SETUP_FIRST_PRACTICE && !decline;
+    claimed=ordinary || (request==DOTR_SETUP_FIRST_PRACTICE && !decline);
     ++setup;
 }
 void SzDuel_Init(s32 stage, s32 side, s32 fresh) {
-    CHECK(!stage && !side && fresh && setup==1);
+    CHECK(stage==board_map && side==rose && fresh && setup==1);
     CHECK(texture_sets==(claimed ? !cooked_effects : 2));
 }
-static void practice(int replace, int request) {
+static void board_transition(int replace, int request) {
     texture_sets=bgm_requests=setup=picture_polls=model_polls=0;
     g[0x190]=1; /* request the duel music once phase 3 is ready */
-    if(request)
+    if(ordinary) {
+        CHECK(g[0x220]==1 && g[0x221]==1 && g[0x1fb]==(board_map>=22));
+    } else if(request)
         dotr_game_practice_transition(replace);
     else
         SzGame_Push(1,0);
     SzGame_SetMode(1,!replace);
-    CHECK(setup==1 && claimed==(request && !decline));
+    CHECK(setup==1 && claimed==(ordinary || (request && !decline)));
     dotr_loading_layer_t layer;
     CHECK(dotr_game_cold_loading(&layer)==claimed);
-    if(claimed) CHECK(layer.draw_atlas);
+    if(claimed) CHECK(layer.draw_atlas==(board_map<22));
     busy=1;
     SzGame_ModeAct();
     CHECK(!model_polls && !picture_polls && !bgm_requests);
@@ -222,6 +240,7 @@ static void practice(int replace, int request) {
     SzGame_ModeAct();
     CHECK(((g[0x22c]>>4)&3)==2 && !picture_polls);
     g[0x22e] |= 0x20; /* displayControlFlags.enabled: wait for BGM */
+    if(board_map>=22) CHECK(dotr_game_cold_loading(&layer)==1 && !layer.draw_atlas);
     bgm_wait=1;
     SzGame_ModeAct();
     CHECK(((g[0x22c]>>4)&3)==2 && !picture_polls);
@@ -232,10 +251,53 @@ static void practice(int replace, int request) {
     }
     SzGame_ModeAct();
     CHECK(((g[0x22c]>>4)&3)==1);
+    if(board_map>=22) CHECK(!dotr_game_cold_loading(&layer));
     CHECK(picture_polls==(claimed ? 2 : 0));
     CHECK(texture_sets==(claimed ? !cooked_effects : 6));
     CHECK(bgm_requests==1);
 }
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+static void ordinary_duels(void) {
+    ordinary=1;
+    /* The last saved map on controller 2 is a board, not terrain #55. */
+    deck();
+    g[0x1f2]=g[0x21f]=9;
+    custom_opens=custom_leaves=custom_polls=0;
+    expected_music=40;
+    board_map=55;
+    SzGame_SetMenuNum(1,board_map);
+    dotr_game_push_duel(1);
+    board_transition(0,0);
+    CHECK(custom_leaves==2 && board_opens==2 && !custom_returns);
+    SzGame_Pop();
+    SzGame_SetMode(9,-1);
+    CHECK(!claimed && board_closes==2 && custom_returns==1 && custom_opens==2);
+    g[0x190]=0;
+    SzGame_ModeAct();
+    SzGame_ModeAct();
+    CHECK(custom_polls==2 && ((g[0x22c]>>4)&3)==2);
+
+    for (rose=0;rose<2;++rose) {
+        deck();
+        g[0x1f2]=g[0x21f]=11;
+        board_map=SelectedBattleArena=12;
+        campaignState=rose;
+        expected_music=rose ? 9 : 8;
+        Taku_Camp_Set_Go_Duel();
+        CHECK(SzGame_GetMenuNum(3+rose)==1100 && SzGame_GetMenuNum(4-rose)==1012);
+        board_transition(0,0);
+        CHECK(SzDuel_GetPlayer(rose)==100 && SzDuel_GetPlayer(1-rose)==12);
+        CHECK(!dotr_first_practice_leave());
+    }
+    ordinary=rose=board_map=0;
+    expected_music=7;
+    /* Help uses the same push but must cancel the previous request. */
+    deck();
+    g[0x1f2]=g[0x21f]=11;
+    dotr_game_push_duel(0);
+    board_transition(0,0);
+}
+#endif
 static void loading_clock(int mode, int previous) {
     dotr_loading_layer_t layer, again;
     deck();
@@ -357,14 +419,18 @@ int main(void) {
     trade();
     deck();
     g[0x1f2]=g[0x21f]=11;
-    practice(0,1);
-    practice(1,1);
-    practice(1,1);
+    board_transition(0,1);
+    board_transition(1,1);
+    board_transition(1,1);
     decline=1;
-    practice(1,1);
+    board_transition(1,1);
     deck();
     g[0x1f2]=g[0x21f]=11;
-    practice(0,0);
+    board_transition(0,0);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    decline=0;
+    ordinary_duels();
+#endif
     deck();
     g[0x222]=7;
     dotr_game_push_viewer(0);

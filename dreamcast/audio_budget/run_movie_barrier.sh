@@ -30,14 +30,16 @@ case "$mode" in
     *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
 case "$(git -C "$sdk" rev-parse HEAD)" in
-    0102277a228cbf7e6720285948dc6b199c5d97da|2c9cf53c3cf6616b4155c01498d86c8f67df4514) ;;
+    0102277a228cbf7e6720285948dc6b199c5d97da|2c9cf53c3cf6616b4155c01498d86c8f67df4514|\
+    cf125de989e6d491e41a38efe512d8ffc87aeef4|0c9b47bf442dbbac0be4e9b3a88b3c67514644a3|\
+    49b428cd3d51ea6246eeafabcb218f10bcdde3d5) ;;
     *) echo "unqualified sound interface revision" >&2; exit 2 ;;
 esac
 out=$(mktemp -d "${TMPDIR:-/tmp}/dotr-movie-barrier.XXXXXX")
 echo "evidence: $out"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -g -ffreestanding \
     -ffunction-sections -fdata-sections -fno-strict-aliasing \
-    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc \
+    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_WIDE_SOUND_STREAM -Iinclude -Isrc \
     -D_arch_dreamcast=1 -isystem "$sdk/include" -isystem "$sdk/kernel/arch/dreamcast/include"
 for unit in src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c \
     src/sound/sd_queue.c src/sound/sd_stream.c src/render/rhmem.c \

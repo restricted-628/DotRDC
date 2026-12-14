@@ -28,7 +28,7 @@ def main():
         "BGM/F0008.ACX": b"synthetic relative-file fixture" * 70,
         "DATA/PICTURE.MRG": bytes(range(256)) * 81,
         "MODEL/CARD001.PCM": bytes(2048) + b"padding boundary",
-        "MOVIE/OPMV_US.SFD": b"mock movie asset geometry",
+        "MOVIE/OPMV_US.AVI": b"mock movie asset geometry",
         "SOUND/SYSTEM0.SFB": b"mock sound asset geometry",
         "C400.DCO": b"mock named overlay",
     }

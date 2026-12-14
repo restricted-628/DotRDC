@@ -1,7 +1,7 @@
 #ifndef DOTR_PRACTICE_MODE_H
 #define DOTR_PRACTICE_MODE_H
 
-enum { DOTR_SETUP_FIRST_PRACTICE = 1 };
+enum { DOTR_SETUP_FIRST_PRACTICE = 1, DOTR_SETUP_DUEL };
 
 typedef struct {
     /* Zero claims this leader pair. -ENOENT declines before taking custody.
@@ -31,5 +31,9 @@ int dotr_practice_mode_close(void);
 int dotr_practice_battle_enter(unsigned stage);
 int dotr_practice_battle_leave(void);
 void dotr_game_practice_transition(int replace_mode);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+/* Campaign pushes with 0, Custom Duel preserves its menu with 1. */
+void dotr_game_push_duel(int keep_parent);
+#endif
 
 #endif

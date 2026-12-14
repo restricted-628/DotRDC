@@ -9,6 +9,7 @@
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
+#include "dreamcast/practice_model_groups.h"
 #include "terrain_grid.h"
 #include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
@@ -2352,6 +2353,14 @@ s32 SzDuel_Act(void) {
             /* Wait under the completed fade. Do not repeat the BGM switch,
              * camera request or either unit entry while the field loads. */
             if (dotr_practice_mode_active()) {
+                /* Poll both before the field takes the board's render banks.
+                 * Do not hide a failed booking behind a pending peer. */
+                const Object_001CEE60 *a = DUEL_DUO(0x6C8), *b = DUEL_DUO(0x6CC);
+                const int left = dotr_szmodel_battle_actor_ready(a->model, a->id);
+                const int right = dotr_szmodel_battle_actor_ready(b->model, b->id);
+                if (a->model == b->model || (left && left != -EAGAIN) || (right && right != -EAGAIN))
+                    dotr_native_unsupported("battle combatant admission");
+                if (left || right) break;
                 const int rc = dotr_practice_battle_enter(field);
                 if (rc == -EAGAIN) break;
                 if (rc) dotr_native_unsupported("battle field admission");

@@ -1,0 +1,378 @@
+/* Real map and single-actor ownership, controlled data and PVR endpoints. */
+#include "campaign_map_world.h"
+#include "campaign_map_fade.h"
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+volatile unsigned checks, failures, first;
+#define CHECK(x) do { ++checks; if(!(x)) { if(!first) first=__LINE__; ++failures; } } while(0)
+static unsigned busy, published, held, draws, ticks, submitted, completed, actor_ready;
+static int reserve, draw_error;
+static _Alignas(32) char storage[256];
+static dotr_practice_model_work_t work;
+static dotr_practice_draw_view_t *camera;
+static unsigned mixed, renders, allocations, passes, runs, palette_calls, wrong_ticket;
+static _Alignas(32) pvr_vertex_t packets[4][32];
+static _Alignas(32) uint16_t pixels[16*16];
+
+static void strip(dotr_field_packet_buffer_t *s, int x, unsigned n, bool invert) {
+    pvr_poly_hdr_t h = {.cmd=PVR_CMD_POLYHDR};
+    if(invert) {
+        h.m2.blend_src=PVR_BLEND_INVDESTCOLOR;
+        h.m2.blend_dst=PVR_BLEND_ZERO;
+    }
+    pvr_vertex_t *v=(void *)((char *)s->packets+s->bytes);
+    memcpy(v,&h,32);
+    for(unsigned i=0;i<n;++i)
+        v[i+1]=(pvr_vertex_t){.flags=i==n-1?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
+            .x=x+(i&1 ? 11 : 0),.y=66+(i&2 ? 9 : 0),.argb=0x456789ab,.z=.75f};
+    s->bytes+=32*(n+1);
+}
+
+int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,
+        pvr_txr_surface_format_t fmt,pvr_txr_surface_layout_t layout,bool mips) {
+    CHECK(w==16 && h==16 && fmt==PVR_TXR_SURFACE_RGB565 && layout==PVR_TXR_SURFACE_LINEAR && !mips);
+    CHECK(!allocations);
+    ++allocations;
+    *s=(pvr_txr_surface_t){.width=w,.height=h,.vram=pixels};
+    return 0;
+}
+void pvr_txr_surface_release(pvr_txr_surface_t *s) {
+    CHECK(allocations==1 && s->vram==pixels && completed);
+    --allocations;
+}
+int pvr_render_ticket_wait(const pvr_render_ticket_t *t,pvr_render_stage_t stage,unsigned ms) {
+    CHECK(t->id==17 && stage==PVR_RENDER_STAGE_COMPLETE && ms);
+    return 0;
+}
+int pvr_wait_ready(void) { return 0; }
+int pvr_txr_surface_begin_render(const pvr_txr_surface_t *s,uint32_t w,uint32_t h) {
+    CHECK(s->vram==pixels && w==12 && h==10 && palette_calls);
+    passes=runs=0;
+    ++renders;
+    return 0;
+}
+void pvr_fog_vertex_color(float r,float g,float b) { CHECK(r==1 && g==0 && b==0); }
+int pvr_scene_next_pass(void) { ++passes; return 0; }
+int pvr_list_begin(pvr_list_t list) {
+    const pvr_list_t expected[]={PVR_LIST_OP_POLY,PVR_LIST_PT_POLY,PVR_LIST_TR_POLY,PVR_LIST_TR_POLY};
+    CHECK(runs<4 && list==expected[runs] && passes==(runs ? runs-1 : 0));
+    ++runs;
+    return 0;
+}
+int pvr_list_finish(void) { return 0; }
+int pvr_prim(const void *data,size_t bytes) {
+    const pvr_vertex_t *v=data;
+    CHECK(!((uintptr_t)data&31) && bytes<=16*32 && !(bytes&31));
+    for(unsigned i=0;i<bytes/32;++i) {
+        if(v[i].flags!=PVR_CMD_VERTEX && v[i].flags!=PVR_CMD_VERTEX_EOL) continue;
+        CHECK(v[i].argb==0x456789ab && v[i].z==.75f);
+        CHECK((v[i].x==0 || v[i].x==11) && (v[i].y==0 || v[i].y==9));
+    }
+    return 0;
+}
+int pvr_scene_finish_tracked(pvr_render_ticket_t *ticket) {
+    CHECK(passes==3 && runs==4);
+    *ticket=(pvr_render_ticket_t){.id=14,.to_texture=true,.width=12,.height=10,
+                                   .target=pixels,.stride=wrong_ticket ? 32 : 16};
+    return 0;
+}
+int pvr_render_ticket_get_stage(const pvr_render_ticket_t *ticket,pvr_render_stage_t *stage) {
+    CHECK(ticket->id==14);
+    *stage=completed ? PVR_RENDER_STAGE_COMPLETE : PVR_RENDER_STAGE_RENDERING;
+    return 0;
+}
+uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
+    CHECK(s->vram==pixels);
+    return PVR_TXRFMT_RGB565;
+}
+void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,pvr_list_t list,int fmt,int w,int h,
+                      pvr_ptr_t tex,pvr_filter_mode_t filter) {
+    CHECK(list==PVR_LIST_TR_POLY && fmt==PVR_TXRFMT_RGB565 && w==16 && h==16 &&
+          tex==pixels && filter==PVR_FILTER_NONE);
+    *c=(pvr_poly_cxt_t){0};
+}
+void pvr_poly_compile(pvr_poly_hdr_t *hdr,const pvr_poly_cxt_t *c) {
+    CHECK(c->depth.write==PVR_DEPTHWRITE_DISABLE && c->depth.comparison==PVR_DEPTHCMP_ALWAYS &&
+          c->blend.src==PVR_BLEND_SRCALPHA && c->blend.dst==PVR_BLEND_INVSRCALPHA &&
+          c->txr.env==PVR_TXRENV_MODULATEALPHA);
+    memset(hdr,0,32);
+}
+
+void *malloc(size_t bytes) {
+    CHECK(!busy && bytes<=sizeof storage);
+    busy=1;
+    return storage;
+}
+void free(void *p) { CHECK(busy && p==storage); busy=0; }
+static int verify(const void *p,size_t n,const uint8_t hash[32]) {
+    (void)p; (void)n; (void)hash;
+    return 0;
+}
+void pvr_poly_cxt_col(pvr_poly_cxt_t *base,pvr_list_t list) {
+    CHECK(list==PVR_LIST_OP_POLY);
+    *base=(pvr_poly_cxt_t){0};
+}
+int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *slot,unsigned index,unsigned kind,
+    unsigned xax,unsigned physical,uint32_t medium,dotr_model_verify_t hash) {
+    CHECK(slot && index==30 && kind==5 && xax==737 && physical==671 && medium==8 && hash==verify);
+    return 0;
+}
+const dotr_practice_palette_t *dotr_practice_actor_select_palette(
+    const dotr_practice_actor_slot_t *left,const dotr_practice_actor_slot_t *right,
+    const dotr_practice_palette_t *profiles,size_t count) {
+    (void)left; (void)right; (void)profiles; (void)count;
+    CHECK(0);
+    return NULL;
+}
+int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *slot,uint32_t medium,
+    const pvr_poly_cxt_t *base,const dotr_practice_palette_t *palette) {
+    CHECK(slot && medium==8 && base->depth.comparison==PVR_DEPTHCMP_GEQUAL);
+    CHECK(palette && !palette->hud && !palette->count && palette->pairs && palette->pair_count);
+    return actor_ready ? 0 : -EAGAIN;
+}
+int dotr_practice_actor_slot_acquire(dotr_practice_actor_slot_t *slot,uint32_t medium,
+    const dotr_practice_actor_view_t **view,uint32_t *lease) {
+    static const dotr_practice_actor_plan_t plan={.xax=737};
+    static const dotr_practice_actor_view_t assets={.slot=30,.plan=&plan,.motion={{.frames=12}}};
+    CHECK(slot && medium==8);
+    *view=&assets;
+    *lease=5;
+    return 0;
+}
+const dotr_practice_actor_mesh_t *dotr_practice_actor_slot_mesh(
+    const dotr_practice_actor_slot_t *slot,uint32_t lease) {
+    CHECK(slot && lease==5);
+    return (const void *)slot;
+}
+const dotr_practice_model_draw_t *dotr_practice_actor_mesh_draw(const dotr_practice_actor_mesh_t *mesh) {
+    static const dotr_practice_model_asset_t asset={.slot=30};
+    static const dotr_practice_model_draw_t model={.asset=&asset};
+    CHECK(mesh);
+    return &model;
+}
+int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *s,uint32_t lease) {
+    CHECK(s && lease==5);
+    return 0;
+}
+int dotr_szmodel_publish_practice_actor(int slot,unsigned xax,const dotr_model_node_sphere_t *root,
+    const uint32_t frames[8]) {
+    (void)root;
+    CHECK(slot==30 && xax==737 && frames[0]==12 && !published);
+    published=1;
+    return 1;
+}
+void dotr_szmodel_retire_practice_actor(int slot) { CHECK(slot==30 && published); published=0; }
+int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *s) {
+    CHECK(s && !held && !published);
+    return 0;
+}
+
+int dotr_map_fields_begin(dotr_battle_fields_t *o,unsigned bank,uint32_t medium,dotr_model_verify_t hash) {
+    CHECK(!o->state && bank==2 && medium==8 && hash==verify);
+    if(!reserve) o->state=(void *)o;
+    return reserve;
+}
+int dotr_battle_fields_poll(dotr_battle_fields_t *o,uint32_t medium) {
+    CHECK(o->state && medium==8 && published);
+    return 0;
+}
+int dotr_battle_fields_publish(dotr_battle_fields_t *o,uint32_t medium) {
+    CHECK(o->state && medium==8 && published);
+    return 0;
+}
+int dotr_map_fields_acquire(dotr_battle_fields_t *o,uint32_t medium,uint32_t *lease,
+                            dotr_scene_models_t *scene) {
+    CHECK(o->state && medium==8 && !held && published);
+    *scene=(dotr_scene_models_t){0};
+    held=*lease=++o->serial;
+    return 0;
+}
+int dotr_battle_fields_activate(const dotr_battle_fields_t *o,uint32_t lease) {
+    CHECK(o->state && lease==held);
+    ++palette_calls;
+    return 0;
+}
+int dotr_battle_fields_release(dotr_battle_fields_t *o,uint32_t lease) {
+    CHECK(o->state && lease==held);
+    held=0;
+    return 0;
+}
+int dotr_battle_fields_close(dotr_battle_fields_t *o) {
+    if(held) return -EAGAIN;
+    o->state=NULL;
+    return 0;
+}
+int dotr_scene_capture_map_view(dotr_scene_model_frame_t *f,const dotr_scene_models_t *m,
+                                dotr_practice_draw_view_t *view) {
+    CHECK(m->work==&work && held);
+    camera=view;
+    ++ticks;
+    if(mixed) {
+        f->has_fog=true;
+        f->fog_rgba[0]=255;
+        strip(&f->opaque,250,4,false);
+        strip(&f->opaque,100,4,false);
+        strip(&f->ordered,100,4,false);
+        return 0;
+    }
+    f->ordered.bytes=32;
+    return 0;
+}
+int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *f,
+    dotr_practice_actor_slot_t *const slots[DOTR_PRACTICE_ACTOR_COUNT],uint32_t medium,
+    const dotr_practice_draw_view_t *view,dotr_practice_model_work_t *w,const uint8_t fog[4],
+    dotr_field_packet_buffer_t *op,dotr_field_packet_buffer_t *pt,dotr_field_packet_buffer_t *tr,
+    const dotr_field_packet_buffer_t coverage[2]) {
+    CHECK(w==&work && view==camera && medium==8 && ticks==draws+1);
+    CHECK(fog && op && pt && tr && coverage && f->map_leader && slots[0]);
+    for(unsigned i=1;i<DOTR_PRACTICE_ACTOR_COUNT;++i) CHECK(!slots[i]);
+    ++draws;
+    f->captured=true;
+    if(mixed) {
+        f->mixed_fade=mixed;
+        strip(op,100,17,false);
+        strip(pt,100,4,false);
+        strip(&f->ordered,-300,4,true);
+        strip(&f->ordered,100,4,false);
+        strip(&f->ordered,-300,4,true);
+        strip(tr,100,4,false);
+        return 0;
+    }
+    f->count=1;
+    return draw_error;
+}
+int dotr_campaign_tint_prepare_leader(dotr_practice_tint_t *t,const dotr_practice_actor_layer_t *layer,
+                                     void *p,size_t bytes) {
+    CHECK(t && layer && p && bytes);
+    return 1;
+}
+int dotr_practice_tint_render(dotr_practice_tint_t *t,const pvr_render_ticket_t *previous) {
+    CHECK(t && !previous);
+    submitted=1;
+    return completed ? 0 : -EAGAIN;
+}
+int dotr_practice_tint_append(const dotr_practice_tint_t *t,dotr_field_packet_buffer_t *b) {
+    CHECK(t && completed && b->bytes==32);
+    b->bytes+=64;
+    return 0;
+}
+int dotr_practice_tint_retire(dotr_practice_tint_t *t,bool close) {
+    CHECK(t && close);
+    if(submitted && !completed) return -EAGAIN;
+    submitted=0;
+    return 0;
+}
+int dotr_practice_actor_frame_retire(dotr_practice_actor_frame_t *f) {
+    CHECK(!submitted && held && f->captured);
+    return 0;
+}
+
+static void crop_checks(dotr_campaign_map_frame_t *f) {
+    const pvr_render_ticket_t previous={.id=17};
+    dotr_field_packet_buffer_t coverage[2]={0};
+    for(mixed=4;mixed<128;mixed+=4) {
+        unsigned count=renders;
+        completed=palette_calls=0;
+        f->scene.opaque=(dotr_field_packet_buffer_t){packets[0],sizeof packets[0],0};
+        f->scene.cutout=(dotr_field_packet_buffer_t){packets[1],sizeof packets[1],0};
+        f->scene.ordered=(dotr_field_packet_buffer_t){packets[2],sizeof packets[2],0};
+        f->sorted=(dotr_field_packet_buffer_t){packets[3],sizeof packets[3],0};
+        CHECK(!dotr_campaign_map_capture(f,8,&work,coverage,NULL,0));
+        CHECK(f->crop.x==100 && f->crop.y==66 && allocations==1);
+        CHECK(dotr_campaign_map_finish(f,&previous)==-EAGAIN);
+        CHECK(dotr_campaign_map_retire(f)==-EAGAIN && held && allocations==1);
+        CHECK(dotr_campaign_map_finish(f,&previous)==-EAGAIN && renders==count+1);
+        completed=1;
+        CHECK(!dotr_campaign_map_finish(f,&previous) && !dotr_campaign_map_finish(f,NULL));
+        CHECK(renders==count+1 && palette_calls==1 && f->scene.opaque.bytes==320 &&
+              !f->scene.cutout.bytes && f->scene.ordered.bytes==320 && !f->sorted.bytes);
+        const pvr_vertex_t *quad=packets[2]+6;
+        CHECK(quad[0].x==100 && quad[0].y==66 && quad[3].x==112 && quad[3].y==76 &&
+              quad[3].u==12/16.f && quad[3].v==10/16.f && quad[3].flags==PVR_CMD_VERTEX_EOL);
+        CHECK(quad[0].argb==(((mixed*255+64)>>7)<<24 | 0xffffffu));
+        CHECK(packets[0][1].x==250 && packets[0][6].x==100 && packets[2][1].x==100);
+        CHECK(!dotr_campaign_map_retire(f) && !allocations && !held);
+    }
+    mixed=0;
+}
+
+static void crop_refusals(void) {
+    /* Isolate the ambiguous ticket case: these dummy resources must never
+     * be handed back to the allocator even after a later completion. */
+    dotr_campaign_map_frame_t f={.lease=1};
+    f.leader.mixed_fade=64;
+    dotr_field_packet_buffer_t *s[]={&f.scene.opaque,&f.scene.cutout,&f.scene.ordered,&f.sorted};
+    const size_t prefix[]={0,0,0,0};
+    for(unsigned i=0;i<4;++i) {
+        *s[i]=(dotr_field_packet_buffer_t){packets[i],sizeof packets[i],0};
+        strip(s[i],650,4,false);
+    }
+    CHECK(!dotr_campaign_crop_prepare(&f,prefix) && !allocations && !f.scene.opaque.bytes);
+    for(unsigned i=0;i<4;++i) strip(s[i],100,4,false);
+    f.scene.ordered.bytes=0;
+    f.scene.ordered.capacity=128;
+    CHECK(dotr_campaign_crop_prepare(&f,prefix)==-ENOSPC && !allocations);
+    f.scene.ordered.capacity=sizeof packets[2];
+    strip(&f.scene.ordered,100,4,false);
+    CHECK(!dotr_campaign_crop_prepare(&f,prefix) && allocations==1);
+    dotr_battle_fields_t owner={.state=(void *)&f};
+    held=wrong_ticket=1;
+    unsigned before=renders;
+    CHECK(dotr_campaign_crop_finish(&f,&owner,NULL)==-EIO && f.crop.uncertain);
+    CHECK(dotr_campaign_crop_finish(&f,&owner,NULL)==-EIO && renders==before+1);
+    CHECK(dotr_campaign_crop_retire(&f)==-EIO && allocations==1);
+}
+
+__attribute__((noinline)) void map_world_result(void) { __asm__ volatile("nop"); }
+int main(void) {
+    dotr_campaign_map_frame_t f={0};
+    dotr_field_packet_buffer_t coverage[2]={0};
+    char color[32];
+    CHECK(!dotr_campaign_map_request() && !dotr_campaign_map_poll());
+    CHECK(!dotr_campaign_map_arm(2,8,verify));
+    CHECK(dotr_campaign_map_request() && dotr_campaign_map_poll()==-ENODATA);
+    CHECK(!dotr_campaign_map_close());
+    CHECK(!dotr_campaign_map_arm(2,8,verify));
+    CHECK(dotr_campaign_map_arm(2,8,verify)==-EBUSY);
+    CHECK(dotr_campaign_leader_active() && !dotr_practice_actor_game_palette());
+    CHECK(dotr_practice_actor_game_claim(31,5,737,671)==-ENOENT);
+    CHECK(dotr_practice_actor_game_claim(20,4,737,671)==-ENOENT);
+    CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
+    reserve=-EAGAIN;
+    CHECK(dotr_campaign_map_request() && dotr_campaign_map_poll()==-EAGAIN);
+    reserve=0;
+    CHECK(dotr_campaign_map_poll()==-EAGAIN && !published);
+    actor_ready=1;
+    CHECK(!dotr_campaign_map_poll() && published);
+    CHECK(dotr_practice_actor_game_claim(30,5,737,671)==DOTR_ACTOR_SLOT_WARM);
+    CHECK(dotr_campaign_map_capture(&f,9,&work,coverage,color,32)==-ESTALE && !ticks);
+    draw_error=-EIO;
+    CHECK(dotr_campaign_map_capture(&f,8,&work,coverage,color,32)==-EIO);
+    CHECK(dotr_campaign_map_finish(&f,NULL)==-EIO && held);
+    CHECK(!dotr_campaign_map_retire(&f) && !held);
+    draw_error=0;
+    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32));
+    CHECK(dotr_campaign_map_capture(&f,8,&work,coverage,color,32)==-EBUSY);
+    CHECK(dotr_campaign_map_activate(&f)==-EAGAIN);
+    CHECK(dotr_campaign_map_finish(&f,NULL)==-EAGAIN);
+    CHECK(dotr_campaign_map_finish(&f,NULL)==-EAGAIN && ticks==2 && draws==2);
+    completed=1;
+    CHECK(!dotr_campaign_map_finish(&f,NULL) && !dotr_campaign_map_finish(&f,NULL));
+    CHECK(f.scene.ordered.bytes==96 && !dotr_campaign_map_activate(&f));
+    CHECK(!dotr_campaign_map_retire(&f) && !held);
+    crop_checks(&f);
+    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32));
+    CHECK(dotr_campaign_map_close()==-EAGAIN && held && published && busy);
+    CHECK(!dotr_campaign_map_retire(&f) && !held);
+    CHECK(!dotr_campaign_map_close() && !published && !busy && !dotr_campaign_leader_active());
+    pvr_poly_cxt_t base={0};
+    CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
+    CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
+    CHECK(dotr_practice_actor_game_poll(8)==-EAGAIN && !published);
+    CHECK(!dotr_practice_actor_game_close() && !busy);
+    crop_refusals();
+    map_world_result();
+    return failures!=0;
+}

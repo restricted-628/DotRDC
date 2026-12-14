@@ -44,6 +44,10 @@
 #include "model_blur_pool.inc"
 #include "model_trail_capture.inc"
 static u32 order_hints[(0x54 + 31) / 32];
+static const void *map_owner;
+static int map_owns(int slot) {
+    return map_owner && (unsigned)slot - DOTR_MAP_FIRST < 40;
+}
 #else
 typedef struct Entry_001E7A60 {
     u8 padding[0x68];
@@ -66,7 +70,7 @@ s32 SzModel_Init(void) {
     MODEL_EE_DECL(extern u8 *getenv();)
     s32 i;
 #ifdef DOTR_DREAMCAST
-    if (dotr_szmodel_battle_stage() >= 0)
+    if (map_owner || dotr_szmodel_battle_stage() >= 0)
         return 0;
 #endif
 #ifndef DOTR_DREAMCAST
@@ -287,7 +291,7 @@ s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
     Obj_0031ABB0 *obj;
 
 #ifdef DOTR_DREAMCAST
-    if (viewer_owns(index) || battle_owns(index))
+    if (viewer_owns(index) || battle_owns(index) || map_owns(index))
         return 0;
 #endif
 
@@ -395,7 +399,7 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     s32 i;
 
 #ifdef DOTR_DREAMCAST
-    if (viewer_claim || battle_owner)
+    if (viewer_claim || battle_owner || map_owner)
         return native_begin ? -EBUSY : 0;
 #endif
     if (group < 0 || group >= 7) {
@@ -935,7 +939,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         return 0;
     }
 #ifdef DOTR_DREAMCAST
-    if (viewer_owns(slotIndex) || battle_owns(slotIndex))
+    if (viewer_owns(slotIndex) || battle_owns(slotIndex) || map_owns(slotIndex))
         return 0;
 #endif
     obj = (Fields_001E8780 *)modelSlots[slotIndex];
@@ -956,7 +960,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         const int status = dotr_practice_actor_game_status(slotIndex);
         return status == 0 || status == -EAGAIN;
     }
-    if (dotr_practice_mode_active()) {
+    if (dotr_practice_mode_active() || (slotIndex == 30 && dotr_campaign_leader_active())) {
         /* A mode-1 duel is not necessarily a retained Practice scene.
          * While the scene owns the board, its Compact plan is exclusive.
          * Never retry an unclaimed actor as a 1 MiB pack or loose RH0. */
@@ -1208,7 +1212,7 @@ int dotr_szmodel_publish_battle(const void *owner, unsigned stage,
     extern u8 gSzDuel_StageData[];
     if (!owner || !slots || stage >= 10)
         return -EINVAL;
-    if (battle_owner || viewer_claim)
+    if (battle_owner || viewer_claim || map_owner)
         return -EBUSY;
     if (board_reserved != BOARD_DUEL || board_live != (1u << DOTR_PRACTICE_BOARD_COUNT) - 1u)
         return -ESTALE;
@@ -1283,8 +1287,85 @@ int dotr_szmodel_retire_battle(const void *owner) {
     return 0;
 }
 
-enum { OPENING_STONE_FIRST = 34, OPENING_EVENT_SLOTS = 40 };
+enum { OPENING_STONE_FIRST = DOTR_MAP_FIRST, OPENING_EVENT_SLOTS = 40 };
 static unsigned opening_stones;
+
+int dotr_szmodel_map_reserve(const void *owner) {
+    if (!owner)
+        return -EINVAL;
+    if (map_owner || viewer_claim || opening_stones || battle_owner || board_reserved || board_live)
+        return -EBUSY;
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    if (dotr_practice_mode_active())
+        return -EBUSY;
+#endif
+    /* Group 3 clears the board and actor groups before booking events.
+     * Do not pump files or evict a live actor midway through that reset. */
+    for (int i = 0; i < 84; ++i) {
+        if (i >= 30 && i < DOTR_MAP_FIRST)
+            continue;
+        if (!modelSlots[i] || busy_001E7E70(modelSlots[i]))
+            return -EAGAIN;
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+        if (dotr_practice_actor_game_owns(i))
+            return -EBUSY;
+#endif
+    }
+    int rc = load_model_merge(3, 2, 1, reserve_practice_merge, NULL);
+    if (rc)
+        return rc < 0 ? rc : -EIO;
+    for (int i = DOTR_MAP_FIRST; i < DOTR_MAP_FIRST + OPENING_EVENT_SLOTS; ++i)
+        ((Flags_001E7E70 *)&modelSlots[i]->lv[0x2C])->pending = 0;
+    map_owner = owner;
+    return 0;
+}
+
+int dotr_szmodel_map_publish(const void *owner, const dotr_battle_slot_t slots[DOTR_MAP_COUNT]) {
+    if (!slots || !owner || owner != map_owner)
+        return -ESTALE;
+    for (unsigned i = 0; i < OPENING_EVENT_SLOTS; ++i) {
+        const struct DotrModelLoadObject *obj = (const void *)modelSlots[DOTR_MAP_FIRST+i];
+        if (!obj || obj->base || obj->loading || obj->index >= 0 || obj->kind != 7 ||
+            obj->id != (i < DOTR_MAP_COUNT ? 200+i : 999))
+            return -ESTALE;
+        if (i >= DOTR_MAP_COUNT)
+            continue;
+        const dotr_battle_slot_t *s = slots+i;
+        unsigned frames = i == 6 ? 301 : i == 7 ? 601 : 0;
+        if (s->number != 200+i || !s->root || !(s->root->radius > 0.0f) ||
+            s->frames != frames || s->nodes != (frames ? 3u : 1u))
+            return -EBADMSG;
+    }
+    for (unsigned i = 0; i < DOTR_MAP_COUNT; ++i) {
+        int slot = DOTR_MAP_FIRST+i;
+        const dotr_battle_slot_t *s = slots+i;
+        struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
+        lSzModel_Clean(slot);
+        obj->node = NULL;
+        obj->desc = NULL;
+        obj->level = s->nodes;
+        dotr_szmodel_set_load_bounds(obj, s->root->center, s->root->radius);
+        const uint32_t clips[8] = {s->frames};
+        dotr_szmodel_set_retained_motion(slot, s->frames ? clips : NULL);
+        obj->index = slot;
+    }
+    return 0;
+}
+
+int dotr_szmodel_map_retire(const void *owner) {
+    if (!owner || owner != map_owner)
+        return -ESTALE;
+    for (int i = DOTR_MAP_FIRST; i < DOTR_MAP_FIRST + DOTR_MAP_COUNT; ++i) {
+        struct DotrModelLoadObject *obj = (void *)modelSlots[i];
+        SzModel_SetDrawFlag(i, 0);
+        obj->index = -1;
+        obj->id = 999;
+        obj->level = 0;
+        dotr_szmodel_set_retained_motion(i, NULL);
+    }
+    map_owner = NULL;
+    return 0;
+}
 
 /* Group 4/set 1 resets only nine ordinary actors (20..28). The viewer
  * monster is a separate booking. Keep the non-drawn sixth room number
@@ -1298,7 +1379,7 @@ int dotr_szmodel_viewer_supported(unsigned xax) {
 int dotr_szmodel_viewer_reserve(unsigned xax) {
     if (!dotr_szmodel_viewer_supported(xax))
         return -ENOENT;
-    if (viewer_claim || opening_stones || battle_owner)
+    if (viewer_claim || opening_stones || battle_owner || map_owner)
         return -EBUSY;
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
     if (dotr_practice_mode_active())
@@ -1452,6 +1533,28 @@ static void retire_opening_stone(int slot) {
 void dotr_szmodel_opening_retire(void) {
     for (unsigned i = 0; i < DOTR_OPENING_STONE_SLOTS; i++)
         retire_opening_stone(OPENING_STONE_FIRST + i);
+}
+
+int dotr_szmodel_battle_actor_ready(int slot, unsigned card) {
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    if (slot < 20 || slot > 31 || card >= 683)
+        return -EINVAL;
+    const struct DotrModelLoadObject *obj = (const void *)modelSlots[slot];
+    if (!obj || obj->kind != (slot < 30 ? 4 : 5) ||
+        model_physical_id(obj->id) != (int)card)
+        return -ESTALE;
+    /* lMain_LoadModel consumes Preset before the native owner takes over.
+     * Visibility isn't readiness: battle init clears every draw flag. */
+    if (((const Fields_001E8780 *)obj)->loading)
+        return -EAGAIN;
+    const int status = dotr_practice_actor_game_status(slot);
+    if (status) return status;
+    return obj->index == slot && obj->loaded_id == obj->id ? 0 : -ESTALE;
+#else
+    (void)slot;
+    (void)card;
+    return -ENOTSUP;
+#endif
 }
 
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
@@ -4508,6 +4611,21 @@ int dotr_szmodel_capture_retained_shot(int slot, dotr_retained_draw_inputs_t *ou
     return 1;
 }
 
+int dotr_szmodel_capture_reflection(int slot, dotr_retained_draw_inputs_t *out,
+        const dotr_retained_draw_source_t *source, unsigned alpha, const float intensity[3]) {
+    if (!dotr_szmodel_capture_retained_shot(slot, out, source))
+        return 0;
+    if (!intensity && alpha == 128)
+        return 1;
+    const u8 *state = (const u8 *)modelSlots[slot];
+    const float *values = intensity ? intensity : (const float *)(state + 0x120);
+    const float gain = intensity ? intensity[2] : alpha / 128.0f;
+    out->lighting.material_gain[0] = values[0] * gain;
+    out->lighting.material_gain[1] = values[1] * gain;
+    return dotr_szview_capture_practice_light(&out->lighting.light,
+        (s8)state[0x1F3], gain, state[0x20C] & 0x80);
+}
+
 int dotr_szmodel_capture_trail_inputs(const dotr_model_trail_t *pose,
                                      const dotr_retained_draw_source_t *source,
                                      dotr_retained_draw_inputs_t *out,
@@ -5256,7 +5374,7 @@ typedef struct Flags_001EFF70 {
 /* Starts loading model file `path` into model slot `index`. */
 s32 lSzModel_LoadModel(s32 index, void *path) {
 #ifdef DOTR_DREAMCAST
-    if (battle_owns(index)) return 0;
+    if (battle_owns(index) || map_owns(index)) return 0;
 #endif
     MODEL_EE_DECL(extern void lSzModel_FreeModel(s32);)
     extern void lSzModel_LoadModelCB();
@@ -5294,7 +5412,7 @@ typedef struct {
 /* Starts loading part of packed model file `path` into model slot `index`. */
 s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 offset, s32 readSize) {
 #ifdef DOTR_DREAMCAST
-    if (battle_owns(index)) return 0;
+    if (battle_owns(index) || map_owns(index)) return 0;
 #endif
     MODEL_EE_DECL(extern void lSzModel_FreeModel(s32);)
     MODEL_EE_DECL(extern s32 lSzModel_LoadModelPackCB();)
@@ -5688,7 +5806,7 @@ s32 lSzModel_FreeModel(s32 index) {
     Obj_0031ABB0 *obj;
 
 #ifdef DOTR_DREAMCAST
-    if (viewer_owns(index) || battle_owns(index))
+    if (viewer_owns(index) || battle_owns(index) || map_owns(index))
         return 0;
 #endif
     if (index < 0 || index >= 0x54) {

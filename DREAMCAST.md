@@ -14,8 +14,36 @@ packs and generated game tables in a local build or staging directory.
 
 Use an SH-4 GCC toolchain and a matching build of the
 [experimental KallistiOS fork](https://github.com/restricted-628/KallistiOS).
-The selected game experiments were built with a previously pinned SDK;
-changing that pin requires a rebuild of the game and its addon consumers.
+The current SDK base is `49b428cd3d51ea6246eeafabcb218f10bcdde3d5`
+(SH4ZAM `a17a33e8`, SH4DER `2e128b0a`, KOSMOS Maths `3e2b2d96`).
+Practice checks the exact SH4DER archive. With the fork's GCC 16.2
+Dreamcast environment (`-O2 -m4-single`), normalize paths and use a
+deterministic archive (some toolchains embed timestamps by default):
+
+```sh
+gmake -B -C "$KOS_BASE/addons/libsh4der" CFLAGS="-g0 -ffile-prefix-map=$KOS_BASE=/kos"
+(
+    set -e
+    cd "$KOS_BASE/addons/libsh4der"
+    lib=../lib/dreamcast/libsh4der.a
+    sh-elf-ar t "$lib" | sed 's|^|.build/|' | xargs sh-elf-ar rcsD "$lib"
+)
+```
+
+The opening and endings use TrueMotion 2X video and Duck DK4 stereo audio
+in AVI. Build the SDK player with
+`gmake -C "$KOS_BASE/addons/libkosdec" tm2x-install`. With FFmpeg and the
+SDK's `tm2xenc` and `dk4enc` tools available, prepare a fresh private directory:
+
+```sh
+python3 -B dreamcast/prepare_movies.py "$ORIGINAL_ISO" "$MOVIES" \
+    --tools "$KOS_BASE/addons/libkosdec/tools/.build"
+```
+
+Pass `--tm2x-port "$PORT" --movie-assets "$MOVIES"` with the checked ADX/ACX
+music options. Stage the three files under `$MOVIES/files/MOVIE/` using
+`$MOVIES/inputs.json` in place of the old SFD rows. A fresh game link and
+matching fixed overlay packages are required before building a disc.
 `python3 -B dreamcast/compile_c.py --help` lists the compiler, SDK, original
 disc and cooked-input options. A per-unit compile or the split-overlay pilot
 does not establish a playable, stock-memory link.
@@ -28,6 +56,18 @@ static actor surfaces. The leader pair selects the palette; animated
 surfaces retain their original format. This does not require PAL8+VQ
 hardware support.
 
+Add `--campaign-map-models` to that profile to compile the map and
+single-leader renderer. Use the matching generated `UI/BATPAL.PVR` and
+model tables together. The map retains one PAL8 bank and uses the
+leader's own textures, not a second player's HUD palette. During a
+mixed-material fade, the renderer resolves a cropped map and leader
+before blending it over the map once. This build option does not
+install the map presenter or move the tutorial endpoint.
+
+Run `sh dreamcast/tests/check_campaign_map.sh "$ORIGINAL_ELF"` for the
+placement comparison and `sh dreamcast/tests/check_campaign_map_world.sh
+"$COMPILE_DIR"` for frame ownership with controlled rendering endpoints.
+
 Check the source pixels and the SH-4 window owner independently:
 
 ```sh
@@ -39,9 +79,10 @@ For native music, pass `--bgm-volumes <stage>/BGM` with `--adx-bgm`.
 The build indexes and hashes the actual ACX volumes. At runtime libACX
 resolves the requested member and libADX supplies the rate, inserted frames
 and loop points. The original PCM list is an **offline cooker input**, not a
-sound startup file. The opening and both endings use the same libSFD player
-with native SFD paths. File ownership, PVR display retirement and checked
-AICA stop still apply across transitions.
+sound startup file. ADX stays on the game-owned music service. During a
+movie, the game suspends BGM and polls libTM2X on one thread. It retires
+the player's AICA stream, PVR work and asynchronous ISO reads before
+releasing the game file and sound barriers, including on skip.
 
 See [Dreamcast archive migration](dreamcast/storage/AFS.md) for the
 17-archive design, separation of native data from fixed DCo@ members, and

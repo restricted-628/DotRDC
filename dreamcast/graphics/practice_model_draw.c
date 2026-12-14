@@ -3,9 +3,14 @@
 #include "model_draw_bounds.h"
 #include "model_palette.h"
 #include "practice_meadow.h"
+#include "retained_skin.h"
 
 #include <errno.h>
 #include <string.h>
+
+/* Battle fields use one already-packed, rigid influence per vertex.
+ * Keep the immutable rows in the leased asset, including for reflection. */
+static const dotr_field_mixed_t arena_policy = {.trim_display = true};
 
 static size_t exported_joints(const dotr_practice_model_asset_t *asset) {
     size_t count = 1;
@@ -57,6 +62,7 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         return status;
 
     size_t headers_used = 0;
+    const pvr_poly_hdr_t *last[3] = {0};
     for(unsigned i = 0; i < count; ++i) {
         pvr_material_t material;
         status = dotr_practice_compile_material(&material, asset, i, base);
@@ -67,7 +73,6 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             if(packed || battle)
                 material.header.m2.txralpha_dis = false;
         } else if(battle && material.list == PVR_LIST_TR_POLY) {
-            binding.has_blend = true;
             material.header.m1.depth_write_dis = true;
             material.header.m2.alpha = true;
             material.header.m2.shading = PVR_TXRENV_MODULATEALPHA;
@@ -75,8 +80,8 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         } else if(packed && material.list == PVR_LIST_TR_POLY &&
                 asset->slot >= 20 && asset->slot <= 31 &&
                 material.header.m2.blend_src == PVR_BLEND_SRCALPHA &&
-                material.header.m2.blend_dst == PVR_BLEND_INVSRCALPHA) {
-            binding.has_blend = true;
+                (material.header.m2.blend_dst == PVR_BLEND_INVSRCALPHA ||
+                 material.header.m2.blend_dst == PVR_BLEND_ONE)) {
             material.header.m1.depth_write_dis = true;
             material.header.m2.alpha = true;
             /* MODULATE alone would discard the Compact diffuse alpha. */
@@ -101,7 +106,20 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             headers[i] = material.header;
             materials[i] = &headers[i];
         }
+        if(battle || packed) {
+            /* Account once at bind time, not once per frame or reflection. */
+            unsigned lane = material.list == PVR_LIST_TR_POLY ? 2 :
+                            material.list == PVR_LIST_PT_POLY ? 1 : 0;
+            uint16_t *packets = lane == 2 ? &binding.blend_packets :
+                                lane == 1 ? &binding.cutout_packets : &binding.opaque_packets;
+            size_t add = asset->geometry->cache.strips[i].vertex_count + (last[lane] != materials[i]);
+            if(add > (size_t)UINT16_MAX - *packets)
+                return -EOVERFLOW;
+            *packets += add;
+            last[lane] = materials[i];
+        }
     }
+    if(battle) binding.sheet_phase = &arena_policy;
     *out = binding;
     return 0;
 }
@@ -134,8 +152,19 @@ int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
 int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
     const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
     size_t strip_capacity, size_t header_capacity) {
-    if(!asset || !asset->root || asset->slot < 7 || asset->slot > 19)
+    if(!asset || !asset->root || !((asset->slot >= 7 && asset->slot <= 19) ||
+                                    (asset->slot >= 34 && asset->slot <= 65)))
         return -EINVAL;
+    _Static_assert(sizeof(dotr_meadow_vertex_t) ==
+        sizeof(dotr_packed_skin_row_t) + sizeof(dotr_model_influence_t), "rigid Compact stride");
+    const dotr_meadow_vertex_t *skin = asset->skin.data;
+    const size_t count = asset->skin.bytes / sizeof(*skin);
+    const size_t nmat = asset->materials.bytes / sizeof(dotr_model_material_record_t);
+    if(!skin || !count || asset->skin.bytes % sizeof(*skin)) return -EBADMSG;
+    if(count > DOTR_WORLD_VERTICES) return -ENOSPC;
+    for(size_t i = 0; i < count; ++i)
+        if(skin[i].count != 1 || skin[i].influence.weight != 4096 || skin[i].material >= nmat)
+            return -EBADMSG;
     return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
                       PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
 }
@@ -247,7 +276,7 @@ static void prepare_draw_materials(dotr_practice_model_work_t *work, const dotr_
         memcpy(out->ceiling, record.ceiling, sizeof(out->ceiling));
         out->alpha = record.alpha;
     }
-    if(model->packed)
+    if(model->packed || model->sheet_phase == &arena_policy)
         return;
     const dotr_meadow_vertex_t *skin = asset->skin.data;
     for(size_t i = 0; i < model->mesh.projected_count; ++i) {
@@ -284,7 +313,8 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
     }
 
     const size_t materials = model->asset->materials.bytes / sizeof(dotr_model_material_record_t);
-    if((!model->packed && (!work->samples || work->sample_capacity < model->mesh.projected_count)) ||
+    if((!model->packed && model->sheet_phase != &arena_policy &&
+        (!work->samples || work->sample_capacity < model->mesh.projected_count)) ||
        !work->materials || !work->project.pose ||
        !work->project.vertices || !work->project.accepted || !work->project.joint_storage ||
        work->material_capacity < materials ||
@@ -368,7 +398,7 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
     if(state->lighting.suppress_base_draw)
         return 0;
     const dotr_practice_model_draw_t *model = state->model;
-    if(model->animated_cells || model->has_blend || (model->has_cutout && !cutout))
+    if(model->animated_cells || model->blend_packets || (model->has_cutout && !cutout))
         return -ENOTSUP;
     const int result = dotr_practice_model_project(state, view, position, rotation, work);
     if(result <= 0)
@@ -406,11 +436,13 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
         .fog_override = &state->fog, .route = bounds.route, .volume_flags = bounds.volume_flags,
         .use_depth_fog = state->lighting.light.depth_fog, .use_height_fog = state->lighting.light.height_fog,
         .reuse_view_pose = state->motion.kind != DOTR_MODEL_REST,
+        .homogeneous = state->homogeneous,
     };
     dotr_model_draw_plan_t plan;
     int status;
-    if(model->packed) {
-        retained_packed_model_t topology = model->packed->topology;
+    if(model->packed || model->sheet_phase == &arena_policy) {
+        retained_packed_model_t topology = model->packed ? model->packed->topology :
+            (retained_packed_model_t){.model = drawable, .skin = asset->skin.data};
         topology.materials = work->materials;
         status = retained_model_project_packed(&topology, &instance, &work->project, &plan);
     } else {

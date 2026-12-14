@@ -17,7 +17,12 @@ typedef struct {
 typedef struct { unsigned first, count, banks; } battle_group_t;
 #include <battle_fields.inc>
 #define COUNT(a) (sizeof(a)/sizeof(*(a)))
-_Static_assert(COUNT(stages) == 10 && COUNT(plans) == 75, "battle catalogue");
+_Static_assert(COUNT(stages) == 10, "battle catalogue");
+#ifdef DOTR_MAP_PLAN_FIRST
+_Static_assert(DOTR_MAP_PLAN_FIRST == 75 && COUNT(plans) == 75 + DOTR_MAP_COUNT, "map catalogue");
+#else
+_Static_assert(COUNT(plans) == 75, "battle plans");
+#endif
 
 typedef struct {
     pvr_chunk_cache_draw_t geometry;
@@ -40,17 +45,32 @@ typedef struct dotr_battle_fields_state {
     dotr_model_reader_t reader;
     dotr_model_verify_t verify;
     dotr_vram_read_t direct;
-    field_model_t models[DOTR_BATTLE_COUNT];
     field_image_t textures[COUNT(images)];
     void *cpu[COUNT(ranges)];
     unsigned stage, model, role, texture, band, first_bank, palettes, colors[3];
     uint32_t medium, generation, leases[3];
     int failure;
     bool closing, cancel, acquired, published;
+    unsigned first_slot, count, banks;
+    field_model_t models[];
 } field_t;
 
 int dotr_battle_field_palettes(unsigned stage) {
     return stage < COUNT(stages) ? (int)stages[stage].banks : -EINVAL;
+}
+
+static field_t *allocate_fields(unsigned count, unsigned first_bank, uint32_t medium,
+                                dotr_model_verify_t verify) {
+    size_t size = sizeof(field_t) + count * sizeof(field_model_t);
+    field_t *s = aligned_alloc(32, (size+31u)&~31u);
+    if(s) {
+        memset(s, 0, size);
+        s->verify = verify;
+        s->medium = medium;
+        s->first_bank = first_bank;
+        s->count = count;
+    }
+    return s;
 }
 
 int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsigned first_bank,
@@ -59,16 +79,33 @@ int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsign
         return -EINVAL;
     if(owner->state) return -EBUSY;
     if(banks < stages[stage].banks) return -ENOSPC;
-    field_t *s = aligned_alloc(32, (sizeof(*s)+31u)&~31u);
+    field_t *s = allocate_fields(stages[stage].count+1, first_bank, medium, verify);
     if(!s) return -ENOMEM;
-    memset(s, 0, sizeof(*s));
     s->stage = stage;
-    s->verify = verify;
-    s->medium = medium;
-    s->first_bank = first_bank;
+    s->first_slot = DOTR_BATTLE_FIRST;
+    s->banks = stages[stage].banks;
     owner->state = s;
     return 0;
 }
+
+#ifdef DOTR_MAP_PLAN_FIRST
+int dotr_map_fields_begin(dotr_battle_fields_t *owner, unsigned bank, uint32_t medium,
+                          dotr_model_verify_t verify) {
+    if(!owner || !medium || !verify || bank >= 4) return -EINVAL;
+    if(owner->state) return -EBUSY;
+    field_t *s = allocate_fields(DOTR_MAP_COUNT, bank, medium, verify);
+    if(!s) return -ENOMEM;
+    s->first_slot = DOTR_MAP_FIRST;
+    s->banks = 1;
+    int rc = dotr_szmodel_map_reserve(s);
+    if(rc) {
+        free(s);
+        return rc;
+    }
+    owner->state = s;
+    return 0;
+}
+#endif
 
 static int read_body(field_t *s, unsigned id) {
     const dotr_model_extent_t *range = &ranges[id];
@@ -78,7 +115,9 @@ static int read_body(field_t *s, unsigned id) {
         s->cpu[id] = aligned_alloc(32, (range->logical_bytes + 31u) & ~31u);
         if(!s->cpu[id])
             return -ENOMEM;
-        int rc = dotr_model_begin(&s->reader, "DATA/MODEL.AFS", BATTLE_BYTES, range, s->cpu[id],
+        const bool pack = id >= BATTLE_PACK_FIRST;
+        int rc = dotr_model_begin(&s->reader, pack ? "UI/BATPAL.PVR" : "DATA/MODEL.AFS",
+                                  pack ? BATTLE_PACK_BYTES : BATTLE_BYTES, range, s->cpu[id],
                                   range->logical_bytes, s->verify, &s->generation);
         if(rc < 0)
             return rc == -EAGAIN ? -EIO : rc;
@@ -123,14 +162,23 @@ static int texture_step(field_t *s, unsigned id) {
     if(s->band < im->bands) {
         const dotr_model_extent_t *e = &ranges[im->first+s->band];
         unsigned offset = s->band*32768u;
-        int rc = dotr_ready_texture_step(&s->direct, "/cd/DATA/MODEL.AFS", BATTLE_BYTES, e,
-                                         &out->surface, offset);
+        const bool pack = im->first >= BATTLE_PACK_FIRST;
+        int rc = dotr_ready_texture_step(&s->direct, pack ? "/cd/UI/BATPAL.PVR" : "/cd/DATA/MODEL.AFS",
+            pack ? BATTLE_PACK_BYTES : BATTLE_BYTES, e, &out->surface, offset);
         if(rc) return rc;
         if(++s->band < im->bands) return -EAGAIN;
         if(offset+e->logical_bytes != out->surface.byte_size) return -EBADMSG;
     }
     if(indexed) {
-        if(s->palettes >= stages[s->stage].banks || s->palettes >= COUNT(s->colors))
+        for(unsigned i=0; i<s->palettes; ++i) {
+            if(s->colors[i] == im->palette) {
+                out->bank = s->first_bank+i;
+                s->band = 0;
+                out->ready = true;
+                return 0;
+            }
+        }
+        if(s->palettes >= s->banks || s->palettes >= COUNT(s->colors))
             return -EBADMSG;
         int rc = read_body(s, im->palette);
         if(rc) return rc;
@@ -155,7 +203,7 @@ static int bind_model(field_t *s, const battle_plan_t *p) {
     if(m->geometry.cache.strip_count != p->strips) return -EBADMSG;
     m->asset = (dotr_practice_model_asset_t){
         .geometry=&m->geometry, .skin=span(s, r[SKIN]), .materials=span(s, r[MATERIAL]),
-        .skeleton=s->cpu[r[SKELETON]], .root=spheres + p->first, .slot=7+s->model,
+        .skeleton=s->cpu[r[SKELETON]], .root=spheres + p->first, .slot=s->first_slot+s->model,
         .node_count=p->nodes, .translation_factor=p->factor,
     };
     if(p->frames)
@@ -184,8 +232,11 @@ static int bind_model(field_t *s, const battle_plan_t *p) {
 }
 
 static int progress(field_t *s) {
-    const battle_group_t *g = &stages[s->stage];
-    const battle_plan_t *p = &plans[s->model ? g->first+s->model-1 : 0];
+    unsigned index = s->model ? stages[s->stage].first+s->model-1 : 0;
+#ifdef DOTR_MAP_PLAN_FIRST
+    if(s->first_slot == DOTR_MAP_FIRST) index = DOTR_MAP_PLAN_FIRST+s->model;
+#endif
+    const battle_plan_t *p = plans+index;
     for(; s->texture < p->textures; ++s->texture) {
         int rc = texture_step(s, p->image[s->texture]);
         if(rc) return rc;
@@ -199,15 +250,15 @@ static int progress(field_t *s) {
     int rc = bind_model(s, p);
     if(rc) return rc == -EAGAIN ? -EIO : rc;
     s->texture = s->role = 0;
-    if(++s->model <= g->count) return -EAGAIN;
-    return s->palettes == g->banks ? 0 : -EBADMSG;
+    if(++s->model < s->count) return -EAGAIN;
+    return s->palettes == s->banks ? 0 : -EBADMSG;
 }
 
 static int available(field_t *s, uint32_t medium) {
     if(!s || s->closing) return -ENOENT;
     if(s->medium != medium) return -ESTALE;
     if(s->failure) return s->failure;
-    return s->model > stages[s->stage].count ? 0 : -EAGAIN;
+    return s->model == s->count ? 0 : -EAGAIN;
 }
 
 int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium) {
@@ -219,10 +270,51 @@ int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium) {
     return rc;
 }
 
+#ifdef DOTR_MAP_PLAN_FIRST
+static int publish_map(field_t *s) {
+    dotr_battle_slot_t slots[DOTR_MAP_COUNT];
+    for(unsigned j=0; j<COUNT(slots); ++j) {
+        const dotr_practice_model_asset_t *asset = &s->models[j].asset;
+        if(asset->slot != DOTR_MAP_FIRST+j) return -ESTALE;
+        slots[j] = (dotr_battle_slot_t){asset->root, plans[DOTR_MAP_PLAN_FIRST+j].number,
+                                        asset->node_count, asset->motion[0].frames};
+    }
+    int rc = dotr_szmodel_map_publish(s, slots);
+    if(!rc) s->published = true;
+    return rc;
+}
+
+int dotr_map_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium, uint32_t *lease,
+                            dotr_scene_models_t *scene) {
+    extern int16_t SzModel_GetModelNo(int slot);
+    if(!owner || !scene || !lease) return -EINVAL;
+    field_t *s = owner->state;
+    int rc = available(s, medium);
+    if(rc) return rc;
+    if(s->first_slot != DOTR_MAP_FIRST || !s->published) return -ESTALE;
+    if(owner->serial == UINT32_MAX) return -EOVERFLOW;
+    for(unsigned j=0; j<DOTR_MAP_COUNT; ++j)
+        if(SzModel_GetModelNo(DOTR_MAP_FIRST+j) != plans[DOTR_MAP_PLAN_FIRST+j].number)
+            return -ESTALE;
+    for(unsigned i=0; i<COUNT(s->leases); ++i) {
+        if(s->leases[i]) continue;
+        *lease = s->leases[i] = ++owner->serial;
+        *scene = (dotr_scene_models_t){0};
+        for(unsigned j=0; j<DOTR_MAP_COUNT; ++j)
+            scene->slots[DOTR_MAP_FIRST+j] = &s->models[j].draw;
+        return 0;
+    }
+    return -ENOSPC;
+}
+#endif
+
 int dotr_battle_fields_publish(dotr_battle_fields_t *owner, uint32_t medium) {
     field_t *s = owner ? owner->state : NULL;
     int rc = available(s, medium);
     if(rc || s->published) return rc;
+#ifdef DOTR_MAP_PLAN_FIRST
+    if(s->first_slot == DOTR_MAP_FIRST) return publish_map(s);
+#endif
     dotr_battle_slot_t slots[DOTR_BATTLE_COUNT] = {0};
     for(unsigned j=0; j<COUNT(slots); ++j) {
         if(j >= s->model) {
@@ -244,6 +336,7 @@ int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
                                dotr_battle_field_view_t *view) {
     if(!owner || !view) return -EINVAL;
     field_t *s = owner->state;
+    if(s && s->first_slot != DOTR_BATTLE_FIRST) return -EINVAL;
     int rc = available(s, medium);
     if(rc) return rc;
     if(owner->serial == UINT32_MAX) return -EOVERFLOW;
@@ -259,25 +352,37 @@ int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
     return -ENOSPC;
 }
 
-int dotr_battle_fields_capture(const dotr_battle_fields_t *owner, uint32_t lease,
-    dotr_scene_model_frame_t *frame, dotr_practice_model_work_t *work,
-    dotr_scene_special_t special, void *context) {
+int dotr_battle_fields_scene(const dotr_battle_fields_t *owner, uint32_t lease,
+                            dotr_scene_models_t *out) {
     extern int battleLoadedStage;
     extern int16_t SzModel_GetModelNo(int slot);
     field_t *s = owner ? owner->state : NULL;
-    if(!s || !lease || s->closing) return -EINVAL;
+    if(!out || !s || !lease || s->closing || s->first_slot != DOTR_BATTLE_FIRST) return -EINVAL;
     if(!s->published || (unsigned)battleLoadedStage != s->stage) return -ESTALE;
     for(unsigned i=0; i<COUNT(s->leases); ++i) {
         if(s->leases[i] != lease) continue;
-        dotr_scene_models_t scene = {.work=work, .special=special, .context=context};
-        for(unsigned j=0; j<COUNT(s->models); ++j) {
+        dotr_scene_models_t scene = {0};
+        for(unsigned j=0; j<DOTR_BATTLE_COUNT; ++j) {
             int number = j >= s->model ? 999 : plans[j ? stages[s->stage].first+j-1 : 0].number;
             if(SzModel_GetModelNo(7+j) != number) return -ESTALE;
             if(j < s->model) scene.slots[7+j] = &s->models[j].draw;
         }
-        return dotr_scene_capture_battle(frame, &scene);
+        *out = scene;
+        return 0;
     }
     return -ESTALE;
+}
+
+int dotr_battle_fields_capture(const dotr_battle_fields_t *owner, uint32_t lease,
+    dotr_scene_model_frame_t *frame, dotr_practice_model_work_t *work,
+    dotr_scene_special_t special, void *context) {
+    dotr_scene_models_t scene;
+    int rc = dotr_battle_fields_scene(owner, lease, &scene);
+    if(rc) return rc;
+    scene.work = work;
+    scene.special = special;
+    scene.context = context;
+    return dotr_scene_capture_battle(frame, &scene);
 }
 
 int dotr_battle_fields_activate(const dotr_battle_fields_t *owner, uint32_t lease) {
@@ -331,11 +436,17 @@ int dotr_battle_fields_close(dotr_battle_fields_t *owner) {
     for(unsigned i = 0; i < COUNT(s->leases); ++i)
         if(s->leases[i])
             return -EAGAIN;
+#ifdef DOTR_MAP_PLAN_FIRST
+    if(s->first_slot == DOTR_MAP_FIRST) {
+        rc = dotr_szmodel_map_retire(s);
+        if(rc) return rc;
+    } else
+#endif
     if(s->published) {
         rc = dotr_szmodel_retire_battle(s);
         if(rc) return rc;
     }
-    for(unsigned i = 0; i < COUNT(s->models); ++i) {
+    for(unsigned i = 0; i < s->count; ++i) {
         free(s->models[i].cache);
         free(s->models[i].headers);
         free(s->models[i].materials);

@@ -1,5 +1,9 @@
 #include "practice_world_frame.h"
 #include "practice_actor_game.h"
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+#include "battle_world.h"
+#include <stdlib.h>
+#endif
 
 #include <errno.h>
 #include <string.h>
@@ -40,6 +44,26 @@ static void borrow_ordered_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTIC
     dotr_field_packet_buffer_t *opaque = &spans[DOTR_WORLD_OPAQUE];
     dotr_field_packet_buffer_t *field = &spans[DOTR_WORLD_ORDERED_FIELD];
     uint8_t *const opaque_base = opaque->packets;
+    dotr_field_packet_buffer_t *sorted = &spans[DOTR_WORLD_SORTED_WORLD];
+    /* Once actors finish, compact the adjacent sorted list once. Keep its
+     * unused reservation for later effects that still append to this list. */
+    if(opaque->bytes < opaque->capacity && sorted->capacity &&
+       opaque_base + opaque->capacity == sorted->packets &&
+       (uint8_t *)sorted->packets + sorted->capacity == field->packets &&
+       sorted->bytes <= sorted->capacity && field->bytes <= field->capacity) {
+        const size_t unused = opaque->capacity - opaque->bytes;
+        if(field->capacity > SIZE_MAX - unused)
+            return;
+        uint8_t *next = opaque_base + opaque->bytes;
+        memmove(next, sorted->packets, sorted->bytes);
+        sorted->packets = next;
+        next += sorted->capacity;
+        memmove(next, field->packets, field->bytes);
+        field->packets = next;
+        field->capacity += unused;
+        opaque->capacity = opaque->bytes;
+        return;
+    }
     if(opaque->bytes >= opaque->capacity || field->bytes > field->capacity)
         return;
     const size_t unused = opaque->capacity - opaque->bytes;
@@ -55,25 +79,50 @@ static void borrow_ordered_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTIC
     opaque->capacity = opaque->bytes;
 }
 
-static int reserve_actor_tints(dotr_practice_world_frame_t *frame,
-                               const dotr_practice_frame_buffer_t *scratch) {
+/* The arena producer has finished before actor capture. Only borrow
+ * adjacent scratch that has no pending tile or HUD render this frame. */
+static void actor_ranges(const dotr_practice_world_frame_t *frame,
+                         const dotr_practice_frame_buffers_t *buffers,
+                         dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]) {
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_TINTS; ++i)
+        coverage[i] = (dotr_field_packet_buffer_t){
+            buffers->actor_coverage[i].packets, buffers->actor_coverage[i].capacity, 0,
+        };
+    const dotr_practice_frame_buffer_t *preview = &buffers->preview_cutout;
+    if(!frame->hud.visible &&
+       (uint8_t *)preview->packets + preview->capacity == coverage[0].packets) {
+        coverage[0].packets = preview->packets;
+        coverage[0].capacity += preview->capacity;
+    }
+    if(!frame->stage.tint.bytes &&
+       (uint8_t *)coverage[1].packets + coverage[1].capacity == buffers->tint.packets)
+        coverage[1].capacity += buffers->tint.capacity;
+}
+
+static int reserve_actor_tints(dotr_practice_world_frame_t *frame) {
     dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
     frame->actor_offset = field->bytes;
+    if(!frame->actors.count)
+        return 0;
+    /* Fix the ordered split before lending each unfilled composite slot
+     * to its own color pass. The ticket must complete before append
+     * overwrites that slot. Later cards and effects start after all slots. */
+    borrow_ordered_packets(frame->stage.spans);
+    if(field->bytes > field->capacity)
+        return -ENOSPC;
+    const size_t left = field->capacity - field->bytes;
     size_t total = 0;
     for(unsigned i = 0; i < frame->actors.count; ++i) {
         dotr_practice_tint_t *tint = &frame->actor_tint[i];
+        uint8_t *color = (uint8_t *)field->packets + field->bytes + total;
         int status = dotr_practice_tint_prepare_actor(tint, &frame->actors.layer[i],
-                                                      scratch->packets, scratch->capacity);
+                                                      color, left - total);
         if(status < 0)
             return status;
-        if(tint->bytes > SIZE_MAX - total)
+        if(tint->bytes > left - total)
             return -ENOSPC;
         total += tint->bytes;
     }
-    if(total)
-        borrow_ordered_packets(frame->stage.spans);
-    if(field->bytes > field->capacity || total > field->capacity - field->bytes)
-        return -ENOSPC;
     field->bytes += total;
     return 0;
 }
@@ -92,7 +141,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(blur_level > 6)
         return -ERANGE;
 
-    int status = dotr_practice_actor_game_service(sources->medium);
+    int status = frame->battle ? 0 : dotr_practice_actor_game_service(sources->medium);
     if(status < 0 && status != -EAGAIN)
         return status;
 
@@ -114,10 +163,28 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i)
         spans[i] = (dotr_field_packet_buffer_t){buffers->lists[i].packets, buffers->lists[i].capacity, 0};
 
-    status = dotr_practice_stage_frame_capture_base(&frame->stage, &scene, &view, sources->model_scratch,
-                       spans, buffers->tint.packets, buffers->tint.capacity);
-    if(status < 0)
-        return refuse(frame, status);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    if(frame->battle) {
+        if(!frame->battle->ready) return refuse(frame, -ESTALE);
+        const dotr_scene_model_frame_t *field = &frame->battle->display;
+        memcpy(frame->stage.spans, spans, sizeof spans);
+        frame->stage.spans[DOTR_WORLD_OPAQUE] = field->opaque;
+        frame->stage.spans[DOTR_WORLD_CUTOUT] = field->cutout;
+        frame->stage.spans[DOTR_WORLD_SORTED_WORLD] = frame->battle->sorted;
+        frame->stage.spans[DOTR_WORLD_ORDERED_FIELD] = field->ordered;
+        memcpy(frame->stage.fog_rgba, field->has_fog ? field->fog_rgba : view.view.base_fog_rgba,
+               sizeof frame->stage.fog_rgba);
+        frame->stage.generation = scene.generation;
+        frame->stage.ready = frame->stage.after_stage = true;
+        frame->actors.battle = &frame->battle->held;
+    } else
+#endif
+    {
+        status = dotr_practice_stage_frame_capture_base(&frame->stage, &scene, &view, sources->model_scratch,
+                           spans, buffers->tint.packets, buffers->tint.capacity);
+        if(status < 0)
+            return refuse(frame, status);
+    }
 
     status = dotr_practice_hud_frame_capture(&frame->hud, sources->windows, sources->medium,
                        &scene, sources->model_scratch, buffers->preview_opaque.packets,
@@ -126,25 +193,26 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(status < 0)
         return refuse(frame, status);
 
-    status = dotr_practice_stage_frame_capture_after(&frame->stage, &scene, &view, sources->model_scratch);
+    if(!frame->battle)
+        status = dotr_practice_stage_frame_capture_after(&frame->stage, &scene, &view, sources->model_scratch);
     if(status < 0)
         return refuse(frame, status);
-    dotr_practice_actor_slot_t *actors[DOTR_PRACTICE_ACTOR_COUNT];
-    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
-        actors[i] = dotr_practice_actor_game_draw_slot(dotr_practice_actor_slots[i]);
-    dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS];
-    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_TINTS; ++i) {
-        coverage[i] = (dotr_field_packet_buffer_t){
-            buffers->actor_coverage[i].packets, buffers->actor_coverage[i].capacity, 0,
-        };
+    dotr_practice_actor_slot_t *actors[DOTR_PRACTICE_ACTOR_COUNT] = {0};
+    if(!frame->battle) {
+        for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
+            actors[i] = dotr_practice_actor_game_draw_slot(dotr_practice_actor_slots[i]);
     }
+    dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS];
+    actor_ranges(frame, buffers, coverage);
+    frame->actors.ordered = frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
     status = dotr_practice_actor_frame_capture(&frame->actors, actors, sources->medium, &view,
         sources->model_scratch, frame->stage.fog_rgba, &frame->stage.spans[DOTR_WORLD_OPAQUE],
         &frame->stage.spans[DOTR_WORLD_CUTOUT], &frame->stage.spans[DOTR_WORLD_SORTED_WORLD], coverage);
     if(status < 0)
         return refuse(frame, status);
 
-    status = reserve_actor_tints(frame, &buffers->tint);
+    frame->stage.spans[DOTR_WORLD_ORDERED_FIELD] = frame->actors.ordered;
+    status = reserve_actor_tints(frame);
     if(status < 0)
         return refuse(frame, status);
     dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
@@ -279,19 +347,54 @@ int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
     int status = dotr_practice_hud_frame_activate(&frame->hud);
     if(!status)
         status = dotr_duel_window_media_activate_effect_palette(frame->hud.windows, &frame->effect_palette);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    if(!status && frame->battle)
+        status = dotr_battle_world_activate(frame->battle, &frame->hud);
+#endif
     if(status < 0)
         return status;
     const uint8_t *fog = frame->stage.fog_rgba;
     pvr_fog_vertex_color(fog[0] / 255.0f, fog[1] / 255.0f, fog[2] / 255.0f);
-    return dotr_native_world_submit_base(&frame->stage.base.packets, frame->spans,
-                                         fades, fade_count, frame->blur_level, ticket);
+    status = dotr_native_world_submit_base(&frame->stage.base.packets, frame->spans,
+                                          fades, fade_count, frame->blur_level, ticket);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    if(frame->battle)
+        return dotr_battle_world_submitted(frame->battle, status, ticket);
+#endif
+    return status;
 }
+
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+static int retire_battle_inputs(dotr_practice_world_frame_t *frame) {
+    /* An aborted prepare has no display reader yet, but the highlight
+     * producer may still sample a borrowed combatant. Keep its texture
+     * and palette live until that ticket retires. Published frames
+     * already finished every producer; check their display reader first. */
+    if(!frame->ready) {
+        for(unsigned i = 0; i < frame->actors.count; ++i) {
+            int status = dotr_practice_tint_retire(&frame->actor_tint[i], false);
+            if(status < 0)
+                return status;
+        }
+    }
+    return dotr_battle_world_retire(frame->battle);
+}
+#endif
 
 int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool close) {
     if(!frame)
         return -EINVAL;
     frame->retiring = true;
     int status;
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    if(frame->battle) {
+        status = retire_battle_inputs(frame);
+        if(status) return status;
+        frame->actors.battle = NULL;
+        free(frame->battle);
+        frame->battle = NULL;
+    }
+#endif
     if(frame->pending_cards) {
         status = dotr_practice_cards_discard(frame->pending_cards);
         if(status < 0)

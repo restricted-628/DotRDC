@@ -706,11 +706,10 @@ int main(void) {
     CHECK(view->draw && view->draw->packed && view->draw->asset->slot == 29);
     CHECK(view->draw->asset->motion[0].frames == 61 && view->draw->asset->motion[0].channels == 2);
     CHECK(view->draw->asset->textures.table.binding_count == 4);
-#ifdef DOTR_COMPACT_JOINT_SPANS
-    CHECK(view->draw->packed->topology.runs && view->draw->packed->topology.run_count);
-#else
-    CHECK(!view->draw->packed->topology.runs);
-#endif
+    /* Physical 0 has 1,224 natural spans (9,792 bytes), before any SDK
+     * batch boundaries. It must fall back rather than exceed 8 KiB. */
+    CHECK(view->draw->packed->topology.model.sample_count==3873);
+    CHECK(!view->draw->packed->topology.runs && !view->draw->packed->topology.run_count);
     CHECK(raw_freed == 2);
     for(unsigned i = 0; i < 4; ++i) {
         CHECK(slot.bindings[i].identifier == i && slot.bindings[i].surface == &view->surface[i]);

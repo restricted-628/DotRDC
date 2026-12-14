@@ -1,5 +1,6 @@
 #include "practice_actor_frame.h"
 #include "practice_actor_atlas.h"
+#include "battle_room.h"
 
 #include <errno.h>
 #include <string.h>
@@ -29,11 +30,76 @@ static bool filtered(const dotr_duel_unit_filter_t *filter) {
            memcmp(filter->composite_rgba, nominal, sizeof(nominal));
 }
 
+int dotr_practice_actor_reflections(const dotr_battle_frame_t *battle,
+                                   const dotr_practice_model_draw_t *out[2]) {
+    if(!battle || !out)
+        return -EINVAL;
+    for(unsigned i = 0; i < 2; ++i) {
+        const dotr_practice_actor_view_t *view = battle->views[i];
+        const dotr_practice_model_draw_t *base = battle->actors[i];
+        out[i] = base;
+        if(!view)
+            continue;
+        if(!view->plan || !battle->actor_leases[i] || !battle->owners[i])
+            return -ESTALE;
+        if((!view->plan->animation && !view->sheet) ||
+           (view->plan->animation && view->plan->animation->atlas) ||
+           view->plan->secondary || view->plan->tertiary)
+            continue;
+        if(!base || !base->asset || base->asset->slot != view->slot)
+            return -ESTALE;
+        const unsigned slot = view->slot;
+        dotr_retained_draw_inputs_t input;
+        if(!dotr_szmodel_capture_retained_draw(slot, &input, &base->source))
+            return -ENODATA;
+        const float tick = input.motion.kind == DOTR_MODEL_REST ? -1.0f : input.motion.frame[0];
+        int alternate = dotr_practice_actor_slot_texture_preview(battle->owners[i],
+            battle->actor_leases[i], (unsigned)SzModel_GetAnim(slot), (uint32_t)func_001A23B0(tick),
+            SzModel_GetPauseFlag(slot) || SzModel_GetStoneFlag(slot));
+        if(alternate < 0)
+            return alternate;
+        if(alternate) {
+            const dotr_practice_actor_mesh_t *mesh =
+                dotr_practice_actor_slot_mesh(battle->owners[i], battle->actor_leases[i]);
+            out[i] = view->plan->animation->cycle ? dotr_practice_actor_mesh_phase(mesh, alternate) :
+                                                   dotr_practice_actor_mesh_animated_draw(mesh);
+            if(!out[i])
+                return -ENODATA;
+        }
+    }
+    return 0;
+}
+
+/* The subtractive body has no opaque runs. Move only live prefixes,
+ * keeping sorted geometry separate from the ordered inversion pair. */
+static int reserve_ordered(actor_capture_t *capture, size_t bytes) {
+    dotr_field_packet_buffer_t *op = &capture->opaque, *tr = &capture->sorted;
+    dotr_field_packet_buffer_t *out = &capture->frame->ordered;
+    if(!out->packets || out->bytes > out->capacity) return -EINVAL;
+    size_t left = out->capacity - out->bytes;
+    if(left >= bytes) return 0;
+    size_t extra = bytes - left;
+    if(extra > op->capacity - op->bytes ||
+       (uint8_t *)op->packets + op->capacity != tr->packets ||
+       (uint8_t *)tr->packets + tr->capacity != out->packets) return -ENOSPC;
+    op->capacity -= extra;
+    uint8_t *dst = (uint8_t *)op->packets + op->capacity;
+    memmove(dst, tr->packets, tr->bytes);
+    tr->packets = dst;
+    dst += tr->capacity;
+    memmove(dst, out->packets, out->bytes);
+    out->packets = dst;
+    out->capacity += extra;
+    return 0;
+}
+
 static int capture_unit(void *context, unsigned slot, const float position[3],
                          const int rotation[3], uint32_t flags) {
     actor_capture_t *capture = context;
     dotr_practice_actor_frame_t *frame = capture->frame;
     const unsigned i = dotr_practice_actor_index(slot);
+    if(frame->map_leader && (slot != 30 || frame->battle))
+        return -ENOTSUP;
     if(i == DOTR_PRACTICE_ACTOR_COUNT || flags != (0x80000000u | FORCED_DEPTH))
         return -ENOTSUP;
     if(frame->visited & (1u << i))
@@ -42,14 +108,29 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
 
     const dotr_practice_actor_view_t *assets;
     dotr_practice_actor_slot_t *owner = frame->owner[i];
-    if(!owner)
-        return -ENODATA;
-    int result = dotr_practice_actor_slot_acquire(owner, capture->medium, &assets, &frame->lease[i]);
-    if(result < 0)
-        return result;
+    uint32_t lease;
+    int result;
+    if(frame->battle) {
+        const dotr_battle_frame_t *held = frame->battle;
+        unsigned side = 0;
+        while(side < 2 && (!held->views[side] || held->views[side]->slot != slot))
+            ++side;
+        if(side == 2 || !held->actor_leases[side])
+            return -ESTALE;
+        owner = held->owners[side];
+        assets = held->views[side];
+        lease = held->actor_leases[side];
+    } else {
+        if(!owner)
+            return -ENODATA;
+        result = dotr_practice_actor_slot_acquire(owner, capture->medium, &assets, &frame->lease[i]);
+        if(result < 0)
+            return result;
+        lease = frame->lease[i];
+    }
     if(assets->slot != slot)
         return -ESTALE;
-    const dotr_practice_actor_mesh_t *mesh = dotr_practice_actor_slot_mesh(owner, frame->lease[i]);
+    const dotr_practice_actor_mesh_t *mesh = dotr_practice_actor_slot_mesh(owner, lease);
     const dotr_practice_model_draw_t *draw = dotr_practice_actor_mesh_draw(mesh);
     if(!draw)
         return -ENODATA;
@@ -65,30 +146,50 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
 
     uint8_t views[2] = {0};
     const dotr_actor_texture_plan_t *texture = assets->plan->animation;
-    if(texture) {
+    if(texture || assets->sheet) {
         const unsigned clip = (unsigned)SzModel_GetAnim(slot);
         const float motion_frame = model.motion.kind == DOTR_MODEL_REST ? -1.0f : model.motion.time[0];
         const bool paused_or_stoned = SzModel_GetPauseFlag(slot) || SzModel_GetStoneFlag(slot);
         bool animated;
-        result = dotr_practice_actor_slot_texture_draw(owner, frame->lease[i], clip,
+        result = dotr_practice_actor_slot_texture_draw(owner, lease, clip,
             (uint32_t)func_001A23B0(motion_frame), paused_or_stoned, &animated, views);
         if(result < 0)
             return result;
         if(animated) {
-            model.model = dotr_practice_actor_mesh_animated_draw(mesh);
+            model.model = texture->cycle ? dotr_practice_actor_mesh_phase(mesh, views[0]) :
+                                           dotr_practice_actor_mesh_animated_draw(mesh);
             if(!model.model)
                 return -ENODATA;
         }
     }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;
+    static const uint8_t nominal[] = {128, 128, 128, 128};
+    const unsigned alpha = filter.composite_rgba[3];
+    if(frame->map_leader && alpha != 128) {
+        if(alpha > 128 || filter.composite_mode || (filter.overlay_mode && filter.overlay_raw_alpha) ||
+           memcmp(filter.composite_rgba, nominal, 3))
+            return -ENOTSUP;
+        /* The source texture clock above must still advance when hidden. */
+        if(!alpha)
+            return 0;
+        if(draw->blend_packets || draw->has_cutout) {
+            frame->mixed_fade = alpha;
+            filter.composite_rgba[3] = 128;
+        }
+    }
     dotr_field_packet_buffer_t *target = &capture->opaque;
     dotr_field_packet_buffer_t *cutout = &capture->cutout;
-    if(draw->has_blend || draw->has_cutout) {
+    if(draw->blend_packets || draw->has_cutout) {
         /* An opaque RTT would fill punched holes and flatten translucent
          * layers. Apply the selected-unit gain on surviving fragments. */
-        static const uint8_t nominal[] = {128, 128, 128, 128};
         dotr_field_mixed_t mixed = {0};
+        if(model.model->sheet_phase)
+            mixed = *model.model->sheet_phase;
+        /* The full visible count bounds clipped output. Avoid a second
+         * walk for a mostly opaque mesh with a small translucent detail. */
+        mixed.borrow_opaque = model.model->blend_packets >
+            (capture->sorted.capacity - capture->sorted.bytes) / 32u;
         if((light->depth_fog || light->height_fog) &&
            memcmp(capture->scene_fog, light->fog_rgba, 3))
             return -ENOTSUP;
@@ -102,16 +203,31 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
             }
         }
         if(assets->plan->secondary) {
-            result = dotr_actor_sheet_view(&mixed, assets->plan, views[0]);
+            result = dotr_actor_sheet_view(mixed.sheets, assets->plan, assets->plan->secondary, views[0]);
+            if(result < 0)
+                return result;
+        }
+        if(assets->plan->tertiary) {
+            result = dotr_actor_sheet_view(mixed.sheets+1, assets->plan, assets->plan->tertiary, views[1]);
             if(result < 0)
                 return result;
         }
         result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
         if(result <= 0)
             return result;
-        return dotr_retained_field_emit_mixed(&model.model->mesh, capture->work->project.vertices,
+        dotr_field_packet_buffer_t *translucent = &capture->sorted;
+        if(mixed.invert) {
+            result = reserve_ordered(capture, 32u * draw->blend_packets);
+            if(result) return result;
+            translucent = &frame->ordered;
+            mixed.borrow_opaque = false;
+        }
+        dotr_field_packet_buffer_t *ordered = !mixed.invert &&
+            model.model->cutout_packets > (cutout->capacity - cutout->bytes) / 32u ?
+            &frame->ordered : NULL;
+        return dotr_retained_field_emit_actor(&model.model->mesh, capture->work->project.vertices,
             capture->work->project.accepted, model.model->materials, 16.0f, &mixed, target,
-            cutout, &capture->sorted);
+            cutout, translucent, ordered);
     }
     if(filtered(&filter)) {
         if(frame->count == DOTR_PRACTICE_ACTOR_TINTS)
@@ -119,6 +235,16 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         const unsigned index = frame->count++;
         dotr_practice_actor_layer_t *layer = &frame->layer[index];
         layer->coverage = capture->coverage[index];
+        /* Pack both silhouettes by actual visible bytes, not by side.
+         * Disjoint client allocations retain their independent limits. */
+        const dotr_field_packet_buffer_t *first = capture->coverage;
+        if((uint8_t *)first->packets + first->capacity == first[1].packets) {
+            const size_t used = index ? frame->layer[0].coverage.bytes : 0;
+            if(index)
+                frame->layer[0].coverage.capacity = used;
+            layer->coverage.packets = (uint8_t *)first->packets + used;
+            layer->coverage.capacity = first->capacity + first[1].capacity - used;
+        }
         layer->filter = filter;
         layer->depth = flags & 0x7fffffffu;
         memcpy(layer->fog_rgba, light->fog_rgba, sizeof(layer->fog_rgba));
@@ -127,6 +253,14 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     } else if((light->depth_fog || light->height_fog) &&
               memcmp(capture->scene_fog, light->fog_rgba, 3))
         return -ENOTSUP;
+    if(model.model->sheet_phase) {
+        result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+        if(result <= 0)
+            return result;
+        return dotr_retained_field_emit_mixed(&model.model->mesh, capture->work->project.vertices,
+            capture->work->project.accepted, model.model->materials, 16.0f, model.model->sheet_phase,
+            target, &capture->cutout, &capture->sorted);
+    }
     if(texture && texture->atlas) {
         if(draw->has_cutout || draw->animated_cells)
             return -ENOTSUP;
@@ -182,9 +316,9 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
     const int result = dotr_duel_capture_units(capture_unit, &capture);
     if(result != 0)
         return result == -EAGAIN ? -EBUSY : result < 0 ? result : -EIO;
-    opaque->bytes = capture.opaque.bytes;
-    cutout->bytes = capture.cutout.bytes;
-    sorted->bytes = capture.sorted.bytes;
+    *opaque = capture.opaque;
+    *cutout = capture.cutout;
+    *sorted = capture.sorted;
     return result;
 }
 

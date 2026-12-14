@@ -46,6 +46,7 @@ typedef struct {
 
 typedef struct {
     dotr_practice_stage_frame_t stage;
+    struct dotr_battle_world *battle;
     dotr_practice_hud_frame_t hud;
     dotr_duel_effect_palette_t effect_palette;
     dotr_practice_actor_frame_t actors;

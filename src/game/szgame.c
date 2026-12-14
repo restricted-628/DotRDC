@@ -15,6 +15,9 @@
 #include "dreamcast/loading.h"
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "dreamcast/campaign_map_mode.h"
+#endif
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #include "dreamcast/practice_entry.h"
 #include "dreamcast/gallery_legacy.h"
@@ -1014,8 +1017,8 @@ typedef struct {
 extern Tail_001A87C0 CurrentInputMenu;
 
 #ifdef DOTR_DREAMCAST
-static int native_practice_requested;
-static int native_practice_init;
+static int native_board_requested;
+static int native_board_init;
 static bool native_practice_return_loading;
 static bool native_direct_stone_loading;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
@@ -1042,7 +1045,7 @@ void SzGame_Goto(s32 mode, s32 param) {
     State_001A87C0 *state = (State_001A87C0 *)&gameState;
 
 #ifdef DOTR_DREAMCAST
-    native_practice_requested = 0;
+    native_board_requested = 0;
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
     viewer_request = NULL;
 #endif
@@ -1077,7 +1080,7 @@ void SzGame_Push(s32 mode, s32 param) {
 
     if ((modeIndex + 1) < 8) {
 #ifdef DOTR_DREAMCAST
-        native_practice_requested = 0;
+        native_board_requested = 0;
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
         viewer_request = NULL;
 #endif
@@ -1109,7 +1112,7 @@ void SzGame_Pop(void) {
 
     if ((modeIndex - 1) >= 0) {
 #ifdef DOTR_DREAMCAST
-        native_practice_requested = 0;
+        native_board_requested = 0;
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
         viewer_request = NULL;
 #endif
@@ -1177,8 +1180,16 @@ void dotr_game_practice_transition(int replace_mode) {
         SzGame_Push(1, 0);
     else
         return;
-    native_practice_requested = 1;
+    native_board_requested = DOTR_SETUP_FIRST_PRACTICE;
 }
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+void dotr_game_push_duel(int keep_parent) {
+    if (modeIndex + 1 >= 8)
+        return;
+    SzGame_Push(1, keep_parent);
+    native_board_requested = DOTR_SETUP_DUEL;
+}
+#endif
 #endif
 
 struct DotrMovieOperationsStatePrefix {
@@ -1266,8 +1277,20 @@ void SzGame_SetMode(int mode, int depthChange)
 #endif
     viewer_request = NULL;
 #endif
-    const int native_practice = native_practice_requested && mode == 1 &&
-        (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active()));
+    int board_request = 0;
+    if (native_board_requested == DOTR_SETUP_FIRST_PRACTICE && mode == 1 &&
+        (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active())))
+        board_request = DOTR_SETUP_FIRST_PRACTICE;
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    /* A plain mode-1 push can also be Help. Only consume an explicit
+     * board request on the corresponding authored stack transition. */
+    if (native_board_requested == DOTR_SETUP_DUEL && mode == 1 && depthChange == 1 &&
+        state->field_222 < 7) {
+        const int keep = state->bytes_1f9[state->field_222 + 1];
+        if ((practice_from == 11 && keep == 0) || (practice_from == 9 && keep == 1))
+            board_request = DOTR_SETUP_DUEL;
+    }
+#endif
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
     const int practice_return = practice_from == 1 && mode == 11 && depthChange == -1 &&
@@ -1282,7 +1305,7 @@ void SzGame_SetMode(int mode, int depthChange)
         if(ready < 0)
             dotr_native_unsupported("practice transition custody");
     }
-    if(native_practice) {
+    if(board_request) {
         int ready;
         while((ready = dotr_first_practice_enter()) == -EAGAIN) {
             SzFile_DoRequestS();
@@ -1297,7 +1320,7 @@ void SzGame_SetMode(int mode, int depthChange)
 #endif
     state->field_21e = state->bytes_1f1[state->field_222];
 #ifdef DOTR_DREAMCAST
-    native_practice_requested = 0;
+    native_board_requested = 0;
     native_practice_return_loading = false;
     native_direct_stone_loading = false;
 #endif
@@ -1339,14 +1362,14 @@ void SzGame_SetMode(int mode, int depthChange)
     }
 #endif
 #ifdef DOTR_DREAMCAST
-    native_practice_init = native_practice;
+    native_board_init = board_request;
 #endif
     if (prior == 0 || depthChange >= 0)
         SzGame_ModeInit(state->field_21f);
     else
         flag = 0;
 #ifdef DOTR_DREAMCAST
-    native_practice_init = 0;
+    native_board_init = 0;
 #endif
     switch (mode) {
     case -3:
@@ -1465,13 +1488,15 @@ extern void func_001DDD80_b(int, int);
 #endif
 
 #ifdef DOTR_DREAMCAST
-static void setup_duel(int stage, bool request_practice) {
+static void setup_duel(int stage, int request) {
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-    /* Setup confirms ownership. Declined requests still need both packs.
-     * Ordinary duels keep their original pre-setup request order. */
-    if (request_practice) {
-        SzDuel_SetupDuel(1, stage, DOTR_SETUP_FIRST_PRACTICE, NULL);
+    /* The full renderer cannot fall back to legacy pictures after the
+     * parent has retired. A partial lesson build may decline as before. */
+    if (request) {
+        SzDuel_SetupDuel(1, stage, request, NULL);
         if (!dotr_practice_mode_active()) {
+            if (request == DOTR_SETUP_DUEL)
+                dotr_native_unsupported("native duel board not claimed");
             SzText_LoadMerge(11, 0);
             SzText_LoadMerge(12, 0);
         }
@@ -1484,7 +1509,7 @@ static void setup_duel(int stage, bool request_practice) {
 #endif
     SzText_LoadMerge(11, 0);
     SzText_LoadMerge(12, 0);
-    SzDuel_SetupDuel(1, stage, request_practice ? DOTR_SETUP_FIRST_PRACTICE : 0, NULL);
+    SzDuel_SetupDuel(1, stage, request, NULL);
 }
 #endif
 
@@ -1511,7 +1536,7 @@ void SzGame_ModeInit(int index)
             is_one = 0;
         SzData_SetRoseFlag(state->menu_nums[2]);
 #ifdef DOTR_DREAMCAST
-        setup_duel(state->menu_nums[1], index == 1 && native_practice_init);
+        setup_duel(state->menu_nums[1], index == 1 ? native_board_init : 0);
 #else
         func_002009E0_b(11, 0);
         func_002009E0_b(12, 0);
@@ -2050,7 +2075,7 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
                          (previous == 1 && native_practice_return_loading));
     const bool practice =
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-        current == 1 && (previous == 11 || previous == 1) && dotr_practice_mode_active();
+        current == 1 && (previous == 11 || previous == 1 || previous == 9) && dotr_practice_mode_active();
 #else
         false;
 #endif
@@ -2065,6 +2090,13 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     /* This describes demand, not residency. Main_LoopProc holds the draw
      * until LOADING.PVR is verified, without ticking the mode again. */
     int status = loading_snapshot(layer);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    /* Custom Duel keeps the parent menu (Push parameter 1), so the
+     * loading atlas is off. Keep presentation black through the file,
+     * model, BGM and picture barriers, not owned by an unarmed board. */
+    if (!status && practice && previous == 9 && CurrentMode.state >= 2)
+        return 1;
+#endif
 #ifdef DOTR_DREAMCAST_DECK_EDIT
     /* Push(13,2) can leave the atlas disabled. The incoming board flags
      * are already set, but phase 3 still owns a black frame in that case. */
@@ -2377,6 +2409,15 @@ void SzGame_ModeAct(void) {
         }
 #endif
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+        if (event == 11) {
+            const int status = dotr_campaign_map_poll();
+            if (status == -EAGAIN)
+                return;
+            if (status < 0)
+                dotr_native_unsupported("campaign map readiness");
+        }
+#endif
         if (event == 1) {
             const int status = dotr_practice_mode_poll();
             if (status == -EAGAIN)

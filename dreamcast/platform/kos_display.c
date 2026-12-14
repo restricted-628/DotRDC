@@ -337,6 +337,40 @@ static void release_world(world_frame_t *frame) {
     }
 }
 
+static void drop_world_banks(void) {
+    world_history_id = 0;
+    world_palette_live = false;
+    for(unsigned bank = 0; bank < 2; ++bank) {
+        if(bank_kind[bank] != FRAME_WORLD)
+            continue;
+        if(waiting_bank == (int)bank)
+            waiting_bank = -1;
+        release_world(&world_banks[bank]);
+        bank_kind[bank] = FRAME_EMPTY;
+        native_color[bank] = 0xff000000;
+    }
+}
+
+int dotr_native_world_drain(const dotr_native_world_renderer_t *renderer) {
+    if(!native_active || faulted || close_phase != OPEN)
+        return -ENODEV;
+    if(!renderer || renderer != world_renderer)
+        return -ESTALE;
+    if(world_switching || recording || pending_color || pending_world.frame)
+        return -EBUSY;
+    if(last.id) {
+        pvr_render_stage_t stage;
+        if(pvr_render_ticket_get_stage(&last, &stage) < 0)
+            return errno ? -errno : -EIO;
+        if(stage < PVR_RENDER_STAGE_COMPLETE)
+            return -EAGAIN;
+    }
+    drop_world_banks();
+    if(renderer->invalidate_palette)
+        renderer->invalidate_palette();
+    return 0;
+}
+
 int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer) {
     if(!native_active || faulted || close_phase != OPEN)
         return -ENODEV;
@@ -353,17 +387,7 @@ int dotr_native_world_switch(const dotr_native_world_renderer_t *renderer) {
         if(last.id && pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_COMPLETE, 5000) < 0)
             return errno ? -errno : -EIO;
         world_switching = true;
-        world_history_id = 0;
-        world_palette_live = false;
-        for(unsigned bank = 0; bank < 2; ++bank) {
-            if(bank_kind[bank] != FRAME_WORLD)
-                continue;
-            if(waiting_bank == (int)bank)
-                waiting_bank = -1;
-            release_world(&world_banks[bank]);
-            bank_kind[bank] = FRAME_EMPTY;
-            native_color[bank] = 0xff000000;
-        }
+        drop_world_banks();
     }
     if(world_renderer && world_renderer->close) {
         const int status = world_renderer->close();
@@ -575,6 +599,14 @@ int dotr_display_movie_open(unsigned width,unsigned rows,bool title_transition) 
     if(recording || world_switching || (waiting_bank>=0 && bank_kind[waiting_bank]==FRAME_WORLD))
         return reject(EBUSY);
 
+#ifdef DOTR_DC_TM2X
+    /* libTM2X submits a single opaque pass, not the game's tile-major plan. */
+    if(native_active && tile_major_active) {
+        if(world_renderer && !world_renderer->reopen)
+            return reject(ENOTSUP);
+        title_transition=true;
+    }
+#endif
     movie.exclusive=title_transition && native_active && (!world_renderer || world_renderer->reopen);
     if(movie.exclusive) {
         movie.restore_world=world_renderer ? world_renderer->reopen : NULL;
@@ -603,6 +635,11 @@ int dotr_display_movie_open(unsigned width,unsigned rows,bool title_transition) 
         pvr_set_bg_color(0,0,0);
     }
     movie.opened=true;
+#ifdef DOTR_DC_TM2X
+    /* The player allocates and retires its own texture and render ticket. */
+    return 0;
+}
+#else
     movie.width=width;
     movie.rows=rows;
     movie.texture_width=width<=256 ? 256 : width<=512 ? 512 : 1024;
@@ -752,10 +789,13 @@ int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,
     return movie_service();
 }
 
+#endif
+
 int dotr_display_movie_finish(void) {
     if(!movie.opened)
         return 0;
     int error=0;
+#ifndef DOTR_DC_TM2X
     const uint64_t deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
     while(movie.transfer || movie.packed || movie.surfaces[movie.draw].state==MOVIE_READY) {
         if(movie_service()<0) {
@@ -783,6 +823,7 @@ int dotr_display_movie_finish(void) {
     for(unsigned i=0;i<2;++i)
         pvr_txr_surface_release(&movie.surfaces[i].texture);
     free(movie.blocks);
+#endif
     if(movie.exclusive)
         restore_game_display();
     memset(&movie,0,sizeof(movie));

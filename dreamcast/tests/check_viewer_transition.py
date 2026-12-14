@@ -31,6 +31,8 @@ def run(elf, compiler, effects, startup=False):
     objects = []
     scene = ["src/campaign/tkcamp.c", "dreamcast/tests/native_ui_modes.c"] if startup else [
         "src/duel/szduel_builddeck.c", "src/duel/szduel_state.c", "dreamcast/tests/viewer_transition.c"]
+    if "-DDOTR_DREAMCAST_BATTLE_WORLD" in effects:
+        scene.append("src/campaign/taku_camp_cinema.c")
     for src in [out / "screen.S", out / "resident.S", out / "ids.S", "src/game/szgame.c", *scene]:
         obj = out / (Path(src).stem + ".o")
         call([cc, "-ml", "-m4-single", "-O0", "-std=gnu17", "-ffreestanding",
@@ -90,5 +92,5 @@ if __name__ == "__main__":
     compiler = sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc"
     run(image, compiler, ["-DDOTR_DREAMCAST_CAMPAIGN_OPENING",
                           "-DDOTR_DREAMCAST_CAMPAIGN_STARTER"], startup=True)
-    for flags in ((), RESIDENT_FLAGS):
+    for flags in ((), [*RESIDENT_FLAGS, "-DDOTR_DREAMCAST_BATTLE_WORLD"]):
         run(image, compiler, flags)

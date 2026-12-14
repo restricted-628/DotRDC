@@ -22,9 +22,11 @@ def audit(elf, nm):
     names = {line.split()[-1] for line in subprocess.check_output(
         [nm, '-g', '--defined-only', elf], text=True).splitlines() if line.strip()}
     required = {'_main', '_Main_Init', '_Main_Loop', '_SzGame_PlayMovieNo', '_dotr_movie_play_id',
-                '_dotr_display_movie', '_kosdec_sfd_player_start_file',
-                '_kosdec_sfd_system_service_playback', '_kosdec_sfd_present_pull',
-                '_kosdec_sfd_playback_destroy'}
+                '_dotr_display_movie_open', '_kosdec_tm2x_open_disc_async', '_kosdec_tm2x_create',
+                '_kosdec_tm2x_poll', '_kosdec_tm2x_close', '_kosdec_tm2x_disc_close',
+                '_kosdec_dk4_decode'}
+    if any(n.startswith('_kosdec_sfd_') for n in names):
+        raise ValueError('SFD unexpectedly linked')
     if required - names:
         raise ValueError(f'missing game/movie path: {sorted(required - names)}')
     if {'_movie_play', '_RhBase_ResetGsEnv'} & names:

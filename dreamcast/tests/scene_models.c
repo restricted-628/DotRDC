@@ -45,7 +45,11 @@ int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
         const dotr_model_vertex_t *vertices,const bool *visible,const pvr_poly_hdr_t *const *materials,
         float y,const dotr_field_mixed_t *mix,dotr_field_packet_buffer_t *op,
         dotr_field_packet_buffer_t *pt,dotr_field_packet_buffer_t *tr) {
-    CHECK(mesh==&binding[8].mesh && y==16 && !mix->end && op && pt);
+    CHECK(mesh==&binding[8].mesh && y==16 && op && pt);
+    if(binding[8].sheet_phase)
+        CHECK(mix==binding[8].sheet_phase && mix->sheets[3].end==12);
+    else
+        CHECK(!mix->sheets[0].end && !mix->sheets[1].end);
     if(tr->capacity-tr->bytes<32) return -ENOSPC;
     tr->bytes+=32;
     return 0;
@@ -109,13 +113,28 @@ int main(void) {
     }
     CHECK(specials[DOTR_STAGE_SHADOW]==6);
     battleLoadedStage=0;
-    binding[8].has_blend=true;
+    binding[8].blend_packets=true;
     frame=empty;
     CHECK(!dotr_scene_capture_battle(&frame,&models) && frame.ordered.bytes==32 && frame.opaque.bytes);
     frame=empty;
     frame.ordered.capacity=0;
     CHECK(dotr_scene_capture_battle(&frame,&models)==-ENOSPC && !frame.opaque.bytes);
-    binding[8].has_blend=false;
+    static const dotr_practice_actor_binding_t actor;
+    binding[8].packed=&actor;
+    frame=empty;
+    CHECK(dotr_scene_capture_battle(&frame,&models)==-ENOTSUP && !frame.opaque.bytes);
+    binding[8].fixed_actor_textures=true;
+    frame=empty;
+    CHECK(!dotr_scene_capture_battle(&frame,&models) && frame.ordered.bytes==32 && frame.opaque.bytes);
+    const dotr_field_mixed_t phase={.sheets={[3]={.end=12}}};
+    binding[8].sheet_phase=&phase;
+    binding[8].blend_packets=false;
+    frame=empty;
+    CHECK(!dotr_scene_capture_battle(&frame,&models) && frame.ordered.bytes==32 && frame.opaque.bytes);
+    binding[8].sheet_phase=NULL;
+    binding[8].packed=NULL;
+    binding[8].fixed_actor_textures=false;
+    binding[8].blend_packets=false;
     frame=empty;
     models.special=NULL;
     battleLoadedStage=4;

@@ -21,12 +21,39 @@ void dotr_model_pose_joint(const dotr_model_pose_t *p, float position[4][4], flo
     memcpy(normal, p->normal_basis, sizeof(p->normal_basis));
 }
 
+#ifdef DOTR_FIELD_ACTOR_PAGES
+/* Mount the generated member numbering against the real host archive. */
+struct kosdec_afs_range { uint32_t offset, bytes; };
+struct data_archive {
+    const char *name;
+    unsigned bytes, members, keep;
+    uint8_t sha[32];
+    const uint16_t *ids;
+    struct kosdec_afs_range *rows;
+};
+#include "data_afs.generated.h"
+static const struct data_archive *archive;
+#endif
+static const dotr_model_extent_t *ranges = dotr_actor_extents;
+static size_t range_count = sizeof(dotr_actor_extents)/sizeof(*dotr_actor_extents);
+
 static void *member(FILE *file, unsigned id, size_t *bytes) {
-    assert(id < sizeof(dotr_actor_extents) / sizeof(*dotr_actor_extents));
-    const dotr_model_extent_t *e = &dotr_actor_extents[id];
+    assert(id < range_count);
+    const dotr_model_extent_t *e = &ranges[id];
+    size_t offset = e->offset;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    unsigned index = (offset >> 16) & 0x7fff;
+    assert((offset >> 31) && archive && index < archive->keep);
+    uint32_t record[2];
+    assert(!fseek(file, 8 + 8*archive->ids[index], SEEK_SET));
+    assert(fread(record, sizeof(record), 1, file) == 1);
+    offset = (offset & 65535) * 2048u;
+    assert(offset + e->logical_bytes <= record[1]);
+    offset += record[0];
+#endif
     *bytes = e->logical_bytes;
     void *data = malloc(*bytes);
-    assert(data && fseek(file, e->offset, SEEK_SET) == 0);
+    assert(data && fseek(file, offset, SEEK_SET) == 0);
     assert(fread(data, 1, *bytes, file) == *bytes);
     return data;
 }
@@ -84,7 +111,7 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
         .joint_bytes = a->model.joint_count * sizeof(dotr_model_point_joint_t),
         .vertex_capacity = n,
     };
-    const size_t sizes[2] = {w.joint_bytes, 132 * sizeof(dotr_model_point_joint_t)};
+    const size_t sizes[2] = {w.joint_bytes, DOTR_ACTOR_MAX_JOINTS * sizeof(dotr_model_point_joint_t)};
     void *buffers[2] = {malloc(sizes[0]), malloc(sizes[1])};
     assert(buffers[0] && buffers[1]);
     dotr_model_vertex_t *v = calloc(2*n, sizeof(*v));
@@ -112,7 +139,7 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
             w.joint_bytes = sizes[k];
             w.vertices = v + k*n;
             w.accepted = ok + k*n;
-            if(k && m >= 4 && a->model.joint_count > 132)
+            if(k && m >= 4 && a->model.joint_count > DOTR_ACTOR_MAX_JOINTS)
                 assert(retained_model_project_packed(a, &instance, &w, &plan[k]) == -ENOSPC);
             assert(retained_model_project_packed(k ? b : a, &instance, &w, &plan[k]) == 0);
         }
@@ -132,13 +159,39 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     FILE *file = fopen(argv[1], "rb");
     assert(file);
-    size_t plans = sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans);
+    const size_t base = sizeof(dotr_actor_plans) / sizeof(*dotr_actor_plans);
+    size_t plans = base;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    assert(argc == 3);
+    FILE *pages = fopen(argv[2], "rb");
+    assert(pages);
+    for(size_t i=0; i<sizeof(archives)/sizeof(*archives); ++i)
+        if(!strcmp(archives[i].name, "DATA/MONSTER.AFS")) archive = &archives[i];
+    plans += sizeof(field_pages)/sizeof(*field_pages);
+#endif
     size_t max_before = 0, max_after = 0;
     for(size_t i = 0; i < plans; ++i) {
-        const dotr_practice_actor_plan_t *p = &dotr_actor_plans[i];
+        const dotr_practice_actor_plan_t *p = NULL;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+        dotr_practice_actor_plan_t active;
+        _Alignas(32) unsigned char memory[6144];
+        if(i >= base) {
+            const dotr_actor_page_ref_t *ref = &field_pages[i-base];
+            size_t n = ref->range.logical_bytes;
+            assert(n <= sizeof(memory) && !fseek(pages, ref->range.offset, SEEK_SET));
+            assert(fread(memory, 1, n, pages) == n);
+            const dotr_actor_page_t *page = (const void *)memory;
+            assert(!dotr_actor_page_open(&active,ref,page,n));
+            assert(dotr_actor_page_open(&active,ref,page,n-1) == -EBADMSG);
+            ranges = page->extent;
+            range_count = DOTR_PAGE_IMAGES + page->count;
+            p = &active;
+        } else
+#endif
+            p = &dotr_actor_plans[i];
         dotr_practice_actor_source_t src = {.node_count = p->node_count};
         src.skeleton = member(file, p->body[DOTR_ACTOR_SKELETON], &src.skeleton_bytes);
         src.skin = member(file, p->body[DOTR_ACTOR_SKIN], &src.skin_bytes);
@@ -153,13 +206,13 @@ int main(int argc, char **argv) {
             off += dotr_packed_skin_row_bytes(row);
         }
         dotr_practice_actor_binding_t binding;
-        const dotr_model_material_t mat[7] = {
+        const dotr_model_material_t mat[10] = {
             {{15, 12, 8}, {1, 1, 1}, {255, 255, 255}, 255},
             {{32, 16, 4}, {2, 1, 1}, {200, 200, 200}, 170},
         };
-        size_t bytes = dotr_actor_extents[p->body[DOTR_ACTOR_MATERIAL]].logical_bytes;
+        size_t bytes = ranges[p->body[DOTR_ACTOR_MATERIAL]].logical_bytes;
         size_t materials = bytes / sizeof(dotr_model_material_record_t);
-        assert(bytes == materials * sizeof(dotr_model_material_record_t) && materials <= 7);
+        assert(bytes == materials * sizeof(dotr_model_material_record_t) && materials <= 10);
         assert(!dotr_practice_actor_bind(&binding, &src, mat, materials));
         dotr_practice_actor_source_t copy = src;
         copy.skeleton = memcpy(malloc(src.skeleton_bytes), src.skeleton, src.skeleton_bytes);
@@ -171,7 +224,8 @@ int main(int argc, char **argv) {
         assert(!dotr_practice_actor_compact_joints(&sorted, (void *)copy.skeleton, (void *)copy.skin));
         assert(!dotr_practice_actor_bind(&dense, &copy, mat, materials));
         assert(dense.topology.model.joint_count == sorted.model.joint_count);
-        assert(sorted.model.joint_count <= 132 && sorted.model.node_count <= 155 && src.sample_count <= 7040);
+        assert(sorted.model.joint_count <= DOTR_ACTOR_MAX_JOINTS &&
+               sorted.model.node_count <= DOTR_ACTOR_MAX_NODES && src.sample_count <= 7040);
         if(binding.topology.model.joint_count > max_before) max_before = binding.topology.model.joint_count;
         if(sorted.model.joint_count > max_after) max_after = sorted.model.joint_count;
         retained_skin_run_t *runs = dotr_practice_actor_schedule(&sorted);
@@ -192,6 +246,10 @@ int main(int argc, char **argv) {
         if(!p->inline_bounds) free((void *)src.bounds);
     }
     fclose(file);
-    printf("largest joint table %zu -> %zu (game capacity 132)\n", max_before, max_after);
-    assert(scheduled && accepted && rejected && loads[1] < loads[0] && hits[1] > hits[0]);
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    fclose(pages);
+#endif
+    printf("largest joint table %zu -> %zu (game capacity %u)\n", max_before, max_after, DOTR_ACTOR_MAX_JOINTS);
+    assert(accepted && rejected);
+    assert(scheduled && loads[1] < loads[0] && hits[1] > hits[0]);
 }

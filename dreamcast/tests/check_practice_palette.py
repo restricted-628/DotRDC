@@ -108,43 +108,49 @@ def check_starters(practice, generated, base):
     """Independently sample every alternate, not the cooker's runs."""
     data = (generated / "files/UI/PRACPAL.PVR").read_bytes()
     original = (base / "files/UI/PRACPAL.PVR").read_bytes()
-    assert data[:len(original)] == original and len(data) == len(original) + 7*65536 + 163840 + 6144
+    atlas_start = len(original) + 9*65536 + 262144
+    assert data[:len(original)] == original and len(data) == atlas_start + 163840 + 6144 + 65536
     text = (generated / "practice_actor_plan.inc").read_text()
     extents = list(EXTENT.finditer(text.split("dotr_actor_extents[] = {")[1].split("};")[0]))
     pairs = (generated / "practice_palette.inc").read_text().split("actor_pairs[] = {")[1].split("};")[0]
     table = {int(line.split("{")[1].split(",")[0]): EXTENT.search(line)
              for line in pairs.splitlines() if line.strip()}
-    assert len(table) == 11
+    assert len(table) == 14
 
     def at(x, y):
         # Morton offset of the first byte of this ARGB1555 texel.
-        return sum(((y & (1 << bit)) | ((x & (1 << bit)) << 1)) << (bit+1) for bit in range(7))
+        return sum(((y & (1 << bit)) | ((x & (1 << bit)) << 1)) << (bit+1) for bit in range(8))
 
     with (practice / "files/DATA/MONSTER.AFS").open("rb") as stream:
         for physical, surface, sx, sy, dx, dy, w, h in (
                 (95, 1, 64, 0, 0, 0, 64, 128), (152, 0, 0, 96, 0, 4, 128, 32),
                 (539, 1, 64, 0, 0, 0, 64, 128), (612, 2, 64, 0, 0, 0, 64, 128),
                 (670, 1, 64, 0, 0, 0, 64, 128),
+                (272, 0, 168, 0, 104, 0, 40, 40), (394, 0, 87, 98, 9, 28, 41, 30),
+                (682, 5, 84, 47, 74, 34, 13, 13),
                 (291, 2, 0, 96, 37, 12, 37, 32), (392, 3, 64, 0, 0, 0, 64, 128)):
             block = text.split(f".physical_id = {physical},")[1].split(".surface = {")[1]
             surfaces = re.findall(r"\{(\d+), (\d+), (\d+)\}", block.split("\n        },")[0])
             ordinal, width, height = map(int, surfaces[surface])
-            assert width == height == 128
+            assert width == height == (256 if physical == 272 else 128)
+            half = width * height * 2
             stream.seek(int(extents[ordinal][1]))
-            source = stream.read(32768)
+            source = stream.read(half)
             row = table[ordinal]
             start, size, stored = map(int, row.groups()[:3])
             pair = data[start:start+size]
-            assert start % 2048 == 0 and size == stored == len(pair) == 65536
+            assert start % 2048 == 0 and size == stored == len(pair) == 2*half
             assert sha256(pair).digest() == bytes(int(v,16) for v in row[4].split(","))
-            assert pair[:32768] == source and pair[32768:] != source
-            for y in range(128):
-                for x in range(128):
+            assert pair[:half] == source and pair[half:] != source
+            for y in range(height):
+                for x in range(width):
                     dst = at(x, y)
                     src = at(x-dx+sx, y-dy+sy) if dx <= x < dx+w and dy <= y < dy+h else dst
-                    assert pair[32768+dst:32770+dst] == source[src:src+2]
-    print("PASS: unchanged Practice prefix; 7 direct starter pairs, 114688 alternate texels")
-    check_atlases(practice, data, text, extents, len(original) + 7*65536)
+                    if physical == 682 and 96 <= x < 109 and 34 <= y < 47:
+                        src = at(x-96+84, y-34+47)
+                    assert pair[half+dst:half+dst+2] == source[src:src+2]
+    print("PASS: unchanged Practice prefix; 10 direct duel pairs, 212992 alternate texels")
+    check_atlases(practice, data, text, extents, atlas_start)
 
 
 def check_atlases(practice, data, text, extents, start):
@@ -200,7 +206,7 @@ def check_atlases(practice, data, text, extents, start):
         ordinal = int(re.findall(r"\{(\d+), \d+, \d+\}", block.split("\n        },")[0])[8])
         stream.seek(int(extents[ordinal][1]))
         original = stream.read(2656)
-        sheet = data[start:]
+        sheet = data[start:start+6144]
         descriptor = text.split("atlas_670_sheet = {",1)[1].split("};",1)[0]
         assert len(sheet) == 6144 and f".offset = {start}, .logical_bytes = 6144" in descriptor
         assert sha256(sheet).digest() == bytes(int(v,16) for v in re.findall(r"0x(..)", descriptor))
@@ -220,7 +226,32 @@ def check_atlases(practice, data, text, extents, start):
                         v += 32*(cell//4)
                     assert sample(original,180,64,u,v) == sample(sheet,0,128,36*(cell%3)+2+x,34*(cell//3)+y)
                     checked += 1
-    print(f"PASS: 3 immutable atlases, 36 views, {checked} guarded texels")
+        start += len(sheet)
+        block = text.split(".physical_id = 682,")[1].split(".surface = {")[1]
+        entries = re.findall(r"\{(\d+), 128, 64\}", block.split("\n        },")[0])
+        surfaces = re.findall(r"\{(\d+), \d+, \d+\}", block.split("\n        },")[0])
+        for index, name in ((1,"sheet"), (2,"other")):
+            ordinal = int(surfaces[index])
+            assert surfaces[index] in entries
+            stream.seek(int(extents[ordinal][1]))
+            raw = struct.unpack("<8192H", stream.read(16384))
+            sheet = data[start:start+32768]
+            descriptor = text.split(f"atlas_682_{name} = {{",1)[1].split("};",1)[0]
+            assert f".offset = {start}, .logical_bytes = 32768" in descriptor
+            assert sha256(sheet).digest() == bytes(int(v,16) for v in re.findall(r"0x(..)", descriptor))
+            image = struct.unpack("<16384H", sheet)
+            for cell in range(8):
+                for y in range(-1,33):
+                    for x in range(-2,34):
+                        u, v = max(0,x), max(0,y)
+                        if u < 32 and v < 32:
+                            u += 32*(cell%4)
+                            v += 32*(cell//4)
+                        assert raw[at(u,v,64)] == image[at(36*(cell%3)+2+x,34*(cell//3)+1+y,128)]
+                        checked += 1
+            start += len(sheet)
+        assert start == len(data)
+    print(f"PASS: 5 immutable atlases, 52 views, {checked} guarded texels")
 
 
 if __name__ == "__main__":

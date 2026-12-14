@@ -6,11 +6,10 @@
 #include <errno.h>
 #include <string.h>
 
-/* The second sheet occupies one contiguous range of translucent strips.
+/* Each sheet occupies one contiguous range of strips.
  * Its protected cells are not transposed and preserve the source width. */
-static inline int dotr_actor_sheet_view(dotr_field_mixed_t *out, const dotr_practice_actor_plan_t *plan,
-                                         unsigned view) {
-    const dotr_actor_texture_plan_t *sheet = plan->secondary;
+static inline int dotr_actor_sheet_view(dotr_field_uv_range_t *out, const dotr_practice_actor_plan_t *plan,
+                                       const dotr_actor_texture_plan_t *sheet, unsigned view) {
     const dotr_actor_atlas_t *atlas = sheet->atlas;
     const dotr_actor_surface_extent_t *source = plan->surface + sheet->surface;
     if(!atlas || atlas->span_count != 1 || view >= atlas->view_count ||

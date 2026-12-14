@@ -32,6 +32,7 @@ typedef struct {
     bool clipped;
     bool height_fog;
     bool joint_in_xmtrx;
+    bool homogeneous;
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
     _Alignas(8) float view_to_screen[4][4];
@@ -62,6 +63,7 @@ typedef struct {
 typedef struct {
     bool clipped;
     bool joint_in_xmtrx;
+    bool homogeneous;
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
     _Alignas(8) float view_to_screen[4][4];
@@ -78,6 +80,8 @@ void dotr_model_prepare_directional(float out[3][3], const float world_to_view[4
  * take the authored precomposed local-to-screen columns. Select fog pairs
  * before the draw. Supply readable, finite values in caller-owned storage
  * disjoint from vertex. A rejected corner leaves vertex untouched.
+ * With homogeneous set, defer the divide and frustum test to the surface
+ * clipper. The output screen[] then holds X,Y,W and q is unused.
  * Set joint_in_xmtrx only for a single unweighted influence and only while
  * its position matrix is resident in the caller-owned SH-4 XMTRX. */
 bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,

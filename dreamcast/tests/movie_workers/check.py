@@ -20,6 +20,13 @@ int kosdec_sfd_system_service_playback(struct kosdec_sfd_system *, struct kosdec
     "kosdec/sfd_mpeg.h": """struct kosdec_sfd_mpeg_stream; struct kosdec_sfd_mpeg_frame {int id;};
 enum kosdec_sfd_mpeg_stream_result {FRAME, KOSDEC_SFD_MPEG_STREAM_INVALID};""",
     "kosdec/sfd_audio_stream.h": "struct kosdec_sfd_audio_stream;",
+    "kos/fiber_service.h": """struct fiber_service;
+int fiber_service_yield(struct fiber_service *);""",
+    "mpeg_internal.h": """struct sfd_checkpoint { void (*run)(void *); void *context; };
+enum kosdec_sfd_mpeg_stream_result sfd_mpeg_pull_checked(struct kosdec_sfd_mpeg_stream *,
+    struct kosdec_sfd_mpeg_frame *, const struct sfd_checkpoint *);
+enum kosdec_sfd_mpeg_stream_result kosdec_sfd_mpeg_stream_pull(struct kosdec_sfd_mpeg_stream *,
+    struct kosdec_sfd_mpeg_frame *);""",
     "malloc.h": """#include <stdlib.h>
 static inline void *memalign(size_t a, size_t n) {
     void *p; return posix_memalign(&p,a,n) ? NULL : p;
@@ -31,8 +38,9 @@ with tempfile.TemporaryDirectory() as temp:
         path = out/name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("#pragma once\n" + body + "\n")
-    subprocess.run([os.environ.get("CC", "cc"), "-std=c17", "-D_XOPEN_SOURCE=600",
+    for flags in ([], ["-DDOTR_SFD_CHECKED_PULL"]):
+        subprocess.run([os.environ.get("CC", "cc"), "-std=c17", "-D_XOPEN_SOURCE=600", *flags,
                     "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations",
                     "-I"+str(out), "-I"+str(root/"include"), str(here/"control.c"),
                     str(root/"dreamcast/platform/kos_movie_workers.c"), "-o", str(out/"test")], check=True)
-    subprocess.run([out/"test"], check=True)
+        subprocess.run([out/"test"], check=True)

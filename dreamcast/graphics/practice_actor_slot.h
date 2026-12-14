@@ -13,6 +13,7 @@ typedef struct {
     dotr_practice_span_t body[DOTR_ACTOR_BODY_MEMBERS];
     dotr_practice_motion_asset_t motion[DOTR_ACTOR_MOTIONS];
     pvr_chunk_texture_table_view_t textures, animated_textures;
+    const dotr_sheet_state_t *sheet;
 } dotr_practice_actor_view_t;
 
 struct dotr_practice_actor_state;
@@ -55,6 +56,11 @@ const struct dotr_practice_actor_mesh *dotr_practice_actor_slot_mesh(const dotr_
  * during render-ticket retries. All textures remain immutable. */
 int dotr_practice_actor_slot_texture_draw(dotr_practice_actor_slot_t *owner, uint32_t lease,
     unsigned animation, uint32_t frame, bool paused_or_stoned, bool *animated, uint8_t views[2]);
+
+/* Preview without advancing any live cursor. Returns zero for primary,
+ * a positive material/sheet phase, or a negative error. */
+int dotr_practice_actor_slot_texture_preview(const dotr_practice_actor_slot_t *owner,
+    uint32_t lease, unsigned animation, uint32_t frame, bool paused_or_stoned);
 
 /* A captured frame releases only after every bank replay has retired. */
 int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *owner, uint32_t lease);

@@ -1,4 +1,4 @@
-"""Authenticate battle groups 1/2 and map them onto unchanged Compact MODEL.AFS."""
+"""Bind battle groups 1/2 and optionally campaign group 3/2 to Compact MODEL.AFS."""
 import argparse
 from pathlib import Path
 import struct
@@ -15,7 +15,7 @@ def array(values):
     return "{ " + ", ".join(map(str, values)) + " }"
 
 
-def generate(disc, package, output):
+def generate(disc, package, output, campaign_map=False):
     with disc.open("rb") as stream:
         iso = Iso(stream)
         elf = iso.read(*iso.find("SLUS_205.15"))
@@ -39,6 +39,14 @@ def generate(disc, package, output):
 
     ranges, bodies, images, plans, spheres = [], {}, {}, [], []
     groups = [[] for _ in range(11)]
+    map_models = []
+    if campaign_map:
+        base, = struct.unpack("<H", read(0x292ba4+8*3, 2))
+        map_numbers = struct.unpack("<40h", read(0x2cebbc+0xfc+80*2, 80))
+        if (base+2 != 35 or limits[7] != 999 or
+                map_numbers != (*range(200, 232), *((999,)*8))):
+            raise ValueError("unexpected campaign map bookings")
+    indexed = {}
 
     def bind(desc, start=0, length=None):
         base, total = members[desc["sha256"]]
@@ -77,22 +85,29 @@ def generate(disc, package, output):
             bind(payload, start, min(32768, n-start))
         bands = len(ranges)-first
         palette = bind(payload, n, 1024) if pal else 65535
+        if pal:
+            offset, _ = members[payload["sha256"]]
+            indexed[len(images)] = (extent(afs, offset, n), struct.unpack_from("<256I", afs, offset+n))
         images[key] = len(images), [w, h, entries, first, bands, palette, (n+2047)&~2047]
         return images[key][0]
 
     with TemporaryDirectory() as tmp:
         pool = Payloads(Path(tmp))
         for ordinal, i, slot, _, data in original_members(read, source):
-            if not 22 <= ordinal <= 32:
+            is_map = campaign_map and ordinal == 35
+            if not is_map and not 22 <= ordinal <= 32:
                 continue
-            group = groups[ordinal-22]
-            number = numbers[ordinal-22][i]
-            if number >= (limits[2] if ordinal == 22 else limits[3]):
+            group = map_models if is_map else groups[ordinal-22]
+            number = map_numbers[i] if is_map else numbers[ordinal-22][i]
+            if number >= (limits[7] if is_map else limits[2] if ordinal == 22 else limits[3]):
                 if (ordinal, slot) != (26, 19):
                     raise ValueError("unexpected ignored body")
                 continue
             m = convert(data, pool)
-            if (slot != (7 if ordinal == 22 else 8+i) or i != len(group) or slot >= 20 or
+            if m["vertices"] > 7860:
+                raise ValueError(f"battle projection workspace exceeded at slot {slot}")
+            expected = 34+i if is_map else 7 if ordinal == 22 else 8+i
+            if (slot != expected or i != len(group) or slot >= (66 if is_map else 20) or
                     m["composition"] or m["inherited_blend"] or any(d["weighted"] for d in m["draws"])):
                 raise ValueError("invalid stage topology")
             body = data[:m["rh0_bytes"]]
@@ -111,34 +126,91 @@ def generate(disc, package, output):
             else:
                 ids.append(65535)
             textures = [image_id(t) for t in m["surfaces"]]
-            if not 1 <= len(textures) <= 14 or any(t["texture"] != j for j,t in enumerate(m["surfaces"])):
+            if is_map and frames != {40:301, 41:601}.get(slot, 0):
+                raise ValueError("unexpected campaign map motion")
+            if (not textures and not (is_map and slot == 65)) or len(textures) > 14 or any(
+                    t["texture"] != j for j,t in enumerate(m["surfaces"])):
                 raise ValueError("unexpected sampler table")
             group.append(textures)
-            plans.append(array([array(ids), array(textures), len(textures), len(spheres),
+            plans.append(array([array(ids), array(textures or [0]), len(textures), len(spheres),
                                 len(bounds), channels, frames, m["strips"], number, skeleton.factor.hex()+"f"]))
             spheres.extend(bounds)
-    if len(groups[0]) != 1 or not all(groups) or len(plans) != 75 or len(images) > 255:
+    if (len(groups[0]) != 1 or not all(groups) or len(plans)-len(map_models) != 75 or
+            len(map_models) != (32 if campaign_map else 0) or len(images) > 255):
         raise ValueError("incomplete stage catalogue")
-    tables = [("dotr_model_extent_t ranges", ranges),
-              ("battle_image_t images", [array(row) for _,row in images.values()]),
-              ("dotr_model_node_sphere_t spheres", [sphere_initializer(s) for s in spheres]),
-              ("battle_plan_t plans", plans)]
+    # Leave banks 0/1 with the board actors. Re-index the two smallest
+    # images of each three-bank stage without changing any ARGB words.
+    pack, extra, replaced = bytearray(), [], set()
+
+    def append(data):
+        offset = len(pack)
+        stored = (len(data)+2047) & ~2047
+        if not 0 < stored <= 32768:
+            raise ValueError("invalid arena texture band")
+        pack.extend(data)
+        pack.extend(bytes(stored-len(data)))
+        sha = array(f"0x{x:02x}" for x in bytes.fromhex(digest(data)))
+        extra.append(array([offset, len(data), stored, sha]))
+        return len(ranges)+len(extra)-1
+
     stages = []
     records = [row for _,row in images.values()]
     for stage, group in enumerate(groups[1:]):
         if any(n != 999 for n in numbers[stage+1][len(group):]):
             raise ValueError("missing battle model")
         used = {i for model in groups[0]+group for i in model}
-        palettes = sum(records[i][5] != 65535 for i in used)
-        if palettes > 3:
+        if replaced & used:
+            raise ValueError("unexpected sharing across battle groups")
+        ids = sorted(used & indexed.keys(), key=lambda i: (len(indexed[i][0]), i))
+        if len(ids) == 3:
+            pair = ids[:2]
+            colors = {}
+            for i in pair:
+                pixels, palette = indexed[i]
+                for p in pixels:
+                    colors.setdefault(palette[p], len(colors))
+            if len(colors) > 256:
+                raise ValueError("lossless battle bank merge overflow")
+            words = list(colors) + [0]*(256-len(colors))
+            shared = append(struct.pack("<256I", *words))
+            for i in pair:
+                pixels, palette = indexed[i]
+                data = bytes(colors[palette[p]] for p in pixels)
+                if any(words[b] != palette[a] for a, b in zip(pixels, data)):
+                    raise ValueError("battle texture remap changed a sample")
+                if records[i][4] != 1 or records[i][6] != len(data):
+                    raise ValueError("unexpected battle remap size")
+                records[i][3], records[i][5] = append(data), shared
+            replaced.update(pair)
+        palettes = len({records[i][5] for i in ids})
+        if palettes > 2:
             raise ValueError("battle palette budget exceeded")
         stages.append(array([sum(map(len, groups[:stage+1])), len(group), palettes]))
         print(stage, len(group)+1, "models,", len(used), "images,", palettes, "PAL8,",
               sum(records[i][6] for i in used), "VRAM bytes including sector tails")
-    tables.append(("battle_group_t stages", stages))
-    lines = [f"enum {{ BATTLE_BYTES = {len(afs)} }};"]
+    if len(pack) != 45056 or len(replaced) != 4:
+        raise ValueError("unexpected battle palette pack")
+    target = output.parent / "files/UI/BATPAL.PVR"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(pack)
+    # Loose PVR offsets do not go through the MODEL.AFS ordinal translator.
+    (output.parent/"battle_palette.inc").write_text("".join("    "+r+",\n" for r in extra))
+    tables = [("battle_image_t images", [array(row) for row in records]),
+              ("dotr_model_node_sphere_t spheres", [sphere_initializer(s) for s in spheres]),
+              ("battle_plan_t plans", plans), ("battle_group_t stages", stages)]
+    lines = [f"enum {{ BATTLE_BYTES = {len(afs)}, BATTLE_PACK_BYTES = {len(pack)},",
+             f"       BATTLE_PACK_FIRST = {len(ranges)} }};",
+             "static const dotr_model_extent_t ranges[] = {", *("    "+r+"," for r in ranges),
+             "#include <battle_palette.inc>", "};"]
     for declaration, rows in tables:
         lines += ["static const "+declaration+"[] = {", *("    "+r+"," for r in rows), "};"]
+    if campaign_map:
+        used = {i for model in map_models for i in model}
+        if used & replaced or len(used & indexed.keys()) != 1:
+            raise ValueError("unexpected campaign palette ownership")
+        print("map:", len(map_models), "models,", len(used), "images, 1 PAL8,",
+              sum(records[i][6] for i in used), "VRAM bytes including sector tails")
+        lines.append("#define DOTR_MAP_PLAN_FIRST 75")
     output.write_text("\n".join(lines)+"\n")
 
 
@@ -146,5 +218,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for arg in ("disc", "package", "output"):
         p.add_argument(arg, type=Path)
+    p.add_argument("--campaign-map", action="store_true")
     a = p.parse_args()
-    generate(a.disc, a.package, a.output)
+    generate(a.disc, a.package, a.output, a.campaign_map)

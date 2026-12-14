@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "terrain_grid.h"
+#include "dreamcast/practice_mode.h"
 /* Numeric names in the recovered menus are aliases, not alternate ABIs:
  * in particular the frame/portrait depth and ratio-draw coordinates are
  * 64-bit parameters. Always let the named callee's prototype place them. */
@@ -734,7 +735,11 @@ int lSzDuel_ActCustomDuelProc(int side)
             SzGame_SetMenuNum(4, c->side[1].deck + 1000);
             SzGame_SetMenuNum(28, (DOTR_CUSTOM_PROC->f8[0] ? 1 : 0) | (DOTR_CUSTOM_PROC->f8[1] ? 2 : 0));
             SzGame_SetMenuNum(29, (DOTR_CUSTOM_PROC->fc[0] ? 1 : 0) | (DOTR_CUSTOM_PROC->fc[1] ? 2 : 0));
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+            dotr_game_push_duel(1);
+#else
             SzGame_Push(1, 1);
+#endif
             SzSound_PlaySE(0, 4);
             return 1;
         } else if (SzPad_Check(side, 0, 32)) {

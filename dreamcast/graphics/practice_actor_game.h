@@ -23,6 +23,9 @@ static inline unsigned dotr_practice_actor_index(int slot) {
  * Poll on the regular game thread after servicing SzFile. Zero means both
  * real slots have verified assets, draw bindings and published game state. */
 int dotr_practice_actor_game_begin(uint32_t medium, dotr_model_verify_t verify, const pvr_poly_cxt_t *base);
+/* Exclusive alternative to the board. Arm before TkCamp_Init books slot
+ * 30, then use the same poll, frame leases and close as the board. */
+int dotr_campaign_leader_begin(uint32_t medium, dotr_model_verify_t verify, const pvr_poly_cxt_t *base);
 int dotr_practice_actor_game_poll(uint32_t medium);
 const dotr_practice_palette_t *dotr_practice_actor_game_palette(void);
 

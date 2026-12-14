@@ -21,11 +21,11 @@ for f in "$out/resident.S" "$out/ids.S" src/duel/szduel_trade.c src/duel/szduel_
     src/duel/szduel_main.c src/duel/szduel_board.c src/duel/szduel_unit.c \
     src/duel/szduel_act.c src/duel/szduel_state.c src/duel/szduel_map.c src/duel/szduel_cards.c \
     src/system/szdata.c src/render/rhmem.c dreamcast/tests/duel_setup.c; do
-    "$cc" "$@" -c "$f" -o "$out/$(basename "$f").o"
+    "$cc" "$@" -DDOTR_DREAMCAST_BATTLE_WORLD -c "$f" -o "$out/$(basename "$f").o"
 done
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lc -lgcc -lnosys -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *setup_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
     -ex 'printf "cases=%u failures=%u first_bad=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_bad' >"$out/run.log" 2>&1
 grep '^cases=' "$out/run.log"
-grep -Fxq 'cases=9089 failures=0 first_bad=0' "$out/run.log"
+grep -Fxq 'cases=12113 failures=0 first_bad=0' "$out/run.log"

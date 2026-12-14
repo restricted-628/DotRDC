@@ -50,7 +50,8 @@ int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *frame,
      * unchanged. The ordered effect stage may borrow its unused tail. */
     next[DOTR_WORLD_OPAQUE].packets = (uint8_t *)next[DOTR_WORLD_OPAQUE].packets + frame->base.packets.opaque.bytes;
     next[DOTR_WORLD_OPAQUE].capacity -= frame->base.packets.opaque.bytes;
-    next[DOTR_WORLD_CUTOUT].packets = (uint8_t *)next[DOTR_WORLD_CUTOUT].packets + frame->base.packets.cutout.bytes;
+    /* The cached base lives in separate storage. Charge its cutout
+     * packets at the far end so the dynamic list stays next to ordered. */
     next[DOTR_WORLD_CUTOUT].capacity -= frame->base.packets.cutout.bytes;
 
     const size_t tint_offset = field->bytes;

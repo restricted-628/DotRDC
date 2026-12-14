@@ -16,6 +16,9 @@ static int cloudPairStartError;
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "dreamcast/campaign_map_mode.h"
+#endif
 #include "dreamcast/campaign_name.h"
 #include "dreamcast/campaign_name_chrome.h"
 #include "dreamcast/campaign_choice.h"
@@ -136,6 +139,15 @@ static void load_direct_stones(int entry) {
 #define load_direct_stones(entry) SzModel_LoadMerge(3, 4, 0)
 #endif
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+static void load_campaign_map(void) {
+    if (!dotr_campaign_map_request())
+        SzModel_LoadMerge(3, 2, 0);
+}
+#else
+#define load_campaign_map() SzModel_LoadMerge(3, 2, 0)
+#endif
+
 /* Starts the campaign map (`mode` says from where): loads its models, places the castles, the leaders and the
    camera. */
 void TkCamp_Init(int mode)
@@ -228,7 +240,7 @@ void TkCamp_Init(int mode)
                 SzModel_Load(30, -1, SzDuel_New2Xax(leader), 1);
         }
         if (campaignWork.unk018C != 0) {
-            SzModel_LoadMerge(3, 2, 0);
+            load_campaign_map();
             func_001F93F0_b(0, 7, 0, 0);
             SzEffect_SetIntensityOnly(7, 1.0f);
             board->done0 = 1;
@@ -288,7 +300,7 @@ void TkCamp_Init(int mode)
             func_00217980_b(25, 1);
             flag = 1;
         } else if (board->started != 0) {
-            SzModel_LoadMerge(3, 2, 0);
+            load_campaign_map();
             func_001F93F0_b(0, 7, 0, 0);
             SzEffect_SetIntensityOnly(7, 1.0f);
             if (board->side == 0) {

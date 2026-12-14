@@ -214,7 +214,7 @@ void thd_pass(void) {}
 unsigned char *dotr_disc_env(const char *key) { (void)key; return (u8 *)"SOUND"; }
 int snd_init(void) { ++inits; return init_failure ? -1 : 0; }
 int snd_stream_init_ex(int channels,size_t buffer_size) {
-    check(channels==2 && buffer_size==16384);
+    check(channels==2 && buffer_size==32768);
     return snd_init();
 }
 s32 SDFS_ReadToEEBlock(s32 file,s32 dst,s32 offset,s32 bytes) {
@@ -414,7 +414,7 @@ int main(void) {
 }
 #elif defined(DOTR_TEST_SFX_ONLY)
 int main(void) {
-    u8 path[]="MOVIE/OPMV_320.SFD";
+    u8 path[]="MOVIE/OPMV_US.AVI";
     expected_loop_start=28; /* Preserve the internal-loop format. */
     init_image();
     file_unavailable=1;
@@ -459,7 +459,7 @@ int main(void) {
 #else
 int main(void) {
     init_image();
-    u8 path[]="MOVIE/OPMV_320.SFD";
+    u8 path[]="MOVIE/OPMV_US.AVI";
 
     SzSound_Init();
     check(SzSound_IsStandby() && inits==1);

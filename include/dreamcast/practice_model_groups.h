@@ -7,6 +7,10 @@
  * compiled into SzModel, which the practice mode install depends on. */
 int dotr_szmodel_practice_actor_hooks(void);
 
+/* Check the live combatant before SzBattle_Entry moves it. A pending
+ * Preset or Compact admission is retryable; a different booking is not. */
+int dotr_szmodel_battle_actor_ready(int slot, unsigned card);
+
 /* Run the original field/stage group housekeeping and reserve the selected
  * leader slots for one admitted cooked practice scene. The caller has
  * retired outgoing model users and claimed the matching Graphics owner.
@@ -46,6 +50,13 @@ int dotr_szmodel_publish_battle(const void *owner, unsigned stage,
                                 const dotr_battle_slot_t slots[DOTR_BATTLE_COUNT]);
 int dotr_szmodel_retire_battle(const void *owner);
 int dotr_szmodel_battle_stage(void); /* -1 when no arena is published */
+
+/* Campaign group 3/set 2 uses the same rigid Compact metadata, but never
+ * the arena ring, board visibility snapshot or leader slots 30/31. */
+enum { DOTR_MAP_FIRST = 34, DOTR_MAP_COUNT = 32 };
+int dotr_szmodel_map_reserve(const void *owner);
+int dotr_szmodel_map_publish(const void *owner, const dotr_battle_slot_t slots[DOTR_MAP_COUNT]);
+int dotr_szmodel_map_retire(const void *owner);
 
 /* Reset the reserved model numbers after the matching native owner has
  * stopped publication and retired its draws. A later ordinary setup can

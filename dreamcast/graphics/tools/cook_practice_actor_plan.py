@@ -108,6 +108,20 @@ def animation_plan(read, row, surface, iso_path):
         require((index, width, height) == (slot, 128, 128) and cells == [source]*len(expected) and
                 records == expected,
                 "unexpected starter animation")
+    elif row["physical_id"] == 682:
+        expected = [(6,1,255,1,80,4,i,13,13,x,34) for i,x in enumerate((74,96))]
+        expected += [(4,0,16,1,75,120,i+2,13,13,x,34) for i,x in enumerate((74,96))]
+        require((index,width,height) == (5,128,128) and records == expected and
+                cells == [(84,47)]*4, "unexpected twin blink")
+        whole_upload = True
+    elif row["physical_id"] in (272, 394):
+        side, rect, source = {
+            272: (256, (40, 40, 104, 0), (168, 0)),
+            394: (128, (41, 30, 9, 28), (87, 98)),
+        }[row["physical_id"]]
+        require((index, width, height) == (0, side, side) and cells == [source] and
+                records == [(6, 1, 255, 1, 80, 4, 0, *rect)], "unexpected opponent blink")
+        whole_upload = True
     elif whole_upload:
         require((width, height) == (128, 128) and
                 records == [(6, 1, 255, 1, 80, 4, 0, 29, 14, 8, 40)] and cells == [(40, 0)],
@@ -121,9 +135,11 @@ def animation_plan(read, row, surface, iso_path):
         require(sx + w <= dx or dx + w <= sx or sy + h <= dy or dy + h <= sy,
                 "in-place alternate needs disjoint source and destination")
     side = min(width, height)
-    coordinates = sorted((2 * twiddled(dx + x, dy + y, side),
+    # Every hold repeats a blink destination; cook each distinct rectangle once.
+    destinations = sorted({r[-2:] for r in records})
+    coordinates = sorted((2 * twiddled(tx + x, ty + y, side),
                           2 * twiddled(sx + x, sy + y, side))
-                         for y in range(h) for x in range(w))
+                         for tx, ty in destinations for y in range(h) for x in range(w))
     runs = []
     for dest, source in coordinates:
         if runs:
@@ -369,6 +385,8 @@ def plan_lines(plans):
             yield f"        .animation = &dotr_actor_animation_{row['physical_id']},"
         if row.get("second_atlas"):
             yield f"        .secondary = &dotr_actor_animation_{row['physical_id']}_sheet,"
+        if row.get("third_atlas"):
+            yield f"        .tertiary = &dotr_actor_animation_{row['physical_id']}_other,"
         yield "    },"
 
 

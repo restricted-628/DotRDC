@@ -4,6 +4,11 @@
 #include <kosdec/sfd_mpeg.h>
 #include <kosdec/sfd_audio_stream.h>
 #include <kosdec/sfd_system.h>
+#ifdef DOTR_SFD_CHECKED_PULL
+#include <kos/fiber_service.h>
+#include <stdatomic.h>
+#include "mpeg_internal.h"
+#endif
 #include <malloc.h>
 #include <errno.h>
 #include <string.h>
@@ -23,6 +28,9 @@ static struct {
     struct kosdec_sfd_mpeg_stream *video;
     struct kosdec_sfd_mpeg_frame *frame;
     struct kosdec_sfd_audio_stream *audio;
+#ifdef DOTR_SFD_CHECKED_PULL
+    const struct sfd_checkpoint *checkpoint;
+#endif
     enum dotr_media_service pending;
     bool waiting, complete;
     int receipt, service_error;
@@ -31,15 +39,38 @@ static struct {
 typedef enum kosdec_sfd_mpeg_stream_result video_fn(struct kosdec_sfd_mpeg_stream *,
                                                     struct kosdec_sfd_mpeg_frame *);
 typedef int audio_fn(struct kosdec_sfd_audio_stream *);
+#ifdef DOTR_SFD_CHECKED_PULL
+extern __typeof__(sfd_mpeg_pull_checked) __real_sfd_mpeg_pull_checked;
+/* A hint only. The executor still owns publication and retirement. */
+static atomic_bool adx_requested;
+static void yield_to_audio(void *self) {
+    if(atomic_load_explicit(&adx_requested, memory_order_relaxed)) {
+        int saved = errno;
+        if(fiber_service_yield(self) < 0)
+            arch_panic("DotR: movie service stopped during decode");
+        errno = saved;
+    }
+}
+#else
 extern video_fn __real_kosdec_sfd_mpeg_stream_pull;
+#endif
 extern audio_fn __real_kosdec_sfd_audio_stream_decode;
 
 static int video_slice(fiber_service_t *self, void *unused) {
     (void)self; (void)unused;
+#ifdef DOTR_SFD_CHECKED_PULL
+    /* The checkpoint can touch the sound device. Never run it here. */
+    const struct sfd_checkpoint yield = {yield_to_audio, self};
+    return __real_sfd_mpeg_pull_checked(movie.video, movie.frame, &yield);
+#else
     return __real_kosdec_sfd_mpeg_stream_pull(movie.video, movie.frame);
+#endif
 }
 static int audio_slice(fiber_service_t *self, void *unused) {
     (void)self; (void)unused;
+#ifdef DOTR_SFD_CHECKED_PULL
+    atomic_store_explicit(&adx_requested, false, memory_order_relaxed);
+#endif
     return __real_kosdec_sfd_audio_stream_decode(movie.audio);
 }
 static void transfer(kfiber_t *to) {
@@ -56,6 +87,29 @@ static int submit(enum dotr_media_service slot, int failure) {
     transfer(movie.owner);
     return movie.receipt;
 }
+#ifdef DOTR_SFD_CHECKED_PULL
+enum kosdec_sfd_mpeg_stream_result __wrap_sfd_mpeg_pull_checked(struct kosdec_sfd_mpeg_stream *v,
+        struct kosdec_sfd_mpeg_frame *f, const struct sfd_checkpoint *checkpoint) {
+    if(!movie.turn || fiber_current() != movie.turn)
+        return __real_sfd_mpeg_pull_checked(v, f, checkpoint);
+    movie.video = v;
+    movie.frame = f;
+    movie.checkpoint = checkpoint;
+    int result = submit(DOTR_MEDIA_SFD, KOSDEC_SFD_MPEG_STREAM_INVALID);
+    /* Resume the serialized player on pending video polls. libSFD owns
+     * the refill deadline; its callback can itself suspend for ADX.
+     * Restore the video wait before returning to the outer pump. */
+    while(movie.waiting) {
+        checkpoint->run(checkpoint->context);
+        movie.pending = DOTR_MEDIA_SFD;
+        movie.waiting = true;
+        transfer(movie.owner);
+        result = movie.receipt;
+    }
+    movie.checkpoint = NULL;
+    return result;
+}
+#else
 enum kosdec_sfd_mpeg_stream_result __wrap_kosdec_sfd_mpeg_stream_pull(struct kosdec_sfd_mpeg_stream *v,
                                                 struct kosdec_sfd_mpeg_frame *f) {
     if(!movie.turn || fiber_current() != movie.turn)
@@ -64,11 +118,19 @@ enum kosdec_sfd_mpeg_stream_result __wrap_kosdec_sfd_mpeg_stream_pull(struct kos
     movie.frame = f;
     return submit(DOTR_MEDIA_SFD, KOSDEC_SFD_MPEG_STREAM_INVALID);
 }
+#endif
 int __wrap_kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *s) {
     if(!movie.turn || fiber_current() != movie.turn)
         return __real_kosdec_sfd_audio_stream_decode(s);
     movie.audio = s;
+#ifdef DOTR_SFD_CHECKED_PULL
+    atomic_store_explicit(&adx_requested, true, memory_order_relaxed);
+    int result = submit(DOTR_MEDIA_ADX, EIO);
+    atomic_store_explicit(&adx_requested, false, memory_order_relaxed);
+    return result;
+#else
     return submit(DOTR_MEDIA_ADX, EIO);
+#endif
 }
 static void service_loop(void *unused) {
     (void)unused;
@@ -110,8 +172,12 @@ int dotr_movie_workers_service(bool *complete) {
     if(movie.waiting) {
         if(dotr_media_take(executor, movie.pending, movie.generation[movie.pending],
                            &movie.receipt) < 0) {
-            if(errno == EAGAIN) return 0;
-            return errno ? errno : EIO;
+            if(errno != EAGAIN) return errno ? errno : EIO;
+#ifdef DOTR_SFD_CHECKED_PULL
+            if(movie.pending == DOTR_MEDIA_SFD && movie.checkpoint)
+                transfer(movie.turn);
+#endif
+            return 0;
         }
         movie.waiting = false;
     }

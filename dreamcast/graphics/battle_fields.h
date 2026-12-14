@@ -20,12 +20,23 @@ int dotr_battle_field_palettes(unsigned stage);
 int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsigned first_bank,
                              unsigned banks, uint32_t medium, dotr_model_verify_t verify);
 int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium);
+/* With the campaign catalogue, begin reserves group 3/2. Use the common
+ * poll, publish, activate, release and close calls. The campaign world
+ * captures the leader after the map has updated its game transform. */
+int dotr_map_fields_begin(dotr_battle_fields_t *owner, unsigned bank, uint32_t medium,
+                          dotr_model_verify_t verify);
+int dotr_map_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium, uint32_t *lease,
+                            dotr_scene_models_t *scene);
 /* Once ready, publish on the game thread before SzBattle_Init. A successful
  * close retires the publication only after all frame leases are released. */
 int dotr_battle_fields_publish(dotr_battle_fields_t *owner, uint32_t medium);
 int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
                                dotr_battle_field_view_t *view);
 int dotr_battle_fields_activate(const dotr_battle_fields_t *owner, uint32_t lease);
+/* Borrow the validated slot set for immediate capture only. The lease must
+ * cover capture, replay and the last render using the resulting packets. */
+int dotr_battle_fields_scene(const dotr_battle_fields_t *owner, uint32_t lease,
+                            dotr_scene_models_t *scene);
 /* Capture once after the game has published the matching slots and view. */
 int dotr_battle_fields_capture(const dotr_battle_fields_t *owner, uint32_t lease,
     dotr_scene_model_frame_t *frame, dotr_practice_model_work_t *work,

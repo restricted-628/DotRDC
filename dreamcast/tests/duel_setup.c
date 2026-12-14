@@ -23,7 +23,8 @@ static int pushed, chosen, param;
 s32 SzFile_InqRequestEx(void) { return 0; }
 s32 SzText_LoadMerge(s32 set, s32 mode) { (void)set; (void)mode; return 0; }
 s32 SzText_Free(s32 category, s32 id) { (void)category; (void)id; return 0; }
-void SzGame_Push(s32 mode,s32 arg) { pushed=mode; param=arg; }
+void SzGame_Push(s32 mode,s32 arg) { pushed=mode==1 ? -1 : mode; param=arg; }
+void dotr_game_push_duel(int keep) { pushed=1; param=keep; }
 s32 SzGame_SetMenuNum(s32 item,s32 value) { if(item==1) chosen=value; return value; }
 void SzGame_InitMemCardProc(s32 job) { (void)job; }
 s32 SzGame_ActMemCardProc(void) { return 0; }
@@ -77,7 +78,8 @@ static void editor_actions(void) {
     held = 0;
 }
 
-s64 SzGame_GetMode(s32 which) { (void)which; return 13; }
+static int game_mode=13;
+s64 SzGame_GetMode(s32 which) { (void)which; return game_mode; }
 s32 SzModel_GetDrawFlag(s32 slot) { return slot<5 || (slot>=74 && slot<84); }
 s32 SzModel_IsModelDisp(s32 slot) { return SzModel_GetDrawFlag(slot); }
 u8 SzEffect_GetBlackOutForDuel(void) { return 128; }
@@ -86,6 +88,38 @@ s32 SzModel_GetIntensityOnly(s32 slot, f32 *gain) { (void)slot; (void)gain; expe
 s32 func_001A23B0(f32 value) { (void)value; expect(0); return 0; }
 void SzEffect_SetIntensityOnly(s32 slot, f32 gain) {
     expect((slot==0 || slot==1 || slot==8) && gain==1.0f);
+}
+
+/* Check every board with the real mode-1 base capture before selection.
+ * Successive nonuniform maps also exercise the placement cache. */
+static void duel_maps(void) {
+    dotr_field_placement_t cells[49];
+    dotr_field_selection_t tile;
+    game_mode=1;
+    duelState.s.turnOwner=0;
+    duelState.b[0xd57]=0;
+    for(int map=0; map<56; ++map) {
+        u8 expected[49];
+        if(map<46) {
+            __builtin_memcpy(expected,gSzDuel_MapData[map],sizeof(expected));
+        } else {
+            for(int i=0;i<49;++i) expected[i]=(i+map)%10;
+            u8 *save=SzData_GetData((map-46)/5);
+            __builtin_memcpy(save+0xfea3+49*((map-46)%5),expected,sizeof(expected));
+        }
+        SzDuel_SetupMap(map);
+        SzDuel_InitFieldRate();
+        expect(dotr_duel_capture_practice_stage(cells,49,&tile)==49 && !tile.active);
+        int at=0;
+        for(int kind=0;kind<10;++kind) for(int i=0;i<49;++i) {
+            if(expected[i]!=kind) continue;
+            const dotr_field_placement_t *cell=&cells[at++];
+            expect(SzDuel_GetField(i%7,i/7)==kind && cell->model_slot==74+kind &&
+                   cell->position[0]==(i%7-3)*50 && cell->position[2]==(i/7-3)*50);
+        }
+        expect(at==49);
+    }
+    game_mode=13;
 }
 
 static void editor_stage(void) {
@@ -257,5 +291,6 @@ int main(void) {
     trade();
     editor_actions();
     editor_stage();
+    duel_maps();
     return setup_result();
 }

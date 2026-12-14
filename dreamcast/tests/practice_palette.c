@@ -8,7 +8,7 @@
 #include <string.h>
 
 #ifdef DOTR_STARTER_ACTORS
-enum { PAIR_COUNT = 11, ATLAS_COUNT = 3 };
+enum { PAIR_COUNT = 14, ATLAS_COUNT = 5 };
 #else
 enum { PAIR_COUNT = 4, ATLAS_COUNT = 0 };
 #endif
@@ -27,9 +27,58 @@ static actor_state_t actors[2];
 static const dotr_actor_pair_t *expected_pair;
 static const dotr_actor_atlas_t *expected_atlas;
 static unsigned cursor_count;
+static bool sheet_test;
 static bool pending;
 static bool busy;
 static unsigned transfers;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+#include "dreamcast/file_disc.h"
+__asm__(".section .rodata.pages,\"a\"\n.balign 32\n_page_pack:\n"
+        ".incbin \"files/DATA/ACTORS.BIN\"\n.text");
+extern uint8_t page_pack[];
+static _Alignas(32) uint8_t page_owner[sizeof(field_actor_t)+6144];
+static _Alignas(32) uint8_t sheet_owner[sizeof(*((actor_state_t *)0)->sheet)];
+static bool sheet_busy;
+static bool page_busy;
+static const dotr_model_extent_t *expected_book;
+static bool field_pair;
+static _Alignas(32) uint8_t sector_data[32768];
+static dotr_file_exact_complete_t completion;
+static void *context;
+static int cancelled;
+static unsigned requested;
+
+int dotr_file_read_exact_sectors(const char *path, unsigned file_bytes,
+        unsigned offset, void *dst, unsigned bytes, dotr_file_exact_complete_t cb,
+        void *ctx, uint32_t *ticket) {
+    CHECK(!strcmp(path, "DATA/ACTORS.BIN") && file_bytes == FIELD_PAGE_BYTES);
+    CHECK(page_busy && !completion && (bytes == 2048 || bytes == 4096) && offset+bytes <= file_bytes);
+    requested = bytes;
+    memcpy(dst,page_pack+offset,bytes);
+    completion = cb;
+    context = ctx;
+    *ticket = 81;
+    return 0;
+}
+int dotr_file_cancel_exact(uint32_t ticket) {
+    CHECK(page_busy && ticket == 81 && completion);
+    ++cancelled;
+    return 0;
+}
+static void finish_read(int result) {
+    dotr_file_exact_complete_t cb = completion;
+    completion = NULL;
+    cb(context,81,result);
+}
+static int verify_page(const void *data, size_t n, const uint8_t expected[32]) {
+    ovl_sha256_t sha;
+    uint8_t actual[32];
+    ovl_sha256_init(&sha);
+    ovl_sha256_update(&sha,data,n);
+    ovl_sha256_final(&sha,actual);
+    return !memcmp(actual,expected,sizeof(actual));
+}
+#endif
 
 /* Private test ELF only. The simulator hashes the actual, aligned disc
  * bytes in place of a completed transfer to the PVR aperture. */
@@ -38,7 +87,14 @@ __asm__(".section .rodata.practice,\"a\"\n.balign 32\n_practice_pack:\n"
 extern uint8_t practice_pack[];
 
 void *__wrap_calloc(size_t count, size_t size) {
-    if((expected_pair || expected_atlas) && size == sizeof(actor_animation_t)) {
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    if(size==sizeof(sheet_owner)) {
+        CHECK(!sheet_busy && count==1);
+        sheet_busy=true;
+        return memset(sheet_owner,0,size);
+    }
+#endif
+    if((expected_pair || expected_atlas || sheet_test) && size == sizeof(actor_animation_t)) {
         CHECK(count == 1 && cursor_count < 2);
         memset(&cursors[cursor_count], 0, size);
         return &cursors[cursor_count++];
@@ -56,6 +112,18 @@ void *__wrap_calloc(size_t count, size_t size) {
 }
 void __wrap_free(void *p) {
     if(!p) return;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    if(p==sheet_owner) {
+        CHECK(sheet_busy);
+        sheet_busy=false;
+        return;
+    }
+    if(p == page_owner) {
+        CHECK(page_busy && !completion);
+        page_busy = false;
+        return;
+    }
+#endif
     if(p == &actors[0] || p == &actors[1]) return;
     if(p == &cursors[0] || p == &cursors[1]) {
         CHECK(cursor_count);
@@ -67,6 +135,25 @@ void __wrap_free(void *p) {
 }
 int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path, size_t file,
                                size_t off, void *dest, size_t bytes, size_t cap) {
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    if(field_pair) {
+        CHECK(!read->request && !strcmp(path,"/cd/DATA/ACTORS.BIN") && file==FIELD_PAGE_BYTES);
+        const dotr_model_extent_t *image=sheet_test ? expected_book : &expected_pair->images;
+        CHECK(off==image->offset && off>=FIELD_RECIPE_BYTES && off+bytes<=file);
+        CHECK(bytes==image->stored_bytes && cap==bytes && dest==(sheet_test ? texture.surface.vram : paired.backing));
+        *read=(dotr_vram_read_t){.request=dest,.destination=page_pack+off,.bytes=bytes};
+        ++transfers;
+        return 0;
+    }
+    if(expected_book) {
+        CHECK(!read->request && !strcmp(path, "/cd/DATA/MONSTER.AFS") && file == dotr_actor_asset_bytes);
+        CHECK(off == expected_book->offset && bytes == expected_book->stored_bytes && cap == bytes);
+        CHECK(dest == texture.surface.vram && bytes <= sizeof(sector_data));
+        *read = (dotr_vram_read_t){.request = dest, .destination = sector_data, .bytes = bytes};
+        ++transfers;
+        return 0;
+    }
+#endif
     CHECK(!read->request && !strcmp(path, "/cd/UI/PRACPAL.PVR") && file == PRACTICE_PACK_BYTES);
     const dotr_model_extent_t *range = expected_pair ? &expected_pair->images :
         expected_atlas ? &expected_atlas->image : &expected_actor->indices;
@@ -87,6 +174,11 @@ int dotr_vram_read_poll(dotr_vram_read_t *read, dotr_vram_verify_t verify) {
 
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t size) {
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    if(expected_book)
+        CHECK(size == expected_book->stored_bytes);
+    else
+#endif
     CHECK(size == (expected_pair ? expected_pair->images.stored_bytes :
                    expected_atlas ? expected_atlas->image.stored_bytes :
                    expected_actor ? expected_actor->indices.logical_bytes :
@@ -184,9 +276,11 @@ static void actor(const dotr_practice_palette_t *profile, const dotr_indexed_act
 /* Start after the CPU spans have been consumed. The only live writer
  * must be the combined VRAM read, not the staged model reader. */
 void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) { CHECK(!mesh); }
+#ifndef DOTR_FIELD_ACTOR_PAGES
 int dotr_model_cancel(dotr_model_reader_t *r, uint32_t g) { (void)r; (void)g; CHECK(0); return -EINVAL; }
 int dotr_model_release(dotr_model_reader_t *r, uint32_t g) { return dotr_model_cancel(r, g); }
 int dotr_model_discard(dotr_model_reader_t *r, uint32_t g) { return dotr_model_cancel(r, g); }
+#endif
 
 static void animate(const dotr_practice_actor_plan_t *plan) {
     unsigned i = plan->animation->surface;
@@ -211,7 +305,8 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
     CHECK(load_texture(a, i, original) == -EAGAIN && a->surfaces[i] == &paired.base);
     CHECK(load_texture(b, i, original) == -EAGAIN && b->surfaces[i] == a->surfaces[i]);
     CHECK(transfers == before+1 && a->animation != b->animation && paired.base.references == 2);
-    if(plan->xax >= 754 && plan->xax <= 770) {
+    if((plan->xax >= 754 && plan->xax <= 770) ||
+       plan->physical_id == 272 || plan->physical_id == 394 || plan->physical_id == 682) {
         a->mesh = (void *)a;
         a->leases[0] = 1;
         for(unsigned turn = 0; turn < 3*320; ++turn) {
@@ -223,6 +318,7 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
             CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, clip, tick, false, &active, views));
             const unsigned id = plan->physical_id;
             bool hold = (id == 291 && clip == 4 && tick >= 60 && tick <= 85) ||
+                        (id == 682 && clip == 4 && tick >= 75 && tick <= 120) ||
                         (id == 392 && clip == 4 && tick >= 8 && tick <= 60) ||
                         (id == 539 && clip == 4 && tick >= 8 && tick <= 45) ||
                         (id == 539 && clip == 2 && tick >= 20 && tick <= 90) ||
@@ -230,7 +326,12 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
                         (id == 612 && clip == 5 && tick >= 15 && tick <= 135) ||
                         (id == 612 && clip == 2 && tick >= 135 && tick <= 245);
             CHECK(active == (tick%80 < 4 || hold));
-            if(plan->secondary) CHECK(views[0] == tick/2%8);
+            if(id == 670) CHECK(views[0] == tick/2%8);
+            if(id == 682 && clip == 4) {
+                if(tick >= 20 && tick <= 119) CHECK(views[0] == 5);
+                if(tick >= 20 && tick <= 120) CHECK(views[1] == 7);
+                if(tick == 120) CHECK(views[0] == 2);
+            }
         }
         CHECK(transfers == before+1);
         a->mesh = NULL;
@@ -265,6 +366,14 @@ static void animate(const dotr_practice_actor_plan_t *plan) {
 __attribute__((noinline)) void palette_result(void) { __asm__ volatile(""); }
 static unsigned next_state;
 void *aligned_alloc(size_t alignment, size_t bytes) {
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    if(bytes == sizeof(field_actor_t)+2048 || bytes == sizeof(field_actor_t)+4096 ||
+       bytes == sizeof(field_actor_t)+6144) {
+        CHECK(alignment == 32 && !page_busy);
+        page_busy = true;
+        return page_owner;
+    }
+#endif
     CHECK(alignment == _Alignof(actor_state_t) && bytes == sizeof(actor_state_t));
     CHECK(next_state < 2);
     return next_state < 2 ? &actors[next_state++] : NULL;
@@ -335,10 +444,9 @@ static void test_packets(const dotr_actor_surface_extent_t *surface, const uint8
     CHECK(out.bytes == 32);
 }
 
-static void atlas_test(const dotr_practice_actor_plan_t *plan) {
+static void atlas_test(const dotr_practice_actor_plan_t *plan, const dotr_actor_texture_plan_t *motion) {
     expected_actor = NULL;
     expected_pair = NULL;
-    const dotr_actor_texture_plan_t *motion = plan->secondary ? plan->secondary : plan->animation;
     expected_atlas = motion->atlas;
     const unsigned i = motion->surface;
     const dotr_actor_surface_extent_t *surface = plan->surface+i;
@@ -361,7 +469,7 @@ static void atlas_test(const dotr_practice_actor_plan_t *plan) {
     for(unsigned t = 0; t < 180; ++t) {
         uint8_t views[2];
         bool alt = true;
-        dotr_texture_cursor_t saved[4];
+        dotr_texture_cursor_t saved[DOTR_ACTOR_TEXTURE_CURSORS];
         memcpy(saved, a->animation->cursors, sizeof(saved));
         CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, true, &alt, views) && !alt);
         CHECK(!memcmp(saved, a->animation->cursors, sizeof(saved)));
@@ -369,6 +477,12 @@ static void atlas_test(const dotr_practice_actor_plan_t *plan) {
         CHECK(!dotr_practice_actor_slot_texture_draw(&one, 1, 0, t, false, &alt, views));
         CHECK(alt == (plan->secondary && t%80 < 4));
         seen |= 1u << views[0];
+        if(plan->tertiary) {
+            unsigned phase = t/3%14;
+            CHECK(views[0] == (phase > 7 ? 14-phase : phase));
+            CHECK(views[1] == t/3%8 && texture.surface.byte_size == 32768);
+            continue;
+        }
         if(plan->secondary) {
             CHECK(views[0] == t/2%8 && texture.surface.byte_size == 6144);
             continue;
@@ -400,6 +514,240 @@ static void atlas_test(const dotr_practice_actor_plan_t *plan) {
     expected_atlas = NULL;
 }
 
+#ifdef DOTR_FIELD_ACTOR_PAGES
+/* Real field page and surface layout; simulate the sector payload, digest
+ * and delayed DMA completion without writing the PVR aperture. */
+static void book_test(const dotr_actor_page_ref_t *r, unsigned i, unsigned trial) {
+    next_state = 0;
+    dotr_practice_actor_slot_t slot = {0};
+    CHECK(!dotr_practice_actor_slot_begin(&slot,20,4,r->xax,r->physical,1,verify_page));
+    actor_state_t *a = slot.state;
+    CHECK(poll_page(a) == -EAGAIN);
+    while(completion) {
+        finish_read(requested);
+        CHECK(poll_page(a) == -EAGAIN);
+    }
+    const dotr_actor_page_t *page = (const void *)a->field->bytes;
+    dotr_model_extent_t range = page->extent[DOTR_PAGE_IMAGES+i];
+    expected_book = &range;
+    CHECK(range.stored_bytes <= sizeof(sector_data));
+    memset(sector_data,0,sizeof(sector_data));
+    ovl_sha256_t sha;
+    ovl_sha256_init(&sha);
+    ovl_sha256_update(&sha,sector_data,range.logical_bytes);
+    ovl_sha256_final(&sha,range.sha256);
+    CHECK(load_texture(a,i,&range)==-EAGAIN && a->direct.request);
+    CHECK(texture.surface.byte_size==range.logical_bytes && texture.surface.capacity==range.stored_bytes);
+    CHECK(texture.surface.codebook_size==32u*page->book_quads[i]);
+    CHECK(!!texture.padded==(range.logical_bytes!=range.stored_bytes));
+    pending=true;
+    if(trial==1) {
+        CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && busy && page_busy);
+        CHECK(a->direct.cancelled && allocated==released+1);
+        pending=false;
+    } else {
+        CHECK(load_texture(a,i,&range)==-EAGAIN && !a->surfaces[i]);
+        pending=false;
+        if(trial==2) {
+            sector_data[range.stored_bytes-1]=1;
+            CHECK(load_texture(a,i,&range)==-EBADMSG && !a->surfaces[i]);
+        } else {
+            CHECK(load_texture(a,i,&range)==-EAGAIN && a->surfaces[i]==&texture);
+            CHECK(a->bindings[i].identifier==page->identifier[i]);
+            a->leases[0]=42;
+            CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && allocated==released+1);
+            CHECK(!dotr_practice_actor_slot_release(&slot,42));
+        }
+    }
+    CHECK(!dotr_practice_actor_slot_close(&slot) && !busy && !page_busy && allocated==released);
+    expected_book=NULL;
+}
+
+static void blink_test(const dotr_actor_page_ref_t *r, bool second) {
+    next_state=0;
+    dotr_practice_actor_slot_t slot={0};
+    CHECK(!dotr_practice_actor_slot_begin(&slot,20,4,r->xax,r->physical,1,verify_page));
+    actor_state_t *a=slot.state;
+    CHECK(poll_page(a)==-EAGAIN);
+    while(completion) {
+        finish_read(requested);
+        CHECK(poll_page(a)==-EAGAIN);
+    }
+    const dotr_actor_page_t *page=(const void *)a->field->bytes;
+    const dotr_actor_texture_plan_t *motion=&r->blink->motion;
+    const dotr_actor_cycle_t *cycle=motion->cycle;
+    const unsigned i=second ? cycle->second : motion->surface, before=transfers;
+    dotr_model_extent_t local=page->extent[DOTR_PAGE_IMAGES+i];
+    const dotr_model_extent_t *range=&local;
+    const dotr_practice_palette_t profile={0};
+    a->palette=&profile;
+    sheet_test=cycle && !cycle->second;
+    field_pair=!sheet_test || cycle->phases==6;
+    if(!sheet_test)
+        expected_pair=second ? r->blink->second : &r->blink->pair;
+    else if(field_pair)
+        expected_book=&r->blink->pair.images;
+    else {
+        CHECK(local.stored_bytes<=sizeof(sector_data));
+        expected_book=&local;
+        memset(sector_data,0,sizeof(sector_data));
+        ovl_sha256_t sha;
+        ovl_sha256_init(&sha);
+        ovl_sha256_update(&sha,sector_data,local.logical_bytes);
+        ovl_sha256_final(&sha,local.sha256);
+    }
+    CHECK(load_texture(a,i,range)==-EAGAIN && a->direct.request && !a->staging);
+    pending=true;
+    CHECK(load_texture(a,i,range)==-EAGAIN && !a->surfaces[i]);
+    pending=false;
+    CHECK(load_texture(a,i,range)==-EAGAIN && a->surfaces[i]==(sheet_test ? &texture : &paired.base));
+    if(!sheet_test)
+        CHECK((uint8_t *)paired.alternate.vram==(uint8_t *)paired.backing+range->logical_bytes);
+    a->mesh=(void *)a;
+    a->leases[0]=1;
+    CHECK(dotr_practice_actor_slot_texture_preview(&slot,2,2,0,false)==-ESTALE);
+    for(unsigned turn=0;turn<640;++turn) {
+        unsigned tick=turn%320, clip=turn<320 ? 2 : 4;
+        int expected=0;
+        bool active=false;
+        if(sheet_test) expected=turn%(r->physical==8 ? 6 : 3);
+        else if(cycle) expected=(turn%80<4) | ((turn%(r->physical==92 ? 75 : 80)<4)<<1);
+        else if(r->physical==678) expected=clip==2 && (tick<=125 || tick%2==0);
+        else for(unsigned k=0;k<motion->track_count;++k) {
+            const dotr_texture_track_t *t=motion->tracks+k;
+            if(!(t->animation_mask & (1u<<clip))) continue;
+            if(t->kind==6) expected |= tick%80<4;
+            else if(t->kind==5) expected |= tick>=80 && tick<150;
+            else expected |= tick>=t->period && tick<=t->second;
+        }
+        CHECK(!dotr_practice_actor_slot_texture_preview(&slot,1,clip,tick,true));
+        for(unsigned pass=0;pass<2;++pass)
+            CHECK(dotr_practice_actor_slot_texture_preview(&slot,1,clip,tick,false)==expected);
+        uint8_t views[2]={255,255};
+        CHECK(!dotr_practice_actor_slot_texture_draw(&slot,1,clip,tick,false,&active,views) && active==!!expected);
+        CHECK(!cycle || views[0]==expected);
+    }
+    CHECK(transfers==before+1);
+    a->mesh=NULL;
+    CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && busy && page_busy);
+    CHECK(!dotr_practice_actor_slot_release(&slot,1));
+    CHECK(!dotr_practice_actor_slot_close(&slot) && !busy && !page_busy && allocated==released && !cursor_count);
+    field_pair=false;
+    sheet_test=false;
+    expected_book=NULL;
+    expected_pair=NULL;
+}
+
+static void program_test(const dotr_actor_page_ref_t *r) {
+    next_state=0;
+    dotr_practice_actor_slot_t slot={0};
+    CHECK(!dotr_practice_actor_slot_begin(&slot,20,4,r->xax,r->physical,1,verify_page));
+    actor_state_t *a=slot.state;
+    CHECK(poll_page(a)==-EAGAIN);
+    while(completion) {
+        finish_read(requested);
+        CHECK(poll_page(a)==-EAGAIN);
+    }
+    const dotr_actor_page_t *page=(const void *)a->field->bytes;
+    const dotr_practice_palette_t profile={0};
+    a->palette=&profile;
+    field_pair=sheet_test=true;
+    unsigned before=transfers;
+    for(unsigned j=0;j<r->program->image_count;++j) {
+        const dotr_sheet_image_t *im=r->program->images+j;
+        unsigned i=im->surface;
+        const dotr_model_extent_t *range=&page->extent[DOTR_PAGE_IMAGES+i];
+        expected_book=&im->image;
+        CHECK(load_texture(a,i,range)==-EAGAIN && a->direct.request && !a->staging);
+        CHECK(load_texture(a,i,range)==-EAGAIN && a->surfaces[i]==&texture);
+        CHECK(texture.surface.width==im->width && texture.surface.height==im->height);
+        drop_texture(a->surfaces[i]);
+        a->surfaces[i]=NULL;
+    }
+    field_pair=sheet_test=false;
+    expected_book=NULL;
+    a->mesh=(void *)a;
+    a->leases[0]=1;
+    CHECK(!!a->sheet==!!r->program->tracks_count);
+    for(unsigned n=0;a->sheet && n<320;++n) {
+        bool active=true;
+        unsigned clip=n<160 ? 0 : 2;
+        dotr_texture_cursor_t old[DOTR_SHEET_TRACKS];
+        memcpy(old,a->sheet->cursors,sizeof(old));
+        CHECK(!dotr_practice_actor_slot_texture_preview(&slot,1,clip,n%160,false));
+        CHECK(!memcmp(old,a->sheet->cursors,sizeof(old)));
+        dotr_sheet_state_t preview=a->sheet->state;
+        CHECK(!dotr_practice_actor_slot_texture_draw(&slot,1,clip,n%160,false,&active,NULL) && !active);
+        CHECK(!memcmp(&preview,&a->sheet->state,sizeof(preview)));
+    }
+    CHECK(transfers==before+r->program->image_count);
+    a->mesh=NULL;
+    CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && page_busy);
+    CHECK(!dotr_practice_actor_slot_release(&slot,1));
+    CHECK(!dotr_practice_actor_slot_close(&slot) && !busy && !sheet_busy && !page_busy && allocated==released);
+}
+
+static void page_test(void) {
+    expected_pair = NULL;
+    expected_actor = NULL;
+    expected_atlas = NULL;
+    unsigned count = sizeof(field_pages)/sizeof(*field_pages);
+    CHECK(count == 621);
+    unsigned vq = 0, animated = 0;
+    for(unsigned i=0; i<count; ++i) {
+        const dotr_actor_page_ref_t *r = field_pages+i;
+        if(r->program) program_test(r);
+        if(r->blink) {
+            blink_test(r,false);
+            if(r->blink->second) blink_test(r,true);
+            ++animated;
+        }
+        const dotr_actor_page_t *page=(const void *)(page_pack+r->range.offset);
+        for(unsigned j=0;j<page->count;++j) {
+            if(!page->book_quads[j]) continue;
+            for(unsigned trial=0;trial<3;++trial) book_test(r,j,trial);
+            ++vq;
+        }
+        CHECK(field_ref(20,4,r->xax,r->physical) == r && field_ref(31,5,r->xax,r->physical) == r);
+        CHECK(!field_ref(30,4,r->xax,r->physical) && !field_ref(20,4,r->xax+1,r->physical));
+    }
+    CHECK(vq >= 8);
+    CHECK(animated==55);
+    for(unsigned trial=0; trial<5; ++trial) {
+        const dotr_actor_page_ref_t *r = trial<3 ? field_pages :
+            field_ref(20,4,field_pages[count-1].xax,field_pages[count-1].physical);
+        dotr_practice_actor_slot_t slot = {0};
+        next_state = 0;
+        CHECK(!dotr_practice_actor_slot_begin(&slot,20,4,r->xax,r->physical,1,verify_page));
+        actor_state_t *a = slot.state;
+        CHECK(page_busy && !a->view.plan->inline_bounds && poll_page(a) == -EAGAIN && completion);
+        if(trial == 0) {
+            CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && page_busy && cancelled==1);
+            CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && page_busy && cancelled==1);
+            finish_read(-ECANCELED);
+        } else {
+            while(completion) {
+                finish_read(requested);
+                if(trial == 1) a->field->bytes[0] ^= 1;
+                int status = poll_page(a);
+                CHECK(status == (trial==1 && !completion ? -EBADMSG : -EAGAIN));
+                if(trial == 1 && completion) a->field->bytes[0] ^= 1;
+            }
+            if(trial == 1) {
+                CHECK(a->phase == FAILED && !a->view.plan->inline_bounds);
+            } else {
+                CHECK(a->view.body[DOTR_ACTOR_BOUNDS].data == a->view.plan->inline_bounds);
+                CHECK(a->view.plan->node_count && a->view.plan->surface_count && !a->read_generation);
+                a->leases[0]=7;
+                CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && page_busy);
+                CHECK(!dotr_practice_actor_slot_release(&slot,7));
+            }
+        }
+        CHECK(!dotr_practice_actor_slot_close(&slot) && !page_busy);
+    }
+}
+#endif
+
 static void roster(void) {
     const dotr_practice_actor_plan_t *unique[sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans)];
     unsigned count = 0, lessons = 0;
@@ -408,10 +756,14 @@ static void roster(void) {
         const dotr_practice_actor_plan_t *leader = actor_plan(30,5,p->xax,p->physical_id);
         CHECK(leader && leader == actor_plan(31,5,p->xax,p->physical_id));
         CHECK(leader && leader->xax == p->xax && leader->physical_id == p->physical_id);
+        const dotr_practice_actor_plan_t *unit = actor_plan(20,4,p->xax,p->physical_id);
+        CHECK(unit && unit == actor_plan(29,4,p->xax,p->physical_id));
+        CHECK(unit && unit->xax == p->xax && unit->physical_id == p->physical_id);
+        CHECK(!actor_plan(20,4,p->xax,999) && !actor_plan(20,4,999,p->physical_id));
         if(p->kind == 5)
             CHECK(leader == p);
         else
-            CHECK(actor_plan(20,4,p->xax,p->physical_id) == p);
+            CHECK(unit == p);
         CHECK(!actor_plan(29,5,p->xax,p->physical_id) && !actor_plan(32,5,p->xax,p->physical_id));
         CHECK(!actor_plan(30,4,p->xax,p->physical_id) && !actor_plan(30,5,p->xax,999));
         CHECK(!actor_plan(31,5,999,p->physical_id));
@@ -420,7 +772,10 @@ static void roster(void) {
         if(k == count && leader) unique[count++] = leader;
     }
 #ifdef DOTR_STARTER_ACTORS
-    CHECK(DOTR_STARTER_ACTORS == 17 && count == 44);
+    CHECK(DOTR_STARTER_ACTORS == 17 && DOTR_OPPONENT_ACTORS == 18);
+    CHECK(count == 27 + DOTR_STARTER_ACTORS + DOTR_OPPONENT_ACTORS);
+    CHECK(actor_plan(20,4,20,58) == actor_plan(30,5,20,58));
+    CHECK(actor_plan(29,4,34,60) == actor_plan(31,5,34,60));
     static const uint16_t starter[DOTR_STARTER_ACTORS][2] = {
         {769,34}, {758,86}, {759,132}, {754,136}, {757,223}, {755,266},
         {760,291}, {762,392}, {764,458}, {766,510}, {768,622},
@@ -477,12 +832,18 @@ int main(void) {
     CHECK(transfers == 11 && released == 21);
     for(size_t i = 0; i < sizeof(dotr_actor_plans)/sizeof(*dotr_actor_plans); ++i) {
         if(dotr_actor_plans[i].secondary || (dotr_actor_plans[i].animation && dotr_actor_plans[i].animation->atlas))
-            atlas_test(&dotr_actor_plans[i]);
+            atlas_test(&dotr_actor_plans[i], dotr_actor_plans[i].secondary ?
+                       dotr_actor_plans[i].secondary : dotr_actor_plans[i].animation);
+        if(dotr_actor_plans[i].tertiary)
+            atlas_test(&dotr_actor_plans[i], dotr_actor_plans[i].tertiary);
         if(dotr_actor_plans[i].animation && !dotr_actor_plans[i].animation->atlas)
             animate(&dotr_actor_plans[i]);
     }
     CHECK(transfers == 11 + 3*PAIR_COUNT + ATLAS_COUNT && released == 21 + 3*PAIR_COUNT + ATLAS_COUNT);
     roster();
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    page_test();
+#endif
     palette_result();
     return errors != 0;
 }

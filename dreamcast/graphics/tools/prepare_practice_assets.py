@@ -160,10 +160,10 @@ def generate(plan_path, catalogue_path, archive_path, leader_plan=None):
         node_bytes = archive[skeleton["offset"]:skeleton["offset"] + skeleton["logical"]]
         joints = {joint for _, _, joint, *_ in struct.iter_unpack("<iHH3f3i3f", node_bytes) if joint}
         material_count = roles["material"]["logical"] // 48
-        # Map Edit binds only this prefix. Keep its smaller projection
-        # workspace checked here, before an oversized board can ship.
-        fail_if(not leader and (row["vertices"] > 2048 or material_count > 8 or
-                                max(joints, default=0) >= 16),
+        # The board's expanded sample table also serves its leader pair.
+        # Map Edit binds only the non-leader prefix.
+        fail_if(row["vertices"] > 2048, f"board sample workspace exceeded at slot {slot}")
+        fail_if(not leader and (material_count > 8 or max(joints, default=0) >= 16),
                 f"editor workspace exceeded at slot {slot}")
         for material, influence_count, joint, weight, *_ in struct.iter_unpack(
                 "<4H6h", archive[skin["offset"]:skin["offset"] + skin["logical"]]):

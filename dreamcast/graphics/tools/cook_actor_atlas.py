@@ -76,6 +76,19 @@ def bake(physical, model, surface):
         if index != 8 or size != (128,64) or surface["layout"]["format"] != "vq-argb1555":
             raise ValueError("changed moving VQ sampler")
         spans = strip_spans(model, index, size, [(0,0.5,33.5,33.5)], 371)
+    elif physical == 682:
+        side = 128
+        if index not in (1, 2) or size != (128, 64):
+            raise ValueError("unexpected paired sheet")
+        kind = 3 if index == 1 else 1
+        expected = [(kind,1,255,8,3,3 if index == 1 else 0,0,32,32,0,0),
+                    (kind,0,4,8,1,1 if index == 1 else 0,8,32,32,0,0),
+                    (4,0,16,1,20,118+index,16,32,32,0,0)]
+        locations = [(32*(i%4), 32*(i//4)) for i in range(8)] * 2
+        locations.append((32 if index == 1 else 96, 32))
+        spans = strip_spans(model, index, size, [(0,0,33,32)], 28 if index == 1 else 43)
+        if len(spans) != 1:
+            raise ValueError("paired sheet requires a contiguous strip range")
     else:
         raise ValueError("unknown atlas")
     if (tracks != expected or cells != locations or
@@ -93,13 +106,15 @@ def bake(physical, model, surface):
     occupied = set()
     views = []
     for i, (sx, sy) in enumerate(cells):
+        if physical == 682 and i >= 8:
+            continue  # both faster cycles and the hold address existing cells
         if physical == 510 and i == 12:
             continue  # hold selects the same source as cell 10
-        if physical == 670:
+        if physical in (670, 682):
             # Stay on vector boundaries. Clamp the left edge, but retain
             # static taps past the right and bottom of the copied region.
             dx, dy, w, h = 0, 0, 32, 32
-            left, top, width, height = -2, 0, 36, 34
+            left, top, width, height = -2, -1 if physical == 682 else 0, 36, 34
             x0, y0, swap = 36*(i%3), 34*(i//3), False
         elif physical == 622:
             # Retain one clamped top row between successive 80-row frames.
@@ -155,6 +170,8 @@ def declarations(tag, surface, atlas):
     size = len(atlas.payload)
     digest = ",".join(f"0x{x:02x}" for x in sha256(atlas.payload).digest())
     yield f"static const dotr_actor_atlas_t atlas_{tag} = {{"
+    if tag == "670_sheet":
+        yield "    .vq = true,"
     yield f"    .side = {atlas.side}, .cells = atlas_cells_{tag},"
     yield f"    .spans = atlas_spans_{tag}, .span_count = {len(atlas.spans)},"
     yield f"    .views = atlas_views_{tag}, .view_count = {len(atlas.views)},"

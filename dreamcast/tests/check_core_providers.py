@@ -22,7 +22,7 @@ class Providers(unittest.TestCase):
                 self.assertEqual(ps2_sources({path}), {path})
                 for selected in (False, True):
                     with self.assertRaises(ValueError):
-                        verify_core_providers({"sfd_movie": selected, "units": [
+                        verify_core_providers({"tm2x_movie": selected, "units": [
                             {"source": str(path), "state": "object"}]})
 
     def test_no_disguised_paths(self):

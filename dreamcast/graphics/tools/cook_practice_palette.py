@@ -128,7 +128,7 @@ def cook(plan, monster, hud_path, dest, *, extra_pairs=(), atlases=()):
         lines.append("static const dotr_actor_pair_t actor_pairs[] = {")
         seen = set()
         for ordinal, pair in (*animation_pairs(stream, extents, source.decode()), *extra_pairs):
-            if ordinal in seen or len(pair) not in (32768, 65536):
+            if ordinal in seen or len(pair) not in (32768, 65536, 262144):
                 raise ValueError("duplicate or invalid actor pair")
             seen.add(ordinal)
             lines.append(f"    {{{ordinal}, {append(pair)}}},")

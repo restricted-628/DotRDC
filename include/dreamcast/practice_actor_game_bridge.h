@@ -9,6 +9,7 @@
  * unclaimed request returns -ENOENT. Pending or failed claims remain
  * exclusive until their native owner has retired. */
 int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical);
+bool dotr_campaign_leader_active(void);
 bool dotr_practice_actor_game_owns(int slot);
 bool dotr_practice_actor_game_loading(int slot);
 int dotr_practice_actor_game_status(int slot);

@@ -5,6 +5,7 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_cinema.h"
 #include "dreamcast/campaign_speaker.h"
+#include "dreamcast/practice_mode.h"
 #include <errno.h>
 #endif
 
@@ -22,7 +23,11 @@ void Taku_Camp_Set_Go_Duel(void) {
         SzGame_SetMenuNum(3, place + 0x3E8);
         SzGame_SetMenuNum(4, 0x44C);
     }
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    dotr_game_push_duel(0);
+#else
     SzGame_Push(1, 0);
+#endif
 }
 
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */

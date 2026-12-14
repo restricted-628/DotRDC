@@ -692,6 +692,14 @@ void SzDuel_SetupDuel(s32 arg0, s32 arg1, s32 arg2, void *arg3) {
 #endif
     SzEffect_LoadModule(0, 0x26C, 0, arg3);
 #ifdef DOTR_DREAMCAST
+    /* The board map includes both players' five saved maps. It is not the
+     * terrain ID that D38 resolves later for an individual battle. */
+    if (arg2 == DOTR_SETUP_DUEL) {
+        if (arg0 != 1 || (unsigned)arg1 >= 0x38 || !practice_owner ||
+            !practice_owner->battle_enter || practice_claim() != 0)
+            dotr_native_unsupported("native duel board admission");
+        return;
+    }
     if (practice_owner && arg2 == DOTR_SETUP_FIRST_PRACTICE && arg0 == 1 && arg1 == 0) {
         const int status = practice_claim();
         if (status == 0)

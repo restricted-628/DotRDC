@@ -15,16 +15,24 @@ typedef struct {
     _Alignas(32) pvr_poly_hdr_t headers[ACTOR_HEADERS];
 } actor_alternate_t;
 
+typedef struct {
+    dotr_practice_model_draw_t draw;
+    dotr_field_mixed_t offsets;
+} actor_phase_t;
+
 struct dotr_practice_actor_mesh {
     pvr_chunk_cache_draw_t geometry;
     void *geometry_storage;
     actor_alternate_t *alternate;
+    actor_phase_t *phases;
+    const pvr_poly_hdr_t **combinations;
+    unsigned phase_count;
     const pvr_poly_hdr_t **strip_headers;
     dotr_practice_model_asset_t asset;
     dotr_practice_actor_binding_t packed;
     retained_skin_run_t *skin_runs;
     dotr_practice_model_draw_t draw;
-    dotr_model_material_t materials[7];
+    dotr_model_material_t materials[10];
     float pivot[3];
     _Alignas(32) pvr_poly_hdr_t headers[ACTOR_HEADERS];
 };
@@ -86,9 +94,16 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
     if(!mesh->strip_headers)
         return -ENOMEM;
     result = dotr_practice_packed_opaque_bind(&mesh->draw, &mesh->asset, &mesh->packed, mesh->pivot,
-        base, mesh->headers, mesh->strip_headers, cache->strip_count, ACTOR_HEADERS);
-    if(result < 0 || !view->animated_textures.table.binding_count)
+        base, mesh->headers, mesh->strip_headers, cache->strip_count, ACTOR_HEADERS - (view->plan->physical_id == 679));
+    if(result < 0)
         return result;
+    /* Both halves of a whole-image pair have immutable material bindings.
+     * Sheet views still need per-strip UV selection. */
+    mesh->draw.fixed_actor_textures = !view->plan->secondary && !view->plan->tertiary &&
+        (!view->plan->animation || view->plan->animation->cycle ||
+         (!view->plan->animation->atlas && view->animated_textures.table.binding_count));
+    if(!view->animated_textures.table.binding_count)
+        return 0;
 
     actor_alternate_t *alternate = aligned_alloc(_Alignof(actor_alternate_t), sizeof(*alternate));
     if(!alternate)
@@ -99,8 +114,97 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
         return -ENOMEM;
     alternate->asset = mesh->asset;
     alternate->asset.textures = view->animated_textures;
-    return dotr_practice_packed_opaque_bind(&alternate->draw, &alternate->asset, &mesh->packed, mesh->pivot,
+    result = dotr_practice_packed_opaque_bind(&alternate->draw, &alternate->asset, &mesh->packed, mesh->pivot,
         base, alternate->headers, alternate->strip_headers, cache->strip_count, ACTOR_HEADERS);
+    if(!result)
+        alternate->draw.fixed_actor_textures = mesh->draw.fixed_actor_textures;
+    return result;
+}
+
+/* Freeze all legal views at admission. No per-frame allocation or writes to
+ * a borrowed strip cache. Only the mixed blink masks need extra pointers. */
+static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_actor_view_t *view) {
+    const dotr_practice_actor_plan_t *plan = view->plan;
+    const dotr_actor_cycle_t *cycle = plan->animation ? plan->animation->cycle : NULL;
+    if(plan->program && plan->program->tracks_count) {
+        if(!view->sheet || view->sheet->program != plan->program || cycle)
+            return -EBADMSG;
+        size_t last = 0;
+        for(size_t j=0; j<plan->program->span_count; ++j) {
+            const dotr_actor_uv_span_t *s = plan->program->spans+j;
+            if(s->first < last || s->first >= s->end || s->end > mesh->draw.mesh.cache->strip_count ||
+               s->group >= plan->program->group_count)
+                return -EBADMSG;
+            last = s->end;
+        }
+        mesh->phases = calloc(1,sizeof(*mesh->phases));
+        if(!mesh->phases) return -ENOMEM;
+        mesh->phases->offsets.program = view->sheet;
+        if(plan->physical_id == 679) {
+            if(mesh->draw.mesh.cache->strip_count != 344 || mesh->draw.has_cutout ||
+               mesh->draw.opaque_packets || mesh->draw.blend_packets > UINT16_MAX-10)
+                return -EBADMSG;
+            for(unsigned i=0; i<128; ++i)
+                if(mesh->strip_headers[i]->m2.blend_dst != PVR_BLEND_ONE)
+                    return -EBADMSG;
+            pvr_poly_cxt_t c;
+            pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY);
+            c.gen.culling = PVR_CULLING_NONE;
+            c.gen.fog_type = PVR_FOG_DISABLE;
+            c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+            c.depth.write = PVR_DEPTHWRITE_DISABLE;
+            c.blend.src = PVR_BLEND_INVDESTCOLOR;
+            c.blend.dst = PVR_BLEND_ZERO;
+            pvr_poly_compile(&mesh->headers[ACTOR_HEADERS-1], &c);
+            mesh->phases->offsets.invert = &mesh->headers[ACTOR_HEADERS-1];
+            mesh->phases->offsets.subtract_end = 128;
+            mesh->draw.blend_packets += 10;
+        }
+        mesh->draw.sheet_phase = &mesh->phases->offsets;
+        return 0;
+    }
+    if(!cycle) return 0;
+    const pvr_chunk_model_cache_t *cache = mesh->draw.mesh.cache;
+    const size_t count = cache->strip_count;
+    mesh->phase_count = cycle->phases;
+    mesh->phases = calloc(cycle->phases-1, sizeof(*mesh->phases));
+    if(!mesh->phases) return -ENOMEM;
+    if(cycle->second) {
+        if(!mesh->alternate || cycle->phases != 4 || count > SIZE_MAX / (2*sizeof(*mesh->combinations)))
+            return -EBADMSG;
+        mesh->combinations = malloc(2*count*sizeof(*mesh->combinations));
+        if(!mesh->combinations) return -ENOMEM;
+        const pvr_chunk_texture_binding_t *bindings = view->textures.table.bindings;
+        unsigned first_id = bindings[plan->animation->surface].identifier;
+        unsigned second_id = bindings[cycle->second].identifier;
+        for(unsigned i = 0; i < 2; ++i) {
+            const pvr_poly_hdr_t **p = mesh->combinations+i*count;
+            for(size_t j = 0; j < count; ++j) {
+                unsigned id = cache->strips[j].state.texture.identifier;
+                p[j] = id == (i ? second_id : first_id) ? mesh->alternate->strip_headers[j] : mesh->strip_headers[j];
+            }
+            mesh->phases[i].draw = mesh->draw;
+            mesh->phases[i].draw.materials = p;
+        }
+        mesh->phases[2].draw = mesh->alternate->draw;
+        return 0;
+    }
+    for(unsigned n = 1; n < cycle->phases; ++n) {
+        actor_phase_t *phase = mesh->phases+n-1;
+        phase->draw = mesh->draw;
+        phase->draw.sheet_phase = &phase->offsets;
+        for(unsigned i = 0; i < cycle->count; ++i) {
+            unsigned surface = cycle->spans[i].surface, cols = cycle->spans[i].columns;
+            if(surface >= plan->surface_count || !cols || cycle->spans[i].end > count)
+                return -EBADMSG;
+            phase->offsets.sheets[i] = (dotr_field_uv_range_t){
+                cycle->spans[i].first, cycle->spans[i].end,
+                (float)(n % cols) / cols,
+                (float)((n / cols) % 3 * cycle->spans[i].pitch) / plan->surface[surface].height, 1.0f
+            };
+        }
+    }
+    return 0;
 }
 
 int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
@@ -113,7 +217,9 @@ int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
     if(!mesh)
         return -ENOMEM;
     memset(mesh, 0, sizeof(*mesh));
-    const int result = prepare_actor_geometry(mesh, view, base);
+    int result = prepare_actor_geometry(mesh, view, base);
+    if(!result)
+        result = prepare_phases(mesh, view);
     if(result < 0) {
         dotr_practice_actor_mesh_close(mesh);
         return result;
@@ -131,8 +237,16 @@ const dotr_practice_model_draw_t *dotr_practice_actor_mesh_animated_draw(const d
     return mesh && mesh->alternate ? &mesh->alternate->draw : NULL;
 }
 
+const dotr_practice_model_draw_t *dotr_practice_actor_mesh_phase(const dotr_practice_actor_mesh_t *mesh,
+                                                               unsigned phase) {
+    if(!mesh || !phase) return dotr_practice_actor_mesh_draw(mesh);
+    return phase < mesh->phase_count ? &mesh->phases[phase-1].draw : NULL;
+}
+
 void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) {
     if(mesh) {
+        free(mesh->combinations);
+        free(mesh->phases);
         if(mesh->alternate) {
             free(mesh->alternate->strip_headers);
             free(mesh->alternate);

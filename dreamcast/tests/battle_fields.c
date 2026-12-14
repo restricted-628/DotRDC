@@ -11,6 +11,7 @@
 #include <string.h>
 
 extern const unsigned char samples[];
+extern const unsigned char arena_pack[];
 static volatile unsigned checks, errors, first, stage, draws, strips;
 static volatile int status;
 #define CHECK(x) do { ++checks; if(!(x)) { if(!errors) first=__LINE__; ++errors; } } while(0)
@@ -18,7 +19,7 @@ static _Alignas(32) unsigned char pool[6*1024*1024];
 static unsigned cursor, live, vram, allocated, pending, colors, hold, outstanding;
 static dotr_file_exact_complete_t callback;
 static void *context;
-int battleLoadedStage;
+extern int battleLoadedStage;
 static dotr_battle_field_view_t view;
 static const void *publisher;
 static unsigned clips,bindings;
@@ -46,9 +47,36 @@ int dotr_szmodel_retire_battle(const void *owner) {
     publisher=NULL;
     return 0;
 }
-int16_t SzModel_GetModelNo(int slot) { return view.numbers[slot-7]; }
+static const void *map_owner;
+static int stale;
+int dotr_szmodel_map_reserve(const void *owner) {
+    CHECK(owner && !map_owner && !publisher);
+    map_owner=owner;
+    return 0;
+}
+int dotr_szmodel_map_publish(const void *owner,const dotr_battle_slot_t slots[DOTR_MAP_COUNT]) {
+    CHECK(map_owner==owner && !publisher && !outstanding && !callback);
+    for(unsigned i=0;i<DOTR_MAP_COUNT;++i) {
+        CHECK(slots[i].number==200+i && slots[i].root && slots[i].root->radius>0);
+        CHECK(slots[i].frames==(i==6?301:i==7?601:0));
+    }
+    publisher=owner;
+    return 0;
+}
+int dotr_szmodel_map_retire(const void *owner) {
+    CHECK(owner==map_owner && !outstanding && !callback);
+    map_owner=publisher=NULL;
+    return 0;
+}
+int16_t SzModel_GetModelNo(int slot) {
+    if(map_owner) return 200+slot-DOTR_MAP_FIRST+(slot==stale);
+    return view.numbers[slot-7];
+}
+#include "battle_sea.inc"
+#include "battle_occupancy.inc"
 int dotr_scene_capture_battle(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models) {
     for(unsigned i=0;i<13;++i) CHECK(models->slots[i+7]==view.slots[i]);
+    if(models->special) return sea_stage(frame,models);
     return 0;
 }
 
@@ -84,7 +112,7 @@ void pvr_mem_free(pvr_ptr_t p) {
     if(!--allocated) vram=0;
 }
 int pvr_set_pal_entries(uint32_t first_bank,const uint32_t *words,size_t n) {
-    CHECK(first_bank==256*(1+colors) && words && n==256);
+    CHECK(first_bank==256*(2+colors) && words && n==256);
     ++colors;
     return 0;
 }
@@ -103,9 +131,10 @@ int dotr_disc_read_prefix(const char *path,unsigned bytes,void *p,unsigned n) {
 }
 int dotr_file_read_exact_sectors(const char *path,unsigned size,unsigned off,void *dst,
         unsigned bytes,dotr_file_exact_complete_t cb,void *ctx,uint32_t *ticket) {
-    CHECK(!callback && !outstanding && !strcmp(path,"DATA/MODEL.AFS") && size==21313536);
+    bool pack=!strcmp(path,"UI/BATPAL.PVR");
+    CHECK(!callback && !outstanding && (pack ? size==45056 : !strcmp(path,"DATA/MODEL.AFS") && size==21313536));
     CHECK(bytes<=32768 && off+bytes<=size);
-    memcpy(dst,samples+off,bytes);
+    memcpy(dst,(pack?arena_pack:samples)+off,bytes);
     callback=cb; context=ctx; pending=bytes; *ticket=1;
     return 0;
 }
@@ -116,9 +145,10 @@ int dotr_file_cancel_exact(uint32_t ticket) {
 }
 int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t size,size_t off,
                                void *dst,size_t bytes,size_t capacity) {
-    CHECK(!callback && !outstanding && !strcmp(path,"/cd/DATA/MODEL.AFS") && size==21313536);
+    bool pack=!strcmp(path,"/cd/UI/BATPAL.PVR");
+    CHECK(!callback && !outstanding && (pack ? size==45056 : !strcmp(path,"/cd/DATA/MODEL.AFS") && size==21313536));
     CHECK(bytes<=32768 && bytes<=capacity && off+bytes<=size && !((uintptr_t)dst&31u));
-    *r=(dotr_vram_read_t){.request=dst,.destination=(void *)(samples+off),.bytes=bytes};
+    *r=(dotr_vram_read_t){.request=dst,.destination=(void *)((pack?arena_pack:samples)+off),.bytes=bytes};
     ++outstanding;
     return 0;
 }
@@ -132,19 +162,83 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t v) {
     return rc;
 }
 __attribute__((noinline)) void field_result(void) { __asm__ volatile("nop"); }
+static const dotr_scene_models_t *active_map;
+static volatile unsigned map_placements, map_strips;
+void check_map_placement(unsigned slot) {
+    const dotr_practice_model_draw_t *d = slot<84 ? active_map->slots[slot] : NULL;
+    CHECK(d && d->asset->slot==slot);
+    ++map_placements;
+}
+
+static void check_map(dotr_battle_fields_t *owner) {
+    dotr_scene_models_t scene={0};
+    uint32_t loans[4]={0};
+    CHECK(dotr_map_fields_begin(owner,4,7,verify)==-EINVAL);
+    CHECK(!dotr_map_fields_begin(owner,2,7,verify));
+    CHECK(dotr_battle_fields_poll(owner,7)==-EAGAIN && outstanding);
+    hold=1;
+    CHECK(dotr_battle_fields_close(owner)==-EAGAIN && map_owner && !publisher);
+    hold=0;
+    CHECK(!dotr_battle_fields_close(owner) && !map_owner && !allocated && !live);
+    CHECK(!dotr_map_fields_begin(owner,2,7,verify));
+    CHECK(dotr_map_fields_acquire(owner,7,loans,&scene)==-EAGAIN);
+    for(unsigned i=0;i<3000;++i) {
+        status=dotr_battle_fields_poll(owner,7);
+        if(callback) {
+            dotr_file_exact_complete_t cb=callback;
+            callback=NULL;
+            cb(context,1,pending);
+        }
+        if(status!=-EAGAIN) break;
+    }
+    CHECK(!status);
+    if(status) return;
+    CHECK(vram==915456 && allocated==28);
+    CHECK(dotr_battle_fields_acquire(owner,7,&view)==-EINVAL);
+    CHECK(dotr_map_fields_acquire(owner,7,loans,&scene)==-ESTALE);
+    CHECK(!dotr_battle_fields_publish(owner,7) && publisher);
+    stale=65;
+    CHECK(dotr_map_fields_acquire(owner,7,loans,&scene)==-ESTALE && !loans[0]);
+    stale=0;
+    for(unsigned i=0;i<3;++i)
+        CHECK(!dotr_map_fields_acquire(owner,7,loans+i,&scene) && loans[i]);
+    CHECK(dotr_map_fields_acquire(owner,7,loans+3,&scene)==-ENOSPC);
+    for(unsigned i=0;i<84;++i) {
+        const dotr_practice_model_draw_t *d=scene.slots[i];
+        if(i<34 || i>65) { CHECK(!d); continue; }
+        CHECK(d && d->asset->slot==i && d->materials && d->mesh.cache->strip_count);
+        if(d) {
+            map_strips+=d->mesh.cache->strip_count;
+            check_arena_policy(d);
+        }
+    }
+    extern int map_control(void);
+    active_map=&scene;
+    CHECK(!map_control() && map_placements>=180*33);
+    active_map=NULL;
+    colors=0;
+    CHECK(!dotr_battle_fields_activate(owner,loans[0]) && colors==1);
+    for(unsigned i=0;i<3;++i) {
+        CHECK(dotr_battle_fields_close(owner)==-EAGAIN && map_owner && publisher);
+        CHECK(!dotr_battle_fields_release(owner,loans[i]));
+        CHECK(dotr_battle_fields_release(owner,loans[i])==-ESTALE);
+    }
+    CHECK(!dotr_battle_fields_close(owner) && !map_owner && !allocated && !live);
+}
 int main(void) {
     dotr_battle_fields_t owner={0};
     dotr_battle_field_view_t replay={0};
     CHECK(!dotr_data_afs_mount());
-    CHECK(dotr_battle_fields_begin(&owner,0,1,2,7,verify)==-ENOSPC);
-    CHECK(!dotr_battle_fields_begin(&owner,0,1,3,7,verify));
+#ifndef DOTR_TEST_MAP_ONLY
+    CHECK(dotr_battle_fields_begin(&owner,0,2,1,7,verify)==-ENOSPC);
+    CHECK(!dotr_battle_fields_begin(&owner,0,2,2,7,verify));
     CHECK(dotr_battle_fields_poll(&owner,7)==-EAGAIN && outstanding);
     hold=1;
     CHECK(dotr_battle_fields_close(&owner)==-EAGAIN && allocated);
     hold=0;
     CHECK(!dotr_battle_fields_close(&owner) && !allocated && !live);
     for(stage=0;stage<10;++stage) {
-        CHECK(!dotr_battle_fields_begin(&owner,stage,1,3,7,verify));
+        CHECK(!dotr_battle_fields_begin(&owner,stage,2,2,7,verify));
         CHECK(dotr_battle_fields_poll(&owner,8)==-ESTALE);
         CHECK(dotr_battle_fields_publish(&owner,7)==-EAGAIN && !publisher);
         CHECK(dotr_battle_fields_acquire(&owner,7,&view)==-EAGAIN);
@@ -171,6 +265,10 @@ int main(void) {
         CHECK(dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL)==-ESTALE);
         --view.numbers[1];
         CHECK(!dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL));
+        occupancy[stage][TEXTURES]=vram;
+        if(stage==4) check_sea(&owner);
+        CHECK(!dotr_battle_capture_stage(count_placement,NULL));
+        CHECK(occupancy[stage][PLACEMENTS] && occupancy[stage][OP]);
         battleLoadedStage=-1;
         CHECK(dotr_battle_fields_capture(&owner,view.lease,NULL,NULL,NULL,NULL)==-ESTALE);
         CHECK(!dotr_battle_fields_acquire(&owner,7,&replay));
@@ -178,6 +276,7 @@ int main(void) {
             const dotr_practice_model_draw_t *d=view.slots[i];
             if(!d) continue;
             CHECK(d->asset->slot==7+i && d->materials && d->mesh.cache->strip_count);
+            check_arena_policy(d);
             ++draws;
             strips+=d->mesh.cache->strip_count;
         }
@@ -191,6 +290,8 @@ int main(void) {
         CHECK(!dotr_battle_fields_close(&owner) && !allocated && !live && !callback && !publisher);
     }
     CHECK(clips==37 && bindings==84);
+#endif
+    check_map(&owner);
     field_result();
     return !!errors;
 }

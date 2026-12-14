@@ -1,4 +1,4 @@
-"""Extend the frozen Practice plans with the full starter roster."""
+"""Extend frozen Practice plans with starters and verified opposing leaders."""
 import argparse
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -16,6 +16,10 @@ BASE = "ec7634beeb9ab85a25c1c3ae9e869a9d63d0e641595489e35126baad8a47d4bb"
 ARCHIVE = "ef9f5bd6b840f8a633473e4b157d7217762b089e0e010d22162d80b96a28235c"
 # Physical ordinals, NOT XAX card numbers.
 STARTERS = (34, 86, 95, 132, 136, 152, 223, 266, 291, 365, 392, 458, 510, 539, 612, 622, 670)
+# Keep these after the starters so no
+# extent referenced by a previously cooked palette or atlas is renumbered.
+OPPONENTS = (61, 75, 80, 190, 210, 300, 352, 382, 397, 434, 476, 505, 633, 647,
+             108, 272, 394, 682)
 
 
 class References:
@@ -81,21 +85,26 @@ def generate(disc, package, base, output, hud):
             added.append((offset, key[1], (key[1]+2047) & ~2047, key[0]))
         return indices[key]
 
-    for physical, (card, data) in source_slots(disc).items():
+    slots = source_slots(disc, STARTERS + OPPONENTS)
+    for physical in STARTERS + OPPONENTS:
+        card, data = slots.pop(physical)
         model = convert(data, References())
         h = struct.unpack_from("<28I", data)
         spheres = node_spheres(extent(data, h[4], h[5]))
         streams = model["streams"]
         blend = sum(d["corners"] for d in model["draws"] if d.get("blend_enabled", d["section"] == 4))
-        if (not 2 <= len(spheres) == model["nodes"] <= 155 or spheres[0][3] <= 0
-                or model["vertices"] > 7040 or streams["material"]["bytes"] not in (48, 96, 144, 192, 336)
+        joints = {r[2] for r in struct.iter_unpack("<iHH3f3i3f", streams["skeleton"]["data"])}
+        if (not 2 <= len(spheres) == model["nodes"] <= 188 or spheres[0][3] <= 0
+                or len(joints | {0}) > 162
+                or model["vertices"] > 7040 or streams["material"]["bytes"] not in (48, 96, 144, 192, 336, 480)
                 or model["inherited_blend"] or model["composition"]
-                or blend != {95:80,152:37,539:382,612:318,670:1582}.get(physical,0)):
+                or blend != {95:80,152:37,539:382,612:318,670:1582,682:806}.get(physical,0)):
             raise ValueError(f"unsupported geometry: {physical}")
         body = [record(streams[k]) for k in BODY] + ["DOTR_ACTOR_NO_EXTENT"]
         clips = {c["index"]: (record(c["payload"]), c["frames"], c["channels"])
                  for c in model["motions"]}
-        if set(clips) != {0, 2, 4, 5, 6}:
+        expected = set(range(7)) if physical == 397 else {0, 2, 4, 5, 6}
+        if set(clips) != expected or len(clips) != len(model["motions"]):
             raise ValueError(f"unsupported motions: {physical}")
         row = dict(kind=4, xax=card, physical_id=physical, node_count=len(spheres), bounds={})
         surfaces, animation = [], None
@@ -120,11 +129,16 @@ def generate(disc, package, base, output, hud):
             ordinal = record(surface["payload"])
             surfaces.append((ordinal, width, height))
             if surface["motion"]:
+                if physical == 682 and i in (1, 2):
+                    tag = "682_sheet" if i == 1 else "682_other"
+                    atlases[tag] = (i, cook_actor_atlas.bake(physical, model, surface))
+                    row["second_atlas" if i == 1 else "third_atlas"] = True
+                    continue
                 if physical in (510, 622) and animation is None:
                     animation = cook_actor_atlas.bake(physical, model, surface)
                     atlases[physical] = (i, animation)
                     continue
-                if animation or physical not in (95, 152, 291, 392, 539, 612, 670):
+                if animation or physical not in (95, 152, 272, 291, 392, 394, 539, 612, 670, 682):
                     raise ValueError(f"unsupported texture motion: {physical}/{i}")
                 animation = animation_plan(lambda ref: ref["data"], row, surface, disc)
                 primary = surface["payload"]["data"]
@@ -142,14 +156,15 @@ def generate(disc, package, base, output, hud):
         bounds.extend(f"        {sphere_initializer(s)}," for s in spheres)
         bounds.extend(["    },", "};"])
         actors.append((row, body, clips, surfaces, animation))
-    if len(pairs) != 7 or len(atlases) != 3:
-        raise ValueError("missing starter animation")
+    if len(pairs) != 10 or len(atlases) != 5:
+        raise ValueError("missing duel actor animation")
     cook(base, package, hud, output.parent, extra_pairs=pairs,
          atlases=[atlas for _, atlas in atlases.values()])
     for tag, (index, atlas) in atlases.items():
         bounds.extend(cook_actor_atlas.declarations(tag, index, atlas))
     simple = [a for a in actors if a[0]["physical_id"] not in atlases]
-    output.write_text("\n".join([before.rstrip(), f"#define DOTR_STARTER_ACTORS {len(actors)}",
+    output.write_text("\n".join([before.rstrip(), f"#define DOTR_STARTER_ACTORS {len(STARTERS)}",
+                                 f"#define DOTR_OPPONENT_ACTORS {len(OPPONENTS)}",
                                  *bounds, *animation_lines(simple, include_runs=False),
                                  "static const dotr_model_extent_t dotr_actor_extents[] = {" + ranges,
                                  *extent_lines(added), "};" + plans, *plan_lines(actors), "};" + end]))

@@ -1991,9 +1991,18 @@ CAMP_EE(extern int func_001A22C0_b(float value);)
 CAMP_EE(extern void *func_001F9AD0_b(int index);)
 CAMP_EE(extern int func_001F2AD0_b(int index, int value);)
 CAMP_EE(extern int func_001F2800_b(int index, int value);)
+#define DOTR_LEADER_N campaignWork.routes[a][b].count
+#ifdef NATIVE_MAP_CAPTURE
+/* The authored heading probes two points ahead even on the last segment.
+ * Neither extrapolated sample contributes there. Keep the lookahead on
+ * the endpoint, including arrival at index 63 of a full route. */
+#define DOTR_LEADER_INDEX(k) (idx + (k) > DOTR_LEADER_N ? DOTR_LEADER_N : idx + (k))
+#define DOTR_LEADER_X(k) campaignWork.routes[a][b].x[DOTR_LEADER_INDEX(k)]
+#define DOTR_LEADER_Z(k) campaignWork.routes[a][b].z[DOTR_LEADER_INDEX(k)]
+#else
 #define DOTR_LEADER_X(k) (*(campaignWork.routes[a][b].x + idx + (k)))
 #define DOTR_LEADER_Z(k) (*(campaignWork.routes[a][b].z + idx + (k)))
-#define DOTR_LEADER_N campaignWork.routes[a][b].count
+#endif
 #define DOTR_LEADER_ANGLE(x, z) (func_001A22C0_b(65536.0f * (func_001A6C18(x, z) / 6.2831855f)) % 65536)
 #define DOTR_LEADER_SPOT D_00298BA0_22b060
 
@@ -2020,7 +2029,14 @@ int Taku_Camp_3D_LeaderModel(int cursor)
     b = 5;
     fwd = 0;
     rev = 0;
+#ifdef NATIVE_MAP_CAPTURE
+    const int leader = SzData_GetLeader(0, (short)SzData_GetCurrentDeck(0));
+    if ((unsigned)leader >= 683 || (unsigned)DOTR_LEADER_FROM >= 22)
+        return -ERANGE;
+    lv = cardModelHeights[leader];
+#else
     lv = cardModelHeights[SzData_GetLeader(0, (short)SzData_GetCurrentDeck(0))];
+#endif
     scale.x = 0.5f;
     scale.y = 0.5f;
     scale.z = 0.5f;
@@ -2131,6 +2147,16 @@ int Taku_Camp_3D_LeaderModel(int cursor)
         }
         break;
     }
+#ifdef NATIVE_MAP_CAPTURE
+    if (campaignWork.leaderMoveState && campaignWork.leaderShow > 0 && campaignWork.leaderT <= 1024) {
+        if ((unsigned)DOTR_LEADER_TO >= 22)
+            return -ERANGE;
+        if (fwd && (DOTR_LEADER_N <= 0 || DOTR_LEADER_N >= 64 ||
+                    (!(rev && campaignWork.leaderMoveState == 1) &&
+                     (unsigned)campaignWork.leaderPoint > (unsigned)DOTR_LEADER_N)))
+            return -ERANGE;
+    }
+#endif
     if (rev == 0 && campaignWork.leaderMoveState != 0 && fwd && 0 < campaignWork.leaderShow && campaignWork.leaderT <= 1024) {
         idx = campaignWork.leaderPoint;
         dx2 = DOTR_LEADER_X(2) - DOTR_LEADER_X(1);
@@ -2289,6 +2315,7 @@ int Taku_Camp_3D_LeaderModel(int cursor)
 #undef DOTR_LEADER_X
 #undef DOTR_LEADER_Z
 #undef DOTR_LEADER_N
+#undef DOTR_LEADER_INDEX
 #undef DOTR_LEADER_ANGLE
 #undef DOTR_LEADER_SPOT
 

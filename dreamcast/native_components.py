@@ -42,7 +42,7 @@ STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
 PRACTICE_GRAPHICS = (
-    "battle_flare_pvr", "battle_fields",
+    "battle_flare_pvr", "battle_fields", "battle_room",
     "duel_card_cache", "duel_card_canvas", "duel_card_draw_pvr", "duel_field_card_media",
     "duel_hand_media", "duel_large_card_canvas", "duel_large_card_io", "duel_large_card_upload",
     "field_model_bounds", "practice_actor_frame", "practice_actor_game", "practice_actor_mesh",
@@ -126,7 +126,9 @@ def selected_inputs(bundle, dest, digest, expected_hash, profile):
 
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
           original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None,
-          practice_effect_assets=None, retail_elf=None):
+          practice_effect_assets=None, retail_elf=None, campaign_map=False):
+    if campaign_map and (first_practice is None or campaign_opening is None):
+        raise ValueError("campaign map needs the campaign and duel model archives")
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
     sdk = Path(sdk).resolve(strict=True)
     cooker = Path("dreamcast/graphics/tools/prepare_card_text.py")
@@ -276,6 +278,9 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.extend(practice_profile.hud_inputs(dest, disc))
         generated.append(Path("dreamcast/effects/practice_profile.py"))
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
+        if campaign_map:
+            sources.append(Path("dreamcast/graphics/campaign_map_world.c"))
+            sources.append(Path("dreamcast/graphics/campaign_map_fade.c"))
     native_archives = {}
     data_catalog = {}
     if campaign_opening is not None:
@@ -284,15 +289,20 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         files = {name: campaign_opening / "files" / name for name in opening_disc
                  if name.endswith(".AFS")}
         actor_plan = None
+        field_actors = None
         if first_practice is not None:
             files.update({name: first_practice / "files" / name for name in practice_disc
                           if name.endswith(".AFS")})
             for scene in ("viewer_room", "duel_leaders", "battle_fields"):
                 cooker = Path(f"dreamcast/graphics/tools/prepare_{scene}.py")
                 table = dest / f"{scene}.inc"
+                options = ["--campaign-map"] if campaign_map and scene == "battle_fields" else []
                 subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
-                                files["DATA/MODEL.AFS"], table], cwd=root, check=True)
+                                files["DATA/MODEL.AFS"], table, *options], cwd=root, check=True)
                 generated.extend((cooker, table))
+            battle_pack = dest / "files/UI/BATPAL.PVR"
+            disc["UI/BATPAL.PVR"] = digest(battle_pack)
+            generated.extend((dest / "battle_palette.inc", battle_pack))
             cooker = Path("dreamcast/graphics/tools/prepare_duel_actors.py")
             actor_plan = dest / "duel_actor_plan.inc"
             subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
@@ -306,6 +316,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                               Path("dreamcast/graphics/tools/cook_actor_atlas.py"),
                               dest / "practice_palette.inc", pack))
             generated.extend((cooker, actor_plan, Path("dreamcast/graphics/tools/cook_practice_actor_plan.py")))
+            field_cooker = Path("dreamcast/graphics/tools/prepare_field_actors.py")
+            field_actors = dest / "field_actors.json"
+            subprocess.run([sys.executable, "-B", field_cooker, original_disc.resolve(strict=True),
+                            files["DATA/MONSTER.AFS"], field_actors], cwd=root, check=True)
+            generated.extend((field_cooker, field_actors, Path("dreamcast/storage/tools/field_actor_pages.py")))
         camera = cook_stage_camera.cook(original_disc, dest)
         if disc.get(cook_stage_camera.PATH, cook_stage_camera.ARCHIVE) != cook_stage_camera.ARCHIVE:
             raise ValueError("conflicting battle camera input")
@@ -313,7 +328,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         disc[cook_stage_camera.PATH] = cook_stage_camera.ARCHIVE
         generated.extend((Path("dreamcast/storage/tools/cook_stage_camera.py"),
                           Path("dreamcast/storage/tools/pack_data_afs.py"), camera))
-        bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan)
+        bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors)
+        if field_actors is not None:
+            from storage.tools.field_actor_pages import PATH as actor_path
+            disc[actor_path] = digest(dest / "files" / actor_path)
         generated.extend([*bindings, root/"dreamcast/storage/tools/bind_afs_recipes.py"])
         sources.append(Path("dreamcast/storage/data_afs.c"))
     if practice_effect_assets is not None:
@@ -321,6 +339,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             raise ValueError("Practice effect assets require the selected Practice bundle and ELF")
         sh4der = practice_profile.select(practice_effect_assets, sdk)
         native_archives[str(sh4der)] = practice_profile.SH4DER_SHA256
+        sources.append(Path("dreamcast/graphics/battle_sea.c"))
+        sources.append(Path("dreamcast/graphics/battle_sea_pass.c"))
+        sources.append(Path("dreamcast/graphics/battle_world.c"))
+        sources.append(Path("dreamcast/graphics/battle_shadow.c"))
         for name, sha256 in practice_profile.ASSETS.items():
             if name in disc and disc[name] != sha256:
                 raise ValueError(f"Practice effects conflict with selected disc file: {name}")
@@ -347,7 +369,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     if first_practice is not None:
         flags.append("-DDOTR_DUEL_PORTRAIT_ROWS")
         work_header = "kernel/arch/dreamcast/include/dc/pvr_chunk_work.h"
-        actor_work = "sequential"
+        actor_work = "packed-joint-spans"
         if (sdk / work_header).is_file():
             sdk_inputs[work_header] = digest(sdk / work_header)
             actor_work = "compact-joint-spans"
@@ -361,20 +383,24 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_COMPACT_JOINT_SPANS")
         if path.stem == "battle_flare":
             select.append("-ffp-contract=off")
-        if path.parts[:2] == ("dreamcast", "math") or path.stem == "card_frame":
+        if path.parts[:2] == ("dreamcast", "math") or path.stem in (
+                "card_frame", "battle_sea", "battle_sea_pass", "battle_world", "battle_shadow"):
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
         if path in (Path("dreamcast/math/model_point.c"),
                     Path("dreamcast/math/model_vertex.c")):
             select.append("-O2")
         if path.stem == "card_frame":
             select.append("-DDOTR_SAVE_SPIRAL_ATLAS")
-        if path.stem in PRACTICE_GRAPHICS:
+        if path.stem in (*PRACTICE_GRAPHICS, "campaign_map_world", "campaign_map_fade"):
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
         # HOMING and SEALS change the shared window owner's layout. All
         # consumers (including the campaign instance) need the same flags.
         if practice_effect_assets is not None and path.stem in (
-                "duel_window_media", "campaign_opening_world", *PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
+                "duel_window_media", "campaign_opening_world", "campaign_map_world", "campaign_map_fade",
+                "battle_world", "battle_shadow",
+                *PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
+            select.append("-DDOTR_DREAMCAST_BATTLE_WORLD")
             select.extend(practice_profile.RESIDENT_FLAGS)
             if path.stem in practice_profile.GRAPHICS:
                 select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
@@ -389,6 +415,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 vmu_file_picker=vmu_picker,
                 campaign_opening=opening_sha if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,
+                campaign_map_models=campaign_map,
                 actor_work=actor_work,
                 practice_effects=practice_profile.NAME if practice_effect_assets is not None else None,
                 archives=native_archives,

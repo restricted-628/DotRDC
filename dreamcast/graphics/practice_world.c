@@ -1,5 +1,10 @@
 #include "practice_world.h"
 #include "practice_actor_game.h"
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+#include "battle_world.h"
+static dotr_battle_room_t arena;
+static unsigned wave_ticks;
+#endif
 
 #include <errno.h>
 #include <stdlib.h>
@@ -28,6 +33,20 @@ static int prepare(int mode) {
         if(bank == DOTR_PRACTICE_WORLD_BANKS)
             return -EBUSY;
         dotr_practice_world_frame_t *frame = &owner->frames[bank];
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+        if(arena.active) {
+            if(!frame->battle) {
+                frame->battle = aligned_alloc(32, (sizeof(*frame->battle)+31u)&~31u);
+                if(!frame->battle) return -ENOMEM;
+                *frame->battle = (dotr_battle_world_t){0};
+            }
+            status = dotr_practice_actor_game_service(owner->sources.medium);
+            if(status < 0 && status != -EAGAIN) return status;
+            status = dotr_battle_world_prepare(frame->battle, &arena, &owner->sources,
+                &owner->buffers[bank], preceding.id ? &preceding : NULL, &wave_ticks);
+            if(status) return status;
+        }
+#endif
         status = dotr_practice_world_frame_begin(frame, &owner->sources, &owner->buffers[bank]);
         if(frame->generation)
             owner->pending = frame;
@@ -121,6 +140,13 @@ static int close_world(void) {
     }
     owner->pending = NULL;
     int status;
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    /* Display shutdown has already dropped replay banks. Do not request
+     * another drain from inside the renderer switch. */
+    arena.active = false;
+    status = dotr_battle_room_leave(&arena);
+    if(status) return status;
+#endif
     if(owner->sources.scene) {
         status = dotr_practice_actor_game_close();
         if(status < 0)
@@ -163,6 +189,36 @@ static const dotr_native_world_renderer_t renderer = {
     .tile_major = true, .close = close_world,
     .invalidate_palette = invalidate_palette,
 };
+
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+int dotr_practice_world_battle_enter(unsigned stage, uint32_t medium, dotr_model_verify_t verify) {
+    if(!installed || !installed->armed || installed->sources.medium != medium) return -ESTALE;
+    if(installed->failure) return installed->failure;
+    if(installed->pending) return -EBUSY;
+    const int colors = dotr_battle_field_palettes(stage);
+    if(colors < 0 || colors > 4) return -EINVAL;
+    if(!arena.fields.state) wave_ticks = 0;
+    int rc = dotr_battle_room_enter(&arena, &renderer, stage, colors ? 4-colors : 0,
+                                    colors, medium, verify);
+    return installed->failure ? installed->failure : rc;
+}
+
+int dotr_practice_world_battle_leave(void) {
+    if(!installed || !installed->armed || installed->pending) return -EBUSY;
+    if(installed->failure) return installed->failure;
+    /* There may be another draw between case-7 polls. Do not mark the
+     * arena as leaving until the last replay is safe to release. */
+    if(arena.active) {
+        pvr_render_ticket_t last;
+        int rc = dotr_native_world_preceding_ticket(&last);
+        if(rc) return rc;
+        if(last.id && pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_COMPLETE, 5000) < 0)
+            return errno ? -errno : -EIO;
+    }
+    int rc = dotr_battle_room_leave(&arena);
+    return installed->failure ? installed->failure : rc;
+}
+#endif
 
 int dotr_practice_world_install(dotr_practice_world_t *owner) {
     if(!owner)

@@ -144,6 +144,7 @@ int dotr_practice_actor_compact_joints(retained_packed_model_t *packed,
 
 #ifdef DOTR_COMPACT_JOINT_SPANS
 #include <dc/pvr_chunk_work.h>
+#endif
 
 /* MONSTER uses variable joint-local XYZ and 12-bit fractional weights,
  * not Skin4. Only an exact unit influence can join a rigid work group.
@@ -153,10 +154,13 @@ typedef struct {
     size_t *next;
     size_t weighted, total;
     retained_skin_run_t *runs;
+#ifdef DOTR_COMPACT_JOINT_SPANS
     pvr_chunk_vertex_work_t keys[WORK_BATCH];
     uint32_t offsets[WORK_BATCH];
+#endif
 } actor_schedule_t;
 
+#ifdef DOTR_COMPACT_JOINT_SPANS
 static int skin_span(void *context, uint32_t group,
                      const pvr_chunk_vertex_work_t *vertices, size_t count) {
     actor_schedule_t *s = context;
@@ -189,10 +193,32 @@ static int visit_skin(const retained_packed_model_t *packed, actor_schedule_t *s
     }
     return 0;
 }
+#else
+/* Older SDK snapshots lack the generic work visitor. Walk the variable
+ * records directly and group adjacent samples, retaining their destination
+ * indices. A weighted row stays intact, including the influence order. */
+static int visit_skin(const retained_packed_model_t *packed, actor_schedule_t *s) {
+    const uint8_t *base = packed->skin, *cursor = base;
+    size_t previous = SIZE_MAX, at = 0;
+    for(size_t i = 0; i < packed->model.sample_count; ++i) {
+        const dotr_packed_skin_row_t *row = (const void *)cursor;
+        size_t key = dotr_packed_skin_uses_weights(row) ? s->weighted : row->influences[0].joint;
+        if(key != previous || i == UINT16_MAX) {
+            at = s->next[key]++;
+            if(s->runs)
+                s->runs[at] = (retained_skin_run_t){(uint32_t)(cursor-base), (uint16_t)i, 1};
+            else
+                ++s->total;
+            previous = key;
+        } else if(s->runs)
+            ++s->runs[at].count;
+        cursor += dotr_packed_skin_row_bytes(row);
+    }
+    return 0;
+}
 #endif
 
 retained_skin_run_t *dotr_practice_actor_schedule(retained_packed_model_t *packed) {
-#ifdef DOTR_COMPACT_JOINT_SPANS
     if(packed->runs || packed->model.sample_count > UINT16_MAX + 1u)
         return NULL;
     actor_schedule_t s = {.weighted = packed->model.joint_count};
@@ -208,7 +234,9 @@ retained_skin_run_t *dotr_practice_actor_schedule(retained_packed_model_t *packe
             s.next[j] = offset;
             offset += count;
         }
-        if(groups > 1 && groups < s.total) {
+        /* Skip already contiguous streams and cap the optional per-mesh
+         * schedule at 8 KiB. No frame allocation or per-vertex index map. */
+        if(groups > 1 && groups < s.total && s.total <= 8192 / sizeof(*s.runs)) {
             s.runs = malloc(s.total * sizeof(*s.runs));
             if(s.runs && !visit_skin(packed, &s)) {
                 packed->runs = s.runs;
@@ -221,8 +249,4 @@ retained_skin_run_t *dotr_practice_actor_schedule(retained_packed_model_t *packe
     }
     free(s.next);
     return s.runs;
-#else
-    (void)packed;
-    return NULL;
-#endif
 }
