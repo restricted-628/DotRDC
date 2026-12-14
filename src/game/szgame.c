@@ -1662,10 +1662,10 @@ void SzGame_ModeInit(int index)
         if(entering_map) viewer_wait(dotr_map_route_enter,"campaign map entry");
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
         else {
-            /* A completed side can re-enter at allegiance selection,
-             * without going through Practice or the starter carousel. */
+            /* Classify the destination before querying the old renderer.
+             * A map/deck round trip may already have detached Stonehenge. */
             const int menu = state->menu_nums[index];
-            if(menu == 1 || menu == 2 || (menu >= 4 && menu <= 7)) {
+            if((menu >= 0 && menu <= 7) || dotr_campaign_stone_entry(menu)) {
                 if(!dotr_campaign_opening_mode_selected())
                     viewer_wait(dotr_campaign_opening_world_resume,"campaign stone return");
                 native_direct_stone_loading = true;
@@ -2121,6 +2121,12 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     /* This describes demand, not residency. Main_LoopProc holds the draw
      * until LOADING.PVR is verified, without ticking the mode again. */
     int status = loading_snapshot(layer);
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+    /* Direct starts may have no loading atlas. Do not present the world
+     * until the previous pictures retire and the stone owner is ready. */
+    if(!status && opening && native_direct_stone_loading && CurrentMode.state == 3)
+        return 1;
+#endif
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
     /* Custom Duel keeps the parent menu (Push parameter 1), so the
      * loading atlas is off. Keep presentation black through the file,

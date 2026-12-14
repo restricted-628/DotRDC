@@ -241,9 +241,13 @@ void TkCamp_Init(int mode)
         if(selected)
             dotr_campaign_opening_request_narration();
         load_opening_stones();
-        /* Only the selected title entry has retired the old picture slots.
-         * Its starter scene reads the three name-derived rows on demand. */
+        /* The complete route retires pictures for every native entry.
+         * The partial opening profile only owns the title transition. */
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+        if(!selected)
+#else
         if(SzGame_GetMode(-1) != 10 || !selected)
+#endif
             SzText_LoadMerge(10, 0);
 #else
         SzModel_LoadMerge(3, 4, 0);

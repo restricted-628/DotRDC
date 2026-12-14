@@ -14,16 +14,20 @@ void dotr_campaign_opening_request_narration(void);
 
 /* Direct starts in the same stone scene. Map and ending entries have
  * different model sets. Only the full starter renderer owns both exits. */
-static inline int dotr_campaign_direct_stones(int entry) {
+static inline int dotr_campaign_stone_entry(int entry) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     switch(entry) {
     case 3: case 10: case 40: case 50: case 60:
-        return dotr_campaign_opening_mode_selected();
+        return 1;
     }
 #else
     (void)entry;
 #endif
     return 0;
+}
+
+static inline int dotr_campaign_direct_stones(int entry) {
+    return dotr_campaign_stone_entry(entry) && dotr_campaign_opening_mode_selected();
 }
 
 /* The init call returns 1 for a native claim and 0 for the ordinary reader.
