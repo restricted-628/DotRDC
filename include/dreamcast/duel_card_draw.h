@@ -73,6 +73,8 @@ int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dot
 int dotr_duel_capture_bound_card_draw(const dotr_duel_card_material_t *material, const void *node,
                                       dotr_duel_card_draw_t *out);
 int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dotr_duel_card_draw_t *out);
+/* Map victory animation. Zero means fully clipped; back-facing is blank. */
+int dotr_duel_capture_map_reward(int side, int x, int rotation, dotr_duel_card_draw_t *out);
 /* Returns two authored cards, zero when the join layer is idle, or an error. */
 int dotr_duel_capture_join_cards(dotr_duel_card_draw_t cards[2]);
 int dotr_duel_capture_card_material(const void *source, const void *node, dotr_duel_card_material_t *out);

@@ -136,7 +136,11 @@ static int prepare(const dotr_duel_card_material_t *m) {
 __attribute__((noinline,used)) void field_card_result(void) { __asm__ volatile(""); }
 int main(void) {
     surface.vram = (void *)texture;
+    surface.width = DOTR_FIELD_CARD_WIDTH;
+    surface.height = DOTR_FIELD_CARD_HEIGHT;
+    surface.format = PVR_TXR_SURFACE_ARGB1555;
     surface.byte_size = surface.capacity = sizeof(texture);
+    CHECK(dotr_duel_field_base_step(&owner.direct, &surface, 12) == -EINVAL && !owner.direct.request);
     owner.open = true;
     owner.session = 1;
     owner.cache.slots = &slot;

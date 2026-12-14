@@ -6,6 +6,9 @@
 extern const unsigned char source_map_font[];
 __asm__(".section .rodata\n.balign 32\n_source_map_font:\n.incbin \"MAPFONT.PVR\"\n.text");
 static _Alignas(32) uint8_t atlas[131072], output[8192];
+static _Alignas(32) uint8_t bases[3][16384];
+static unsigned base_count;
+static bool reward_header;
 static dotr_map_hud_t hud;
 static dotr_map_hud_t *active;
 static dotr_map_panel_t panel;
@@ -15,17 +18,39 @@ static unsigned failure;
 
 int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,
         pvr_txr_surface_format_t fmt,pvr_txr_surface_layout_t layout,bool mips) {
+    if(fmt==PVR_TXR_SURFACE_ARGB1555) {
+        REQUIRE(w==64 && h==128 && layout==PVR_TXR_SURFACE_TWIDDLED && !mips);
+        if(base_count>=3) return -ENOMEM;
+        *s=(pvr_txr_surface_t){.width=w,.height=h,.format=fmt,.vram=bases[base_count++]};
+        return 0;
+    }
     REQUIRE(!live && w==512 && h==512 && fmt==PVR_TXR_SURFACE_PAL4BPP &&
             layout==PVR_TXR_SURFACE_TWIDDLED && !mips);
     live=1;
-    *s=(pvr_txr_surface_t){.vram=atlas,.byte_size=sizeof atlas,.capacity=sizeof atlas};
+    *s=(pvr_txr_surface_t){.width=w,.height=h,.format=fmt,.vram=atlas,
+                           .byte_size=sizeof atlas,.capacity=sizeof atlas};
     return 0;
 }
 void pvr_txr_surface_release(pvr_txr_surface_t *s) {
+    if(s->format==PVR_TXR_SURFACE_ARGB1555) {
+        REQUIRE(!held && base_count);
+        --base_count;
+        return;
+    }
     REQUIRE(live && !held && !active->read.request && s->vram==atlas);
     live=0;
 }
+uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
+    REQUIRE(s->format==PVR_TXR_SURFACE_ARGB1555);
+    return PVR_TXRFMT_ARGB1555;
+}
 void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,pvr_list_t l,int fmt,int w,int h,pvr_ptr_t ptr,pvr_filter_mode_t filter) {
+    if(w==64) {
+        REQUIRE(l==PVR_LIST_TR_POLY && h==128 && filter==PVR_FILTER_BILINEAR);
+        reward_header=true;
+        memset(c,0,sizeof *c);
+        return;
+    }
     REQUIRE(l==PVR_LIST_TR_POLY && fmt && w==512 && h==512 && ptr==atlas && filter==PVR_FILTER_NONE);
     memset(c,0,sizeof *c);
 }
@@ -34,6 +59,8 @@ void pvr_poly_cxt_col(pvr_poly_cxt_t *c,pvr_list_t l) {
     memset(c,0,sizeof *c);
 }
 void pvr_poly_compile(pvr_poly_hdr_t *hdr,const pvr_poly_cxt_t *c) {
+    if(reward_header) REQUIRE(c->depth.comparison==PVR_DEPTHCMP_ALWAYS);
+    reward_header=false;
     REQUIRE(c->depth.write==PVR_DEPTHWRITE_DISABLE);
     memset(hdr,0,sizeof *hdr);
 }
@@ -92,7 +119,7 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *h) {
 }
 static int verify(const void *p,size_t n,const uint8_t *digest) { return p && n && digest; }
 
-int map_hud_drained(void) { return !failure && !held && !live; }
+int map_hud_drained(void) { return !failure && !held && !live && !base_count; }
 
 int map_hud_test(void) {
     REQUIRE(dotr_map_hud_poll(&hud,7,verify)==-EAGAIN);

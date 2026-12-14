@@ -5,7 +5,8 @@
 #include <string.h>
 
 static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
-                     bool large, bool field, pvr_list_t list, bool depth_write, pvr_blend_mode_t effect_dst) {
+                     bool large, bool field, pvr_list_t list, bool depth_write, pvr_blend_mode_t effect_dst,
+                     bool foreground) {
     if(!out || !canvas || !canvas->vram || (list != PVR_LIST_PT_POLY && list != PVR_LIST_TR_POLY))
         return -EINVAL;
     const unsigned width = field ? DOTR_FIELD_CARD_WIDTH : large ? 256 : 128;
@@ -25,7 +26,7 @@ static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *can
     context.gen.fog_type = PVR_FOG_DISABLE;
     context.txr.uv_clamp = PVR_UVCLAMP_UV;
     context.txr.env = PVR_TXRENV_MODULATEALPHA;
-    context.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    context.depth.comparison = foreground ? PVR_DEPTHCMP_ALWAYS : PVR_DEPTHCMP_GEQUAL;
     context.depth.write = depth_write ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
     const dotr_duel_card_binding_t next = {
         .inv_width = 1.0f / (large ? 256 : 128), .inv_height = 1.0f / (large ? 512 : 256),
@@ -39,22 +40,28 @@ static int bind_card(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *can
 
 int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                        bool large, pvr_list_t list, bool depth_write) {
-    return bind_card(out, canvas, large, false, list, depth_write, PVR_BLEND_INVSRCALPHA);
+    return bind_card(out, canvas, large, false, list, depth_write, PVR_BLEND_INVSRCALPHA, false);
 }
 
 int dotr_duel_card_bind_field(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                              pvr_list_t list, bool depth_write) {
-    return bind_card(out, canvas, true, true, list, depth_write, PVR_BLEND_INVSRCALPHA);
+    return bind_card(out, canvas, true, true, list, depth_write, PVR_BLEND_INVSRCALPHA, false);
+}
+
+int dotr_duel_card_bind_reward(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas) {
+    /* Last ordered UI layer: keep perspective W without depth-testing the
+     * spinning card against the field, leader or prior UI. */
+    return bind_card(out, canvas, true, true, PVR_LIST_TR_POLY, false, PVR_BLEND_INVSRCALPHA, true);
 }
 
 int dotr_duel_card_bind_effect(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                               bool large, enum dotr_duel_card_draw_mode mode) {
     const pvr_blend_mode_t destination = mode == DOTR_CARD_EFFECT_ERASE ? PVR_BLEND_ZERO : PVR_BLEND_ONE;
     if(mode == DOTR_CARD_EFFECT_DRAW)
-        return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, PVR_BLEND_INVSRCALPHA);
+        return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, PVR_BLEND_INVSRCALPHA, false);
     if(mode != DOTR_CARD_EFFECT_ERASE && mode != DOTR_CARD_EFFECT_ADD)
         return -EINVAL;
-    return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, destination);
+    return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, destination, false);
 }
 
 static float clamp_card_uv(float input, float limit) {

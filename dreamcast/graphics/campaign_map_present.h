@@ -18,9 +18,9 @@ typedef struct {
 
 typedef struct {
     int (*event)(const dotr_map_layer_sink_t *, int);
+    /* Text and speaker chrome only. The presenter owns bars and Continue. */
     int (*dialogue)(const dotr_map_layer_sink_t *);
     int (*opponent)(const dotr_map_layer_sink_t *, const dotr_map_opponent_t *);
-    int (*reward)(const dotr_map_layer_sink_t *, int, int, int);
     int (*finish)(const dotr_map_layer_sink_t *, const pvr_render_ticket_t *);
     int (*activate)(unsigned);
     int (*retire)(unsigned);

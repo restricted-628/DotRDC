@@ -209,11 +209,16 @@ int main(void) {
         }
     }
     CHECK(pushes==136);
+    w->unk5472=1;
+    w->talkStep=4;
+    w->talkSpeaker=1;
+    w->unk53B2=0;
     w->iconSlide=256;
     w->unk007E=1;
     int status=map_present_test();
     if(!error) error=status;
     CHECK(!status);
+    CHECK(w->unk53B2==3);
     map_ui_result();
     return 0;
 }

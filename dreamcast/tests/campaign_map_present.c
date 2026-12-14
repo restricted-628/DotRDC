@@ -94,15 +94,27 @@ int dotr_campaign_map_retire(dotr_campaign_map_frame_t *b) {
     return 0;
 }
 int dotr_campaign_map_close(void) {
-    REQUIRE(!active && map_hud_drained());
+    REQUIRE(!active);
     return 0;
 }
 static int event(const dotr_map_layer_sink_t *s,int id) { (void)s; (void)id; return -ENOTSUP; }
 static int rival(const dotr_map_layer_sink_t *s,const dotr_map_opponent_t *o) {
     (void)s; (void)o; return -ENOTSUP;
 }
-static int reward(const dotr_map_layer_sink_t *s,int i,int j,int k) {
-    (void)s; (void)i; (void)j; (void)k; return -ENOTSUP;
+static unsigned captures, loads;
+int dotr_duel_capture_map_reward(int side,int x,int rotation,dotr_duel_card_draw_t *out) {
+    REQUIRE(side==0 && x==-256 && rotation==22 && ++captures==ticks);
+    *out=(dotr_duel_card_draw_t){.count=4,.material={
+        .face=ticks==1?DOTR_CARD_BLANK:DOTR_CARD_BACK,.skin=6+ticks,.large=1}};
+    for(unsigned i=0;i<4;i++) out->corners[i].reciprocal_w=1.f/(10+i);
+    return 1;
+}
+int dotr_duel_field_base_step(dotr_vram_read_t *r,pvr_txr_surface_t *s,unsigned role) {
+    REQUIRE(role==(ticks==1?7:8+ticks) && s->vram);
+    if(!r->request) { r->request=r; return -EAGAIN; }
+    r->request=NULL;
+    ++loads;
+    return 0;
 }
 static int talk(const dotr_map_layer_sink_t *s) {
     REQUIRE(s->panel->owner && s->ordered->bytes && !(active & (1u<<s->index)));
@@ -111,7 +123,9 @@ static int talk(const dotr_map_layer_sink_t *s) {
     return fault ? -EAGAIN : 0;
 }
 static int finish(const dotr_map_layer_sink_t *s,const pvr_render_ticket_t *t) {
-    REQUIRE(t->id==18 && (active & (1u<<s->index)));
+    REQUIRE(t->id==18 && (active & (1u<<s->index)) && loads==ticks);
+    const pvr_vertex_t *v=(void *)((uint8_t *)s->ordered->packets+s->ordered->bytes-128);
+    REQUIRE(v[0].z==0.1f && v[3].flags==PVR_CMD_VERTEX_EOL);
     if(finish_wait) { --finish_wait; return -EAGAIN; }
     return 0;
 }
@@ -126,7 +140,7 @@ static int stop(void) { return closing++ ? 0 : -EAGAIN; }
 int map_present_test(void) {
     dotr_map_presenter_t p={
         .medium=generation,.verify=verify,.work=&work,
-        .layers={event,talk,rival,reward,finish,activate,retire,stop}
+        .layers={event,talk,rival,finish,activate,retire,stop}
     };
     const unsigned order[]={0,3,2,1};
     for(unsigned i=0;i<4;i++) p.scratch.lists[order[i]]=(dotr_practice_frame_buffer_t){scratch+32*i,32};
@@ -145,6 +159,7 @@ int map_present_test(void) {
         REQUIRE(display->prepare(11)==-EAGAIN && ticks==i+1);
         REQUIRE(display->capture(11,&frames[i])==-EBUSY && !frames[i]);
         REQUIRE(display->prepare(11)==-EAGAIN && turns==ticks);
+        REQUIRE(display->prepare(11)==-EAGAIN && captures==ticks);
         REQUIRE(!display->prepare(11) && !display->prepare(11) && turns==i+1);
         refuse=1;
         REQUIRE(display->capture(11,&frames[i])==-ENOMEM && !frames[i]);

@@ -29,7 +29,7 @@ PY
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_CAMPAIGN_MAP \
     -DDOTR_DREAMCAST_BATTLE_WORLD -Iinclude -Isrc -ffunction-sections -fdata-sections
-for name in tkcamp taku_ui taku_camp_cinema taku_camp_act; do
+for name in tkcamp taku_ui taku_camp_cinema taku_camp_act taku_camp; do
     "$cc" "$@" -c "src/campaign/$name.c" -o "$out/$name.o"
 done
 "$cc" "$@" -c dreamcast/tests/campaign_map_ui.c -o "$out/game.o"
@@ -42,6 +42,7 @@ done
     -Wa,-I"$out/UI" dreamcast/graphics/campaign_map_hud.c dreamcast/tests/campaign_map_hud.c \
     dreamcast/graphics/campaign_map_present.c dreamcast/tests/campaign_map_present.c \
     dreamcast/graphics/campaign_cinema_bars.c \
+    dreamcast/graphics/duel_card_draw_pvr.c \
     "$KOS_BASE/addons/libkosoverlay/sha256.c" \
     dreamcast/graphics/campaign_window_draw.c dreamcast/tests/campaign_map_packets.c \
     "$out"/*.o -lc -lgcc -o "$out/test.elf"

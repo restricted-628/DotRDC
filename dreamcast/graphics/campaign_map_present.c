@@ -1,6 +1,10 @@
 #include "campaign_map_present.h"
 #include "campaign_map_world.h"
 #include "campaign_cinema_bars.h"
+#include "dreamcast/campaign_continue_prompt.h"
+#include "duel_card_draw_pvr.h"
+#include "duel_field_card_media.h"
+#include "ready_texture_read.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +25,13 @@ typedef struct {
     dotr_map_presenter_t host;
     uint32_t medium;
     dotr_map_hud_t hud;
+    /* Only one pending capture. Sampled bases are immutable until every
+     * replay has drained; the animation never reuses a live destination. */
+    dotr_duel_card_draw_t reward;
+    dotr_vram_read_t read;
+    pvr_txr_surface_t bases[3];
+    dotr_duel_card_binding_t bindings[3];
+    bool loaded[3];
     bank_t banks[DOTR_MAP_BANKS], *pending;
     int fault;
     bool closing;
@@ -35,15 +46,47 @@ static int event(void *user, int id) {
 static int dialogue(void *user, const dotr_campaign_cinema_bar_t bars[2]) {
     bank_t *b = user;
     int rc = dotr_campaign_cinema_append_captured(bars, &b->ui);
-    return rc ? rc : room->host.layers.dialogue(&b->sink);
+    if(!rc) rc = room->host.layers.dialogue(&b->sink);
+    if(rc) return rc;
+    /* Keep the game's wait clock, speaker anchor and hidden pages. Center
+     * the 22px Maple cell (20px glyph and inset) on the 16px prompt. */
+    dotr_duel_window_icon_t prompt;
+    rc = dotr_campaign_continue_capture(&prompt);
+    if(rc || !prompt.width) return rc;
+    return dotr_maple_glyph_append(b->panel.view.materials, DOTR_KEY_A,
+        prompt.x-3, prompt.y-3, b->ui.packets, b->ui.capacity, &b->ui.bytes);
 }
 
 static int opponent(void *user, const dotr_map_opponent_t *actor) {
     return room->host.layers.opponent(&((bank_t *)user)->sink, actor);
 }
 
-static int reward(void *user, int side, int angle, int depth) {
-    return room->host.layers.reward(&((bank_t *)user)->sink, side, angle, depth);
+static int reward(void *user, int side, int x, int rotation) {
+    if(user != room->pending || room->reward.count) return -EBUSY;
+    int rc = dotr_duel_capture_map_reward(side, x, rotation, &room->reward);
+    return rc < 0 ? rc : 0;
+}
+
+static int finish_reward(dotr_field_packet_buffer_t *ui) {
+    const dotr_duel_card_material_t *m = &room->reward.material;
+    unsigned index;
+    if(m->face == DOTR_CARD_BLANK && m->skin == 7) index = 0;
+    else if(m->face == DOTR_CARD_BACK && (m->skin == 8 || m->skin == 9)) index = m->skin - 7;
+    else return -EBADMSG;
+    if(!room->loaded[index]) {
+        pvr_txr_surface_t *surface = &room->bases[index];
+        if(!surface->vram && pvr_txr_surface_alloc(surface, DOTR_FIELD_CARD_WIDTH, DOTR_FIELD_CARD_HEIGHT,
+                PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+            return errno ? -errno : -ENOMEM;
+        int rc = dotr_duel_field_base_step(&room->read, surface, index ? index + 9 : 7);
+        if(!rc) rc = dotr_duel_card_bind_reward(&room->bindings[index], surface);
+        if(rc) return rc;
+        room->loaded[index] = true;
+    }
+    int rc = dotr_duel_card_append(&room->reward, &room->bindings[index],
+                                    ui->packets, ui->capacity, &ui->bytes);
+    if(!rc) room->reward.count = 0;
+    return rc;
 }
 
 static dotr_field_packet_buffer_t empty(dotr_practice_frame_buffer_t buf) {
@@ -97,6 +140,7 @@ static int prepare(int mode) {
     if(b->ready) return 0;
     const pvr_render_ticket_t *prior = previous.id ? &previous : NULL;
     if(!b->map.complete) rc = dotr_campaign_map_finish(&b->map, prior);
+    if(!rc && room->reward.count) rc = finish_reward(&b->ui);
     if(!rc) rc = room->host.layers.finish(&b->sink, prior);
     if(rc && rc != -EAGAIN) room->fault = rc;
     b->ready = !rc;
@@ -180,6 +224,8 @@ static void release(const void *handle) {
 static int close_world(void) {
     if(!room) return 0;
     room->closing = true;
+    int drain = dotr_ready_texture_drain(&room->read);
+    if(drain) return drain;
     for(unsigned i = 0; i < DOTR_MAP_BANKS; ++i) {
         bank_t *b = &room->banks[i];
         if(b->held) return -EAGAIN;
@@ -193,6 +239,8 @@ static int close_world(void) {
     if(!rc) rc = dotr_map_hud_close(&room->hud);
     if(!rc) rc = dotr_campaign_map_close();
     if(!rc) {
+        for(unsigned i = 0; i < 3; ++i)
+            if(room->bases[i].vram) pvr_txr_surface_release(&room->bases[i]);
         free(room);
         room = NULL;
     }
@@ -230,7 +278,7 @@ int dotr_map_present_enter(const dotr_map_presenter_t *p) {
     if(!p || !p->medium || !p->verify || !p->work || !valid_scratch(&p->scratch))
         return -EINVAL;
     const dotr_map_layers_t *l = &p->layers;
-    if(!l->event || !l->dialogue || !l->opponent || !l->reward ||
+    if(!l->event || !l->dialogue || !l->opponent ||
        !l->finish || !l->activate || !l->retire || !l->close) return -EINVAL;
     uint32_t medium = p->medium();
     if(!medium) return -ENODEV;

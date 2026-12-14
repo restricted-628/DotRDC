@@ -7,6 +7,10 @@
 
 struct dotr_duel_field_card_buffers;
 
+/* Fill an exclusive field surface, including its clamp padding. Retry
+ * with the same read, destination and role until the transfer retires. */
+int dotr_duel_field_base_step(dotr_vram_read_t *, pvr_txr_surface_t *, unsigned role);
+
 typedef struct {
     pvr_txr_residency_t cache;
     dotr_model_reader_t reader;

@@ -29,6 +29,11 @@ s32 SzDuel_GetUnitAP2(void *p, int base) { return 0; }
 s32 SzDuel_GetUnitDP2(void *p, int base) { return 0; }
 s32 Ta_GetParamOfs(int v, int x, int z, int a) { return 0; }
 f32 SzView_GetScreenDistance(s32 view) { CHECK(!view); return 200; }
+float Ex3d_GetLookVector(void *v) { __builtin_memset(v,0,16); return 0; }
+void Ex3d_GetPointOnScreen(void *v, float x, float y) {
+    float p[4]={x,y,200,1};
+    __builtin_memcpy(v,p,sizeof p);
+}
 int dotr_rhview_card_lens(dotr_card_lens_t *lens) {
     *lens = (dotr_card_lens_t){200,200,320,240};
     return 1;
@@ -43,7 +48,7 @@ void dotr_geom_transform_batch(void *o, const void *m, const void *v, int count)
     dotr_multiply(o, m, v);
 }
 void dotr_geom_sincos_xyz(dotr_geom_sincos_t r[3], const int a[3]) {
-    for(int i=0;i<3;++i) r[i]=(dotr_geom_sincos_t){0,1};
+    for(int i=0;i<3;++i) r[i]=(dotr_geom_sincos_t){0,a[i]==0x8000?-1:1};
 }
 float RhMath_SinI(int a) { CHECK(!a); return 0; }
 float RhMath_CosI(int a) { CHECK(!a); return 1; }
@@ -100,6 +105,18 @@ int main(void) {
         CHECK(draw.corners[0].argb==0xff804000);
         CHECK(draw.corners[0].x==290 && draw.corners[0].y==285);
         CHECK(dotr_duel_capture_rule_card(NULL,card,&draw)==1 && draw.corners[0].argb==0xffffffff);
+    }
+    CHECK(dotr_duel_capture_map_reward(2,0,0,&draw)<0);
+    for(int side=0; side<2; ++side) {
+        planes(-512);
+        CHECK(dotr_duel_capture_map_reward(side,-40,0,&draw)==1);
+        CHECK(draw.count==4 && draw.material.large && draw.material.face==DOTR_CARD_BACK);
+        CHECK(draw.material.skin==8+side && draw.corners[0].x==216 && draw.corners[0].y==332);
+        CHECK(draw.corners[0].argb==0xffffffff && draw.corners[0].reciprocal_w==1.0f/200);
+        CHECK(dotr_duel_capture_map_reward(side,40,0x8000,&draw)==1);
+        CHECK(draw.count==4 && draw.material.face==DOTR_CARD_BLANK && draw.material.skin==7);
+        planes(-128);
+        CHECK(!dotr_duel_capture_map_reward(side,-512,0,&draw));
     }
     CHECK(dotr_duel_card_screen(card,0,-3000,0)==1);
     CHECK(dotr_duel_capture_card_draw(NULL,card,&draw)==1 && draw.corners[0].x<0);

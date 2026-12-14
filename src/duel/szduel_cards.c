@@ -2332,6 +2332,31 @@ int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dot
     return status;
 }
 
+int dotr_duel_capture_map_reward(int side, int x, int rotation, dotr_duel_card_draw_t *out) {
+    if (!out || (unsigned)side > 1)
+        return -EINVAL;
+    /* Taku_Camp_Card_Get: the first argument slides across the screen;
+     * the last one is the Y rotation, not a screen depth. */
+    _Alignas(16) u8 draw[0x90] = {0};
+    SzDuel_ClearDrawCard(draw);
+    Object_001D9F00 *node = (void *)draw;
+    node->control80.bytes.flags.mode = 1;
+    node->control80.bytes.flags.split = 1;
+    node->control80.bytes.flags.rotation = 1;
+    node->control80.bytes.flags.flag7 = 0;
+    const float scale[2] = {0.5f, 0.5f};
+    __builtin_memcpy(node->orientation, scale, sizeof scale);
+    Ex3d_GetLookVector(node->rotation);
+    node->position[0] = node->position[2] = node->position[3] = 0;
+    node->position[1] = rotation;
+    Ex3d_GetPointOnScreen(draw, (float)x, 0.0f);
+    const int facing = dotr_duel_card_world(draw, 1);
+    /* The original initializes id 999 and sets only its owner. No stats,
+     * database access, card session or depth-state change is required. */
+    const Card_001DA7F0 card = {.id = 999, .owner = side};
+    return dotr_duel_capture_card_draw(facing ? &card : NULL, draw, out);
+}
+
 int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_card_draw_t *out) {
     if (!out || row >= 871)
         return -EINVAL;

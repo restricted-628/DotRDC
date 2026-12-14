@@ -32,7 +32,7 @@ typedef struct {
     int (*event)(void *, int event);
     int (*dialogue)(void *, const dotr_campaign_cinema_bar_t bars[2]);
     int (*opponent)(void *, const dotr_map_opponent_t *);
-    int (*reward)(void *, int side, int angle, int depth);
+    int (*reward)(void *, int side, int x, int rotation);
 } dotr_campaign_map_ui_t;
 
 /* Capture once after the player and before faces. On error discard the
