@@ -27,6 +27,7 @@ GRAPHICS = (
     "practice_c603", "practice_c611", "practice_c612", "practice_marker", "practice_flame",
 )
 MEMBER_FLAGS = {
+    "m000": ("",),
     "c518": ("",), "c533": ("",),
     "c509": ("",), "c547": ("",),
     "c501": ("",), "c502": ("",),
@@ -44,6 +45,7 @@ MEMBER_FLAGS = {
     "c613": ("",),
 }
 DRAW_IMPORTS = {
+    "m000": {"model"},
     "c518": {"quad"}, "c533": {"quad"},
     "c509": {"quad","trail_group"}, "c547": {"quad","trail_group"},
     "c501": {"frame", "flash"}, "c502": {"frame", "flash"},
@@ -173,6 +175,7 @@ def validate_imports(rows):
         }:
             raise ValueError(f"Afterimage retains a legacy card or order-table service: {member}")
         if writer == "marker" and selected[member] & {
+            "_Ex3d_RotTransPersAuto", "_dotr_overlay_projection_work",
             "_ExGetMyOT", "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignAlpha", "_Ex3d_RotTransPers",
         }:
             raise ValueError(f"Marker retains a legacy renderer: {member}")
@@ -207,6 +210,6 @@ def draw_writer(member):
         return "flame"
     if member in {"c538", "c540", "c615"}:
         return "afterimage"
-    if member in {"c606", "c607", "c608"}:
+    if member in {"c606", "c607", "c608", "m000"}:
         return "marker"
     return {"c601": "c604", "c613": "c513"}.get(member, member)

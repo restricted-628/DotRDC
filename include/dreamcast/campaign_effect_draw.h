@@ -1,6 +1,10 @@
 #ifndef DOTR_CAMPAIGN_EFFECT_DRAW_H
 #define DOTR_CAMPAIGN_EFFECT_DRAW_H
 
+/* Callbacks use the archive selector. C cards retain their numeric IDs;
+ * M000 must not alias C000 (or the frame's zero/no-owner sentinel). */
+enum { DOTR_EFFECT_M000 = 2u << 16 };
+
 /* Native renderers must select the matching typed fixed-member packages
  * and hold their sampled assets.
  * Callbacks record packets only; they must not change the effect registry.

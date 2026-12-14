@@ -354,7 +354,7 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
     }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
-    if(card >= 606 && card <= 608) {
+    if((card >= 606 && card <= 608) || card == DOTR_EFFECT_M000) {
         status = dotr_practice_marker_begin(&frame->capture.marker, frame->span, &room.marker, frame->x, frame->y);
         if(!status) {
             frame->active_card = frame->single_card = card;
@@ -509,7 +509,7 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
         return dotr_practice_afterimage_finish(&frame->afterimage, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
-    if(card >= 606 && card <= 608)
+    if((card >= 606 && card <= 608) || card == DOTR_EFFECT_M000)
         return dotr_practice_marker_finish(&frame->capture.marker, invoke_status);
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_C500

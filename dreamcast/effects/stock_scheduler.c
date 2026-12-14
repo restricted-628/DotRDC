@@ -1,8 +1,9 @@
 #include "stock_scheduler.h"
-#include "stock_effect_source.h"
-#include "pilot_call.h"
 #ifdef DOTR_DCO_SHARED_WINDOW
 #include "shared_effect_window.h"
+#else
+#include "stock_effect_source.h"
+#include "pilot_call.h"
 #endif
 
 #include <errno.h>
@@ -53,14 +54,23 @@ int dotr_pilot_is_closing(unsigned slot) {
     return slot < 24 && instances[slot].closing;
 }
 
-int dotr_pilot_matches(unsigned slot, unsigned card) {
+#ifdef DOTR_DCO_SHARED_WINDOW
+int dotr_shared_matches(unsigned slot, unsigned group, unsigned card) {
     if (!dotr_pilot_is_owned(slot) || dotr_pilot_is_closing(slot))
         return 0;
     const struct instance *i = &instances[slot];
+    return i->group == group && i->card == card &&
+           dotr_shared_effect_matches(&i->owner.image, group, card);
+}
+#endif
+
+int dotr_pilot_matches(unsigned slot, unsigned card) {
 #ifdef DOTR_DCO_SHARED_WINDOW
-    return i->group == 0 && i->card == card &&
-           dotr_shared_effect_matches(&i->owner.image, 0, card);
+    return dotr_shared_matches(slot, 0, card);
 #else
+    if (!dotr_pilot_is_owned(slot) || dotr_pilot_is_closing(slot))
+        return 0;
+    const struct instance *i = &instances[slot];
     const dotr_stock_effect_slot_t *held = i->source.held_slot;
     const dotr_overlay_afs_member_t *row = dotr_overlay_afs_find(0, card);
     return i->card == card && i->source.card == card && row &&

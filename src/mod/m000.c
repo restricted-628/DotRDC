@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_M000_NATIVE
+#include "dreamcast/marker_draw.h"
+#endif
 
 /* shape m000:01E00080 (m000), 127 insns, 1 copy: draws the two spinning triangles of the module's template
    (0x1E00300): with a non-negative argument it only clears the turn; otherwise, when func_001F5EB0 allows, it turns
@@ -48,8 +51,10 @@ static s32 func_01E00080_m000(s32 arg0, s32 arg) {
     u8 col[4];
     s32 ot;
 
+#ifndef DOTR_M000_NATIVE
     ot = (s32)func_00207500();
     t = D_01E00300_m000;
+#endif
     if (arg >= 0) {
         rot[0] = 0;
         rot[1] = 0;
@@ -66,6 +71,11 @@ static s32 func_01E00080_m000(s32 arg0, s32 arg) {
     func_0020EB40(m);
     func_0020C940(m2, NULL, rot, &cam);
     func_0020BC00(m, m2);
+#ifdef DOTR_M000_NATIVE
+    /* Unlike the board markers, the camera marker follows model opacity. */
+    _Static_assert(sizeof(t.v) == 6 * sizeof(dotr_marker_point_t), "marker positions");
+    dotr_practice_marker_model(D_01E00300_m000.v, m, col[3]);
+#else
     ((Hdr_m000_01E00080 *)(u32)&pk)->tag = 0x13;
     ((Hdr_m000_01E00080 *)(u32)&pk)->count = 6;
     ((Hdr_m000_01E00080 *)(u32)&pk)->regs = 0x414141;
@@ -95,5 +105,6 @@ static s32 func_01E00080_m000(s32 arg0, s32 arg) {
     if (func_00205630(&t.v[3], (void *)SCRATCHPAD_ADDR, m, &pk, depth) != 0) {
         func_002075F0(&pk, ot, (u32)depth[0]);
     }
+#endif
     return 0;
 }

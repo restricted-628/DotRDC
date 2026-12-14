@@ -694,6 +694,10 @@ struct practice_capture_plan {
     unsigned family;
 };
 
+static unsigned capture_selector(const Entry_001F40D0 *entry) {
+    return ((unsigned)entry->source << 16) | (unsigned)entry->target;
+}
+
 static unsigned practice_capture_family(unsigned card) {
     switch (card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
@@ -718,6 +722,7 @@ static unsigned practice_capture_family(unsigned card) {
 #endif
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_MARKERS
+        case DOTR_EFFECT_M000: return card;
         case 606: case 607: case 608: return card;
 #endif
         case 604:
@@ -764,6 +769,10 @@ static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
                               enum effect_capture_route route) {
     if (entry->kind != 1 && entry->kind != 2)
         return 0;
+#if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DREAMCAST_PRACTICE_MARKERS)
+    if (route == CAPTURE_PRACTICE && entry->source == 2 && entry->target == 0)
+        return dotr_shared_matches(slot, 2, 0) ? 0 : -ESTALE;
+#endif
     const int supported = route == CAPTURE_CAMPAIGN
         ? (entry->target == 400 || entry->target == 401)
         : practice_capture_family(entry->target) != 0;
@@ -787,7 +796,7 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
         /* Each family owns its ordering and palette. Crush combines its
          * own matches into one checked packet span, including key-zero
          * ordering across slots. A different member still ends the batch. */
-        const unsigned member = practice_capture_family(entry[i].target);
+        const unsigned member = practice_capture_family(capture_selector(&entry[i]));
         if (family && member != family)
             return -ENOTSUP;
         family = member;
@@ -901,7 +910,7 @@ void SzEffect_Draw(s32 group) {
         }
 #ifdef DOTR_DCO_STOCK_PILOT
         if (dotr_pilot_is_closing(i)) continue;
-        const unsigned card = entry->target;
+        const unsigned card = capture_selector(entry);
         if (capture) {
             if (route == CAPTURE_PRACTICE) {
                 const u32 bit = 1u << i;
@@ -1100,7 +1109,9 @@ static int capture_effect_group(enum effect_capture_route route,
     if (status)
         return status;
     drawing = 1;
-    const int result = draw_effect_group(0, capture, route);
+    /* Practice preflight admits a single homogeneous family, including
+     * the independent group-2 camera marker. Recheck each slot in-loop. */
+    const int result = draw_effect_group(route == CAPTURE_PRACTICE ? -1 : 0, capture, route);
     drawing = 0;
     return result;
 }

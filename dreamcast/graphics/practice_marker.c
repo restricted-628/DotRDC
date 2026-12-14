@@ -31,6 +31,10 @@ int dotr_practice_marker_begin(dotr_practice_marker_t *out, dotr_field_packet_bu
 }
 
 void dotr_practice_marker_triangles(const dotr_marker_point_t points[6], const float view[16]) {
+    dotr_practice_marker_model(points, view, 128);
+}
+
+void dotr_practice_marker_model(const void *points, const float view[16], unsigned alpha) {
     dotr_practice_marker_t *out = active;
     if(!out || out->error) return;
     if(!points || !view || out->invoked || out->span->bytes != out->start) {
@@ -72,11 +76,12 @@ void dotr_practice_marker_triangles(const dotr_marker_point_t points[6], const f
     uint8_t *base=(uint8_t *)out->span->packets+out->start;
     memcpy(base,out->material,sizeof(*out->material));
     pvr_vertex_t *dst=(void *)(base+sizeof(*out->material));
-    static const uint32_t colors[]={0xff802020,0xff208020,0xff202080};
+    static const uint32_t colors[]={0x802020,0x208020,0x202080};
+    const uint32_t opacity = (alpha >= 128 ? 255u : alpha * 2u) << 24;
     for(unsigned i=0;i<count;++i) for(unsigned j=0;j<3;++j) {
         const dotr_marker_point_t *v=&p[3*which[i]+j];
         *dst++=(pvr_vertex_t){.flags=j==2?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
-                              .x=v->x,.y=v->y,.z=v->z,.argb=colors[j]};
+                              .x=v->x,.y=v->y,.z=v->z,.argb=opacity | colors[j]};
     }
     out->bytes=bytes;
 }
