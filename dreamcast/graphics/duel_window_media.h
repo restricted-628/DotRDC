@@ -108,6 +108,8 @@ int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
  * and stays with the same render-retired window generation. */
 int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *owner, uint32_t medium);
+/* Window pair and Maple guide, no deck or lesson font. */
+int dotr_duel_window_media_begin_map(dotr_duel_window_media_t *owner, uint32_t medium);
 /* Select staged DUELFX before the first poll. Its two surfaces and palette
  * share the same named reader, staging allocation and render frame loan. */
 int dotr_duel_window_media_enable_effects(dotr_duel_window_media_t *owner);

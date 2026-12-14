@@ -800,6 +800,9 @@ static int emit_guide_tile(panel_writer_t *writer, guide_tile_t tile, float x, f
 }
 
 #include "deck_maple.inc"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "campaign_map_text.inc"
+#endif
 #include "deck_chrome.inc"
 #include "deck_layers.inc"
 #include "setup_map.inc"

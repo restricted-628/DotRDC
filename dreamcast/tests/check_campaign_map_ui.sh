@@ -8,6 +8,23 @@ mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/map-panel-XXXXXXXX)
 echo "$out"
 python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
+python3 -B - "$elf" "$out" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'dreamcast/graphics/tools')
+from cook_duel_banner_font import cook, image_reader, layout
+from cook_duel_guide import cook as guide
+from cook_campaign_map_font import cook as atlas
+raw = Path(sys.argv[1]).read_bytes()
+dest = Path(sys.argv[2])
+read = image_reader(raw)
+guide(read, dest)
+(dest/'duel_panel_layout.inc').write_text(layout(read))
+(dest/'duel_banner_font.inc').write_text(cook(raw)[2])
+(dest/'duel_banner_layout.inc').write_text(layout(read, banner_only=True))
+if atlas(raw, dest) != "87eeaffc1dbc07d3836f798bb4145308363d2ad62c2d2416a379ea1d6170a272":
+    raise ValueError("wrong map glyph atlas")
+PY
 "$cc" -ml -m4-single -c "$out/resident.S" -o "$out/resident.o"
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_CAMPAIGN_MAP \
@@ -21,6 +38,9 @@ done
     -I"$KOS_BASE/addons/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
     -I"$KOS_BASE/addons/libkosoverlay" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
+    -I"$out" dreamcast/graphics/duel_player_panel_draw.c \
+    -Wa,-I"$out/UI" dreamcast/graphics/campaign_map_hud.c dreamcast/tests/campaign_map_hud.c \
+    "$KOS_BASE/addons/libkosoverlay/sha256.c" \
     dreamcast/graphics/campaign_window_draw.c dreamcast/tests/campaign_map_packets.c \
     "$out"/*.o -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \

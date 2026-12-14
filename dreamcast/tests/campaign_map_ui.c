@@ -11,12 +11,16 @@ void map_packets_start(void);
 int map_packets_quad(const dotr_campaign_ui_quad_t *);
 int map_packets_bytes(void);
 int map_packets_control(void);
+int map_hud_test(void);
+int map_packets_width(int id);
+int map_packets_text(const dotr_map_text_t *);
+int map_packets_button(unsigned key,int x,int y);
 static volatile unsigned checks, failures, first;
 static volatile int error;
 #define CHECK(x) do { ++checks; if(!(x)) { if(!first) first=__LINE__; ++failures; } } while(0)
 static int busy, ready, loads, pose, motion, visible, stage, setups, events, fail;
 static int quads, messages, prompts, help, menu[5], pushes, raised, awards;
-static int vmu_count, vmu_width;
+static int vmu_count, vmu_width, real_width;
 bool dotr_campaign_leader_active(void) { return true; }
 int dotr_practice_actor_game_status(int i) { CHECK(i==31 && ready); return 0; }
 s32 SzModel_IsModelLoading(s32 i) { CHECK(i==31); return busy; }
@@ -62,9 +66,14 @@ static int quad(void *user,const dotr_campaign_ui_quad_t *q) {
 }
 static int width(void *user,int id) {
     CHECK(user==&stage && id>0);
-    return fail==2 ? -ENODATA : id>=1000 ? 310 : 120;
+    const int pixels=map_packets_width(id);
+    CHECK(pixels>0);
+    return fail==2 ? -ENODATA : real_width ? pixels : id>=1000 ? 310 : 120;
 }
 static int text(void *user,const dotr_map_text_t *t) {
+    int rc=map_packets_text(t);
+    if(rc && !error) error=1000000*(t->kind+1)+100*t->value-rc;
+    CHECK(!rc);
     CHECK(user==&stage && t->scale_x>0 && t->scale_x<=1 && t->scale_y==1);
     if(t->kind==DOTR_MAP_MESSAGE) {
         ++messages;
@@ -72,12 +81,13 @@ static int text(void *user,const dotr_map_text_t *t) {
             CHECK(t->value==3049+help && t->color[0]==(help==2 ? 255 : 64));
             ++help;
         }
-        if(t->value==1060) CHECK(t->scale_x==248.0f/310);
-        if(t->value==1061) CHECK(t->scale_x==246.0f/310);
+        if(!real_width && t->value==1060) CHECK(t->scale_x==248.0f/310);
+        if(!real_width && t->value==1061) CHECK(t->scale_x==246.0f/310);
     }
     return 0;
 }
 static int button(void *user,unsigned key,int x,int y) {
+    CHECK(!map_packets_button(key,x,y));
     CHECK(user==&stage && x==538 && y==333+128-campaignWork.iconSlide/2 &&
           key==(campaignWork.unk007E ? DOTR_KEY_A : DOTR_KEY_START));
     ++prompts;
@@ -119,6 +129,8 @@ static int draw(void) {
 __attribute__((noinline)) void map_ui_result(void) { __asm__ volatile("nop"); }
 int main(void) {
     CampaignWork *w=&campaignWork;
+    error=map_hud_test();
+    CHECK(!error);
     CHECK(!map_packets_control());
     for(int side=0;side<2;side++) {
         __builtin_memset(save,0,332);
@@ -180,6 +192,7 @@ int main(void) {
         campaignMoveDone=0;
     }
     CHECK(pushes==92);
+    real_width=1;
     const int arenas[22]={19,0,2,9,8,4,7,10,3,6,5,1,11,12,13,0,14,0,15,16,17,18};
     for(int side=0;side<2;side++) {
         save[0]=side;

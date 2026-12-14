@@ -279,7 +279,16 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.append(Path("dreamcast/effects/practice_profile.py"))
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in PRACTICE_GRAPHICS)
         if campaign_map:
+            font_tool = Path("dreamcast/graphics/tools/cook_campaign_map_font.py")
+            subprocess.run([sys.executable, "-B", font_tool, (retail_elf or original_disc).resolve(strict=True),
+                            dest], cwd=root, check=True)
+            font_sha = "87eeaffc1dbc07d3836f798bb4145308363d2ad62c2d2416a379ea1d6170a272"
+            if digest(dest / "UI/MAPFONT.PVR") != font_sha or disc.get("UI/MAPFONT.PVR", font_sha) != font_sha:
+                raise ValueError("unexpected campaign map font")
+            disc["UI/MAPFONT.PVR"] = font_sha
+            generated.extend((font_tool, dest / "campaign_map_font.inc", dest / "UI/MAPFONT.PVR"))
             sources.append(Path("dreamcast/graphics/campaign_map_world.c"))
+            sources.append(Path("dreamcast/graphics/campaign_map_hud.c"))
             sources.append(Path("dreamcast/graphics/campaign_map_fade.c"))
     native_archives = {}
     data_catalog = {}
@@ -377,7 +386,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_STAGED_CARD_ATLAS=1"] if not direct and path.stem == "boot_card_room" else []
-        if campaign_map and path.stem == "campaign_window_draw":
+        if campaign_map and path.stem in ("campaign_window_draw", "duel_player_panel_draw"):
             select.append("-DDOTR_DREAMCAST_CAMPAIGN_MAP")
         if vmu_picker and path.stem == "boot_card_room":
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
@@ -393,13 +402,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-O2")
         if path.stem == "card_frame":
             select.append("-DDOTR_SAVE_SPIRAL_ATLAS")
-        if path.stem in (*PRACTICE_GRAPHICS, "campaign_map_world", "campaign_map_fade"):
+        if path.stem in (*PRACTICE_GRAPHICS, "campaign_map_world", "campaign_map_fade", "campaign_map_hud"):
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
         # HOMING and SEALS change the shared window owner's layout. All
         # consumers (including the campaign instance) need the same flags.
         if practice_effect_assets is not None and path.stem in (
-                "duel_window_media", "campaign_opening_world", "campaign_map_world", "campaign_map_fade",
+                "duel_window_media", "campaign_opening_world", "campaign_map_world", "campaign_map_fade", "campaign_map_hud",
                 "battle_world", "battle_shadow",
                 *PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
             select.append("-DDOTR_DREAMCAST_BATTLE_WORLD")

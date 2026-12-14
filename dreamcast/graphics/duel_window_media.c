@@ -137,15 +137,21 @@ static const dotr_model_extent_t deck_font_extent={
              0xc8,0x0e,0x67,0x04,0x78,0x60,0x42,0x61,0x8f,0x0a,0xe4,0x49,0x9d,0xc9,0x31,0x0e}
 };
 
-int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *owner,uint32_t medium) {
+int dotr_duel_window_media_begin_map(dotr_duel_window_media_t *owner,uint32_t medium) {
     int rc=dotr_duel_window_media_begin(owner,medium,0);
     if(rc) return rc;
     owner->with_panels=true;
-    owner->with_banner_font=true;
-    owner->deck_font=true;
     owner->digit_bank=32;
     owner->button_bank=33;
     memcpy(owner->portrait_rows,practice_portrait_rows,sizeof(owner->portrait_rows));
+    return 0;
+}
+
+int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *owner,uint32_t medium) {
+    int rc=dotr_duel_window_media_begin_map(owner,medium);
+    if(rc) return rc;
+    owner->with_banner_font=true;
+    owner->deck_font=true;
     return 0;
 }
 
