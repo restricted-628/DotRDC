@@ -343,6 +343,10 @@ static int finish_capture(opening_frame_t *frame) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     /* Retry only the held snapshot. Do not tick the dialogue or camera
        again while the first visible picture is still arriving. */
+    if(after->choice.event == 0x276a) {
+        int ready = dotr_campaign_allegiance_prepare(&world.starter, frame->medium, DIALOGUE_BANK);
+        if(ready) return ready;
+    }
     if(after->draw_portraits && after->portrait_zoom) {
         int ready = dotr_campaign_departure_panels_poll(&world.departure_panels, frame->medium,
                                                         after->portrait_zoom < 0);

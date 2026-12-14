@@ -53,7 +53,8 @@ int dotr_szmodel_battle_stage(void); /* -1 when no arena is published */
 
 /* Campaign group 3/set 2 uses the same rigid Compact metadata, but never
  * the arena ring, board visibility snapshot or leader slots 30/31. */
-enum { DOTR_MAP_FIRST = 34, DOTR_MAP_COUNT = 32 };
+enum { DOTR_MAP_FIRST = 34, DOTR_MAP_COUNT = 32, DOTR_LATE_STONE_COUNT = 10 };
+int dotr_szmodel_event_reserve(const void *owner, unsigned set);
 int dotr_szmodel_map_reserve(const void *owner);
 int dotr_szmodel_map_publish(const void *owner, const dotr_battle_slot_t slots[DOTR_MAP_COUNT]);
 int dotr_szmodel_map_retire(const void *owner);

@@ -4,6 +4,7 @@
 #include "practice_actor_frame.h"
 #include "practice_selection_tint.h"
 #include "dreamcast/campaign_map_mode.h"
+#include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_map_ui.h"
 
 typedef struct {
@@ -23,8 +24,9 @@ typedef struct {
         dotr_campaign_crop_t crop;
     };
     uint32_t lease;
+    dotr_campaign_cloud_t cloud;
     int failure;
-    bool complete;
+    bool stones, has_cloud, complete;
 } dotr_campaign_map_frame_t;
 
 /* Arm only a known map entry, before TkCamp_Init books the player's

@@ -9,6 +9,9 @@
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
 #include "dreamcast/loading.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "dreamcast/campaign_map_mode.h"
+#endif
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
 #ifdef DOTR_DATA_AFS
@@ -272,6 +275,9 @@ void Main_Term(void) {
 
 #ifdef DOTR_DREAMCAST
 static bool loading_draw_pending;
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+static bool campaign_draw_pending;
+#endif
 #endif
 
 /* The main loop: one game frame per pass. */
@@ -295,10 +301,26 @@ void Main_LoopProc(void) {
     SzSound_VSync();
     SzFile_DoRequest();
 #ifdef DOTR_DREAMCAST
-    if (!loading_draw_pending) {
+    if (!loading_draw_pending
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+        && !campaign_draw_pending
+#endif
+    ) {
         dotr_rule_cards_begin_tick();
         SzGame_ModeAct();
     }
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    /* These interludes do not change modes. Keep servicing sound and
+     * files once per pass while the previous scanout remains visible. */
+    const int campaign_status = dotr_campaign_map_step();
+    if(campaign_status == -EAGAIN) {
+        campaign_draw_pending = true;
+        dotr_native_loading_idle_wait();
+        return;
+    }
+    if(campaign_status) dotr_native_unsupported("campaign field replacement");
+    campaign_draw_pending = false;
+#endif
     dotr_loading_layer_t loading;
     const bool needs_atlas = loading_draw_pending ||
         (dotr_game_cold_loading(&loading) > 0 && loading.draw_atlas);

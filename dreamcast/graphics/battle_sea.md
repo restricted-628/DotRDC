@@ -85,10 +85,17 @@ keeps the actors' two palette banks intact while D38 hides the player panels.
 ## Campaign map geometry
 
 Use `prepare_battle_fields.py --campaign-map` before binding the AFS
-recipes to include group 3/set 2 alongside the ten arenas. The map has
+recipes to include group 3/sets 0 and 2 alongside the ten arenas. The map has
 32 Compact models (slots 34–65), 28 shared images, 894 KiB of texture
 storage and one PAL8 bank. It has no arena ring. Slots 40 and 41 own
 MOT0 clips of 301 and 601 frames. Slot 65 is untextured.
+
+The late Stonehenge scenes use IDs 0–9 (slots 34–43), not the eight
+opening models. They have 11 images, 1,088 KiB of textures, one PAL8
+bank and 501/100-frame clips at slots 37/38. In-mode swaps wait for
+render completion and release replay banks before changing group 3.
+The HUD and leaders remain resident. Audio and files continue while
+the game holds the pending draw.
 
 After the outgoing scene retires, `dotr_map_fields_begin` reserves the
 event slots. Use the common fields poll and publish functions. A successful
@@ -97,9 +104,10 @@ before calling `dotr_scene_capture_map` once. Activate the palette after
 incompatible readers retire, release each lease after its last replay
 completes, and retry close until both reads and leases have drained.
 
-The map binding test (`check_battle_fields.py --map-only`) controls the
-device and leader endpoints. This is not a mode-11 installer: slot 30's
-leader, the map UI and the transition from the demo still need a presenter.
+The map binding fixture (`check_battle_fields.py --map-only`) controls the
+device and leader endpoints. The game's `--campaign-map-models` selection
+installs the mode-11 presenter and retains the HUD, portraits and rival
+preview separately from the field.
 
 ## Sea pass
 

@@ -19,7 +19,9 @@ typedef struct { unsigned first, count, banks; } battle_group_t;
 #define COUNT(a) (sizeof(a)/sizeof(*(a)))
 _Static_assert(COUNT(stages) == 10, "battle catalogue");
 #ifdef DOTR_MAP_PLAN_FIRST
-_Static_assert(DOTR_MAP_PLAN_FIRST == 75 && COUNT(plans) == 75 + DOTR_MAP_COUNT, "map catalogue");
+_Static_assert(DOTR_STONE_PLAN_FIRST == 75 &&
+               DOTR_MAP_PLAN_FIRST == DOTR_STONE_PLAN_FIRST + DOTR_LATE_STONE_COUNT &&
+               COUNT(plans) == DOTR_MAP_PLAN_FIRST + DOTR_MAP_COUNT, "campaign catalogue");
 #else
 _Static_assert(COUNT(plans) == 75, "battle plans");
 #endif
@@ -51,7 +53,7 @@ typedef struct dotr_battle_fields_state {
     uint32_t medium, generation, leases[3];
     int failure;
     bool closing, cancel, acquired, published;
-    unsigned first_slot, count, banks;
+    unsigned first_slot, count, banks, plan_base;
     field_model_t models[];
 } field_t;
 
@@ -91,13 +93,19 @@ int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsign
 #ifdef DOTR_MAP_PLAN_FIRST
 int dotr_map_fields_begin(dotr_battle_fields_t *owner, unsigned bank, uint32_t medium,
                           dotr_model_verify_t verify) {
-    if(!owner || !medium || !verify || bank >= 4) return -EINVAL;
+    return dotr_campaign_fields_begin(owner, 2, bank, medium, verify);
+}
+
+int dotr_campaign_fields_begin(dotr_battle_fields_t *owner, unsigned set, unsigned bank,
+                               uint32_t medium, dotr_model_verify_t verify) {
+    if(!owner || !medium || !verify || bank >= 4 || (set != 0 && set != 2)) return -EINVAL;
     if(owner->state) return -EBUSY;
-    field_t *s = allocate_fields(DOTR_MAP_COUNT, bank, medium, verify);
+    field_t *s = allocate_fields(set ? DOTR_MAP_COUNT : DOTR_LATE_STONE_COUNT, bank, medium, verify);
     if(!s) return -ENOMEM;
     s->first_slot = DOTR_MAP_FIRST;
+    s->plan_base = set ? DOTR_MAP_PLAN_FIRST : DOTR_STONE_PLAN_FIRST;
     s->banks = 1;
-    int rc = dotr_szmodel_map_reserve(s);
+    int rc = dotr_szmodel_event_reserve(s, set);
     if(rc) {
         free(s);
         return rc;
@@ -234,7 +242,7 @@ static int bind_model(field_t *s, const battle_plan_t *p) {
 static int progress(field_t *s) {
     unsigned index = s->model ? stages[s->stage].first+s->model-1 : 0;
 #ifdef DOTR_MAP_PLAN_FIRST
-    if(s->first_slot == DOTR_MAP_FIRST) index = DOTR_MAP_PLAN_FIRST+s->model;
+    if(s->first_slot == DOTR_MAP_FIRST) index = s->plan_base+s->model;
 #endif
     const battle_plan_t *p = plans+index;
     for(; s->texture < p->textures; ++s->texture) {
@@ -273,10 +281,10 @@ int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium) {
 #ifdef DOTR_MAP_PLAN_FIRST
 static int publish_map(field_t *s) {
     dotr_battle_slot_t slots[DOTR_MAP_COUNT];
-    for(unsigned j=0; j<COUNT(slots); ++j) {
+    for(unsigned j=0; j<s->count; ++j) {
         const dotr_practice_model_asset_t *asset = &s->models[j].asset;
         if(asset->slot != DOTR_MAP_FIRST+j) return -ESTALE;
-        slots[j] = (dotr_battle_slot_t){asset->root, plans[DOTR_MAP_PLAN_FIRST+j].number,
+        slots[j] = (dotr_battle_slot_t){asset->root, plans[s->plan_base+j].number,
                                         asset->node_count, asset->motion[0].frames};
     }
     int rc = dotr_szmodel_map_publish(s, slots);
@@ -293,14 +301,14 @@ int dotr_map_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium, uint32
     if(rc) return rc;
     if(s->first_slot != DOTR_MAP_FIRST || !s->published) return -ESTALE;
     if(owner->serial == UINT32_MAX) return -EOVERFLOW;
-    for(unsigned j=0; j<DOTR_MAP_COUNT; ++j)
-        if(SzModel_GetModelNo(DOTR_MAP_FIRST+j) != plans[DOTR_MAP_PLAN_FIRST+j].number)
+    for(unsigned j=0; j<s->count; ++j)
+        if(SzModel_GetModelNo(DOTR_MAP_FIRST+j) != plans[s->plan_base+j].number)
             return -ESTALE;
     for(unsigned i=0; i<COUNT(s->leases); ++i) {
         if(s->leases[i]) continue;
         *lease = s->leases[i] = ++owner->serial;
         *scene = (dotr_scene_models_t){0};
-        for(unsigned j=0; j<DOTR_MAP_COUNT; ++j)
+        for(unsigned j=0; j<s->count; ++j)
             scene->slots[DOTR_MAP_FIRST+j] = &s->models[j].draw;
         return 0;
     }

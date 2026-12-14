@@ -1,6 +1,7 @@
 /* Real map and leader ownership, controlled data and PVR endpoints. */
 #include "campaign_map_world.h"
 #include "campaign_map_fade.h"
+#include "campaign_cloud.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -224,10 +225,27 @@ int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *s) {
     return 0;
 }
 
-int dotr_map_fields_begin(dotr_battle_fields_t *o,unsigned bank,uint32_t medium,dotr_model_verify_t hash) {
+static unsigned field_set, drain_wait;
+int dotr_map_present_drain(uint32_t medium) {
+    CHECK(medium==8);
+    return drain_wait ? -EAGAIN : 0;
+}
+bool dotr_campaign_map_cloud(dotr_campaign_cloud_t *out) { (void)out; return false; }
+int dotr_campaign_cloud_append(const dotr_campaign_cloud_t *c,dotr_field_packet_buffer_t *f) {
+    (void)c; (void)f; return -EIO;
+}
+int dotr_scene_capture_late_stones(dotr_scene_model_frame_t *f,const dotr_scene_models_t *m) {
+    CHECK(f && m->work==&work && held && !field_set);
+    return 0;
+}
+int dotr_campaign_fields_begin(dotr_battle_fields_t *o,unsigned set,unsigned bank,uint32_t medium,dotr_model_verify_t hash) {
     CHECK(!o->state && bank==2 && medium==8 && hash==verify);
+    field_set=set;
     if(!reserve) o->state=(void *)o;
     return reserve;
+}
+int dotr_map_fields_begin(dotr_battle_fields_t *o,unsigned bank,uint32_t medium,dotr_model_verify_t hash) {
+    return dotr_campaign_fields_begin(o,2,bank,medium,hash);
 }
 int dotr_battle_fields_poll(dotr_battle_fields_t *o,uint32_t medium) {
     CHECK(o->state && medium==8 && published);
@@ -451,6 +469,15 @@ int main(void) {
     CHECK(after==1);
     CHECK(!dotr_campaign_map_retire(&f) && !held);
     crop_checks(&f);
+    drain_wait=1;
+    CHECK(!dotr_campaign_map_select(0) && dotr_campaign_map_step()==-EAGAIN && field_set==2);
+    drain_wait=0;
+    CHECK(!dotr_campaign_map_step() && field_set==0 && published);
+    CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui) && f.stones);
+    CHECK(!dotr_campaign_map_finish(&f,NULL) && f.complete);
+    CHECK(!dotr_campaign_map_select(2) && dotr_campaign_map_step()==-EAGAIN && held);
+    CHECK(!dotr_campaign_map_retire(&f));
+    CHECK(!dotr_campaign_map_step() && field_set==2 && published && uploads==1);
     CHECK(!dotr_practice_actor_game_claim(31,5,737,671));
     actor_ready=0;
     CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui) && !opponent);

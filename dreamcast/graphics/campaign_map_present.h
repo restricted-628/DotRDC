@@ -39,4 +39,5 @@ typedef struct {
  * Keep the workspace live through display close/switch. The ordered layers
  * may use PAL4 37..47; the field and HUD own the other banks. */
 int dotr_map_present_enter(const dotr_map_presenter_t *presenter);
+int dotr_map_present_drain(uint32_t medium);
 #endif

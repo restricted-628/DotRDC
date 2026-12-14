@@ -22,6 +22,7 @@ int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context);
 typedef int (*dotr_campaign_map_draw_t)(void *context, unsigned slot,
                                         const float position[3], const int rotation[3]);
 int dotr_campaign_capture_map(dotr_campaign_map_draw_t draw, void *context);
+bool dotr_campaign_map_cloud(dotr_campaign_cloud_t *cloud);
 
 /* The first event holds the opaque cloud curtain during narration. */
 bool dotr_campaign_opening_cloud_holds(void);

@@ -72,7 +72,10 @@ Stage the generated `files/UI/BATPAL.PVR` alongside `MODEL.AFS`. Stages 0
 and 3 each share one palette between two small surfaces. The cooker checks
 every remapped ARGB8888 value, preserving twiddled order and alpha. This
 44 KiB loose file supplies four direct-to-VRAM index ranges and two palette
-sectors. No field needs more than two of the four PAL8 banks. See the
+sectors. With `--campaign-map-models` the same file grows to 108 KiB:
+the second late Stonehenge shadow mask uses two more 32 KiB ranges,
+indexed against the first mask's palette. Use the file from the same
+build as the generated headers. No field needs more than two of the four PAL8 banks. See the
 [battle renderer](../graphics/battle_sea.md) for frame ownership.
 
 That is eleven staged AFS archives, not seventeen converted MRG families:

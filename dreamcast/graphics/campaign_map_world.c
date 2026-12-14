@@ -1,5 +1,7 @@
 #include "campaign_map_world.h"
 #include "campaign_map_fade.h"
+#include "campaign_map_present.h"
+#include "campaign_cloud.h"
 #include "card_frame.h"
 #include <errno.h>
 
@@ -9,6 +11,8 @@ static struct {
     _Alignas(32) pvr_poly_hdr_t vmu_header;
     uint32_t medium;
     unsigned bank;
+    unsigned set, next;
+    enum { IDLE, DRAIN, RETIRE, LOAD } transition;
     dotr_model_verify_t verify;
     int failure;
     bool requested, ready, closing;
@@ -40,12 +44,58 @@ int dotr_campaign_map_request(void) {
     /* Claim even a failed request. Never retry it as an ordinary merge. */
     if(map.requested || map.closing) map.failure = -EBUSY;
     map.requested = true;
+    map.set = 2;
     if(!map.failure && !dotr_practice_actor_game_owns(30)) map.failure = -ENODATA;
     if(!map.failure) {
         int rc = dotr_map_fields_begin(&fields, map.bank, map.medium, map.verify);
         if(rc != -EAGAIN) map.failure = rc;
     }
     return 1;
+}
+
+int dotr_campaign_map_select(unsigned set) {
+    if(set != 0 && set != 2) return -EINVAL;
+    if(!map.medium || map.closing) return -ENODEV;
+    if(map.failure) return map.failure;
+    if(map.transition != IDLE) return -EBUSY;
+    if(!map.requested) {
+        /* Direct late-story entries use the ordinary phase-3 barrier.
+         * Unlike the map they do not book a player or rival. */
+        if(set != 0) return -EINVAL;
+        map.set = set;
+        map.requested = true;
+        return 0;
+    }
+    if(!map.ready) return -EBUSY;
+    if(map.set == set) return 0;
+    if(set == 2 && !dotr_practice_actor_game_owns(30)) return -ENODATA;
+    map.next = set;
+    map.transition = DRAIN;
+    return 0;
+}
+
+int dotr_campaign_map_step(void) {
+    if(map.transition == IDLE) return 0;
+    if(map.failure) return map.failure;
+    int rc = 0;
+    if(map.transition == DRAIN) {
+        rc = dotr_map_present_drain(map.medium);
+        if(!rc) map.transition = RETIRE;
+    }
+    if(!rc && map.transition == RETIRE) {
+        /* Slots 30/31 and HUD survive. Only one event group can own
+         * 34..73, and its sampled surfaces must retire before reuse. */
+        rc = dotr_battle_fields_close(&fields);
+        if(!rc) {
+            map.ready = false;
+            map.set = map.next;
+            map.transition = LOAD;
+        }
+    }
+    if(!rc) rc = dotr_campaign_map_poll();
+    if(!rc) map.transition = IDLE;
+    else if(rc != -EAGAIN) map.failure = rc;
+    return rc;
 }
 
 int dotr_campaign_map_poll(void) {
@@ -55,10 +105,10 @@ int dotr_campaign_map_poll(void) {
     if(map.ready) return 0;
     int rc = 0;
     if(!fields.state)
-        rc = dotr_map_fields_begin(&fields, map.bank, map.medium, map.verify);
+        rc = dotr_campaign_fields_begin(&fields, map.set, map.bank, map.medium, map.verify);
     /* Keep one reader in flight. Publish the field only after the leader
      * has its real bounds, texture bindings and motion clocks. */
-    if(!rc) rc = dotr_practice_actor_game_poll(map.medium);
+    if(!rc && map.set == 2) rc = dotr_practice_actor_game_poll(map.medium);
     if(!rc) rc = dotr_battle_fields_poll(&fields, map.medium);
     if(!rc && !map.vmu.vram) rc = dotr_vmu_sprite_load(&map.vmu, &map.vmu_header);
     if(!rc) rc = dotr_battle_fields_publish(&fields, map.medium);
@@ -79,13 +129,22 @@ int dotr_campaign_map_close(void) {
     return rc;
 }
 
+static int after_scene(dotr_campaign_map_frame_t *frame, const dotr_campaign_map_ui_t *ui) {
+    /* Capture the authored cloud tick once, but append after any deferred
+     * leader composite so a crop cannot absorb the full-screen curtain. */
+    frame->has_cloud = dotr_campaign_map_cloud(&frame->cloud);
+    int rc = dotr_campaign_map_after(ui);
+    if(rc) return frame->failure = rc == -EAGAIN ? -EBUSY : rc;
+    return 0;
+}
+
 int dotr_campaign_map_capture(dotr_campaign_map_frame_t *frame, uint32_t medium,
     dotr_practice_model_work_t *work, const dotr_field_packet_buffer_t coverage[2],
     void *color, size_t capacity, const dotr_campaign_map_ui_t *ui) {
     if(!frame || !work || !coverage || !ui) return -EINVAL;
     if(frame->lease || frame->failure || frame->leader.captured) return -EBUSY;
     if(map.failure) return map.failure;
-    if(!map.ready || map.closing || medium != map.medium) return -ESTALE;
+    if(!map.ready || map.transition != IDLE || map.closing || medium != map.medium) return -ESTALE;
     /* A pending opponent never stalls the map. Continue to replace old
      * display banks so the previous opponent's leases can actually drain. */
     int service = dotr_practice_actor_game_service(medium);
@@ -93,11 +152,17 @@ int dotr_campaign_map_capture(dotr_campaign_map_frame_t *frame, uint32_t medium,
     dotr_practice_actor_slot_t *actors[DOTR_PRACTICE_ACTOR_COUNT] = {
         dotr_practice_actor_game_draw_slot(30)
     };
-    if(!actors[0]) return -ENODATA;
+    if(map.set == 2 && !actors[0]) return -ENODATA;
     dotr_scene_models_t models;
     int rc = dotr_map_fields_acquire(&fields, medium, &frame->lease, &models);
     if(rc) return rc;
     models.work = work;
+    if(map.set == 0) {
+        rc = dotr_scene_capture_late_stones(&frame->scene, &models);
+        if(rc) return frame->failure = rc;
+        frame->stones = true;
+        return after_scene(frame, ui);
+    }
     dotr_practice_draw_view_t view;
     rc = dotr_scene_capture_map_view(&frame->scene, &models, &view);
     if(rc) return frame->failure = rc;
@@ -120,10 +185,7 @@ int dotr_campaign_map_capture(dotr_campaign_map_frame_t *frame, uint32_t medium,
         rc = dotr_campaign_tint_prepare_leader(&frame->fade, frame->leader.layer, color, capacity);
         if(rc < 0) return frame->failure = rc;
     }
-    rc = dotr_campaign_map_after(ui);
-    /* A partly advanced game frame cannot be retried as media I/O. */
-    if(rc) return frame->failure = rc == -EAGAIN ? -EBUSY : rc;
-    return 0;
+    return after_scene(frame, ui);
 }
 
 int dotr_campaign_map_activate(const dotr_campaign_map_frame_t *frame) {
@@ -137,14 +199,16 @@ int dotr_campaign_map_finish(dotr_campaign_map_frame_t *frame, const pvr_render_
     if(!frame || !frame->lease) return -EINVAL;
     if(frame->failure) return frame->failure;
     if(frame->complete) return 0;
-    int rc;
+    int rc = 0;
     if(frame->leader.mixed_fade) {
         rc = dotr_campaign_crop_finish(frame, &fields, previous);
-    } else {
+    } else if(!frame->stones) {
         rc = dotr_practice_tint_render(&frame->fade, previous);
         if(!rc) rc = dotr_practice_tint_append(&frame->fade, &frame->scene.ordered);
     }
     if(rc == -EAGAIN) return rc;
+    if(!rc && frame->has_cloud)
+        rc = dotr_campaign_cloud_append(&frame->cloud, &frame->scene.ordered);
     if(rc) return frame->failure = rc;
     frame->complete = true;
     return 0;

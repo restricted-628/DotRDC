@@ -45,6 +45,7 @@
 #include "model_trail_capture.inc"
 static u32 order_hints[(0x54 + 31) / 32];
 static const void *map_owner;
+static unsigned map_set;
 static int map_owns(int slot) {
     return map_owner && (unsigned)slot - DOTR_MAP_FIRST < 40;
 }
@@ -1292,7 +1293,11 @@ enum { OPENING_STONE_FIRST = DOTR_MAP_FIRST, OPENING_EVENT_SLOTS = 40 };
 static unsigned opening_stones;
 
 int dotr_szmodel_map_reserve(const void *owner) {
-    if (!owner)
+    return dotr_szmodel_event_reserve(owner, 2);
+}
+
+int dotr_szmodel_event_reserve(const void *owner, unsigned set) {
+    if (!owner || (set != 0 && set != 2))
         return -EINVAL;
     if (map_owner || viewer_claim || opening_stones || battle_owner || board_reserved || board_live)
         return -EBUSY;
@@ -1312,11 +1317,12 @@ int dotr_szmodel_map_reserve(const void *owner) {
             return -EBUSY;
 #endif
     }
-    int rc = load_model_merge(3, 2, 1, reserve_practice_merge, NULL);
+    int rc = load_model_merge(3, set, 1, reserve_practice_merge, NULL);
     if (rc)
         return rc < 0 ? rc : -EIO;
     for (int i = DOTR_MAP_FIRST; i < DOTR_MAP_FIRST + OPENING_EVENT_SLOTS; ++i)
         ((Flags_001E7E70 *)&modelSlots[i]->lv[0x2C])->pending = 0;
+    map_set = set;
     map_owner = owner;
     return 0;
 }
@@ -1324,20 +1330,24 @@ int dotr_szmodel_map_reserve(const void *owner) {
 int dotr_szmodel_map_publish(const void *owner, const dotr_battle_slot_t slots[DOTR_MAP_COUNT]) {
     if (!slots || !owner || owner != map_owner)
         return -ESTALE;
+    const unsigned count = map_set ? DOTR_MAP_COUNT : DOTR_LATE_STONE_COUNT;
+    const unsigned first = map_set ? 200 : 0;
     for (unsigned i = 0; i < OPENING_EVENT_SLOTS; ++i) {
         const struct DotrModelLoadObject *obj = (const void *)modelSlots[DOTR_MAP_FIRST+i];
         if (!obj || obj->base || obj->loading || obj->index >= 0 || obj->kind != 7 ||
-            obj->id != (i < DOTR_MAP_COUNT ? 200+i : 999))
+            obj->id != (i < count ? first+i : 999))
             return -ESTALE;
-        if (i >= DOTR_MAP_COUNT)
+        if (i >= count)
             continue;
         const dotr_battle_slot_t *s = slots+i;
-        unsigned frames = i == 6 ? 301 : i == 7 ? 601 : 0;
-        if (s->number != 200+i || !s->root || !(s->root->radius > 0.0f) ||
-            s->frames != frames || s->nodes != (frames ? 3u : 1u))
+        unsigned frames = map_set ? (i == 6 ? 301 : i == 7 ? 601 : 0)
+                                  : (i == 3 ? 501 : i == 4 ? 100 : 0);
+        unsigned nodes = map_set ? (frames ? 3u : 1u) : (i == 3 ? 2u : 1u);
+        if (s->number != first+i || !s->root || !(s->root->radius > 0.0f) ||
+            s->frames != frames || s->nodes != nodes)
             return -EBADMSG;
     }
-    for (unsigned i = 0; i < DOTR_MAP_COUNT; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         int slot = DOTR_MAP_FIRST+i;
         const dotr_battle_slot_t *s = slots+i;
         struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
@@ -1356,7 +1366,8 @@ int dotr_szmodel_map_publish(const void *owner, const dotr_battle_slot_t slots[D
 int dotr_szmodel_map_retire(const void *owner) {
     if (!owner || owner != map_owner)
         return -ESTALE;
-    for (int i = DOTR_MAP_FIRST; i < DOTR_MAP_FIRST + DOTR_MAP_COUNT; ++i) {
+    const int count = map_set ? DOTR_MAP_COUNT : DOTR_LATE_STONE_COUNT;
+    for (int i = DOTR_MAP_FIRST; i < DOTR_MAP_FIRST + count; ++i) {
         struct DotrModelLoadObject *obj = (void *)modelSlots[i];
         SzModel_SetDrawFlag(i, 0);
         obj->index = -1;

@@ -200,6 +200,13 @@ static void map_bookings(void) {
     check(!dotr_szmodel_map_retire(slots));
     for(int i=34;i<74;++i)
         check(!SzModel_IsModelStandby(i) && SzModel_GetModelNo(i)==999);
+    check(dotr_szmodel_event_reserve(slots,1)==-EINVAL);
+    check(!dotr_szmodel_event_reserve(slots,0) && SzModel_GetModelNo(30)==60);
+    for(unsigned i=0;i<DOTR_LATE_STONE_COUNT;++i)
+        slots[i]=(dotr_battle_slot_t){&root,i,i==3?2:1,i==3?501:i==4?100:0};
+    check(!dotr_szmodel_map_publish(slots,slots));
+    check(SzModel_GetAnimFrameMax(37,0)==500 && SzModel_GetAnimFrameMax(38,0)==99);
+    check(!dotr_szmodel_map_retire(slots));
     check(SzModel_Preset(30,-1,999));
     merge_test=0;
 }

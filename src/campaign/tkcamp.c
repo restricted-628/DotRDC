@@ -144,6 +144,7 @@ static void load_direct_stones(int entry) {
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
 int dotr_map_entry_selected(int menu) {
+    if(menu==20 || menu==30) return 1;
     const struct DotrCampEntryBoard *b=&D_00299E10_b;
     if(menu!=1 && menu!=2 && (menu<4 || menu>7)) return 0;
     return (b->done0 && b->done1) || (!practiceDuelEnd && b->started);
@@ -184,8 +185,13 @@ static void load_campaign_map(void) {
     if (!dotr_campaign_map_request())
         SzModel_LoadMerge(3, 2, 0);
 }
+static void select_campaign_field(unsigned set) {
+    if(dotr_campaign_map_select(set))
+        dotr_native_unsupported("campaign group 3 selection");
+}
 #else
 #define load_campaign_map() SzModel_LoadMerge(3, 2, 0)
+#define select_campaign_field(set) func_001E7F70(3, set, 0)
 #endif
 
 /* Starts the campaign map (`mode` says from where): loads its models, places the castles, the leaders and the
@@ -281,7 +287,11 @@ void TkCamp_Init(int mode)
     defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
             /* The resumed stone scene hides slot 30. The deck choice
              * books its selected leader at the original later caller. */
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+            if (!dotr_campaign_opening_mode_selected())
+#else
             if (!practiceDuelEnd || campaignWork.unk018C || !dotr_campaign_opening_mode_selected())
+#endif
 #endif
                 SzModel_Load(30, -1, SzDuel_New2Xax(leader), 1);
         }
@@ -402,8 +412,12 @@ void TkCamp_Init(int mode)
             SzView_SetCamera(0, (void *)&campaignWork.cameraEye[0], (void *)&campaignWork.cameraTarget[0]);
             func_00217980_b(4, 0);
         } else {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+            load_opening_stones();
+#else
             SzModel_LoadMerge(3, 4, 0);
             SzText_LoadMerge(10, 0);
+#endif
             if (board->done0 != 0) {
                 board->side = 1;
                 board->done0 = 1;
@@ -444,7 +458,11 @@ void TkCamp_Init(int mode)
         func_00217980_b(24, 1);
         break;
     case 20:
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+        select_campaign_field(0);
+#else
         SzModel_LoadMerge(3, 0, 0);
+#endif
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;
@@ -457,7 +475,11 @@ void TkCamp_Init(int mode)
         func_00217980_b(34, 1);
         break;
     case 30:
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
+        select_campaign_field(0);
+#else
         SzModel_LoadMerge(3, 0, 0);
+#endif
         DOTR_CAMP_ENTRY_MODULES();
         board->side = 0;
         board->done0 = 0;
@@ -2615,7 +2637,7 @@ dflt_3:
             goto end_0021E330;
         case 1:                                     /* switch 24 */
             if (campaignWork.cinemaState == 2) {
-                func_001E7F70(3, 0, 0);
+                select_campaign_field(0);
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
                 goto end_0021E330;
             }
@@ -2773,7 +2795,7 @@ dflt_3:
             break;
         case 8:                                     /* switch 25 */
             if (campaignWork.cinemaState == 2) {
-                func_001E7F70(3, 2, 0);
+                select_campaign_field(2);
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
                 goto end_0021E330;
             }
@@ -2838,7 +2860,7 @@ dflt_3:
             goto end_0021E330;
         case 1:                                     /* switch 26 */
             if (campaignWork.cinemaState == 2) {
-                func_001E7F70(3, 0, 0);
+                select_campaign_field(0);
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
                 goto end_0021E330;
             }
@@ -3269,7 +3291,7 @@ block_534:
             campaignWork.eventWindowState = 0;
             campaignWork.eventWindowOpen = 0;
             func_00217980(0x24, 1);
-            func_001E7F70(3, 0, 0);
+            select_campaign_field(0);
             campaignWork.unk547F = 0;
             campaignWork.unk5480 = 0;
             campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
@@ -3412,7 +3434,7 @@ block_534:
             break;
         case 8:                                     /* switch 33 */
             if (campaignWork.cinemaState == 2) {
-                func_001E7F70(3, 2, 0);
+                select_campaign_field(2);
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
                 goto end_0021E330;
             }
@@ -3470,7 +3492,7 @@ block_534:
             goto end_0021E330;
         case 1:                                     /* switch 34 */
             if (campaignWork.cinemaState == 2) {
-                func_001E7F70(3, 0, 0);
+                select_campaign_field(0);
                 campaignWork.eventStep = (s16) (campaignWork.eventStep + 1);
                 goto end_0021E330;
             }
@@ -5543,6 +5565,18 @@ void *Taku_Camp_Clouds(void *packetIn) {
     return packetIn;
 }
 #endif
+
+bool dotr_campaign_map_cloud(dotr_campaign_cloud_t *cloud) {
+    if(campaignMoveDone || D_00299E10_b.ticks < 0x2710) return false;
+    Packet_00226120 packet;
+    bool draw = campaign_cloud_quad(&packet);
+    if(draw) {
+        __builtin_memcpy(cloud->rgba, &packet.r0, sizeof(cloud->rgba));
+        cloud->depth = 0xFFFFF8 + packet.depth;
+    }
+    Taku_Coord_Set(&campaignCoord);
+    return draw;
+}
 
 bool dotr_campaign_opening_cloud_holds(void) {
     /* These two cloud states keep full opacity when sampled by

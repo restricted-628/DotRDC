@@ -190,8 +190,8 @@ static void scripts(void) {
     __builtin_memset(w,0,sizeof *w);
     __builtin_memset(save,0,332);
     save[0x3c]=1;
-    for(int n=0;n<12;++n)
-        CHECK(dotr_map_entry_selected(n)==(n==1 || n==2 || (n>=4 && n<=7)));
+    for(int n=0;n<=60;++n)
+        CHECK(dotr_map_entry_selected(n)==(n==1 || n==2 || (n>=4 && n<=7) || n==20 || n==30));
     practiceDuelEnd=1;
     CHECK(!dotr_map_entry_selected(1));
     save[1]=save[2]=1;

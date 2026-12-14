@@ -49,16 +49,19 @@ int dotr_szmodel_retire_battle(const void *owner) {
 }
 static const void *map_owner;
 static int stale;
-int dotr_szmodel_map_reserve(const void *owner) {
+static unsigned field_set;
+int dotr_szmodel_event_reserve(const void *owner, unsigned set) {
     CHECK(owner && !map_owner && !publisher);
+    CHECK(set==0 || set==2);
+    field_set=set;
     map_owner=owner;
     return 0;
 }
 int dotr_szmodel_map_publish(const void *owner,const dotr_battle_slot_t slots[DOTR_MAP_COUNT]) {
     CHECK(map_owner==owner && !publisher && !outstanding && !callback);
-    for(unsigned i=0;i<DOTR_MAP_COUNT;++i) {
-        CHECK(slots[i].number==200+i && slots[i].root && slots[i].root->radius>0);
-        CHECK(slots[i].frames==(i==6?301:i==7?601:0));
+    for(unsigned i=0;i<(field_set?DOTR_MAP_COUNT:DOTR_LATE_STONE_COUNT);++i) {
+        CHECK(slots[i].number==field_set*100+i && slots[i].root && slots[i].root->radius>0);
+        CHECK(slots[i].frames==(field_set?(i==6?301:i==7?601:0):(i==3?501:i==4?100:0)));
     }
     publisher=owner;
     return 0;
@@ -69,7 +72,7 @@ int dotr_szmodel_map_retire(const void *owner) {
     return 0;
 }
 int16_t SzModel_GetModelNo(int slot) {
-    if(map_owner) return 200+slot-DOTR_MAP_FIRST+(slot==stale);
+    if(map_owner) return field_set*100+slot-DOTR_MAP_FIRST+(slot==stale);
     return view.numbers[slot-7];
 }
 #include "battle_sea.inc"
@@ -104,7 +107,7 @@ pvr_ptr_t pvr_mem_malloc(size_t bytes) {
     pvr_ptr_t p=(pvr_ptr_t)(0xa4100000u+vram);
     vram+=bytes;
     ++allocated;
-    CHECK(vram<=950272);
+    CHECK(vram<=(map_owner && !field_set ? 1114112 : 950272));
     return p;
 }
 void pvr_mem_free(pvr_ptr_t p) {
@@ -132,7 +135,7 @@ int dotr_disc_read_prefix(const char *path,unsigned bytes,void *p,unsigned n) {
 int dotr_file_read_exact_sectors(const char *path,unsigned size,unsigned off,void *dst,
         unsigned bytes,dotr_file_exact_complete_t cb,void *ctx,uint32_t *ticket) {
     bool pack=!strcmp(path,"UI/BATPAL.PVR");
-    CHECK(!callback && !outstanding && (pack ? size==45056 : !strcmp(path,"DATA/MODEL.AFS") && size==21313536));
+    CHECK(!callback && !outstanding && (pack ? size==110592 : !strcmp(path,"DATA/MODEL.AFS") && size==21313536));
     CHECK(bytes<=32768 && off+bytes<=size);
     memcpy(dst,(pack?arena_pack:samples)+off,bytes);
     callback=cb; context=ctx; pending=bytes; *ticket=1;
@@ -146,7 +149,7 @@ int dotr_file_cancel_exact(uint32_t ticket) {
 int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t size,size_t off,
                                void *dst,size_t bytes,size_t capacity) {
     bool pack=!strcmp(path,"/cd/UI/BATPAL.PVR");
-    CHECK(!callback && !outstanding && (pack ? size==45056 : !strcmp(path,"/cd/DATA/MODEL.AFS") && size==21313536));
+    CHECK(!callback && !outstanding && (pack ? size==110592 : !strcmp(path,"/cd/DATA/MODEL.AFS") && size==21313536));
     CHECK(bytes<=32768 && bytes<=capacity && off+bytes<=size && !((uintptr_t)dst&31u));
     *r=(dotr_vram_read_t){.request=dst,.destination=(void *)((pack?arena_pack:samples)+off),.bytes=bytes};
     ++outstanding;
@@ -179,6 +182,27 @@ static void check_map(dotr_battle_fields_t *owner) {
     hold=1;
     CHECK(dotr_battle_fields_close(owner)==-EAGAIN && map_owner && !publisher);
     hold=0;
+    CHECK(!dotr_battle_fields_close(owner) && !map_owner && !allocated && !live);
+    CHECK(!dotr_campaign_fields_begin(owner,0,2,7,verify));
+    for(unsigned i=0;i<3000;++i) {
+        status=dotr_battle_fields_poll(owner,7);
+        if(callback) {
+            dotr_file_exact_complete_t cb=callback;
+            callback=NULL;
+            cb(context,1,pending);
+        }
+        if(status!=-EAGAIN) break;
+    }
+    CHECK(!status && vram==1114112 && allocated==11);
+    if(status) return;
+    CHECK(!dotr_battle_fields_publish(owner,7));
+    CHECK(!dotr_map_fields_acquire(owner,7,loans,&scene));
+    for(int i=34;i<74;++i) CHECK((scene.slots[i]!=NULL)==(i<44));
+    colors=0;
+    CHECK(!dotr_battle_fields_activate(owner,loans[0]) && colors==1);
+    CHECK(dotr_battle_fields_close(owner)==-EAGAIN);
+    CHECK(!dotr_battle_fields_release(owner,loans[0]));
+    loans[0]=0;
     CHECK(!dotr_battle_fields_close(owner) && !map_owner && !allocated && !live);
     CHECK(!dotr_map_fields_begin(owner,2,7,verify));
     CHECK(dotr_map_fields_acquire(owner,7,loans,&scene)==-EAGAIN);

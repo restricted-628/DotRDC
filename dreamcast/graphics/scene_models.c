@@ -78,6 +78,10 @@ static int emit(scene_capture_t *scene,unsigned slot,const float *position,
     return dotr_scene_append_prepared(&scene->frame,state,&scene->view,work,position,rotation,16.0f);
 }
 
+static int stone_model(void *arg,unsigned slot,const int rotation[3]) {
+    return emit(arg,slot,NULL,rotation,NULL,false);
+}
+
 static int map_model(void *arg,unsigned slot,const float *position,const int *rotation) {
     /* Consecutive markers borrow the same pose, material and lighting. */
     return emit(arg,slot,position,rotation,NULL,true);
@@ -115,6 +119,14 @@ static int begin(scene_capture_t *scene,dotr_scene_model_frame_t *frame,
     scene->frame=*frame;
     scene->cached=NULL;
     return dotr_practice_draw_capture_view(&scene->view);
+}
+
+int dotr_scene_capture_late_stones(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models) {
+    scene_capture_t scene;
+    int rc=begin(&scene,frame,models);
+    if(!rc) rc=dotr_campaign_capture_stone(stone_model,&scene);
+    if(!rc) *frame=scene.frame;
+    return rc;
 }
 
 int dotr_scene_capture_map_view(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models,

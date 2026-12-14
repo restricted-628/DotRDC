@@ -25,6 +25,8 @@ int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium);
  * captures the leader after the map has updated its game transform. */
 int dotr_map_fields_begin(dotr_battle_fields_t *owner, unsigned bank, uint32_t medium,
                           dotr_model_verify_t verify);
+int dotr_campaign_fields_begin(dotr_battle_fields_t *owner, unsigned set, unsigned bank,
+                               uint32_t medium, dotr_model_verify_t verify);
 int dotr_map_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium, uint32_t *lease,
                             dotr_scene_models_t *scene);
 /* Once ready, publish on the game thread before SzBattle_Init. A successful

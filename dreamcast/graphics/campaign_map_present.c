@@ -255,6 +255,14 @@ static const dotr_native_world_renderer_t renderer = {
     .tile_major = true, .vertex_buffer_bytes = MAP_TA_BYTES
 };
 
+int dotr_map_present_drain(uint32_t medium) {
+    if(!room || room->closing || room->pending) return -EBUSY;
+    if(room->fault) return room->fault;
+    if(room->medium != medium || room->host.medium() != medium) return -ESTALE;
+    int rc = dotr_native_world_drain(&renderer);
+    return rc ? rc : room->fault;
+}
+
 static bool valid_scratch(const dotr_practice_frame_buffers_t *s) {
     const dotr_practice_frame_buffer_t ranges[] = {
         s->lists[DOTR_WORLD_OPAQUE], s->lists[DOTR_WORLD_SORTED_WORLD],

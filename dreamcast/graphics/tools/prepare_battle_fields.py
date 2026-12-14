@@ -1,4 +1,4 @@
-"""Bind battle groups 1/2 and optionally campaign group 3/2 to Compact MODEL.AFS."""
+"""Bind battle groups 1/2 and optionally campaign sets 3/0 and 3/2 to Compact MODEL.AFS."""
 import argparse
 from pathlib import Path
 import struct
@@ -39,11 +39,13 @@ def generate(disc, package, output, campaign_map=False):
 
     ranges, bodies, images, plans, spheres = [], {}, {}, [], []
     groups = [[] for _ in range(11)]
-    map_models = []
+    map_models, stones = [], []
     if campaign_map:
         base, = struct.unpack("<H", read(0x292ba4+8*3, 2))
+        stone_numbers = struct.unpack("<40h", read(0x2cebbc+0xfc, 80))
         map_numbers = struct.unpack("<40h", read(0x2cebbc+0xfc+80*2, 80))
         if (base+2 != 35 or limits[7] != 999 or
+                stone_numbers != (*range(10), *((999,)*30)) or
                 map_numbers != (*range(200, 232), *((999,)*8))):
             raise ValueError("unexpected campaign map bookings")
     indexed = {}
@@ -94,11 +96,12 @@ def generate(disc, package, output, campaign_map=False):
     with TemporaryDirectory() as tmp:
         pool = Payloads(Path(tmp))
         for ordinal, i, slot, _, data in original_members(read, source):
-            is_map = campaign_map and ordinal == 35
+            is_map = campaign_map and ordinal in (33, 35)
+            stone = ordinal == 33
             if not is_map and not 22 <= ordinal <= 32:
                 continue
-            group = map_models if is_map else groups[ordinal-22]
-            number = map_numbers[i] if is_map else numbers[ordinal-22][i]
+            group = stones if stone else map_models if is_map else groups[ordinal-22]
+            number = stone_numbers[i] if stone else map_numbers[i] if is_map else numbers[ordinal-22][i]
             if number >= (limits[7] if is_map else limits[2] if ordinal == 22 else limits[3]):
                 if (ordinal, slot) != (26, 19):
                     raise ValueError("unexpected ignored body")
@@ -126,7 +129,9 @@ def generate(disc, package, output, campaign_map=False):
             else:
                 ids.append(65535)
             textures = [image_id(t) for t in m["surfaces"]]
-            if is_map and frames != {40:301, 41:601}.get(slot, 0):
+            if stone and (len(bounds), frames) != {37:(2,501), 38:(1,100)}.get(slot, (1,0)):
+                raise ValueError("unexpected late stone motion")
+            if ordinal == 35 and frames != {40:301, 41:601}.get(slot, 0):
                 raise ValueError("unexpected campaign map motion")
             if (not textures and not (is_map and slot == 65)) or len(textures) > 14 or any(
                     t["texture"] != j for j,t in enumerate(m["surfaces"])):
@@ -135,7 +140,8 @@ def generate(disc, package, output, campaign_map=False):
             plans.append(array([array(ids), array(textures or [0]), len(textures), len(spheres),
                                 len(bounds), channels, frames, m["strips"], number, skeleton.factor.hex()+"f"]))
             spheres.extend(bounds)
-    if (len(groups[0]) != 1 or not all(groups) or len(plans)-len(map_models) != 75 or
+    if (len(groups[0]) != 1 or not all(groups) or len(plans)-len(map_models)-len(stones) != 75 or
+            len(stones) != (10 if campaign_map else 0) or
             len(map_models) != (32 if campaign_map else 0) or len(images) > 255):
         raise ValueError("incomplete stage catalogue")
     # Leave banks 0/1 with the board actors. Re-index the two smallest
@@ -190,6 +196,25 @@ def generate(disc, package, output, campaign_map=False):
               sum(records[i][6] for i in used), "VRAM bytes including sector tails")
     if len(pack) != 45056 or len(replaced) != 4:
         raise ValueError("unexpected battle palette pack")
+    if campaign_map:
+        # Slot 40's two alpha masks have the same 16 colors at different
+        # indices. Keep the first in MODEL.AFS and re-index only the second
+        # so both fit bank 3 alongside the map HUD. No run-time conversion.
+        stone_ids = {i for model in stones for i in model}
+        masks = stone_ids & indexed.keys()
+        if (len(masks) != 2 or masks != set(stones[6]) or stone_ids & replaced or
+                any(masks.intersection(m) for m in map_models + sum(groups, []))):
+            raise ValueError("unexpected late stone palette ownership")
+        first, second = stones[6]
+        colors = {word:i for i,word in enumerate(indexed[first][1])}
+        pixels, palette = indexed[second]
+        remapped = bytes(colors[palette[p]] for p in pixels)
+        if len(remapped) != 65536 or any(indexed[first][1][q] != palette[p]
+                                         for p,q in zip(pixels, remapped)):
+            raise ValueError("late shadow remap changed a sample")
+        records[second][3] = append(remapped[:32768])
+        append(remapped[32768:])
+        records[second][5] = records[first][5]
     target = output.parent / "files/UI/BATPAL.PVR"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(pack)
@@ -210,7 +235,9 @@ def generate(disc, package, output, campaign_map=False):
             raise ValueError("unexpected campaign palette ownership")
         print("map:", len(map_models), "models,", len(used), "images, 1 PAL8,",
               sum(records[i][6] for i in used), "VRAM bytes including sector tails")
-        lines.append("#define DOTR_MAP_PLAN_FIRST 75")
+        print("late stones:", len(stones), "models,", len(stone_ids), "images, 1 PAL8,",
+              sum(records[i][6] for i in stone_ids), "VRAM bytes including sector tails")
+        lines.extend(["#define DOTR_STONE_PLAN_FIRST 75", "#define DOTR_MAP_PLAN_FIRST 85"])
     output.write_text("\n".join(lines)+"\n")
 
 

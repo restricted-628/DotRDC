@@ -28,6 +28,8 @@ typedef struct {
 int dotr_campaign_starter_media_prepare(dotr_campaign_starter_media_t *owner,
     const dotr_campaign_starter_offer_t *offer, uint32_t medium,
     void *staging, size_t capacity, unsigned palette, dotr_model_verify_t verify);
+int dotr_campaign_allegiance_prepare(dotr_campaign_starter_media_t *owner,
+    uint32_t medium, unsigned palette);
 
 int dotr_campaign_starter_stats_materials(const dotr_campaign_starter_media_t *owner,
     const dotr_campaign_choice_materials_t *choice, const dotr_campaign_starter_stats_t *frame,

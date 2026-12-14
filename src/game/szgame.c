@@ -1660,6 +1660,18 @@ void SzGame_ModeInit(int index)
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
         const bool entering_map=dotr_map_entry_selected(state->menu_nums[index]);
         if(entering_map) viewer_wait(dotr_map_route_enter,"campaign map entry");
+#ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
+        else {
+            /* A completed side can re-enter at allegiance selection,
+             * without going through Practice or the starter carousel. */
+            const int menu = state->menu_nums[index];
+            if(menu == 1 || menu == 2 || (menu >= 4 && menu <= 7)) {
+                if(!dotr_campaign_opening_mode_selected())
+                    viewer_wait(dotr_campaign_opening_world_resume,"campaign stone return");
+                native_direct_stone_loading = true;
+            }
+        }
+#endif
 #endif
         const bool native_opening = native_direct_stone_loading ||
             (((previous == 10 && state->menu_nums[index] == 0) ||

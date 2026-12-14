@@ -50,6 +50,7 @@ int dotr_scene_append_prepared(dotr_scene_model_frame_t *frame, dotr_practice_mo
  * material/texture leases until the last ticket. On failure, discard the
  * incomplete capture; the game clock may already have advanced. */
 int dotr_scene_capture_map(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models);
+int dotr_scene_capture_late_stones(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models);
 int dotr_scene_capture_map_view(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models,
                                 dotr_practice_draw_view_t *view);
 int dotr_scene_capture_battle(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models);

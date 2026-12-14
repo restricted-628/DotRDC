@@ -135,6 +135,26 @@ int dotr_campaign_starter_stats_materials(const dotr_campaign_starter_media_t *o
     return 0;
 }
 
+/* Return from a completed side has no card offers. Only the two faction
+ * captions are sampled. The normal carousel has already read them. */
+int dotr_campaign_allegiance_prepare(dotr_campaign_starter_media_t *owner,
+    uint32_t medium, unsigned palette) {
+    if(!owner || !medium || palette >= 64) return -EINVAL;
+    if(!owner->medium) {
+        owner->medium = medium;
+        owner->next_label = ALLEGIANCE_TOP;
+    }
+    if(owner->medium != medium) return -ESTALE;
+    if(owner->failure) return owner->failure;
+    if(owner->next_label < ALLEGIANCE_TOP) return -EBUSY;
+    while(owner->next_label < DOTR_STARTER_LABELS) {
+        int rc = prepare_label(owner, palette);
+        if(rc) return rc == -EAGAIN ? rc : (owner->failure = rc);
+        ++owner->next_label;
+    }
+    return 0;
+}
+
 int dotr_campaign_allegiance_materials(const dotr_campaign_starter_media_t *owner,
     const dotr_campaign_choice_materials_t *common, dotr_campaign_choice_materials_t *out) {
     if(!owner || !common || !out)
