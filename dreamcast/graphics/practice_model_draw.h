@@ -46,7 +46,7 @@ typedef struct {
     float directional[3][3];
     bool point_ready;
     bool homogeneous;
-    int (*publish_coordinates)(int, const dotr_model_pose_t *, size_t, const float *);
+    int (*publish_coordinates)(int, const dotr_model_pose_t *, size_t, const float *, const float *);
 } dotr_practice_model_state_t;
 
 /* Reusable scene scratch. It may be shared by successive model types,

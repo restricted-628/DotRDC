@@ -1603,18 +1603,17 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
 /* Match the normal draw's GetAnyCoordinate results without rewalking the
  * skeleton. IDs are traversal numbers, not palette joint indices. */
 int dotr_szmodel_actor_coordinates(int slot, const dotr_model_pose_t *pose,
-                                   size_t nodes, const float root_view[4]) {
+                                   size_t nodes, const float root_view[4], const float inverse[16]) {
     if (slot < 20 || slot > DOTR_SUMMON_SLOT || !dotr_practice_actor_game_owns(slot))
         return -ESTALE;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
     if (!obj || obj->index != slot || obj->loaded_id != obj->id || obj->base ||
-        nodes < 2 || nodes != (u8)obj->level || (!pose && !root_view))
+        nodes < 2 || nodes != (u8)obj->level || !inverse || (!pose && !root_view))
         return -ESTALE;
     u8 *state = (u8 *)obj;
     if (!(state[0x20c] & 0x40) || motionBlurMode)
         return 0;
-    float inverse[16], world[4];
-    __builtin_memcpy(inverse, InvertView, sizeof(inverse));
+    float world[4];
     dotr_transform(inverse, pose ? pose[1].position_basis + 12 : root_view, world);
     world[3] = 1.0f;
     __builtin_memcpy(state + 0x80, world, sizeof(world));

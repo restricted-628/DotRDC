@@ -462,7 +462,7 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
             dotr_transform(basis, local, root);
         }
         status = state->publish_coordinates(asset->slot, pose, asset->node_count,
-                                             pose ? NULL : root);
+                                             pose ? NULL : root, view->view.view_to_world);
         if(status < 0)
             return status;
     }

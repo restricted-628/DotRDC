@@ -663,6 +663,7 @@ int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
         .base_fog_rgba = {view->r, view->g, view->b, view->a},
     };
     __builtin_memcpy(out->world_to_view, camera, sizeof(camera));
+    __builtin_memcpy(out->view_to_world, inverse, sizeof(inverse));
     __builtin_memcpy(out->screen_to_world_y, row, sizeof(row));
     return 1;
 }

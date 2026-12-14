@@ -28,7 +28,7 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
 /* Borrow the live, unprojected node transforms only for this call. A rest
  * draw has no animated bookings and supplies only its placed root. */
 int dotr_szmodel_actor_coordinates(int slot, const dotr_model_pose_t *pose,
-                                   size_t nodes, const float root_view[4]);
+                                   size_t nodes, const float root_view[4], const float inverse[16]);
 void dotr_szmodel_retire_practice_actor(int slot);
 
 #endif

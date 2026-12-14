@@ -14,6 +14,9 @@ typedef struct {
     float focal_distance, near_depth, far_depth;
     dotr_model_fog_ranges_t base_fog;
     uint8_t base_fog_rgba[4];
+    /* The inverse belongs to this capture. A HUD preview can apply another
+     * camera and pop it without restoring the global inverse. */
+    float view_to_world[16];
 } dotr_model_view_t;
 
 /* Capture the active game view after its owner constructs the matrices.
