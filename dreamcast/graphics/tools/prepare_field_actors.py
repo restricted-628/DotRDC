@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import struct
 
-from prepare_duel_actors import (BODY, ELF, MONSTER, Iso, References, convert, digest,
+from prepare_duel_actors import (BODY, ELF, Iso, References, convert, digest,
                                  extent, image_reader, members, node_spheres)
+from prepare_monster_events import camera, cook_cues, event_ranges
 
 # Physical MONSTER ordinals, not XAX IDs. Include player-built decks, not
 # only the opponents' decks. Inline plans already provide these bodies.
@@ -152,16 +153,10 @@ def describe(job):
     if physical == 671:
         # Ta_Eff_109 requests camera 19 on XAX 737, not the other data
         # beyond the declared motion, six RH2s and first CMOT.
-        from prepare_monster_events import camera
         if xax != 737 or data[4:8] != struct.pack("<I", 0x8029f805):
             raise ValueError("unexpected summon model")
-        at = struct.unpack_from("<I", data, 12)[0]
-        for magic, offset in [(0x1a544f4d, 4)] * 2 + [(0x324852, 8)] * 6:
-            if struct.unpack_from("<I", data, at)[0] != magic:
-                raise ValueError("unexpected summon track layout")
-            at += struct.unpack_from("<I", data, at + offset)[0]
-        size = struct.unpack_from("<I", data, at + 8)[0]
-        extra["summon_camera"] = camera(extent(data, at, size)).hex()
+        cameras, _, _ = event_ranges(data)
+        extra["summon_camera"] = camera(cameras[19][1]).hex()
     if physical in SPECIAL:
         extra.update(program=moving, graded=graded, cutouts=cutouts)
         moving = []
@@ -179,12 +174,7 @@ def generate(disc, package, output):
         lba, size = iso.find("DATA/MONSTER.MRG")
         if digest(elf) != ELF or size != 683 << 20:
             raise ValueError("unexpected monster source")
-        from hashlib import sha256
-        check = sha256()
-        for i in range(683):
-            check.update(iso.read(lba + 512*i, 1 << 20))
-        if check.hexdigest() != MONSTER:
-            raise ValueError("unexpected MONSTER.MRG")
+        cook_cues(iso, lba, output.with_name("actor_cues.inc"))
     read = image_reader(elf)
     ids = struct.unpack("<854H", read(0x2cd8a0, 1708))
     decks = list(struct.iter_unpack("<41H", read(0x2d0970, 51*82)))[26:]

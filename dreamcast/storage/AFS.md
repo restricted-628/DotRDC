@@ -1,9 +1,9 @@
 # Dreamcast disc archive migration
 
 The NTSC-U disc inventory (`disc_files.txt`) contains 17 MRG files.
-The release target is an AFS of the same stem in the same directory
-for each of them, with original files as PC-side cooker inputs only. An
-AFS is not the original MRG renamed or nested as a single payload.
+The table describes the archive inventory, not a requirement to open every
+original family in the game. Some consumers use named textures or sound
+banks instead. An AFS is not an MRG renamed or nested as a single payload.
 
 | Original path family | Dreamcast contents |
 | --- | --- |
@@ -78,10 +78,22 @@ indexed against the first mask's palette. Use the file from the same
 build as the generated headers. No field needs more than two of the four PAL8 banks. See the
 [battle renderer](../graphics/battle_sea.md) for frame ownership.
 
-That is eleven staged AFS archives, not seventeen converted MRG families:
-four are supplemental scene archives. The nine original UI families
-and SEGRP still need their own cooked media and live caller cutovers
-for a full-game release. This selection does not rename or delete legacy files.
+That is eleven staged AFS archives, including four supplemental scene archives.
+The retained title, campaign, deck, gallery and duel scenes use scene-specific
+textures and card pages. A remaining `SzText_LoadMerge` in a debug mode or
+partial profile does not establish that the full renderer needs that MRG.
+Overlay materials must be accounted for at each effect's own draw boundary.
+
+With `DOTR_DC_SFX_BANKS`, `sfx_author.py` converts SEGRP into named
+`SFX/M000.SFB`–`SFX/M682.SFB` banks. The game queues the physical monster
+ordinal for the bank and checks the active XAX group before playing a cue.
+These are distinct from the per-card SECTL schedules. The field actor cook
+also generates `actor_cues.inc` for the viewer and battle motion clocks.
+Rebuild the model object with this header; do not stage it on disc.
+
+Slot 32 uses XAX 737, physical monster 671, independently of the two battle
+actors. Its camera 19 is generated in the actor plan, not held by a reusable
+mesh page. Regenerate the field descriptions and AFS recipes together.
 
 To exercise the archive readers and battle field bindings:
 

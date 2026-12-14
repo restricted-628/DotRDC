@@ -346,7 +346,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             field_actors = dest / "field_actors.json"
             subprocess.run([sys.executable, "-B", field_cooker, original_disc.resolve(strict=True),
                             files["DATA/MONSTER.AFS"], field_actors], cwd=root, check=True)
-            generated.extend((field_cooker, field_actors, Path("dreamcast/storage/tools/field_actor_pages.py"),
+            generated.extend((field_cooker, field_actors, dest / "actor_cues.inc",
+                              Path("dreamcast/storage/tools/field_actor_pages.py"),
                               Path("dreamcast/graphics/tools/prepare_monster_events.py")))
         camera = cook_stage_camera.cook(original_disc, dest)
         if disc.get(cook_stage_camera.PATH, cook_stage_camera.ARCHIVE) != cook_stage_camera.ARCHIVE:

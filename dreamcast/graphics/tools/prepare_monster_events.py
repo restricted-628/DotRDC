@@ -33,6 +33,73 @@ def camera(source):
     return struct.pack('<4I8H', magic, 0, 32 + len(values), frames, *native_table) + values
 
 
+def event_ranges(source):
+    _, flags, _, at = words(source, 0, 4)
+    if flags & 0x700:
+        raise ValueError('additional pretexture inputs require a new binding')
+    for bit in range(8):
+        if flags & (1 << bit):
+            magic, length = words(source, at, 2)
+            if magic != 0x1a544f4d or length < 28:
+                raise ValueError('invalid preceding MOT')
+            extent(source, at, length)
+            at += length
+    for bit in range(11, 19):
+        if flags & (1 << bit):
+            magic, _, length = words(source, at, 3)
+            if magic != 0x324852 or length < 96:
+                raise ValueError('invalid preceding RH2')
+            extent(source, at, length)
+            at += length
+    cameras = {}
+    for bit in (19, 20):
+        if flags & (1 << bit):
+            length, = words(source, at + 8, 1)
+            cameras[bit] = (at, extent(source, at, length))
+            at += (length + 15) & ~15
+    start = at
+    if flags & (1 << 21):
+        for _ in range(64):
+            key, _ = struct.unpack('<HH', extent(source, at, 4))
+            at += 4
+            if key & 15 == 15:
+                break
+    return cameras, start, extent(source, start, at - start)
+
+
+def cook_cues(iso, base, output):
+    from hashlib import sha256
+    check = sha256()
+    offsets, entries = [0], []
+    for physical in range(683):
+        source = iso.read(base + 512 * physical, 1 << 20)
+        check.update(source)
+        _, _, cues = event_ranges(source)
+        groups = {}
+        for key, code in struct.iter_unpack('<HH', cues):
+            kind, frame = key & 15, key >> 4
+            if kind == 15:
+                break
+            if frame >= 1024 or code & 0x7fe0:
+                raise ValueError(f'unrepresentable cue on monster {physical}')
+            groups.setdefault(kind, []).append(frame << 6 | (code >> 15) << 5 | (code & 31))
+        # One clip at a time. Preserve source order, even for overlapping
+        # frames and non-monotonic timestamps within a clip.
+        for kind, values in groups.items():
+            entries.append(kind << 8 | len(values))
+            entries.extend(values)
+        offsets.append(len(entries))
+    if check.hexdigest() != MONSTER or len(entries) > 65535:
+        raise ValueError('unexpected monster cue catalogue')
+    lines = []
+    for name, values in [('actor_cue_offsets', offsets), ('actor_cues', entries)]:
+        lines.append('static const uint16_t ' + name + '[] = {')
+        for at in range(0, len(values), 16):
+            lines.append(','.join(map(str, values[at:at+16])) + ',')
+        lines.append('};')
+    output.write_text('\n'.join(lines) + '\n')
+
+
 def prepare(iso_path, manifest, output):
     if output.exists():
         raise FileExistsError(output)
@@ -58,42 +125,12 @@ def prepare(iso_path, manifest, output):
             source = stream.read(1 << 20)
             if digest(source) != model['source_sha256']:
                 raise ValueError(f'changed original slot {slot}')
-            _, flags, _, at = words(source, 0, 4)
-            if flags & 0x700:
-                raise ValueError('additional pretexture inputs require a new binding')
-            for bit in range(8):
-                if flags & (1 << bit):
-                    magic, length = words(source, at, 2)
-                    if magic != 0x1a544f4d or length < 28:
-                        raise ValueError('invalid preceding MOT')
-                    extent(source, at, length)
-                    at += length
-            for bit in range(11, 19):
-                if flags & (1 << bit):
-                    magic, _, length = words(source, at, 3)
-                    if magic != 0x324852 or length < 96:
-                        raise ValueError('invalid preceding RH2')
-                    extent(source, at, length)
-                    at += length
-            for bit in (19, 20):
-                if flags & (1 << bit):
-                    length, = words(source, at + 8, 1)
-                    data = extent(source, at, length)
-                    native = camera(data)
-                    rows.append(dict(slot=slot, selector=bit, source_offset=(slot << 20) + at,
-                                     source_bytes=length, source_sha256=digest(data),
-                                     payload=pool.put(native)))
-                    at += (length + 15) & ~15
-            if flags & (1 << 21):
-                start = at
-                # SzModel_ReqSE reads four bytes per entry, stops before
-                # kind 15, and can consume at most 64 entries.
-                for _ in range(64):
-                    key, code = struct.unpack('<HH', extent(source, at, 4))
-                    at += 4
-                    if key & 15 == 15:
-                        break
-                data = extent(source, start, at - start)
+            cameras, start, data = event_ranges(source)
+            for bit, (at, track) in cameras.items():
+                rows.append(dict(slot=slot, selector=bit, source_offset=(slot << 20) + at,
+                                 source_bytes=len(track), source_sha256=digest(track),
+                                 payload=pool.put(camera(track))))
+            if data:
                 cues.append(dict(slot=slot, source_offset=(slot << 20) + start,
                                  source_bytes=len(data), source_sha256=digest(data),
                                  payload=pool.put(bytes(data))))

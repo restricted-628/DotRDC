@@ -4014,6 +4014,38 @@ struct DotrObjectCue {
 };
 extern int func_001A8760_b(void);
 
+#ifdef DOTR_DREAMCAST_ACTOR_CUES
+#include "dreamcast/sfx_device.h"
+#include "actor_cues.inc"
+_Static_assert(sizeof(actor_cue_offsets) / sizeof(*actor_cue_offsets) == 684,
+               "one span per physical monster");
+
+static int retained_cues(int channel, int xax, int kind, float previous, float now) {
+    if ((unsigned)xax >= 854 || !dotr_sfx_device_ready(channel, xax))
+        return 0;
+    const unsigned physical = model_physical_id(xax);
+    if (physical >= 683)
+        return 0;
+    unsigned cursor = actor_cue_offsets[physical];
+    const unsigned end = actor_cue_offsets[physical + 1];
+    while (cursor < end) {
+        const unsigned header = actor_cues[cursor++];
+        const unsigned next = cursor + (header & 255);
+        if ((header >> 8) == (unsigned)kind) {
+            for (; cursor < next; ++cursor) {
+                const unsigned cue = actor_cues[cursor];
+                const unsigned tick = cue >> 6;
+                if (tick >= previous && tick < now)
+                    SzSound_PlaySE(channel, (cue & 31) | ((cue & 32) << 10));
+            }
+            break;
+        }
+        cursor = next;
+    }
+    return 1;
+}
+#endif
+
 /* Plays the sound effects model slot `index`'s current animation asks for at this frame, on `channel`. */
 int SzModel_ReqSE(int channel, int index)
 {
@@ -4037,9 +4069,19 @@ int SzModel_ReqSE(int channel, int index)
     if (p->unknown_1f2 < 0) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST_ACTOR_CUES
+    /* Viewer and combatants publish motion without a packed model pointer.
+     * Never let a recycled slot play the previous occupant's bank. */
+    const int retained = !p->unknown_138 && index >= 20 && index <= 31 &&
+        retained_motion_masks[index] && p->unknown_1f2 == index &&
+        ((const struct DotrModelLoadObject *)p)->loaded_id == p->unknown_1f4;
+    if (!retained && !p->unknown_138)
+        return 0;
+#else
     if (p->unknown_138 == 0) {
         return 0;
     }
+#endif
     if (p->unknown_20c.unknown_bit_3) {
         return 0;
     }
@@ -4052,8 +4094,13 @@ int SzModel_ReqSE(int channel, int index)
     if (*(int *)&p->unknown_1e8[4] < 0 && p->unknown_1f7.unknown_bits_6_7 != 1) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST_ACTOR_CUES
+    cue = retained ? NULL : *(struct DotrObjectCue **)p->unknown_174;
+    if (retained || cue) {
+#else
     cue = *(struct DotrObjectCue **)p->unknown_174;
     if (cue != 0) {
+#endif
         kind = p->unknown_1e0[0];
 #ifdef DOTR_DREAMCAST
         previous = SzGame_GetFrameSpeed();
@@ -4066,6 +4113,10 @@ int SzModel_ReqSE(int channel, int index)
             now = SzEffect_GetCount(*(int *)&p->unknown_1e8[4]);
         }
         previous = now - previous;
+#ifdef DOTR_DREAMCAST_ACTOR_CUES
+        if (retained)
+            return retained_cues(channel, p->unknown_1f4, kind, previous, now);
+#endif
         for (i = 0; i < 64; i++, cue++) {
             if (cue->kind == 15) {
                 break;
