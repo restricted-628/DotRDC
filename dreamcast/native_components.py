@@ -377,6 +377,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_STAGED_CARD_ATLAS=1"] if not direct and path.stem == "boot_card_room" else []
+        if campaign_map and path.stem == "campaign_window_draw":
+            select.append("-DDOTR_DREAMCAST_CAMPAIGN_MAP")
         if vmu_picker and path.stem == "boot_card_room":
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.stem == "practice_actor_binding" and actor_work == "compact-joint-spans":

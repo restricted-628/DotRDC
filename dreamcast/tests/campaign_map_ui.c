@@ -16,6 +16,7 @@ static volatile int error;
 #define CHECK(x) do { ++checks; if(!(x)) { if(!first) first=__LINE__; ++failures; } } while(0)
 static int busy, ready, loads, pose, motion, visible, stage, setups, events, fail;
 static int quads, messages, prompts, help, menu[5], pushes, raised, awards;
+static int vmu_count, vmu_width;
 bool dotr_campaign_leader_active(void) { return true; }
 int dotr_practice_actor_game_status(int i) { CHECK(i==31 && ready); return 0; }
 s32 SzModel_IsModelLoading(s32 i) { CHECK(i==31); return busy; }
@@ -47,7 +48,15 @@ s32 SzGame_SetMenuNum(s32 i,s32 n) { CHECK(i>=1 && i<=4); menu[i]=n; return 1; }
 void dotr_game_push_duel(int keep) { CHECK(!keep); ++pushes; }
 
 static int quad(void *user,const dotr_campaign_ui_quad_t *q) {
-    CHECK(user==&stage && (q->texture<=1 || q->texture==DOTR_CAMPAIGN_UI_SOLID));
+    CHECK(user==&stage && (q->texture<=1 || q->texture==DOTR_CAMPAIGN_UI_SOLID ||
+                           q->texture==DOTR_CAMPAIGN_UI_VMU));
+    if(q->texture==DOTR_CAMPAIGN_UI_VMU) {
+        ++vmu_count;
+        vmu_width=q->corners[3].x-q->corners[0].x;
+        CHECK(q->corners[0].x+q->corners[3].x==1188);
+        CHECK(q->corners[0].y+q->corners[3].y==748+2*(128-campaignWork.iconSlide/2));
+        CHECK(vmu_width==q->corners[3].y-q->corners[0].y);
+    }
     ++quads;
     return fail==1 ? -ENOSPC : map_packets_quad(q);
 }
@@ -69,7 +78,8 @@ static int text(void *user,const dotr_map_text_t *t) {
     return 0;
 }
 static int button(void *user,unsigned key,int x,int y) {
-    CHECK(user==&stage && x==538 && y==333 && key==(campaignWork.unk007E ? DOTR_KEY_A : DOTR_KEY_START));
+    CHECK(user==&stage && x==538 && y==333+128-campaignWork.iconSlide/2 &&
+          key==(campaignWork.unk007E ? DOTR_KEY_A : DOTR_KEY_START));
     ++prompts;
     return 0;
 }
@@ -99,6 +109,7 @@ static int reward(void *user,int side,int angle,int depth) {
 static int draw(void) {
     const dotr_campaign_map_ui_t ui={{quad,&stage},width,text,button,event,dialogue,opponent,reward};
     quads=messages=stage=prompts=help=0;
+    vmu_count=0;
     map_packets_start();
     int rc=dotr_campaign_map_after(&ui);
     if(rc && !fail && !error) error=rc;
@@ -130,6 +141,7 @@ int main(void) {
             CHECK(!draw());
             CHECK(!visible && !w->unk5481 && !w->unk5488);
             CHECK(prompts==1 && quads>150 && help==5);
+            CHECK(vmu_count==1 && vmu_width==32);
             CHECK(map_packets_bytes()>128*100 && map_packets_bytes()<=quads*160);
             CHECK(w->playerDeckCost==700 && w->opponentDeckCost==701);
             CHECK(loads==1 && setups==1 && w->unk5406==2);
@@ -153,6 +165,16 @@ int main(void) {
         w->windowOpen=0; w->unk007E=0; w->terrainWindowOn=0;
         for(int n=0;n<8;n++) CHECK(!draw());
         CHECK(!w->terrainWindowOpen && motion==44);
+        w->iconUnderCursor=1; w->unk007E=1;
+        const int widths[]={34,38,40,44};
+        for(int i=0;i<4;i++) {
+            w->iconSlide=256-20*i;
+            CHECK(!draw() && vmu_count==1 && vmu_width==widths[i]);
+        }
+        w->unk007E=0;
+        w->iconSlide=256;
+        for(int i=0;i<4;i++) CHECK(!draw());
+        CHECK(vmu_width==32 && campaignSystemIcons[19]==578 && campaignSystemIcons[21]==610);
         campaignMoveDone=1;
         CHECK(!draw() && !quads);
         campaignMoveDone=0;

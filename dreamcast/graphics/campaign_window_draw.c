@@ -1,4 +1,7 @@
 #include "campaign_window_draw.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "campaign_map_world.h"
+#endif
 #include "dreamcast/campaign_name_chrome.h"
 #include "campaign_name_font.h"
 #include "campaign_name_tiles.h"
@@ -37,17 +40,19 @@ static unsigned modulation(unsigned channel) {
     return channel >= 128 ? 255 : weight(channel);
 }
 
-static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float offset_x, bool map) {
+static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float offset_x, bool map,
+                       const pvr_poly_hdr_t *vmu) {
     window_writer_t *writer = user;
     const dotr_campaign_ui_corner_t *corner = quad->corners;
     if (corner[3].x + offset_x <= 0 || corner[0].x + offset_x >= 640 || corner[3].y <= 0 || corner[0].y >= 448 ||
         corner[3].x <= corner[0].x || corner[3].y <= corner[0].y)
         return 0;
     const bool solid = quad->texture == DOTR_CAMPAIGN_UI_SOLID;
-    if(!solid && quad->texture > 1)
+    if(!solid && !vmu && quad->texture > 1)
         return -ENOTSUP;
-    const pvr_poly_hdr_t *header = solid ? &writer->materials->solid :
+    const pvr_poly_hdr_t *header = vmu ? vmu : solid ? &writer->materials->solid :
                                   &writer->materials->icons.images[1 - quad->texture];
+    const float uv_scale = vmu ? 0x1p-9f : 0x1p-12f;
     const size_t header_bytes = writer->last == quad->texture ? 0 : sizeof(*header);
     _Alignas(32) pvr_vertex_t vertices[4];
     const size_t bytes = header_bytes + sizeof(vertices);
@@ -63,7 +68,7 @@ static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float of
         vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = c.x + offset_x, .y = c.y + 16, .z = (quad->depth + 1) * 0x1p-24f,
-            .u = c.u * 0x1p-12f, .v = c.v * 0x1p-12f,
+            .u = c.u * uv_scale, .v = c.v * uv_scale,
             .argb = modulation(c.a) << 24 | rgb,
         };
     }
@@ -77,9 +82,10 @@ static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float of
 }
 
 static int emit(void *user, const dotr_campaign_ui_quad_t *quad) {
-    return emit_offset(user, quad, 0.0f, false);
+    return emit_offset(user, quad, 0.0f, false, NULL);
 }
 
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
 int dotr_campaign_map_quad_append(dotr_map_quad_writer_t *writer, const dotr_campaign_ui_quad_t *quad) {
     if(!writer || !writer->materials || !writer->ordered || !quad) return -EINVAL;
     dotr_field_packet_buffer_t *span = writer->ordered;
@@ -87,13 +93,19 @@ int dotr_campaign_map_quad_append(dotr_map_quad_writer_t *writer, const dotr_cam
         return -EINVAL;
     const bool adjacent = span->bytes && span->bytes == writer->last_end;
     window_writer_t next = {writer->materials, *span, adjacent ? writer->last : UINT32_MAX};
-    int rc = emit_offset(&next, quad, 0, true);
+    const pvr_poly_hdr_t *vmu = NULL;
+    if(quad->texture == DOTR_CAMPAIGN_UI_VMU) {
+        vmu = dotr_campaign_map_vmu_header();
+        if(!vmu) return -ENODATA;
+    }
+    int rc = emit_offset(&next, quad, 0, true, vmu);
     if(!rc && next.buffer.bytes != span->bytes) {
         writer->last = next.last;
         writer->last_end = span->bytes = next.buffer.bytes;
     }
     return rc;
 }
+#endif
 
 int dotr_campaign_window_append(const dotr_campaign_window_materials_t *materials,
                                 const dotr_campaign_window_rect_t *rect, unsigned style,
@@ -343,7 +355,7 @@ static int starter_window_caption(starter_writer_t *writer, unsigned index, int 
                 .r = 128, .g = 128, .b = 128, .a = 128,
             };
         }
-        const int status = emit_offset(&writer->window, &quad, glyph->offset_x * 0x1p-4f, false);
+        const int status = emit_offset(&writer->window, &quad, glyph->offset_x * 0x1p-4f, false, NULL);
         if(status < 0)
             return status;
     }

@@ -1,15 +1,22 @@
 #include "campaign_map_world.h"
 #include "campaign_map_fade.h"
+#include "card_frame.h"
 #include <errno.h>
 
 static dotr_battle_fields_t fields;
 static struct {
+    pvr_txr_surface_t vmu;
+    _Alignas(32) pvr_poly_hdr_t vmu_header;
     uint32_t medium;
     unsigned bank;
     dotr_model_verify_t verify;
     int failure;
     bool requested, ready, closing;
 } map;
+
+const pvr_poly_hdr_t *dotr_campaign_map_vmu_header(void) {
+    return map.ready && map.vmu.vram ? &map.vmu_header : NULL;
+}
 
 int dotr_campaign_map_arm(unsigned bank, uint32_t medium, dotr_model_verify_t verify) {
     if(bank >= 4 || !medium || !verify) return -EINVAL;
@@ -53,6 +60,7 @@ int dotr_campaign_map_poll(void) {
      * has its real bounds, texture bindings and motion clocks. */
     if(!rc) rc = dotr_practice_actor_game_poll(map.medium);
     if(!rc) rc = dotr_battle_fields_poll(&fields, map.medium);
+    if(!rc && !map.vmu.vram) rc = dotr_vmu_sprite_load(&map.vmu, &map.vmu_header);
     if(!rc) rc = dotr_battle_fields_publish(&fields, map.medium);
     if(rc && rc != -EAGAIN) map.failure = rc;
     map.ready = !rc;
@@ -64,7 +72,10 @@ int dotr_campaign_map_close(void) {
     map.closing = true;
     int rc = dotr_battle_fields_close(&fields);
     if(!rc) rc = dotr_practice_actor_game_close();
-    if(!rc) map = (typeof(map)){0};
+    if(!rc) {
+        if(map.vmu.vram) pvr_txr_surface_release(&map.vmu);
+        map = (typeof(map)){0};
+    }
     return rc;
 }
 

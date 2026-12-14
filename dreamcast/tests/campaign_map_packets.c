@@ -6,8 +6,11 @@ static _Alignas(32) unsigned char packets[64*1024];
 static dotr_campaign_window_materials_t materials;
 static dotr_field_packet_buffer_t span;
 static dotr_map_quad_writer_t writer;
+static _Alignas(32) pvr_poly_hdr_t vmu;
+const pvr_poly_hdr_t *dotr_campaign_map_vmu_header(void) { return &vmu; }
 
 void map_packets_start(void) {
+    memset(&vmu, 4, 32);
     memset(&materials.solid, 1, 32);
     memset(&materials.icons.images[0], 2, 32);
     memset(&materials.icons.images[1], 3, 32);
@@ -16,7 +19,14 @@ void map_packets_start(void) {
 }
 
 int map_packets_quad(const dotr_campaign_ui_quad_t *quad) {
-    return dotr_campaign_map_quad_append(&writer,quad);
+    size_t start=span.bytes;
+    int rc=dotr_campaign_map_quad_append(&writer,quad);
+    if(!rc && quad->texture==DOTR_CAMPAIGN_UI_VMU) {
+        const pvr_vertex_t *v=(const void *)(packets+start+32);
+        if(span.bytes!=start+160 || packets[start]!=4 || v[0].u!=0 || v[0].v!=0 ||
+           v[3].u!=1 || v[3].v!=1 || v[0].argb!=0xffffffffu) return -EIO;
+    }
+    return rc;
 }
 
 int map_packets_bytes(void) { return span.bytes; }

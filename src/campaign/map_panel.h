@@ -35,6 +35,20 @@ static inline s32 panel_object(MapPanel *p, const void *data, s16 x, s16 y) {
     return panel_result(p, dotr_campaign_ui_object(&p->ui->quads, data, x, y));
 }
 
+/* Only the Save item changes. Use the slide and hover-adjusted bounds
+ * from SYS_ICON, leaving the authored selection rectangle untouched. */
+static inline void panel_vmu(MapPanel *p, const s16 *bounds, int y) {
+    if(p->error) return;
+    dotr_campaign_ui_quad_t q = {.texture=DOTR_CAMPAIGN_UI_VMU, .depth=0xfffff8+bounds[17]};
+    for(unsigned i=0; i<4; ++i) {
+        const int right = i&1, bottom = i>>1;
+        q.corners[i] = (dotr_campaign_ui_corner_t){
+            .x=bounds[2*right], .y=bounds[2*bottom+1]+y,
+            .u=right*32*16, .v=bottom*32*16, .r=128, .g=128, .b=128, .a=128};
+    }
+    panel_result(p, p->ui->quads.emit(p->ui->quads.user, &q));
+}
+
 static inline s32 panel_ft(MapPanel *p, const void *data, s16 x, s16 y, int flip) {
     return panel_result(p, p->error ? 0 : dotr_campaign_ui_ft4(&p->ui->quads, data, x, y, flip == 2));
 }

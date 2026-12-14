@@ -24,6 +24,11 @@ static dotr_practice_draw_view_t *camera;
 static unsigned mixed, renders, allocations, passes, runs, palette_calls, wrong_ticket;
 static _Alignas(32) pvr_vertex_t packets[4][32];
 static _Alignas(32) uint16_t pixels[16*16];
+static _Alignas(32) unsigned char vmu[2048];
+extern const unsigned char source_vmu[];
+__asm__(".section .rodata\n.balign 32\n_source_vmu:\n.incbin \"VMU.PVR\"\n.text");
+static unsigned vmu_live, uploads;
+static bool uploading;
 
 static void strip(dotr_field_packet_buffer_t *s, int x, unsigned n, bool invert) {
     pvr_poly_hdr_t h = {.cmd=PVR_CMD_POLYHDR};
@@ -41,6 +46,12 @@ static void strip(dotr_field_packet_buffer_t *s, int x, unsigned n, bool invert)
 
 int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,
         pvr_txr_surface_format_t fmt,pvr_txr_surface_layout_t layout,bool mips) {
+    if(w==32) {
+        CHECK(!vmu_live && h==32 && fmt==PVR_TXR_SURFACE_ARGB1555 && layout==PVR_TXR_SURFACE_TWIDDLED && !mips);
+        *s=(pvr_txr_surface_t){.width=w,.height=h,.vram=vmu};
+        vmu_live=1;
+        return 0;
+    }
     CHECK(w==16 && h==16 && fmt==PVR_TXR_SURFACE_RGB565 && layout==PVR_TXR_SURFACE_LINEAR && !mips);
     CHECK(!allocations);
     ++allocations;
@@ -48,8 +59,19 @@ int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,
     return 0;
 }
 void pvr_txr_surface_release(pvr_txr_surface_t *s) {
+    if(s->vram==vmu) {
+        CHECK(!held && vmu_live);
+        vmu_live=0;
+        return;
+    }
     CHECK(allocations==1 && s->vram==pixels && completed);
     --allocations;
+}
+int pvr_txr_surface_upload(const pvr_txr_surface_t *s,const void *src,size_t bytes,pvr_txr_transfer_t type) {
+    CHECK(s->vram==vmu && vmu_live && type==PVR_TXR_TRANSFER_DMA && !((uintptr_t)src&31));
+    CHECK(bytes==sizeof vmu && !memcmp(src,source_vmu,sizeof vmu));
+    ++uploads;
+    return 0;
 }
 int pvr_render_ticket_wait(const pvr_render_ticket_t *t,pvr_render_stage_t stage,unsigned ms) {
     CHECK(t->id==17 && stage==PVR_RENDER_STAGE_COMPLETE && ms);
@@ -93,17 +115,21 @@ int pvr_render_ticket_get_stage(const pvr_render_ticket_t *ticket,pvr_render_sta
     return 0;
 }
 uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
+    if(s->vram==vmu) return PVR_TXRFMT_ARGB1555;
     CHECK(s->vram==pixels);
     return PVR_TXRFMT_RGB565;
 }
 void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,pvr_list_t list,int fmt,int w,int h,
                       pvr_ptr_t tex,pvr_filter_mode_t filter) {
-    CHECK(list==PVR_LIST_TR_POLY && fmt==PVR_TXRFMT_RGB565 && w==16 && h==16 &&
-          tex==pixels && filter==PVR_FILTER_NONE);
+    uploading=tex==vmu;
+    CHECK(list==PVR_LIST_TR_POLY && filter==PVR_FILTER_NONE);
+    if(uploading) CHECK(w==32 && h==32 && fmt==PVR_TXRFMT_ARGB1555);
+    else CHECK(fmt==PVR_TXRFMT_RGB565 && w==16 && h==16 && tex==pixels);
     *c=(pvr_poly_cxt_t){0};
 }
 void pvr_poly_compile(pvr_poly_hdr_t *hdr,const pvr_poly_cxt_t *c) {
-    CHECK(c->depth.write==PVR_DEPTHWRITE_DISABLE && c->depth.comparison==PVR_DEPTHCMP_ALWAYS &&
+    CHECK(c->depth.write==PVR_DEPTHWRITE_DISABLE &&
+          c->depth.comparison==(uploading ? PVR_DEPTHCMP_GEQUAL : PVR_DEPTHCMP_ALWAYS) &&
           c->blend.src==PVR_BLEND_SRCALPHA && c->blend.dst==PVR_BLEND_INVSRCALPHA &&
           c->txr.env==PVR_TXRENV_MODULATEALPHA);
     memset(hdr,0,32);
@@ -371,6 +397,7 @@ int main(void) {
     CHECK(dotr_campaign_map_poll()==-EAGAIN && !published);
     actor_ready=1;
     CHECK(!dotr_campaign_map_poll() && published);
+    CHECK(dotr_campaign_map_vmu_header() && uploads==1);
     CHECK(dotr_practice_actor_game_claim(30,5,737,671)==DOTR_ACTOR_SLOT_WARM);
     CHECK(dotr_campaign_map_capture(&f,9,&work,coverage,color,32,&ui)==-ESTALE && !ticks);
     draw_error=-EIO;
@@ -404,8 +431,10 @@ int main(void) {
     CHECK(!dotr_practice_actor_game_service(8) && opponent && prepares==before+1);
     CHECK(!dotr_campaign_map_capture(&f,8,&work,coverage,color,32,&ui));
     CHECK(dotr_campaign_map_close()==-EAGAIN && held && published && busy);
+    CHECK(vmu_live && uploads==1);
     CHECK(!dotr_campaign_map_retire(&f) && !held);
     CHECK(!dotr_campaign_map_close() && !published && !opponent && !busy && !dotr_campaign_leader_active());
+    CHECK(!dotr_campaign_map_vmu_header() && !vmu_live);
     pvr_poly_cxt_t base={0};
     CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
     CHECK(!dotr_practice_actor_game_claim(30,5,737,671));

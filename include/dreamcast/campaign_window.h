@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-enum { DOTR_CAMPAIGN_UI_SOLID = 0xff };
+enum { DOTR_CAMPAIGN_UI_VMU = 0xfe, DOTR_CAMPAIGN_UI_SOLID = 0xff };
 
 typedef struct {
     int16_t x, y;
@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
     dotr_campaign_ui_corner_t corners[4];
     uint32_t depth;
-    uint8_t texture; /* campaign atlas number or DOTR_CAMPAIGN_UI_SOLID */
+    uint8_t texture; /* campaign atlas number, standalone VMU or solid */
 } dotr_campaign_ui_quad_t;
 
 typedef struct {

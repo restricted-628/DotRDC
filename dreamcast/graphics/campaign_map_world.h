@@ -31,6 +31,8 @@ typedef struct {
  * leader. The presenter owns the PAL8 bank through a successful close. */
 int dotr_campaign_map_arm(unsigned bank, uint32_t medium, dotr_model_verify_t verify);
 int dotr_campaign_map_close(void);
+/* Borrow with the map frame lease. Never retain past scene close. */
+const pvr_poly_hdr_t *dotr_campaign_map_vmu_header(void);
 
 /* Start with a zeroed bank. Supply empty scene/sorted spans, disjoint
  * coverage and dedicated color scratch. The UI sink uses its own ordered

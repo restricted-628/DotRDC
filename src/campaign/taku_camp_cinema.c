@@ -884,7 +884,12 @@ void *Taku_Camp_SYS_ICON(void *packet) {
                 }
             }
         }
-        packet = ICON_OBJ(packet, coords, 0, alpha);
+#ifdef DOTR_MAP_PANELS
+        if (i == 1)
+            panel_vmu(packet, coords, (s16)alpha);
+        else
+#endif
+            packet = ICON_OBJ(packet, coords, 0, alpha);
         mode = state->unk007E;
         if (mode == 1 && i == state->iconUnderCursor && mode != 0) {
             if (i == 0) {

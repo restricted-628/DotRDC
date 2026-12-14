@@ -77,10 +77,14 @@ static int load_saving_sprite(pvr_txr_surface_t *surface, pvr_poly_hdr_t *header
     return 0;
 }
 
-int dotr_card_frame_load_vmu(dotr_card_frame_t *frame) {
-    return load_saving_sprite(&frame->vmu, &frame->vmu_header, 32, 32,
+int dotr_vmu_sprite_load(pvr_txr_surface_t *surface, pvr_poly_hdr_t *header) {
+    return load_saving_sprite(surface, header, 32, 32,
                               PVR_TXR_SURFACE_ARGB1555, PVR_FILTER_NONE,
                               dotr_save_vmu_pixels, sizeof(dotr_save_vmu_pixels));
+}
+
+int dotr_card_frame_load_vmu(dotr_card_frame_t *frame) {
+    return dotr_vmu_sprite_load(&frame->vmu, &frame->vmu_header);
 }
 
 int dotr_card_frame_load_saving(dotr_card_frame_t *frame) {
