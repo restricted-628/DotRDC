@@ -1,5 +1,6 @@
 #include "practice_actor_slot.h"
 #include "practice_actor_mesh.h"
+#include "dreamcast/practice_actor_game_bridge.h"
 #include "actor_sheet.h"
 #include "ready_texture_read.h"
 
@@ -8,6 +9,14 @@
 #include <string.h>
 
 #include "practice_actor_plan.inc"
+
+const void *dotr_practice_summon_camera(void) {
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    return summon_camera;
+#else
+    return NULL;
+#endif
+}
 
 enum { LOADING, READY, FAILED, CLOSING };
 enum { MOTION_START = DOTR_ACTOR_BODY_MEMBERS, SURFACE_START = MOTION_START + DOTR_ACTOR_MOTIONS };
@@ -49,7 +58,9 @@ typedef struct {
 static const dotr_actor_page_ref_t *field_ref(unsigned slot, unsigned kind,
                                               unsigned xax, unsigned physical) {
     if(!((kind == 4 && slot >= DOTR_ACTOR_FIRST_UNIT_SLOT && slot < DOTR_ACTOR_FIRST_LEADER_SLOT) ||
-         (kind == 5 && slot >= DOTR_ACTOR_FIRST_LEADER_SLOT && slot < DOTR_ACTOR_SLOT_LIMIT)))
+         (kind == 5 && slot >= DOTR_ACTOR_FIRST_LEADER_SLOT && slot < DOTR_ACTOR_SLOT_LIMIT) ||
+         (kind == 6 && slot == DOTR_SUMMON_SLOT && xax == DOTR_SUMMON_XAX &&
+          physical == DOTR_SUMMON_PHYSICAL)))
         return NULL;
     size_t lo = 0, hi = sizeof(field_pages)/sizeof(*field_pages);
     while(lo < hi) {

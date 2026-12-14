@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "dreamcast/model_pose.h"
 
+/* Ta_Eff_109 owns the first extra board slot. Not a battle participant. */
+enum { DOTR_SUMMON_SLOT = 32, DOTR_SUMMON_XAX = 737, DOTR_SUMMON_PHYSICAL = 671 };
+const void *dotr_practice_summon_camera(void);
+
 /* The authored SzModel_Load selector sends its already-resolved IDs. An
  * unclaimed request returns -ENOENT. Pending or failed claims remain
  * exclusive until their native owner has retired. */

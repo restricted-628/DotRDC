@@ -164,6 +164,12 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         }
     }
 
+    /* Ta_Eff_109 books the actor at zero scale before the reveal. Its
+     * animation still ticks, but a collapsed mesh emits no geometry. */
+    if(slot == DOTR_SUMMON_SLOT && model.placement.scale[0] == 0.0f &&
+       model.placement.scale[1] == 0.0f && model.placement.scale[2] == 0.0f)
+        return 0;
+
     const dotr_practice_light_state_t *light = &model.lighting.light;
     if(capture->private_fog) {
         /* A separate render target has its own fog. The panel alpha is

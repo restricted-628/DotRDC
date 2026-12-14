@@ -6,12 +6,14 @@
 #include "dreamcast/practice_actor_game_bridge.h"
 
 enum {
-    DOTR_PRACTICE_ACTOR_COUNT = DOTR_ACTOR_SLOT_LIMIT - DOTR_ACTOR_FIRST_UNIT_SLOT,
+    DOTR_PRACTICE_ACTOR_COUNT = DOTR_ACTOR_SLOT_LIMIT - DOTR_ACTOR_FIRST_UNIT_SLOT + 1,
     DOTR_PRACTICE_LEADER_COUNT = DOTR_ACTOR_SLOT_LIMIT - DOTR_ACTOR_FIRST_LEADER_SLOT
 };
 extern const int dotr_practice_actor_slots[DOTR_PRACTICE_ACTOR_COUNT];
 
 static inline unsigned dotr_practice_actor_index(int slot) {
+    if(slot == DOTR_SUMMON_SLOT)
+        return DOTR_PRACTICE_ACTOR_COUNT - 1;
     if(slot >= DOTR_ACTOR_FIRST_LEADER_SLOT && slot < DOTR_ACTOR_SLOT_LIMIT)
         return slot - DOTR_ACTOR_FIRST_LEADER_SLOT;
     if(slot >= DOTR_ACTOR_FIRST_UNIT_SLOT && slot < DOTR_ACTOR_FIRST_LEADER_SLOT)

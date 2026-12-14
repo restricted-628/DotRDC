@@ -24,6 +24,7 @@ typedef struct {
 
 /* Keep the zero-initialized owner on the game thread. Units use slots
  * 20-29; either leader can reuse a verified unit's exact XAX/physical pair.
+ * Slot 32 accepts only the summon page (kind 6, XAX 737, physical 671).
  * An unenrolled request returns -ENOENT before starting I/O. */
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned slot, unsigned kind,
                                    unsigned xax, unsigned physical_id, uint32_t medium,

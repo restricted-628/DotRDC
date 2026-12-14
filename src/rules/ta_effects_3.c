@@ -2,6 +2,11 @@
 
 #include "common.h"
 #include "rule_calls.h"
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+#include "dreamcast/native_scene.h"
+#include "dreamcast/practice_mode.h"
+#include "dreamcast/practice_actor_game_bridge.h"
+#endif
 
 typedef struct Effect_00265440 {
     u32 pad0;
@@ -3506,7 +3511,12 @@ s32 Ta_Eff_109(u32 *src, void *Temp, s32 ID) {
         TaEffect_LoadModule(state, 0x3F);
         TaEffect_LoadModule(state, 0x26C);
         if (TaTuto_IsTuto(SzDuel_GetTurnOwner()) == 0) {
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+            if (!SzModel_Load(DOTR_SUMMON_SLOT, -1, DOTR_SUMMON_XAX, 1) && dotr_practice_mode_active())
+                dotr_native_unsupported("summon actor admission");
+#else
             SzModel_Load(0x20, -1, 0x2E1, 1);
+#endif
             SzModel_SetScale(0x20, &color);
         }
         TaUtil_DoOpen(src[1], src[2] & 7, 1);
@@ -3691,11 +3701,22 @@ s32 Ta_Eff_109(u32 *src, void *Temp, s32 ID) {
         }
         state->count = 0;
         if (SzModel_IsModelStandby(0x20)) {
-            list = (u32 *)SzModel_GetEffTextureB(0x20);
-            SzText_FreeRequest(5, -1);
-            for (i = 0; i < 8; i++) {
-                SzText_AddFile(5, i, 0, *list);
-                list++;
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+            /* Native effects own their material inputs. Compact actors do
+             * not expose a legacy array of RH2 pointers to SzText. */
+            if (dotr_practice_mode_active()) {
+                if (dotr_practice_actor_game_status(DOTR_SUMMON_SLOT) != 0 ||
+                    !SzModel_GetCamera(DOTR_SUMMON_SLOT, 19))
+                    dotr_native_unsupported("summon camera binding");
+            } else
+#endif
+            {
+                list = (u32 *)SzModel_GetEffTextureB(0x20);
+                SzText_FreeRequest(5, -1);
+                for (i = 0; i < 8; i++) {
+                    SzText_AddFile(5, i, 0, *list);
+                    list++;
+                }
             }
             SzView_FreeRequest(0, 0);
             SzView_ReqCamera(0, 0, 8, 0, 0x20, (void *)SzModel_GetCamera(0x20, 0x13));
@@ -3755,7 +3776,12 @@ s32 Ta_Eff_109(u32 *src, void *Temp, s32 ID) {
             }
         }
         if (busy == 0) {
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+            if (!dotr_practice_mode_active())
+                SzText_FreeRequest(5, -1);
+#else
             SzText_FreeRequest(5, -1);
+#endif
             SzDuel_CloseMsgPopup();
             return 0;
         }

@@ -972,7 +972,8 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
          * otherwise resubmits the same unavailable model every frame. */
         if (kind == obj->kind && xax == obj->value)
             obj->loading = 0;
-        if (!packed || (kind != 4 && kind != 5) || (unsigned)xax >= gSzModel_awIgnore[kind])
+        const int summon = slotIndex == DOTR_SUMMON_SLOT && kind == 6 && xax == DOTR_SUMMON_XAX;
+        if (!packed || (kind != 4 && kind != 5 && !summon) || (unsigned)xax >= gSzModel_awIgnore[kind])
             return 0;
         const int id = model_physical_id(xax);
         if ((unsigned)id >= 0x2ab || dotr_practice_actor_game_claim(slotIndex, kind, xax, id) < 0)
@@ -1576,7 +1577,8 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
     if (!dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
         return 0;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
-    if ((obj->kind != 4 && obj->kind != 5) || obj->id != xax || obj->base || !frame_counts[0])
+    const int summon = slot == DOTR_SUMMON_SLOT && obj->kind == 6 && xax == DOTR_SUMMON_XAX;
+    if ((obj->kind != 4 && obj->kind != 5 && !summon) || obj->id != xax || obj->base || !frame_counts[0])
         return 0;
     if (!lSzModel_Clean(slot) || !dotr_szmodel_publish_retained_bounds(slot, root) ||
         !dotr_szmodel_set_retained_motion(slot, frame_counts))
@@ -6180,6 +6182,11 @@ s32 SzModel_GetOverlayB(s32 index) {
 s32 SzModel_GetCamera(s32 index, s32 which) {
     s32 ret = 0;
     Obj_0031ABB0 *obj;
+
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+    if (index == DOTR_SUMMON_SLOT && which == 19 && dotr_practice_actor_game_status(index) == 0)
+        return (s32)dotr_practice_summon_camera();
+#endif
 
     if ((index < 0) || (index >= 0x54)) {
         return 0;

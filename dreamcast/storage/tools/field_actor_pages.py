@@ -181,6 +181,16 @@ def write(dest, rows, index):
     lines = ['#include "practice_actor_page.h"', '#define DOTR_FIELD_ACTOR_PAGES 1']
     directory = []
     for row in rows:
+        if row["physical"] == 671:
+            # SzView holds the borrowed track across actor retirement. Keep
+            # it immutable; never place it in the recyclable actor page.
+            track = bytes.fromhex(row["summon_camera"])
+            if sha256(track).hexdigest() != "c321000e6b0dd170de36b19c7b9074ad6573463f107606dbe0442e2e23dcc6d1":
+                raise ValueError("changed summon camera")
+            lines.append("static const uint32_t summon_camera[] = {")
+            for i in range(0, len(track), 32):
+                lines.append(",".join(hex(v) for v, in struct.iter_unpack("<I", track[i:i+32])) + ",")
+            lines.append("};")
         clips, surfaces, bounds = row["clips"], row["surfaces"], row["spheres"]
         count, nodes = len(surfaces), len(bounds)
         indices = [c[0] for c in clips]

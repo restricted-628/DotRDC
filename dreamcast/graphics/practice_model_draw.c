@@ -78,7 +78,7 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             material.header.m2.shading = PVR_TXRENV_MODULATEALPHA;
             material.header.m2.txralpha_dis = false;
         } else if(packed && material.list == PVR_LIST_TR_POLY &&
-                asset->slot >= 20 && asset->slot <= 31 &&
+                asset->slot >= 20 && asset->slot <= 32 &&
                 material.header.m2.blend_src == PVR_BLEND_SRCALPHA &&
                 (material.header.m2.blend_dst == PVR_BLEND_INVSRCALPHA ||
                  material.header.m2.blend_dst == PVR_BLEND_ONE)) {

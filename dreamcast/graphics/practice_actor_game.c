@@ -15,7 +15,7 @@ static const dotr_practice_palette_t campaign_surfaces = {
 };
 
 const int dotr_practice_actor_slots[DOTR_PRACTICE_ACTOR_COUNT] = {
-    30, 31, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+    30, 31, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, DOTR_SUMMON_SLOT,
 };
 typedef struct actor_admission {
     dotr_practice_actor_slot_t assets;
@@ -58,7 +58,12 @@ bool dotr_campaign_leader_active(void) {
 
 int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     const unsigned i = dotr_practice_actor_index(slot);
-    if(!board.medium || i == DOTR_PRACTICE_ACTOR_COUNT || kind != (i < DOTR_PRACTICE_LEADER_COUNT ? 5 : 4))
+    if(!board.medium || i == DOTR_PRACTICE_ACTOR_COUNT)
+        return -ENOENT;
+    if(slot == DOTR_SUMMON_SLOT) {
+        if(kind != 6 || xax != DOTR_SUMMON_XAX || physical != DOTR_SUMMON_PHYSICAL)
+            return -ENOENT;
+    } else if(kind != (i < DOTR_PRACTICE_LEADER_COUNT ? 5 : 4))
         return -ENOENT;
     if(dotr_campaign_leader_active() && i >= DOTR_PRACTICE_LEADER_COUNT)
         return -ENOENT;

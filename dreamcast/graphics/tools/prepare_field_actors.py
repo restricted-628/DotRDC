@@ -149,6 +149,19 @@ def describe(job):
             d["texture"] is not None and d["texture"] not in identifiers for d in model["draws"]):
         raise ValueError(f"invalid sampler IDs: {physical}")
     extra = {}
+    if physical == 671:
+        # Ta_Eff_109 requests camera 19 on XAX 737, not the other data
+        # beyond the declared motion, six RH2s and first CMOT.
+        from prepare_monster_events import camera
+        if xax != 737 or data[4:8] != struct.pack("<I", 0x8029f805):
+            raise ValueError("unexpected summon model")
+        at = struct.unpack_from("<I", data, 12)[0]
+        for magic, offset in [(0x1a544f4d, 4)] * 2 + [(0x324852, 8)] * 6:
+            if struct.unpack_from("<I", data, at)[0] != magic:
+                raise ValueError("unexpected summon track layout")
+            at += struct.unpack_from("<I", data, at + offset)[0]
+        size = struct.unpack_from("<I", data, at + 8)[0]
+        extra["summon_camera"] = camera(extent(data, at, size)).hex()
     if physical in SPECIAL:
         extra.update(program=moving, graded=graded, cutouts=cutouts)
         moving = []

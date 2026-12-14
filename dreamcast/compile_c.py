@@ -342,7 +342,7 @@ def run():
                 flags.append("-DDOTR_DREAMCAST_DECK_EDIT")
         if args.first_practice_assets and path.as_posix() == "src/duel/szduel_customduel.c":
             flags.append("-DDOTR_DREAMCAST_DECK_EDIT")
-        if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
+        if args.first_practice_assets and path.as_posix() in ("src/battle/szmodel.c", "src/rules/ta_effects_3.c"):
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
         if args.campaign_map_models and path.as_posix() in (
                 "src/core/main.c", "src/duel/szduel_window.c",
