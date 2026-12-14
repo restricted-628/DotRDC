@@ -696,6 +696,42 @@ void Taku_Screen_Init(void) {
 }
 
 #if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+static int map_rival_view(MapPanel *p, dotr_map_opponent_t *o) {
+    if(o->width <= 0 || o->width > 640 || o->height <= 0 || o->distance <= 0)
+        return -ERANGE;
+    const int half = ((o->width * 448) / o->height) >> 1;
+    if(!half || half > 320) return -ERANGE;
+    o->crop_left = 320 - half;
+    o->crop_width = half * 2;
+
+    _Alignas(16) Vec4f center;
+    if(!SzModel_GetCenter(31, &center) || !__builtin_isfinite(center.y)) return -ENODATA;
+    _Alignas(16) struct {
+        f32 matrix[16], eye[4], direction[4], reserved[8];
+        s32 roll[4];
+    } camera;
+    _Static_assert(sizeof camera == 0x90, "RhView camera record");
+    if(!RhView_GetCurView(&camera) || !RhView_PushStack()) return -EBUSY;
+    camera.eye[0] = 0;
+    camera.eye[1] = center.y;
+    camera.eye[2] = -(float)o->distance;
+    camera.direction[0] = camera.direction[1] = 0;
+    camera.direction[2] = 1;
+    camera.roll[0] = 0;
+    int rc = -EIO;
+    if(RhView_SetClipZ(1, 512) && RhView_Modify(&camera) &&
+       dotr_rhview_capture_model_view(&o->view) && SzModel_SetDrawFlag(31, 1)) {
+        rc = p->ui->opponent(p->ui->quads.user, o);
+        if(!rc) SzModel_Motion(31);
+        if(!SzModel_SetDrawFlag(31, 0)) rc = -EIO;
+    }
+    /* Pop alone leaves the global inverse and geometry matrix on the
+     * preview. The reward projection immediately following needs the map. */
+    if(!RhView_PopStack() || !RhView_GetCurView(&camera) || !RhView_Modify(&camera))
+        return -EIO;
+    return rc;
+}
+
 static int map_opponent(MapPanel *p) {
     extern s16 teki_a_seru[];
     extern Vec4f D_0029A7B0, D_0029A7C0;
@@ -723,16 +759,12 @@ static int map_opponent(MapPanel *p) {
     int rc = dotr_practice_actor_game_status(31);
     if(rc) return rc;
     w->unk543A = w->unk543A < 120 ? w->unk543A + 8 : 128;
-    const dotr_map_opponent_t opponent = {
+    dotr_map_opponent_t opponent = {
         .x=teki_a_seru[0]+x, .y=teki_a_seru[1]+y,
         .width=teki_a_seru[2]-teki_a_seru[0], .height=teki_a_seru[5]-teki_a_seru[1],
         .distance=SzDuel_GetCamDist(w->leaderCard), .alpha=w->unk543A, .leader=w->leaderCard
     };
-    SzModel_SetDrawFlag(31, 1);
-    rc = p->ui->opponent(p->ui->quads.user, &opponent);
-    if(!rc) SzModel_Motion(31);
-    SzModel_SetDrawFlag(31, 0);
-    return rc;
+    return map_rival_view(p, &opponent);
 }
 
 int dotr_campaign_map_after(const dotr_campaign_map_ui_t *ui) {

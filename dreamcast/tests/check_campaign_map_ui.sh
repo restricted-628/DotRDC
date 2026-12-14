@@ -32,6 +32,11 @@ set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
 for name in tkcamp taku_ui taku_camp_cinema taku_camp_act taku_camp; do
     "$cc" "$@" -c "src/campaign/$name.c" -o "$out/$name.o"
 done
+for src in src/render/rhview.c src/render/rhgeom.c src/render/rhmath.c src/render/rhmem.c \
+           src/sdk/dreamcast/vu0_vectors.c src/sdk/lgcc.c; do
+    "$cc" "$@" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
+        -c "$src" -o "$out/$(basename "$src" .c).o"
+done
 "$cc" "$@" -c dreamcast/tests/campaign_map_ui.c -o "$out/game.o"
 "$cc" "$@" -Os -ffp-contract=off -D_arch_dreamcast -DNDEBUG \
     -Idreamcast/graphics -Idreamcast/math -Idreamcast/storage -I"$KOS_BASE/include" \
@@ -45,7 +50,7 @@ done
     dreamcast/graphics/duel_card_draw_pvr.c \
     "$KOS_BASE/addons/libkosoverlay/sha256.c" \
     dreamcast/graphics/campaign_window_draw.c dreamcast/tests/campaign_map_packets.c \
-    "$out"/*.o -lc -lgcc -o "$out/test.elf"
+    "$out"/*.o -lm -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *map_ui_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
     -ex 'printf "checks=%u failures=%u first=%u error=%d\n", *(unsigned*)&checks, *(unsigned*)&failures, *(unsigned*)&first, *(int*)&error' >"$out/check.log" 2>&1

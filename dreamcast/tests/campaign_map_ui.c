@@ -22,6 +22,24 @@ static volatile int error;
 static int busy, ready, loads, pose, motion, visible, stage, setups, events, fail;
 static int quads, messages, prompts, help, menu[5], pushes, raised, awards;
 static int vmu_count, vmu_width, real_width;
+static _Alignas(16) f32 original[16], inverse[16];
+s32 RhBase_GetScreenSize(s32 *x,s32 *y) { *x=640; *y=448; return 1; }
+s32 RhBase_GetScreenCenter(s32 *x,s32 *y) { *x=*y=2048; return 1; }
+s32 RhBase_GetZMinMax(s32 *x,s32 *y) { *x=1; *y=0xffffff; return 1; }
+f32 RhBase_GetAspectY(s32 *unused) { return 1; }
+s32 SzModel_GetCenter(s32 slot,void *out) {
+    CHECK(slot==31 && ready && !visible);
+    *(Vec4f *)out=(Vec4f){4,17,12,1};
+    return fail!=4;
+}
+static void check_map_camera(void) {
+    _Alignas(16) f32 m[16];
+    f32 near,far;
+    CHECK(!viewStackIndex && RhView_GetClipZ(&near,&far) && near==3 && far==4096);
+    RhGeom_GetMatrix(m);
+    CHECK(!__builtin_memcmp(m,original,sizeof m));
+    CHECK(!__builtin_memcmp(InvertView,inverse,sizeof inverse));
+}
 bool dotr_campaign_leader_active(void) { return true; }
 int dotr_practice_actor_game_status(int i) { CHECK(i==31 && ready); return 0; }
 s32 SzModel_IsModelLoading(s32 i) { CHECK(i==31); return busy; }
@@ -108,11 +126,17 @@ static int opponent(void *user,const dotr_map_opponent_t *o) {
     CHECK(user==&stage && stage==1 && visible && ready);
     CHECK(o->x==16 && o->y==64 && o->width==112 && o->height==144);
     CHECK(o->distance==88 && o->leader==61 && o->alpha>0 && o->alpha<=128);
+    CHECK(viewStackIndex==1 && o->crop_left==146 && o->crop_width==348);
+    CHECK(o->view.near_depth==1 && o->view.far_depth==512);
+    CHECK(o->view.width==640 && o->view.height==448);
+    CHECK(__builtin_fabsf(((f32 *)InvertView)[13]-17)<0.001f);
+    CHECK(__builtin_fabsf(((f32 *)InvertView)[14]+88)<0.001f);
     stage=2;
     ++raised;
     return fail==3 ? -EIO : 0;
 }
 static int reward(void *user,int side,int angle,int depth) {
+    check_map_camera();
     CHECK(user==&stage && stage==2 && side==(save[0]^1) && angle==-256 && depth==22);
     ++awards;
     return 0;
@@ -130,6 +154,12 @@ static int draw(void) {
 __attribute__((noinline)) void map_ui_result(void) { __asm__ volatile("nop"); }
 int main(void) {
     CampaignWork *w=&campaignWork;
+    _Alignas(16) f32 map_view[36];
+    CHECK(RhGeom_Init() && RhView_Init() && RhView_GetCurView(map_view));
+    map_view[16]=27; map_view[17]=93; map_view[18]=81;
+    CHECK(RhView_SetClipZ(3,4096) && RhView_Set(map_view));
+    RhGeom_GetMatrix(original);
+    __builtin_memcpy(inverse,InvertView,sizeof inverse);
     error=map_hud_test();
     CHECK(!error);
     CHECK(!map_packets_control());
@@ -170,6 +200,15 @@ int main(void) {
         CHECK(awards==1 && events==1);
         fail=3;
         CHECK(draw()==-EIO && !visible && motion==44);
+        check_map_camera();
+        fail=4;
+        CHECK(draw()==-ENODATA && !visible && motion==44);
+        check_map_camera();
+        fail=5;
+        CHECK(RhView_PushStack());
+        CHECK(draw()==-EBUSY && viewStackIndex==1 && !visible && motion==44);
+        CHECK(RhView_PopStack());
+        check_map_camera();
         fail=2;
         CHECK(draw()==-ENODATA && !stage);
         fail=1;

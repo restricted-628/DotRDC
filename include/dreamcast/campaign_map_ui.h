@@ -3,6 +3,7 @@
 #include "dreamcast/campaign_window.h"
 #include "dreamcast/campaign_cinema.h"
 #include "dreamcast/maple_controls.h"
+#include "dreamcast/model_view.h"
 
 typedef enum {
     DOTR_MAP_LABEL, DOTR_MAP_DIGITS, DOTR_MAP_MESSAGE
@@ -18,6 +19,10 @@ typedef struct {
 
 typedef struct {
     int x, y, width, height, distance, alpha, leader;
+    /* Crop in the original 640x448 viewport, before display letterboxing.
+     * The model callback runs on the pushed camera, before slot 31 ticks. */
+    int crop_left, crop_width;
+    dotr_model_view_t view;
 } dotr_map_opponent_t;
 
 /* Synchronous capture, not a replay interface. Copy each item into the
