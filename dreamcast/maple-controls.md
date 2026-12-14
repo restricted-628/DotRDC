@@ -7,6 +7,8 @@ game still owns legality, dialog confirmation, repeat and tutorial scripting.
 | --- | --- | --- |
 | Human field cursor | Release L / R | Options / graveyard |
 | Human field cursor | Hold both triggers, press Start | Open surrender confirmation |
+| Human field cursor | Hold both triggers, tilt stick up / down | Zoom in / out |
+| Human field cursor | Hold both triggers, press X / Y | Reset view / toggle info windows |
 | Human field cursor | Start alone | End turn |
 | Selected movable card | L / R | Toggle stance / facing |
 | Deck, trunk or trade list | Hold Start + L / R | Previous / next primary sort key |

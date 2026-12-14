@@ -5,16 +5,13 @@
 #include <errno.h>
 #include <string.h>
 
-enum { FIRST_PAGE = 0x9dc, LAST_PAGE = 0xb0b, HAND_ANGLE = 0x800 };
+enum { FIRST_PAGE = 0x9dc, LAST_PAGE = 0xbe8, FIRST_ALT = 3054, LAST_ALT = 3072,
+       BASE_PAGES = LAST_PAGE - FIRST_PAGE + 1,
+       TUTORIAL_PAGES = BASE_PAGES + LAST_ALT - FIRST_ALT + 1, HAND_ANGLE = 0x800 };
 
 typedef struct {
-    uint16_t message, offset, count, text_width, text_height;
+    uint16_t message, offset, length, count, text_width, text_height;
 } practice_page_t;
-
-typedef struct {
-    uint16_t x;
-    uint8_t y, token;
-} practice_glyph_t;
 
 typedef struct {
     uint16_t slot, u0, v0, u1, v1;
@@ -122,17 +119,28 @@ static int text(dotr_field_packet_buffer_t *ui, const pvr_sprite_hdr_t *header,
     pvr_sprite_txr_t *out = (void *)(next + sizeof(*header));
     const unsigned pitch = LESSON_ATLAS_W / LESSON_CELL;
     const float depth = 0xffffff * 0x1p-24f;
-    for(unsigned i = 0; i < page->count; ++i) {
-        const practice_glyph_t *glyph = &lesson_placements[page->offset + i];
-        const unsigned index = glyph->token & 0x7f;
-        const unsigned width = glyph->token & 0x80 ? 12 : 22;
+    /* One byte per cell. The cook counts visible sprites separately so
+     * admission stays exact without storing a pair of coordinates per glyph. */
+    unsigned row = 0, pen = 0;
+    for(unsigned i = 0; i < page->length; ++i) {
+        const unsigned token = lesson_tokens[page->offset + i];
+        const unsigned index = token & 0x7f;
+        if(index == LESSON_BREAK) {
+            pen = 0;
+            row += 22;
+            continue;
+        }
+        const unsigned width = token & 0x80 ? 12 : 22;
+        const int dx = pen;
+        pen += width;
+        if(index == LESSON_SPACE) continue;
         const unsigned u = LESSON_CELL * (index % pitch), v = LESSON_CELL * (index / pitch);
         const float u0 = (float)u / LESSON_ATLAS_W, v0 = (float)v / LESSON_ATLAS_H;
         const float u1 = (float)(u + width) / LESSON_ATLAS_W, v1 = (float)(v + 22) / LESSON_ATLAS_H;
-        const float left = x + glyph->x, top = y + glyph->y + 16;
+        const float left = x + dx, top = y + (int)row + 16;
         const float right = left + width, bottom = top + 22;
         /* The TA derives D's texture coordinates and depth from A/B/C. */
-        out[i] = (pvr_sprite_txr_t){
+        *out++ = (pvr_sprite_txr_t){
             .flags = PVR_CMD_VERTEX_EOL,
             .ax = left,  .ay = bottom, .az = depth, .auv = PVR_PACK_16BIT_UV(u0, v1),
             .bx = left,  .by = top,    .bz = depth, .buv = PVR_PACK_16BIT_UV(u0, v0),
@@ -241,12 +249,11 @@ int dotr_practice_lesson_append(const dotr_practice_lesson_t *owner,
     const bool tutorial = frame->dialog == DOTR_PRACTICE_TUTORIAL;
     if(tutorial && frame->message >= FIRST_PAGE && frame->message <= LAST_PAGE) {
         page = &lesson_pages[frame->message - FIRST_PAGE];
-    } else {
-        const unsigned first = LAST_PAGE - FIRST_PAGE + 1;
-        for(unsigned i = first; i < sizeof(lesson_pages) / sizeof(*lesson_pages); ++i) {
-            const bool matching_kind = tutorial ? lesson_pages[i].message == 3054 :
-                frame->dialog == DOTR_PRACTICE_CARD_NAME && lesson_pages[i].message != 3054;
-            if(matching_kind && lesson_pages[i].message == frame->message) {
+    } else if(tutorial && frame->message >= FIRST_ALT && frame->message <= LAST_ALT) {
+        page = &lesson_pages[BASE_PAGES + frame->message - FIRST_ALT];
+    } else if(frame->dialog == DOTR_PRACTICE_CARD_NAME) {
+        for(unsigned i = TUTORIAL_PAGES; i < sizeof(lesson_pages) / sizeof(*lesson_pages); ++i) {
+            if(lesson_pages[i].message == frame->message) {
                 page = &lesson_pages[i];
                 break;
             }

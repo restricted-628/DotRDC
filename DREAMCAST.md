@@ -56,13 +56,16 @@ static actor surfaces. The leader pair selects the palette; animated
 surfaces retain their original format. This does not require PAL8+VQ
 hardware support.
 
-Add `--campaign-map-models` to that profile to compile the map and
-single-leader renderer. Use the matching generated `UI/BATPAL.PVR` and
-model tables together. The map retains one PAL8 bank and uses the
-leader's own textures, not a second player's HUD palette. During a
-mixed-material fade, the renderer resolves a cropped map and leader
-before blending it over the map once. This build option does not
-install the map presenter or move the tutorial endpoint.
+Add `--campaign-map-models` to that profile for the retained campaign
+map, leader, rival preview and late Stonehenge events. Use the matching
+generated `UI/BATPAL.PVR` and model tables together. The map and late
+stones take turns using one PAL8 bank. A mixed-material fade resolves a
+cropped map and leader before blending it over the map once.
+
+Campaign Help uses the native duel board with the selected lesson's decks.
+Regenerate `UI/LESSON.PVR` with `practice_lesson_pages.inc` as a pair.
+The five lessons share one 32 KiB atlas; the header holds the message
+tokens, including alternate card names and the Maple button positions.
 
 Run `sh dreamcast/tests/check_campaign_map.sh "$ORIGINAL_ELF"` for the
 placement comparison and `sh dreamcast/tests/check_campaign_map_world.sh

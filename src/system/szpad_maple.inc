@@ -91,6 +91,19 @@ static u16 board_buttons(MapleGamePad *p, u16 raw, u16 previous) {
     const unsigned triggers = raw & pair;
     const unsigned armed = p->board_triggers;
     p->board_triggers = 0;
+    /* Only the free field cursor owns these shortcuts. Holding both
+     * triggers borrows the stick for distance; neither trigger may
+     * subsequently open a menu. Reset restores both camera controls. */
+    if(triggers == pair) {
+        p->axes[1] = raw == pair ? p->axes[3] : 128;
+        p->axes[2] = p->axes[3] = 128;
+        if(raw == (pair|DOTR_KEY_X) || raw == (pair|DOTR_KEY_Y)) {
+            p->suppressed |= raw;
+            const unsigned face = raw & ~pair;
+            if(previous & face) return 0;
+            return face == DOTR_KEY_X ? 0x600 : 1;
+        }
+    }
     if(raw & ~pair) {
         /* Surrender opens the normal No/Yes dialog. Don't also end the
          * turn, open a trigger menu or accept the confirmation. */

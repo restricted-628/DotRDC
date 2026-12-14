@@ -1286,8 +1286,8 @@ void SzGame_SetMode(int mode, int depthChange)
         (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active())))
         board_request = DOTR_SETUP_FIRST_PRACTICE;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
-    /* A plain mode-1 push can also be Help. Only consume an explicit
-     * board request on the corresponding authored stack transition. */
+    /* Campaign battles and Help both release the map. Custom Duel
+     * keeps its parent. Only accept an explicitly requested board. */
     if (native_board_requested == DOTR_SETUP_DUEL && mode == 1 && depthChange == 1 &&
         state->field_222 < 7) {
         const int keep = state->bytes_1f9[state->field_222 + 1];

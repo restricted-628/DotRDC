@@ -38,6 +38,17 @@ static void board(void) {
         CHECK(dotr_maple_card_keys(0x40|r|l,id,1,0)==0x46);
     }
     dotr_pad_select_context(0,DOTR_PAD_BOARD);
+    sample(l|r,0);
+    CHECK(SzPad_GetAnalogInfo(0,1)==input[0].axes[3] &&
+          SzPad_GetAnalogInfo(0,2)==128 && SzPad_GetAnalogInfo(0,3)==128);
+    sample(l|r|DOTR_KEY_X,0x600);
+    sample(l|r|DOTR_KEY_X,0);
+    sample(DOTR_KEY_X,0);
+    sample(0,0);
+    sample(l|r|DOTR_KEY_Y,1);
+    sample(r,0);
+    sample(0,0);
+    CHECK(SzPad_GetAnalogInfo(0,1)==input[0].axes[1]);
     sample(start,start);
     sample(0,0);
     for(int side=0;side<2;++side) {

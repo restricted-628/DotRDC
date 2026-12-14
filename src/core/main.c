@@ -473,8 +473,11 @@ void Main_Draw(void) {
     if(active < 0 || (!vmu_mode && ((SzGame_InqAutoBlur() && !practice_blur) ||
                                     (SzEffect_IsUse2(-1,-1) && !opening_capture && !practice_capture))))
         dotr_native_unsupported("mode, effect or blur");
-    if(title_mode && active && !vmu_mode && (dotr_game_card_popups(&popups)<0 || popups.count))
-        dotr_native_unsupported("title dialog overlay");
+    /* Custom Duel and Trade use the original paired-save jobs, not
+     * Continue's file picker. Give their card messages the same modal
+     * bank as boot, including the authored selection and offsets. */
+    if(title_mode && active && !vmu_mode && dotr_game_card_popups(&popups)<0)
+        dotr_native_unsupported("title dialog format");
     /* A loading frame owns presentation while incoming model flags are set. */
     if(!loading_mode && !title_mode && !world_mode && !vmu_mode) {
         for(int slot=0;slot<84;slot++)
@@ -497,7 +500,7 @@ void Main_Draw(void) {
     } else if (world_mode) {
         if (view_status <= 0 || dotr_native_world_record(mode) < 0)
             dotr_native_unsupported("native world frame");
-    } else if(title_mode && active) {
+    } else if(title_mode && active && !popups.count) {
         if(dotr_native_title_record(&title)<0) dotr_native_unsupported("title layers");
     } else if(dotr_native_boot_record(&popups, SzGame_GetFrameCount())<0) {
         dotr_native_unsupported("boot dialog layers");

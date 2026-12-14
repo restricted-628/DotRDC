@@ -2664,7 +2664,13 @@ typedef struct Copy_0023BC80 {
 void Taku_Camp_Go_Help(void) {
     campaignHelpFlag = 1;
     *(Copy_0023BC80 *)GAME_DATA_COPY_ADDR = *(Copy_0023BC80 *)SzData_GetData(0);
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+    /* TkCamp_Term supplies the selected lesson's decks before ModeInit.
+     * A Help replay returns to the map, not the starter sequence. */
+    dotr_game_push_duel(0);
+#else
     SzGame_Push(1, 0);
+#endif
 }
 
 typedef int DotrHelpWord;

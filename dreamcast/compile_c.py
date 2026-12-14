@@ -351,7 +351,7 @@ def run():
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_MAP")
         if args.practice_effect_assets and path.as_posix() in (
                 "src/game/szgame.c", "src/campaign/taku_camp_cinema.c",
-                "src/duel/szduel_customduel.c"):
+                "src/campaign/taku_camp_act.c", "src/duel/szduel_customduel.c"):
             flags.append("-DDOTR_DREAMCAST_BATTLE_WORLD")
         if args.practice_effect_assets and path.as_posix() in (
                 "src/core/main.c", "src/battle/szeffect.c", "src/game/szgame.c"):

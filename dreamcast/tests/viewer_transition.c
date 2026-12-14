@@ -294,7 +294,7 @@ static void ordinary_duels(void) {
     }
     ordinary=rose=board_map=0;
     expected_music=7;
-    /* Help uses the same push but must cancel the previous request. */
+    /* An unrelated plain push must still cancel a stale board request. */
     deck();
     g[0x1f2]=g[0x21f]=11;
     dotr_game_push_duel(0);

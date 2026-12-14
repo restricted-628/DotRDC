@@ -559,20 +559,23 @@ static void check_lesson_prompts(void (*check)(int)) {
     dotr_duel_panel_materials_t hud={0};
     memset(&hud.guide_buttons,0xab,32);
     unsigned total=0;
-    for(unsigned id=0x9dc;id<=0xb0b;++id) {
+    for(unsigned id=0x9dc;id<=3072;++id) {
+        if(id>0xbe8 && id<3054) continue;
         dotr_practice_after_t page={.dialog=DOTR_PRACTICE_TUTORIAL,.brightness=128,
                                     .message=id,.y=-144};
         dotr_field_packet_buffer_t b={rows,sizeof(rows),0};
         int ok=!dotr_practice_lesson_append(&owner,&page,&b,&hud);
         unsigned count=0, expected=0;
         switch(id) {
-            case 2530: expected=98; break;
-            case 2533: case 2545: case 2547: case 2552: case 2555: case 2614: expected=58; break;
-            case 2546: expected=78; break;
+            case 2530: case 3012: expected=98; break;
+            case 2533: case 2545: case 2547: case 2552: case 2555: case 2614:
+            case 2844: case 3032: expected=58; break;
+            case 2546: case 3020: expected=78; break;
+            case 2880: case 2933: case 2950: case 2955: case 3018: expected=118; break;
             case 2560: expected=218; break;
-            case 2608: expected=138; break;
-            case 2613: expected=158; break;
-            case 2628: expected=138; break;
+            case 2608: case 2628: case 3019: case 3022: case 3035: case 3036:
+            case 3042: case 3045: expected=138; break;
+            case 2613: case 3015: expected=158; break;
         }
         for(size_t at=0;at+160<=b.bytes;at+=32) {
             if(memcmp(rows+at,&hud.guide_buttons,32)) continue;
@@ -581,11 +584,16 @@ static void check_lesson_prompts(void (*check)(int)) {
                   v->y>=16 && v[3].y<=464 && v[3].flags==PVR_CMD_VERTEX_EOL;
             ++count;
             if(id==2628) expected=count==1 ? 158 : 218;
+            if(id==3019 || id==3042) expected=158;
+            if(id==3032) expected=78;
+            if(id==3035 || id==3036 || id==3045) expected=count==1 ? 158 : id==3045 ? 98 : 118;
         }
-        check(ok && count==(id==2628 ? 3u : !!expected));
+        unsigned keys = (id==2628 || id==3035 || id==3036 || id==3045) ? 3u :
+                        (id==3019 || id==3032 || id==3042) ? 2u : !!expected;
+        check(ok && count==keys);
         total+=count;
     }
-    check(total==14);
+    check(total==39);
 }
 
 /* Decode actual guide UVs, including two triggers under one PVR header. */

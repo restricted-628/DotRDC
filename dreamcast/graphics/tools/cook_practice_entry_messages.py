@@ -1,4 +1,4 @@
-"""Cook the three introductory lessons’ authored text into a shared PAL4 atlas and recipes."""
+"""Cook all five lessons, including the Help replays, into a shared PAL4 atlas."""
 import argparse
 import re
 from pathlib import Path
@@ -10,15 +10,26 @@ from cook_practice import ELF
 from monster_inventory import image_reader
 from hashlib import sha256
 
-# Replace only controller references. A stand-alone 1 in this specific
-# cancellation line is the circle icon, not the number or punctuation.
+# Replace only controller references. Glyph 1 in these cancellation
+# lines is the circle icon, not the number or punctuation.
 FACE_KEYS = {2530: (365, "X"), 2546: (1, "B"),
-             **{m: (367, "A") for m in (2533, 2545, 2547, 2552, 2555, 2614)}}
+             3012: (365, "X"), 3020: (1, "B"),
+             **{m: (366, "Y") for m in (2880, 2933, 2950, 2955, 3018)},
+             **{m: (367, "A") for m in (2533, 2545, 2547, 2552, 2555, 2614, 2844)}}
 CONTROL_LINES = {
     2560: "To end your turn, press {START}.",
     2608: "Press {L} to toggle between Attack\nPosition and Defense Position.",
     2613: "Select a card for a move, then press\n{R} to turn it face-up or face-down.",
     2628: "Hold {L} and {R}, then press {START}\nto surrender.",
+    3015: "Release {R} while the cursor is mobile\non the Field.",
+    3019: "Use UP or DOWN to move the cursor.\nUse {L} or {R} to change pages.",
+    3022: "Release {L} while the cursor is mobile\non the Field.",
+    3032: "Press {A} to enter your settings.\nPress {B} to cancel.",
+    3035: "Hold {L} and {R}, then press {Y} to hide\nthe info windows on the Field.",
+    3036: "Hold {L} and {R}, then press {Y} again\nto show the windows.",
+    3039: "The analog stick rotates the view.",
+    3042: "Hold {L} and {R} to control the distance\nof your view with the analog stick.",
+    3045: "Hold {L} and {R}, then press {X} to reset\nthe view.",
 }
 LETTERS = {**{chr(65+i): 86+i for i in range(26)}, **{chr(97+i): 115+i for i in range(26)},
            " ": 112, ",": 2, "-": 162, ".": 164}
@@ -57,18 +68,19 @@ def cook(source, output, *, iso=False):
     if read(title, 9) != b"TUTORIAL\0":
         raise ValueError("lesson label does not match its source")
     lines = ["/* Private NTSC-U tutorial glyphs, recipes and exact window records. */"]
-    # Lessons 1 and 2 use direct ranges. Lesson 3 adds 0x9DC to each
-    # table range from 0x94 through 0x12F. The sole option remap within
-    # those ranges is 0x9F7 -> 3054. Card names use 0x140 + card ID.
+    # Lessons 3..5 add 0x9DC to the ranges ending at 0x12F, 0x1E4 and
+    # 0x20C. func_0027FDA0 also selects 19 alternate name pages.
     # The abbreviated battle and leader-hit actions open plain windows
     # with direct message IDs for terrain, curse, leader hit and crush.
     # C509/C547 open direct message 267; one C547 caller names card 814.
     effect_messages = (260, 264, 267, 270, 276, 0x140 + 814)
-    messages = [*range(0x9DC, 0xB0C), 3054, 0x140, 0x17C, 0x17A, 0x2B0, 0x15D,
+    messages = [*range(0x9DC, 0xBE9), *range(3054, 3073), 0x140, 0x17C, 0x17A, 0x2B0, 0x15D,
                 *effect_messages]
     recipes = [maple_page(message, recipe(read, message)) for message in messages]
     glyphs = sorted({code for page in recipes for row in page for code, _ in row if isinstance(code, int)})
-    if len(glyphs) > 128:
+    if any(code in glyphs for code in (1, 365, 366, 367)):
+        raise ValueError("unmapped tutorial controller icon")
+    if len(glyphs) > 126:
         raise ValueError("lesson exceeds the glyph token representation")
     width, height = atlas_size(len(glyphs))
     pitch = width // CELL
@@ -91,24 +103,29 @@ def cook(source, output, *, iso=False):
     (ui / "LESSON.PVR").write_bytes(atlas)
     index = {code: i for i, code in enumerate(glyphs)}
     records, words, buttons = [], [], []
+    lines.append("enum { LESSON_BREAK = 126, LESSON_SPACE = 127 };")
     for message, page in zip(messages, recipes, strict=True):
         text_width = max(sum(w for _, w in row) for row in page)
         offset, count = len(words), 0
         for y, row in enumerate(page):
             x = 0
+            if y:
+                words.append(126)
             for code, advance in row:
+                token = 127
                 if isinstance(code, str):
                     buttons.append((message, x, y * 22, code))
                 elif visible[code]:
-                    words.append((x, y * 22, index[code] | (0x80 if advance == 12 else 0)))
+                    token = index[code]
                     count += 1
+                words.append(token | (0x80 if advance == 12 else 0))
                 x += advance
-        records.append(f"    {{ {message:#x}, {offset}, {count}, {text_width}, {22 * len(page)} }},")
-    if len(words) > 65535 or any(x > 65535 or y > 255 for x, y, _ in words):
+        records.append(f"    {{ {message:#x}, {offset}, {len(words)-offset}, {count}, {text_width}, {22 * len(page)} }},")
+    if len(words) > 65535:
         raise ValueError("lesson exceeds the placement representation")
-    lines.append("static const practice_glyph_t lesson_placements[] = {")
-    for at in range(0, len(words), 4):
-        lines.append("    " + " ".join(f"{{ {x}, {y}, {token} }}," for x, y, token in words[at:at+4]))
+    lines.append("static const uint8_t lesson_tokens[] = {")
+    for at in range(0, len(words), 24):
+        lines.append("    " + " ".join(f"{token}," for token in words[at:at+24]))
     lines.extend(["};", "static const practice_page_t lesson_pages[] = {", *records, "};"])
     lines.append("static const practice_button_t lesson_buttons[] = {")
     for message, x, y, key in buttons:
