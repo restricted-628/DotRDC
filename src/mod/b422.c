@@ -1273,4 +1273,7 @@ static void b422_draw_sprite(void *scene, void *effect, s32 flags, const Vec4f *
 }
 #endif
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/b422", func_01E02A00_b422);
+#endif

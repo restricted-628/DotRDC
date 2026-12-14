@@ -1780,4 +1780,7 @@ static DOTR_MODEL_RESULT func_01E053E0_b723(void *buf) {
 
 #pragma optimization_level reset
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/b723", func_01E05C80_b723);
+#endif

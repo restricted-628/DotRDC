@@ -1149,4 +1149,7 @@ static void func_01E02650_b098(Ctx_b098_01E02650 *ctx) {
     }
 }
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/b098", func_01E02800_b098);
+#endif

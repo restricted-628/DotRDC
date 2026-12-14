@@ -1043,4 +1043,7 @@ static void func_01E013A0_c035(Scene_c035_01E013A0 *g, Fx_c035_01E013A0 *o, void
     func_00108F90(quad, p, m, v);
 }
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/c035", func_01E01580_c035);
+#endif

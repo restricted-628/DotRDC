@@ -1393,4 +1393,7 @@ static s32 func_01E02700_c547(s32 arg0, s32 code) {
     return 0;
 }
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/c547", func_01E03380_c547);
+#endif

@@ -500,4 +500,7 @@ static s32 func_01E00CB0_c503(s32 arg0, s32 code) {
     return 0;
 }
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/c503", func_01E01280_c503);
+#endif

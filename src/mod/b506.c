@@ -1455,4 +1455,7 @@ static void func_01E02460_b506(Scene_b506_01E02460 *g, Ring_b506_01E02460 *o, Pk
     }
 }
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/b506", func_01E02C80_b506);
+#endif

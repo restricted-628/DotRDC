@@ -570,4 +570,7 @@ static s32 func_01E01220_b538(Pool_b538_01E01220 *o, s32 a, s32 b) {
     return ret;
 }
 
+#ifndef DOTR_DREAMCAST
+/* Detached text tail after the last return; the MWo3 callback range is empty. */
 INCLUDE_ASM("asm/nonmatchings/mod/b538", func_01E01380_b538);
+#endif
