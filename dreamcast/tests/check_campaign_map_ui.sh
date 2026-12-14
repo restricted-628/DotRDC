@@ -40,6 +40,8 @@ done
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     -I"$out" dreamcast/graphics/duel_player_panel_draw.c \
     -Wa,-I"$out/UI" dreamcast/graphics/campaign_map_hud.c dreamcast/tests/campaign_map_hud.c \
+    dreamcast/graphics/campaign_map_present.c dreamcast/tests/campaign_map_present.c \
+    dreamcast/graphics/campaign_cinema_bars.c \
     "$KOS_BASE/addons/libkosoverlay/sha256.c" \
     dreamcast/graphics/campaign_window_draw.c dreamcast/tests/campaign_map_packets.c \
     "$out"/*.o -lc -lgcc -o "$out/test.elf"

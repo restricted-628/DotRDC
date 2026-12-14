@@ -12,6 +12,7 @@ int map_packets_quad(const dotr_campaign_ui_quad_t *);
 int map_packets_bytes(void);
 int map_packets_control(void);
 int map_hud_test(void);
+int map_present_test(void);
 int map_packets_width(int id);
 int map_packets_text(const dotr_map_text_t *);
 int map_packets_button(unsigned key,int x,int y);
@@ -208,6 +209,11 @@ int main(void) {
         }
     }
     CHECK(pushes==136);
+    w->iconSlide=256;
+    w->unk007E=1;
+    int status=map_present_test();
+    if(!error) error=status;
+    CHECK(!status);
     map_ui_result();
     return 0;
 }

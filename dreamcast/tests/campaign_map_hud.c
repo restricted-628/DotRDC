@@ -7,6 +7,7 @@ extern const unsigned char source_map_font[];
 __asm__(".section .rodata\n.balign 32\n_source_map_font:\n.incbin \"MAPFONT.PVR\"\n.text");
 static _Alignas(32) uint8_t atlas[131072], output[8192];
 static dotr_map_hud_t hud;
+static dotr_map_hud_t *active;
 static dotr_map_panel_t panel;
 static int corrupt, writes, live, held, reads, delay;
 static unsigned failure;
@@ -21,7 +22,7 @@ int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,
     return 0;
 }
 void pvr_txr_surface_release(pvr_txr_surface_t *s) {
-    REQUIRE(live && !held && !hud.read.request && s->vram==atlas);
+    REQUIRE(live && !held && !active->read.request && s->vram==atlas);
     live=0;
 }
 void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,pvr_list_t l,int fmt,int w,int h,pvr_ptr_t ptr,pvr_filter_mode_t filter) {
@@ -37,7 +38,7 @@ void pvr_poly_compile(pvr_poly_hdr_t *hdr,const pvr_poly_cxt_t *c) {
     memset(hdr,0,sizeof *hdr);
 }
 int pvr_set_pal_entries(uint32_t first,const uint32_t *v,size_t count) {
-    REQUIRE(first==34*16 && v==hud.font.colors[0] && count==48 && held);
+    REQUIRE(first==34*16 && v==active->font.colors[0] && count==48 && held);
     ++writes;
     return 0;
 }
@@ -48,7 +49,7 @@ int dotr_duel_window_icon_bind(dotr_duel_icon_materials_t *o,const dotr_duel_win
 int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t size,size_t at,
                                void *p,size_t n,size_t cap) {
     REQUIRE(live && !strcmp(path,"/cd/UI/MAPFONT.PVR") && size==sizeof atlas &&
-            at==hud.chunk*32768 && n==32768 && cap==sizeof atlas-at && p==atlas+at);
+            at==active->chunk*32768 && n==32768 && cap==sizeof atlas-at && p==atlas+at);
     *r=(dotr_vram_read_t){.request=r,.destination=p,.bytes=n};
     memcpy(p,source_map_font+at,n);
     if(corrupt) atlas[at+734]^=1;
@@ -63,6 +64,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verify) {
     return r->cancelled ? -ECANCELED : 0;
 }
 int dotr_duel_window_media_begin_map(dotr_duel_window_media_t *h,uint32_t medium) {
+    active=(dotr_map_hud_t *)h;
     h->medium=medium;
     return 0;
 }
@@ -73,15 +75,15 @@ int dotr_duel_window_media_acquire_panels(dotr_duel_window_media_t *h,uint32_t m
     if(h->medium!=m) return -ESTALE;
     f->materials=&h->panel_materials;
     f->windows.generation=42;
-    held=1;
+    ++held;
     return 0;
 }
 int dotr_duel_window_media_activate_panels(dotr_duel_window_media_t *h,const dotr_duel_panel_frame_t *f) {
     return held && f->materials==&h->panel_materials ? 0 : -ESTALE;
 }
 int dotr_duel_windows_release(dotr_duel_window_assets_t *assets,uint32_t generation) {
-    REQUIRE(held && assets==&hud.windows.assets && generation==42);
-    held=0;
+    REQUIRE(held && assets==&active->windows.assets && generation==42);
+    --held;
     return 0;
 }
 int dotr_duel_window_media_close(dotr_duel_window_media_t *h) {
@@ -89,6 +91,8 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *h) {
     return held ? -EAGAIN : 0;
 }
 static int verify(const void *p,size_t n,const uint8_t *digest) { return p && n && digest; }
+
+int map_hud_drained(void) { return !failure && !held && !live; }
 
 int map_hud_test(void) {
     REQUIRE(dotr_map_hud_poll(&hud,7,verify)==-EAGAIN);

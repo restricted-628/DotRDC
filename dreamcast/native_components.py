@@ -41,6 +41,8 @@ STARTER_INPUTS_SHA256 = "e5f6a9d22f867b2c51892d5724ce1c45d2eaa74c9744ec9724f9140
 STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
+MAP_GRAPHICS = ("campaign_map_world", "campaign_map_hud", "campaign_map_fade", "campaign_map_present")
+
 PRACTICE_GRAPHICS = (
     "battle_flare_pvr", "battle_fields", "battle_room",
     "duel_card_cache", "duel_card_canvas", "duel_card_draw_pvr", "duel_field_card_media",
@@ -287,9 +289,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError("unexpected campaign map font")
             disc["UI/MAPFONT.PVR"] = font_sha
             generated.extend((font_tool, dest / "campaign_map_font.inc", dest / "UI/MAPFONT.PVR"))
-            sources.append(Path("dreamcast/graphics/campaign_map_world.c"))
-            sources.append(Path("dreamcast/graphics/campaign_map_hud.c"))
-            sources.append(Path("dreamcast/graphics/campaign_map_fade.c"))
+            sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in MAP_GRAPHICS)
     native_archives = {}
     data_catalog = {}
     if campaign_opening is not None:
@@ -402,13 +402,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-O2")
         if path.stem == "card_frame":
             select.append("-DDOTR_SAVE_SPIRAL_ATLAS")
-        if path.stem in (*PRACTICE_GRAPHICS, "campaign_map_world", "campaign_map_fade", "campaign_map_hud"):
+        if path.stem in (*PRACTICE_GRAPHICS, *MAP_GRAPHICS):
             select.extend(("-DDOTR_DREAMCAST_FIRST_PRACTICE", "-ffp-contract=off",
                            "-isystem", str(sh4zam_headers.resolve())))
         # HOMING and SEALS change the shared window owner's layout. All
         # consumers (including the campaign instance) need the same flags.
         if practice_effect_assets is not None and path.stem in (
-                "duel_window_media", "campaign_opening_world", "campaign_map_world", "campaign_map_fade", "campaign_map_hud",
+                "duel_window_media", "campaign_opening_world", *MAP_GRAPHICS,
                 "battle_world", "battle_shadow",
                 *PRACTICE_GRAPHICS, *practice_profile.GRAPHICS):
             select.append("-DDOTR_DREAMCAST_BATTLE_WORLD")
