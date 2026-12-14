@@ -345,7 +345,7 @@ def run():
         if args.first_practice_assets and path.as_posix() == "src/battle/szmodel.c":
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
         if args.campaign_map_models and path.as_posix() in (
-                "src/core/main.c",
+                "src/core/main.c", "src/duel/szduel_window.c",
                 "src/campaign/tkcamp.c", "src/campaign/taku_camp_act.c", "src/campaign/taku_camp.c",
                 "src/campaign/taku_camp_cinema.c", "src/campaign/taku_ui.c", "src/game/szgame.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_MAP")

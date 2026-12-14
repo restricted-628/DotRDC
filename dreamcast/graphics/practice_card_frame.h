@@ -10,7 +10,7 @@ enum {
     /* The authored request table is bounded independently of the hand.
      * Selected card and hand follow the leader bases in separate batches. */
     DOTR_PRACTICE_CARD_BATCHES =
-        (DOTR_FIELD_REQUEST_CAPACITY + DOTR_HAND_CARD_COUNT - 1) / DOTR_HAND_CARD_COUNT + 4,
+        (DOTR_FIELD_REQUEST_CAPACITY + DOTR_HAND_CARD_COUNT - 1) / DOTR_HAND_CARD_COUNT + 5,
     DOTR_PRACTICE_JOIN_BYTES = 2 * (sizeof(pvr_poly_hdr_t) + 4 * sizeof(pvr_vertex_t)),
 };
 
@@ -34,6 +34,11 @@ typedef struct {
     uint16_t join_rows[2];
     dotr_field_packet_buffer_t *join_output;
     unsigned join_count;
+    dotr_duel_card_draw_t popup[5];
+    uint16_t popup_rows[5];
+    unsigned popup_count;
+    size_t popup_bytes;
+    _Alignas(32) uint8_t popup_packets[5*(sizeof(pvr_poly_hdr_t)+4*sizeof(pvr_vertex_t))];
     uint16_t request_rows[DOTR_FIELD_REQUEST_CAPACITY], selected_row, hand_rows[DOTR_HAND_CARD_COUNT];
     uint16_t anchor_rows[DOTR_EFFECT_CARD_COUNT];
     void *packets;

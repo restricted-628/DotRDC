@@ -3,6 +3,7 @@
 
 #include "practice_actor_frame.h"
 #include "practice_card_frame.h"
+#include "duel_dialog.h"
 #include "practice_hud_frame.h"
 #include "practice_stage_frame.h"
 
@@ -29,7 +30,16 @@ typedef int (*dotr_practice_frame_effects_t)(void *context,
                                           dotr_duel_effect_palette_t *palette,
                                           const dotr_duel_panel_frame_t *media);
 
-typedef int (*dotr_practice_frame_after_t)(dotr_field_packet_buffer_t *ui,
+typedef struct {
+    dotr_practice_after_t capture;
+    dotr_picture_frame_t picture;
+    dotr_deck_art_t art;
+    const dotr_practice_card_frame_t *scratch;
+    bool open;
+} dotr_practice_dialog_bank_t;
+
+typedef int (*dotr_practice_frame_after_t)(const dotr_practice_dialog_bank_t *dialog,
+                                           dotr_field_packet_buffer_t *ui,
                                            const dotr_field_packet_buffer_t *join,
                                            const dotr_duel_panel_materials_t *materials);
 typedef struct {
@@ -42,6 +52,7 @@ typedef struct {
     void *effect_context;
     uint32_t medium, back_generation;
     dotr_practice_frame_after_t after;
+    const uint32_t *picture_crc;
 } dotr_practice_frame_sources_t;
 
 typedef struct {
@@ -56,6 +67,8 @@ typedef struct {
     dotr_practice_card_bank_t cards;
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
     dotr_field_packet_buffer_t ui, join;
+    dotr_practice_dialog_bank_t dialog;
+    const uint32_t *picture_crc;
     dotr_practice_frame_after_t after;
     dotr_practice_scene_owner_t *scene;
     dotr_practice_card_frame_t *pending_cards;

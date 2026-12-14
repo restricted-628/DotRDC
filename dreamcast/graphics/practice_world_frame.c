@@ -272,6 +272,10 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
             frame->ui.capacity -= frame->join.capacity;
         else
             frame->join = (dotr_field_packet_buffer_t){0};
+        status=dotr_first_practice_after(&frame->dialog.capture);
+        if(status) return refuse(frame,status);
+        frame->dialog.scratch=frame->pending_cards;
+        frame->picture_crc=sources->picture_crc;
     }
     frame->after = sources->after;
     frame->captured = true;
@@ -297,6 +301,22 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         if(status < 0)
             return status == -EAGAIN ? status : refuse(frame, status);
         frame->pending_cards = NULL;
+    }
+    dotr_practice_dialog_bank_t *dialog=&frame->dialog;
+    const dotr_native_picture_t *picture=&dialog->capture.modal.picture;
+    if(!picture->extent) picture=&dialog->capture.detail.picture;
+    else if(dialog->capture.detail.picture.extent) return refuse(frame,-EBADMSG);
+    if(frame->after && picture->extent && !(dialog->art.ready&1) &&
+       picture->top<448 && picture->top+picture->extent>0) {
+        if(!dialog->open) {
+            if(dotr_picture_open_count(&dialog->picture,1)<0)
+                return refuse(frame,errno ? -errno : -EIO);
+            dialog->open=true;
+        }
+        status=dotr_picture_read(&dialog->picture,picture->row,frame->picture_crc,&dialog->art.pins[0]);
+        if(status) return status==-EAGAIN ? status : refuse(frame,status);
+        dialog->art.frame=&dialog->picture;
+        dialog->art.ready=1;
     }
     status = dotr_practice_stage_frame_finish(&frame->stage, preceding, frame->spans);
     if(status < 0)
@@ -329,9 +349,17 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
     status = dotr_practice_hud_frame_prepare(&frame->hud, preceding);
     if(status < 0)
         return status == -EAGAIN ? status : refuse(frame, status);
+    /* All field writers have finished. Long card descriptions can borrow
+     * its unused tail without growing either the CPU or TA reservation. */
+    const dotr_field_packet_buffer_t *field=&frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
+    if(frame->after && dialog->capture.detail_visible && !frame->join.capacity &&
+       field->bytes<=field->capacity && field->capacity-field->bytes>frame->ui.capacity)
+        frame->ui=(dotr_field_packet_buffer_t){(uint8_t *)field->packets+field->bytes,
+                                              field->capacity-field->bytes,0};
     status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
     if(status == 0 && frame->after)
-        status = frame->after(&frame->ui, &frame->join, frame->hud.media.materials);
+        status = frame->after(dialog,&frame->ui, &frame->join, frame->hud.media.materials);
+    dialog->scratch=NULL;
     if(status < 0)
         return refuse(frame, status);
     frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){frame->ui.packets, frame->ui.bytes};
@@ -401,6 +429,16 @@ int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool cl
             return status;
         frame->pending_cards = NULL;
     }
+    if(frame->dialog.open) {
+        dotr_picture_frame_t *picture=&frame->dialog.picture;
+        status=dotr_picture_cancel(picture);
+        if(status) return status;
+        if(dotr_picture_discard(picture)<0 || dotr_picture_close(picture)<0)
+            return errno ? -errno : -EIO;
+        frame->dialog.open=false;
+        frame->dialog.art=(dotr_deck_art_t){0};
+    }
+    frame->dialog.scratch=NULL;
     status = dotr_practice_hud_frame_retire(&frame->hud, close);
     if(status < 0)
         return status;

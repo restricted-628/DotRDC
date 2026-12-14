@@ -50,6 +50,23 @@ static int extra_detail(dotr_deck_frame_t *f,int player,int id) {
     return 0;
 }
 
+/* The in-duel pane uses the right-hand tab and the inspected player's
+ * rank and variant, not the last deck editor's active player. */
+int dotr_duel_detail_capture(dotr_deck_frame_t *f,unsigned card,unsigned side) {
+    if(!f || side>1 || duelState.b[0xcbd]>3 || (card>=854 && card!=999))
+        return -ERANGE;
+    *f=(dotr_deck_frame_t){.player=side,.mode=1,.scroll=-480,.detail_card=card,
+        .detail_page=duelState.b[0xcbd],.depth=0xfffffe};
+    if(card==999) return 0;
+    int rc=deck_row(&f->detail,side,card,false,false);
+    if(rc) return rc;
+    rc=extra_detail(f,side,card);
+    if(rc) return rc;
+    f->has_picture=dotr_native_profile_detail_picture(card,f->scroll,1,side,&f->picture)!=0;
+    if(f->has_picture) f->picture.top+=512-8*duelState.b[0xd3a];
+    return 0;
+}
+
 static int deck_overlay(dotr_deck_frame_t *f,const DuelState *d) {
     if(f->library) {
         if(d->digit[0]>76 || d->digit[1]>9 || d->digit[2]>9) return -ERANGE;

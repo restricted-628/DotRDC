@@ -44,7 +44,8 @@ static void deck_message(deck_writer_t *w,const dotr_deck_text_t *text,unsigned 
 
 static void deck_picture(deck_writer_t *w,const dotr_deck_art_t *art,
                          const dotr_native_picture_t *p,unsigned index) {
-    if(w->status || !p->extent || p->left>=640 || p->left+p->extent<=0) return;
+    if(w->status || !p->extent || p->left>=640 || p->left+p->extent<=0 ||
+       p->top>=448 || p->top+p->extent<=0) return;
     if(!(art->ready&(1u<<index))) { w->status=-EAGAIN; return; }
     w->status=dotr_picture_append(art->frame,art->pins[index],p,
                                   w->writer.packets,w->writer.capacity,&w->writer.used);

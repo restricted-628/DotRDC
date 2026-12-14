@@ -1,4 +1,5 @@
 #include "practice_lesson.h"
+#include "duel_dialog.h"
 #include "duel_window_media.h"
 #include "dreamcast/maple_controls.h"
 
@@ -260,7 +261,7 @@ int dotr_practice_lesson_append(const dotr_practice_lesson_t *owner,
         }
     }
     if(!page)
-        return -ENOTSUP;
+        return tutorial ? -ENOTSUP : dotr_duel_notice_append(materials,frame,ui);
     const int x = frame->x + 320, y = frame->y + 224;
     const uint32_t shade = 0xff000000 | ((frame->brightness * 255 + 64) >> 7) * 0x010101;
     if(!tutorial) {

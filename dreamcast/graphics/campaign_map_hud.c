@@ -34,7 +34,8 @@ int dotr_map_hud_poll(dotr_map_hud_t *h,uint32_t medium,dotr_model_verify_t veri
     if(h->windows.medium && h->windows.medium!=medium) return -ESTALE;
     if(h->ready) return 0;
     int rc=0;
-    if(!h->windows.medium) rc=dotr_duel_window_media_begin_map(&h->windows,medium);
+    /* Options and quit use the deck font with the existing panel digit CLUT. */
+    if(!h->windows.medium) rc=dotr_duel_window_media_begin_deck(&h->windows,medium);
     if(!rc && !h->atlas.vram) {
         rc=dotr_duel_window_media_poll(&h->windows,medium,verify);
         if(!rc && pvr_txr_surface_alloc(&h->atlas,512,512,PVR_TXR_SURFACE_PAL4BPP,

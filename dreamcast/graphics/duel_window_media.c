@@ -504,8 +504,9 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
         return (direct_chunk_t){"/cd/UI/LESSON.PVR", &lesson_extent, &owner->lesson,
             lesson_extent.stored_bytes, 0, 256, 256, PVR_TXR_SURFACE_PAL4BPP, NULL};
     if(owner->with_banner_font && n==banner_font_chunk(owner))
-        return (direct_chunk_t){owner->deck_font?"/cd/UI/DECKFONT.PVR":"/cd/UI/DUELFONT.PVR",
-            owner->deck_font?&deck_font_extent:&dotr_duel_banner_font_extent,&owner->banner_font,
+        /* DECKFONT preserves the banner cells and adds the detail glyphs.
+         * The duel still needs the independent LESSON chunk. */
+        return (direct_chunk_t){"/cd/UI/DECKFONT.PVR",&deck_font_extent,&owner->banner_font,
             DOTR_DUEL_BANNER_FONT_BYTES,0,DOTR_DUEL_BANNER_FONT_WIDTH,DOTR_DUEL_BANNER_FONT_HEIGHT,
             PVR_TXR_SURFACE_PAL4BPP,NULL};
     if(n==DUEL_BASE_FIRST_CHUNK+DUEL_BASE_SURFACE)

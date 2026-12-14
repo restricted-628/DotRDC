@@ -1813,6 +1813,14 @@ static inline void drop_001CEE60(u8 *duel, s32 n) {
 }
 
 /* Runs one frame of the duel: the state machine for turns, moves, summons, battles, fusions, effects and the end. */
+/* Native PICTURE.VQ includes every rank-bearing card. The old registry
+ * only represented previously loaded PICPACK rows; no such registry is
+ * populated while playing on the retained board. */
+#ifdef DOTR_DREAMCAST
+#define RANK_PICTURE(id) ((unsigned)(id)<683 && (id)!=671)
+#else
+#define RANK_PICTURE(id) (func_00200930(1, id) != NULL)
+#endif
 s32 SzDuel_Act(void) {
     ACT_EE_DECL(extern s32 func_001F48F0(s32, s32, s32, s32, s32);)
     ACT_EE_DECL(extern s32 func_001E1D10();)
@@ -5122,7 +5130,7 @@ s32 SzDuel_Act(void) {
                 for (n = 0; n < 0x356; n++) {
                     tx = func_00215D30(0, n);
                     tz = func_00215DE0(0, n);
-                    if (tz != tx && func_00200930(1, n) != NULL) {
+                    if (tz != tx && RANK_PICTURE(n)) {
                         if (tx < tz) {
                             v = n;
                         } else {
@@ -5136,7 +5144,7 @@ s32 SzDuel_Act(void) {
                 for (n = 0; n < 0x356; n++) {
                     tx = func_00215D30(1, n);
                     tz = func_00215DE0(1, n);
-                    if (tz != tx && func_00200930(1, n) != NULL) {
+                    if (tz != tx && RANK_PICTURE(n)) {
                         if (tx < tz) {
                             v = n | 0x8000;
                         } else {

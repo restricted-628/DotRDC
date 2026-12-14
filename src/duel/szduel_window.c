@@ -4157,6 +4157,93 @@ int dotr_duel_capture_join_cards(dotr_duel_card_draw_t cards[2]) {
     return r > 0 ? 2 : (r < 0 ? r : -EBADMSG);
 }
 
+static int duel_modal(dotr_duel_modal_t *out) {
+    const DuelState *d=&duelState.s;
+    const u8 *state=duelState.b;
+    unsigned type=d->popupState[0], value=d->popupValue[0];
+    if(type==24) return 0;
+    int y=d->popupPos[0][1];
+    *out=(dotr_duel_modal_t){.active=true,.type=type,.side=state[0xd54],
+        .selection=state[0xd35],.flags=state[0xd36],.y=type==7 ? y : 512-8*y};
+    out->prompt=((unsigned)SzGame_GetFrameCount()/5)%3;
+    if(type<=6) {
+        if(out->side>1) return -ERANGE;
+        out->portrait=panel_portrait_row(out->side);
+        if(type<2) out->message=value;
+    }
+    if(type<=8) return 0;
+    if(type<=11) {
+        unsigned id=value&0x3fff;
+        if(id>=854) return -ERANGE;
+        out->message=SzDuel_GetMsgName(id);
+        if(type!=11) {
+            out->side=value>>15;
+            out->type=9+((value>>14)&1);
+            out->rank=SzData_GetRank(out->side,id);
+            if(out->rank>12) return -ERANGE;
+            out->picture=(dotr_native_picture_t){.row=id,.left=256,.top=out->y+136,
+                                                .extent=128,.depth=0xfffffe};
+        }
+        return 0;
+    }
+    if(type!=14) return -ENOTSUP;
+    unsigned page=out->flags&127;
+    if(page>1) return -ERANGE;
+    out->side=page;
+    out->cursor=state[0xd5e + page];
+    out->players[0]=185+(SzDuel_GetPlayer(0)<100);
+    out->players[1]=187+(SzDuel_GetPlayer(1)<100);
+    const u16 *cards=page ? d->deckList : d->trunkList;
+    unsigned start=page ? d->deckTop : d->trunkTop;
+    unsigned end=page ? d->deckCount : d->trunkCount;
+    if(end>120 || start>end || (start<end && !cards)) return -EBADMSG;
+    for(unsigned n=0;n<5 && start+n<end;++n) {
+        unsigned id=cards[start+n];
+        const CardConstInfo *info=SzDuel_GetCardConstInfo(id);
+        if(!info) continue;
+        unsigned kind=info->kind>>5;
+        out->rows[n].message=SzDuel_GetMsgName(id);
+        out->rows[n].icon=kind ? 20+kind : info->kind&31;
+        out->count=n+1;
+    }
+    return 0;
+}
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "campaign.h"
+int dotr_map_popup_capture(dotr_duel_modal_t *modal) {
+    *modal=(dotr_duel_modal_t){0};
+    if(campaignWork.iconUnderCursor==2 && campaignWork.helpOpen && duelState.s.popupState[0]==7)
+        return duel_modal(modal);
+    if(campaignWork.unk543E && duelState.s.popupState[3]==22)
+        *modal=(dotr_duel_modal_t){.active=true,.type=22,.message=duelState.s.popupValue[3],
+            .selection=duelState.b[0xd35],.y=duelState.s.popupPos[3][1]};
+    return 0;
+}
+#endif
+
+static int duel_detail(dotr_practice_after_t *frame) {
+    u8 *state=duelState.b;
+    unsigned side=state[0xd54], card;
+    if(state[0xd35]==24) {
+        const u8 *unit=*(const u8 **)(state+0x6c8);
+        if(!unit) return -EBADMSG;
+        card=*(const u16 *)(unit+0x3c);
+        side=unit[0x44];
+    } else if(state[0xd35]==45 || state[0xd35]==48) {
+        card=duelState.s.popupValue[1];
+        side=state[0xd36]&127;
+    } else {
+        int id=SzDuel_InqHand(side,state[0xd4f]);
+        card=id<0 ? 999 : id&0xfff;
+    }
+    int rc=dotr_duel_detail_capture(&frame->detail,card,side);
+    if(rc) return rc;
+    state[0xd5c]=side;
+    frame->detail_visible=true;
+    return 0;
+}
+
 int dotr_first_practice_after(dotr_practice_after_t *frame) {
     const u8 *state = duelState.b;
     if(!frame)
@@ -4164,27 +4251,37 @@ int dotr_first_practice_after(dotr_practice_after_t *frame) {
     const unsigned fade = state[0xD3A];
     if(fade > 128)
         return -EBADMSG;
-    dotr_practice_after_t captured = {.fade = fade};
-    for(unsigned slot = 0; slot < 4; ++slot) {
+    *frame=(dotr_practice_after_t){.fade=fade};
+    int rc=duel_modal(&frame->modal);
+    if(rc) return rc;
+    for(unsigned slot = 1; slot < 4; ++slot) {
         const unsigned type = state[0xCB2 + slot];
         if(type == 0x18)
             continue;
-        if(slot == 2 && type == 0x17) {
-            captured.hand_visible = 1;
-            captured.hand_angle = *(const u16 *)(state + 0xCAA + 2 * slot);
-            captured.hand_x = *(const s16 *)(state + 0xC9A + 4 * slot);
-            captured.hand_y = *(const s16 *)(state + 0xC9C + 4 * slot);
+        if(slot==1 && type==17) {
+            rc=duel_detail(frame);
+            if(rc) return rc;
             continue;
         }
-        if(slot != 3 || (type != 0xF && type != 0x13))
+        if(slot==2 && type==18) continue; /* card-media batch */
+        if(slot == 2 && type == 0x17) {
+            frame->hand_visible = 1;
+            frame->hand_angle = duelState.s.popupValue[slot];
+            frame->hand_x = duelState.s.popupPos[slot][0];
+            frame->hand_y = duelState.s.popupPos[slot][1];
+            continue;
+        }
+        if(slot != 3 || (type!=15 && type!=16 && (type<19 || type>22)))
             return -ENOTSUP;
-        captured.message = *(const u16 *)(state + 0xCAA + 2 * slot);
-        captured.dialog = type == 0xF ? DOTR_PRACTICE_TUTORIAL : DOTR_PRACTICE_CARD_NAME;
-        captured.x = *(const s16 *)(state + 0xC9A + 4 * slot);
-        captured.y = *(const s16 *)(state + 0xC9C + 4 * slot);
-        captured.brightness = SzDuel_WindowIntensity(1);
+        frame->message=duelState.s.popupValue[slot];
+        frame->notice=type;
+        frame->selection=state[0xd35];
+        frame->dialog=type==15 ? DOTR_PRACTICE_TUTORIAL :
+                      type==19 ? DOTR_PRACTICE_CARD_NAME : DOTR_PRACTICE_NOTICE;
+        frame->x=duelState.s.popupPos[slot][0];
+        frame->y=duelState.s.popupPos[slot][1];
+        frame->brightness=SzDuel_WindowIntensity(1);
     }
-    *frame = captured;
     return 0;
 }
 #endif

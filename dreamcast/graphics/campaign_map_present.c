@@ -1,4 +1,5 @@
 #include "campaign_map_present.h"
+#include "duel_dialog.h"
 #include "campaign_map_world.h"
 #include "campaign_cinema_bars.h"
 #include "dreamcast/campaign_continue_prompt.h"
@@ -110,8 +111,12 @@ static int begin(bank_t *b) {
     const dotr_field_packet_buffer_t coverage[] = {
         empty(s->actor_coverage[0]), empty(s->actor_coverage[1])
     };
-    return dotr_campaign_map_capture(&b->map, room->medium, room->host.work,
+    rc = dotr_campaign_map_capture(&b->map, room->medium, room->host.work,
                                       coverage, s->tint.packets, s->tint.capacity, &ui);
+    if(rc) return rc;
+    dotr_duel_modal_t popup;
+    rc=dotr_map_popup_capture(&popup);
+    return rc ? rc : dotr_duel_modal_append(b->panel.view.materials,&popup,NULL,&b->ui);
 }
 
 static bool accepts(int mode) {

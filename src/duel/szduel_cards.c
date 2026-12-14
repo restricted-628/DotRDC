@@ -2391,6 +2391,46 @@ int dotr_duel_capture_starter_material(unsigned row, dotr_duel_card_material_t *
     SzDuel_InitCardInfo(input, row);
     return dotr_duel_capture_card_material(input, draw, out);
 }
+
+int dotr_duel_capture_popup_cards(dotr_duel_card_draw_t cards[5]) {
+    const DuelState *d=&duelState.s;
+    if(!cards) return -EINVAL;
+    if(d->popupState[0]==11) {
+        /* The treasure uses the starter's two scale words and screen node. */
+        if(d->popupState[2]==18) return -EBADMSG;
+        dotr_duel_effect_card_session();
+        int rc=dotr_duel_capture_starter_card(d->popupValue[0],0,488-8*d->popupPos[0][1],cards);
+        if(rc<=0) return rc ? rc : -EBADMSG;
+        cards->mode=DOTR_CARD_EFFECT_DRAW;
+        for(unsigned i=0;i<cards->count;++i)
+            cards->corners[i].reciprocal_w=0xfffffe * 0x1p-24f;
+        return 1;
+    }
+    if(d->popupState[2]!=18) return 0;
+    unsigned side=d->popupValue[2], count=0;
+    if(side>1) return -EBADMSG;
+    dotr_duel_effect_card_session();
+    for(int i=0;i<5;++i) {
+        int id=SzDuel_InqHand(side,i);
+        if(id<0 || (id&0xfff)==999) continue;
+        if((id&0xfff)>=854) return -ERANGE;
+        _Alignas(16) u8 input[96]={0}, draw[0x90]={0};
+        _Alignas(16) dotr_card_vertex_t vertices[4];
+        SzDuel_InitCardInfo(input,id&0xfff);
+        input[0x44]=side;
+        SzDuel_ClearDrawCard(draw);
+        draw[0x81]&=~0x50u;
+        ((Object_001DA2B0 *)draw)->vertices=vertices;
+        dotr_duel_card_screen(draw,0,d->popupPos[2][0]-250+125*i,d->popupPos[2][1]);
+        int rc=dotr_duel_capture_card_draw(input,draw,&cards[count]);
+        if(rc<=0) return rc ? rc : -EBADMSG;
+        cards[count].mode=DOTR_CARD_EFFECT_DRAW;
+        for(unsigned k=0;k<cards[count].count;++k)
+            cards[count].corners[k].reciprocal_w=0xfffffe * 0x1p-24f;
+        ++count;
+    }
+    return count;
+}
 #endif
 
 #if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)

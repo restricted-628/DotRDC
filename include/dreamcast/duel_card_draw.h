@@ -77,6 +77,8 @@ int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dot
 int dotr_duel_capture_map_reward(int side, int x, int rotation, dotr_duel_card_draw_t *out);
 /* Returns two authored cards, zero when the join layer is idle, or an error. */
 int dotr_duel_capture_join_cards(dotr_duel_card_draw_t cards[2]);
+/* A treasure card or the five positions of a revealed hand. */
+int dotr_duel_capture_popup_cards(dotr_duel_card_draw_t cards[5]);
 int dotr_duel_capture_card_material(const void *source, const void *node, dotr_duel_card_material_t *out);
 
 /* Call once at the original hand draw point after applying the game view.

@@ -639,12 +639,11 @@ static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade) {
     return 0;
 }
 
-static int scene_after(dotr_field_packet_buffer_t *ui, const dotr_field_packet_buffer_t *join,
+static int scene_after(const dotr_practice_dialog_bank_t *dialog,
+                       dotr_field_packet_buffer_t *ui, const dotr_field_packet_buffer_t *join,
                        const dotr_duel_panel_materials_t *materials) {
-    dotr_practice_after_t frame;
-    int status = dotr_first_practice_after(&frame);
-    if(status == 0)
-        status = append_fade(ui, frame.fade);
+    const dotr_practice_after_t *frame=&dialog->capture;
+    int status = append_fade(ui, frame->fade);
     if(status == 0 && join->capacity) {
         /* The authored after layer is fade, joining cards, then dialog.
          * The join lives in its reserved tail until the fade is written. */
@@ -652,8 +651,17 @@ static int scene_after(dotr_field_packet_buffer_t *ui, const dotr_field_packet_b
         memmove((uint8_t *)ui->packets + ui->bytes, join->packets, join->bytes);
         ui->bytes += join->bytes;
     }
-    if(status == 0 && (frame.hand_visible || frame.dialog != DOTR_PRACTICE_NO_DIALOG))
-        status = dotr_practice_lesson_append(&room.lesson, &frame, ui, materials);
+    if(!status) status=dotr_duel_modal_append(materials,&frame->modal,&dialog->art,ui);
+    if(!status && frame->detail_visible)
+        status=dotr_duel_detail_append(materials,frame,&dialog->art,ui);
+    const dotr_practice_card_frame_t *cards=dialog->scratch;
+    if(!status && cards->popup_bytes) {
+        if(cards->popup_bytes>ui->capacity-ui->bytes) return -ENOSPC;
+        memcpy((uint8_t *)ui->packets+ui->bytes,cards->popup_packets,cards->popup_bytes);
+        ui->bytes+=cards->popup_bytes;
+    }
+    if(!status && (frame->hand_visible || frame->dialog != DOTR_PRACTICE_NO_DIALOG))
+        status = dotr_practice_lesson_append(&room.lesson,frame,ui,materials);
     return status;
 }
 
@@ -842,6 +850,7 @@ static int arm(void) {
         .scene = &room.scene, .windows = &room.windows, .cards = &room.cards,
         .card_scratch = &room.card_work, .model_scratch = &room.model_work, .effects = scene_effects,
         .after = scene_after, .medium = room.medium, .back_generation = 1,
+        .picture_crc = gallery_native_crc32,
     };
     return dotr_practice_world_arm_shared(&room.world, &sources, &scratch);
 }

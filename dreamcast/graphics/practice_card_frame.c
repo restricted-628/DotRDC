@@ -7,7 +7,7 @@
 extern int64_t SzGame_GetMode(int which);
 extern int SzModel_GetDrawFlag(int slot);
 
-enum { CARD_ANCHORS, CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_JOIN, CARD_DONE };
+enum { CARD_ANCHORS, CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_JOIN, CARD_POPUP, CARD_DONE };
 
 static int select_rows(dotr_gallery_cache_t *gallery, bool field, const dotr_duel_card_draw_t *draws,
                         unsigned count, uint16_t *rows) {
@@ -105,6 +105,7 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
     frame->capacity = capacity;
     frame->next_request = frame->pending_count = 0;
     frame->failure = 0;
+    frame->popup_bytes = frame->popup_count = 0;
     frame->join_count = 0;
     frame->join_output = NULL;
     bank->media = media;
@@ -119,6 +120,16 @@ int dotr_practice_cards_capture_join(dotr_practice_card_frame_t *frame, dotr_fie
     if(frame->join_output || frame->pending_count)
         return -EBUSY;
     const int count = dotr_duel_capture_join_cards(frame->join);
+    if(count<0) return count;
+    int n=dotr_duel_capture_popup_cards(frame->popup);
+    if(n<0) return n;
+    if(n) {
+        dotr_duel_hand_media_t *m=frame->bank->media;
+        int rc=select_rows(m->pictures->cache,m->field.open,frame->popup,n,frame->popup_rows);
+        if(rc) return rc;
+        frame->popup_count=n;
+        if(frame->phase==CARD_DONE && !count) frame->phase=CARD_POPUP;
+    }
     if(count <= 0)
         return count;
     dotr_duel_hand_media_t *media = frame->bank->media;
@@ -256,12 +267,18 @@ int dotr_practice_cards_prepare(dotr_practice_card_frame_t *frame, uint32_t medi
     if(!status && frame->phase == CARD_HAND) {
         status = prepare_batch(frame, frame->hand.cards, frame->hand_rows, frame->hand.count, backs);
         if(!status)
-            frame->phase = frame->join_count ? CARD_JOIN : CARD_DONE;
+            frame->phase = frame->join_count ? CARD_JOIN : CARD_POPUP;
     }
     if(!status && frame->phase == CARD_JOIN) {
         dotr_field_packet_buffer_t *join = frame->join_output;
         status = prepare_to(frame, frame->join, frame->join_rows, frame->join_count, backs,
                             join->packets, join->capacity, &join->bytes);
+        if(!status)
+            frame->phase = CARD_POPUP;
+    }
+    if(!status && frame->phase == CARD_POPUP) {
+        status=prepare_to(frame,frame->popup,frame->popup_rows,frame->popup_count,backs,
+                          frame->popup_packets,sizeof(frame->popup_packets),&frame->popup_bytes);
         if(!status)
             frame->phase = CARD_DONE;
     }
