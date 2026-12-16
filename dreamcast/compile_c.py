@@ -60,7 +60,7 @@ def run():
     parser.add_argument("--first-practice-assets", type=Path,
                         help="select the authored first Practice Duel owner's private asset bundle")
     parser.add_argument("--compact-monsters", action="store_true",
-                        help="repack actor bodies and animation tracks with LZ4 and quality-gated static textures with libVQ")
+                        help="repack actor CPU blocks with LZ4, static textures with libVQ and cook the board-only VQ pack")
     parser.add_argument("--campaign-map-models", action="store_true",
                         help="enter the retained campaign map after departure or on a saved campaign return")
     parser.add_argument("--practice-effect-assets", type=Path,

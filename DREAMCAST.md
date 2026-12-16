@@ -11,6 +11,8 @@ project's original license file does not replace those notices.
 Game models, textures, audio, movies, disc images and SDK binaries are not
 included. Supply a locally owned NTSC-U disc. Generate all derived asset
 packs and generated game tables in a local build or staging directory.
+See the [graphics audit](dreamcast/GRAPHICS_AUDIT.md) for render passes,
+replay lifetimes, texture budgets and test coverage.
 
 Use an SH-4 GCC toolchain and a matching build of the
 [experimental KallistiOS fork](https://github.com/restricted-628/KallistiOS).
@@ -55,8 +57,9 @@ matching fixed overlay packages are required before building a disc.
 
 `--tm2x-port` also selects `--shared-media-executor`. This puts ADX and
 the persistent LZ4 encoder/decoder on one carrier. Use `--compact-monsters`
-with the matching actor recipes and archive for queued CPU block decodes;
-ready textures still load directly to VRAM. VMU saves use the same workers
+with the matching actor recipes, archive and board-only `DATA/BOARDVQ.BIN`
+for queued CPU block decodes and the [full-board VRAM profile](dreamcast/GRAPHICS_AUDIT.md).
+Ready textures still load directly to VRAM. VMU saves use the same workers
 without a separate switch. See [save memory](dreamcast/tests/save_layout.md)
 and [actor storage](dreamcast/storage/AFS.md) for the buffer lifetimes.
 

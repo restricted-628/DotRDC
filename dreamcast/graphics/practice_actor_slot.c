@@ -9,6 +9,20 @@
 #include <string.h>
 
 #include "practice_actor_plan.inc"
+#ifdef DOTR_BOARD_VQ
+#include "board_vq.inc"
+static const dotr_model_extent_t *board_image(unsigned physical, unsigned index) {
+    const unsigned key = physical*16 + index;
+    size_t lo = 0, hi = sizeof(board_keys)/sizeof(*board_keys);
+    while(lo < hi) {
+        size_t mid = lo + (hi-lo)/2;
+        if(board_keys[mid] == key) return board_images + mid;
+        if(board_keys[mid] < key) lo = mid + 1;
+        else hi = mid;
+    }
+    return NULL;
+}
+#endif
 #ifdef DOTR_FIELD_LZ4
 #include "actor_block.h"
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
@@ -291,14 +305,25 @@ static void free_texture(actor_texture_t *entry) {
     free(entry);
 }
 
-static int allocate_pair(actor_pair_texture_t *pair, const dotr_actor_surface_extent_t *asset) {
-    const dotr_model_extent_t *images = &pair->base.pair->images;
-    const size_t bytes = (size_t)asset->width * asset->height * 2;
-    if(images->stored_bytes != 2 * bytes || images->logical_bytes != images->stored_bytes)
+static int allocate_pair(actor_pair_texture_t *pair, const dotr_actor_surface_extent_t *asset,
+                         const dotr_model_extent_t *images, unsigned book) {
+    const size_t pixels = (size_t)asset->width * asset->height;
+    const size_t bytes = book ? 8*book + pixels/4 : pixels*2;
+    if(images->logical_bytes != 2*bytes || images->stored_bytes < images->logical_bytes ||
+       (!book && images->stored_bytes != images->logical_bytes))
         return -EBADMSG;
     pair->backing = pvr_mem_malloc(images->stored_bytes);
     if(!pair->backing)
         return -ENOMEM;
+    if(book) {
+        for(unsigned i = 0; i < 2; ++i) {
+            pvr_txr_surface_t *view = i ? &pair->alternate : &pair->base.surface;
+            if(pvr_txr_surface_bind_vq(view, (uint8_t *)pair->backing + i*bytes, bytes,
+                 asset->width, asset->height, PVR_TXR_SURFACE_ARGB1555, book, false) < 0)
+                return errno ? -errno : -EIO;
+        }
+        return 0;
+    }
     if(pvr_txr_surface_bind(&pair->base.surface, pair->backing, bytes, asset->width, asset->height,
                             PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false) < 0 ||
        pvr_txr_surface_bind(&pair->alternate, (uint8_t *)pair->backing + bytes, bytes,
@@ -390,6 +415,18 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         book = 4u * page->book_quads[index];
     }
 #endif
+#ifdef DOTR_BOARD_VQ
+    /* Campaign-only profiles have no indexed banks. Keep their original
+     * media. A board override includes both frames of an animated pair. */
+    const dotr_model_extent_t *board = profile && profile->count ?
+        board_image(plan->physical_id, index) : NULL;
+    if(board) {
+        if(graded || book) return -EBADMSG;
+        guard = extent = board;
+        indexed = NULL;
+        book = 256;
+    }
+#endif
     if(!state->pending_texture) {
         actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas, book, guard);
         if(shared) {
@@ -409,7 +446,7 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         entry->guard = guard;
         entry->atlas = atlas;
         if(pair) {
-            const int status = allocate_pair((actor_pair_texture_t *)entry, asset);
+            const int status = allocate_pair((actor_pair_texture_t *)entry, asset, extent, book);
             if(status < 0)
                 return status;
         } else if(extent->logical_bytes != extent->stored_bytes) {
@@ -449,6 +486,12 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         if(state->field && (pair || guard)) {
             path = "/cd/DATA/ACTORS.BIN";
             package = FIELD_PAGE_BYTES;
+        }
+#endif
+#ifdef DOTR_BOARD_VQ
+        if(board) {
+            path = "/cd/DATA/BOARDVQ.BIN";
+            package = BOARD_VQ_BYTES;
         }
 #endif
         const int status = dotr_ready_texture_begin(&state->direct, path, package, extent,

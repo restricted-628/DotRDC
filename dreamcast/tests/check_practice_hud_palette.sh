@@ -42,3 +42,8 @@ build -c dreamcast/graphics/practice_stage_frame.c -o "$out/stage_frame.o"
 run stage_packet_budget stage_done
 run opening_packet_cache cache_done
 run replay_copy replay_done
+build -c dreamcast/graphics/duel_card_cache.c -o "$out/card_cache.o"
+for unit in pvr_mem_reservation pvr_texture_layout pvr_texture_reservation pvr_texture_residency; do
+    build -c "$KOS_BASE/kernel/arch/dreamcast/hardware/pvr/$unit.c" -o "$out/$unit.o"
+done
+run practice_residency residency_done

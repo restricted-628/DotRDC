@@ -62,7 +62,7 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
 
 int pvr_txr_surface_alloc(pvr_txr_surface_t *s, uint32_t w, uint32_t h,
         pvr_txr_surface_format_t fmt, pvr_txr_surface_layout_t layout, bool mips) {
-    CHECK(w == 16 && h == 16 && fmt == PVR_TXR_SURFACE_RGB565 &&
+    CHECK(w == (actor_pass == 4 ? 256 : 16) && h == w && fmt == PVR_TXR_SURFACE_RGB565 &&
           layout == PVR_TXR_SURFACE_LINEAR && !mips);
     *s = (pvr_txr_surface_t){ .vram = pixels, .width = w, .height = h };
     return 0;
@@ -72,7 +72,7 @@ void pvr_txr_surface_release(pvr_txr_surface_t *s) {
     *s = (pvr_txr_surface_t){0};
 }
 int pvr_txr_surface_begin_render(const pvr_txr_surface_t *s, uint32_t w, uint32_t h) {
-    CHECK(s->vram == pixels && w == 12 && h == 10);
+    CHECK(s->vram == pixels && (actor_pass==4 ? w==160 && h==224 : w==12 && h==10));
     return 0;
 }
 int pvr_render_ticket_wait(const pvr_render_ticket_t *t, pvr_render_stage_t stage, unsigned ms) {
@@ -111,7 +111,7 @@ uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) {
 }
 void pvr_poly_cxt_txr(pvr_poly_cxt_t *c, pvr_list_t list, int fmt, int w, int h,
                       pvr_ptr_t tex, pvr_filter_mode_t filter) {
-    CHECK(list == PVR_LIST_TR_POLY && fmt == PVR_TXRFMT_RGB565 && w == 16 && h == 16 &&
+    CHECK(list == PVR_LIST_TR_POLY && fmt == PVR_TXRFMT_RGB565 && w == (actor_pass==4 ? 256 : 16) && h == w &&
           tex == pixels && filter == PVR_FILTER_NONE);
     memset(c, 0, sizeof(*c));
 }
@@ -146,6 +146,10 @@ int pvr_prim(const void *data, size_t bytes) {
         CHECK(color[1].argb==0xffffffffu && !color[1].oargb && !coverage[1].argb);
     ++submitted;
     CHECK(data == color && bytes == sizeof(coverage));
+    if(actor_pass==4) {
+        CHECK(color[1].x==0 && color[1].y==0 && color[2].x==159.5f && color[3].y==223);
+        return 0;
+    }
     CHECK(color[1].x == 0 && color[1].y == 0 && color[2].x == 11 && color[3].y == 9);
     CHECK(coverage[1].x == 100 && coverage[1].y == 66);
     return 0;
@@ -153,6 +157,7 @@ int pvr_prim(const void *data, size_t bytes) {
 int pvr_scene_finish_tracked(pvr_render_ticket_t *t) {
     *t = (pvr_render_ticket_t){.id=88, .width=12, .height=10, .stride=16,
                                .target=pixels, .to_texture=!bad_ticket};
+    if(actor_pass==4) { t->width=160; t->height=224; t->stride=256; }
     return 0;
 }
 
@@ -296,6 +301,22 @@ static void actor_retry(void) {
     CHECK(!dotr_practice_tint_append(&tint,&dst) && dst.bytes==sizeof color);
     CHECK(color[1].x==100 && color[1].y==66 && color[2].u==11/16.f && color[3].v==9/16.f);
     CHECK(!dotr_practice_tint_retire(&tint,true));
+#ifdef DOTR_BOARD_VQ
+    actor_pass=4;
+    pvr_vertex_t saved[4];
+    memcpy(saved,coverage,sizeof saved);
+    coverage[1].x=coverage[3].x=0;
+    coverage[1].y=coverage[2].y=16;
+    coverage[2].x=638;
+    coverage[3].y=462;
+    dst.bytes=0;
+    CHECK(dotr_practice_tint_prepare_actor(&tint,&layer,color,sizeof color)==1);
+    CHECK(!dotr_practice_tint_render(&tint,NULL));
+    CHECK(!dotr_practice_tint_append(&tint,&dst));
+    CHECK(color[2].x==638 && color[3].y==462 && color[2].u==159.5f/256 && color[3].v==223.f/256);
+    CHECK(!dotr_practice_tint_retire(&tint,true));
+    memcpy(coverage,saved,sizeof saved);
+#endif
     actor_pass=2;
     CHECK(dotr_campaign_tint_prepare_leader(&tint,&layer,color,sizeof color)==-ENOTSUP);
     layer.filter.overlay_mode=0;
@@ -417,6 +438,12 @@ int main(void) {
     CHECK(SzEffect_ModelShotTexture2(0, 0, a, b));
     CHECK(!dotr_model_shots_end(&sink));
     CHECK(dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) == -EIO && !img);
-    CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == 5);
+    const unsigned before_failure = released;
+#ifdef DOTR_BOARD_VQ
+    CHECK(before_failure == 6);
+#else
+    CHECK(before_failure == 5);
+#endif
+    CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == before_failure);
     return shot_result();
 }

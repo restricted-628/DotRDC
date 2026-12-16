@@ -43,7 +43,7 @@ static _Alignas(32) dotr_screen_fade_t world_fade;
 static bool tile_major_active;
 static uint32_t native_color[2], pending_color;
 static int native_active, recording, waiting_bank = -1;
-enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING, FRAME_WORLD };
+enum { FRAME_EMPTY, FRAME_BOOT, FRAME_TITLE, FRAME_LOADING, FRAME_WORLD, FRAME_RETIRED };
 static unsigned bank_kind[2];
 static dotr_boot_layer_t pending_boot, boot_banks[2];
 static unsigned boot_save_start_ms, boot_save_age_ms, boot_save_last;
@@ -349,7 +349,7 @@ static void drop_world_banks(void) {
     world_history_id = 0;
     world_palette_live = false;
     for(unsigned bank = 0; bank < 2; ++bank) {
-        if(bank_kind[bank] != FRAME_WORLD)
+        if(bank_kind[bank] != FRAME_WORLD && bank_kind[bank] != FRAME_RETIRED)
             continue;
         if(waiting_bank == (int)bank)
             waiting_bank = -1;
@@ -1113,6 +1113,7 @@ int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST
 
 int dotr_native_present(unsigned bank) {
     if(!native_active || faulted || close_phase!=OPEN || bank>1) return reject(EINVAL);
+    if(bank_kind[bank] == FRAME_RETIRED) return reject(ESTALE);
     if(waiting_bank >= 0) {
         if(pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_DISPLAYED, 5000) < 0) return -1;
         int status;
@@ -1231,6 +1232,13 @@ int dotr_native_flip(unsigned visible_bank) {
         if(dotr_native_present(visible_bank)<0) return -1;
     }
     unsigned next=visible_bank^1;
+    /* Only a committed game flip ends replay. The successful present (or
+     * its late wait) has already observed DISPLAYED for this exact frame.
+     * History samples the front buffer, not these packets or texture loans. */
+    if(bank_kind[visible_bank] == FRAME_WORLD && world_renderer->retire_on_flip) {
+        release_world(&world_banks[visible_bank]);
+        bank_kind[visible_bank] = FRAME_RETIRED;
+    }
     release_world(&world_banks[next]);
     bank_kind[next]=recording;
     if(recording != FRAME_BOOT) boot_save_active = false;

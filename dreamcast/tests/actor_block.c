@@ -2,7 +2,7 @@
 #include <string.h>
 
 /* Independent VQ decode. Verify every channel including alpha. */
-int check_texture(const uint16_t *original, unsigned bytes, const uint16_t *book,
+int measure_texture(const uint16_t *original, unsigned bytes, const uint16_t *book,
                   unsigned count, unsigned *sse, unsigned *peak) {
     if(count != bytes/8+2048 || bytes%8)
         return -1;
@@ -21,6 +21,13 @@ int check_texture(const uint16_t *original, unsigned bytes, const uint16_t *book
             }
         }
     }
+    return 0;
+}
+
+int check_texture(const uint16_t *original, unsigned bytes, const uint16_t *book,
+                  unsigned count, unsigned *sse, unsigned *peak) {
+    int rc = measure_texture(original, bytes, book, count, sse, peak);
+    if(rc) return rc;
     return *peak>6 || *sse>3*(bytes/2) ? -3 : 0;
 }
 

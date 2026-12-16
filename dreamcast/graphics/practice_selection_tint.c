@@ -46,9 +46,13 @@ static uint32_t additive_rgb(const uint8_t rgba[4]) {
     return rgb;
 }
 
+static float crop_scale(unsigned shift) {
+    return shift == 0 ? 1.0f : shift == 1 ? 0.5f : 0.25f;
+}
+
 static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t bytes,
                         const uint8_t rgba[4], const uint8_t fog[4],
-                        void *color_packets, size_t capacity) {
+                        void *color_packets, size_t capacity, bool board) {
     if(!bytes)
         return 0;
     if(!source || !color_packets || (((uintptr_t)source | (uintptr_t)color_packets | bytes) & 31u))
@@ -78,7 +82,18 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
     const unsigned bottom = crop_end(max_y, TINT_FRAME_TOP, TINT_FRAME_BOTTOM);
     if(x >= right || y >= bottom)
         return 0;
-    const unsigned width = right - x, height = bottom - y;
+    unsigned width = right - x, height = bottom - y;
+    unsigned sx = 0, sy = 0;
+#ifdef DOTR_BOARD_VQ
+    /* Cap only the intermediate actor color. Keep the projected silhouette
+     * and depth at full resolution, with matching UVs even for odd crops. */
+    if(board) {
+        while(width > 256) { width = (width+1)/2; ++sx; }
+        while(height > 256) { height = (height+1)/2; ++sy; }
+    }
+#else
+    (void)board;
+#endif
     if(tint->target.width < width || tint->target.height < height) {
         pvr_txr_surface_t replacement;
         if(pvr_txr_surface_alloc(&replacement, target_dimension(width), target_dimension(height),
@@ -95,6 +110,8 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
     tint->y = y;
     tint->width = width;
     tint->height = height;
+    tint->shift_x = sx;
+    tint->shift_y = sy;
     tint->additive_rgb = additive_rgb(rgba);
     memcpy(tint->fog, fog, sizeof(tint->fog));
     tint->phase = TINT_CAPTURED;
@@ -131,7 +148,7 @@ int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
     if(tint->phase != TINT_IDLE)
         return -EBUSY;
     const int status = prepare_crop(tint, coverage->packets, coverage->bytes, no_tint,
-                                    fog, color_packets, capacity);
+                                    fog, color_packets, capacity, false);
     if(status > 0)
         tint->snapshot = true;
     return status;
@@ -234,7 +251,7 @@ int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
     memcpy(overlay, filter->overlay_rgb, 3);
     overlay[3] = filter->overlay_alpha;
     return prepare_crop(tint, layer->coverage.packets, layer->coverage.bytes, overlay,
-                        layer->fog_rgba, color_packets, capacity);
+                        layer->fog_rgba, color_packets, capacity, true);
 }
 
 static int submit_list(pvr_list_t list, const void *packets, size_t bytes) {
@@ -315,11 +332,12 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint,
         pvr_poly_compile(&white, &c);
     }
     memcpy(color_packets, tint->coverage, tint->bytes);
+    const float sx = crop_scale(tint->shift_x), sy = crop_scale(tint->shift_y);
     for(size_t at = 0; at < tint->bytes; at += sizeof(pvr_vertex_t)) {
         pvr_vertex_t *vertex = (pvr_vertex_t *)((uint8_t *)color_packets + at);
         if(is_vertex(vertex->flags)) {
-            vertex->x -= tint->x;
-            vertex->y -= tint->y;
+            vertex->x = (vertex->x - tint->x) * sx;
+            vertex->y = (vertex->y - tint->y) * sy;
             if(tint->matte) {
                 vertex->argb = 0xffffffffu;
                 vertex->oargb = 0;
@@ -382,7 +400,8 @@ int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
     const uintptr_t a = (uintptr_t)tint->coverage, b = (uintptr_t)target;
     if((a < b ? b - a : a - b) < tint->bytes)
         return -EINVAL;
-    const float inv_w = 1.0f / tint->target.width, inv_h = 1.0f / tint->target.height;
+    const float inv_w = crop_scale(tint->shift_x) / tint->target.width;
+    const float inv_h = crop_scale(tint->shift_y) / tint->target.height;
     pvr_poly_cxt_t c;
     pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(&tint->target),
                       tint->target.width, tint->target.height, tint->target.vram, PVR_FILTER_NONE);

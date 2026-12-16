@@ -15,6 +15,7 @@ typedef struct {
     uint8_t fog[3];
     bool snapshot, matte;
     uint8_t fade_alpha; /* nonzero only for a partially visible map leader */
+    uint8_t shift_x, shift_y; /* board-only resolve downsampling, not geometry */
     int failure;
 } dotr_practice_tint_t;
 

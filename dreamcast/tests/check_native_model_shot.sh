@@ -3,10 +3,12 @@ set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select KOS Experimental}"
 cc=$(command -v "${1:-sh-elf-gcc}")
+board=
+if [ "${2:-}" = board ]; then board=-DDOTR_BOARD_VQ; fi
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/native-shot-XXXXXXXX)
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
-set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-sections \
+set -- $board -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -ffp-contract=off -D_arch_dreamcast -D_arch_sub_pristine -D__DREAMCAST__ \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out" -Idreamcast/graphics \
     -Idreamcast/math -Idreamcast/storage -I"$KOS_BASE/include" \

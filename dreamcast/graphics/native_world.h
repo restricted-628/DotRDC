@@ -4,6 +4,9 @@
 #include <dc/pvr.h>
 #include "dreamcast/native_scene.h"
 
+/* One replayable game frame and its unpublished successor. */
+enum { DOTR_FLIP_WORLD_BANKS = 2 };
+
 /* One Graphics owner, installed before the display opens. Only claim modes
  * for which capture supplies the complete visible scene. The display calls
  * capture on the scene thread after applying the game's view and clearing
@@ -29,6 +32,10 @@ typedef struct {
     void (*release)(const void *frame);
     /* Reserve the mixed-sort, four-pass profile for this display lifetime. */
     bool tile_major;
+    /* The game advances bank parity on successful flip. Release the old
+     * frame at that point, after DISPLAYED, rather than one flip later.
+     * Direct presentations can still replay until that commit. */
+    bool retire_on_flip;
     /* Optional scene/media owner shutdown. Called on the scene thread
      * after every frame lease is released and before pvr_shutdown.
      * Stop admissions and return zero when all backing is retired.

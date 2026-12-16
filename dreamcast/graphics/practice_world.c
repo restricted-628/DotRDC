@@ -21,8 +21,8 @@ static bool accepts(int mode) {
     return installed->armed && mode == 1;
 }
 
-/* Keep at most two exact snapshots, even while a moving camera produces
- * a third, larger frame. Only submit spans use this backing; the base
+/* Snapshot the one replayable frame before overwriting scratch with
+ * its successor. Only submit spans use this backing; the base
  * cache, textures and offscreen tickets retain their own lifetimes. */
 static int preserve_packets(dotr_practice_world_t *owner) {
     dotr_practice_world_frame_t *frame = owner->scratch_frame;
@@ -219,7 +219,7 @@ static void invalidate_palette(void) {
 
 static const dotr_native_world_renderer_t renderer = {
     .accepts = accepts, .prepare = prepare, .capture = capture, .submit = submit, .release = release,
-    .tile_major = true, .close = close_world,
+    .tile_major = true, .retire_on_flip = true, .close = close_world,
     .invalidate_palette = invalidate_palette,
 };
 

@@ -117,13 +117,16 @@ def check(base, source, dest, sdk, fixture):
     viewer = "afs-recipes/monster_viewer_ranges.inc"
     assert (base/viewer).read_text().replace(f"viewer_package_bytes = {source.stat().st_size}",
             f"viewer_package_bytes = {size}") == (dest/viewer).read_text()
+    static = []
     end = 0
     for line in lines:
-        _,_,offset,n,span,*sha = map(int,re.findall(r"\d+",line.split("&")[0]))
+        xax,physical,offset,n,span,*sha = map(int,re.findall(r"\d+",line.split("&")[0]))
         page = pack[offset:offset+n]
         assert offset == end and sha256(page).digest()==bytes(sha) and not any(pack[offset+n:offset+span])
+        assert struct.unpack_from("<HH", page) == (xax, physical)
         end += span
         ref = bytearray(original[offset:offset+n])
+        textures = {}
         for i in range(12+struct.unpack_from("<H",page,6)[0]):
             pos = 156+44*i
             key,logical,stored = struct.unpack_from("<III",ref,pos)
@@ -143,8 +146,23 @@ def check(base, source, dest, sdk, fixture):
                     assert changes[ordinal]["role"]!="texture"
                     stored = actual | (0xc0000000 if changes[ordinal].get("lanes") else 0x80000000)
                 struct.pack_into("<III32s",ref,pos,key,logical,stored,digest[ordinal])
+            if i >= 12:
+                # Direct DMA reserves sector padding too. Shared immutable
+                # extents count once, even across different actors.
+                assert stored == ((new[ordinal][1]+2047)&~2047)
+                textures[ordinal] = stored
         assert ref==page
+        if "NULL,NULL" in line:
+            static.append((physical, textures))
     assert checked == set(changes) and pack[end:] == original[end:]
+    # A reproducible texture stress sample, not a legal deck or route peak.
+    # Do not include animated actors: their extra frames live outside the page.
+    static.sort(key=lambda pair: (-sum(pair[1].values()), pair[0]))
+    assert len(static) >= 10
+    sample = static[:10]
+    unique = {key:n for _,textures in sample for key,n in textures.items()}
+    print("static pages", len(static), "ten largest by texture bytes",
+          [physical for physical,_ in sample], "shared VRAM bytes", sum(unique.values()))
     print(totals, "MONSTER bytes", size, "peak extra bytes/member", peak_margin)
     print("verified",len(new),"members,",len(lines),"pages;",pixels,"VQ texels, peak",peak,
           "PSNR",10*math.log10(31**2*3*pixels/sse) if sse else "lossless")

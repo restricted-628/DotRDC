@@ -7,6 +7,9 @@ if [ "$#" != 3 ]; then
     exit 2
 fi
 out=$(mktemp -d build/dreamcast/compact-check-XXXXXXXX)
+"${HOST_CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -I"$KOS_BASE/addons/libvq" \
+    dreamcast/tests/actor_vq_repair.c dreamcast/storage/tools/actor_vq.c -o "$out/edge-check"
+"$out/edge-check"
 python3 -B dreamcast/tests/check_compact_monsters.py "$@" "$KOS_BASE" "$out/blocks.bin"
 (
 cd "$out"

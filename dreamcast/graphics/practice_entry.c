@@ -55,7 +55,6 @@
 #include "practice_gallery_crc.inc"
 
 enum {
-    GALLERY_SURFACES = 18, FIELD_SURFACES = 14,
     FIRST_WINDOW_PALETTE = 0, LEADER_PALETTE = 2, DIGIT_PALETTE = 48, BUTTON_PALETTE = 49,
     OPAQUE_BYTES = 768 * 1024, CUTOUT_BYTES = 32 * 1024,
 #ifdef DOTR_DREAMCAST_PRACTICE_C612
@@ -828,11 +827,11 @@ static int prepare_windows_and_cards(void) {
     if(status < 0)
         return status;
     if(!room.cards.medium) {
-        status = dotr_duel_hand_media_open(&room.cards, GALLERY_SURFACES, room.medium, &room.pictures, verify);
+        status = dotr_duel_hand_media_open(&room.cards, DOTR_PRACTICE_HAND_SLOTS, room.medium, &room.pictures, verify);
         if(status == 0)
             status = dotr_duel_hand_media_enable_campaign_backs(&room.cards);
         if(status == 0)
-            status = dotr_duel_hand_media_enable_field(&room.cards, FIELD_SURFACES);
+            status = dotr_duel_hand_media_enable_field(&room.cards, DOTR_PRACTICE_FIELD_SLOTS);
     }
     return status;
 }

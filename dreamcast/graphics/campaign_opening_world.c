@@ -25,7 +25,7 @@
 #endif
 
 enum {
-    OPENING_BANKS = 3,
+    OPENING_BANKS = DOTR_FLIP_WORLD_BANKS,
     STONE_BANK = 0, FIRST_WINDOW_BANK = 1, RIBBON_BANK = 3,
     DIALOGUE_BANK = 63, NAME_BANK = 62, START_BANK = 61,
     OPAQUE_BYTES = 768 * 1024, CUTOUT_BYTES = 32,
@@ -590,7 +590,7 @@ static int install(bool returning) {
     static const dotr_native_world_renderer_t renderer = {
         .accepts = accepts, .prepare = prepare, .capture = capture,
         .submit = submit, .release = release, .close = close_world, .tile_major = true,
-        .vertex_buffer_bytes = VERTEX_BUFFER_BYTES,
+        .retire_on_flip = true, .vertex_buffer_bytes = VERTEX_BUFFER_BYTES,
         .reopen = dotr_campaign_opening_world_install,
     };
     static const dotr_campaign_stone_mode_t opening = {

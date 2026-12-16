@@ -377,8 +377,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors,
                                           compact_sdk=sdk if compact_monsters else None)
         if compact_monsters:
+            from storage.tools import board_vq
+            board = board_vq.cook(sdk, dest, dest, dest)
+            disc[board_vq.PATH] = digest(board)
+            generated.extend((board, dest/"board_vq.inc", dest/"board-vq.json"))
             disc["DATA/MONSTER.AFS"] = digest(dest / "files/DATA/MONSTER.AFS")
             generated.extend(Path("dreamcast") / p for p in (
+                "storage/tools/board_vq.py", "storage/tools/board_vq.c", "storage/tools/board_surfaces.c",
                 "storage/tools/compact_monsters.py", "storage/tools/actor_vq.c",
                 "graphics/actor_block.h"))
         if field_actors is not None:
@@ -470,6 +475,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         for header in ("addons/include/kos/lz4_block_service.h", "include/kos/fiber_service.h"):
             sdk_inputs[header] = digest(sdk / header)
     if compact_monsters:
+        flags.append("-DDOTR_BOARD_VQ")
         for name in ("libvq/vq.c", "libvq/vq.h", "libvq/vq_metric.h", "libvq/vq_encode.h",
                      "liblz4/upstream/lib/lz4.c", "liblz4/upstream/lib/lz4hc.c",
                      "liblz4/upstream/lib/lz4hc.h"):

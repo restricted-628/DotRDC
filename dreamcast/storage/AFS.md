@@ -15,7 +15,7 @@ banks instead. An AFS is not an MRG renamed or nested as a single payload.
 ### Compact monster build
 
 Add `--compact-monsters` to a first-practice build with the SDK's liblz4 archive.
-Use the resulting `files/DATA/{MONSTER.AFS,ACTORS.BIN}`, generated recipes and
+Use the resulting `files/DATA/{MONSTER.AFS,ACTORS.BIN,BOARDVQ.BIN}`, generated recipes and
 resident together. The original manifests are cooker inputs, not the repacked
 disc. No ordinals move. Never mix the repacked archive with older recipes,
 even if the member count matches.
@@ -40,11 +40,28 @@ publish a slot or free its staging until the job retires, even on cancel.
 Textures never use LZ4. Static 1555 surfaces
 can instead use a 256-entry hardware VQ book when alpha is identical, RGB
 RMS is at most one 5-bit step and no channel differs by more than six steps.
-Keep animated actors' textures unchanged. Both routes must save a whole sector.
+If the libVQ fit misses a rare edge, the offline cooker tries up to 32
+replacement vectors in the least-used slots. It remaps displaced blocks
+and checks every texel again, including transparent RGB. A failed repair
+keeps the original surface. The book, DMA and sampling formats do not change.
+The archive pass leaves animated actors' textures unchanged. Both routes must save a whole sector.
+
+The board pass then selects full-resolution 1555 views, including animated
+pairs and sheets, by physical ID and surface number. It stops at 64 KiB per
+actor or when no whole-sector saving remains. Existing VQ and graded alpha
+are excluded. Each new VQ book preserves binary alpha, **not** the archive's
+strict RGB error cap. `board_vq.inc` pins each sector range to its digest;
+the board reads directly into final VRAM. Other scenes retain their sources.
+Rebuild rather than mixing generations. Verify the additional pack with
+`python3 -B dreamcast/tests/check_full_board.py COMPACT_BUILD` using KOS_BASE
+and the SH-4 toolchain on PATH. See [board budget](../GRAPHICS_AUDIT.md).
 
 Run `sh dreamcast/tests/check_compact_monsters.sh BASE_BUILD ORIGINAL_AFS COMPACT_BUILD`
 with the matching SDK environment. This checks archive and page contents and
 exercises representative in-place blocks in the SH-4 simulator, not gameplay.
+It also reports a stress sample of the ten largest static actors by texture
+storage, counting sector padding and shared extents. This excludes animated
+images, leaders, cards, the rest of the scene and allocator overhead.
 Compare actor work against the original build using
 `sh dreamcast/tests/check_actor_work.sh COMPACT_BUILD/afs-recipes COMPACT_BUILD/files/DATA/MONSTER.AFS COMPACT_BUILD/files/DATA/ACTORS.BIN`.
 

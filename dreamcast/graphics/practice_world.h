@@ -3,7 +3,17 @@
 
 #include "practice_world_frame.h"
 
-enum { DOTR_PRACTICE_WORLD_BANKS = 3 };
+/* Keep two complete hands plus two extra small surfaces per frame. The
+ * eight reclaimed field-sized slots cover 20 distinct board cards plus
+ * two changes while the preceding frame still has its textures pinned. */
+enum {
+    DOTR_PRACTICE_WORLD_BANKS = DOTR_FLIP_WORLD_BANKS,
+    DOTR_PRACTICE_HAND_SLOTS = DOTR_PRACTICE_WORLD_BANKS * (DOTR_HAND_CARD_COUNT + 2),
+    DOTR_PRACTICE_FIELD_SLOTS = 2 * (5 + 5) + 2,
+};
+_Static_assert((DOTR_PRACTICE_HAND_SLOTS * DOTR_SMALL_CARD_WORDS +
+                DOTR_PRACTICE_FIELD_SLOTS * DOTR_FIELD_CARD_WORDS) * sizeof(uint16_t)
+               <= 1376 * 1024, "duel card surfaces exceed their VRAM budget");
 
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 int dotr_practice_world_battle_enter(unsigned stage, uint32_t medium, dotr_model_verify_t verify);
