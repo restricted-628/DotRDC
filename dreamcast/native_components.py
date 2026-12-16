@@ -133,7 +133,8 @@ def selected_inputs(bundle, dest, digest, expected_hash, profile):
 
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
           original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None,
-          practice_effect_assets=None, retail_elf=None, campaign_map=False, compact_monsters=False):
+          practice_effect_assets=None, retail_elf=None, campaign_map=False, compact_monsters=False,
+          shared_media_executor=False):
     if compact_monsters and (first_practice is None or campaign_opening is None):
         raise ValueError("compact monsters require field actor pages")
     if campaign_map and (first_practice is None or campaign_opening is None):
@@ -322,7 +323,9 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             disc["UI/MAPFX.PVR"] = fx_sha
             generated.extend((fx_tool, dest / "campaign_map_fx.inc", dest / "UI/MAPFX.PVR"))
             sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in MAP_GRAPHICS)
-    native_archives = {}
+    # VMU save/load uses the SDK block codec even without compact actors.
+    lz4 = sdk / "addons/lib/dreamcast/liblz4.a"
+    native_archives = {str(lz4): digest(lz4)}
     data_catalog = {}
     if campaign_opening is not None:
         from storage.tools.bind_afs_recipes import generate
@@ -374,8 +377,6 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors,
                                           compact_sdk=sdk if compact_monsters else None)
         if compact_monsters:
-            archive = sdk / "addons/lib/dreamcast/liblz4.a"
-            native_archives[str(archive)] = digest(archive)
             disc["DATA/MONSTER.AFS"] = digest(dest / "files/DATA/MONSTER.AFS")
             generated.extend(Path("dreamcast") / p for p in (
                 "storage/tools/compact_monsters.py", "storage/tools/actor_vq.c",
@@ -464,9 +465,12 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         flags.append("-I" + str(d))
     sdk_inputs = {f"addons/libkosoverlay/sha256.{ext}": digest(overlay / f"sha256.{ext}")
                   for ext in ("c", "h")}
+    sdk_inputs["addons/include/lz4.h"] = digest(sdk / "addons/include/lz4.h")
+    if shared_media_executor:
+        for header in ("addons/include/kos/lz4_block_service.h", "include/kos/fiber_service.h"):
+            sdk_inputs[header] = digest(sdk / header)
     if compact_monsters:
         for name in ("libvq/vq.c", "libvq/vq.h", "libvq/vq_metric.h", "libvq/vq_encode.h",
-                     "include/lz4.h",
                      "liblz4/upstream/lib/lz4.c", "liblz4/upstream/lib/lz4hc.c",
                      "liblz4/upstream/lib/lz4hc.h"):
             sdk_inputs["addons/"+name] = digest(sdk / "addons" / name)
@@ -488,6 +492,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_DC_VMU_FILE_PICKER")
         if path.stem == "practice_actor_binding" and actor_work == "compact-joint-spans":
             select.append("-DDOTR_COMPACT_JOINT_SPANS")
+        if shared_media_executor and path.stem == "practice_actor_slot":
+            select.append("-DDOTR_DC_SHARED_MEDIA_EXECUTOR")
         if path.stem == "battle_flare":
             select.append("-ffp-contract=off")
         if path.parts[:2] == ("dreamcast", "math") or path.stem in (

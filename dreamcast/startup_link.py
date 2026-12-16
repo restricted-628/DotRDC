@@ -287,6 +287,10 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             names = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
             required = {'_dotr_bgm_has_cue', '_kosdec_acx_open', '_kosdec_acx_get', '_kosdec_acx_read',
                         '_kosdec_adx_stream_init', '_kosdec_adx_decode'}
+            if media_workers:
+                required.update({'_lz4_block_service_add', '_lz4_block_service_destroy'})
+                if '_dotr_vms_blocks' in names or '_dotr_vms_load' in names:
+                    required.update({'_dotr_block_submit', '_lz4_block_submit', '_lz4_block_poll'})
             if scene.get("audio_profile") == "full":
                 required.update({
                     '_SzSound_PlayBGM', '_dotr_bgm_request_cue', '_dotr_bgm_watch',

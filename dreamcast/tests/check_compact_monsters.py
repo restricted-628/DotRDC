@@ -69,12 +69,14 @@ def check(base, source, dest, sdk, fixture):
                 pixels += len(orig)//2
                 sse += error.value
             else:
-                margin = host.check_block(buf,1099900,orig,len(orig),data,len(data))
+                lanes = bool(item.get("lanes"))
+                assert not lanes or kind == "motion"
+                margin = host.check_block(buf,1099900,orig,len(orig),data,len(data),lanes)
                 assert margin >= 0, (key,margin)
                 peak_margin = max(peak_margin,margin)
-                for tag in (kind,len(data)%4,"largest"):
+                for tag in ((kind,lanes),len(data)%4,"largest"):
                     if tag not in probes or (tag=="largest" and len(orig)>len(probes[tag][0])):
-                        probes[tag] = (orig,data)
+                        probes[tag] = (orig,data,lanes)
         assert not a.read(1) and not b.read(1)
         assert a.tell()-b.tell() == sum(g[1] for g in totals.values())
         size = b.tell()
@@ -92,6 +94,29 @@ def check(base, source, dest, sdk, fixture):
     lines = plan.split("field_pages[] = {")[1].split("};")[0].strip().splitlines()
     assert len(lines) == 621
     checked = set()
+    def inline(text):
+        table = text.split("dotr_actor_extents[] = {")[1].split("};")[0]
+        for line in table.strip().splitlines():
+            key, logical, stored, *sha = (int(v,0) for v in re.findall(r"0x[\da-f]+|\d+",line))
+            assert len(sha)==32
+            yield key, logical, stored, bytes(sha)
+
+    reference = (base/"afs-recipes/practice_actor_plan.inc").read_text()
+    for entry,actual in zip(inline(reference),inline(plan),strict=True):
+        key,n,stored,_ = entry
+        ordinal = ids[(key>>16)&32767]
+        if ordinal not in changes:
+            assert actual==entry
+            continue
+        item = changes[ordinal]
+        assert not key&65535 and n==item["original"] and item["role"]!="texture"
+        tag = 0xc0000000 if item.get("lanes") else 0x80000000
+        assert actual==(key,n,tag|new[ordinal][1],digest[ordinal])
+        checked.add(ordinal)
+    print("verified inline CPU replacements",len(checked))
+    viewer = "afs-recipes/monster_viewer_ranges.inc"
+    assert (base/viewer).read_text().replace(f"viewer_package_bytes = {source.stat().st_size}",
+            f"viewer_package_bytes = {size}") == (dest/viewer).read_text()
     end = 0
     for line in lines:
         _,_,offset,n,span,*sha = map(int,re.findall(r"\d+",line.split("&")[0]))
@@ -116,7 +141,7 @@ def check(base, source, dest, sdk, fixture):
                     logical,stored = actual,(actual+2047)&~2047
                 else:
                     assert changes[ordinal]["role"]!="texture"
-                    stored = actual|0x80000000
+                    stored = actual | (0xc0000000 if changes[ordinal].get("lanes") else 0x80000000)
                 struct.pack_into("<III32s",ref,pos,key,logical,stored,digest[ordinal])
         assert ref==page
     assert checked == set(changes) and pack[end:] == original[end:]
@@ -124,8 +149,9 @@ def check(base, source, dest, sdk, fixture):
     print("verified",len(new),"members,",len(lines),"pages;",pixels,"VQ texels, peak",peak,
           "PSNR",10*math.log10(31**2*3*pixels/sse) if sse else "lossless")
     with fixture.open("xb") as out:
-        for orig,data in dict.fromkeys(probes.values()):
-            out.write(struct.pack("<II",len(orig),len(data))+orig+data)
+        assert ("motion",True) in probes
+        for orig,data,lanes in dict.fromkeys(probes.values()):
+            out.write(struct.pack("<II",len(orig),len(data) | (lanes<<31))+orig+data)
 
 
 if __name__ == "__main__":

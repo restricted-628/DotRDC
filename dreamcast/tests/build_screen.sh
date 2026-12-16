@@ -27,5 +27,5 @@ if [ "$profile" = present ]; then
     done
     kos-cc -O2 -Iinclude -Ddotr_pad_sample=pad_fixture_sample -Dmaple_enum_dev=pad_fixture_enum -Dcont_get_snapshot=pad_fixture_snapshot -c dreamcast/platform/kos_pad.c -o "$out/scripted-pad.o"
 fi
-kos-cc -Wl,--gc-sections -Wl,--wrap=dotr_pad_sample "-Wl,-Map,$out/guest.map" "$out"/*.o -o "$out/guest.elf"
+kos-cc -Wl,--gc-sections -Wl,--wrap=dotr_pad_sample "-Wl,-Map,$out/guest.map" "$out"/*.o -llz4 -o "$out/guest.elf"
 "$mkdc" -N -n "DotRDC screen startup" -e "$out/guest.elf" -o "$out/guest.cdi"

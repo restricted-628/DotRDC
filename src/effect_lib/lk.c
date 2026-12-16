@@ -318,11 +318,15 @@ typedef struct {
 /* Builds a camera record's matrix: world-to-screen times its scale, rotation and position. */
 void LkSetCoordinate(void *coordinate) {
     Camera_001038D0 *camera = coordinate;
+#ifdef DOTR_DC_FUSED_TRS
+    S_I_P_IN(&camera->matrix, camera->eye, camera->target, camera->up);
+#else
     Matrix_001038D0 matrix;
 
     RhView_GetWorldScreenMatrix(&camera->matrix);
     RhGeom_GetScaleRotXYZTransMatrix(&matrix, camera->eye, camera->target, camera->up);
     RhGeom_MulMatrix(&camera->matrix, &matrix);
+#endif
 }
 
 typedef struct Transform_00103920 {
@@ -332,20 +336,40 @@ typedef struct Transform_00103920 {
     f32 field30[16];
 } Transform_00103920;
 
+#ifdef DOTR_DC_FUSED_TRS
+static s32 lk_face_camera(void *rotation) {
+    s32 vector[4];
+    Ex3d_GetLookVector(&vector);
+    s32 angles[3] = {vector[0], vector[1] % 0x10000, vector[2]};
+    __builtin_memcpy(rotation, angles, sizeof(angles));
+    return vector[1];
+}
+#endif
+
 /* Places an object at screen point (x, y), facing the camera, and builds its matrix. */
 s32 LkChange2D(void *object, f32 x, f32 y) {
     Transform_00103920 *transform = object;
     f32 vector[4];
+#ifndef DOTR_DC_FUSED_TRS
     f32 matrix[16];
+#endif
 
     Ex3d_GetPointOnScreen(vector, x, y);
+#ifdef DOTR_DC_FUSED_TRS
+    lk_face_camera(transform->field10);
+#else
     LkRotSF(object);
+#endif
     transform->field20[0] = vector[0];
     transform->field20[1] = vector[1];
     transform->field20[2] = vector[2];
+#ifdef DOTR_DC_FUSED_TRS
+    S_I_P_IN(transform->field30, transform->field0, transform->field10, transform->field20);
+#else
     RhView_GetWorldScreenMatrix(transform->field30);
     RhGeom_GetScaleRotXYZTransMatrix(matrix, transform->field0, transform->field10, transform->field20);
     RhGeom_MulMatrix(transform->field30, matrix);
+#endif
     return 0;
 }
 
@@ -366,6 +390,12 @@ typedef struct Object_001039A0 {
 
 /* Turns an object to face the camera and builds its matrix; returns its heading. */
 s32 LkRotSF(void *obj) {
+#ifdef DOTR_DC_FUSED_TRS
+    Object_001039A0 *object = obj;
+    s32 heading = lk_face_camera(&object->values10);
+    S_I_P_IN(object->matrix, object, &object->values10, &object->values20);
+    return heading;
+#else
     s32 vector[4];
     f32 matrix[4][4];
     Object_001039A0 *object = obj;
@@ -378,6 +408,7 @@ s32 LkRotSF(void *obj) {
     RhGeom_GetScaleRotXYZTransMatrix(matrix, object, &object->values10, &object->values20);
     RhGeom_MulMatrix(object->matrix, matrix);
     return vector[1];
+#endif
 }
 
 /* The rotation (pitch, heading) that points along `vec`. */

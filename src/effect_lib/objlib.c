@@ -1,6 +1,9 @@
 /* Effect helpers, part 4 of 4 of one original Konami file: the object helpers the effect scripts call (OBJ_*, MODEL_*, CARD_*, PAINT_*, ...). */
 
 #include "common.h"
+#ifdef DOTR_DC_FUSED_TRS
+#include "dreamcast/model_placement.h"
+#endif
 
 typedef struct Rect_00105D00 {
     s16 x;
@@ -1545,13 +1548,19 @@ void S_I_P_IN(void *outMatrix, void *scale, void *rot, void *pos) {
 void S_I_P_IN(void *outMatrix, s32 scale, s32 rot, s32 pos) {
     extern void RhGeom_GetScaleRotXYZTransMatrix(void *, s32, s32, s32);
 #endif
+#ifndef DOTR_DC_FUSED_TRS
     Matrix_00108EF0 local;
+#endif
     Matrix_00108EF0 world;
 
     RhView_GetWorldScreenMatrix(&world);
+#ifdef DOTR_DC_FUSED_TRS
+    dotr_apply_trs(outMatrix, &world, scale, rot, pos);
+#else
     RhGeom_GetScaleRotXYZTransMatrix(&local, scale, rot, pos);
     RhGeom_MulMatrix(&world, &local);
     *(Matrix_00108EF0 *)outMatrix = world;
+#endif
 }
 
 #include "projected_quad.inc"

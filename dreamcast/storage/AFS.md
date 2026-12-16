@@ -12,17 +12,32 @@ banks instead. An AFS is not an MRG renamed or nested as a single payload.
 | `DATA/{STAGECAM,MODEL,MONSTER}.AFS` | Camera and model inputs selected by authored IDs; prepared Compact geometry, motion and native textures in independently loadable ranges. |
 | `SOUND/CARD/SECTL.AFS`, `SOUND/MONSTER/SEGRP.AFS` | Authored controls and native sound bank ranges. Preserve cue, timing, loop and voice ownership; separate from executable overlays. |
 
-### Optional compact field actors
+### Compact monster build
 
 Add `--compact-monsters` to a first-practice build with the SDK's liblz4 archive.
 Use the resulting `files/DATA/{MONSTER.AFS,ACTORS.BIN}`, generated recipes and
 resident together. The original manifests are cooker inputs, not the repacked
-disc. No ordinals move. Inline and viewer references remain raw.
+disc. No ordinals move. Never mix the repacked archive with older recipes,
+even if the member count matches.
 
-For field CPU members, bit 31 of the **page** stored length marks an LZ4 block;
-the low bits are its exact encoded length. The page digest binds both lengths
-and the encoded SHA. Read and verify via the ordinary sector reader, then
-decode in place after release. Textures never use LZ4. Static 1555 surfaces
+Whole CPU members in both field pages and inline plans can use LZ4. Keep
+viewer members, slices and texture aliases raw. In the recipe's stored length,
+bit 31 marks LZ4, bit 30 marks shuffled motion, and the low 30 bits give
+the exact encoded length. Read and verify those bytes via the ordinary sector
+reader, then release the read before expanding in place.
+
+Shuffled clips start with a little-endian 32-bit track count outside the LZ4
+block. The block expands to the original byte length: all 32-bit track counts
+first, followed by tiles of up to 512 consecutive keys across tracks. Each tile
+stores the 16 byte lanes of its keys in order, without padding the final tile.
+Restore the original interleaved counts and keys with 12 KiB of scratch
+at load time. Keep ordinary LZ4 on sector ties. No per-frame decode.
+With the shared executor the slot releases its verified file lease and
+queues an in-place decode. A full queue retains the same input for retry.
+Motion restoration runs in that decoder's reusable VMU workspace. Never
+publish a slot or free its staging until the job retires, even on cancel.
+
+Textures never use LZ4. Static 1555 surfaces
 can instead use a 256-entry hardware VQ book when alpha is identical, RGB
 RMS is at most one 5-bit step and no channel differs by more than six steps.
 Keep animated actors' textures unchanged. Both routes must save a whole sector.
@@ -30,6 +45,8 @@ Keep animated actors' textures unchanged. Both routes must save a whole sector.
 Run `sh dreamcast/tests/check_compact_monsters.sh BASE_BUILD ORIGINAL_AFS COMPACT_BUILD`
 with the matching SDK environment. This checks archive and page contents and
 exercises representative in-place blocks in the SH-4 simulator, not gameplay.
+Compare actor work against the original build using
+`sh dreamcast/tests/check_actor_work.sh COMPACT_BUILD/afs-recipes COMPACT_BUILD/files/DATA/MONSTER.AFS COMPACT_BUILD/files/DATA/ACTORS.BIN`.
 
 ## Data packer
 

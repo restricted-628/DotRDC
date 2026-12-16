@@ -14,8 +14,8 @@ packs and generated game tables in a local build or staging directory.
 
 Use an SH-4 GCC toolchain and a matching build of the
 [experimental KallistiOS fork](https://github.com/restricted-628/KallistiOS).
-The current SDK base is `af5ec95f130fb8fe494fdb313f844b3adf7cd809`
-(SH4ZAM `865d9dd4`, SH4DER `7ec21f87`, KOSMOS Maths `c5f875af`).
+The current SDK base is `97a997f67e49d92a1d8e9a81ea5cdc2061a588bb`
+(SH4ZAM `f3c3c017`, SH4DER `7ec21f87`, KOSMOS Maths `c5f875af`).
 Practice checks the exact SH4DER archive. With the fork's GCC 16.2
 Dreamcast environment (`-O2 -m4-single`), normalize paths and use a
 deterministic archive (some toolchains embed timestamps by default):
@@ -29,6 +29,14 @@ gmake -B -C "$KOS_BASE/addons/libsh4der" CFLAGS="-g0 -ffile-prefix-map=$KOS_BASE
     sh-elf-ar t "$lib" | sed 's|^|.build/|' | xargs sh-elf-ar rcsD "$lib"
 )
 ```
+
+With the SDK's SH4ZAM headers (auto-detected under `--kos-base` or supplied
+with `--sh4zam-headers`), model placement and shared effect coordinates use
+fused transforms. Joint animation and asset formats are unchanged. With the
+SDK environment loaded, run `sh dreamcast/tests/check_fused_trs.sh` for
+placement and pose comparisons and `sh dreamcast/tests/check_fused_effects.sh`
+for SH-4 effect checks. Relink fixed overlays against the new resident before
+building a disc.
 
 The opening and endings use TrueMotion 2X video and Duck DK4 stereo audio
 in AVI. Build the SDK player with
@@ -44,6 +52,14 @@ Pass `--tm2x-port "$PORT" --movie-assets "$MOVIES"` with the checked ADX/ACX
 music options. Stage the three files under `$MOVIES/files/MOVIE/` using
 `$MOVIES/inputs.json` in place of the old SFD rows. A fresh game link and
 matching fixed overlay packages are required before building a disc.
+
+`--tm2x-port` also selects `--shared-media-executor`. This puts ADX and
+the persistent LZ4 encoder/decoder on one carrier. Use `--compact-monsters`
+with the matching actor recipes and archive for queued CPU block decodes;
+ready textures still load directly to VRAM. VMU saves use the same workers
+without a separate switch. See [save memory](dreamcast/tests/save_layout.md)
+and [actor storage](dreamcast/storage/AFS.md) for the buffer lifetimes.
+
 `python3 -B dreamcast/compile_c.py --help` lists the compiler, SDK, original
 disc and cooked-input options. A per-unit compile or the split-overlay pilot
 does not establish a playable, stock-memory link.

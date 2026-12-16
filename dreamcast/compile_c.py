@@ -60,7 +60,7 @@ def run():
     parser.add_argument("--first-practice-assets", type=Path,
                         help="select the authored first Practice Duel owner's private asset bundle")
     parser.add_argument("--compact-monsters", action="store_true",
-                        help="repack field CPU blocks with LZ4 and quality-gated static textures with libVQ")
+                        help="repack actor bodies and animation tracks with LZ4 and quality-gated static textures with libVQ")
     parser.add_argument("--campaign-map-models", action="store_true",
                         help="enter the retained campaign map after departure or on a saved campaign return")
     parser.add_argument("--practice-effect-assets", type=Path,
@@ -87,7 +87,7 @@ def run():
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
-                        help="use game-owned ADX service (implied by --tm2x-port)")
+                        help="share the game executor between ADX and LZ4 jobs (implied by --tm2x-port)")
     parser.add_argument("--flycast-bank-reuse",action="store_true",
                         help="enable same-owner monster SFB reload on the qualified Flycast mixer")
     parser.add_argument("--flycast-monster-pool",action="store_true",
@@ -258,7 +258,7 @@ def run():
             vmu_picker=args.vmu_file_picker, campaign_opening=args.campaign_opening_assets,
             first_practice=args.first_practice_assets, practice_effect_assets=args.practice_effect_assets,
             retail_elf=args.effect_elf, campaign_map=args.campaign_map_models,
-            compact_monsters=args.compact_monsters)
+            compact_monsters=args.compact_monsters, shared_media_executor=args.shared_media_executor)
         if movie:
             native_scene["disc_asset_sha256"].update(movie_assets)
             native_sources.append(ROOT / "dreamcast/prepare_movies.py")
@@ -305,7 +305,7 @@ def run():
                               if args.checked_bgm_restart and backend=="kos_bgm" else []),
                             *(["-DDOTR_DC_SHARED_MEDIA_EXECUTOR", "-Iinclude/dreamcast",
                                "-matomic-model=soft-gusa", "-D_arch_sub_pristine", "-D__DREAMCAST__"]
-                              if args.shared_media_executor and media_backend else []),
+                              if args.shared_media_executor and (media_backend or backend=="kos_boot_services") else []),
                             *(["-I"+str(stage/"include")] if movie and media_backend else
                               ["-I"+str(adx/"include"),"-I"+str(acx/"include")] if backend=="kos_bgm" else []),
                             "-Iinclude", "-I"+str(args.kos_base/"include"), "-I"+str(args.kos_base/"addons/include"),
@@ -348,6 +348,14 @@ def run():
         obj = dest / path.with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         flags = resident_flags(compile_flags, args.shared_overlay_window)
+        if sh4zam_headers and path.as_posix() in (
+                "src/render/dotr_model_placement.c", "src/effect_lib/objlib.c",
+                "src/effect_lib/lk.c"):
+            flags.append("-DDOTR_DC_FUSED_TRS")
+            if path.name == "dotr_model_placement.c":
+                flags.extend(("-isystem", str(sh4zam_headers.resolve())))
+                if args.shared_overlay_window:
+                    flags.append("-DNDEBUG")
         if args.shared_media_executor and path.as_posix() == "src/campaign/taku_camp.c":
             flags.append("-DDOTR_DC_BGM_CHECKPOINT")
         if args.shared_media_executor and path.as_posix() == "src/core/main.c":

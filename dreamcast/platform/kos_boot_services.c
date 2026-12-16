@@ -3,6 +3,12 @@
 #include <dc/maple/vmu.h>
 #include <dc/vmufs.h>
 #include <dc/vmu_pkg.h>
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "dreamcast/block_workers.h"
+#include <kos/thread.h>
+#else
+#include <lz4.h>
+#endif
 #include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -13,10 +19,6 @@
 #include <kos/fs.h>
 #include <fcntl.h>
 #include "dreamcast/scanout.h"
-
-#ifdef DOTR_VMU_LZ4
-#include <lz4.h>
-#endif
 
 #ifdef __sh__
 #include <kos/init.h>
@@ -54,9 +56,37 @@ static unsigned vms_blocks(size_t payload_bytes) {
     return (sizeof(vmu_hdr_t)+payload_bytes+VMUFS_BLOCK_SIZE-1)/VMUFS_BLOCK_SIZE;
 }
 
-#ifdef DOTR_VMU_LZ4
 enum { VMS_LZ4_HEADER = 8 };
 static const char vms_lz4_magic[]="DRL1";
+
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+/* The menu needs an exact block count before it can admit the write.
+ * Yield the game thread, never the carrier, until the stack job retires. */
+static int vms_codec(lz4_block_direction_t direction,lz4_block_job_t *job) {
+    while(dotr_block_submit(direction,job)<0) {
+        if(errno!=EAGAIN) return 0;
+        thd_pass();
+    }
+    size_t bytes;
+    int rc;
+    while(!(rc=lz4_block_poll(job,&bytes))) thd_pass();
+    return rc>0 ? (int)bytes : 0;
+}
+
+struct vms_output {
+    uint8_t *record;
+    const uint8_t *expected;
+};
+
+static int consume_vms(void *payload,size_t length,void *extra,size_t capacity,void *data) {
+    (void)extra;
+    (void)capacity;
+    struct vms_output *out=data;
+    int ok=out->expected ? dotr_save_matches(payload,length,out->expected)
+                         : dotr_save_decode(payload,length,out->record);
+    return ok ? 0 : EILSEQ;
+}
+#endif
 
 /* DRL1: four magic bytes, the little-endian inner DRS length, then
  * one LZ4 Block. Only store it if the new VMS needs fewer blocks. */
@@ -67,6 +97,13 @@ static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
     uint8_t *packed=malloc(VMS_LZ4_HEADER+capacity);
     if(!packed) return NULL;
 
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    lz4_block_job_t job={.source=payload,.source_bytes=*length,
+        .destination=packed+VMS_LZ4_HEADER,.destination_bytes=capacity};
+    int bytes=vms_codec(LZ4_BLOCK_ENCODE,&job);
+#else
+    /* Raw blocks only. Borrow the linked fast encoder's state on the heap,
+     * never on the game stack or for the lifetime of the async write. */
     size_t state_bytes=(size_t)LZ4_sizeofState();
     void *state=aligned_alloc(8,(state_bytes+7)&~(size_t)7);
     if(!state) {
@@ -76,6 +113,7 @@ static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
     int bytes=LZ4_compress_fast_extState(state,(const char *)payload,
                     (char *)packed+VMS_LZ4_HEADER,(int)*length,(int)capacity,1);
     free(state);
+#endif
     if(bytes<=0) {
         free(packed);
         return NULL;
@@ -85,7 +123,6 @@ static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
     *length=VMS_LZ4_HEADER+(size_t)bytes;
     return packed;
 }
-#endif
 
 static uint8_t *prepare_vms_payload(const uint8_t *record,size_t *length) {
     if(!*length) return NULL;
@@ -95,26 +132,22 @@ static uint8_t *prepare_vms_payload(const uint8_t *record,size_t *length) {
         free(payload);
         return NULL;
     }
-#ifdef DOTR_VMU_LZ4
     uint8_t *packed=compress_vms_payload(payload,length);
     if(packed) {
         free(payload);
         return packed;
     }
-#endif
     return payload;
 }
 
 unsigned dotr_vms_blocks(const uint8_t *record) {
     size_t length=dotr_save_encode(record,NULL,0);
     if(!length) return 0;
-#ifdef DOTR_VMU_LZ4
     if(vms_blocks(length)>1) {
         uint8_t *payload=prepare_vms_payload(record,&length);
         if(!payload) return 0;
         free(payload);
     }
-#endif
     return vms_blocks(length);
 }
 int dotr_vms_fits(int port,const uint8_t *record) {
@@ -136,14 +169,19 @@ int dotr_vms_exists(int port) {
 
 static int decode_vms_payload(const uint8_t *payload,size_t length,
                               uint8_t *scratch,const uint8_t *expected) {
-#ifdef DOTR_VMU_LZ4
-    uint8_t *unpacked=NULL;
     if(length>=4 && !memcmp(payload,vms_lz4_magic,4)) {
         if(length<=VMS_LZ4_HEADER || length>DOTR_SAVE_MAX) return 0;
         uint32_t decoded_length=0;
         for(unsigned i=0;i<4;i++) decoded_length|=(uint32_t)payload[4+i]<<(8*i);
         if(decoded_length<5 || decoded_length>DOTR_SAVE_MAX) return 0;
-        unpacked=malloc(decoded_length);
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        struct vms_output output={scratch,expected};
+        lz4_block_job_t job={.source=payload+VMS_LZ4_HEADER,
+            .source_bytes=length-VMS_LZ4_HEADER,.destination_bytes=decoded_length,
+            .consume=consume_vms,.data=&output};
+        return vms_codec(LZ4_BLOCK_DECODE,&job)>0;
+#else
+        uint8_t *unpacked=malloc(decoded_length);
         if(!unpacked) return 0;
         int n=LZ4_decompress_safe((const char *)payload+VMS_LZ4_HEADER,
                     (char *)unpacked,(int)(length-VMS_LZ4_HEADER),(int)decoded_length);
@@ -151,16 +189,14 @@ static int decode_vms_payload(const uint8_t *payload,size_t length,
             free(unpacked);
             return 0;
         }
-        payload=unpacked;
-        length=decoded_length;
+        int ok=expected ? dotr_save_matches(unpacked,decoded_length,expected)
+                        : dotr_save_decode(unpacked,decoded_length,scratch);
+        free(unpacked);
+        return ok;
+#endif
     }
-#endif
-    int ok=expected ? dotr_save_matches(payload,length,expected)
+    return expected ? dotr_save_matches(payload,length,expected)
                     : dotr_save_decode(payload,length,scratch);
-#ifdef DOTR_VMU_LZ4
-    free(unpacked);
-#endif
-    return ok;
 }
 
 static int read_named_record(maple_device_t *d,const char *name,uint8_t *scratch,

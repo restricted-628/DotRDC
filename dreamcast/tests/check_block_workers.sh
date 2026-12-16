@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+: "${KOS_BASE:?source the matching SDK environment first}"
+mkdir -p build/dreamcast
+out=$(mktemp -d build/dreamcast/block-workers-XXXXXXXX)
+echo "$out"
+# Only pull in the package and CRC implementations, not KOS's allocator.
+(cd "$out" && sh-elf-ar x "$KOS_BASE/lib/dreamcast/libkallisti.a" vmu_pkg_codec.o net_crc.o)
+sh-elf-gcc -ml -m4-single -O2 -std=gnu17 -ffunction-sections -fdata-sections \
+    -D_arch_dreamcast -DDOTR_DREAMCAST -DDOTR_DC_SHARED_MEDIA_EXECUTOR -Iinclude -Iinclude/dreamcast -Idreamcast/storage -I"$KOS_BASE/include" \
+    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/include" \
+    -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=malloc,--wrap=calloc,--wrap=free \
+    dreamcast/tests/block_workers.c dreamcast/platform/media_executor.c src/sdk/dreamcast/save.c "$out"/vmu_pkg_codec.o "$out"/net_crc.o \
+    "$KOS_BASE/addons/lib/dreamcast/liblz4.a" -lc -lgcc -o "$out/test.elf"
+sh-elf-gdb -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' \
+    -ex load -ex 'break *main' -ex 'break *codec_done' -ex run -ex 'set $r15=0x300000' -ex continue \
+    -ex 'printf "checks=%u failures=%u registrations=%u allocations=%u turns=%u\n",*(unsigned*)&checks,*(unsigned*)&failures,*(unsigned*)&registrations,*(unsigned*)&allocations,*(unsigned*)&turns' \
+    >"$out/sim.log" 2>&1
+grep '^checks=' "$out/sim.log"
+grep -q 'Breakpoint 2, .*codec_done' "$out/sim.log"
+grep -Eq '^checks=[1-9][0-9]* failures=0 registrations=3 ' "$out/sim.log"

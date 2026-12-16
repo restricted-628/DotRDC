@@ -1,4 +1,4 @@
-"""Optional field-page repack. Keep AFS ordinals, viewer and inline ranges."""
+"""Optional actor repack. Preserve AFS ordinals, viewer and direct texture reads."""
 from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 from hashlib import sha256
@@ -29,6 +29,32 @@ def host_codec(sdk, work):
     return codec
 
 
+def motion_lanes(raw):
+    """Keep every tick and XYZ bit. Group keys in bounded SH-4 restore tiles."""
+    counts, keys = bytearray(), bytearray()
+    pos = 0
+    while pos < len(raw):
+        if pos+4 > len(raw):
+            raise ValueError("short actor track")
+        count, = struct.unpack_from("<I", raw, pos)
+        end = pos+4+16*count
+        if end > len(raw):
+            raise ValueError("short actor key stream")
+        counts.extend(raw[pos:pos+4])
+        keys.extend(raw[pos+4:end])
+        pos = end
+    if len(counts) > 4096 or not keys:
+        return None
+    # The uncompressed prefix lets the decoder bound and cross-check the
+    # count table before restoring the original count/key interleave.
+    n = len(counts)//4
+    for start in range(0, len(keys), 512*16):
+        tile = keys[start:start+512*16]
+        for lane in range(16):
+            counts.extend(tile[lane::16])
+    return struct.pack("<I", n), bytes(counts)
+
+
 def encode(codec, role, raw):
     n = len(raw)
     if role == "texture":
@@ -45,17 +71,30 @@ def encode(codec, role, raw):
     elif n > 2048:
         # One independent block per member. Never expand a read.
         tmp = c.create_string_buffer(n)
-        count = codec.LZ4_compress_HC(raw, tmp, n, n, 9)
-        if count and align(count) < align(n):
+        best = None
+        bound = align(n)
+        streams = [(b"", raw)]
+        if role == "motion" and (lanes := motion_lanes(raw)):
+            streams.append(lanes)
+        for prefix, stream in streams:
+            count = codec.LZ4_compress_HC(stream, tmp, n, n, 9)
+            if not count or align(count + len(prefix)) >= bound:
+                continue
             decoded = c.create_string_buffer(n)
-            if codec.LZ4_decompress_safe(tmp, decoded, count, n) != n or decoded.raw != raw:
+            if codec.LZ4_decompress_safe(tmp, decoded, count, n) != n or decoded.raw != stream:
                 raise ValueError("LZ4 round trip failed")
-            return tmp.raw[:count], {}
+            best = prefix + tmp.raw[:count], ({"lanes": True} if prefix else {})
+            bound = align(count + len(prefix))
+        return best
     return None
 
 
-def compact(sdk, dest, stream, catalog, pages, pinned):
-    roles = {}
+def packed_length(item):
+    return (0xc0000000 if item.get("lanes") else 0x80000000) | item["size"]
+
+
+def compact(sdk, dest, stream, catalog, pages, pinned, inline):
+    roles = dict(inline)
     excluded = set(pinned)
     for row in pages:
         cut = 5 + len(row["clips"])
@@ -113,4 +152,4 @@ def compact(sdk, dest, stream, catalog, pages, pinned):
                 row["surfaces"][i-cut][2] = [item["sha256"], item["size"]]
     receipt = dest / "compact-monsters.json"
     receipt.write_text(json.dumps(changed, sort_keys=True, indent=2)+"\n")
-    return target, receipt, directory
+    return target, receipt, directory, changed

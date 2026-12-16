@@ -4,6 +4,9 @@
 #include "dreamcast/model_material.h"
 #include "retained_skin.h"
 #include "practice_actor_plan.inc"
+#ifdef DOTR_FIELD_LZ4
+#include "actor_block.h"
+#endif
 
 #include <assert.h>
 #include <errno.h>
@@ -48,6 +51,21 @@ static void *member(FILE *file, unsigned id, size_t *bytes) {
     assert(!fseek(file, 8 + 8*archive->ids[index], SEEK_SET));
     assert(fread(record, sizeof(record), 1, file) == 1);
     offset = (offset & 65535) * 2048u;
+#ifdef DOTR_FIELD_LZ4
+    if(e->stored_bytes & DOTR_ACTOR_LZ4_TAG) {
+        dotr_model_extent_t wire;
+        size_t skip, allocated;
+        assert(!(e->stored_bytes & DOTR_ACTOR_LANES_TAG));
+        assert(!offset && !dotr_actor_block_layout(e, &wire, &skip, &allocated));
+        assert(wire.logical_bytes == record[1]);
+        uint8_t *buf = aligned_alloc(32,allocated);
+        assert(buf && !fseek(file, record[0], SEEK_SET));
+        assert(fread(buf+skip,1,record[1],file)==record[1]);
+        *bytes = e->logical_bytes;
+        assert(!dotr_actor_block_expand(buf,*bytes,buf+skip,record[1]));
+        return buf;
+    }
+#endif
     assert(offset + e->logical_bytes <= record[1]);
     offset += record[0];
 #endif

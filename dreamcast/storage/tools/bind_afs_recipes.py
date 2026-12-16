@@ -22,6 +22,38 @@ EXTENT = re.compile(r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*\{\s*"
                     r"((?:0x[0-9a-fA-F]{2}\s*,\s*){31}0x[0-9a-fA-F]{2})\s*,?\s*\}\s*\}")
 
 
+def actor_cpu_members(plans, catalog):
+    """Only whole CPU members are eligible. Pin every other use, including aliases."""
+    pinned, roles = set(), {}
+    for header, source, rows in plans:
+        if header != "practice_actor_plan.inc":
+            pinned.update(key for _, key, _ in rows)
+            continue
+        start = source.index("dotr_actor_extents[] = {")
+        end = source.index("};", start)
+        actors = source.split("dotr_actor_plans[] = {", 1)[1].split("};", 1)[0]
+        body = {int(i) for group in re.findall(r"\.body = \{([^}]*)\}", actors)
+                for i in group.split(",") if i.strip().isdigit()}
+        motion = {int(i) for i in re.findall(r"\[\d+\] = \{(\d+),", actors)}
+        textures = {int(i) for group in re.findall(r"\.surface = \{(.*?)\n        \},", actors, re.S)
+                    for i in re.findall(r"\{(\d+),", group)}
+        if not body or not motion or not textures or body & motion or (body | motion) & textures:
+            raise ValueError("invalid inline actor references")
+        index = 0
+        for match, key, sector in rows:
+            if not start < match.start() < end:
+                pinned.add(key)
+                continue
+            role = "body" if index in body else "motion" if index in motion else None
+            index += 1
+            if (not role or sector or int(match[2]) != catalog[key][1] or
+                    roles.setdefault(key, role) != role):
+                pinned.add(key)
+        if max(body | motion) >= index:
+            raise ValueError("missing inline actor extent")
+    return pinned, roles
+
+
 def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_sdk=None):
     """files: selected relative path -> authenticated archive. dest contains sealed headers."""
     output = dest / "afs-recipes"
@@ -79,18 +111,19 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_s
                     expected = bytes.fromhex("".join(re.findall(r"0x([0-9a-fA-F]{2})", m[4])))
                     if len(data) != stored or sha256(data[:size]).digest() != expected or any(data[size:]):
                         raise ValueError(f"{header}: wrong payload or padding at {start}")
-                    rows.append((m.span(1), ordinal, delta//2048))
+                    rows.append((m, ordinal, delta//2048))
                     used.add(ordinal)
                 if not rows:
                     raise ValueError(f"no authenticated extent records in {header}")
                 plans.append((header, source, rows))
-            pages = None
+            pages, changed = None, {}
             if name == "DATA/MONSTER.AFS" and field_actors is not None:
                 pages, members = field_actor_pages.collect(field_actors, catalog, stream)
                 if compact_sdk:
                     from storage.tools import compact_monsters
-                    packed, receipt, directory = compact_monsters.compact(
-                        compact_sdk, dest, stream, catalog, pages, used)
+                    pinned, inline = actor_cpu_members(plans, catalog)
+                    packed, receipt, directory, changed = compact_monsters.compact(
+                        compact_sdk, dest, stream, catalog, pages, pinned, inline)
                     file_bytes = packed.stat().st_size
                     generated.extend((packed, receipt))
                 used.update(members)
@@ -99,9 +132,17 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_s
             if len(index) > 32768:
                 raise ValueError("too many retained rows")
             for header, source, rows in plans:
-                for (begin, end), ordinal, sector in reversed(rows):
+                for match, ordinal, sector in reversed(rows):
                     key = 0x80000000 | index[ordinal] << 16 | sector
-                    source = source[:begin] + f"0x{key:08x}u" + source[end:]
+                    begin, end = match.span(1)
+                    replacement = f"0x{key:08x}u"
+                    if item := changed.get(ordinal):
+                        if header != "practice_actor_plan.inc" or sector or item["role"] == "texture":
+                            raise ValueError("compressed non-CPU reference")
+                        digest_bytes = ", ".join(f"0x{v:02x}" for v in bytes.fromhex(item["sha256"]))
+                        replacement += f', {item["original"]}, 0x{compact_monsters.packed_length(item):08x}u, {{' + digest_bytes
+                        end = match.end(4)
+                    source = source[:begin] + replacement + source[end:]
                 if header == "practice_actor_plan.inc" and pages:
                     if compact_sdk:
                         source, n = re.subn(r"dotr_actor_asset_bytes = \d+u", f"dotr_actor_asset_bytes = {file_bytes}u", source)

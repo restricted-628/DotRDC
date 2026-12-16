@@ -233,9 +233,8 @@ def write(dest, rows, index):
             if packed:
                 if slot >= 12 or packed["original"] != size or packed["size"] >= size:
                     raise ValueError("invalid compressed body or clip")
-                # High bit marks an exact packed byte count. The page
-                # authenticates the compressed bytes before in-place decode.
-                stored = 0x80000000 | packed["size"]
+                from storage.tools.compact_monsters import packed_length
+                stored = packed_length(packed)
                 digest = packed["sha256"]
             struct.pack_into("<III32s", page, 156+44*slot, key, size, stored, bytes.fromhex(digest))
         page.extend(struct.pack("<f", row["translation"]))

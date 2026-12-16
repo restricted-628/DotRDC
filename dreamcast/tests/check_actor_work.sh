@@ -10,6 +10,9 @@ set --
 if test -f "$KOS_BASE/kernel/arch/dreamcast/include/dc/pvr_chunk_work.h"; then
     set -- -DDOTR_COMPACT_JOINT_SPANS "$KOS_BASE/kernel/arch/dreamcast/hardware/pvr/pvr_chunk_work.c"
 fi
+if grep -q '^#define DOTR_FIELD_LZ4 ' "$headers/practice_actor_plan.inc"; then
+    set -- "$@" "$KOS_BASE/addons/liblz4/upstream/lib/lz4.c"
+fi
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/actor-work-XXXXXXXX)
 case $(uname -s) in

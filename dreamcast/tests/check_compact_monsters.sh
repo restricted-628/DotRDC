@@ -23,4 +23,5 @@ sh-elf-gdb -nx -q -batch "$out/blocks.elf" -ex 'set endian little' -ex 'target s
     -ex load -ex 'break *main' -ex 'break *finished' -ex run -ex 'set $r15=0xc00000' \
     -ex continue -ex 'printf "checks=%u failures=%u\n",*(unsigned*)&checks,*(unsigned*)&failures' \
     > "$out/sim.log" 2>&1
-grep -E '^checks=1[0-3] failures=0$' "$out/sim.log"
+grep '^checks=' "$out/sim.log"
+grep -Eq '^checks=(1[5-9]|20) failures=0$' "$out/sim.log"

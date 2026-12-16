@@ -11,6 +11,9 @@
 #include "practice_actor_plan.inc"
 #ifdef DOTR_FIELD_LZ4
 #include "actor_block.h"
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "actor_decode.h"
+#endif
 #endif
 
 const void *dotr_practice_summon_camera(void) {
@@ -81,6 +84,9 @@ static const dotr_actor_page_ref_t *field_ref(unsigned slot, unsigned kind,
 #endif
 
 typedef struct dotr_practice_actor_state {
+#if defined(DOTR_FIELD_LZ4) && defined(DOTR_DC_SHARED_MEDIA_EXECUTOR)
+    dotr_actor_decode_t decode;
+#endif
 #ifdef DOTR_FIELD_ACTOR_PAGES
     field_actor_t *field;
 #endif
@@ -481,15 +487,35 @@ static int commit_member(actor_state_t *state, const void *data, size_t bytes,
                          const dotr_model_extent_t *range) {
     const dotr_practice_actor_plan_t *plan = state->view.plan;
     const unsigned member = state->member;
-    const int released = release_reader(state);
-    if(released < 0)
-        return released;
-
 #ifdef DOTR_FIELD_LZ4
-    if(state->field && (range->stored_bytes & DOTR_ACTOR_LZ4_TAG)) {
+    if(range->stored_bytes & DOTR_ACTOR_LZ4_TAG) {
         /* Only packed CPU reads target the tail. Release the file lease
          * before overwriting that span; close owns staging on failure. */
-        int rc = dotr_actor_block_expand(state->staging, range->logical_bytes, data, bytes);
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        if(!state->decode.job.source) {
+            bool lanes = (range->stored_bytes & DOTR_ACTOR_LANES_TAG) != 0;
+            if(lanes && (member < MOTION_START || member >= SURFACE_START))
+                return -EBADMSG;
+            int started = actor_decode_begin(&state->decode, state->staging,
+                range->logical_bytes, data, bytes, lanes);
+            if(started < 0)
+                return started;
+        }
+        int rc = actor_decode_step(&state->decode, false);
+#else
+        int rc;
+        if(range->stored_bytes & DOTR_ACTOR_LANES_TAG) {
+            if(member < MOTION_START || member >= SURFACE_START)
+                return -EBADMSG;
+            uint32_t *scratch = malloc(DOTR_ACTOR_SCRATCH_WORDS * sizeof(*scratch));
+            if(!scratch)
+                return -ENOMEM;
+            rc = dotr_actor_motion_expand(state->staging, range->logical_bytes, data, bytes, scratch);
+            free(scratch);
+        } else {
+            rc = dotr_actor_block_expand(state->staging, range->logical_bytes, data, bytes);
+        }
+#endif
         if(rc < 0)
             return rc;
         data = state->staging;
@@ -607,12 +633,18 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
         const int status = load_texture(state, index, range);
         return status == -EAGAIN ? status : failure(state, status);
     }
+#if defined(DOTR_FIELD_LZ4) && defined(DOTR_DC_SHARED_MEDIA_EXECUTOR)
+    if(state->decode.job.source) {
+        int rc = commit_member(state, NULL, 0, range);
+        return rc && rc != -EAGAIN ? failure(state, rc) : -EAGAIN;
+    }
+#endif
     if(!state->read_generation) {
         const dotr_model_extent_t *read_range = range;
         size_t offset = 0, allocation = (range->logical_bytes + 31u) & ~(size_t)31u;
 #ifdef DOTR_FIELD_LZ4
         dotr_model_extent_t wire;
-        if(state->field && (range->stored_bytes & DOTR_ACTOR_LZ4_TAG)) {
+        if(range->stored_bytes & DOTR_ACTOR_LZ4_TAG) {
             int rc = dotr_actor_block_layout(range, &wire, &offset, &allocation);
             if(rc < 0)
                 return failure(state, rc);
@@ -638,8 +670,11 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
     if(acquired < 0)
         return failure(state, acquired);
     state->reader_leased = true;
+    const int released = release_reader(state);
+    if(released < 0)
+        return failure(state, released);
     const int committed = commit_member(state, data, bytes, range);
-    return committed < 0 ? failure(state, committed) : -EAGAIN;
+    return committed && committed != -EAGAIN ? failure(state, committed) : -EAGAIN;
 }
 
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
@@ -866,6 +901,10 @@ int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner) {
         return 0;
     actor_state_t *state = owner->state;
     state->phase = CLOSING;
+#if defined(DOTR_FIELD_LZ4) && defined(DOTR_DC_SHARED_MEDIA_EXECUTOR)
+    if(state->decode.job.source && actor_decode_step(&state->decode, true) < 0)
+        return -EAGAIN;
+#endif
     int result = dotr_ready_texture_drain(&state->direct);
     if(result == 0)
         result = drain_reader(state);

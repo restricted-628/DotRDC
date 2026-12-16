@@ -21,4 +21,11 @@ int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
 void dotr_model_to_view(float out[16], const float parent[16],
                         const dotr_model_placement_t *placement);
 
+#ifdef DOTR_DC_FUSED_TRS
+/* Column vectors: parent * T * Rz * Ry * Rx * S. Optional inputs are
+ * three 32-bit words each; rotation uses the low 16 bits per axis. */
+void dotr_apply_trs(void *out, const void *parent, const void *scale,
+                    const void *rotation, const void *translation);
+#endif
+
 #endif

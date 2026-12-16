@@ -26,10 +26,28 @@ four bytes of per-card data. Other profile fields include five recent cards,
 three decks, map edits, flags and options; the campaign tail includes the
 player name. No conclusion that all unnamed fields may be discarded.
 
-The Dreamcast ordinary-save path makes one VMS package, DOTR-SAVE.
-DRS1 encodes runs matching the versioned initialization pattern without
-writing their values; other words survive verbatim. Dense records can use a
-raw fallback. One to 129 VMU blocks including the 128-byte header (no icons).
+Each Dreamcast save is one VMS package (DOTR-SAVE, DOTR-SAVE-02 or DOTR-SAVE-03).
+DRS1 encodes runs matching the initialization pattern or stores a raw record.
+DRS2 packs the trunk when smaller. Both remain readable. The VMU service wraps
+either in DRL1 (magic, little-endian 32-bit inner length, one LZ4 block) only
+when the complete file saves at least one 512-byte block. One-block records
+skip compression. If compression cannot fit or allocate, keep the inner format.
+Older builds without DRL1 support cannot load compressed files.
+
+With the shared media executor, one encoder and one decoder join ADX before
+startup. The two 8 KiB stacks, 16,416-byte encoder state and 65,781-byte
+decoder scratch cost 98,581 bytes plus metadata and alignment. Monster
+motion borrows the same scratch. Save packaging still needs up to 65,781
+bytes of DRS and 65,408 bytes of candidate output including the wrapper.
+The menu yields the game thread until each job retires. Load checks the VMS
+CRC and exact inner length, then validates or restores inside the decoder
+before the next job can reuse the scratch. No VMU I/O runs on the carrier.
+
+Run `sh dreamcast/tests/check_block_workers.sh` for the SH-4 controlled
+executor check. `sh dreamcast/tests/check_vmu_lz4.sh` exercises the standalone
+profile, which allocates temporary codec state when no executor is selected.
+
+One to 129 VMU blocks including the 128-byte header (no icons).
 Replacement requires free space for the new chain as well as the old file.
 Read/lookup are synchronous; writes retain the packet until VMUFS retires
 the request. A corrupt package or game checksum cannot publish game state.

@@ -1,5 +1,9 @@
 /* Copyright (C) 2026 Joseph Black */
 #include "media_executor.h"
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "dreamcast/block_workers.h"
+#include "dreamcast/save.h"
+#endif
 
 #include <arch/irq.h>
 #include <errno.h>
@@ -23,6 +27,9 @@ struct dotr_media_executor {
     fiber_service_executor_t *executor;
     struct slot slots[DOTR_MEDIA_SERVICES];
     bool closing;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    lz4_block_service_t *encoder, *decoder;
+#endif
 };
 
 static int fail(int error) {
@@ -41,6 +48,30 @@ static bool owner(const struct dotr_media_executor *media) {
     }
     return true;
 }
+
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+/* One game executor. Publish only after start, close admission before join. */
+static struct dotr_media_executor *block_owner;
+static _Alignas(32) uint8_t encode_stack[8192], decode_stack[8192];
+
+int dotr_block_submit(lz4_block_direction_t direction, lz4_block_job_t *job) {
+    struct dotr_media_executor *media = block_owner;
+    if(!media || media->closing)
+        return fail(ENODEV);
+    if(!owner(media))
+        return -1;
+    if(direction != LZ4_BLOCK_ENCODE && direction != LZ4_BLOCK_DECODE)
+        return fail(EINVAL);
+    return lz4_block_submit(direction == LZ4_BLOCK_ENCODE ? media->encoder : media->decoder, job);
+}
+
+static void release_blocks(struct dotr_media_executor *media) {
+    if(media->decoder)
+        lz4_block_service_destroy(media->decoder);
+    if(media->encoder)
+        lz4_block_service_destroy(media->encoder);
+}
+#endif
 
 static struct slot *get_slot(struct dotr_media_executor *media, enum dotr_media_service service) {
     if(!owner(media))
@@ -106,6 +137,12 @@ struct dotr_media_executor *dotr_media_executor_create(
         errno = EINVAL;
         return NULL;
     }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(block_owner) {
+        errno = EBUSY;
+        return NULL;
+    }
+#endif
     struct dotr_media_executor *media = calloc(1, sizeof(*media));
     if(!media)
         return NULL;
@@ -121,13 +158,30 @@ struct dotr_media_executor *dotr_media_executor_create(
         if(!slot->fiber)
             goto fail_create;
     }
-    if(fiber_service_executor_start(media->executor, NULL) == 0)
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    media->encoder = lz4_block_service_add(media->executor, encode_stack, sizeof(encode_stack),
+                                           LZ4_BLOCK_ENCODE, 1, DOTR_SAVE_MAX, 0);
+    if(!media->encoder)
+        goto fail_create;
+    media->decoder = lz4_block_service_add(media->executor, decode_stack, sizeof(decode_stack),
+                                           LZ4_BLOCK_DECODE, 4, 1024 * 1024, DOTR_SAVE_MAX);
+    if(!media->decoder)
+        goto fail_create;
+#endif
+    if(fiber_service_executor_start(media->executor, NULL) == 0) {
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        block_owner = media;
+#endif
         return media;
+    }
 
 fail_create:;
     int error = errno;
-    if(media->executor)
-        fiber_service_executor_destroy(media->executor);
+    if(media->executor && fiber_service_executor_destroy(media->executor) < 0)
+        return NULL;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    release_blocks(media);
+#endif
     free(media);
     errno = error;
     return NULL;
@@ -146,6 +200,10 @@ int dotr_media_executor_destroy(struct dotr_media_executor *media) {
         return fail(EBUSY);
     if(fiber_service_executor_destroy(media->executor) < 0)
         return -1;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    release_blocks(media);
+    block_owner = NULL;
+#endif
     free(media);
     return 0;
 }
