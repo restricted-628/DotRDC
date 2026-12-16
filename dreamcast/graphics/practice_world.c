@@ -1,8 +1,9 @@
 #include "practice_world.h"
+#include "replay_copy.h"
 #include "practice_actor_game.h"
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
 #include "battle_pool.h"
-extern int SzEffect_IsUse2(int group, int card);
+#include "dreamcast/campaign_effect_draw.h"
 #endif
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 #include "battle_world.h"
@@ -18,6 +19,37 @@ static dotr_practice_world_t *installed;
 
 static bool accepts(int mode) {
     return installed->armed && mode == 1;
+}
+
+/* Keep at most two exact snapshots, even while a moving camera produces
+ * a third, larger frame. Only submit spans use this backing; the base
+ * cache, textures and offscreen tickets retain their own lifetimes. */
+static int preserve_packets(dotr_practice_world_t *owner) {
+    dotr_practice_world_frame_t *frame = owner->scratch_frame;
+    if(!frame) return 0;
+    const unsigned bank = frame - owner->frames;
+    if(!(owner->live & (1u << bank)) || owner->published[bank])
+        return -ESTALE;
+    size_t bytes = 0;
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+        const dotr_world_span_t *span = &frame->spans[i];
+        if(span->bytes > SIZE_MAX - bytes) return -EOVERFLOW;
+        if(span->bytes && (!span->packets || (((uintptr_t)span->packets | span->bytes) & 31u)))
+            return -EINVAL;
+        bytes += span->bytes;
+    }
+    unsigned char *storage = bytes ? aligned_alloc(32, bytes) : NULL;
+    if(bytes && !storage) return -ENOMEM;
+    owner->published[bank] = storage;
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+        dotr_world_span_t *span = &frame->spans[i];
+        if(!span->bytes) continue;
+        dotr_replay_copy(storage, span->packets, span->bytes);
+        span->packets = storage;
+        storage += span->bytes;
+    }
+    owner->scratch_frame = NULL;
+    return 0;
 }
 
 static int prepare(int mode) {
@@ -36,15 +68,19 @@ static int prepare(int mode) {
             ++bank;
         if(bank == DOTR_PRACTICE_WORLD_BANKS)
             return -EBUSY;
+        status = preserve_packets(owner);
+        if(status < 0) return status;
         dotr_practice_world_frame_t *frame = &owner->frames[bank];
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+        /* A cold read can yield. Do it before either owner ticks a body. */
+        const unsigned needed = dotr_battle_pool_needed();
+        if(needed) {
+            status = dotr_battle_pool_service(owner->sources.medium, needed);
+            if(status) return status;
+        }
+#endif
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
         if(arena.active) {
-#ifdef DOTR_DREAMCAST_BATTLE_POOL
-            if(SzEffect_IsUse2(1,96) & 1) {
-                status = dotr_battle_pool_service(owner->sources.medium);
-                if(status) return status;
-            }
-#endif
             if(!frame->battle) {
                 frame->battle = aligned_alloc(32, (sizeof(*frame->battle)+31u)&~31u);
                 if(!frame->battle) return -ENOMEM;
@@ -75,28 +111,8 @@ static int capture(int mode, const void **out) {
     if(!frame || !frame->ready)
         return -EBUSY;
     const unsigned bank = frame - owner->frames;
-    if(owner->copy_packets) {
-        size_t bytes = 0;
-        for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
-            if(frame->spans[i].bytes > SIZE_MAX - bytes)
-                return -EOVERFLOW;
-            bytes += frame->spans[i].bytes;
-        }
-        if(bytes) {
-            unsigned char *storage = aligned_alloc(32, bytes);
-            if(!storage)
-                return -ENOMEM;
-            owner->published[bank] = storage;
-            for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
-                dotr_world_span_t *span = &frame->spans[i];
-                if(!span->bytes)
-                    continue;
-                memcpy(storage, span->packets, span->bytes);
-                span->packets = storage;
-                storage += span->bytes;
-            }
-        }
-    }
+    if(owner->copy_packets)
+        owner->scratch_frame = frame;
     owner->live |= 1u << bank;
     owner->pending = NULL;
     *out = frame;
@@ -127,6 +143,8 @@ static void release(const void *frame) {
         return;
     }
     owner->live &= ~(1u << bank);
+    if(owner->scratch_frame == frame)
+        owner->scratch_frame = NULL;
     const int status = dotr_practice_world_frame_retire(&owner->frames[bank], false);
     if(status < 0) {
         owner->failure = status == -EAGAIN ? -EBUSY : status;
@@ -187,6 +205,7 @@ static int close_world(void) {
     owner->backs = NULL;
     owner->failure = 0;
     owner->copy_packets = false;
+    owner->scratch_frame = NULL;
     return owner->finish_close ? owner->finish_close() : 0;
 }
 

@@ -1,0 +1,62 @@
+/* Actual retained strip and card writers; intercept only KOS header compilation. */
+#include "../graphics/retained_field.c"
+#include "../graphics/duel_card_draw_pvr.c"
+
+volatile unsigned checks, errors;
+#define CHECK(test) do { ++checks; if(!(test)) ++errors; } while(0)
+static _Alignas(32) struct { pvr_poly_hdr_t h; pvr_vertex_t v[4]; } packets;
+
+uint32_t pvr_txr_surface_pvr_format(const pvr_txr_surface_t *s) { return s->vram != NULL; }
+void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx, pvr_list_t list, int f, int w, int h,
+                      pvr_ptr_t p, pvr_filter_mode_t mode) {
+    CHECK(list == PVR_LIST_TR_POLY && f && p && w == 128 && h == 256 && mode == PVR_FILTER_BILINEAR);
+    memset(ctx, 0, sizeof(*ctx));
+}
+void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *ctx) {
+    *h = (pvr_poly_hdr_t){0};
+    h->m1.depth_cmp = ctx->depth.comparison;
+    h->m1.depth_write_dis = ctx->depth.write == PVR_DEPTHWRITE_DISABLE;
+}
+__attribute__((noinline)) void layers_done(void) { __asm__ volatile(""); }
+int main(void) {
+    for(unsigned i = 0; i < 256; ++i) {
+        unsigned c = i >= 128 ? 255 : 2 * i;
+        CHECK(stage_modulate(0x7f0080ffu | i << 16) == (0x7f00ffffu | c << 16));
+        CHECK(stage_modulate(0x80800040u | i << 8) == (0x80ff0080u | c << 8));
+        CHECK(stage_modulate(0xff7fff00u | i) == (0xfffeff00u | c));
+    }
+    const pvr_chunk_cached_strip_t strip = {.vertex_count=3};
+    const uint16_t indices[] = {0,0,0};
+    const pvr_vertex_t v[3] = {0};
+    const pvr_chunk_model_cache_t cache = {.strips=&strip, .strip_count=1, .vertex_count=3,
+                                          .source_indices=indices, .vertices=v};
+    const dotr_retained_field_mesh_t mesh = {&cache,1};
+    const dotr_model_vertex_t p = {.rgba={101,101,101,128}, .fog=240, .q=0.25f};
+    pvr_poly_hdr_t h = {0};
+    const pvr_poly_hdr_t *material = &h;
+    const bool visible = true;
+    h.m2.shading = PVR_TXRENV_MODULATE;
+    for(int pass=0; pass<4; ++pass) {
+        h.m0.txr_en = pass != 1;
+        if(pass==3) h.m2.shading = PVR_TXRENV_REPLACE;
+        dotr_field_packet_buffer_t dst = {&packets, sizeof(packets), 0};
+        CHECK(!(pass==2 ? dotr_retained_field_emit_split : dotr_retained_stage_emit_split)
+              (&mesh,&p,&visible,&material,16,&dst,NULL));
+        CHECK(dst.bytes == 128 && packets.v[0].argb == (pass==0 ? 0x80cacaca : 0x80656565));
+        CHECK(packets.v[2].z==0.25f && packets.v[2].oargb==0x0f000000);
+    }
+    pvr_txr_surface_t s = {.width=128, .height=256, .format=PVR_TXR_SURFACE_ARGB1555,
+                           .vram=(pvr_ptr_t)&packets};
+    dotr_duel_card_binding_t b;
+    CHECK(!dotr_duel_card_bind(&b,&s,false,PVR_LIST_TR_POLY,true));
+    CHECK(b.header.m1.depth_cmp == PVR_DEPTHCMP_GEQUAL && !b.header.m1.depth_write_dis);
+    CHECK(!dotr_duel_card_bind_effect(&b,&s,false,DOTR_CARD_HAND_FOREGROUND));
+    dotr_duel_card_draw_t card = {.count=4};
+    for(int i=0;i<4;++i) card.corners[i].reciprocal_w = 0.125f * (i+1);
+    size_t used=0;
+    CHECK(!dotr_duel_card_append(&card,&b,&packets,sizeof(packets),&used));
+    CHECK(used==160 && packets.h.m1.depth_cmp==PVR_DEPTHCMP_ALWAYS && packets.h.m1.depth_write_dis);
+    CHECK(packets.v[0].z==0.125f && packets.v[1].z==0.25f && packets.v[2].z==0.5f);
+    layers_done();
+    return errors != 0;
+}

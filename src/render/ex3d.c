@@ -26,6 +26,10 @@ typedef union {
     } bits;
 } Xyz_00205440;
 
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "fp-contract=off")
+#endif
 /* Projects point `point` to the screen with `matrix` (or the world-screen one); its screen x, y and z through
    `out` and its pre-divide W through optional `outW`. Returns 0 off screen. */
 s32 Ex3d_RotTransPers(void *point, void *matrix, void *out, f32 *outW) {
@@ -33,14 +37,15 @@ s32 Ex3d_RotTransPers(void *point, void *matrix, void *out, f32 *outW) {
     Vec4_00205440 v;
     f32 inv;
 
+#ifndef DOTR_DREAMCAST
     v = *(Vec4_00205440 *)point;
+#endif
     if (matrix == NULL) {
         RhView_GetWorldScreenMatrix(mtx);
         matrix = mtx;
     }
 #ifdef DOTR_DREAMCAST
-    v.w = 1.0f;
-    RhGeom_MulMatrixVector(&v, matrix, &v);
+    dotr_geom_transform_points(&v, matrix, point, 1);
 #else
     RhGeom_PushMatrix((s32)matrix);
     v.w = 1.0f;
@@ -71,6 +76,10 @@ s32 Ex3d_RotTransPers(void *point, void *matrix, void *out, f32 *outW) {
     }
     return 1;
 }
+
+#if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 typedef union Vertex_00205630 {
     struct {

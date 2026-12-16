@@ -1,4 +1,5 @@
 #include "practice_actor_frame.h"
+#include "effect_packet_move.h"
 #include "practice_actor_atlas.h"
 #include "battle_room.h"
 #include "dreamcast/practice_actor_game_bridge.h"
@@ -24,6 +25,9 @@ typedef struct {
     dotr_field_packet_buffer_t opaque, cutout, sorted;
     const dotr_field_packet_buffer_t *coverage;
     uint32_t medium;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    uint8_t trail_views[2][2];
+#endif
 } actor_capture_t;
 
 static bool filtered(const dotr_duel_unit_filter_t *filter) {
@@ -86,14 +90,75 @@ static int reserve_ordered(actor_capture_t *capture, size_t bytes) {
        (uint8_t *)tr->packets + tr->capacity != out->packets) return -ENOSPC;
     op->capacity -= extra;
     uint8_t *dst = (uint8_t *)op->packets + op->capacity;
-    memmove(dst, tr->packets, tr->bytes);
+    dotr_packet_move(dst, tr->packets, tr->bytes);
     tr->packets = dst;
     dst += tr->capacity;
-    memmove(dst, out->packets, out->bytes);
+    dotr_packet_move(dst, out->packets, out->bytes);
     out->packets = dst;
     out->capacity += extra;
     return 0;
 }
+
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+/* Game thread only. No render bank borrows the saved poses; packet output
+ * and the battle's two actor loans are the only replay dependencies. */
+static int capture_trails(actor_capture_t *capture, int boundary) {
+    static dotr_model_trail_t poses[31];
+    dotr_model_trail_pass_t pass = {0};
+    int rc = dotr_szmodel_take_trails(boundary, &pass, poses, 31);
+    if(rc) return rc;
+    for(unsigned i=0; i<pass.count; ++i) {
+        const dotr_battle_frame_t *battle=capture->frame->battle;
+        unsigned side=0;
+        while(side<2 && (!battle->views[side] || battle->views[side]->slot!=poses[i].model))
+            ++side;
+        if(side==2 || !battle->actor_leases[side] || !capture->frame->sampled[side]) return -ESTALE;
+        const dotr_practice_model_draw_t *draw=capture->frame->sampled[side];
+        const dotr_practice_actor_plan_t *plan=battle->views[side]->plan;
+        dotr_field_trail_t style={0};
+        if(draw->sheet_phase) style.mixed=*draw->sheet_phase;
+        /* Inversion spans use the sorted buffer, never the single ordered
+         * trail stream. Model subtraction is handled by the trail header. */
+        style.mixed.subtract_end=0;
+        if(plan->secondary) {
+            rc=dotr_actor_sheet_view(style.mixed.sheets,plan,plan->secondary,capture->trail_views[side][0]);
+            if(rc<0) return rc;
+        }
+        if(plan->tertiary) {
+            rc=dotr_actor_sheet_view(style.mixed.sheets+1,plan,plan->tertiary,capture->trail_views[side][1]);
+            if(rc<0) return rc;
+        }
+        dotr_retained_draw_inputs_t input;
+        dotr_duel_unit_filter_t filter;
+        if(!dotr_szmodel_capture_trail_inputs(&poses[i], &draw->source, &input, &filter))
+            return -ESTALE;
+        if(input.lighting.suppress_base_draw) continue;
+        const dotr_practice_light_state_t *light = &input.lighting.light;
+        memcpy(style.rgba,filter.composite_rgba,4);
+        style.mode=filter.composite_mode;
+        if((filter.overlay_mode && filter.overlay_raw_alpha) ||
+           ((light->depth_fog || light->height_fog) && memcmp(capture->scene_fog, light->fog_rgba, 3)))
+            return -ENOTSUP;
+        dotr_practice_model_state_t saved;
+        rc = dotr_practice_model_prepare(&saved, draw, capture->view, capture->work, &input);
+        if(rc < 0) return rc;
+        rc = dotr_practice_model_project(&saved, capture->view, NULL, NULL, capture->work);
+        if(rc < 0) return rc;
+        if(!rc) continue;
+        for(unsigned attempt=0; attempt<2; ++attempt) {
+            size_t required=0;
+            rc = dotr_retained_field_emit_trail(&draw->mesh, capture->work->project.vertices,
+                capture->work->project.accepted, draw->materials, 16.0f, &style,
+                &capture->frame->ordered, &required);
+            if(rc!=-ENOSPC || !required || attempt) break;
+            rc = reserve_ordered(capture,required);
+            if(rc) return rc;
+        }
+        if(rc) return rc;
+    }
+    return pass.count;
+}
+#endif
 
 static int capture_unit(void *context, unsigned slot, const float position[3],
                          const int rotation[3], uint32_t flags) {
@@ -112,9 +177,9 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     dotr_practice_actor_slot_t *owner = frame->owner[i];
     uint32_t lease;
     int result;
+    unsigned side = 0;
     if(frame->battle) {
         const dotr_battle_frame_t *held = frame->battle;
-        unsigned side = 0;
         while(side < 2 && (!held->views[side] || held->views[side]->slot != slot))
             ++side;
         if(side == 2 || !held->actor_leases[side])
@@ -136,6 +201,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     const dotr_practice_model_draw_t *draw = dotr_practice_actor_mesh_draw(mesh);
     if(!draw)
         return -ENODATA;
+
 
     dotr_duel_unit_filter_t filter;
     if(!dotr_szmodel_capture_unit_filter(slot, &filter))
@@ -170,6 +236,21 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
                 return -ENODATA;
         }
     }
+
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    if(frame->battle) {
+        frame->sampled[side]=model.model;
+        memcpy(capture->trail_views[side],views,sizeof views);
+        result=capture_trails(capture,(int)slot);
+        if(result<0) return result;
+        if(result) {
+            /* Restore the live pose scratch without advancing the texture clock. */
+            dotr_practice_model_state_t restore;
+            result=dotr_practice_model_capture(&restore,draw,capture->view,capture->work);
+            if(result<0) return result;
+        }
+    }
+#endif
 
     /* Ta_Eff_109 books the actor at zero scale before the reveal. Its
      * animation still ticks, but a collapsed mesh emits no geometry. */
@@ -332,10 +413,17 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
         .frame = frame, .view = view, .work = work, .scene_fog = scene_fog,
         .opaque = *opaque, .cutout = *cutout, .sorted = *sorted, .coverage = coverage, .medium = medium,
     };
+    frame->sampled[0]=frame->sampled[1]=NULL;
     frame->captured = true;
     const int result = dotr_duel_capture_units(capture_unit, &capture);
     if(result != 0)
         return result == -EAGAIN ? -EBUSY : result < 0 ? result : -EIO;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    if(frame->battle) {
+        int rc=capture_trails(&capture,-1);
+        if(rc<0) return rc;
+    }
+#endif
     *opaque = capture.opaque;
     *cutout = capture.cutout;
     *sorted = capture.sorted;

@@ -12,7 +12,7 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
 for src in "$out"/entries/*.c; do
-    "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c "$src" -o "$out/$(basename "$src" .c).o"
+    "$cc" "$@" -Os -ffp-contract=off -DDOTR_DREAMCAST_MODULE -I"$out" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 # Only the transit routine is needed from the vector library. Its unrelated
 # matrix callers are independently retargeted in the larger working tree.

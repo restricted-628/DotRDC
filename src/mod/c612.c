@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
 #include "dreamcast/c612_draw.h"
 
@@ -124,11 +127,13 @@ static s32 func_01E00120_c612(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         return 0;
     }
     const enum dotr_c612_kind kind = e->color.r == 64 ? DOTR_C612_FLAME_DARK : DOTR_C612_FLAME_LIGHT;
-    Pkt_b001_01E00A30 uv = {0};
     for (unsigned i = 0; i < 8; ++i) {
         Pt_b001_01E00A30 *p = &e->pts[i];
         func_001036A0(&p->x, vel);
-        func_00105260(&uv, e, i);
+        if (!dotr_effect_step_particle(e, i)) {
+            dotr_practice_c612_sprite(kind, NULL);
+            return 0;
+        }
         if (p->life < 0)
             continue;
         if (e->u < 128 || e->u > 224 || (e->u & 31) || (e->v != 192 && e->v != 224)) {

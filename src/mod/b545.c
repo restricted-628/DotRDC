@@ -1,5 +1,7 @@
 #include "common.h"
-#ifdef DOTR_DREAMCAST_MODULE
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+#include "dreamcast/battle_fountain.h"
+#elif defined(DOTR_DREAMCAST_MODULE)
 #include "dreamcast/effect_spot_projection.h"
 #endif
 
@@ -9,6 +11,7 @@ static s32 func_01E001B0_b545(void *raw_obj, s32 life, f32 y);
 #define b545_01E001B0 func_01E001B0_b545
 #endif
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b001:01E00900, 73 insns, 54 copies: one GS sprite (RGBAQ, ST, XYZ2, ST, XYZ2) sent with the current texture */
 
 typedef struct {
@@ -65,6 +68,7 @@ static s32 func_01E00080_b545(void) {
     return 0;
 }
 
+#endif
 /* OVL_WARM: compile warm (DK_WARM=1, after a runtime-helper call as in the original many-files-per-run build).
    Its float -> int casts are MWCC runtime calls: fptosi = 0x001A22C0, fptoui = 0x001A23B0 (link names). */
 
@@ -121,6 +125,7 @@ static s32 func_01E001B0_b545(Obj_b015_01E01620 *obj, s32 life, f32 y) {
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
    line quad from its position back along its direction (or straight down), texture-animated */
 
@@ -317,7 +322,11 @@ static s32 func_01E00370_b545(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
         }
         if (func_00104520(e->flags, 3) == 0) {
             e->parts[i].age++;
+#ifdef DOTR_DREAMCAST_MODULE
+            if (dotr_line_cell_due(e->parts[i].age, e->rate)) {
+#else
             if (e->parts[i].age % e->rate == 0) {
+#endif
                 e->parts[i].frame++;
                 if (e->nframes == e->parts[i].frame) {
                     e->parts[i].frame = 0;
@@ -465,6 +474,7 @@ static s32 func_01E010D0_b545(s32 ot, Disc_b540_01E00250 *d, Cam_b540_01E00250 *
     return 0;
 }
 
+#endif
 /* shape b545:01E01630 (b545), 705 insns, 1 copy: scene manager: three line emitters (a fountain rising 10/7 by
    parity, a 1.3x burst, a 1.3x ring respawned above 30) and a 30-radius disc from frame 160, auto-blur from frame 160
    */
@@ -554,16 +564,22 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
     extern f32 func_0020B550(s32);
     extern s32 func_0019A5C8(void);
     Scene_b545_01E01630 *g = (Scene_b545_01E01630 *)arg0;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     u8 *ot;
+#endif
     f32 v2[4];
     Vec4f t[2];
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     s32 tex[4];
+#endif
     s32 i;
     s32 a;
     s32 n;
     f32 r;
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     ot = ExGetMyOT();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x4300);
         func_00103890(g);
@@ -588,8 +604,10 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
         g->disc.radius = 30.0f;
         g->disc.count = 0x24;
         g->disc.height = 0;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         func_00103290(tex, 0);
         g->emit.texture = (void *)tex[0];
+#endif
         g->emit.flags = 0x60000003;
         g->emit.r = 0x80;
         g->emit.g = 0x80;
@@ -622,7 +640,9 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
             g->emit.parts[i].x = r * func_0020B550(a);
             g->emit.parts[i].c = 0;
         }
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         g->emit2.texture = (void *)tex[0];
+#endif
         g->emit2.flags = 3;
         g->emit2.r = 0x80;
         g->emit2.g = 0x80;
@@ -647,7 +667,9 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
             DOTR_PS2_IMPORT(extern s32 b545_01E001B0(void *, s32, f32);)
             b545_01E001B0(&g->emit2, 0xC, 3.0f);
         }
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         g->emit3.texture = (void *)tex[0];
+#endif
         g->emit3.flags = 0x20000003;
         g->emit3.r = 0x80;
         g->emit3.g = 0x80;
@@ -692,7 +714,11 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
     }
     func_001F6D00(g->b42F4);
     if (g->frame >= 0xA0) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_history();
+#else
         func_01E00080_b545();
+#endif
     }
     if (g->frame > 0xB5 && g->frame <= 0x109) {
         dotr_model_filter_color(func_001F5380(), g->col);
@@ -704,14 +730,22 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
         dotr_model_filter_color(func_001F5380(), 0);
     }
     if (g->frame >= 0xA0) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_spot(&g->disc, g->pad4280);
+#else
         func_01E010D0_b545((s32)ot, (Disc_b540_01E00250 *)&g->disc, (Cam_b540_01E00250 *)g->crd2);
+#endif
         if (g->frame >= 0x10A) {
             func_00103470(&g->disc.a, 0, 0x10);
         } else {
             func_001032C0(&g->disc.a, 0xFF, 0x10);
         }
     }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit, g->padA0);
+#else
     func_01E00370_b545((s32)ot, (Emit_b489_01E00240 *)&g->emit, (Cam_b489_01E00240 *)g->cam);
+#endif
     if (g->frame > 0x10A) {
         func_00103470(&g->emit.a, 0, 8);
     } else if (g->frame >= 0xA0 && g->frame < 0x10A) {
@@ -736,7 +770,11 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
             }
         }
     }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit2, g->pad1140);
+#else
     func_01E00370_b545((s32)ot, (Emit_b489_01E00240 *)&g->emit2, (Cam_b489_01E00240 *)g->crd1);
+#endif
     if (g->frame > 0x10A) {
         func_00103470(&g->emit2.a, 0, 8);
     } else if (g->frame >= 0xA0 && g->frame < 0x10A) {
@@ -760,7 +798,11 @@ static s32 func_01E01630_b545(s32 arg0, s32 code) {
             }
         }
     }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit3, g->pad31E0);
+#else
     func_01E00370_b545((s32)ot, (Emit_b489_01E00240 *)&g->emit3, (Cam_b489_01E00240 *)g->crd4);
+#endif
     if (g->frame > 0x10A) {
         func_00103470(&g->emit3.a, 0, 0x10);
     }

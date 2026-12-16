@@ -1,19 +1,36 @@
 #include "practice_world_frame.h"
+#include "effect_packet_move.h"
 #include "practice_actor_game.h"
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+#include "dreamcast/campaign_effect_draw.h"
+#endif
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 #include "battle_world.h"
 #include <stdlib.h>
 #endif
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
-extern int8_t SzGame_InqAutoBlur(void);
+#ifdef DOTR_BATTLE_FLARE_OWNER
+#include "battle_flare_pvr.h"
+#include "practice_world_flare.inc"
+#endif
 
-static int refuse(dotr_practice_world_frame_t *frame, int status) {
+extern int8_t SzGame_InqAutoBlur(void);
+extern int SzEffect_IsUse2(int group, int card);
+
+static int refuse_at(dotr_practice_world_frame_t *frame, int status, unsigned line) {
+    fprintf(stderr, "DotR: duel capture line %u status %d, actors %u, opaque %lu, field %lu, UI %lu\n",
+            line, status, (unsigned)frame->actors.count,
+            (unsigned long)frame->stage.spans[DOTR_WORLD_OPAQUE].bytes,
+            (unsigned long)frame->stage.spans[DOTR_WORLD_ORDERED_FIELD].bytes,
+            (unsigned long)frame->ui.bytes);
     frame->failure = status == -EAGAIN ? -EBUSY : status < 0 ? status : -EIO;
     return frame->failure;
 }
+#define refuse(frame, status) refuse_at(frame, status, __LINE__)
 
 static bool buffers_valid(const dotr_practice_frame_buffers_t *buffers) {
     const dotr_practice_frame_buffer_t all[] = {
@@ -55,10 +72,10 @@ static void borrow_ordered_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTIC
         if(field->capacity > SIZE_MAX - unused)
             return;
         uint8_t *next = opaque_base + opaque->bytes;
-        memmove(next, sorted->packets, sorted->bytes);
+        dotr_packet_move(next, sorted->packets, sorted->bytes);
         sorted->packets = next;
         next += sorted->capacity;
-        memmove(next, field->packets, field->bytes);
+        dotr_packet_move(next, field->packets, field->bytes);
         field->packets = next;
         field->capacity += unused;
         opaque->capacity = opaque->bytes;
@@ -73,14 +90,14 @@ static void borrow_ordered_packets(dotr_field_packet_buffer_t spans[DOTR_PRACTIC
     /* Actor capture is the last opaque writer. Move only the existing
      * field prefix before reserving any actor silhouettes. Stage offsets
      * are relative to this span; the combined TA budget does not change. */
-    memmove(opaque_base + opaque->bytes, field->packets, field->bytes);
+    dotr_packet_move(opaque_base + opaque->bytes, field->packets, field->bytes);
     field->packets = opaque_base + opaque->bytes;
     field->capacity += unused;
     opaque->capacity = opaque->bytes;
 }
 
-/* The arena producer has finished before actor capture. Only borrow
- * adjacent scratch that has no pending tile or HUD render this frame. */
+/* The terrain tint no longer owns any scratch. The HUD preview still
+ * owns its range whenever visible. */
 static void actor_ranges(const dotr_practice_world_frame_t *frame,
                          const dotr_practice_frame_buffers_t *buffers,
                          dotr_field_packet_buffer_t coverage[DOTR_PRACTICE_ACTOR_TINTS]) {
@@ -94,8 +111,7 @@ static void actor_ranges(const dotr_practice_world_frame_t *frame,
         coverage[0].packets = preview->packets;
         coverage[0].capacity += preview->capacity;
     }
-    if(!frame->stage.tint.bytes &&
-       (uint8_t *)coverage[1].packets + coverage[1].capacity == buffers->tint.packets)
+    if((uint8_t *)coverage[1].packets + coverage[1].capacity == buffers->tint.packets)
         coverage[1].capacity += buffers->tint.capacity;
 }
 
@@ -181,7 +197,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
 #endif
     {
         status = dotr_practice_stage_frame_capture_base(&frame->stage, &scene, &view, sources->model_scratch,
-                           spans, buffers->tint.packets, buffers->tint.capacity);
+                           spans);
         if(status < 0)
             return refuse(frame, status);
     }
@@ -217,8 +233,14 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
         return refuse(frame, status);
     dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
 
+#if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500) || defined(DOTR_DREAMCAST_BATTLE_POOL)
+    int large = 0;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    /* C020 and C034 need ordered packet space but have no pool media. */
+    large |= !!dotr_battle_pool_needed() | SzEffect_IsUse2(0, 20) | SzEffect_IsUse2(0, 34);
+#endif
 #if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
-    int large = SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500);
+    large |= SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500);
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
     large |= SzEffect_IsUse2(0, 523);
 #endif
@@ -228,6 +250,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
 #ifdef DOTR_DREAMCAST_PRACTICE_SEALS
     large |= SzEffect_IsUse2(0, 518) | SzEffect_IsUse2(0, 533);
 #endif
+#endif
     if(large & 1)
         borrow_ordered_packets(frame->stage.spans);
 #endif
@@ -236,9 +259,50 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     dotr_duel_effect_cards_t *anchors = &sources->card_scratch->anchors;
     *anchors = (dotr_duel_effect_cards_t){0};
     frame->effect_palette = (dotr_duel_effect_palette_t){0};
+    dotr_field_history_t *history = &frame->stage.base.packets.history;
+    *history = (dotr_field_history_t){0};
+#ifdef DOTR_BATTLE_FLARE_OWNER
+    world_flare_t flare;
+    unsigned recipe=dotr_battle_pool_needed();
+    flare.mesh=dotr_b_model_recipe(recipe);
+    bool shot=flare.mesh || dotr_b_flare_recipe(recipe);
+    if(shot) {
+        status=world_flare_begin(&flare,frame,buffers,sources->model_scratch);
+        if(status) return refuse(frame,status);
+        if(flare.mesh && (status=dotr_battle_shot_bind(world_mesh_capture,&flare))) {
+            dotr_flare_finish(&flare.capture,status);
+            return refuse(frame,status);
+        }
+    }
+    if(frame->battle) {
+        status=dotr_battle_feedback_bind(&frame->feedback);
+        if(status) {
+            if(flare.mesh) dotr_battle_shot_bind(NULL,NULL);
+            if(shot) dotr_flare_finish(&flare.capture,status);
+            return refuse(frame,status);
+        }
+    }
+#endif
     status = sources->effects(sources->effect_context, &scene, &view, sources->model_scratch,
                              frame->stage.spans, frame->stage.fog_rgba, anchors,
-                             &frame->effect_palette, &frame->hud.media);
+                             &frame->effect_palette, history, &frame->hud.media);
+#ifdef DOTR_BATTLE_FLARE_OWNER
+    if(flare.mesh) dotr_battle_shot_bind(NULL,NULL);
+    if(frame->battle) dotr_battle_feedback_bind(NULL);
+    if(shot) {
+        /* Earlier key-zero fades replay after the captured fan. */
+        int rc=dotr_flare_finish(&flare.capture,status);
+        if(!status) status=rc;
+        if(!status && !flare.mesh) status=dotr_practice_flare_record(&flare.capture,&frame->shot,field);
+        if(!status && flare.tail.bytes) {
+            if(flare.tail.bytes>field->capacity-field->bytes) status=-ENOSPC;
+            else {
+                memcpy((uint8_t *)field->packets+field->bytes,flare.fades,flare.tail.bytes);
+                field->bytes+=flare.tail.bytes;
+            }
+        }
+    }
+#endif
     if(status != 0)
         return refuse(frame, status);
     for(unsigned i = 0; i < DOTR_PRACTICE_STAGE_SPANS; ++i) {
@@ -318,7 +382,7 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         dialog->art.frame=&dialog->picture;
         dialog->art.ready=1;
     }
-    status = dotr_practice_stage_frame_finish(&frame->stage, preceding, frame->spans);
+    status = dotr_practice_stage_frame_finish(&frame->stage, frame->spans);
     if(status < 0)
         return status == -EAGAIN ? status : refuse(frame, status);
     /* Actor coverage can sample PAL8 in an RTT before the main submit.
@@ -331,6 +395,18 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         if(status < 0)
             return refuse(frame, status);
     }
+#ifdef DOTR_BATTLE_FLARE_OWNER
+    status=dotr_battle_feedback_prepare(&frame->feedback,preceding);
+    if(status<0) return status==-EAGAIN ? status : refuse(frame,status);
+    for(unsigned i=0;i<DOTR_WORLD_SHOTS;++i) {
+        dotr_practice_model_shot_t *shot=world_shot_at(frame,i);
+        if(!shot->key.serial || !shot->image.bytes) continue;
+        status=dotr_practice_tint_render(&shot->image,preceding);
+        if(!status && frame->matte[i].bytes)
+            status=dotr_practice_tint_render(&frame->matte[i],preceding);
+        if(status<0) return status==-EAGAIN ? status : refuse(frame,status);
+    }
+#endif
     while(frame->next_actor_tint < frame->actors.count) {
         dotr_practice_tint_t *tint = &frame->actor_tint[frame->next_actor_tint];
         status = dotr_practice_tint_render(tint, preceding);
@@ -346,22 +422,23 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         frame->actor_offset = field.bytes;
         ++frame->next_actor_tint;
     }
-    status = dotr_practice_hud_frame_prepare(&frame->hud, preceding);
+    if(!frame->hud.layers_recorded) {
+        /* The opening HUD plus tutorial can exceed 32 KiB even without
+         * card detail. Choose storage once, before any layer advances. */
+        dotr_practice_stage_lend_ui(&frame->stage, &frame->ui, frame->join.capacity);
+        status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
+        if(status < 0)
+            return refuse(frame, status);
+        if(frame->after)
+            status = frame->after(dialog,&frame->ui, &frame->join, frame->hud.media.materials);
+        dialog->scratch=NULL;
+        if(status < 0)
+            return refuse(frame, status);
+        frame->hud.layers_recorded = true;
+    }
+    status = dotr_practice_hud_frame_prepare(&frame->hud, preceding, frame->stage.fog_rgba, &frame->ui);
     if(status < 0)
         return status == -EAGAIN ? status : refuse(frame, status);
-    /* All field writers have finished. Long card descriptions can borrow
-     * its unused tail without growing either the CPU or TA reservation. */
-    const dotr_field_packet_buffer_t *field=&frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
-    if(frame->after && dialog->capture.detail_visible && !frame->join.capacity &&
-       field->bytes<=field->capacity && field->capacity-field->bytes>frame->ui.capacity)
-        frame->ui=(dotr_field_packet_buffer_t){(uint8_t *)field->packets+field->bytes,
-                                              field->capacity-field->bytes,0};
-    status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
-    if(status == 0 && frame->after)
-        status = frame->after(dialog,&frame->ui, &frame->join, frame->hud.media.materials);
-    dialog->scratch=NULL;
-    if(status < 0)
-        return refuse(frame, status);
     frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){frame->ui.packets, frame->ui.bytes};
     frame->ready = true;
     return 0;
@@ -383,6 +460,9 @@ int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
         return status;
     const uint8_t *fog = frame->stage.fog_rgba;
     pvr_fog_vertex_color(fog[0] / 255.0f, fog[1] / 255.0f, fog[2] / 255.0f);
+#ifdef DOTR_BATTLE_FLARE_OWNER
+    if(frame->feedback.image.vram) pvr_txr_set_stride(640);
+#endif
     status = dotr_native_world_submit_base(&frame->stage.base.packets, frame->spans,
                                           fades, fade_count, frame->blur_level, ticket);
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
@@ -399,6 +479,10 @@ static int retire_battle_inputs(dotr_practice_world_frame_t *frame) {
      * and palette live until that ticket retires. Published frames
      * already finished every producer; check their display reader first. */
     if(!frame->ready) {
+#ifdef DOTR_BATTLE_FLARE_OWNER
+        int rc=world_shots_retire(frame,false);
+        if(rc) return rc;
+#endif
         for(unsigned i = 0; i < frame->actors.count; ++i) {
             int status = dotr_practice_tint_retire(&frame->actor_tint[i], false);
             if(status < 0)
@@ -439,6 +523,12 @@ int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool cl
         frame->dialog.art=(dotr_deck_art_t){0};
     }
     frame->dialog.scratch=NULL;
+#ifdef DOTR_BATTLE_FLARE_OWNER
+    status=dotr_battle_feedback_retire(&frame->feedback);
+    if(status) return status;
+    status=world_shots_retire(frame,close);
+    if(status) return status;
+#endif
     status = dotr_practice_hud_frame_retire(&frame->hud, close);
     if(status < 0)
         return status;

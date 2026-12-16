@@ -11,7 +11,6 @@ typedef struct {
 } dotr_loading_draw_t;
 
 void dotr_loading_draw_init(dotr_loading_draw_t *draw, pvr_ptr_t scanout, pvr_ptr_t atlas);
-bool dotr_loading_has_feedback(const dotr_loading_frame_t *frame);
 int dotr_loading_draw_base(dotr_loading_draw_t *draw, const dotr_loading_frame_t *frame, int top);
 int dotr_loading_draw_feedback(dotr_loading_draw_t *draw, const dotr_loading_frame_t *frame);
 #endif

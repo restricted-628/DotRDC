@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
 #include "dreamcast/c557_draw.h"
 
@@ -181,11 +184,13 @@ static s32 func_01E001A0_c557(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         return 0;
     }
     const enum dotr_c557_kind kind = flags & 0x400u ? DOTR_C557_FLAME_SUB : DOTR_C557_FLAME_ADD;
-    Pkt_b001_01E00A30 uv = {0};
     for (unsigned i = 0; i < 8; ++i) {
         Pt_b001_01E00A30 *p = &e->pts[i];
         func_001036A0(&p->x, vel);
-        func_00105260(&uv, e, i);
+        if (!dotr_effect_step_particle(e, i)) {
+            dotr_practice_c557_draw(kind, NULL);
+            return 0;
+        }
         if (p->life < 0)
             continue;
         if (e->u != 240 || e->v < 0 || e->v > 112 || (e->v & 15)) {

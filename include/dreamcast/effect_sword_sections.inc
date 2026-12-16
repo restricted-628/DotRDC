@@ -17,8 +17,13 @@
             o->flags|=dotr_sword_store(&left->p[side],&pkt.v[2].xyz,&d[2],0x400000);
             o->flags|=dotr_sword_store(&right->p[side],&pkt.v[3].xyz,&d[3],0x800000);
             if((o->flags & 0xf00000)==0xf00000) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+                dotr_mesh_surface(&pkt,(unsigned)o->texture,0);
+                dotr_b_mesh_emit(&pkt,0);
+#else
                 func_00208700(&pkt,o->texture,0);
                 func_002075F0(&pkt,0,(u32)((d[3]+(d[2]+(d[0]+d[1])))/4.0f));
+#endif
             }
             o->flags&=0xff0fffff;
         }

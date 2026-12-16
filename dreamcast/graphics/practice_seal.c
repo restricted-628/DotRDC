@@ -1,4 +1,5 @@
 #include "practice_seal.h"
+#include "effect_packet_move.h"
 #include "duel_fx_ranges.h"
 #include "dreamcast/seal_draw.h"
 #include <math.h>
@@ -88,12 +89,17 @@ int dotr_seal_finish(dotr_seal_capture_t *s,int status) {
     if(bytes>s->span->capacity-s->start) return -ENOSPC;
     uint8_t *base=(uint8_t*)s->span->packets+s->start,*dst=base+bytes;
     for(unsigned i=0;i<s->count/2;i++) {
-        uint8_t temp[DOTR_EFFECT_QUAD_BYTES],*a=base+i*sizeof temp,*b=base+(s->count-1-i)*sizeof temp;
+        uint8_t *a=base+i*DOTR_EFFECT_QUAD_BYTES,*b=base+(s->count-1-i)*DOTR_EFFECT_QUAD_BYTES;
+#ifdef __sh__
+        dotr_quad_swap(a,b);
+#else
+        uint8_t temp[DOTR_EFFECT_QUAD_BYTES];
         memcpy(temp,a,sizeof temp);memcpy(a,b,sizeof temp);memcpy(b,temp,sizeof temp);
+#endif
     }
     for(unsigned i=0;i<s->count;i++) {
         dst-=DOTR_EFFECT_QUAD_BYTES;
-        memmove(dst,base+(s->count-1-i)*DOTR_EFFECT_QUAD_BYTES,DOTR_EFFECT_QUAD_BYTES);
+        dotr_packet_move(dst,base+(s->count-1-i)*DOTR_EFFECT_QUAD_BYTES,DOTR_EFFECT_QUAD_BYTES);
         if(i+1==s->count || s->kinds[i]!=s->kinds[i+1]) {
             dst-=sizeof(pvr_poly_hdr_t);
             memcpy(dst,s->materials->header+s->kinds[i],sizeof(pvr_poly_hdr_t));

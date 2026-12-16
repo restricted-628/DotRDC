@@ -14,7 +14,19 @@ static _Alignas(32) char storage[3][256];
 static dotr_practice_actor_slot_t *pinned;
 static unsigned opponent, prepares;
 static const dotr_campaign_map_ui_t ui;
-static unsigned after;
+static unsigned after, captures;
+int dotr_map_fx_poll(void) { return 0; }
+int dotr_map_fx_close(void) { CHECK(!held); return 0; }
+int dotr_map_fx_capture(dotr_field_packet_buffer_t *fx,float x,float y) {
+    (void)x; (void)y;
+    CHECK(!fx->bytes);
+    ++captures;
+    if(fx->capacity>=32) {
+        memset(fx->packets,0x5a,32);
+        fx->bytes=32;
+    }
+    return 0;
+}
 int dotr_campaign_map_after(const dotr_campaign_map_ui_t *input) {
     CHECK(input==&ui && held && ticks);
     ++after;
@@ -340,7 +352,7 @@ int dotr_practice_tint_retire(dotr_practice_tint_t *t,bool close) {
     return 0;
 }
 int dotr_practice_actor_frame_retire(dotr_practice_actor_frame_t *f) {
-    CHECK(!submitted && held && f->captured);
+    CHECK(!submitted && held && f->captured==(field_set==2));
     return 0;
 }
 
@@ -363,6 +375,7 @@ static void crop_checks(dotr_campaign_map_frame_t *f) {
         CHECK(!dotr_campaign_map_finish(f,&previous) && !dotr_campaign_map_finish(f,NULL));
         CHECK(renders==count+1 && palette_calls==1 && f->scene.opaque.bytes==320 &&
               !f->scene.cutout.bytes && f->scene.ordered.bytes==320 && !f->sorted.bytes);
+        CHECK(f->effects.bytes==32 && *(uint32_t *)f->effects.packets==0x5a5a5a5a);
         const pvr_vertex_t *quad=packets[2]+6;
         CHECK(quad[0].x==100 && quad[0].y==66 && quad[3].x==112 && quad[3].y==76 &&
               quad[3].u==12/16.f && quad[3].v==10/16.f && quad[3].flags==PVR_CMD_VERTEX_EOL);
@@ -468,7 +481,7 @@ int main(void) {
     completed=1;
     CHECK(!dotr_campaign_map_finish(&f,NULL) && !dotr_campaign_map_finish(&f,NULL));
     CHECK(f.scene.ordered.bytes==96 && !dotr_campaign_map_activate(&f));
-    CHECK(after==1);
+    CHECK(after==1 && captures==1);
     CHECK(!dotr_campaign_map_retire(&f) && !held);
     crop_checks(&f);
     drain_wait=1;

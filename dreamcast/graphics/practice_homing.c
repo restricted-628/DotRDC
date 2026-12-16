@@ -1,4 +1,5 @@
 #include "practice_homing.h"
+#include "effect_packet_move.h"
 #include "practice_effect_order.h"
 #include "dreamcast/homing_draw.h"
 #include "duel_hit_range.h"
@@ -198,7 +199,7 @@ int dotr_homing_finish(dotr_homing_capture_t *s,int status) {
         if(k==SUB && (j+1==s->count || kinds[j+1]!=k)) {
             dst-=cover; memcpy(dst,&s->materials->common->invert,cover);
         }
-        dst-=DOTR_EFFECT_QUAD_BYTES; memmove(dst,base+j*DOTR_EFFECT_QUAD_BYTES,DOTR_EFFECT_QUAD_BYTES);
+        dst-=DOTR_EFFECT_QUAD_BYTES; dotr_packet_move(dst,base+j*DOTR_EFFECT_QUAD_BYTES,DOTR_EFFECT_QUAD_BYTES);
         if(k==HIT) {
             const pvr_vertex_t *quad=(const void *)dst;
             dst-=sizeof(pvr_poly_hdr_t);memcpy(dst,&s->materials->hit,sizeof(pvr_poly_hdr_t));

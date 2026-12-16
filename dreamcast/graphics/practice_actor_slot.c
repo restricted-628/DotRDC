@@ -9,6 +9,9 @@
 #include <string.h>
 
 #include "practice_actor_plan.inc"
+#ifdef DOTR_FIELD_LZ4
+#include "actor_block.h"
+#endif
 
 const void *dotr_practice_summon_camera(void) {
 #ifdef DOTR_FIELD_ACTOR_PAGES
@@ -474,13 +477,27 @@ static void drop_texture(actor_texture_t *entry) {
     free_texture(entry);
 }
 
-static int commit_member(actor_state_t *state, const void *data, size_t bytes) {
+static int commit_member(actor_state_t *state, const void *data, size_t bytes,
+                         const dotr_model_extent_t *range) {
     const dotr_practice_actor_plan_t *plan = state->view.plan;
     const unsigned member = state->member;
     const int released = release_reader(state);
     if(released < 0)
         return released;
 
+#ifdef DOTR_FIELD_LZ4
+    if(state->field && (range->stored_bytes & DOTR_ACTOR_LZ4_TAG)) {
+        /* Only packed CPU reads target the tail. Release the file lease
+         * before overwriting that span; close owns staging on failure. */
+        int rc = dotr_actor_block_expand(state->staging, range->logical_bytes, data, bytes);
+        if(rc < 0)
+            return rc;
+        data = state->staging;
+        bytes = range->logical_bytes;
+    }
+#endif
+    if(bytes != range->logical_bytes || data != state->staging)
+        return -EBADMSG;
     dotr_practice_span_t span = {data, bytes};
     if(member < MOTION_START) {
         state->view.body[member] = span;
@@ -591,11 +608,23 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
         return status == -EAGAIN ? status : failure(state, status);
     }
     if(!state->read_generation) {
-        state->staging = aligned_alloc(32, (range->logical_bytes + 31u) & ~(size_t)31u);
+        const dotr_model_extent_t *read_range = range;
+        size_t offset = 0, allocation = (range->logical_bytes + 31u) & ~(size_t)31u;
+#ifdef DOTR_FIELD_LZ4
+        dotr_model_extent_t wire;
+        if(state->field && (range->stored_bytes & DOTR_ACTOR_LZ4_TAG)) {
+            int rc = dotr_actor_block_layout(range, &wire, &offset, &allocation);
+            if(rc < 0)
+                return failure(state, rc);
+            read_range = &wire;
+        }
+#endif
+        state->staging = aligned_alloc(32, allocation);
         if(!state->staging)
             return failure(state, -ENOMEM);
         const int started = dotr_model_begin(&state->reader, dotr_actor_asset_path, dotr_actor_asset_bytes,
-            range, state->staging, range->logical_bytes, state->verify, &state->read_generation);
+            read_range, (uint8_t *)state->staging + offset, read_range->logical_bytes,
+            state->verify, &state->read_generation);
         if(started < 0)
             return failure(state, started);
     }
@@ -609,7 +638,7 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
     if(acquired < 0)
         return failure(state, acquired);
     state->reader_leased = true;
-    const int committed = commit_member(state, data, bytes);
+    const int committed = commit_member(state, data, bytes, range);
     return committed < 0 ? failure(state, committed) : -EAGAIN;
 }
 

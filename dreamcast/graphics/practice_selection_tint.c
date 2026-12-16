@@ -37,6 +37,15 @@ static bool is_vertex(uint32_t command) {
     return command == PVR_CMD_VERTEX || command == PVR_CMD_VERTEX_EOL;
 }
 
+static uint32_t additive_rgb(const uint8_t rgba[4]) {
+    uint32_t rgb = 0;
+    for(unsigned channel = 0; channel < 3; ++channel) {
+        const unsigned c = (rgba[channel] * rgba[3]) >> 7;
+        rgb = (rgb << 8) | (c > 255 ? 255 : c);
+    }
+    return rgb;
+}
+
 static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t bytes,
                         const uint8_t rgba[4], const uint8_t fog[4],
                         void *color_packets, size_t capacity) {
@@ -79,11 +88,6 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
         tint->target = replacement;
     }
 
-    uint32_t rgb = 0;
-    for(unsigned channel = 0; channel < 3; ++channel) {
-        const unsigned c = (rgba[channel] * rgba[3]) >> 7;
-        rgb = (rgb << 8) | (c > 255 ? 255 : c);
-    }
     tint->coverage = source;
     tint->color_packets = color_packets;
     tint->bytes = bytes;
@@ -91,10 +95,31 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
     tint->y = y;
     tint->width = width;
     tint->height = height;
-    tint->additive_rgb = rgb;
+    tint->additive_rgb = additive_rgb(rgba);
     memcpy(tint->fog, fog, sizeof(tint->fog));
     tint->phase = TINT_CAPTURED;
     return 1;
+}
+
+/* The display selects RGB565 for tracked renders. Preserve black actor
+ * pixels by tracking opacity separately, only for alpha-composited shots.
+ * Both renders borrow the same immutable packets and serial scratch. */
+int dotr_practice_tint_mask(dotr_practice_tint_t *mask, const dotr_practice_tint_t *image) {
+    if(!image || !mask || mask->phase != TINT_IDLE ||
+       image->phase != TINT_CAPTURED || !image->snapshot || image->matte)
+        return -EINVAL;
+    pvr_txr_surface_t target = mask->target;
+    if(target.width != image->target.width || target.height != image->target.height) {
+        if(pvr_txr_surface_alloc(&target, image->target.width, image->target.height,
+                                  PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_LINEAR, false) < 0)
+            return pvr_error();
+        pvr_txr_surface_release(&mask->target);
+    }
+    *mask = *image;
+    mask->target = target;
+    mask->ticket = (pvr_render_ticket_t){0};
+    mask->matte = true;
+    return 0;
 }
 
 int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
@@ -112,19 +137,57 @@ int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
     return status;
 }
 
-int dotr_practice_tint_prepare(dotr_practice_tint_t *tint,
-                               const dotr_practice_selected_tile_t *tile,
-                               const uint8_t fog[4], void *color_packets, size_t capacity) {
-    if(!tint || !tile || !fog)
+int dotr_practice_tile_tint_append(const dotr_practice_selected_tile_t *tile,
+                                   dotr_field_packet_buffer_t *field) {
+    if(!tile || !field || !field->packets || field->bytes > field->capacity)
         return -EINVAL;
-    if(tint->phase != TINT_IDLE)
-        return -EBUSY;
-    if(!tile->source.active || !tile->source.rgba[3])
+    const uint8_t *rgba = tile->source.rgba;
+    if(!tile->source.active || !rgba[3])
         return 0;
     if(tile->cutout_bytes)
         return -ENOTSUP;
-    return prepare_crop(tint, tile->model_packets, tile->model_bytes, tile->source.rgba,
-                        fog, color_packets, capacity);
+    const size_t bytes = tile->model_bytes;
+    if(!bytes)
+        return 0;
+    if(!tile->model_packets ||
+       (((uintptr_t)tile->model_packets | (uintptr_t)field->packets | field->bytes | bytes) & 31u))
+        return -EINVAL;
+    if(bytes > field->capacity - field->bytes)
+        return -ENOSPC;
+    uint8_t *dst = (uint8_t *)field->packets + field->bytes;
+    const uintptr_t a = (uintptr_t)tile->model_packets, b = (uintptr_t)dst;
+    if((a < b ? b - a : a - b) < bytes)
+        return -EINVAL;
+
+    /* The opaque prefix already contains this tile. Add only its visible
+     * color in the ordered pass. Keep identical XYZ and strip edges: a
+     * forced foreground depth here would mask later marks and the rose. */
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY);
+    c.depth.comparison = PVR_DEPTHCMP_EQUAL;
+    c.depth.write = PVR_DEPTHWRITE_DISABLE;
+    c.gen.fog_type = PVR_FOG_DISABLE;
+    c.blend.src = c.blend.dst = PVR_BLEND_ONE;
+    pvr_poly_hdr_t header;
+    pvr_poly_compile(&header, &c);
+    const uint32_t color = 0xff000000u | additive_rgb(rgba);
+    for(size_t at = 0; at < bytes; at += sizeof(pvr_vertex_t)) {
+        const uint8_t *packet = (const uint8_t *)tile->model_packets + at;
+        pvr_vertex_t v;
+        memcpy(&v, packet, sizeof(v));
+        if(is_vertex(v.flags)) {
+            v.argb = color;
+            v.oargb = 0;
+            memcpy(dst + at, &v, sizeof(v));
+        } else {
+            pvr_poly_hdr_t original;
+            memcpy(&original, packet, sizeof(original));
+            header.m1.culling = original.m1.culling;
+            memcpy(dst + at, &header, sizeof(header));
+        }
+    }
+    field->bytes += bytes;
+    return 0;
 }
 
 int dotr_campaign_tint_prepare_leader(dotr_practice_tint_t *tint,
@@ -184,6 +247,8 @@ static int submit_list(pvr_list_t list, const void *packets, size_t bytes) {
 }
 
 static int submit_additive(const dotr_practice_tint_t *tint) {
+    if(tint->snapshot && !tint->matte && tint->post_bytes)
+        return submit_list(PVR_LIST_TR_POLY, tint->post, tint->post_bytes);
     if(!tint->additive_rgb)
         return 0;
     struct {
@@ -242,12 +307,28 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint,
     pvr_fog_vertex_color(tint->fog[0] / 255.0f, tint->fog[1] / 255.0f, tint->fog[2] / 255.0f);
 
     void *color_packets = tint->color_packets;
+    pvr_poly_hdr_t white;
+    if(tint->matte) {
+        pvr_poly_cxt_t c;
+        pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY);
+        c.gen.fog_type = PVR_FOG_DISABLE;
+        pvr_poly_compile(&white, &c);
+    }
     memcpy(color_packets, tint->coverage, tint->bytes);
     for(size_t at = 0; at < tint->bytes; at += sizeof(pvr_vertex_t)) {
         pvr_vertex_t *vertex = (pvr_vertex_t *)((uint8_t *)color_packets + at);
         if(is_vertex(vertex->flags)) {
             vertex->x -= tint->x;
             vertex->y -= tint->y;
+            if(tint->matte) {
+                vertex->argb = 0xffffffffu;
+                vertex->oargb = 0;
+            }
+        } else if(tint->matte) {
+            pvr_poly_hdr_t header;
+            memcpy(&header, vertex, sizeof(header));
+            white.m1.culling = header.m1.culling;
+            memcpy(vertex, &white, sizeof(white));
         }
     }
     int status = 0;
@@ -359,10 +440,11 @@ int dotr_practice_tint_retire(dotr_practice_tint_t *tint, bool close) {
             return status;
     }
     tint->phase = TINT_IDLE;
-    tint->snapshot = false;
+    tint->snapshot = tint->matte = false;
     tint->fade_alpha = 0;
     tint->failure = 0;
-    tint->coverage = NULL;
+    tint->coverage = tint->post = NULL;
+    tint->post_bytes = 0;
     tint->color_packets = NULL;
     tint->bytes = 0;
     if(close)

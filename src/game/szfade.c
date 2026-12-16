@@ -3,6 +3,10 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/native_scene.h"
+#include "dreamcast/game_clock.h"
+#include <stdbool.h>
+static u32 mode_fade_start[2];
+static bool mode_fade_started[2];
 #endif
 
 /* Clears the two fades. */
@@ -46,6 +50,9 @@ s32 SzFade_Entry(s32 fade, s32 toColor, u8 step, u8 start, u8 length, void *colo
     entry->hi = length;
     entry->flag = 0;
     entry->pad7b = 0;
+#ifdef DOTR_DREAMCAST
+    mode_fade_started[fade] = false;
+#endif
     ((Flags_001FCC70 *)entry->pad8)->flag = 0;
     if (color != 0) {
         *(Color_001FCC70 *)entry->pad0 = *(Color_001FCC70 *)color;
@@ -84,6 +91,29 @@ typedef struct {
 } Flags_001FCDE0;
 
 #ifdef DOTR_DREAMCAST
+/* Mode changes use slot 0 going out and slot 1 coming in. In particular
+ * ModeAct waits on slot 1 before running the next scene. Do not count
+ * refreshes spent paused on the loading screen against the reveal. */
+void dotr_mode_fade_sync(uint32_t refresh) {
+    for(unsigned i = 0; i < 2; ++i) {
+        Entry_0031C050 *e = &fadeSlots[i];
+        if(e->flag || e->hi != 60 || e->pad0[4] != 1 ||
+           (*(u8 *)((u8 *)e + 7) & 0x3f) != 1u - i ||
+           e->pad0[0] || e->pad0[1] || e->pad0[2] || e->pad0[3] != 128 ||
+           (e->pad8[0] & 1)) {
+            mode_fade_started[i] = false;
+            continue;
+        }
+        if(!mode_fade_started[i]) {
+            mode_fade_start[i] = refresh - 2u * e->lo;
+            mode_fade_started[i] = true;
+        }
+        const u32 elapsed = (refresh - mode_fade_start[i]) / 2u;
+        if(elapsed > e->lo)
+            e->lo = elapsed < e->hi ? elapsed : e->hi;
+    }
+}
+
 static u8 fade_opacity(Entry_0031C050 *entry) {
     u8 amount = entry->lo;
     if (!(*(u8 *)((u8 *)entry + 7) & 0x3F))
@@ -253,6 +283,9 @@ s32 SzFade_SetPauseFlag(s32 fade, s64 on) {
     if (temp_a2->flag != 0) {
         return 0;
     }
+#ifdef DOTR_DREAMCAST
+    if(on) mode_fade_started[fade] = false;
+#endif
     ((Flags_001FD130 *) temp_a2->pad8)->enabled = (s8) on;
     return 1;
 }

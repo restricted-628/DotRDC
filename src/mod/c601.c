@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
 #endif
@@ -229,10 +232,7 @@ static s32 func_01E00460_c601(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         dotr_practice_c604_glow(DOTR_C604_QUAD_RADIAL0, NULL);
         return 0;
     }
-    /* Keep the authored state advance. The scratch UV words are private. */
-    Pk_b013_01E004E0 uv_scratch = {0};
-    func_00104DC0(&uv_scratch, m);
-    if (m->x != 176 || (m->y != 32 && m->y != 64)) {
+    if (!dotr_effect_step_cell(m) || m->x != 176 || (m->y != 32 && m->y != 64)) {
         dotr_practice_c604_glow(DOTR_C604_QUAD_RADIAL0, NULL);
         return 0;
     }

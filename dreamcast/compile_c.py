@@ -22,6 +22,17 @@ FLAGS = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O0",
          "-Iinclude", "-Isrc"]
 
 
+def resident_flags(flags, shared_window):
+    """Optimize the executable, not the standalone recovery diagnostics."""
+    result = flags.copy()
+    if shared_window:
+        # Recovered counters wrap; preserve signed arithmetic and the
+        # established FP operation order used by SH4ZAM and game logic.
+        i = result.index("-O0")
+        result[i:i + 1] = ["-Os", "-ffp-contract=off", "-fwrapv"]
+    return result
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="sh-elf-gcc")
@@ -48,6 +59,8 @@ def run():
                         help="select the native campaign opening with the verified private bundle")
     parser.add_argument("--first-practice-assets", type=Path,
                         help="select the authored first Practice Duel owner's private asset bundle")
+    parser.add_argument("--compact-monsters", action="store_true",
+                        help="repack field CPU blocks with LZ4 and quality-gated static textures with libVQ")
     parser.add_argument("--campaign-map-models", action="store_true",
                         help="enter the retained campaign map after departure or on a saved campaign return")
     parser.add_argument("--practice-effect-assets", type=Path,
@@ -67,6 +80,10 @@ def run():
     parser.add_argument("--adx-bgm",nargs=3,type=Path,metavar=("ACX_SOURCE","ADX_ARCHIVE","ACX_ARCHIVE"),
                         help="use the native music backend with these explicit SH-4 addon inputs")
     parser.add_argument("--bgm-volumes", type=Path, help="staged BGM directory for native cue admission")
+    parser.add_argument("--sfx-banks", type=Path,
+                        help="SFB2 cooker output (defaults to SFX beside BGM for shared-window builds)")
+    parser.add_argument("--partial-audio", action="store_true",
+                        help="explicitly allow a reduced music and bank set for focused tests")
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
@@ -90,12 +107,25 @@ def run():
         args.checked_bgm_restart = True
     if bool(args.adx_bgm) != bool(args.bgm_volumes):
         parser.error("--adx-bgm and --bgm-volumes must be selected together")
+    if args.adx_bgm and args.shared_overlay_window and not args.sfx_banks:
+        args.sfx_banks = args.bgm_volumes.parent / "SFX"
+    if args.partial_audio and not args.sfx_banks:
+        parser.error("--partial-audio requires a bank directory")
+    full_audio = bool(args.sfx_banks and not args.partial_audio)
+    if args.sfx_banks and not (args.kos_base and args.adx_bgm):
+        parser.error("--sfx-banks requires --kos-base and --adx-bgm")
+    if full_audio and not (args.sectl_afs and args.shared_media_executor and
+                           args.flycast_monster_pool and args.flycast_cloud_sfx):
+        parser.error("full audio requires --sectl-afs, --shared-media-executor, "
+                     "--flycast-monster-pool and --flycast-cloud-sfx")
     if args.stock_overlay_pilot and not (args.sections and args.kos_base and args.effect_modules):
         parser.error("--stock-overlay-pilot requires --sections, --kos-base and --effect-modules")
     if args.shared_overlay_window and not (args.stock_overlay_pilot and args.sectl_afs):
         parser.error("--shared-overlay-window requires --stock-overlay-pilot and --sectl-afs")
     if args.first_practice_assets and not args.campaign_opening_assets:
         parser.error("--first-practice-assets requires the native opening profile")
+    if args.compact_monsters and not args.first_practice_assets:
+        parser.error("--compact-monsters requires --first-practice-assets")
     if args.campaign_map_models and not args.first_practice_assets:
         parser.error("--campaign-map-models requires --first-practice-assets")
     if args.practice_effect_assets and not args.first_practice_assets:
@@ -215,12 +245,20 @@ def run():
     native_sources = []
     sectl = None
     if args.kos_base:
+        # Reject incomplete media before building the scene and game objects.
+        if music:
+            from bgm_volumes import emit as index_bgm
+            audio = index_bgm(acx, args.bgm_volumes, dest, full=full_audio)
+            if args.sfx_banks:
+                from audio_inputs import sound_banks
+                audio.update(sound_banks(args.sfx_banks, partial=args.partial_audio))
         native_scene, native_sources = build_native_components(
             ROOT, args.kos_base, cc, dest, args.native_assets, not args.compare_staged_card_atlas,
             args.rose_assets, args.title_scene, sh4zam_headers, args.original_disc,
             vmu_picker=args.vmu_file_picker, campaign_opening=args.campaign_opening_assets,
             first_practice=args.first_practice_assets, practice_effect_assets=args.practice_effect_assets,
-            retail_elf=args.effect_elf, campaign_map=args.campaign_map_models)
+            retail_elf=args.effect_elf, campaign_map=args.campaign_map_models,
+            compact_monsters=args.compact_monsters)
         if movie:
             native_scene["disc_asset_sha256"].update(movie_assets)
             native_sources.append(ROOT / "dreamcast/prepare_movies.py")
@@ -239,9 +277,10 @@ def run():
                                    ROOT / "dreamcast/storage/sectl_archive.c", reader,
                                    ROOT / "dreamcast/storage/archive_directory.c", dest / "archive_directory.o"))
         if music:
-            from bgm_volumes import emit as index_bgm
-            native_scene["disc_asset_sha256"].update(index_bgm(acx, args.bgm_volumes, dest))
-            native_sources.extend((ROOT/"dreamcast/bgm_volumes.py", dest/"bgm_volumes.generated.h",
+            native_scene["disc_asset_sha256"].update(audio)
+            if args.sfx_banks:
+                native_scene["audio_profile"] = "partial" if args.partial_audio else "full"
+            native_sources.extend((ROOT/"dreamcast/audio_inputs.py", ROOT/"dreamcast/bgm_volumes.py", dest/"bgm_volumes.generated.h",
                                    ROOT/"dreamcast/platform/bgm_member.h"))
         backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
         backends += (("kos_bgm",) if music else ()) + (("kos_tm2x",) if movie else ()) + media_workers
@@ -249,6 +288,7 @@ def run():
             media_backend = backend in (*media_workers, "kos_bgm", "kos_tm2x")
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
                             *(["-DDOTR_DC_TM2X"] if movie and backend=="kos_display" else []),
+                            *(["-DDOTR_DC_BGM_CHECKPOINT"] if args.shared_media_executor and backend=="kos_display" else []),
                             *(["-I"+str(dest)] if backend=="kos_bgm" else []),
                             *(["-DDOTR_DC_VMU_FILE_PICKER"]
                               if args.vmu_file_picker and backend == "kos_display" else []),
@@ -307,7 +347,9 @@ def run():
     def compile_one(path):
         obj = dest / path.with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
-        flags = compile_flags.copy()
+        flags = resident_flags(compile_flags, args.shared_overlay_window)
+        if args.shared_media_executor and path.as_posix() == "src/campaign/taku_camp.c":
+            flags.append("-DDOTR_DC_BGM_CHECKPOINT")
         if args.shared_media_executor and path.as_posix() == "src/core/main.c":
             flags.extend(("-DDOTR_DC_SHARED_MEDIA_EXECUTOR", "-Iinclude/dreamcast",
                           "-I"+str(args.kos_base/"include"), "-I"+str(args.kos_base/"addons/include"),
@@ -347,6 +389,7 @@ def run():
             if path.as_posix() == "src/battle/szmodel.c":
                 flags.append("-DDOTR_DREAMCAST_ACTOR_CUES")
         if args.campaign_map_models and path.as_posix() in (
+                "src/battle/szeffect.c",
                 "src/core/main.c", "src/duel/szduel_window.c",
                 "src/campaign/tkcamp.c", "src/campaign/taku_camp_act.c", "src/campaign/taku_camp.c",
                 "src/campaign/taku_camp_cinema.c", "src/campaign/taku_ui.c", "src/game/szgame.c"):
@@ -386,6 +429,10 @@ def run():
             if wrapper.is_file():
                 source = wrapper
                 entry = "dotr_play_" + path.stem
+                # Entry-rooted battle members share one fixed window. Keep
+                # the diagnostic compile of unwrapped sources unchanged.
+                if path.stem.startswith("b"):
+                    flags.extend(["-Os", "-ffp-contract=off"])
             else:
                 entry = entries["pending"][path.stem]
         proc = subprocess.run([cc, *flags, "-c", str(source), "-o", str(obj)],

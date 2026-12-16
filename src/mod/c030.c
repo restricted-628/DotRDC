@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C030_NATIVE
+#include "dreamcast/rain_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -850,18 +853,26 @@ static s32 func_01E01510_c030(s32 arg0, s32 arg) {
     s32 id;
 
     n = 0;
+#ifndef DOTR_C030_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (arg >= 0) {
         func_00195108(g, 0x2DA0);
         g->fn = func_01E00080_c030;
+#ifdef DOTR_C030_NATIVE
+        DOTR_FILL_SINE_ARRAY(g->sin);
+#else
         for (k = 0; k < 91; k++) {
             g->sin[k] = func_001A6A88(3.1415927f * k / 180.0f);
         }
+#endif
         g->mode = arg;
         g->timer = 0x26;
+#ifndef DOTR_C030_NATIVE
         for (i = 15; i < 16; i++) {
             g->tex[i] = func_00202BF0(4, i);
         }
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
         func_01E01110_c030((void *)g);
 #else
@@ -1280,10 +1291,12 @@ static void func_01E01D00_c030(Scene_c030_01E01D00 *g, Fx_c030_01E01D00 *o, Pkt_
     p = o->parent;
     a = 0;
     if (mode == 0) {
+#ifndef DOTR_C030_NATIVE
         dotr_rect2_extra_ptr(rm, 0x9C, 0, rm);
         dotr_init_textured_quad(pk);
         func_00108500(pk, rm, 1);
         func_00208700(pk, g->tex, 1);
+#endif
     } else {
         for (i = 0; i < 4; i++) {
             if (p != NULL) {
@@ -1296,6 +1309,9 @@ static void func_01E01D00_c030(Scene_c030_01E01D00 *g, Fx_c030_01E01D00 *o, Pkt_
                 o->q[0].y = p->q[1].y;
                 q[1].y = q[0].y = p->q[1].y;
             } else {
+#ifdef DOTR_C030_NATIVE
+                q[1].y = q[0].y = o->q[0].y;
+#endif
                 t = a;
                 q[0].x = o->hA * dotr_table_angle16(g->sin, t + o->ang, 1);
                 q[0].z = o->hA * dotr_table_angle16(g->sin, t + o->ang, 0);
@@ -1317,6 +1333,12 @@ static void func_01E01D00_c030(Scene_c030_01E01D00 *g, Fx_c030_01E01D00 *o, Pkt_
             c.r = o->col.r;
             c.g = o->col.g;
             c.b = o->col.b;
+#ifdef DOTR_C030_NATIVE
+            dotr_rain_tint_t tint;
+            dotr_rain_tint(&tint,&c,&c);
+            tint.bottom[3]=o->col2.a;
+            dotr_practice_c030_column(q,(const void *)g->m40,&tint,&g->depth);
+#else
             DOTR_WRITE_RGBAQ(pk->c10, &c);
             DOTR_WRITE_RGBAQ(pk->c28, &c);
             c.a = o->col2.a;
@@ -1325,6 +1347,7 @@ static void func_01E01D00_c030(Scene_c030_01E01D00 *g, Fx_c030_01E01D00 *o, Pkt_
             if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m40, pk, &g->depth) != 0) {
                 func_002075F0(pk, g->ot, (u32)g->depth);
             }
+#endif
             a += g->step[i];
         }
     }
@@ -1400,11 +1423,15 @@ static void func_01E02170_c030(Scene_c030_01E02170 *g, Fx_c030_01E02170 *o, void
     p = o->parent;
     a = 0;
     if (mode == 0) {
+#ifndef DOTR_C030_NATIVE
         dotr_init_textured_quad(pk);
         func_00208700(pk, g->tex, 1);
+#endif
     } else {
+#ifndef DOTR_C030_NATIVE
     dotr_rect2_extra_ptr(rm, 0x9C, 0, rm);
     func_00108500(pk, rm, 1);
+#endif
     for (i = 0; i < 3; i++) {
         if (p != NULL) {
             t = a + p->ang;
@@ -1432,16 +1459,26 @@ static void func_01E02170_c030(Scene_c030_01E02170 *g, Fx_c030_01E02170 *o, void
         } else {
             g->col[i].a = p->col2.a;
         }
+#ifdef DOTR_C030_NATIVE
+        dotr_rain_tint_t tint;
+        dotr_rain_tint(&tint,&g->col[i],&g->col[i]);
+        tint.bottom[3]=g->col[i].a=o->col2.a;
+#else
         func_00107790(pk, &g->col[i], 1);
         g->col[i].a = o->col2.a;
         func_00107790(pk, &g->col[i], 2);
+#endif
         q[0].y = 30.0f + 30.0f * dotr_table_angle16(g->sin, (s32)(o->q[0].y - 180.0f), 1);
         q[1].y = q[0].y;
         q[2].y = 30.0f + 30.0f * dotr_table_angle16(g->sin, (s16)(o->q[1].y - 180.0f), 1);
         q[3].y = q[2].y;
+#ifdef DOTR_C030_NATIVE
+        dotr_practice_c030_column(q,(const void *)g->m40,&tint,&g->depth);
+#else
         if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m40, pk, &g->depth) != 0) {
             func_002075F0(pk, g->ot, (u32)g->depth);
         }
+#endif
         a += 25;
     }
     }

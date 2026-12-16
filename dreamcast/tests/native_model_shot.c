@@ -4,6 +4,9 @@
 #include "practice_actor_frame.h"
 #include <errno.h>
 #include <string.h>
+#include "practice_world_frame.h"
+#include "battle_world.h"
+#include "../graphics/practice_world_flare.inc"
 
 extern int SzEffect_ModelShotTexture2(int, int, int, int);
 extern int SzEffect_ModelShotTextureWithFunc2(int, int, int, int, int, int);
@@ -82,10 +85,19 @@ int pvr_render_ticket_get_stage(const pvr_render_ticket_t *t, pvr_render_stage_t
     return 0;
 }
 int pvr_wait_ready(void) { return 0; }
-int pvr_list_begin(pvr_list_t list) { CHECK(list == PVR_LIST_OP_POLY); return 0; }
+static unsigned matte_pass, post_pass;
+static _Alignas(32) uint8_t post_packets[160];
+int pvr_list_begin(pvr_list_t list) {
+    CHECK(list == PVR_LIST_OP_POLY || (post_pass && !matte_pass && list == PVR_LIST_TR_POLY));
+    return 0;
+}
 int pvr_list_finish(void) { return 0; }
 int dotr_pvr_enter_ordered_pass(void) { return 0; }
-void pvr_poly_cxt_col(pvr_poly_cxt_t *c, pvr_list_t list) { CHECK(0); }
+void pvr_poly_cxt_col(pvr_poly_cxt_t *c, pvr_list_t list) {
+    CHECK(matte_pass ? list == PVR_LIST_OP_POLY :
+          actor_pass == 3 && list == PVR_LIST_TR_POLY);
+    memset(c, 0, sizeof(*c));
+}
 static unsigned backgrounds;
 int pvr_scene_set_background_plane(const pvr_background_plane_t *bg) {
     CHECK(bg->depth > 0 && !bg->vertices[0].color && !bg->vertices[1].color &&
@@ -103,8 +115,15 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t *c, pvr_list_t list, int fmt, int w, int h,
           tex == pixels && filter == PVR_FILTER_NONE);
     memset(c, 0, sizeof(*c));
 }
+static int alpha_fan;
 void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *c) {
-    if(actor_pass == 2)
+    if(matte_pass)
+        CHECK(c->gen.fog_type==PVR_FOG_DISABLE);
+    else if(actor_pass == 3)
+        CHECK(c->depth.write == PVR_DEPTHWRITE_DISABLE && c->depth.comparison == PVR_DEPTHCMP_EQUAL &&
+              c->blend.src == PVR_BLEND_ONE && c->blend.dst == PVR_BLEND_ONE &&
+              c->gen.fog_type == PVR_FOG_DISABLE);
+    else if(actor_pass == 2)
         CHECK(c->depth.write == PVR_DEPTHWRITE_ENABLE && c->depth.comparison == PVR_DEPTHCMP_GREATER &&
               c->blend.src == PVR_BLEND_SRCALPHA && c->blend.dst == PVR_BLEND_INVSRCALPHA &&
               c->txr.env == PVR_TXRENV_MODULATEALPHA);
@@ -113,11 +132,18 @@ void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *c) {
               c->blend.dst == PVR_BLEND_ZERO && c->txr.env == PVR_TXRENV_REPLACE);
     else
         CHECK(c->depth.write == PVR_DEPTHWRITE_DISABLE && c->blend.src == PVR_BLEND_SRCALPHA &&
-              c->blend.dst == PVR_BLEND_ONE && c->txr.env == PVR_TXRENV_MODULATEALPHA);
+              c->blend.dst == (alpha_fan ? PVR_BLEND_INVSRCALPHA : PVR_BLEND_ONE) && c->txr.env == PVR_TXRENV_MODULATEALPHA);
     memset(h, 0, sizeof(*h));
 }
 void pvr_fog_vertex_color(float r, float g, float b) { CHECK(!r && !g && !b); }
 int pvr_prim(const void *data, size_t bytes) {
+    if(data==post_packets) {
+        CHECK(post_pass && !matte_pass && bytes==sizeof post_packets);
+        ++post_pass;
+        return 0;
+    }
+    if(matte_pass)
+        CHECK(color[1].argb==0xffffffffu && !color[1].oargb && !coverage[1].argb);
     ++submitted;
     CHECK(data == color && bytes == sizeof(coverage));
     CHECK(color[1].x == 0 && color[1].y == 0 && color[2].x == 11 && color[3].y == 9);
@@ -143,6 +169,10 @@ int Ex3d_RotTransPers(void *point, void *m, void *out, float *w) {
 }
 int ShFx_isClipSC(void *p) { return 1; }
 
+int dotr_battle_pool_flare_tail(dotr_field_packet_buffer_t *tail) {
+    CHECK(tail && !tail->bytes && tail->capacity==320);
+    return 0;
+}
 static void flare(dotr_practice_shot_source_t *src) {
     static _Alignas(32) pvr_vertex_t packets[128], replay[128];
     uint8_t emitter[56] = {10,0,10,0,0,0,0,0,18,2,255,10,10,2,0,0,
@@ -155,6 +185,9 @@ static void flare(dotr_practice_shot_source_t *src) {
     CHECK(dotr_battle_flare_draw(emitter, 1) == 1 && emitter[0] == 9);
     CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &out) == -EBUSY);
     CHECK(!dotr_flare_finish(&frame, 1) && frame.count == 1);
+    dotr_field_packet_buffer_t deferred={replay,sizeof(replay)};
+    CHECK(!dotr_practice_flare_record(&frame,src->shot,&deferred) && deferred.bytes);
+    CHECK(emitter[0]==9);
     CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &out) == -EAGAIN && !out.bytes);
     CHECK(dotr_practice_shot_retire(src->shot, true) == -EAGAIN);
     completed = 1;
@@ -162,6 +195,7 @@ static void flare(dotr_practice_shot_source_t *src) {
     CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &out) == -ENOSPC && !out.bytes);
     out.capacity = sizeof(packets);
     CHECK(!dotr_practice_flare_append(&frame, src->shot, NULL, &out));
+    CHECK(deferred.bytes==out.bytes && !memcmp(packets,replay,out.bytes));
     unsigned strips = 0;
     for(unsigned i = 1; i < out.bytes/32; ++i) {
         const pvr_vertex_t v = packets[i];
@@ -178,11 +212,67 @@ static void flare(dotr_practice_shot_source_t *src) {
     CHECK(!dotr_practice_flare_append(&frame, src->shot, NULL, &again));
     CHECK(again.bytes == out.bytes && !memcmp(packets, replay, out.bytes) && emitter[0] == 9);
     CHECK(submitted == 2 && backgrounds == 2);
+    /* At the viewport origin the top-left spoke has zero area. */
+    dotr_flare_fan_t saved=fan;
+    fan.x=fan.y=0;
+    fan.rings=fan.mask=1;
+    deferred.bytes=0;
+    CHECK(!dotr_practice_flare_record(&frame,src->shot,&deferred) && !deferred.bytes);
+    fan=saved;
+    fan.center[0]=fan.center[1]=fan.center[2]=144;
+    fan.center[3]=64;
+    deferred.bytes=0;
+    CHECK(!dotr_practice_flare_record(&frame,src->shot,&deferred) && deferred.bytes);
+    unsigned before=deferred.bytes;
+    fan.center[3]=128;
+    CHECK(dotr_practice_flare_record(&frame,src->shot,&deferred)==-ENOTSUP && deferred.bytes==before);
+    fan.center[3]=64;
     fan.blend = 1;
     CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &again) == -ENOTSUP);
+    alpha_fan=1;
+    fan.center[0]=fan.center[1]=fan.center[2]=128;
+    deferred.bytes=0;
+    CHECK(!dotr_practice_flare_record(&frame,src->shot,&deferred) && deferred.bytes);
+    alpha_fan=0;
     fan.blend = 2;
     CHECK(!dotr_practice_shot_retire(src->shot, false));
     CHECK(dotr_practice_flare_append(&frame, src->shot, NULL, &again) == -ESTALE);
+}
+
+static void tile_depth(void) {
+    _Alignas(32) pvr_vertex_t tile[4], result[5];
+    memcpy(tile, coverage, sizeof(tile));
+    pvr_poly_hdr_t original = {0};
+    original.m1.culling = PVR_CULLING_CW;
+    memcpy(tile, &original, sizeof(original));
+    tile[1].z = 0.01f;
+    tile[2].z = 0.02f;
+    tile[3].z = 0.04f;
+    tile[2].oargb = 0xffffffff;
+    const dotr_practice_selected_tile_t selected = {
+        .source = {.active = 1, .rgba = {255,128,64,192}},
+        .model_packets = tile, .model_bytes = sizeof(tile)
+    };
+    dotr_field_packet_buffer_t dst = {result, sizeof(result)-32, 32};
+    const unsigned before = submitted;
+    actor_pass = 3;
+    result[0].argb = 0x12345678;
+    CHECK(dotr_practice_tile_tint_append(&selected,&dst) == -ENOSPC && dst.bytes == 32);
+    dst.capacity = sizeof(result);
+    CHECK(!dotr_practice_tile_tint_append(&selected,&dst) && dst.bytes == sizeof(result));
+    CHECK(submitted == before && result[0].argb == 0x12345678);
+    pvr_poly_hdr_t h;
+    memcpy(&h, result+1, sizeof(h));
+    CHECK(h.m1.culling == original.m1.culling);
+    for(unsigned i=1; i<4; ++i) {
+        CHECK(result[i+1].flags == tile[i].flags && result[i+1].x == tile[i].x &&
+              result[i+1].y == tile[i].y && result[i+1].z == tile[i].z);
+        CHECK(result[i+1].argb == 0xffffc060 && !result[i+1].oargb);
+    }
+    CHECK(tile[2].oargb == 0xffffffff);
+    dst = (dotr_field_packet_buffer_t){tile, sizeof(tile), 0};
+    CHECK(dotr_practice_tile_tint_append(&selected,&dst) == -EINVAL && !dst.bytes);
+    actor_pass = 0;
 }
 
 static void actor_retry(void) {
@@ -279,12 +369,54 @@ int main(void) {
     CHECK(!dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) && !img);
     CHECK(!dotr_practice_shot_retire(&shot, true) && released == 1);
     clipped = 0;
+    static dotr_practice_world_frame_t wf;
+    static dotr_battle_world_t world;
+    dotr_practice_actor_view_t view={.slot=30};
+    world_flare_t scope;
+    const dotr_practice_frame_buffers_t buffers={
+        .actor_coverage={{coverage,sizeof coverage},{color,sizeof color}},
+        .tint={color,sizeof color}};
+    CHECK(world_flare_begin(&scope,&wf,&buffers,&work)==-ESTALE);
+    wf.battle=&world;
+    wf.actors.battle=&world.held;
+    wf.actors.count=2;
+    CHECK(world_flare_begin(&scope,&wf,&buffers,&work)==-ENOSPC);
+    wf.actors.count=0;
+    CHECK(!world_flare_begin(&scope,&wf,&buffers,&work));
+    dotr_model_shot_key_t key={.slot=30,.serial=1};
+    CHECK(world_shot_record(&scope,&key)==-ESTALE);
+    world.held.views[1]=&view;
+    wf.actors.sampled[1]=&model;
+    CHECK(world_shot_record(&scope,&key)==-ESTALE);
+    world.held.actor_leases[1]=1;
+    CHECK(SzEffect_ModelShotTexture2(0,0,a,b));
+    CHECK(!dotr_flare_finish(&scope.capture,1) && wf.shot.key.serial);
+    CHECK(!dotr_practice_shot_retire(&wf.shot,true));
+    tile_depth();
     actor_retry();
+    CHECK(!dotr_model_shots_begin(&sink));
+    CHECK(SzEffect_ModelShotTexture2(0, 0, a, b));
+    CHECK(!dotr_model_shots_end(&sink));
+    dotr_practice_tint_t mask={0};
+    shot.image.post=post_packets;
+    shot.image.post_bytes=sizeof post_packets;
+    CHECK(!dotr_practice_tint_mask(&mask,&shot.image));
+    CHECK(dotr_practice_tint_mask(&mask,&shot.image)==-EINVAL);
+    post_pass=1;
+    completed=0;
+    CHECK(dotr_practice_tint_render(&shot.image,NULL)==-EAGAIN && post_pass==2);
+    completed=1;
+    CHECK(!dotr_practice_tint_render(&shot.image,NULL) && post_pass==2);
+    matte_pass=1;
+    CHECK(!dotr_practice_tint_render(&mask,NULL) && post_pass==2);
+    CHECK(!dotr_practice_tint_retire(&mask,true) && !mask.post_bytes);
+    CHECK(!dotr_practice_shot_retire(&shot,false) && !shot.image.post);
+    matte_pass=post_pass=0;
     bad_ticket = 1;
     CHECK(!dotr_model_shots_begin(&sink));
     CHECK(SzEffect_ModelShotTexture2(0, 0, a, b));
     CHECK(!dotr_model_shots_end(&sink));
     CHECK(dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) == -EIO && !img);
-    CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == 3);
+    CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == 5);
     return shot_result();
 }

@@ -45,9 +45,9 @@ unsigned dotr_billboard_project(const dotr_billboard_shape_t *shape, float x, fl
     _Alignas(16) float points[4][4];
     for(unsigned i=0;i<4;++i) {
         points[i][0]=x+shape->x[i]; points[i][1]=y+shape->y[i];
-        points[i][2]=z; points[i][3]=1;
+        points[i][2]=z;
     }
-    dotr_geom_transform_batch(points,matrix,points,4);
+    dotr_geom_transform_points(points,matrix,points,4);
     unsigned mask=0;
     for(unsigned i=0;i<4;++i) {
         float w=points[i][3], q=1.0f/w;

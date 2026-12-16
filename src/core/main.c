@@ -8,6 +8,7 @@
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/save_presentation.h"
 #include "dreamcast/title.h"
+#include "dreamcast/game_clock.h"
 #include "dreamcast/loading.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
 #include "dreamcast/campaign_map_mode.h"
@@ -342,6 +343,9 @@ void Main_LoopProc(void) {
     SzDuel_DoUnitRequest();
     Main_Draw();
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    dotr_bgm_refill_due(g_SDValue);
+#endif
     SzGame_SetFrameSpeed(dotr_native_game_flip());
 #else
     SzGame_SetFrameSpeed(RhBase_FlipBuffer());
@@ -505,6 +509,9 @@ void Main_Draw(void) {
     } else if(dotr_native_boot_record(&popups, SzGame_GetFrameCount())<0) {
         dotr_native_unsupported("boot dialog layers");
     }
+    /* The incoming reveal runs after the pending mode has committed. */
+    if(!loading_mode && !vmu_mode && (title_mode || world_mode))
+        dotr_mode_fade_sync(dotr_game_refresh_count());
     SzFade_DispAll();
     if (loading_mode && loading.draw_atlas) dotr_game_loading_advance();
 #ifdef DOTR_DCO_SHARED_WINDOW

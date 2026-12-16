@@ -96,8 +96,7 @@ static void emit_fan(const void *center, const void *outline, const void *view,
     memcpy(p[8], center, sizeof(*p));
     for(unsigned i=0;i<8;++i)
         for(unsigned j=0;j<3;++j) p[i][j] += p[8][j];
-    for(unsigned i=0;i<9;++i) p[i][3]=1;
-    dotr_geom_transform_batch(p,view,p,9);
+    dotr_geom_transform_points(p,view,p,9);
     uint16_t x[9], y[9];
     unsigned mask=0;
     for(unsigned i=0;i<9;++i) {

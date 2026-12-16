@@ -63,11 +63,15 @@ void SzDuel_TermMapEdit(void) { CHECK(editor_leaves==2); }
 int dotr_deck_poll(void) {
     if(SzGame_GetMode(1)==15) {
         CHECK(slot_init==1 && !busy);
-        return ++slot_polls==1 ? -EAGAIN : 0;
+        return ++slot_polls<=8 ? -EAGAIN : 0;
     }
     if(SzGame_GetMode(1)==8) {
         CHECK(trade_init==1 && !busy);
-        return ++trade_polls==1 ? -EAGAIN : 0;
+        if(++trade_polls==1) {
+            busy=1; /* A queued transfer is not a fresh poll opportunity. */
+            return -EAGAIN;
+        }
+        return 0;
     }
     if(SzGame_GetMode(1)==9) {
         CHECK(custom_opens==2 && !busy);
@@ -115,6 +119,8 @@ int dotr_viewer_restore(struct dotr_viewer_host *h) {
 }
 s32 SzFile_InqRequestEx(void) { return busy; }
 s32 SzFile_DoRequestS(void) { ++pumps; return 0; }
+static unsigned slice_us;
+uint64_t dotr_game_elapsed_us(void) { return slice_us; }
 s32 SzSound_TransferSEGrp(s32 channel, s32 id, s32 force) {
     CHECK(channel==2 && !force && id==expected_id);
     ++sound;
@@ -176,7 +182,11 @@ int dotr_first_practice_leave(void) {
 }
 int dotr_practice_mode_poll(void) {
     CHECK(!busy && setup);
-    return claimed && ++model_polls==1 ? -EAGAIN : 0;
+    if(claimed && ++model_polls==1) {
+        if(!ordinary) slice_us += 4000;
+        return -EAGAIN;
+    }
+    return 0;
 }
 int dotr_text_prepare_native_practice(void) {
     CHECK(claimed && model_polls==2 && !bgm_wait && bgm_requests==1);
@@ -233,11 +243,12 @@ static void board_transition(int replace, int request) {
     SzGame_ModeAct();
     CHECK(!model_polls && !picture_polls && !bgm_requests);
     busy=0;
-    if(claimed) {
-        SzGame_ModeAct();
-        CHECK(model_polls==1 && ((g[0x22c]>>4)&3)==3 && !bgm_requests);
-    }
     SzGame_ModeAct();
+    if(claimed && !ordinary) {
+        CHECK(model_polls==1 && ((g[0x22c]>>4)&3)==3 && !bgm_requests);
+        SzGame_ModeAct();
+    }
+    if(claimed) CHECK(model_polls==2);
     CHECK(((g[0x22c]>>4)&3)==2 && !picture_polls);
     g[0x22e] |= 0x20; /* displayControlFlags.enabled: wait for BGM */
     if(board_map>=22) CHECK(dotr_game_cold_loading(&layer)==1 && !layer.draw_atlas);
@@ -273,7 +284,6 @@ static void ordinary_duels(void) {
     SzGame_SetMode(9,-1);
     CHECK(!claimed && board_closes==2 && custom_returns==1 && custom_opens==2);
     g[0x190]=0;
-    SzGame_ModeAct();
     SzGame_ModeAct();
     CHECK(custom_polls==2 && ((g[0x22c]>>4)&3)==2);
 
@@ -336,8 +346,9 @@ static void reels(void) {
     CHECK(!slot_polls);
     busy=0;
     SzGame_ModeAct();
+    CHECK(slot_polls==8 && ((g[0x22c]>>4)&3)==3);
     SzGame_ModeAct();
-    CHECK(slot_polls==2 && ((g[0x22c]>>4)&3)==2 && !texture_sets);
+    CHECK(slot_polls==9 && ((g[0x22c]>>4)&3)==2 && !texture_sets);
 }
 
 static void trade(void) {
@@ -351,6 +362,8 @@ static void trade(void) {
     CHECK(!trade_polls);
     busy=0;
     SzGame_ModeAct();
+    CHECK(trade_polls==1 && ((g[0x22c]>>4)&3)==3);
+    busy=0;
     SzGame_ModeAct();
     CHECK(trade_polls==2 && ((g[0x22c]>>4)&3)==2);
     g[0x22e]|=0x20;
@@ -376,8 +389,6 @@ static void editor(void) {
     CHECK(!editor_polls);
     busy=0;
     SzGame_ModeAct();
-    CHECK(editor_polls==1 && ((g[0x22c]>>4)&3)==3);
-    SzGame_ModeAct();
     CHECK(editor_polls==2 && ((g[0x22c]>>4)&3)==2);
     CHECK(!dotr_game_cold_loading(&loading));
     SzGame_Pop();
@@ -385,8 +396,6 @@ static void editor(void) {
     CHECK(editor_leaves==2 && SzGame_GetMode(1)==9 && !loads && !merges);
     CHECK(custom_opens==2 && custom_leaves==2);
     CHECK(dotr_game_cold_loading(&loading)==1 && !loading.draw_atlas);
-    SzGame_ModeAct();
-    CHECK(custom_polls==1 && ((g[0x22c]>>4)&3)==3);
     SzGame_ModeAct();
     CHECK(custom_polls==2 && !dotr_game_cold_loading(&loading));
 }
@@ -404,9 +413,7 @@ static void enter(void) {
     CHECK(!polls);
     busy=0;
     SzGame_ModeAct();
-    CHECK(polls==1 && !draws && ((g[0x22c]>>4)&3)==3);
-    SzGame_ModeAct();
-    CHECK(polls==2 && draws==41 && ((g[0x22c]>>4)&3)==2);
+    CHECK(pumps==2 && polls==2 && draws==41 && ((g[0x22c]>>4)&3)==2);
     CHECK(dotr_game_boot_dialogs(&empty)<0);
 }
 int main(void) {
@@ -456,15 +463,13 @@ int main(void) {
     SzGame_Pop();
     CHECK(g[0x220]==6 && g[0x221]==255 && fades==2);
     SzGame_SetMode(6,-1);
-    CHECK(pumps==3 && resumes==2 && resets==1 && !merges && !loads && sound==1);
+    CHECK(pumps==4 && resumes==2 && resets==1 && !merges && !loads && sound==1);
     CHECK(g[0x222]==1 && SzGame_GetMode(1)==6);
     dotr_card_popups_t blank;
     busy=1;
     SzGame_ModeAct();
     CHECK(!deck_polls && !dotr_game_boot_dialogs(&blank) && !blank.count);
     busy=0;
-    SzGame_ModeAct();
-    CHECK(deck_polls==1 && !retirements && ((g[0x22c]>>4)&3)==3);
     SzGame_ModeAct();
     CHECK(deck_polls==2 && !retirements && ((g[0x22c]>>4)&3)==2);
     SzGame_ModeAct();

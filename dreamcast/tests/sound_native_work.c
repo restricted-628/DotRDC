@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include "dreamcast/sfx_device.h"
 #include "dreamcast/bgm.h"
+#include "dreamcast/sound_transition.h"
 s32 *g_SDValue,g_SDBuffer;
 _Alignas(32) u8 dotr_sd_work[0x2a80+32];
 static volatile unsigned cases,failures;
@@ -37,7 +38,10 @@ int dotr_bgm_stop(void) { return bgm_stop_ok?0:-1; }
 int dotr_sfx_watch(void) { ++voice_ticks; return 1; }
 int dotr_sfx_device_clear(void) { ++clear_calls; return clear_ok; }
 int dotr_sfx_device_begin(unsigned slot,int group,unsigned member) { ++unexpected;return 0; }
-int dotr_sfx_device_poll(void) { ++unexpected;return -1; }
+static int boot_begin,boot_poll,boot_wait;
+int dotr_sfx_device_begin_boot(void) { return boot_begin; }
+int dotr_sfx_device_poll(void) { return boot_wait ? boot_poll : 0; }
+void thd_sleep(unsigned ms) { unexpected+=ms!=1; ++boot_wait; }
 s32 SzDuel_Xax2New(s32 n) { ++unexpected;return n; }
 s32 RhFile_ExistFile(s32 name) {
     ++probes; unexpected+=__builtin_strcmp((char *)name,"env00023.env")!=0;
@@ -55,7 +59,15 @@ __attribute__((noinline)) int dotr_native_result(void) { return failures!=0; }
 int main(void) {
     SzSound_Init(); check(!SzSound_IsStandby() && init_calls==1 && file_calls==0);
     SzSound_Init(); check(!SzSound_IsStandby() && init_calls==2 && !resumes);
+    boot_begin=boot_poll=1;
+    check(!dotr_sound_boot_bank() && !boot_wait);
     device_ok=1; SzSound_Init();
+    boot_begin=0;
+    check(!dotr_sound_boot_bank() && !boot_wait);
+    boot_begin=1; boot_poll=-1;
+    check(!dotr_sound_boot_bank() && boot_wait==1);
+    boot_wait=0; boot_poll=1;
+    check(dotr_sound_boot_bank() && boot_wait==1);
     check(SzSound_IsStandby() && init_calls==3 && !file_calls && resumes==1 && levels==1);
     check(g_SDValue[0]==0xf1 && g_SDValue[1]==14 && !g_SDValue[5] && g_SDValue[0x7a]==-1);
     SzSound_Init(); check(!file_calls && init_calls==3);

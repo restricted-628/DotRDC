@@ -7,6 +7,13 @@ static unsigned writes;
 static bool fail_lesson;
 #define CHECK(x) do { ++checks; if(!(x)) ++errors; } while(0)
 
+static _Alignas(32) unsigned char snapshots[2][64];
+static unsigned copies;
+void *aligned_alloc(size_t align, size_t bytes) {
+    if(align!=32 || bytes!=64 || copies>=2) return NULL;
+    return snapshots[copies++];
+}
+
 void pvr_set_pal_format(pvr_palfmt_t fmt) { CHECK(fmt == PVR_PAL_ARGB8888); }
 
 int pvr_set_pal_entries(uint32_t start, const uint32_t *values, size_t count) {
@@ -30,6 +37,34 @@ int main(void) {
     static dotr_duel_window_media_t media;
     static dotr_practice_hud_frame_t frame;
     installed = &world;
+    /* Three rotating boards share one writable packet area. Force one
+     * refused preservation before the next successful camera update. */
+    static _Alignas(32) uint32_t scratch[16];
+    world.armed = world.copy_packets = true;
+    for(unsigned i=0; i<3; ++i) {
+        CHECK(!preserve_packets(&world));
+        for(unsigned j=0;j<16;++j) scratch[j]=100*i+j;
+        world.pending=&world.frames[i];
+        world.pending->ready=true;
+        world.pending->spans[0]=(dotr_world_span_t){scratch,32};
+        world.pending->spans[3]=(dotr_world_span_t){scratch+8,32};
+        const void *handle=NULL;
+        CHECK(!capture(1,&handle) && handle==world.scratch_frame && !world.published[i]);
+        if(i==0) {
+            world.frames[0].spans[3].bytes=31;
+            CHECK(preserve_packets(&world)==-EINVAL && world.scratch_frame==handle &&
+                  !world.published[0] && world.frames[0].spans[0].packets==scratch);
+            world.frames[0].spans[3].bytes=32;
+        }
+        for(unsigned j=0;j<=i;++j) {
+            CHECK(*(const uint32_t *)world.frames[j].spans[0].packets==100*j);
+            CHECK(*(const uint32_t *)world.frames[j].spans[3].packets==100*j+8);
+        }
+    }
+    CHECK(world.published[0] && world.published[1] && !world.published[2]);
+    CHECK(preserve_packets(&world)==-ENOMEM && world.scratch_frame==&world.frames[2] &&
+          world.frames[2].spans[0].packets==scratch);
+    memset(&world,0,sizeof(world));
     world.sources.windows = &media;
     media.assets.frames[0] = frame.media.windows.generation = 7;
     frame.windows = &media;

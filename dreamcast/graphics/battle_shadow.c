@@ -286,7 +286,7 @@ int dotr_battle_shadow_resolve(dotr_battle_shadow_t *pass, const pvr_render_tick
         return error();
     pass->uncertain = true;
     const pvr_background_plane_t bg = {.depth = 0x1p-26f, .vertices = {
-        {0,0,0x1p-26f,0xffffffff}, {2*WIDTH,0,0x1p-26f,0xffffffff}, {0,2*HEIGHT,0x1p-26f,0xffffffff}}};
+        {0,0,0x1p-26f,0x00ffffff}, {2*WIDTH,0,0x1p-26f,0x00ffffff}, {0,2*HEIGHT,0x1p-26f,0x00ffffff}}};
     if(pvr_scene_set_background_plane(&bg)<0 || pvr_list_begin(PVR_LIST_OP_POLY)<0) rc = error();
     else {
         for(unsigned i=0; !rc && i<pass->count; ++i)

@@ -40,12 +40,20 @@ int dotr_practice_preview_render(dotr_practice_preview_t *preview,
                                   const dotr_practice_preview_capture_t *capture,
                                   const pvr_render_ticket_t *preceding);
 
-/* Build the ordered UI sprite during CPU capture. Its bank can only
- * submit after preview_render succeeds. Keep the pixels through all
+/* Build the ordered UI sprite after preview_render succeeds. Keep the pixels through all
  * replays and the last display sampling ticket. */
 int dotr_practice_preview_append(const dotr_practice_preview_t *preview,
                                   const dotr_practice_preview_capture_t *capture,
                                   void *packets, size_t capacity, size_t *written);
+
+/* Insert once at the panel boundary in a disjoint retained UI bank.
+ * Use the world pass when possible; otherwise resolve the private RTT.
+ * A pending return leaves UI unchanged. */
+int dotr_practice_preview_insert(dotr_practice_preview_t *preview,
+                                 const dotr_practice_preview_capture_t *capture,
+                                 const uint8_t fog[4], const pvr_poly_hdr_t *solid,
+                                 const pvr_render_ticket_t *preceding,
+                                 dotr_field_packet_buffer_t *ui, size_t at);
 
 /* After the frame can no longer replay and all sampling has retired,
  * return its target for reuse. Closing also frees the one owned surface.

@@ -424,7 +424,14 @@ void dotr_native_game_wait(void) {
 
 int dotr_native_game_flip(void) {
     State_002099D0 *s=(void *)screenState;
-    dotr_native_game_wait();
+    extern s32 frameSkipCounter;
+    RhFile_VSyncProcess();
+    RhMemCard_Act();
+    if(s->beforeWait) s->beforeWait();
+    if(frameSkipCounter >= 0)
+        dotr_game_wait_before_present((unsigned)frameSkipCounter + 1);
+    frameSkipCounter=0;
+    if(s->beforeDisplay) s->beforeDisplay();
     if(dotr_native_flip((unsigned)s->frame & 1)<0)
         dotr_native_unsupported("flip or pending fade");
     s->frame++;

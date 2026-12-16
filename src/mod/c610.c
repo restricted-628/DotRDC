@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C610_NATIVE
+#include "dreamcast/c_scene_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -99,6 +102,10 @@ static s32 func_01E00120_c610(s32 ot, void *raw_o, void *raw_cam) {
 #else
 static s32 func_01E00120_c610(s32 ot, Frame_c610_01E00120 *o, Cam_c610_01E00120 *cam) {
 #endif
+#ifdef DOTR_C610_NATIVE
+    (void)ot;
+    dotr_practice_c610_frame(cam->m, o->pts, o->a);
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 d[4];
@@ -192,6 +199,7 @@ static s32 func_01E00120_c610(s32 ot, Frame_c610_01E00120 *o, Cam_c610_01E00120 
         }
         o->flags &= 0xFF0FFFFF;
     }
+#endif
     return 0;
 }
 
@@ -300,12 +308,16 @@ static s32 func_01E00910_c610(void *arg0, s32 arg1, f32 *arg2) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = arg1;
     }
+#ifdef DOTR_C610_NATIVE
+    dotr_c_scene_card(result ? (const void *)object->field90 : NULL, object);
+#else
     if (result != 0) {
         func_001DA7A0(object->field90, (s32) object);
     } else {
         func_001DA7A0(0, (s32) object);
     }
     func_001DBCF0((s32) object);
+#endif
     return 0;
 }
 
@@ -385,6 +397,13 @@ static s32 func_01E00A20_c610(void *raw_o, void *raw_cam, void *raw_g) {
 #else
 static s32 func_01E00A20_c610(Obj_c610_01E00A20 *o, Cam_c610_01E00A20 *cam, Grid_c610_01E00A20 *g) {
 #endif
+#ifdef DOTR_C610_NATIVE
+    const int front = func_001D9F00(o, 1);
+    dotr_practice_c610_raster(front ? (const void *)o->f90 : NULL, o, cam->view,
+                              g->pos, g->col.a, g->flags & 0x800);
+    g->u = g->u0;
+    g->v = g->v0 + 22 * (g->th / 23);
+#else
     extern void c610_01E00080(void *, void *);
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -491,6 +510,7 @@ static s32 func_01E00A20_c610(Obj_c610_01E00A20 *o, Cam_c610_01E00A20 *cam, Grid
         }
         g->flags &= 0xFF0FFFFF;
     }
+#endif
     return 0;
 }
 
@@ -604,12 +624,18 @@ static s32 func_01E01180_c610(s32 arg0, s32 code) {
     s32 idB;
     Unit_c610_01E01180 *a;
     Unit_c610_01E01180 *b;
+#ifndef DOTR_C610_NATIVE
     s32 ot;
+#endif
     s32 rv;
     s32 k;
     s32 j;
 
+#ifdef DOTR_C610_NATIVE
+    otm = 0;
+#else
     otm = (s32)func_00207500();
+#endif
     idA = func_001F53A0();
     idB = func_001F5380();
     a = (Unit_c610_01E01180 *)func_001F5B30(idA);
@@ -710,8 +736,12 @@ static s32 func_01E01180_c610(s32 arg0, s32 code) {
         func_00103920(g->cam0, x, h);
     }
     func_00103920(g->cam1, g->dist, 0.0f);
+#ifdef DOTR_C610_NATIVE
+    dotr_duel_effect_card_session();
+#else
     ot = func_00207F60();
     func_001D99F0();
+#endif
     if (func_00104520(g->flags, 0) && func_00104520(g->flags, 1)) {
         if (!func_00104520(g->flags, 0x1F)) {
             c610_01E00910(&g->b, g->alpha, &g->ctl[1].x);
@@ -770,8 +800,10 @@ static s32 func_01E01180_c610(s32 arg0, s32 code) {
             c610_01E00910(&g->b, g->alpha, NULL);
         }
     }
+#ifndef DOTR_C610_NATIVE
     func_001D9DD0();
     func_00207FD0(ot, (s32)func_00207500(), 0);
+#endif
     if (!func_00104520(g->flags, 0x1F) && func_00104520(g->flags, 0x1C)) {
         c610_01E00120(otm, &g->frame, g->cam0);
         if (!func_00103470(&g->frame.a, 0, 8)) {

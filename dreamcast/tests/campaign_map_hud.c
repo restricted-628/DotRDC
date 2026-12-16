@@ -90,7 +90,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verify) {
     r->request=NULL;
     return r->cancelled ? -ECANCELED : 0;
 }
-int dotr_duel_window_media_begin_map(dotr_duel_window_media_t *h,uint32_t medium) {
+int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *h,uint32_t medium) {
     active=(dotr_map_hud_t *)h;
     h->medium=medium;
     return 0;

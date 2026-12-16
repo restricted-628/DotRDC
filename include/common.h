@@ -87,6 +87,7 @@ extern u8 dotr_custom_duel[0xa0];
 #include "functions.h"
 #include "inlines.h"
 #ifdef DOTR_DREAMCAST_MODULE
+#include "dreamcast/effect_cell.h"
 #include "dreamcast/module_imports.h"
 /* The native alias uses the resident prototype above. A recovered local
  * prototype marked here is needed only by the original module compiler. */

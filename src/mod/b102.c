@@ -1,5 +1,9 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+#include "dreamcast/battle_fountain.h"
+#endif
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
 typedef struct Src_b000_01E00100 {
@@ -101,6 +105,7 @@ static s32 func_01E00120_b102(void) {
 /* OVL_WARM: compile warm (DK_WARM=1, after a runtime-helper call as in the original many-files-per-run build).
    Its float -> int casts are MWCC runtime calls: fptosi = 0x001A22C0, fptoui = 0x001A23B0 (link names). */
 
+#endif
 /* shape b015:01E01620, 110 insns, 54 copies: scatter the particles on a random ring (flag 0x1D) or at a spawn point */
 
 typedef struct {
@@ -149,6 +154,7 @@ static s32 func_01E00250_b102(Obj_b015_01E01620 *obj, s32 life, f32 y) {
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
    line quad from its position back along its direction (or straight down), texture-animated */
 
@@ -345,7 +351,11 @@ static s32 func_01E00410_b102(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
         }
         if (func_00104520(e->flags, 3) == 0) {
             e->parts[i].age++;
+#ifdef DOTR_DREAMCAST_MODULE
+            if (dotr_line_cell_due(e->parts[i].age, e->rate)) {
+#else
             if (e->parts[i].age % e->rate == 0) {
+#endif
                 e->parts[i].frame++;
                 if (e->nframes == e->parts[i].frame) {
                     e->parts[i].frame = 0;
@@ -356,6 +366,7 @@ static s32 func_01E00410_b102(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
     return 0;
 }
 
+#endif
 /* shape b047:01E01170, 61 insns, 6 copies: sets up a ring: n points (at most 0x24) on the unit circle, then gives
    every item the object's alpha. */
 
@@ -402,6 +413,7 @@ static s32 func_01E01170_b102(Obj_b047_01E01170 *o, s32 owner) {
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b047:01E01270 (LkEff_SortBeam), 454 insns, 6 copies: draws a scrolling textured beam: rows x n quads from the
    ring points of b047:01E01170, row widths growing by speed (flag 0xF), alpha from the items capped by the colour,
    ends faded; drawn when all four corners project */
@@ -587,6 +599,7 @@ static s32 func_01E01270_b102(s32 ot MW_ALIGN(8), Beam_b047_01E01270 *o, Cam_b04
     return 0;
 }
 
+#endif
 /* shape b102:01E01990 (b102), 547 insns, 1 copy: b102 scene manager (b047:01E01990 form): code >= 0 sets up one beam,
    a 128-particle rising emitter and a 256-particle burst; else aims the beam between joints 3 and 2 until tick 190,
    fades, draws the beam from tick 103 (random red), the rising particles (respawned above 150, lit from 117) and the
@@ -684,7 +697,9 @@ static s32 func_01E01990_b102(s32 arg0, s32 code) {
     extern f32 func_0020B550(s32);
     extern s32 func_0019A5C8(void);
     Scene_b102_01E01990 *g = (Scene_b102_01E01990 *)arg0;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     s32 ot;
+#endif
     Vec4f v[2];
     Vec4f p;
     s32 tex[4];
@@ -692,7 +707,9 @@ static s32 func_01E01990_b102(s32 arg0, s32 code) {
     s32 a;
     f32 r;
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x2730);
         func_00103890(&g->crd);
@@ -704,7 +721,11 @@ static s32 func_01E01990_b102(s32 arg0, s32 code) {
         g->t = 1;
         g->code = code;
         g->fade = 0x80;
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        tex[0] = 0;
+#else
         func_00103290(tex, 0);
+#endif
         g->beam.tex = tex[0];
         g->beam.c[2] = 0x40;
         g->beam.c[1] = 0x40;
@@ -728,7 +749,9 @@ static s32 func_01E01990_b102(s32 arg0, s32 code) {
         g->beam.tick = 0;
         g->beam.speed = 1.0f;
         func_01E01170_b102((Obj_b047_01E01170 *)&g->beam, tex[0]);
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         func_00103290(tex, 1);
+#endif
         g->emit.tex = tex[0];
         g->emit.flags = 0x60000003;
         g->emit.c[2] = 0x80;
@@ -804,17 +827,29 @@ static s32 func_01E01990_b102(s32 arg0, s32 code) {
     }
     func_001F6D00((u8)g->fade);
     if (g->t >= 0xBE) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_history();
+#else
         func_01E00120_b102();
+#endif
     }
     if (g->t >= 0x67) {
         g->beam.c[0] = func_0019A5C8() % 64 + 64;
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_beam(&g->beam, g->m.pad30);
+#else
         func_01E01270_b102(ot, (Beam_b047_01E01270 *)&g->beam, (Cam_b047_01E01270 *)&g->m);
+#endif
         if (g->t > 0x10E) {
             func_00103470(&g->beam.c[3], 0, 8);
         }
         g->beam.tick++;
     }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit, g->m.pad30);
+#else
     func_01E00410_b102(ot, (Emit_b489_01E00240 *)&g->emit, (Cam_b489_01E00240 *)&g->m);
+#endif
     if (g->t > 0x10E) {
         func_00103470(&g->emit.c[3], 0, 8);
     }
@@ -842,7 +877,11 @@ static s32 func_01E01990_b102(s32 arg0, s32 code) {
     if (g->t == 0x98) {
         g->emit2.c[3] = 0x80;
     }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit2, g->cam.pad30);
+#else
     func_01E00410_b102(ot, (Emit_b489_01E00240 *)&g->emit2, (Cam_b489_01E00240 *)&g->cam);
+#endif
     if (g->t > 0x136) {
         func_00103470(&g->emit2.c[3], 0, 8);
     }

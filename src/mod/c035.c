@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C035_NATIVE
+#include "dreamcast/c_mesh.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -365,9 +368,13 @@ static s32 func_01E00710_c035(Game_c035_01E00710 *g, Obj_c035_01E00710 *o) {
 #endif
     Pkt_c035_01E00710 p __attribute__((aligned(8)));
 
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_begin(&p, DOTR_MESH_HISTORY);
+#else
     ((Hdr_c035_01E00710 *)(s32)&p)->count = 0x26;
     ((Hdr_c035_01E00710 *)(s32)&p)->tag = 5;
     ((Hdr_c035_01E00710 *)(s32)&p)->regs = 0x42421;
+#endif
     ((Hdr_c035_01E00710 *)(s32)&p)->pad = 0;
     p.r = 0x80;
     p.g = 0x80;
@@ -386,9 +393,14 @@ static s32 func_01E00710_c035(Game_c035_01E00710 *g, Obj_c035_01E00710 *o) {
     p.t0 = 0.0f;
     p.s1 = 0.625f;
     p.t1 = 0.875f;
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_blend(&p, DOTR_MESH_OVER);
+    dotr_c_scene_emit((void *)&p, 0);
+#else
     func_002086D0(&p, ((u64)0x80 << 32) | 0x44);
     func_002087A0(&p, 1);
     func_002075F0((void *)&p, (s32)func_00207500(), 0);
+#endif
     if (g->state == 10) {
         o->mode = 0;
     }
@@ -629,7 +641,11 @@ static s32 func_01E00B80_c035(s32 arg0, s32 code) {
     s32 i;
 
     n = 0;
+#ifdef DOTR_C035_NATIVE
+    g->ot = 0;
+#else
     g->ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x37D0);
         g->step = c035_01E00080;
@@ -638,7 +654,11 @@ static s32 func_01E00B80_c035(s32 arg0, s32 code) {
         }
         g->code = code;
         g->timer = 180;
+#ifdef DOTR_C035_NATIVE
+        g->tex = dotr_mesh_view(4, 2);
+#else
         g->tex = func_00202BF0(4, 2);
+#endif
         if (&g->view != NULL) {
             g->view.sp = (void *)func_001F9AD0(0);
             g->view.cp = DOTR_VIEW_CP(V4_c035_01E00B80, 0);
@@ -971,18 +991,34 @@ static void func_01E01290_c035(Scene_c035_01E01290 *g, Fx_c035_01E01290 *o, Pkt_
     extern void func_002075F0(void *, s32, s32);
 
     if (mode == 0) {
+#ifdef DOTR_C035_NATIVE
+        dotr_mesh_begin(p, DOTR_MESH_COLOR);
+#else
         p->count = 0x14;
         p->tag = 8;
         p->regs = 0x41414141;
+#endif
         p->pad = 0;
+#ifdef DOTR_C035_NATIVE
+        dotr_mesh_blend(p, DOTR_MESH_ADD);
+        dotr_mesh_tint(&(p->v[0].c), o->c40);
+        dotr_mesh_tint(&(p->v[1].c), o->c40);
+        dotr_mesh_tint(&(p->v[2].c), o->c44);
+        dotr_mesh_tint(&(p->v[3].c), o->c44);
+#else
         func_002086D0(p, ((u64)0x80 << 32) | 0x48);
         DOTR_WRITE_RGBAQ(p->v[0].c, o->c40);
         DOTR_WRITE_RGBAQ(p->v[1].c, o->c40);
         DOTR_WRITE_RGBAQ(p->v[2].c, o->c44);
         DOTR_WRITE_RGBAQ(p->v[3].c, o->c44);
+#endif
         func_001094F0(p);
     } else {
+#ifdef DOTR_C035_NATIVE
+        dotr_c_scene_emit(p, 0);
+#else
         func_002075F0(p, g->target, 0);
+#endif
     }
 }
 
@@ -1028,19 +1064,35 @@ static void func_01E013A0_c035(Scene_c035_01E013A0 *g, Fx_c035_01E013A0 *o, void
     s32 rot[4];
     s32 v;
 
+#ifdef DOTR_C035_NATIVE
+    v = 0;
+#else
     v = (s32)func_00207500();
+#endif
     dotr_rect2_extra_ptr(rm, 0x14, o->h34, rm);
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_quad(p);
+#else
     dotr_init_textured_quad(p);
+#endif
     func_00107790(p, o->col, 0);
     func_00108500(p, rm, 0);
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_surface(p, (unsigned)g->tex, 1);
+#else
     dotr_assign_texture_word(p, g->tex, 1);
+#endif
     func_00205C40(DOTR_EFFECT_PTR(rot));
     pos.x = o->x + o->dx / 10;
     pos.y = o->y + o->dy / 10;
     pos.z = o->z + o->dz / 10;
     func_00108EF0(m, 0, rot, &pos);
     func_00108CE0(quad, o->size, o->size);
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_paint(quad, p, m, v);
+#else
     func_00108F90(quad, p, m, v);
+#endif
 }
 
 #ifndef DOTR_DREAMCAST

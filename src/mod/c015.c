@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C015_NATIVE
+#include "dreamcast/rain_draw.h"
+#endif
 
 /* shape c015:01E00080, 122 insns: the module's step: on its first tick picks the scene colour by kind (3/4 purple,
    1 green, 5 teal, 0 orange, else green; 0x44BC = 3, 1, 0 or 2), sizes 16/20, spawns c015:01E004B0 with
@@ -176,10 +179,14 @@ static s32 func_01E002E0_c015(s32 arg0, s32 code) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_C015_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x4730);
+#ifndef DOTR_C015_NATIVE
         g->tex = func_00202BF0(4, 6);
+#endif
         g->code = code;
         g->timer = 166;
         return 0;
@@ -199,6 +206,7 @@ static s32 func_01E002E0_c015(s32 arg0, s32 code) {
     for (i = 0; i < 70; i++) {
         if (g->slot[i].used != 0) {
             n++;
+#ifndef DOTR_C015_NATIVE
             func_001F5BD0(func_001F5380(), &a);
             b.x = a.x;
             b.y = a.y;
@@ -207,6 +215,7 @@ static s32 func_01E002E0_c015(s32 arg0, s32 code) {
             func_0020EB40(g->cam);
             func_0020C940(g, NULL, g->slot[i].m50, &b);
             func_0020BC00(g->cam, g);
+#endif
             if (g->slot[i].w98 == 0) {
 #ifdef DOTR_DREAMCAST_MODULE
                 func_01E00840_c015(g, &g->slot[i], pkt, 0);
@@ -395,8 +404,15 @@ static void func_01E00620_c015(Game_c015_01E00620 *g, Obj_c015_01E00620 *o, Pkt_
     u8 col[4];
     f32 w;
 
+#ifndef DOTR_C015_NATIVE
     *(f32 *)(u32)&col = *(f32 *)(u32)&D_01E00A00_c015;
+#endif
     if (mode == 0) {
+#ifdef DOTR_C015_NATIVE
+        /* Neutral modulation; the live slot supplies alpha. */
+        dotr_rain_tint_t tint = {{128,128,128,o->alpha},{128,128,128,o->alpha}};
+        __builtin_memcpy(p,&tint,sizeof tint);
+#else
         dotr_rect2_extra_ptr(rm, 0x3D, o->frame, rm);
         p->count = 0x34;
         p->tag = 0xC;
@@ -411,6 +427,7 @@ static void func_01E00620_c015(Game_c015_01E00620 *g, Obj_c015_01E00620 *o, Pkt_
         DOTR_WRITE_RGBAQ(p->v[3].c, col);
         func_00108500(p, rm, 0);
         func_00208700(p, (void *)(g->texture), 1);
+#endif
     } else {
         func_0020EB40(m);
         func_001F53B0(0, &pos);
@@ -420,10 +437,14 @@ static void func_01E00620_c015(Game_c015_01E00620 *g, Obj_c015_01E00620 *o, Pkt_
         func_0020BC00(m, m2);
         w = 10.0f;
         func_00108CE0(q, w, w);
+#ifdef DOTR_C015_NATIVE
+        dotr_practice_c015_icon(q,m,(const void *)p,&g->depth,o->frame);
+#else
         if (func_00205630(q, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
             func_002075F0(p, g->target, (u32)g->depth);
             func_002075F0(p, g->target, (u32)g->depth);
         }
+#endif
     }
 }
 
@@ -468,6 +489,9 @@ static void func_01E00840_c015(Scene_c015_01E00840 *g, u8 *obj, Pkt_c015_01E0084
     Uv_c015_01E00840 uv3;
 
     if (pass == 0) {
+#ifdef DOTR_C015_NATIVE
+        dotr_rain_tint(p,obj+0xAC,obj+0xAC);
+#else
         p->count = 0x14;
         p->tag = 8;
         p->regs = 0x41414141;
@@ -482,6 +506,7 @@ static void func_01E00840_c015(Scene_c015_01E00840 *g, u8 *obj, Pkt_c015_01E0084
         func_00107740(&uv3, obj + 0xAC);
         p->v[3].uv = uv3;
         func_001094F0(p);
+#endif
         return;
     }
     func_001F53B0(0, &cam);
@@ -495,7 +520,11 @@ static void func_01E00840_c015(Scene_c015_01E00840 *g, u8 *obj, Pkt_c015_01E0084
     quad[1].y += 10.0f;
     quad[2].y += 10.0f;
     quad[3].y += 10.0f;
+#ifdef DOTR_C015_NATIVE
+    dotr_practice_c015_halo(quad,(const void *)p,&g->depth);
+#else
     if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, 0, p, &g->depth) != 0) {
         func_002075F0(p, g->ot, func_001A23B0(g->depth));
     }
+#endif
 }

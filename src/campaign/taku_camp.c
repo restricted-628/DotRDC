@@ -5,6 +5,9 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
+#ifdef DOTR_DC_BGM_CHECKPOINT
+#include "dreamcast/bgm.h"
+#endif
 #include "dreamcast/campaign_dialogue.h"
 #if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
 #define NATIVE_MAP_SCRIPT
@@ -1344,6 +1347,9 @@ int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) 
         const int status = draw(context, slot, override);
         if (status != 0)
             return status < 0 ? status : -EIO;
+#ifdef DOTR_DC_BGM_CHECKPOINT
+        dotr_bgm_refill_due(g_SDValue);
+#endif
     }
     SzModel_SetDrawFlag(30, 0);
     SzModel_SetDrawFlag(31, 0);
@@ -3659,8 +3665,6 @@ extern State_0022F1C0 D_0029ABC0;
 
 /* Draws the "press a button" (botan mati) prompt. (original: Taku_Camp_BOTAN_MATI) */
 #ifdef DOTR_DREAMCAST
-static int campaign_continue_icon(dotr_duel_window_icon_t *out, const State_0022F1C0 *sprite,
-                                  s16 x, s16 y);
 static s32 campaign_button_wait(s32 packet, s32 arg1, s16 arg2, s16 arg3,
                                  dotr_duel_window_icon_t *native) {
 #else
@@ -3712,9 +3716,12 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
     if ((campaignWork.talkStep == 4 || campaignWork.eventPictureState == 2) && flag != 0) {
 #ifdef DOTR_DREAMCAST
         if (native) {
-            const int status = campaign_continue_icon(native, &local, arg2, arg3);
-            if (status < 0)
-                return status;
+            /* Blink the Maple A on the script clock, not on bank replays. */
+            if (!(*(u8 *)&campaignWork.unk53B2 & 16))
+                *native = (dotr_duel_window_icon_t){
+                    .x = arg2 + (s16)local.halves[0], .y = arg3 + (s16)local.halves[1],
+                    .width = 16, .height = 16,
+                };
         }
 #ifdef DOTR_DC_LEGACY_SCREEN_TEST
         else
@@ -3774,34 +3781,6 @@ typedef struct TakuPair_0022F3C0 {
 
 extern TakuTex_0022F3C0 campaignSprites[]; /* original: tex_uv_data */
 
-#ifdef DOTR_DREAMCAST
-static int campaign_continue_icon(dotr_duel_window_icon_t *out, const State_0022F1C0 *sprite,
-                                  s16 x, s16 y) {
-    const s16 *texture = campaignSprites[sprite->field_24].f;
-    const u8 *color = (const u8 *)&sprite->halves[8];
-    const int width = (s16)sprite->halves[2] - (s16)sprite->halves[0];
-    const int height = (s16)sprite->halves[3] - (s16)sprite->halves[1];
-    const int depth = 0xFFFFF8 + (s16)sprite->halves[17];
-
-    /* Atlas index 1 aliases window_TextureAddr_UIElements, source slot 6.
-     * The source object has neutral grayscale modulation and full alpha. */
-    if (texture[8] != 1 || width != 16 || height != 16 ||
-        texture[0] < 0 || texture[0] > 240 || texture[1] < 0 || texture[1] > 240 ||
-        texture[2] != width || texture[3] != height ||
-        color[0] != 128 || color[1] != 128 || color[2] != 128 || color[3] != 128 ||
-        depth < 0 || depth > 0xFFFFFF)
-        return -EBADMSG;
-
-    *out = (dotr_duel_window_icon_t){
-        .x = x + (s16)sprite->halves[0], .y = y + (s16)sprite->halves[1],
-        .width = width, .height = height,
-        .u0 = texture[0] * 16 + 8, .v0 = texture[1] * 16 + 8,
-        .u1 = (texture[0] + width) * 16 + 8, .v1 = (texture[1] + height) * 16 + 8,
-        .depth = depth, .slot = 6, .intensity = color[0], .opacity = color[3],
-    };
-    return 0;
-}
-#endif
 
 extern TakuObj_0022F3C0 D_0029ABF0;
 extern TakuObj4_0022F3C0 D_0029AC20;

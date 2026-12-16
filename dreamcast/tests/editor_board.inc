@@ -35,9 +35,8 @@ int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *v) {
 }
 int dotr_practice_stage_frame_capture_base(dotr_practice_stage_frame_t *f,
         const dotr_practice_scene_frame_t *s,const dotr_practice_draw_view_t *v,
-        dotr_practice_model_work_t *w,const dotr_field_packet_buffer_t lists[DOTR_PRACTICE_STAGE_SPANS],
-        void *p,size_t n) {
-    CHECK(v && w && w->samples && !p && !n && !f->generation && bases==marks);
+        dotr_practice_model_work_t *w,const dotr_field_packet_buffer_t lists[DOTR_PRACTICE_STAGE_SPANS]) {
+    CHECK(v && w && w->samples && !f->generation && bases==marks);
     CHECK(w->sample_capacity==2048 && w->project.vertex_capacity==2048 &&
           w->material_capacity==8 && w->project.pose_capacity==4);
     f->generation=s->generation;
@@ -99,9 +98,9 @@ int dotr_practice_stage_frame_capture_after(dotr_practice_stage_frame_t *f,
     f->after_stage=true;
     return 0;
 }
-int dotr_practice_stage_frame_finish(dotr_practice_stage_frame_t *f,const pvr_render_ticket_t *prior,
+int dotr_practice_stage_frame_finish(dotr_practice_stage_frame_t *f,
                                      dotr_world_span_t spans[DOTR_PRACTICE_STAGE_SPANS]) {
-    CHECK(!prior && f->after_stage);
+    CHECK(f->after_stage);
     for(unsigned i=0;i<DOTR_PRACTICE_STAGE_SPANS;++i)
         spans[i]=(dotr_world_span_t){f->spans[i].packets,32};
     f->ready=true;

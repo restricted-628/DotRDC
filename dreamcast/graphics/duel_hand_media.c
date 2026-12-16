@@ -56,8 +56,9 @@ int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
         return -EINVAL;
     if(!owner->medium || owner->closing || owner->active)
         return -EBUSY;
-    owner->capture = *capture;
-    memcpy(owner->picture_rows, rows, sizeof(owner->picture_rows));
+    owner->capture.count = capture->count;
+    memcpy(owner->capture.cards, capture->cards, capture->count * sizeof(*capture->cards));
+    memcpy(owner->picture_rows, rows, capture->count * sizeof(*rows));
     owner->back_generation = back_generation;
     owner->packets = packets;
     owner->capacity = capacity;
@@ -327,6 +328,11 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
     if(medium != owner->medium)
         return owner->failure = -ESTALE;
 
+    /* Reuse a compiled header only within a run of identical, pinned
+     * surfaces. Each card still gets its own loan, even on a hit. */
+    dotr_duel_card_binding_t binding;
+    const pvr_txr_surface_t *bound = NULL;
+    uint8_t mode = 0, large = 0;
     while(owner->pending.count < owner->capture.count) {
         const unsigned i = owner->pending.count;
         const dotr_duel_card_draw_t *card = &owner->capture.cards[i];
@@ -334,13 +340,17 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
         int status = prepare_card(owner, &card->material, owner->picture_rows[i], backs, loan);
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
-        dotr_duel_card_binding_t binding;
-        if(card->mode != DOTR_CARD_BOARD_DRAW) {
-            status = dotr_duel_card_bind_effect(&binding, loan->surface, card->material.large, card->mode);
-        } else if(card->material.large) {
-            status = dotr_duel_card_bind_field(&binding, loan->surface, PVR_LIST_TR_POLY, true);
-        } else {
-            status = dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
+        if(!bound || bound != loan->surface || mode != card->mode || large != card->material.large) {
+            if(card->mode != DOTR_CARD_BOARD_DRAW) {
+                status = dotr_duel_card_bind_effect(&binding, loan->surface, card->material.large, card->mode);
+            } else if(card->material.large) {
+                status = dotr_duel_card_bind_field(&binding, loan->surface, PVR_LIST_TR_POLY, true);
+            } else {
+                status = dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
+            }
+            bound = loan->surface;
+            mode = card->mode;
+            large = card->material.large;
         }
         if(!status)
             status = dotr_duel_card_append(card, &binding, owner->packets, owner->capacity, &owner->written);

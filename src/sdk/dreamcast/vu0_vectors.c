@@ -139,7 +139,7 @@ void dotr_model_root_normal_basis(float *out, const float *position)
 #endif
 
 static inline __attribute__((always_inline))
-void transform_batch(void *out, const void *matrix, const void *src, int count, bool word_aligned)
+void transform_batch(void *out, const void *matrix, const void *src, int count, bool word_aligned, bool points)
 {
     const unsigned char *columns = matrix;
     const shz_vec4_t x = word_aligned ? load_float_words(columns) : load_vector_bytes(columns);
@@ -150,10 +150,21 @@ void transform_batch(void *out, const void *matrix, const void *src, int count, 
     const unsigned char *input = src;
     unsigned char *dest = out;
     for (int i = 0; i < count; ++i, input += 16, dest += 16) {
-        const shz_vec4_t v = word_aligned ? load_float_words(input) : load_vector_bytes(input);
+        shz_vec4_t v;
+        if (points) {
+            const dotr_float_word_t *xyz = (const void *)input;
+            if (word_aligned)
+                v = shz_vec4_init(xyz[0], xyz[1], xyz[2], 1.0f);
+            else {
+                float copy[3];
+                __builtin_memcpy(copy, input, sizeof(copy));
+                v = shz_vec4_init(copy[0], copy[1], copy[2], 1.0f);
+            }
+        } else
+            v = word_aligned ? load_float_words(input) : load_vector_bytes(input);
         shz_vec4_t result = shz_vec4_add(shz_vec4_scale(x, v.x), shz_vec4_scale(y, v.y));
         result = shz_vec4_add(result, shz_vec4_scale(z, v.z));
-        result = shz_vec4_add(result, shz_vec4_scale(w, v.w));
+        result = shz_vec4_add(result, points ? w : shz_vec4_scale(w, v.w));
         if (word_aligned)
             store_float_words(dest, result);
         else
@@ -164,13 +175,24 @@ void transform_batch(void *out, const void *matrix, const void *src, int count, 
 static __attribute__((noinline))
 void transform_batch_bytes(void *out, const void *matrix, const void *src, int count)
 {
-    transform_batch(out, matrix, src, count, false);
+    transform_batch(out, matrix, src, count, false, false);
 }
 
 static __attribute__((noinline))
 void transform_batch_words(void *out, const void *matrix, const void *src, int count)
 {
-    transform_batch(out, matrix, src, count, true);
+    transform_batch(out, matrix, src, count, true, false);
+}
+
+void dotr_geom_transform_points(void *out, const void *matrix, const void *src, int count)
+{
+    if (count <= 0)
+        return;
+    const uintptr_t addresses = (uintptr_t)out | (uintptr_t)matrix | (uintptr_t)src;
+    if ((addresses & (_Alignof(float) - 1u)) == 0)
+        transform_batch(out, matrix, src, count, true, true);
+    else
+        transform_batch(out, matrix, src, count, false, true);
 }
 
 void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count)

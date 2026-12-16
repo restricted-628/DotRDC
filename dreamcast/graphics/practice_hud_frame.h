@@ -10,7 +10,8 @@ typedef struct {
     dotr_duel_player_panels_t panels;
     dotr_practice_preview_t preview;
     dotr_practice_preview_capture_t view;
-    bool visible, ready;
+    size_t preview_at;
+    bool visible, layers_recorded, ready;
 } dotr_practice_hud_frame_t;
 
 /* Hold one window generation for the whole recorded bank, including
@@ -23,15 +24,15 @@ int dotr_practice_hud_frame_capture(dotr_practice_hud_frame_t *frame,
                                     void *preview_op, size_t preview_op_bytes,
                                     void *preview_pt, size_t preview_pt_bytes);
 
-/* Service the existing preview RTT during frame preparation. A retry
- * uses the same snapshot. The complete stage and its asset generation
- * must remain borrowed by the caller. */
+/* Finish after all other layers, so the preview can use the remaining
+ * bank budget without displacing authored text or advancing it twice. */
 int dotr_practice_hud_frame_prepare(dotr_practice_hud_frame_t *frame,
-                                    const pvr_render_ticket_t *preceding);
+                                    const pvr_render_ticket_t *preceding,
+                                    const uint8_t fog[4], dotr_field_packet_buffer_t *ordered_ui);
 
 /* Record the window layers in their authored order. Selecting the
  * complete window media also records banners, guides, help and hand marks. */
-int dotr_practice_hud_frame_append(const dotr_practice_hud_frame_t *frame,
+int dotr_practice_hud_frame_append(dotr_practice_hud_frame_t *frame,
                                    dotr_field_packet_buffer_t *ordered_ui);
 
 /* Activate the shared palette generation before the first sampled pass.

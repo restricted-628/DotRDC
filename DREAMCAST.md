@@ -14,8 +14,8 @@ packs and generated game tables in a local build or staging directory.
 
 Use an SH-4 GCC toolchain and a matching build of the
 [experimental KallistiOS fork](https://github.com/restricted-628/KallistiOS).
-The current SDK base is `49b428cd3d51ea6246eeafabcb218f10bcdde3d5`
-(SH4ZAM `a17a33e8`, SH4DER `2e128b0a`, KOSMOS Maths `3e2b2d96`).
+The current SDK base is `af5ec95f130fb8fe494fdb313f844b3adf7cd809`
+(SH4ZAM `865d9dd4`, SH4DER `7ec21f87`, KOSMOS Maths `c5f875af`).
 Practice checks the exact SH4DER archive. With the fork's GCC 16.2
 Dreamcast environment (`-O2 -m4-single`), normalize paths and use a
 deterministic archive (some toolchains embed timestamps by default):
@@ -79,10 +79,33 @@ KOS_BASE=<sdk> sh dreamcast/tests/check_practice_palette.sh <compile-dir>
 ```
 
 For native music, pass `--bgm-volumes <stage>/BGM` with `--adx-bgm`.
+Shared-window builds expect the full private outputs of `dreamcast/bgm_author.py`
+and `dreamcast/sfx_author.py` (including both cooker manifests). Pass
+`--sfx-banks <stage>/SFX` if SFX is not next to BGM. Use `--sectl-afs`, the
+shared media executor, bank reuse, monster pool and cloud SFX options together.
+The build checks 62 music IDs and 685 banks, and records the ACX and SFB2
+hashes alongside the card schedules. Stage only the payloads on disc.
+Use `--partial-audio` only for a focused test with reduced assets; keep
+SYSTEM0 and CARD00. A partial build is not a full audio check.
+
+With `KOS_BASE` set to the game SDK, check the selected catalogue and banks:
+
+```sh
+sh dreamcast/tests/check_bgm_routes.sh <compile-dir> <sh-elf-gcc>
+python3 -B dreamcast/tests/check_sfx_banks.py <original-iso> <absolute-SFX-dir>
+sh dreamcast/tests/check_sfx_wave_dma.sh <absolute-SFX-dir> <sh-elf-gcc> --full
+python3 -B dreamcast/storage/tests/check_sectl_archive.py "$KOS_BASE" <SECTL.AFS>
+```
+
+The simulator checks requests and transfer plans, not audible output.
+
 The build indexes and hashes the actual ACX volumes. At runtime libACX
 resolves the requested member and libADX supplies the rate, inserted frames
 and loop points. The original PCM list is an **offline cooker input**, not a
-sound startup file. ADX stays on the game-owned music service. During a
+sound startup file. ADX stays on the game-owned music service. During long
+draws and asset waits, the game thread calls `kosdec_adx_player_service_output`
+between producer jobs. Only the normal BGM update dispatches the full player,
+including held starts, end-of-track processing and the watchdog. During a
 movie, the game suspends BGM and polls libTM2X on one thread. It retires
 the player's AICA stream, PVR work and asynchronous ISO reads before
 releasing the game file and sound barriers, including on skip.

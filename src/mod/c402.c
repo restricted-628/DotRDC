@@ -1,4 +1,8 @@
 #include "common.h"
+#ifdef DOTR_C402_NATIVE
+#include "dreamcast/map_effect_draw.h"
+#include "campaign.h"
+#endif
 
 /* shape c402:01E00080 (c402), 811 insns, 1 copy: campaign-map sparkle burst: code >= 0 fills all six slots (ages
    6..1) with 128 random sprites (frame, size, grey, alpha, xy offset); else refills the next slot each tick and draws
@@ -87,13 +91,17 @@ static s32 func_01E00080_c402(s32 arg0, s32 code) {
     Spr_c402_01E00080 pk __attribute__((aligned(8)));
 
     ret = 0;
+#ifndef DOTR_C402_NATIVE
     ot = ExGetMyOT();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x2D50);
         g->t = 0;
+#ifndef DOTR_C402_NATIVE
         g->tex0 = (void *)func_00202BF0(8, 0x18);
         g->tex1 = (void *)func_00202BF0(8, 0x19);
         g->tex2 = (void *)func_00202BF0(8, 0x1A);
+#endif
         g->next = 0;
         for (i = 0; i < 6; i++) {
             g->slot[i].used = 0;
@@ -130,6 +138,7 @@ static s32 func_01E00080_c402(s32 arg0, s32 code) {
         g->slot[a].xy[k][0] = (s32)(-490.0f + 980.0f * (f32)((func_0019A5C8() >> 23) % 256) / 256.0f);
         g->slot[a].xy[k][1] = (s32)(-490.0f + 980.0f * (f32)((func_0019A5C8() >> 23) % 256) / 256.0f);
     }
+#ifndef DOTR_C402_NATIVE
     ((Spr_c402_01E00080 *)(s32)&pk)->flags = 0x24;
     ((Spr_c402_01E00080 *)(s32)&pk)->size = 9;
     ((Spr_c402_01E00080 *)(s32)&pk)->regs = ((u64)4 << 32) | 0x24242421;
@@ -138,6 +147,7 @@ static s32 func_01E00080_c402(s32 arg0, s32 code) {
     func_00208700(&pk, g->tex1, 1);
     func_002086D0(&pk, func_00208D00(0));
     func_00208CB0(&pk, 0);
+#endif
     f = func_00101020((f32)g->t, 96.0f);
     func_0020BBB0(m);
     func_00100E00(m, (g->t * 3) << 8, 2);
@@ -147,6 +157,11 @@ static s32 func_01E00080_c402(s32 arg0, s32 code) {
             r = 0.4f + 0.7f * (f32)(6 - g->slot[i].t) / 6.0f;
             for (k = 0; k < 128; k++) {
                 a = (u32)((f32)g->slot[i].col[k].a * al);
+#ifdef DOTR_C402_NATIVE
+                s = (s32)(170.0f * (0.4f + 0.6f * (f32)(6 - g->slot[i].t) / 6.0f) * g->slot[i].sc[k]);
+                dotr_map_c402_mote(m,g->slot[i].xy[k][0]*r,g->slot[i].xy[k][1]*r,
+                                   s,g->slot[i].kind[k],g->slot[i].col[k].c,a);
+#else
                 pk.c.r = g->slot[i].col[k].c;
                 pk.c.g = g->slot[i].col[k].c;
                 pk.c.b = g->slot[i].col[k].c;
@@ -212,6 +227,7 @@ static s32 func_01E00080_c402(s32 arg0, s32 code) {
                 pk.v[3].p.z = 0xFFFFF7;
                 pk.v[3].p.f = 0;
                 func_002075F0(&pk, (s32)(ot), 0);
+#endif
             }
             g->slot[i].t++;
             if (g->slot[i].t > 6) {
@@ -220,7 +236,11 @@ static s32 func_01E00080_c402(s32 arg0, s32 code) {
         }
     }
     g->t++;
+#ifdef DOTR_C402_NATIVE
+    if (campaignWork.eventStep == 3 && campaignWork.cinemaState == 2) {
+#else
     if (*(s16 *)(CAMPAIGN_WORK_ADDR + 0x536C) == 3 && *(s16 *)(CAMPAIGN_WORK_ADDR + 0x1C) == 2) {
+#endif
         ret = 8;
     }
     return ret;

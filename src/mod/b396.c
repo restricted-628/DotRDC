@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+#include "dreamcast/battle_orbit.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Store and compare the same native callback that receives the shared scene/slot records. */
@@ -184,6 +187,16 @@ typedef struct Buf_b016_01E00920 {
 } Buf_b016_01E00920;
 
 static void func_01E00920_b396(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s32 flags, s8 *table) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    /* This controller uses the camera-facing variant only. */
+    dotr_orbit_cloud_t d={
+        .style=dotr_orbit_style(flags,obj->f88,&obj->rect,0,&cam->at,NULL),
+        .origin=&cam->f10, .scale=&obj->f10, .sine=obj->fD8, .samples=table,
+        .turns=obj->fC0, .half=cam->f48, .count=obj->fB8,
+        .base=cam->h8, .spread=cam->f50, .spin=cam->f5A, .axis=0,
+    };
+    dotr_battle_orbit_cloud(obj->fB0 ? NULL : &d);
+#else
     f32 u;
     extern void func_00108EF0(void *, void *, void *, void *);
     extern f32 func_00205C40(void *);
@@ -297,6 +310,7 @@ static void func_01E00920_b396(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s
             }
         }
     }
+#endif
 }
 
 /* shape b016:01E00ED0, 175 insns, 99 copies: draw one sprite quad (GS packet of 9 qwords) at an object's
@@ -357,6 +371,14 @@ static void func_01E00ED0_b396(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
 #else
 static void func_01E00ED0_b396(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
 #endif
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    extern void func_00108EF0(void *, void *, void *, void *);
+    float m[16], view[4][4], scale[4]={0.1f,0.1f,0.1f,1};
+    dotr_orbit_style_t style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fBE,&cam->at,NULL);
+    func_00108EF0(m,scale,&cam->pos,&c);
+    dotr_orbit_plane(view,cam->w,cam->h);
+    dotr_battle_orbit_quad(view,m,&style);
+#else
     extern void func_00108EF0(void *, void *, void *, void *);
     f32 view[4][4];
     Vec4f a;
@@ -403,6 +425,7 @@ static void func_01E00ED0_b396(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
             func_002075F0((void *)p, obj->f80, -1);
         }
     }
+#endif
 }
 
 /* func_00108030 really takes an s16 angle (functions.h says s32): hide that prototype */
@@ -460,6 +483,14 @@ static void func_01E01190_b396(Obj_b016_01E014F0 *o, Cam_b016_01E014F0 *cam, s32
 #else
 static void func_01E01190_b396(Obj_b016_01E014F0 *o, Cam_b016_01E014F0 *cam, s32 flags, Vec4f c) {
 #endif
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    extern void func_00108EF0(void *, void *, void *, void *);
+    dotr_orbit_style_t style=dotr_orbit_style(flags,o->f88,o->rect,o->fBE,cam->uv0,cam->uv1);
+    Vec4f pts[4], a, s;
+    f32 m[4][4], w0, w1;
+    s32 i, idx, n=cam->n;
+    s16 k, ang=0;
+#else
     DOTR_PS2_IMPORT(extern f32 func_00108030(void *table, s16 angle, s32 axis);)
     extern void func_00108EF0(void *, void *, void *, void *);
     DOTR_PS2_IMPORT(extern s32 func_00109270(void *prim);)
@@ -507,6 +538,7 @@ static void func_01E01190_b396(Obj_b016_01E014F0 *o, Cam_b016_01E014F0 *cam, s32
     p->v[1].st = uv2;
     func_00107740(&uv3, cam->uv1);
     p->v[3].st = uv3;
+#endif
     s.x = 0.1f;
     a.x = c.x;
     s.y = 0.1f;
@@ -532,6 +564,9 @@ static void func_01E01190_b396(Obj_b016_01E014F0 *o, Cam_b016_01E014F0 *cam, s32
         pts[1].z = w0 * dotr_table_angle16(o->table, idx, 0);
         pts[3].x = w1 * dotr_table_angle16(o->table, idx, 1);
         pts[3].z = w1 * dotr_table_angle16(o->table, idx, 0);
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+        dotr_battle_orbit_quad(pts,m,&style);
+#else
         if ((flags & 0xF) == 0) {
             if (func_00205630(DOTR_EFFECT_PTR(pts), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
                 func_002075F0((void *)p, o->f80, func_001A23B0(out[0]));
@@ -542,6 +577,7 @@ static void func_01E01190_b396(Obj_b016_01E014F0 *o, Cam_b016_01E014F0 *cam, s32
                 func_002075F0((void *)p, o->f80, 0);
             }
         }
+#endif
         ang += cam->step;
     }
 }
@@ -967,8 +1003,10 @@ static s32 func_01E01F00_b396(s32 arg0, s32 id) {
     s16 k;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_ORBIT
     g->ot = (s32)func_00207500();
     g->ot80 = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0xB630);
         DOTR_FILL_SINE_ARRAY(g->crd);
@@ -982,12 +1020,16 @@ static s32 func_01E01F00_b396(s32 arg0, s32 id) {
         g->jE = dotr_effect_ref16(func_001F53A0(), 0x2F, 0);
         g->jF = dotr_effect_ref16(func_001F53A0(), 0x2C, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+        for (i = 0; i < 3; ++i) g->tex[i] = i;
+#else
         for (i = 14; i < 16; i++) {
             g->tex260[i] = func_00202BF0(4, i);
         }
         for (i = 0; i < 3; i++) {
             g->tex[i] = func_00202BF0(5, i);
         }
+#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;
@@ -1016,8 +1058,12 @@ static s32 func_01E01F00_b396(s32 arg0, s32 id) {
             n++;
             if (g->fx[k].fn == (s32 (*)())func_01E01790_b396) {
                 g->tex88 = g->tex[0];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm;
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
                 func_01E00ED0_b396((Obj_b016_01E00ED0 *)g, (Cam_b016_01E00ED0 *)&g->fx[k], 0x10, &g->fx[k].pos);
 #else
@@ -1026,8 +1072,12 @@ static s32 func_01E01F00_b396(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01990_b396) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm2;
+#endif
                 g->hB8 = 4;
                 g->hBE = func_0019A5C8() % 4;
                 g->hB0 = 0;
@@ -1035,9 +1085,11 @@ static s32 func_01E01F00_b396(s32 arg0, s32 id) {
                 g->hB8 = 0;
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01B40_b396) {
+#ifndef DOTR_BATTLE_NATIVE_ORBIT
                 dotr_rect2_extra_ptr(rm3, 0x97, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm3;
                 g->tex88 = g->tex260[15];
+#endif
                 g->tex88 = g->tex[2];
                 g->u94.uv[0] = 0;
                 g->u94.uv[1] = 0;
@@ -1057,9 +1109,11 @@ static s32 func_01E01F00_b396(s32 arg0, s32 id) {
                 g->hB8 = 0;
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01CF0_b396) {
+#ifndef DOTR_BATTLE_NATIVE_ORBIT
                 dotr_rect2_extra_ptr(rm4, 0x97, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm4;
                 g->tex88 = g->tex260[15];
+#endif
                 g->tex88 = g->tex[2];
                 g->u94.uv[0] = 0;
                 g->u94.uv[1] = 0;

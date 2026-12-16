@@ -6,6 +6,9 @@
  * The retail comparisons were strictly greater than N timing units. One
  * unit is 572/9 us: the first passing sample is ceil((N+1)*572/9). */
 void dotr_game_clock_start(void);
+uint32_t dotr_game_refresh_count(void);
+void dotr_mode_fade_sync(uint32_t refresh);
+void dotr_game_wait_before_present(unsigned periods);
 uint64_t dotr_game_elapsed_us(void);
 #define DOTR_NTSC_DEADLINE_US(units) ((((units)+1)*572+8)/9)
 enum {

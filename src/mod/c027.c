@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C027_NATIVE
+#include "dreamcast/rain_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -382,17 +385,25 @@ static s32 func_01E00660_c027(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_C027_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x2510);
+#ifdef DOTR_C027_NATIVE
+        DOTR_FILL_SINE_ARRAY(g->sintab);
+#else
         for (; n < 91; n++) {
             g->sintab[n] = func_001A6A88(3.1415927f * n / 180.0f);
         }
+#endif
         g->id = id;
         g->count = 44;
+#ifndef DOTR_C027_NATIVE
         for (i = 15; i < 16; i++) {
             g->tex[i] = func_00202BF0(4, i);
         }
+#endif
         return 0;
     }
 #ifdef DOTR_DREAMCAST_MODULE
@@ -702,6 +713,7 @@ static void func_01E00C50_c027(Scene_c027_01E00C50 *g, Drop_c027_01E00C50 *o, Pk
     s32 i;
 
     if (lit == 0) {
+#ifndef DOTR_C027_NATIVE
         dotr_rect2_extra_ptr(rm, 0x98, 0, rm);
         p->count = 0x34;
         p->tag = 0xC;
@@ -709,18 +721,23 @@ static void func_01E00C50_c027(Scene_c027_01E00C50 *g, Drop_c027_01E00C50 *o, Pk
         p->pad = 0;
         p->count |= 0x800;
         func_002086D0(p, ((u64)0xB0 << 32) | 0x48);
+#endif
         o->col[0] = g->rgb[0];
         o->col[1] = g->rgb[1];
         o->col[2] = g->rgb[2];
         o->col2[0] = g->rgb[0];
         o->col2[1] = g->rgb[1];
         o->col2[2] = g->rgb[2];
+#ifdef DOTR_C027_NATIVE
+        dotr_rain_tint(p,o->col,o->col2);
+#else
         DOTR_WRITE_RGBAQ(p->v[0].c, o->col);
         DOTR_WRITE_RGBAQ(p->v[1].c, o->col);
         DOTR_WRITE_RGBAQ(p->v[2].c, o->col2);
         DOTR_WRITE_RGBAQ(p->v[3].c, o->col2);
         func_00108500(p, rm, 0);
         func_00208700(p, g->tex, 1);
+#endif
     } else {
         pos = *(Vec4f *)func_001F9D30(0);
         func_0020EB40(m);
@@ -732,6 +749,23 @@ static void func_01E00C50_c027(Scene_c027_01E00C50 *g, Drop_c027_01E00C50 *o, Pk
         func_0020C940(m2, 0, rot, &pos);
         func_0020BC00(m, m2);
         func_00106DD0(&pos, 0.0f, 30.0f, 0.0f);
+#ifdef DOTR_C027_NATIVE
+        const f32 dx = o->sx * func_00108030((s32)g->m438, o->ax, 0);
+        const f32 dy = pos.y + o->sy * func_00108030((s32)g->m438, o->ay, 0);
+        func_00106DE0(0.0f, 0.0f, o->rz, (s32 *)rm2);
+        for (i = 0; i < 4; ++i) {
+            for (unsigned j = 0; j < 4; ++j) {
+                q[j].x = (j & 1) ? 0.0f : (i & 1) ? 37.0f : -37.0f;
+                q[j].y = (j & 2) ? 0.0f : (i & 2) ? -18.0f : 18.0f;
+                q[j].z = 30.0f;
+                dotr_rotate_row(&q[j], rm2, 2, g->m438);
+                q[j].x += dx;
+                q[j].y += dy;
+            }
+            /* One projection; the resident retains all three additive layers. */
+            dotr_practice_c027_glow(q,m,(const void *)p,&g->depth,0);
+        }
+#else
         i = 0;
         do {
             if (i == 0) {
@@ -859,6 +893,7 @@ static void func_01E00C50_c027(Scene_c027_01E00C50 *g, Drop_c027_01E00C50 *o, Pk
             }
             i++;
         } while (i < 4);
+#endif
     }
 }
 
@@ -964,6 +999,13 @@ static void func_01E01930_c027(Scene_c027_01E01930 *g, Link_c027_01E01930 *e, Pk
     f32 w;
 
     if (mode == 0) {
+#ifdef DOTR_C027_NATIVE
+        c = e->c60;
+        if (!e->f54) c.a = 0;
+        Col_c027_01E01930 bottom = q ? q->c64 : e->c60;
+        if (!q) bottom.a = 10;
+        dotr_rain_tint(p,&c,&bottom);
+#else
         dotr_rect2_extra_ptr(rm, 0x96, 0, rm);
         p->count = 0x34;
         p->tag = 0xC;
@@ -991,6 +1033,7 @@ static void func_01E01930_c027(Scene_c027_01E01930 *g, Link_c027_01E01930 *e, Pk
         }
         func_00108500(p, rm, 0);
         func_00208700(p, g->tex, 1);
+#endif
     } else {
         cp = *DOTR_VIEW_CP(Vec4f, 0);
         func_0020EB40(m);
@@ -1036,9 +1079,13 @@ static void func_01E01930_c027(Scene_c027_01E01930 *g, Link_c027_01E01930 *e, Pk
             quad[1].y += cp.y;
             quad[2].y += cp.y;
             quad[3].y += cp.y;
+#ifdef DOTR_C027_NATIVE
+            dotr_practice_c027_glow(quad,m,(const void *)p,&g->dep,1);
+#else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &g->dep) != 0) {
                 func_002075F0(p, g->ot, (u32)g->dep);
             }
+#endif
         }
     }
 }

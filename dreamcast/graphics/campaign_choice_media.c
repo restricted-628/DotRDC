@@ -46,8 +46,14 @@ static int bind_labels(dotr_campaign_choice_media_t *owner) {
                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
         return errno ? -errno : -EIO;
     const pvr_txr_surface_t *const surfaces[] = {&owner->surfaces[0], &owner->surfaces[1], &owner->surfaces[2]};
-    return dotr_campaign_choice_bind(&owner->materials, owner->event, surfaces, owner->font.bank,
-                                     &view, owner->start_bank);
+    int status = dotr_campaign_choice_bind(&owner->materials, owner->event, surfaces, owner->font.bank,
+                                            &view, owner->start_bank);
+    if(status < 0) return status;
+    if(pvr_txr_surface_bind(&view, labels + MAPLE_STRIP_OFFSET, 4096, 64, 32,
+                            PVR_TXR_SURFACE_ARGB4444, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return errno ? -errno : -EIO;
+    dotr_campaign_label_bind(&owner->materials.buttons, &view, 0);
+    return 0;
 }
 
 static int load(dotr_campaign_choice_media_t *owner) {

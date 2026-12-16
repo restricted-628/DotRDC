@@ -1,4 +1,5 @@
 #include "campaign_opening_world.h"
+#include "replay_copy.h"
 
 #include "campaign_cinema_bars.h"
 #include "campaign_choice_media.h"
@@ -61,6 +62,7 @@ typedef struct {
 
 typedef struct {
     dotr_campaign_stone_entry_t stone;
+    dotr_stone_cache_t geometry;
     dotr_duel_window_media_t windows;
     dotr_campaign_window_materials_t window_materials;
     dotr_campaign_name_media_t name;
@@ -236,7 +238,7 @@ static int preserve_scratch_frame(void) {
             span->packets = NULL;
             continue;
         }
-        memcpy(dest, span->packets, span->bytes);
+        dotr_replay_copy(dest, span->packets, span->bytes);
         span->packets = dest;
         dest += span->bytes;
     }
@@ -263,6 +265,7 @@ static int first_capture(opening_frame_t *frame) {
     int status = dotr_campaign_effects_check();
     if(status < 0)
         return status;
+    opening_frame_t *previous = world.scratch_frame;
     status = preserve_scratch_frame();
     if(status < 0)
         return status;
@@ -274,6 +277,7 @@ static int first_capture(opening_frame_t *frame) {
     const size_t cutout_bytes = draw_models ? CUTOUT_BYTES : 0;
     const size_t packet_bytes = opaque_bytes + cutout_bytes + FIELD_BYTES + UI_BYTES;
     if(packet_bytes > world.packet_capacity) {
+        previous = NULL;
         free(world.packet_scratch);
         world.packet_capacity = 0;
         world.packet_scratch = memalign(32, packet_bytes);
@@ -295,9 +299,12 @@ static int first_capture(opening_frame_t *frame) {
     };
     world.scratch_frame = frame;
     status = dotr_campaign_stone_entry_acquire(&world.stone, frame->medium, &frame->assets);
+    if(status || !previous || !draw_models || previous->medium != frame->medium ||
+       previous->assets.stone.models != frame->assets.stone.models)
+        world.geometry.valid = 0;
     if(status == 0 && draw_models) status = model_work(&world, &frame->assets.stone);
     if(status == 0) status = dotr_campaign_opening_capture(&frame->base, frame->assets.stone.models,
-                                                           &world.work, draw_models);
+                                                           &world.work, draw_models, &world.geometry);
     if(status == 0) status = dotr_campaign_opening_effects(&frame->assets,
         frame->base.gs_origin_x, frame->base.gs_origin_y, &frame->base.ordered, &frame->effects);
     if(status == 0) status = dotr_game_opening_after(&frame->after);
@@ -330,7 +337,7 @@ static bool uses_start(const dotr_campaign_opening_after_t *after) {
     if(after->starter_stats.visible)
         return true;
 #endif
-    return after->choice.visible;
+    return after->choice.visible || after->name.visible;
 }
 
 static int finish_capture(opening_frame_t *frame) {
@@ -371,17 +378,23 @@ static int finish_capture(opening_frame_t *frame) {
     }
     uint8_t *packets = (uint8_t *)frame->base.ordered.packets + frame->base.ordered.capacity;
     dotr_field_packet_buffer_t ui = {packets, UI_BYTES, 0};
+    if(uses_start(after) || after->continue_icon.width || after->speakers[0].visible || after->speakers[1].visible) {
+        status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
+        if(status < 0) return status;
+    }
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     status = dotr_campaign_departure_panels_append(&world.departure_panels, frame->medium, after, &ui);
 #endif
     if(status == 0 && after->name.visible) {
         status = dotr_campaign_name_media_acquire(&world.name, frame->medium, &frame->name);
-        if(status == 0)
-            status = dotr_campaign_name_append(&world.window_materials, &world.name.font_header,
+        if(status == 0) {
+            dotr_campaign_window_materials_t panel = world.window_materials;
+            panel.buttons = &frame->choices->buttons;
+            panel.start = &frame->choices->start;
+            status = dotr_campaign_name_append(&panel, &world.name.font_header,
                                                 &world.name.tile_header, &after->name, &ui);
+        }
     }
-    if(status == 0 && (uses_start(after) || after->speakers[0].visible || after->speakers[1].visible))
-        status = dotr_campaign_choice_media_acquire(&world.choice, frame->medium, &frame->choices, &frame->choice);
     if(status == 0 && after->choice.visible) {
         const dotr_campaign_choice_materials_t *choices = frame->choices;
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
@@ -410,11 +423,8 @@ static int finish_capture(opening_frame_t *frame) {
         status = dotr_campaign_dialogue_append(&world.dialogue, frame->dialogue, &after->dialogue, &ui);
     if(status == 0 && (after->speakers[0].visible || after->speakers[1].visible))
         status = dotr_campaign_speaker_append(&world.window_materials, world.choice.speakers, after->speakers, &ui);
-    if(status == 0 && after->continue_icon.width) {
-        unsigned previous = 0;
-        status = dotr_duel_window_icon_append(&world.window_materials.icons, &after->continue_icon,
-                                               ui.packets, ui.capacity, &ui.bytes, &previous);
-    }
+    if(status == 0 && after->continue_icon.width)
+        status = dotr_campaign_prompt_append(frame->choices, &after->continue_icon, &ui);
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
     if(status == 0 && frame->starter.count)
         status = dotr_campaign_starter_append(&frame->starter, world.starter.bindings, &ui);

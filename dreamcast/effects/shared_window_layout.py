@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-WINDOW = 56 * 1024
+WINDOW = 20 * 1024
 
 
 def validate(project):
@@ -18,10 +18,11 @@ def validate(project):
         raise ValueError("the shared overlay route must reserve exactly one slot")
     slot = slots[0]
     base = slot["base"]
-    if (slot != dict(name="effect_exec", profile="p1", base=base, bytes=WINDOW)
+    if (WINDOW <= 0 or WINDOW % 32 or
+            slot != dict(name="effect_exec", profile="p1", base=base, bytes=WINDOW)
             or type(base) is not int or base & 0xfff
             or not 0x8c010000 <= base <= 0x8cff0000 - WINDOW):
-        raise ValueError("expected one aligned 56 KiB effect_exec P1 slot")
+        raise ValueError(f"expected one aligned {WINDOW}-byte effect_exec P1 slot")
     members = project["members"]
     names = {m["name"] for m in members}
     if (len(names) != len(members) or not all(re.fullmatch(r"[cbm]\d{3}", n) for n in names)
@@ -29,6 +30,9 @@ def validate(project):
         raise ValueError("expected the complete B/C/M package catalogue")
     for m in members:
         mi = m["identity"]
+        extent = m["used_extent_bytes"]
+        if type(extent) is not int or not 0 < extent <= WINDOW:
+            raise ValueError(f"{m['name']}: loaded extent {extent} outside {WINDOW}-byte window")
         if (m["slot"] != slot["name"] or mi["abi_profile"] != 1
                 or mi["execution_base"] != base or mi["slot_bytes"] != WINDOW
                 or not 64 <= mi["package_bytes"] <= 64 * 1024

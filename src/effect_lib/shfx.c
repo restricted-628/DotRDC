@@ -590,6 +590,10 @@ s32 ShFx_Spline(void *effect) {
         s->out[i].x = sample_00102550(s->count, t, s->x, mx, u);
         s->out[i].y = sample_00102550(s->count, t, s->y, my, u);
         s->out[i].z = sample_00102550(s->count, t, s->z, mz, u);
+#ifdef DOTR_DREAMCAST
+        /* Consumers copy whole positions, including the homogeneous lane. */
+        s->out[i].w = 1.0f;
+#endif
         u += step;
     }
     return 1;
@@ -642,6 +646,12 @@ void ShFx_Vib2P(void *effect) {
     temp_s0 += 3;
     *(Vec3_00102A50 *) temp_v0 = *(Vec3_00102A50 *) &arg->endX;
     temp_s2 = func_001A22C0(200.0f * temp_f4) >> 1;
+#ifdef DOTR_DREAMCAST
+    /* Coincident anchors still consume three random draws per joint,
+     * but a sub-unit spread must not perform integer remainder by zero. */
+    if (temp_f12 > -1.0f && temp_f12 < 1.0f)
+        temp_f12 = 1.0f;
+#endif
     for (; i < arg->count;) {
         temp_s6 = func_0019A5C8() >> 4;
         temp_s0[0] = arg->startX + (steps[0] * (f32) i) + ((f32) ((temp_s6 % func_001A22C0(temp_f12)) - temp_s2) / 100.0f);

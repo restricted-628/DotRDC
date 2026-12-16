@@ -15,7 +15,7 @@ typedef struct {
     dotr_practice_frame_sources_t sources;
     dotr_practice_frame_buffers_t buffers[DOTR_PRACTICE_WORLD_BANKS];
     const dotr_duel_card_skin_view_t *backs;
-    dotr_practice_world_frame_t *pending;
+    dotr_practice_world_frame_t *pending, *scratch_frame;
     unsigned live;
     void *published[DOTR_PRACTICE_WORLD_BANKS];
     int (*finish_close)(void);
@@ -37,8 +37,8 @@ int dotr_practice_world_arm(dotr_practice_world_t *owner, const dotr_practice_fr
                             const dotr_practice_frame_buffers_t buffers[DOTR_PRACTICE_WORLD_BANKS],
                             const dotr_duel_card_skin_view_t backs[2]);
 
-/* Record and finish offscreen work in one scratch arena. Each bank owns
- * only the packet bytes actually emitted when its capture is published. */
+/* The newest bank borrows the scratch arena until its next write. Older
+ * banks own only the packet bytes still needed for replay. */
 int dotr_practice_world_arm_shared(dotr_practice_world_t *owner,
                                    const dotr_practice_frame_sources_t *sources,
                                    const dotr_practice_frame_buffers_t *scratch);

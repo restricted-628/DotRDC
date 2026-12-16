@@ -1,4 +1,5 @@
 #include "practice_c604_numeral.h"
+#include "effect_packet_move.h"
 #include "dreamcast/c604_card.h"
 #include "dreamcast/c604_spark.h"
 #include "duel_fx_ranges.h"
@@ -289,7 +290,7 @@ int dotr_practice_c604_numeral_finish(dotr_practice_c604_numeral_t *capture, int
     if(glow) {
         /* Zero-key replay reverses the geometry runs and draws digits last. */
         prepend_glow_header(capture);
-        memmove(next, capture->quad_next, glow);
+        dotr_packet_move(next, capture->quad_next, glow);
         next += glow;
         span->bytes += glow;
     }

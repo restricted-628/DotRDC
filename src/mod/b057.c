@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+#include "dreamcast/battle_fountain.h"
+#else
 #if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
 #include "dreamcast/effect_billboard.h"
 #endif
@@ -51,6 +54,8 @@ static void func_01E00080_b057(Vtx_b000_01E00100 *v, Src_b000_01E00100 *s) {
     v[3].c.q = 1.0f;
 }
 
+#endif
+
 /* OVL_WARM: compile warm (DK_WARM=1, after a runtime-helper call as in the original many-files-per-run build).
    Its float -> int casts are MWCC runtime calls: fptosi = 0x001A22C0, fptoui = 0x001A23B0 (link names). */
 
@@ -102,6 +107,7 @@ static s32 func_01E00120_b057(Obj_b015_01E01620 *obj, s32 life, f32 y) {
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
    line quad from its position back along its direction (or straight down), texture-animated */
 
@@ -298,7 +304,11 @@ static s32 func_01E002E0_b057(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
         }
         if (func_00104520(e->flags, 3) == 0) {
             e->parts[i].age++;
+#ifdef DOTR_DREAMCAST_MODULE
+            if (dotr_line_cell_due(e->parts[i].age, e->rate)) {
+#else
             if (e->parts[i].age % e->rate == 0) {
+#endif
                 e->parts[i].frame++;
                 if (e->nframes == e->parts[i].frame) {
                     e->parts[i].frame = 0;
@@ -541,6 +551,8 @@ static s32 func_01E01040_b057(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
     return 0;
 }
 
+#endif
+
 /* shape b057:01E01BD0 (b057), 532 insns, 1 copy (-O2,p): b057 scene manager: setup (a 256-point line-particle emitter
    scattered on a ring, a 16-point sprite emitter jittered around its centre), then the joints at frame 0x14, random
    colour flashes, the particles risen by 4 and respawned above 200, the sprites drawn from frame 0x14 at scale 1.01
@@ -639,17 +651,25 @@ static s32 func_01E01BD0_b057(s32 arg0, s32 code) {
     extern f32 func_0020B550(s32);
     extern s32 func_0019A5C8(void);
     DOTR_PS2_IMPORT(extern s32 b057_01E002E0();)
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     extern s32 func_01E01040_b057();
+#endif
     Scene_b057_01E01BD0 *g = (Scene_b057_01E01BD0 *)arg0;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     s32 ot;
     Vec4f sc;
+#endif
     Vec4f t[2];
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     s32 tex[4];
+#endif
     s32 i;
     s32 a;
     f32 r;
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1360);
         func_00103890(g);
@@ -663,8 +683,10 @@ static s32 func_01E01BD0_b057(s32 arg0, s32 code) {
         g->col[0] = 0x80;
         g->col[1] = 0x80;
         g->col[2] = 0x80;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         func_00103260(tex, 0xF);
         g->emit.texture = (void *)tex[0];
+#endif
         g->emit.flags = 0x60000003;
         g->emit.r = 0x80;
         g->emit.g = 0x80;
@@ -693,7 +715,9 @@ static s32 func_01E01BD0_b057(s32 arg0, s32 code) {
             g->emit.parts[i].z = r * func_0020B480(a);
             g->emit.parts[i].x = r * func_0020B550(a);
         }
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         g->emit2.texture = (void *)tex[0];
+#endif
         g->emit2.flags = 0x85;
         g->emit2.cx = 0.0f;
         g->emit2.cy = 0.0f;
@@ -750,7 +774,11 @@ static s32 func_01E01BD0_b057(s32 arg0, s32 code) {
     g->emit.r = func_0019A5C8() % 128;
     g->emit.g = func_0019A5C8() % 0x70;
     g->emit.b = func_0019A5C8() % 0xA0;
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit, (const u8 *)&g->scale + 0x30);
+#else
     b057_01E002E0(ot, &g->emit, &g->scale);
+#endif
     if (g->frame > 0x6D) {
         func_00103470(&g->emit.a, 0, 8);
     }
@@ -768,12 +796,16 @@ static s32 func_01E01BD0_b057(s32 arg0, s32 code) {
         }
     }
     if (g->frame >= 0x14) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_drift(&g->emit2, (const u8 *)g->crd3 + 0x30);
+#else
         sc.x = sc.y = sc.z = 1.01f;
         #ifdef DOTR_DREAMCAST_MODULE
     _Static_assert(__builtin_offsetof(Scene_b057_01E01BD0, emit2) - __builtin_offsetof(Scene_b057_01E01BD0, crd3) >= sizeof(Cam_b001_01E00A30), "camera view");
     _Static_assert(sizeof(g->emit2) >= sizeof(Emit_b001_01E00A30), "emitter prefix");
 #endif
     func_01E01040_b057(ot, (void *)g->crd3, (void *)&g->emit2, DOTR_SLOT_VIEW(Vec_b001_01E00A30, &sc));
+#endif
         func_00103470(&g->emit2.a, 0, 1);
     }
     g->frame++;

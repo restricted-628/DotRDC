@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+#include "dreamcast/c_mesh.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Module-private calls and slot addresses target this overlay's own functions. */
@@ -129,21 +132,48 @@ static void func_01E004D0_b041(Obj_b041_01E004D0 *o, Spr_b041_01E004D0 *s, s32 f
     s16 hw;
     s16 hh;
 
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    ot = NULL;
+#else
     ot = ExGetMyOT();
+#endif
     p = &pkt;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_quad(p);
+#else
     dotr_init_textured_quad(p);
+#endif
     b = flags >> 4;
     if (b == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, DOTR_MESH_DARK);
+#else
         func_002086D0(p, ((u64)0x80 << 32) | 0x42);
+#endif
     } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, dotr_mesh_operation(b));
+#else
         func_002086D0(p, ((u64)b << 2) | (((u64)0x80 << 32) | 0x40));
+#endif
     }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_tint(&(p->v[0].c), s->col);
+    dotr_mesh_tint(&(p->v[1].c), s->col);
+    dotr_mesh_tint(&(p->v[2].c), s->col);
+    dotr_mesh_tint(&(p->v[3].c), s->col);
+#else
     DOTR_WRITE_RGBAQ(p->v[0].c, s->col);
     DOTR_WRITE_RGBAQ(p->v[1].c, s->col);
     DOTR_WRITE_RGBAQ(p->v[2].c, s->col);
     DOTR_WRITE_RGBAQ(p->v[3].c, s->col);
+#endif
     func_00108500(p, o->rect, o->mode);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_surface(p, (unsigned)(o->texture), 1);
+#else
     func_00208700(p, o->texture, 1);
+#endif
     func_00108CE0(quad, 100.0f, 100.0f);
     hw = 320;
     hh = 240;
@@ -163,7 +193,11 @@ static void func_01E004D0_b041(Obj_b041_01E004D0 *o, Spr_b041_01E004D0 *s, s32 f
     p->v[3].p.y = (0x800 + hh) * 16;
     p->v[3].p.z = 0xFFFFFF;
     p->v[3].p.f = 0;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_b_mesh_emit(p, (u32)depth);
+#else
     func_002075F0(p, (s32)ot, (u32)depth);
+#endif
 }
 
 typedef struct Rect_b003_01E00080 {
@@ -273,25 +307,46 @@ static void func_01E00740_b041(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s
     Uv_b016_01E00920 uv;
 
     p = &buf.pk;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_begin(p, DOTR_MESH_SHEET);
+    dotr_mesh_texels(p);
+#else
     p->flags = 0x24;
     p->size = 9;
     p->regs = ((u64)4 << 32) | 0x24242421;
     p->pad4 = 0;
     p->flags |= 0x800;
+#endif
     sel = flags >> 4;
     if (sel == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, DOTR_MESH_DARK);
+#else
         func_002086D0(p, ((u64)0x80 << 32) | 0x42);
+#endif
     } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, dotr_mesh_operation(sel));
+#else
         func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
+#endif
     }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_tint(&uv, &cam->at);
+#else
     func_00107740(&uv, &cam->at);
+#endif
     p->uv = uv;
 #ifdef DOTR_DREAMCAST_MODULE
     func_01E00080_b041((Pk_b034_01E00110 *)p, (Rect_b034_01E00110 *)&obj->rect, 0);
 #else
     func_01E00080_b041((Pk_b003_01E00080 *)p, &obj->rect, 0);
 #endif
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_surface(p, (unsigned)((void *)obj->f88), 1);
+#else
     func_00208700(p, (void *)obj->f88, 1);
+#endif
     func_00205C40(rot);
     rot[1] /= 180;
     rot[1] = -rot[1];
@@ -357,17 +412,35 @@ static void func_01E00740_b041(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s
             view[1][2] = 0.0f;
         }
         if ((flags & 0xF) == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            if (dotr_mesh_project(DOTR_EFFECT_PTR(view), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
+                dotr_b_mesh_emit((void *)p, func_001A23B0(out2[0]));
+#else
             if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
                 func_002075F0((void *)p, obj->f80, func_001A23B0(out2[0]));
+#endif
             }
         } else if ((flags & 0xF) == 1) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            if (dotr_mesh_project(DOTR_EFFECT_PTR(view), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
+#else
             if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
+#endif
                 p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+                dotr_b_mesh_emit((void *)p, 0);
+#else
                 func_002075F0((void *)p, obj->f80, 0);
+#endif
             }
         } else if ((flags & 0xF) == 2) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            if (dotr_mesh_project(DOTR_EFFECT_PTR(view), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
+                dotr_b_mesh_emit((void *)p, -1);
+#else
             if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
                 func_002075F0((void *)p, obj->f80, -1);
+#endif
             }
         }
     }
@@ -446,20 +519,41 @@ static void func_01E00CF0_b041(Obj_b041_01E00CF0 *obj, Cam_b041_01E00CF0 *cam, s
     Pk_b041_01E00CF0 *p = &buf.pk;
 
     sel = (flags >> 4) & 0xF;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_begin(p, DOTR_MESH_SHEET);
+    dotr_mesh_texels(p);
+#else
     p->flags = 0x24;
     p->size = 9;
     p->regs = ((u64)4 << 32) | 0x24242421;
     p->pad4 = 0;
     p->flags |= 0x800;
+#endif
     if (sel == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, DOTR_MESH_DARK);
+#else
         func_002086D0(p, ((u64)0x80 << 32) | 0x42);
+#endif
     } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, dotr_mesh_operation(sel));
+#else
         func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
+#endif
     }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_tint(&uv, &cam->at);
+#else
     func_00107740(&uv, &cam->at);
+#endif
     p->uv = uv;
     func_01E00080_b041((Pk_b034_01E00110 *)p, (Rect_b034_01E00110 *)obj->f94, obj->fBE);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_surface(p, (unsigned)((void *)obj->f88), 1);
+#else
     func_00208700(p, (void *)obj->f88, 1);
+#endif
     s.x = 0.1f;
     a.x = c.x;
     s.y = 0.1f;
@@ -470,15 +564,31 @@ static void func_01E00CF0_b041(Obj_b041_01E00CF0 *obj, Cam_b041_01E00CF0 *cam, s
     func_00108CE0(view, cam->w, cam->h);
     arg[2] = cam->f5A;
     dotr_rotate_rows(view, arg, 2, obj->fD8);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    if (dotr_mesh_project(DOTR_EFFECT_PTR(view), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
+#else
     if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
+#endif
         mode = flags & 0xF;
         if (mode == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            dotr_b_mesh_emit((void *)p, func_001A23B0(out[0]));
+#else
             func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
+#endif
         } else if (mode == 1) {
             p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            dotr_b_mesh_emit((void *)p, 0);
+#else
             func_002075F0((void *)p, obj->f80, 0);
+#endif
         } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            dotr_b_mesh_emit((void *)p, -1);
+#else
             func_002075F0((void *)p, obj->f80, -1);
+#endif
         }
     }
 }
@@ -558,20 +668,41 @@ static void func_01E00FD0_b041(Obj_b041_01E00FD0 *obj, Cam_b041_01E00FD0 *cam, s
     Pk_b041_01E00FD0 *p = &buf.pk;
 
     sel = (flags >> 4) & 0xF;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_begin(p, DOTR_MESH_SHEET);
+    dotr_mesh_texels(p);
+#else
     p->flags = 0x24;
     p->size = 9;
     p->regs = ((u64)4 << 32) | 0x24242421;
     p->pad4 = 0;
     p->flags |= 0x800;
+#endif
     if (sel == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, DOTR_MESH_DARK);
+#else
         func_002086D0(p, ((u64)0x80 << 32) | 0x42);
+#endif
     } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_mesh_blend(p, dotr_mesh_operation(sel));
+#else
         func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
+#endif
     }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_tint(&uv, &cam->at);
+#else
     func_00107740(&uv, &cam->at);
+#endif
     p->uv = uv;
     func_01E00080_b041((Pk_b034_01E00110 *)p, (Rect_b034_01E00110 *)obj->f94, obj->fBE);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_surface(p, (unsigned)((void *)obj->f88), 1);
+#else
     func_00208700(p, (void *)obj->f88, 1);
+#endif
     s.x = 0.1f;
     a.x = c.x;
     s.y = 0.1f;
@@ -582,15 +713,31 @@ static void func_01E00FD0_b041(Obj_b041_01E00FD0 *obj, Cam_b041_01E00FD0 *cam, s
     func_00108CE0(view, cam->fw, cam->fh);
     arg[2] = cam->f5A;
     dotr_rotate_rows(view, arg, 2, obj->fD8);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    if (dotr_mesh_project(DOTR_EFFECT_PTR(view), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
+#else
     if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
+#endif
         mode = flags & 0xF;
         if (mode == 0) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            dotr_b_mesh_emit((void *)p, func_001A23B0(out[0]));
+#else
             func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
+#endif
         } else if (mode == 1) {
             p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            dotr_b_mesh_emit((void *)p, 0);
+#else
             func_002075F0((void *)p, obj->f80, 0);
+#endif
         } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            dotr_b_mesh_emit((void *)p, -1);
+#else
             func_002075F0((void *)p, obj->f80, -1);
+#endif
         }
     }
 }
@@ -1116,10 +1263,14 @@ static s32 func_01E020B0_b041(Ctx_b041_01E020B0 *g, Fx_b041_01E020B0 *o) {
         o->mode = 2;
     }
     z = 0.0f;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_begin(&pk, DOTR_MESH_HISTORY);
+#else
     ((Tex_b041_01E020B0 *)(s32)&pk)->flags = 0x26;
     ((Tex_b041_01E020B0 *)(s32)&pk)->size = 5;
     ((Tex_b041_01E020B0 *)(s32)&pk)->regs = 0x42421;
     ((Tex_b041_01E020B0 *)(s32)&pk)->pad4 = 0;
+#endif
     pk.r = 0x90;
     pk.g = 0x78;
     pk.b = 0x78;
@@ -1137,9 +1288,14 @@ static s32 func_01E020B0_b041(Ctx_b041_01E020B0 *g, Fx_b041_01E020B0 *o) {
     pk.v[0].t = (o->f48 + z) / 512.0f;
     pk.v[1].s = (640.0f + o->f48 - z) / 1024.0f;
     pk.v[1].t = (448.0f + o->f48 - z) / 512.0f;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_blend(&pk, DOTR_MESH_OVER);
+    dotr_b_mesh_emit((void *)&pk, 0);
+#else
     func_002086D0(&pk, ((u64)0x80 << 32) | 0x44);
     func_002087A0(&pk, 1);
     func_002075F0((void *)&pk, (s32)func_00207500(), 0);
+#endif
     if (g->count < 283) {
         if (o->col[3] < 0x50) {
             o->col[3] += 6;
@@ -1265,8 +1421,13 @@ static s32 func_01E022D0_b041(s32 arg0, s32 id) {
     s32 (*fn)();
 
     n = 0;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    g->ot = 0;
+    g->ot80 = 0;
+#else
     g->ot = (s32)func_00207500();
     g->ot80 = (s32)func_00207500();
+#endif
     g->p0 = (void *)func_001F9AD0(0);
     g->p1 = DOTR_VIEW_CP(f32, 0);
     if (id >= 0) {
@@ -1282,10 +1443,18 @@ static s32 func_01E022D0_b041(s32 arg0, s32 id) {
         g->jE = dotr_effect_ref16(func_001F53A0(), 0x27, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
         for (i = 15; i < 16; i++) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            g->tex260[i] = 9u + i;
+#else
             g->tex260[i] = func_00202BF0(4, i);
+#endif
         }
         for (i = 0; i < 3; i++) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            g->tex[i] = 1u + i;
+#else
             g->tex[i] = func_00202BF0(5, i);
+#endif
         }
         func_001F6160(func_001F53A0(), ang);
         g->turn = (s32)(ang[1] / 180.0f);
@@ -1391,7 +1560,11 @@ static s32 func_01E022D0_b041(s32 arg0, s32 id) {
                 v.y = g->p0[1] + 4.0f * (g->p1[1] - g->p0[1]);
                 v.z = g->p0[2] + 4.0f * (g->p1[2] - g->p0[2]);
                 g->hBE = 0;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+                dotr_b_mesh_depth(&v, &g->depth);
+#else
                 func_00205440(&v, NULL, &pk[0x18], &g->depth);
+#endif
                 func_01E004D0_b041((Obj_b041_01E004D0 *)g, (Spr_b041_01E004D0 *)&g->fx[k], 0x21, g->depth);
             }
         }

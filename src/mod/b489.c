@@ -1,6 +1,9 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+#include "dreamcast/battle_fountain.h"
+#endif
 
-#ifdef DOTR_DREAMCAST_MODULE
+#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_BATTLE_NATIVE_FOUNTAIN)
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static s32 func_01E00240_b489(s32 ot, void *raw_e, void *raw_cam);
 #define b489_01E00240 func_01E00240_b489
@@ -57,6 +60,7 @@ static s32 func_01E00080_b489(Obj_b015_01E01620 *obj, s32 life, f32 y) {
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
    line quad from its position back along its direction (or straight down), texture-animated */
 
@@ -258,7 +262,11 @@ static s32 func_01E00240_b489(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
         }
         if (func_00104520(e->flags, 3) == 0) {
             e->parts[i].age++;
+#ifdef DOTR_DREAMCAST_MODULE
+            if (dotr_line_cell_due(e->parts[i].age, e->rate)) {
+#else
             if (e->parts[i].age % e->rate == 0) {
+#endif
                 e->parts[i].frame++;
                 if (e->nframes == e->parts[i].frame) {
                     e->parts[i].frame = 0;
@@ -269,6 +277,7 @@ static s32 func_01E00240_b489(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
     return 0;
 }
 
+#endif
 /* shape b489:01E00FA0 (b489), 378 insns, 1 copy: b489 scene manager: setup (a 256-point line-particle fountain
    scattered on a ring), then the joints and colour flashes between frames 0x5C and 0xEB, the particles drawn, risen
    and respawned above 200 */
@@ -340,14 +349,20 @@ static s32 func_01E00FA0_b489(s32 arg0, s32 code) {
     extern s32 func_0019A5C8(void);
     DOTR_PS2_IMPORT(extern s32 b489_01E00240();)
     Scene_b489_01E00FA0 *g = (Scene_b489_01E00FA0 *)arg0;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     u8 *ot;
+#endif
     Vec4f t[2];
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     s32 tex[4];
+#endif
     s32 i;
     s32 a;
     f32 r;
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
     ot = ExGetMyOT();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1220);
         func_00103890(g);
@@ -363,8 +378,12 @@ static s32 func_01E00FA0_b489(s32 arg0, s32 code) {
         g->col[0] = 0x80;
         g->col[1] = 0x80;
         g->col[2] = 0x80;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         func_00103290(tex, 0);
+#endif
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         g->emit.texture = (void *)tex[0];
+#endif
         g->emit.flags = 0x60000003;
         g->emit.r = 0x80;
         g->emit.g = 0x80;
@@ -416,7 +435,9 @@ static s32 func_01E00FA0_b489(s32 arg0, s32 code) {
     if (g->frame == 0xEC) {
         dotr_model_filter_color(func_001F5380(), 0);
     }
-#ifdef DOTR_DREAMCAST_MODULE
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    dotr_fountain_lines(&g->emit, (const u8 *)&g->scale + 0x30);
+#elif defined(DOTR_DREAMCAST_MODULE)
     b489_01E00240((s32)ot, &g->emit, &g->scale);
 #else
     b489_01E00240(ot, &g->emit, &g->scale);

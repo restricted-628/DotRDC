@@ -79,12 +79,18 @@ int dotr_pilot_matches(unsigned i, unsigned card) {
 int dotr_pilot_is_owned(unsigned i) { return slot(i)->kind != 0; }
 int dotr_pilot_is_closing(unsigned i) { (void)i; return 0; }
 int dotr_pilot_invoke(unsigned i, int32_t flags, int32_t *out) {
-    CHECK(phase == 1 && i == expected_slot);
+    const int gravity = slot(i)->target == DOTR_EFFECT_GRAVITY;
+    if (gravity) {
+        CHECK(!phase && i == expected_slot);
+        ++expected_slot;
+    } else {
+        CHECK(phase == 1 && i == expected_slot);
+    }
     CHECK(flags == (slot(i)->noLoad ? -2 : slot(i)->reload ? -3 : -1));
     CHECK(SzEffect_GetTarget() == 23 && SzEffect_GetFrom() == 39);
     *out = play_result;
     ++invoked;
-    phase = 2;
+    if (!gravity) phase = 2;
     if (added_on_invoke) {
         book(20, added_on_invoke, 1);
         added_on_invoke = 0;
@@ -92,7 +98,8 @@ int dotr_pilot_invoke(unsigned i, int32_t flags, int32_t *out) {
     return play_status;
 }
 int dotr_pilot_close(unsigned i, int completion) {
-    CHECK(i == expected_slot && completion == 1 && !slot(i)->kind);
+    CHECK(i + (slot(i)->target == DOTR_EFFECT_GRAVITY) == expected_slot &&
+          completion == 1 && !slot(i)->kind);
     ++closed;
     return 0;
 }
@@ -317,7 +324,34 @@ int main(void) {
         CHECK(!dotr_practice_effects_draw(&capture) && invoked==prior+1 && slot(5)->time==1);
     }
 #endif
-    CHECK(pushes == pops && !depth && !phase);
+    /* No material or capture callbacks for a full gravity wave. */
+    for (unsigned i=0; i<24; ++i) book(i,572,i<22);
+    unsigned calls=invoked, opened=before, finished=after, released=closed;
+    mode=11;
+    CHECK(dotr_campaign_effects_draw(&capture)==-ENOTSUP);
+    mode=1;
+    book(22,572,1);
+    CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP);
+    book(22,604,2);
+    CHECK(dotr_practice_effects_draw(&capture)==-ENOTSUP);
+    book(22,0,0);
+    stale=21;
+    CHECK(dotr_practice_effects_draw(&capture)==-ESTALE && invoked==calls);
+    stale=24;
+    expected_slot=0;
+    play_result=0;
+    CHECK(!dotr_practice_effects_draw(&capture) && invoked==calls+22);
+    for (unsigned i=0; i<22; ++i) CHECK(slot(i)->time==1);
+    expected_slot=0;
+    play_result=8;
+    CHECK(!dotr_practice_effects_draw(&capture) && closed==released+22);
+    CHECK(invoked==calls+44 && before==opened && after==finished);
+    for (unsigned i=0; i<22; ++i) CHECK(!slot(i)->kind);
+    book(0,572,1);
+    expected_slot=0;
+    play_status=-EIO;
+    CHECK(dotr_practice_effects_draw(&capture)==-EIO && !slot(0)->time);
+    CHECK(before==opened && after==finished && pushes==pops && !depth && !phase);
     done();
     return 0;
 }

@@ -1,4 +1,5 @@
 #include "practice_c612.h"
+#include "effect_packet_move.h"
 #include "duel_fx_ranges.h"
 #include "duel_hit_range.h"
 #include "duel_spark_ranges.h"
@@ -198,7 +199,7 @@ int dotr_practice_c612_finish(dotr_practice_c612_t *out, int invocation) {
     const size_t bytes = out->flames * sizeof(pvr_sprite_txr_t);
     uint8_t *const packets = out->span->packets;
     pvr_sprite_txr_t *const flames = (void *)(packets + out->next);
-    memmove(flames, packets + out->tail, bytes);
+    dotr_packet_move(flames, packets + out->tail, bytes);
     uint8_t *end = packets + out->next + bytes + out->flame_headers;
     /* Expand in place from the end so no unread record can be clobbered.
      * The private low flag bit never reaches the TA. */

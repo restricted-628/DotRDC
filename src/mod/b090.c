@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_ARC
+#include "dreamcast/battle_arc.h"
+#endif
 #include "dreamcast/local_burst.h"
 
 /* OVL_CFLAGS: -O2,p -sdatathreshold 0 -relax_pointers */
@@ -171,6 +174,11 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E00410_b090(void *arg0, s32 ot, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    (void)ot;
+    dotr_arc_smoke(arg0, n);
+    return 1;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_001020B0(void *, s32, u32);
     DOTR_PS2_IMPORT(extern void func_00101D20(void *, void *, void *);)
@@ -294,6 +302,7 @@ static s32 func_01E00410_b090(void *arg0, s32 ot, s32 n) {
         }
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -636,6 +645,14 @@ typedef struct Pk_b091_01E00410 {
 #pragma optimization_level 2
 
 static s32 func_01E015A0_b090(Rib_b091_01E00410 *arg0, s32 id, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern Tbl_b091_01E00410 D_01E06480_b090;
+    extern Uvs_b091_01E00410 D_01E064D0_b090;
+    extern Uvs_b091_01E00410 D_01E064F0_b090;
+    (void)id;
+    dotr_arc_blade(arg0, n, &D_01E06480_b090, &D_01E064D0_b090, &D_01E064F0_b090);
+    return 1;
+#else
     extern s32 func_00101AF0(void *timerIn);
     extern void func_0020EB40(void *out);
     extern void func_00101BA0(void *, void *);
@@ -900,6 +917,7 @@ static s32 func_01E015A0_b090(Rib_b091_01E00410 *arg0, s32 id, s32 n) {
         }
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -980,6 +998,12 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E02820_b090(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern Tex_b035_01E00410 D_01E06510_b090;
+    (void)tex;
+    dotr_arc_ring(obj, n, &D_01E06510_b090);
+    return 1;
+#else
     extern Tex_b035_01E00410 D_01E06510_b090;
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_00101AF0(void *);
@@ -1148,6 +1172,7 @@ static s32 func_01E02820_b090(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
         }
     }
     return 1;
+#endif
 }
 
 #pragma optimization_level reset
@@ -1212,6 +1237,12 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E033A0_b090(void *p, s32 target, s32 count) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern Tex_b213_01E00F90 D_01E06530_b090;
+    (void)target;
+    dotr_arc_core(p, count, &D_01E06530_b090);
+    return 1;
+#else
     extern Tex_b213_01E00F90 D_01E06530_b090;
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_00101AF0(void *);
@@ -1346,6 +1377,7 @@ static s32 func_01E033A0_b090(void *p, s32 target, s32 count) {
         }
     }
     return 1;
+#endif
 }
 
 #pragma optimization_level reset
@@ -1426,6 +1458,11 @@ extern Tex_b532_01E00080 D_01E06550_b090;
 
 /* target aligned: its spill slot, needed for the match */
 static s32 func_01E03DB0_b090(Ray_b532_01E00080 *obj, s32 target MW_ALIGN(8), s32 count) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    (void)target;
+    dotr_arc_needle(obj, count, &D_01E06550_b090);
+    return 1;
+#else
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_00101AF0(void *);
     extern void func_001020B0(void *, s32, u32);
@@ -1605,6 +1642,7 @@ static s32 func_01E03DB0_b090(Ray_b532_01E00080 *obj, s32 target MW_ALIGN(8), s3
         }
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -1685,6 +1723,11 @@ static inline void b010_01E04D20_tag(Pk_b010_01E04D20 *p, s32 size, s32 flags, u
 #pragma optimization_level 2
 
 static s32 func_01E04940_b090(Part_b010_01E04D20 *arg0, s32 id, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    (void)id;
+    dotr_arc_pool(arg0, n);
+    return 1;
+#else
 #ifdef DOTR_BATTLE_NATIVE_POOL
 #include "dreamcast/battle_pool_step.inc"
 #else
@@ -1816,6 +1859,7 @@ static s32 func_01E04940_b090(Part_b010_01E04D20 *arg0, s32 id, s32 n) {
     }
     return 1;
 #endif
+#endif
 }
 #pragma optimization_level reset
 
@@ -1857,7 +1901,14 @@ typedef struct {
 
 #ifdef DOTR_DREAMCAST_MODULE
 #define DOTR_LOCAL_FADE func_01E05360_b090
+#ifdef DOTR_BATTLE_NATIVE_ARC
+static s32 DOTR_LOCAL_FADE(void *work, s32 ot) {
+    (void)ot;
+    return dotr_arc_fade(work);
+}
+#else
 #include "dreamcast/fade_337.inc"
+#endif
 #undef DOTR_LOCAL_FADE
 #else
 static s32 func_01E05360_b090(Obj_b010_01E05740 *o, s32 tex, s32 h, s32 d) {
@@ -2162,7 +2213,11 @@ static s32 func_01E058B0_b090(Scene_b090_01E058B0 *arg0, s32 arg1) {
     s32 i;
     s32 k;
 
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code == -3 || code == -2) {
         return 8;
     }
@@ -2171,10 +2226,12 @@ static s32 func_01E058B0_b090(Scene_b090_01E058B0 *arg0, s32 arg1) {
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         func_001F6160(g->unitA, g->cam);
+#ifndef DOTR_BATTLE_NATIVE_ARC
         func_00202BF0(4, 0xF);
         for (i = 0; i < 2; i++) {
             func_00202BF0(5, i);
         }
+#endif
         g->m[0] = func_001F5560(g->unitA, 0x42, 1);
         g->m[1] = func_001F5560(g->unitA, 0x3A, 0);
         g->m[2] = func_001F5560(g->unitA, 0x4A, 0);

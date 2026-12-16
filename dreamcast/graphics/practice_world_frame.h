@@ -2,6 +2,8 @@
 #define DOTR_PRACTICE_WORLD_FRAME_H
 
 #include "practice_actor_frame.h"
+#include "practice_model_shot.h"
+#include "battle_feedback.h"
 #include "practice_card_frame.h"
 #include "duel_dialog.h"
 #include "practice_hud_frame.h"
@@ -27,7 +29,7 @@ typedef int (*dotr_practice_frame_effects_t)(void *context,
                                           dotr_practice_model_work_t *work,
                                           dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
                                           const uint8_t fog_rgba[4], dotr_duel_effect_cards_t *anchors,
-                                          dotr_duel_effect_palette_t *palette,
+                                          dotr_duel_effect_palette_t *palette, dotr_field_history_t *history,
                                           const dotr_duel_panel_frame_t *media);
 
 typedef struct {
@@ -55,12 +57,19 @@ typedef struct {
     const uint32_t *picture_crc;
 } dotr_practice_frame_sources_t;
 
+/* A body can take an ordinary shot and a post-processed shot of the
+ * same actor plus a separate target shot during the same update. */
+enum { DOTR_WORLD_SHOTS = 3 };
 typedef struct {
     dotr_practice_stage_frame_t stage;
     struct dotr_battle_world *battle;
     dotr_practice_hud_frame_t hud;
     dotr_duel_effect_palette_t effect_palette;
     dotr_practice_actor_frame_t actors;
+    dotr_practice_model_shot_t shot;
+    dotr_practice_model_shot_t extra[DOTR_WORLD_SHOTS-1];
+    dotr_practice_tint_t matte[DOTR_WORLD_SHOTS];
+    dotr_battle_feedback_t feedback;
     dotr_practice_tint_t actor_tint[DOTR_PRACTICE_ACTOR_TINTS];
     size_t actor_offset;
     unsigned next_actor_tint;

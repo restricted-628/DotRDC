@@ -37,6 +37,7 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     return 1;
 }
 int dotr_campaign_opening_mode_poll(void) { CHECK(!pending); ++polls; return 0; }
+uint64_t dotr_game_elapsed_us(void) { return 0; }
 int dotr_text_retire_opening_pictures(void) {
     ++retries;
     return pending ? -EAGAIN : 0;

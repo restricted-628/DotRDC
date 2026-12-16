@@ -1,5 +1,9 @@
 #include "common.h"
 
+#ifdef DOTR_BATTLE_NATIVE_EMITTER
+#include "dreamcast/battle_emitter.h"
+typedef struct { u8 b, g, r, a; } Src_b000_01E01140;
+#else
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
 typedef struct Src_b000_01E00100 {
@@ -103,6 +107,7 @@ typedef struct {
     Vtx2_b000_01E01140 v[4];
     u8 tail[0x20];
 } Pkt2_b000_01E01140;
+#endif
 
 typedef struct {
     f32 x, y, z;
@@ -144,6 +149,7 @@ typedef struct {
     f32 view[1];
 } Cam_b000_01E01140;
 
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
 #define UV1(k) ((UV_b000_01E01140 *)(s32)&p1.v[k].tc)
 #define UV2(k) ((UV_b000_01E01140 *)(s32)&p2.v[k].tc)
 
@@ -453,6 +459,7 @@ static s32 func_01E00120_b197(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
     return 0;
 }
 
+#endif
 /* shape b197:01E01A10 (b197), 383 insns, 1 copy: b197's scene manager: with a scene id (>= 0) it clears the scene,
    resets its three camera blocks, takes two model handles, sets the 170-frame countdown and frame 1, and sets up two
    rising particle emitters (48 sprites from ctx+0x140, 18 from ctx+0x850: white, 64 x 64 rects, each particle starting
@@ -539,7 +546,9 @@ static s32 func_01E01A10_b197(s32 arg0, s32 id) {
     s32 target;
     s32 i;
 
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
     target = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x9B0);
         func_00103890(&g->cam0);
@@ -550,8 +559,10 @@ static s32 func_01E01A10_b197(s32 arg0, s32 id) {
         g->count = 170;
         g->timer = 1;
         g->id = id;
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
         func_00103290(t, 0);
         g->ea.tex = t[0];
+#endif
         g->ea.flags = 0xF8000003;
         g->ea.col[0] = g->ea.col[1] = g->ea.col[2] = 0x80;
         g->ea.col[3] = 0x80;
@@ -581,7 +592,9 @@ static s32 func_01E01A10_b197(s32 arg0, s32 id) {
             g->pa[i].d = 0;
             g->pa[i].x = g->pa[i].y = g->pa[i].z = 0.0f;
         }
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
         g->eb.tex = t[0];
+#endif
         g->eb.flags = 0x78000003;
         g->eb.col[0] = g->eb.col[1] = g->eb.col[2] = 0x80;
         g->eb.col[3] = 0x80;
@@ -641,7 +654,11 @@ static s32 func_01E01A10_b197(s32 arg0, s32 id) {
     if (g->timer >= 62) {
 #ifdef DOTR_DREAMCAST
         _Static_assert(sizeof(g->cam1) >= 0x30+16*sizeof(f32), "camera matrix span");
+#ifdef DOTR_BATTLE_NATIVE_EMITTER
+        dotr_battle_emitter(&g->ea, (u8 *)&g->cam1 + 0x30, DOTR_EMITTER_RISE);
+#else
         func_01E00120_b197(target, DOTR_SLOT_VIEW(Emit_b000_01E01140,&g->ea), (void *)&g->cam1);
+#endif
 #else
         func_01E00120_b197(target, &g->ea, &g->cam1);
 #endif
@@ -676,7 +693,11 @@ static s32 func_01E01A10_b197(s32 arg0, s32 id) {
     if (g->timer >= 37 && g->timer < 81) {
 #ifdef DOTR_DREAMCAST
         _Static_assert(sizeof(g->cam2) >= 0x30+16*sizeof(f32), "camera matrix span");
+#ifdef DOTR_BATTLE_NATIVE_EMITTER
+        dotr_battle_emitter(&g->eb, (u8 *)&g->cam2 + 0x30, DOTR_EMITTER_HALO);
+#else
         func_01E00120_b197(target, DOTR_SLOT_VIEW(Emit_b000_01E01140,&g->eb), (void *)&g->cam2);
+#endif
 #else
         func_01E00120_b197(target, &g->eb, &g->cam2);
 #endif

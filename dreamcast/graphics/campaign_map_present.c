@@ -1,6 +1,10 @@
 #include "campaign_map_present.h"
+#include "replay_copy.h"
 #include "duel_dialog.h"
 #include "campaign_map_world.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "campaign_map_effects.h"
+#endif
 #include "campaign_cinema_bars.h"
 #include "dreamcast/campaign_continue_prompt.h"
 #include "duel_card_draw_pvr.h"
@@ -35,7 +39,7 @@ typedef struct {
     bool loaded[3];
     bank_t banks[DOTR_MAP_BANKS], *pending;
     int fault;
-    bool closing;
+    bool closing, effects_active;
 } room_t;
 
 static room_t *room;
@@ -166,7 +170,9 @@ static int capture(int mode, const void **out) {
         [DOTR_WORLD_SORTED_WORLD] = &b->map.sorted,
         [DOTR_WORLD_ORDERED_UI] = &b->ui
     };
-    size_t bytes = 0;
+    const dotr_field_packet_buffer_t *fx=&b->map.effects;
+    size_t bytes=fx->bytes;
+    if(bytes>fx->capacity || bytes>MAP_PACKET_BYTES || (bytes&31u)) return -ENOSPC;
     for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
         if(src[i]->bytes > src[i]->capacity || src[i]->bytes > MAP_PACKET_BYTES - bytes)
             return -ENOSPC;
@@ -177,10 +183,12 @@ static int capture(int mode, const void **out) {
     if(bytes && !next) return -ENOMEM;
     b->snapshot = next;
     for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
-        if(!src[i]->bytes) continue;
-        memcpy(next, src[i]->packets, src[i]->bytes);
-        b->spans[i] = (dotr_world_span_t){next, src[i]->bytes};
-        next += src[i]->bytes;
+        size_t suffix=i==DOTR_WORLD_ORDERED_FIELD ? fx->bytes : 0;
+        if(!src[i]->bytes && !suffix) continue;
+        if(src[i]->bytes) dotr_replay_copy(next, src[i]->packets, src[i]->bytes);
+        if(suffix) dotr_replay_copy(next+src[i]->bytes,fx->packets,suffix);
+        b->spans[i] = (dotr_world_span_t){next, src[i]->bytes+suffix};
+        next += src[i]->bytes+suffix;
     }
     b->held = true;
     room->pending = NULL;
@@ -194,7 +202,16 @@ static int submit(const void *handle, const dotr_fade_color_t *fades, size_t cou
     if(!room || !b || !b->held || room->medium != room->host.medium()) return -ESTALE;
     if(room->fault) return room->fault;
     int rc = dotr_campaign_map_activate(&b->map);
-    if(!rc) rc = dotr_map_hud_activate(&b->panel, dotr_native_world_palette_retained());
+    const bool retained = dotr_native_world_palette_retained();
+    if(!rc) rc = dotr_map_hud_activate(&b->panel, retained);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    /* A modal can invalidate the CLUT even on a frame without effects. */
+    if(!retained) room->effects_active = false;
+    if(!rc && b->map.effects.bytes && !room->effects_active) {
+        rc = dotr_map_fx_activate();
+        room->effects_active = !rc;
+    }
+#endif
     if(!rc) rc = room->host.layers.activate(b->sink.index);
     if(rc) return rc;
     if(b->map.scene.has_fog) {

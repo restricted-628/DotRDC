@@ -45,28 +45,31 @@ int dotr_practice_hud_frame_capture(dotr_practice_hud_frame_t *frame,
     frame->panels = panels;
     frame->view = view;
     frame->visible = visible;
+    frame->layers_recorded = false;
     frame->ready = !visible;
     return 0;
 }
 
 int dotr_practice_hud_frame_prepare(dotr_practice_hud_frame_t *frame,
-                                    const pvr_render_ticket_t *preceding) {
-    if(!frame || !frame->media.windows.generation)
+                                    const pvr_render_ticket_t *preceding,
+                                    const uint8_t fog[4], dotr_field_packet_buffer_t *ordered_ui) {
+    if(!frame || !frame->media.windows.generation || !frame->layers_recorded)
         return -EINVAL;
     if(frame->ready)
         return 0;
-    const int status = dotr_practice_preview_render(&frame->preview, &frame->view, preceding);
+    const int status = dotr_practice_preview_insert(&frame->preview, &frame->view, fog,
+                         &frame->media.materials->solid, preceding, ordered_ui, frame->preview_at);
     if(status == 0)
         frame->ready = true;
     return status;
 }
 
-int dotr_practice_hud_frame_append(const dotr_practice_hud_frame_t *frame,
+int dotr_practice_hud_frame_append(dotr_practice_hud_frame_t *frame,
                                    dotr_field_packet_buffer_t *ordered_ui) {
     if(!frame || !frame->media.windows.generation || !ordered_ui)
         return -EINVAL;
-    if(!frame->ready)
-        return -EAGAIN;
+    if(frame->layers_recorded)
+        return -EBUSY;
     if(!frame->visible)
         return 0;
     size_t used = ordered_ui->bytes;
@@ -74,9 +77,8 @@ int dotr_practice_hud_frame_append(const dotr_practice_hud_frame_t *frame,
                                          ordered_ui->packets, ordered_ui->capacity, &used);
     if(status < 0)
         return status;
-    status = dotr_practice_preview_append(&frame->preview, &frame->view,
-                                           ordered_ui->packets, ordered_ui->capacity, &used);
-    if(!status && frame->media.materials->banner_font_bound) {
+    frame->preview_at = used;
+    if(frame->media.materials->banner_font_bound) {
         status = dotr_duel_banners_append(frame->media.materials, &frame->panels.detail,
                                           ordered_ui->packets, ordered_ui->capacity, &used);
         if(!status)

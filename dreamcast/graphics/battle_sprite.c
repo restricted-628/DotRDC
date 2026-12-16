@@ -15,7 +15,7 @@ int dotr_battle_sprite_project(const dotr_battle_sprite_t *s, const float matrix
     };
     float x=s->width, y=s->height;
     _Alignas(16) float p[4][4]={{-x,y,0,1},{x,y,0,1},{-x,-y,0,1},{x,-y,0,1}};
-    dotr_geom_transform_batch(p,matrix,p,4);
+    dotr_geom_transform_points(p,matrix,p,4);
     dotr_battle_sprite_quad_t q;
     float sum=0;
     for(unsigned j=0;j<4;++j) {

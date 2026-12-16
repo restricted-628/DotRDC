@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
 #endif
@@ -238,10 +241,7 @@ static s32 func_01E00460_c604(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         dotr_practice_c604_glow(DOTR_C604_QUAD_RADIAL0, NULL);
         return 0;
     }
-    /* Keep the authored state advance. The scratch UV words are private. */
-    Pk_b013_01E004E0 uv_scratch = {0};
-    func_00104DC0(&uv_scratch, m);
-    if (m->x != 176 || (m->y != 32 && m->y != 64)) {
+    if (!dotr_effect_step_cell(m) || m->x != 176 || (m->y != 32 && m->y != 64)) {
         dotr_practice_c604_glow(DOTR_C604_QUAD_RADIAL0, NULL);
         return 0;
     }
@@ -1830,7 +1830,14 @@ static s32 func_01E037D0_c604(s32 arg0, s32 code) {
     f32 h;
     f32 y;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_CARDS) && \
+    defined(DOTR_C604_NATIVE_SPARKS) && \
+    defined(DOTR_C604_NATIVE_GLOW) && \
+    defined(DOTR_C604_NATIVE_NUMERAL)
+    ot = 0; /* Native sinks own the ordered span. */
+#else
     ot = (s32)func_00207500();
+#endif
     idA = func_001F53A0();
     idB = func_001F5380();
     a = (Src_c604_01E037D0 *)func_001F5B30(idA);

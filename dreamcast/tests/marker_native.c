@@ -9,6 +9,12 @@ static unsigned checks, errors, tick;
 #define CHECK(e) do { ++checks; if (!(e)) ++errors; } while (0)
 Tri_c606_01E00080 D_01E00380_c606, D_01E00380_c607, D_01E00380_c608;
 static dotr_marker_state *current;
+Tri_c606_01E00080 D_01E00300_m000;
+int dotr_play_m000(void *,int);
+static int camera, ready;
+static unsigned char opacity;
+int SzEffect_IsModelStandby(void) { return ready; }
+void SzEffect_GetModelRgba(unsigned char *color) { color[3]=opacity; }
 static _Alignas(32) unsigned char buffer[32+32+6*32];
 static pvr_poly_hdr_t hdr;
 static dotr_practice_marker_t capture;
@@ -16,7 +22,7 @@ static dotr_field_packet_buffer_t span;
 static void identity(float *m) {
     memset(m,0,16*sizeof(float)); m[0]=m[5]=m[10]=m[15]=1;
 }
-void SzEffect_GetPos(int i, void *p) { CHECK(!i); memset(p,0,16); }
+void SzEffect_GetPos(int i, void *p) { CHECK(i==camera); memset(p,0,16); }
 void RhView_GetWorldScreenMatrix(void *m) { identity(m); }
 void RhGeom_GetScaleRotXYZTransMatrix(void *m,void *scale,void *angles,void *pos) {
     CHECK(!scale && angles==current && pos && current->w4==0x800*(int)tick);
@@ -44,7 +50,7 @@ static void run(int (*step)(dotr_marker_state *,int), Tri_c606_01E00080 *tri, un
         unsigned mask=tick%8;
         for(unsigned j=0;j<6;++j) {
             float w=depths[j/3];
-            tri->v[j]=(dotr_marker_point_t){(40+id+j+0.09375f)*w,(80+j)*w,w,0};
+            tri->v[j]=(dotr_marker_point_t){(40+id+j+0.09375f)*w,(80+j+(j%3==1))*w,w,0};
         }
         if(mask & 1) tri->v[tick%3].x=-100;
         if(mask & 2) tri->v[3+tick%3].y=-100;
@@ -61,7 +67,7 @@ static void run(int (*step)(dotr_marker_state *,int), Tri_c606_01E00080 *tri, un
         const pvr_vertex_t *v=(void *)(buffer+64);
         for(unsigned i=0;i<n;++i) for(unsigned j=0;j<3;++j,++v) {
             unsigned k=order[i]*3+j;
-            CHECK(v->x==37+id+k+0.0625f && v->y==75+k && v->z==1.0f/depths[order[i]]);
+            CHECK(v->x==37+id+k+0.0625f && v->y==75+k+(j==1) && v->z==1.0f/depths[order[i]]);
             CHECK(v->flags==(j==2?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX));
             CHECK(v->argb==(j==0?0xff802020u:j==1?0xff208020u:0xff202080u));
         }
@@ -75,6 +81,11 @@ int main(void) {
     float m[16]; identity(m);
     dotr_marker_point_t p[6];
     for(unsigned j=0;j<6;++j) p[j]=(dotr_marker_point_t){8,8,8,1};
+    begin(sizeof(buffer));
+    dotr_practice_marker_triangles(p,m);
+    CHECK(!dotr_practice_marker_finish(&capture,0) && span.bytes==32);
+    p[1].x+=0.0625f; p[2].y+=0.0625f;
+    p[4].y+=0.0625f; p[5].x+=0.0625f;
     begin(sizeof(buffer)-1);
     CHECK(dotr_practice_marker_begin(&capture,&span,&hdr,0,0)==-EBUSY);
     dotr_practice_marker_triangles(p,m);
@@ -83,5 +94,30 @@ int main(void) {
     CHECK(dotr_practice_marker_finish(&capture,-EIO)==-EIO && span.bytes==32);
     CHECK(dotr_practice_marker_finish(&capture,0)==-ESTALE);
     for(unsigned i=0;i<32;++i) CHECK(buffer[i]==0xa5);
+    camera=1;
+    dotr_marker_state s={1,2,3,4,5}; current=&s;
+    begin(sizeof(buffer));
+    CHECK(!dotr_play_m000(&s,0) && !(s.w0|s.w4|s.w8|s.wC) && s.timer==5);
+    CHECK(!dotr_play_m000(&s,-1) && !s.w4 && !capture.invoked);
+    CHECK(!dotr_practice_marker_finish(&capture,0) && span.bytes==32);
+    ready=1;
+    for(unsigned j=0;j<6;++j) {
+        p[j].z=1;
+        D_01E00300_m000.v[j]=p[j];
+    }
+    /* Both windings, exactly 1/256 pixel squared of doubled area. */
+    const unsigned alphas[]={0,1,100,127,128,255};
+    for(tick=1;tick<=sizeof alphas/sizeof *alphas;++tick) {
+        opacity=alphas[tick-1];
+        begin(sizeof(buffer));
+        CHECK(!dotr_play_m000(&s,-1) && capture.invoked);
+        CHECK(!dotr_practice_marker_finish(&capture,0) && span.bytes==sizeof(buffer));
+        const pvr_vertex_t *v=(void *)(buffer+64);
+        for(unsigned j=0;j<6;++j) {
+            const dotr_marker_point_t *src=&p[(j+3)%6];
+            CHECK(v[j].x==src->x-3 && v[j].y==src->y-5);
+            CHECK((v[j].argb>>24)==(opacity>=128?255:2*opacity));
+        }
+    }
     dotr_marker_result(); return errors!=0;
 }

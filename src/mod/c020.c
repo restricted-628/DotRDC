@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C020_NATIVE
+#include "dreamcast/weather_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -237,12 +240,18 @@ static s32 func_01E003C0_c020(s32 arg0, s32 code) {
     extern f32 func_001A6898(f32);
     DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
     s32 n;
+#ifdef DOTR_C020_NATIVE
+    void *pkt = NULL;
+#else
     u8 pkt[0x90];
+#endif
     s32 i;
     f32 t;
 
     n = 0;
+#ifndef DOTR_C020_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x3460);
         for (i = 0; i < 91; i++) {
@@ -493,6 +502,31 @@ typedef struct {
     u8 a1;
 } Line_c020_01E00A80;
 
+#ifdef DOTR_C020_NATIVE
+static void func_01E00A80_c020(void *ctx, void *item, void *unused, s32 draw) {
+    Obj_c020_01E00A80 *g = ctx;
+    Line_c020_01E00A80 *o = item;
+    (void)unused;
+    if (!draw) {
+        g->rgb[0] = 255;
+        g->rgb[1] = g->mode ? 128 : 255;
+        g->rgb[2] = g->mode ? 0 : 255;
+        return;
+    }
+    dotr_weather_tint_t tint = {g->rgb[0],g->rgb[1],g->rgb[2],o->a0,o->a1};
+    int count = o->h26 < 20 ? 1 : o->h26 < 40 ? 2 : 3;
+    for (int i = 0; i < count; ++i) {
+        dotr_weather_point_t a = {o->pos.x,o->pos.y,o->pos.z,1};
+        if (i) {
+            a.x += o->dx[i-1];
+            a.z += o->dz[i-1];
+        }
+        int step = i ? 3 : count;
+        dotr_weather_point_t line[2] = {a,{a.x+o->h20*step,a.y+o->h26,a.z+o->h24*step,1}};
+        dotr_practice_c020_drop(line,&tint);
+    }
+}
+#else
 #ifdef DOTR_DREAMCAST_MODULE
 #ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00A80_c020(void *raw_raw_o, void *raw_raw_an, void *raw_raw_p, s32 draw) {
@@ -571,6 +605,7 @@ static void func_01E00A80_c020(Obj_c020_01E00A80 *o, Line_c020_01E00A80 *an, Pkt
         }
     }
 }
+#endif
 
 /* OVL_WARM */
 
@@ -629,6 +664,28 @@ typedef struct {
     f32 s[10];
 } Scene_c020_01E00E50;
 
+#ifdef DOTR_C020_NATIVE
+static void func_01E00E50_c020(void *ctx, void *item, void *unused, s32 mode) {
+    Scene_c020_01E00E50 *g = ctx;
+    Fx_c020_01E00E50 *o = item;
+    (void)unused;
+    if (!mode) {
+        g->b3194[0] = 255;
+        g->b3194[1] = g->h320E ? 128 : 255;
+        g->b3194[2] = g->h320E ? 0 : 255;
+        return;
+    }
+    dotr_weather_tint_t tint = {g->b3194[0],g->b3194[1],g->b3194[2],o->b28,o->b2A};
+    dotr_weather_point_t pairs[20];
+    for (int i = 0; i < 10; ++i) {
+        float x = i<9 ? g->s[i] : dotr_table_angle16(g->b3250,360,1);
+        float z = i<9 ? g->c[i] : dotr_table_angle16(g->b3250,360,0);
+        pairs[2*i] = (dotr_weather_point_t){o->x+x*o->h32,o->h30,o->z+z*o->h32,1};
+        pairs[2*i+1] = (dotr_weather_point_t){o->x+x*o->h34,0,o->z+z*o->h34,1};
+    }
+    dotr_practice_c020_wave(pairs,&tint);
+}
+#else
 #ifdef DOTR_DREAMCAST_MODULE
 #ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00E50_c020(void *raw_raw_g, void *raw_raw_o, void *raw_raw_p, s32 mode) {
@@ -710,3 +767,4 @@ static void func_01E00E50_c020(Scene_c020_01E00E50 *g, Fx_c020_01E00E50 *o, Pkt_
         }
     }
 }
+#endif

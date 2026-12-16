@@ -74,7 +74,18 @@ typedef struct {
 } dotr_world_span_t;
 
 typedef struct {
+    /* Previous displayed image inserted between effects and field cards.
+     * Zero level disables it; offset zero is a valid insertion point. */
+    size_t offset;
+    unsigned level;
+    /* Optional tinted feedback, in pixels of the prior 640x448 viewport. */
+    uint32_t argb;
+    float rect[4];
+} dotr_field_history_t;
+
+typedef struct {
     dotr_world_span_t opaque, cutout;
+    dotr_field_history_t history;
 } dotr_world_base_t;
 
 /* Submit a captured frame prepared for the tile-major profile. The owner

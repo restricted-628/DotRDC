@@ -159,8 +159,8 @@ static int render(dotr_sea_pass_t *pass) {
         pvr_fog_vertex_color(f->fog_rgba[0]/255.f, f->fog_rgba[1]/255.f, f->fog_rgba[2]/255.f);
     const pvr_background_plane_t bg = {
         .depth = 0x1p-26f,
-        .vertices = {{0,0,0x1p-26f,0xff397baau}, {2*WIDTH,0,0x1p-26f,0xff397baau},
-                     {0,2*HEIGHT,0x1p-26f,0xff397baau}},
+        .vertices = {{0,0,0x1p-26f,0x00397baau}, {2*WIDTH,0,0x1p-26f,0x00397baau},
+                     {0,2*HEIGHT,0x1p-26f,0x00397baau}},
     };
     if(pvr_scene_set_background_plane(&bg) < 0) rc = device_error();
     if(!rc) rc = submit(PVR_LIST_OP_POLY, &f->opaque);

@@ -210,8 +210,8 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                         }
                     }
 #ifndef DOTR_DREAMCAST
-                    /* Only the packet path reads the priority override.
-                     * The retained hand uses each projected corner's 1/W. */
+                    /* The retained hand translates the fixed foreground
+                     * priority at capture instead of overwriting 1/W. */
                     if (actor->flags9F.bit6) {
                         s32 phase;
                         f32 difference = actor->scale - 0.1f;
@@ -269,6 +269,10 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                                                                        &capture->cards[capture->count]);
                         if (status < 0)
                             return status;
+                        /* 0xFFFFFA is the ordinary hand's front layer.
+                         * Keep the travelling cards on the world-depth path. */
+                        if (status && !actor->flags9F.bit6)
+                            capture->cards[capture->count].mode = DOTR_CARD_HAND_FOREGROUND;
                         capture->count += status;
                     }
 #else
@@ -4248,7 +4252,9 @@ int dotr_first_practice_after(dotr_practice_after_t *frame) {
     const u8 *state = duelState.b;
     if(!frame)
         return -EINVAL;
-    const unsigned fade = state[0xD3A];
+    /* The join fade and cards share SzGame_ModeDrawAfter's mode gate.
+     * A previous duel's fade byte is not a global screen overlay. */
+    const unsigned fade = dotr_duel_player_panels_mode_draw() ? state[0xD3A] : 0;
     if(fade > 128)
         return -EBADMSG;
     *frame=(dotr_practice_after_t){.fade=fade};

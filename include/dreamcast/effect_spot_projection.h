@@ -4,6 +4,8 @@
 #ifndef DOTR_EFFECT_SPOT_PROJECTION_H
 #define DOTR_EFFECT_SPOT_PROJECTION_H
 
+#include "dreamcast/effect_project_point.h"
+
 typedef struct {
     u64 xyz;
     f32 depth;
@@ -28,11 +30,11 @@ static inline unsigned dotr_spot_project(dotr_spot_cache_t *cache, int i, int co
         void *right, f32 depth[3]) {
     Vec4f v = {0, 0, z, 1};
     if (!i) {
-        cache->center.valid = !!func_00205440(&v, view, &cache->center.xyz, &cache->center.depth);
+        cache->center.valid = !!dotr_effect_project_point(&v, view, &cache->center.xyz, &cache->center.depth);
         f32 angle = step * i;
         v.x = radius * func_0020B620(angle);
         v.y = radius * func_0020B730(angle);
-        cache->rim.valid = !!func_00205440(&v, view, &cache->rim.xyz, &cache->rim.depth);
+        cache->rim.valid = !!dotr_effect_project_point(&v, view, &cache->rim.xyz, &cache->rim.depth);
     }
     unsigned visible = dotr_spot_store(&cache->center, center, &depth[0]);
     visible |= dotr_spot_store(&cache->rim, left, &depth[1]) << 1;
@@ -44,7 +46,7 @@ static inline unsigned dotr_spot_project(dotr_spot_cache_t *cache, int i, int co
         v.x = radius * func_0020B620(angle);
         v.y = radius * func_0020B730(angle);
     }
-    cache->rim.valid = !!func_00205440(&v, view, &cache->rim.xyz, &cache->rim.depth);
+    cache->rim.valid = !!dotr_effect_project_point(&v, view, &cache->rim.xyz, &cache->rim.depth);
     visible |= dotr_spot_store(&cache->rim, right, &depth[2]) << 2;
     return visible << 20;
 }

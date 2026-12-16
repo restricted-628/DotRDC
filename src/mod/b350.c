@@ -3,7 +3,9 @@
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static s32 func_01E00080_b350(void *raw_trail, s32 n, s32 arg2);
+#ifndef DOTR_BATTLE_NATIVE_JITTER
 static void func_01E005A0_b350(void *raw_o, void *raw_s, s32 mode, void *raw_tbl);
+#endif
 static s32 func_01E00C60_b350(void *raw_g, void *raw_o);
 #define b350_01E00C60 func_01E00C60_b350
 static s32 func_01E00F20_b350(void *raw_g, void *raw_o);
@@ -53,6 +55,9 @@ static s32 func_01E00080_b350(Vec_b004_01E00B40 *trail, s32 n, s32 arg2) {
     return 0;
 }
 
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+#include "dreamcast/battle_jitter.h"
+#else
 /* shape b008:01E00080, 273 insns, 45 copies: the 4-mode version of b003:01E00080 (texture coordinates of a
    sprite quad from a rectangle). Callers rely on it being static in their file. */
 
@@ -259,6 +264,7 @@ static void func_01E005A0_b350(Obj_b008_01E004D0 *o, Spr_b008_01E004D0 *s, s32 m
     }
 }
 
+#endif
 /* shape b350:01E00B20, 78 insns: scene colour (0x80, 0, 0, 0); count 0x37A2 up; between 0x2D and 0xC7 place the scene
    at model point 0x3784 (y + 2) and run b350:01E00C60 and b350:01E00F20 through b350:01E01C70; below 0x14 place it at
    point 0x3786 and run b350:01E011E0 */
@@ -760,8 +766,10 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_JITTER
     g->ot2 = (s32)func_00207500();
     g->ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x3B20);
         DOTR_FILL_SINE_ARRAY(g->cam);
@@ -773,6 +781,7 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
         g->model[2] = dotr_effect_ref16(func_001F53A0(), 0x40, 0);
         g->model[3] = dotr_effect_ref16(func_001F53A0(), 0x47, 0);
         g->model[4] = dotr_effect_ref16(func_001F53A0(), 0x4E, 0);
+#ifndef DOTR_BATTLE_NATIVE_JITTER
         for (i = 10; i < 16; i++) {
             g->tex[i] = func_00202BF0(4, i);
         }
@@ -780,6 +789,7 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
         for (i = 0; i < 2; i++) {
             g->tex5[i] = func_00202BF0(5, i);
         }
+#endif
         for (i = 0; i < 256; i++) {
             g->rnd[i] = func_0019A5C8() % 30 - 15;
         }
@@ -835,10 +845,18 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
         }
     }
     func_001F5F90(func_001F5380(), &v);
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+    const unsigned turns = dotr_row_turns(g->hC0);
+#endif
     for (i = 0; i < 200; i++) {
         if (g->node[i].used != 0) {
             n++;
             if (g->node[i].fn == func_01E00C60_b350) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_oriented_row_node(&g->node[i], g->camD8, g->rnd,
+                    g->node[i].h34, 7, DOTR_JITTER_TURN_ROW, turns);
+#else
                 g->tex88 = g->tex5[0];
                 dotr_rect2_extra_ptr(&r1, 0x14, g->node[i].h34, 0);
                 g->rect = r1;
@@ -846,8 +864,14 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E005A0_b350(g, &g->node[i], 0, g->rnd);
                 g->hB8 = 0;
+#endif
             }
             if (g->node[i].fn == func_01E00F20_b350) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_oriented_row_node(&g->node[i], g->camD8, g->rnd,
+                    g->node[i].h34, 4, DOTR_JITTER_DARK_ROW, turns);
+#else
                 g->tex88 = g->tex5[1];
                 dotr_rect2_extra_ptr(&r2, 0x14, g->node[i].h34, 0);
                 g->rect = r2;
@@ -855,8 +879,14 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E005A0_b350(g, &g->node[i], 0, g->rnd);
                 g->hB8 = 0;
+#endif
             }
             if (g->node[i].fn == func_01E011E0_b350) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_oriented_row_node(&g->node[i], g->camD8, g->rnd2,
+                    g->node[i].h34, 6, DOTR_JITTER_BACK_ROW, turns);
+#else
                 g->tex88 = g->tex5[0];
                 dotr_rect2_extra_ptr(&r3, 0x14, g->node[i].h34, 0);
                 g->rect = r3;
@@ -864,6 +894,7 @@ static s32 func_01E01660_b350(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E005A0_b350(g, &g->node[i], 2, g->rnd2);
                 g->hB8 = 0;
+#endif
             }
         }
     }

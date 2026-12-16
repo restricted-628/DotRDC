@@ -29,7 +29,7 @@ typedef struct {
     dotr_card_text_scene_t scene;
     dotr_card_frame_io_t atlas;
     dotr_card_retained_t *cache[4];
-    pvr_poly_hdr_t fade;
+    _Alignas(32) dotr_screen_fade_t fade;
     uint32_t medium, observed;
     int listener;
     bool scene_open, issuing, submitted;
@@ -111,7 +111,7 @@ static int open_room(void) {
     context.gen.fog_type = PVR_FOG_DISABLE;
     context.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     context.depth.write = PVR_DEPTHWRITE_ENABLE;
-    pvr_poly_compile(&room->fade, &context);
+    dotr_prepare_screen_fade(&room->fade, &context);
     return 0;
 }
 

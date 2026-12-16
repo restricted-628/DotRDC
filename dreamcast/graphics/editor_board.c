@@ -1,4 +1,5 @@
 #include "editor_board.h"
+#include "replay_copy.h"
 #include "dreamcast/practice_model_groups.h"
 #include "dreamcast/viewer_entry.h"
 #include <errno.h>
@@ -69,14 +70,18 @@ int dotr_editor_board_prepare(dotr_editor_board_t *b, dotr_editor_bank_t *f,
         if(!f->stage.generation) {
             dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS];
             size_t offset = 0;
-            for(unsigned i=0; i<DOTR_PRACTICE_STAGE_SPANS; ++i) {
+            /* Same physical order as Practice; submission order is unchanged. */
+            static const unsigned order[] = {DOTR_WORLD_OPAQUE, DOTR_WORLD_SORTED_WORLD,
+                                               DOTR_WORLD_ORDERED_FIELD, DOTR_WORLD_CUTOUT};
+            for(unsigned n=0; n<DOTR_PRACTICE_STAGE_SPANS; ++n) {
+                unsigned i = order[n];
                 if(limits[i] > sizeof(b->packets) - UI - offset) return -ENOSPC;
                 spans[i] = (dotr_field_packet_buffer_t){b->packets+offset, limits[i], 0};
                 offset += limits[i];
             }
-            /* The editor uses marks, not the battle selected-tile tint RTT. */
+            /* The editor uses marks, not the duel's selected-tile color. */
             rc = dotr_practice_stage_frame_capture_base(&f->stage, &f->scene, &view,
-                                                         &b->work, spans, NULL, 0);
+                                                         &b->work, spans);
             if(rc) return rc;
         }
         if(!hud->owner) {
@@ -96,7 +101,7 @@ int dotr_editor_board_prepare(dotr_editor_board_t *b, dotr_editor_bank_t *f,
     }
     pvr_render_ticket_t prior;
     if((rc = dotr_native_world_preceding_ticket(&prior))) return rc;
-    if((rc = dotr_practice_stage_frame_finish(&f->stage, prior.id ? &prior : NULL, f->spans)))
+    if((rc = dotr_practice_stage_frame_finish(&f->stage, f->spans)))
         return rc;
     rc = dotr_practice_preview_render(&f->preview, &f->piece, prior.id ? &prior : NULL);
     f->prepared = !rc;
@@ -124,7 +129,7 @@ int dotr_editor_board_capture(dotr_editor_board_t *b, dotr_editor_bank_t *f,
     for(unsigned i=0; i<DOTR_WORLD_LIST_COUNT; ++i) {
         dotr_world_span_t *span = &f->spans[i];
         if(!span->bytes) continue;
-        memcpy(dst, span->packets, span->bytes);
+        dotr_replay_copy(dst, span->packets, span->bytes);
         span->packets = dst;
         dst += span->bytes;
     }

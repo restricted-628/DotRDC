@@ -16,7 +16,7 @@ extern int32_t SzFile_DoRequestS(void);
 typedef struct {
     dotr_title_media_t media;
     dotr_title_draw_t draw;
-    pvr_poly_hdr_t fade;
+    _Alignas(32) dotr_screen_fade_t fade;
     uint32_t observed, admitted;
     int listener;
     bool open, issuing, submitted, rose_pin;
@@ -56,7 +56,7 @@ static int open_room(void) {
     c.depth.write=PVR_DEPTHWRITE_DISABLE;
     c.blend.src=PVR_BLEND_SRCALPHA;
     c.blend.dst=PVR_BLEND_INVSRCALPHA;
-    pvr_poly_compile(&r->fade,&c);
+    dotr_prepare_screen_fade(&r->fade,&c);
     room=r;
     return 0;
 }

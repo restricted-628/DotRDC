@@ -142,8 +142,9 @@ static int prepare(bool use_atlas,pvr_ptr_t scanout) {
         dotr_loading_draw_init(&r->draw,scanout,source);
         r->bound_atlas=source;
     }
-    if (scanout!=room->scanout) return -EBUSY;
-    if (source!=room->bound_atlas || (source && current!=room->admitted)) {
+    if (room->scanout && scanout!=room->scanout) return -EBUSY;
+    if (scanout!=room->scanout || source!=room->bound_atlas || (source && current!=room->admitted)) {
+        room->scanout=scanout;
         dotr_loading_draw_init(&room->draw,scanout,source);
         room->bound_atlas=source;
     }
@@ -196,9 +197,10 @@ static int issue(const dotr_loading_frame_t *f,bool offscreen,bool copy,pvr_rend
 }
 
 int dotr_loading_room_present(const dotr_loading_frame_t *f,pvr_ptr_t scanout,pvr_render_ticket_t *out) {
-    if (!f || !scanout || !out) return -EINVAL;
+    if (!f || !out) return -EINVAL;
     bool resume=room && room->state==FEEDBACK;
     bool feedback=dotr_loading_has_feedback(f);
+    if (feedback && !scanout) return -EINVAL;
     int rc;
     if (resume) {
         if (room->feedback_frame!=f || room->scanout!=scanout) return -EBUSY;

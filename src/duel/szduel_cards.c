@@ -2248,7 +2248,7 @@ static int capture_view_card(const void *source, const void *node, dotr_duel_car
 }
 
 static int capture_module_card(const void *source, const void *node, dotr_duel_card_draw_t *out,
-                               const dotr_duel_card_material_t *bound) {
+                               const dotr_duel_card_material_t *bound, unsigned depth) {
     if (!node || !out)
         return -EINVAL;
     const Data_001DBC40 *data = node;
@@ -2269,6 +2269,7 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
 
     s32 center_x, center_y;
     RhBase_GetScreenCenter(&center_x, &center_y);
+    const float priority = depth * 0x1p-24f;
     for (int i = 0; i < count; ++i) {
         const DotrCardProjectedNode *v = &vertices[i];
         if (!(v->clip[3] > 0.0f) || !__builtin_isfinite(v->clip[3]) ||
@@ -2282,7 +2283,7 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
         next.corners[i] = (dotr_duel_card_corner_t){
             .x = (u16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
             .y = (u16)(v->xyz >> 16) * (1.0f / 16.0f) - center_y + 240.0f,
-            .reciprocal_w = 1.0f / v->clip[3],
+            .reciprocal_w = depth ? priority : 1.0f / v->clip[3],
             .u = v->u * 512.0f, .v = v->v * 512.0f,
             .argb = a << 24 | r << 16 | g << 8 | b,
         };
@@ -2300,12 +2301,12 @@ int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_
 }
 
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_module_card(source, node, out, NULL);
+    return capture_module_card(source, node, out, NULL, 0);
 }
 
 int dotr_duel_capture_bound_card_draw(const dotr_duel_card_material_t *material, const void *node,
-                                      dotr_duel_card_draw_t *out) {
-    return material ? capture_module_card(NULL, node, out, material) : -EINVAL;
+                                      unsigned depth, dotr_duel_card_draw_t *out) {
+    return material ? capture_module_card(NULL, node, out, material, depth) : -EINVAL;
 }
 
 int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dotr_duel_card_draw_t *out) {

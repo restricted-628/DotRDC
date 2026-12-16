@@ -1,6 +1,9 @@
 /* Effect helpers, part 3 of 4 of one original Konami file: Lk* counters, vectors, coordinates, UV assignment. */
 
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 
 /* Asks for the second effect texture set (category 4) into `out`. */
 s32 LkInitTex2(s32 *out, s32 id) {
@@ -578,6 +581,9 @@ s32 LkGetRandVec(void *out, f32 length) {
 
 /* Moves `pos` a 1/`steps` part of the way to `target` (all the way for 0). */
 #ifdef DOTR_DREAMCAST
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("Os", "fp-contract=off")))
+#endif
 void LkOBJ_TransitVector(void *pos, const void *target, s32 steps) {
     u8 *dst=pos;
     const u8 *src=target;
@@ -908,6 +914,162 @@ typedef struct State_00105260 {
     s16 end;
     s16 rewind;
 } State_00105260;
+
+#ifdef DOTR_DREAMCAST
+/* No UV packet or unused ST lanes. Compute the shared divisor once. */
+static int step_uv(s16 *u, s16 *v, int w, int h, int x, int y, int tw, int th,
+                   unsigned flags, int frame) {
+    if (!(flags & 1) || w <= 0 || h <= 0) return 0;
+    int span = flags & 2 ? tw / w : th / h;
+    if (span <= 0) return 0;
+    int line = frame / span;
+    int cell = frame - line * span;
+    *u = x + w * (flags & 2 ? cell : line);
+    *v = y + h * (flags & 2 ? line : cell);
+    return 1;
+}
+
+int dotr_effect_step_cell(void *animation) {
+    Anim_00104DC0 *a = animation;
+    Cell_00104DC0 *r = &a->r.i;
+    if (!step_uv(&r->u, &r->v, r->w, r->h, r->baseU, r->baseV, r->texW, r->texH,
+                 a->flags, a->frame)) return 0;
+    if (++a->timer > a->delay) {
+        a->timer = 0;
+        if (++a->frame > a->last) {
+            if (a->loop == 999) a->frame = a->last - a->loopLength + 1;
+            else a->loop = 1;
+        }
+    }
+    return 1;
+}
+
+static void c_respawn(State_00105260 *a,Frame_00105260 *f) {
+    int x = a->randomX, y = a->randomY;
+    f->x = a->x;
+    f->y = a->y;
+    if (x) f->x += func_0019A5C8() % (2*x) - x;
+    if (y) f->y += func_0019A5C8() % (2*y) - y;
+    if (y < 0) f->y = a->y + func_0019A5C8() % y;
+}
+
+static int step_particle(void *emitter, unsigned index, unsigned respawn) {
+    State_00105260 *a = emitter;
+    if (index >= 16 || (a->flags & 4) != respawn) return 0;
+    Frame_00105260 *f = &a->frames[index];
+    __typeof__(a->uv.fixed) *r = &a->uv.fixed;
+    if (!step_uv(&r->u, &r->v, r->width, r->height, r->baseU, r->baseV,
+                 r->imageWidth, r->imageHeight, a->flags, f->index)) return 0;
+    if (++f->timer > a->delay) {
+        f->timer = 0;
+        if (++f->index > a->end) {
+            /* Resolve the old cell before respawning. The new position
+             * is visible on this tick, even when the cell rewinds. */
+            if (respawn) c_respawn(a,f);
+            f->index -= a->rewind;
+        }
+    }
+    return 1;
+}
+
+int dotr_effect_step_particle(void *emitter, unsigned index) {
+    return step_particle(emitter, index, 0);
+}
+
+int dotr_effect_step_respawn(void *emitter, unsigned index) {
+    return step_particle(emitter, index, 4);
+}
+#endif
+
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/c_mesh.h"
+
+/* Both fixed and fractional animation tracks resolve before the clock
+ * advances. Two half-cells use the same tick, including on a clipped draw. */
+static void c_uv(void *p,int x,int y,int w,int h,unsigned turn) {
+    static const u8 corners[][4]={
+        {0,1,2,3},{0,2,1,3},{2,0,3,1},{2,3,0,1},
+        {3,2,1,0},{1,3,0,2},{1,0,3,2},{3,1,2,0}
+    };
+    dotr_mesh_texels(p);
+    for(unsigned i=0;i<4;i++) {
+        unsigned edge=corners[turn&7][i];
+        u16 pair[2]={(x+((edge&1)?w:0))*16,(y+((edge&2)?h:0))*16};
+        __builtin_memcpy((u8 *)p+24+i*24,pair,4);
+    }
+}
+
+void dotr_mesh_rect(void *p,const void *rect,unsigned turn) {
+    s16 r[4];
+    __builtin_memcpy(r,rect,sizeof r);
+    c_uv(p,r[0],r[1],r[2],r[3],turn);
+}
+
+static void c_st(void *p,void *state,int frame,unsigned flags) {
+    float r[4];
+    __builtin_memcpy(r,state,sizeof r);
+    int span=(int)(1.f/r[flags&2 ? 2 : 3]);
+    if(span<1) return;
+    int line=frame/span,cell=frame-line*span;
+    r[0]=r[2]*(flags&2 ? cell : line);
+    r[1]=r[3]*(flags&2 ? line : cell);
+    __builtin_memcpy(state,r,8);
+    for(unsigned i=0;i<4;i++) {
+        float uv[2]={r[0]+((i&1)?r[2]:0),r[1]+((i&2)?r[3]:0)};
+        __builtin_memcpy((u8 *)p+24+i*24,uv,8);
+    }
+}
+
+static void c_next_cell(Anim_00104DC0 *a) {
+    if(++a->timer>a->delay) {
+        a->timer=0;
+        if(++a->frame>a->last) {
+            if(a->loop==999) a->frame=a->last-a->loopLength+1;
+            else a->loop=1;
+        }
+    }
+}
+
+void dotr_mesh_cell(void *p,void *state) {
+    Anim_00104DC0 *a=state;
+    if(a->flags&1) {
+        if(dotr_effect_step_cell(a)) dotr_mesh_rect(p,&a->r.i,0);
+    } else {
+        c_st(p,&a->r,a->frame,a->flags);
+        c_next_cell(a);
+    }
+}
+
+void dotr_mesh_half(void *p,void *state,unsigned half) {
+    Anim_00104DC0 *a=state;
+    Cell_00104DC0 *r=&a->r.i;
+    if(!step_uv(&r->u,&r->v,r->w,r->h,r->baseU,r->baseV,r->texW,r->texH,a->flags|1,a->frame)) return;
+    int y=half ? r->h/2-1 : 0;
+    c_uv(p,r->u,r->v+y,r->w-1,(half?r->h:r->h/2)-1-y,0);
+    if(half==1) c_next_cell(a);
+}
+
+void dotr_mesh_particle(void *p,void *state,unsigned index) {
+    State_00105260 *a=state;
+    if(index>=16) return;
+    if(a->flags&1) {
+        if(step_particle(a,index,a->flags&4)) {
+            __typeof__(a->uv.fixed) *r=&a->uv.fixed;
+            c_uv(p,r->u,r->v,r->width-1,r->height-1,0);
+        }
+    } else {
+        Frame_00105260 *f=&a->frames[index];
+        c_st(p,&a->uv,f->index,a->flags);
+        if(++f->timer>a->delay) {
+            f->timer=0;
+            if(++f->index>a->end) {
+                if(a->flags&4) c_respawn(a,f);
+                f->index-=a->rewind;
+            }
+        }
+    }
+}
+#endif
 
 /* Whether a state flag bit is set. */
 static inline s32 flag_00105260(State_00105260 *s, s32 bit) {

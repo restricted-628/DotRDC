@@ -2,6 +2,7 @@
  * Only the drive, surface allocator and header compiler are controlled. */
 #include "campaign_narration.h"
 #include "dreamcast/campaign_window.h"
+#include "dreamcast/campaign_continue_prompt.h"
 #include <errno.h>
 #include <string.h>
 
@@ -113,7 +114,27 @@ static void trim(unsigned width, unsigned height, int u, int v, int du, int dv) 
     }
 }
 __attribute__((noinline)) void panel_result(void) { for(;;) {} }
+uint16_t D_0029ABC0[19] = {2, 4};
+
+static void prompt_clock(void) {
+    dotr_duel_window_icon_t icon;
+    campaignWork.talkSpeaker = 1;
+    campaignWork.talkStep = 4;
+    for(unsigned i = 0; i < 288; ++i) {
+        CHECK(!dotr_campaign_continue_capture(&icon));
+        if(i & 16)
+            CHECK(!icon.width);
+        else
+            CHECK(icon.width == 16 && icon.x == 602 && icon.y == 412);
+    }
+    record[0xc2] = 0x64;
+    CHECK(!dotr_campaign_continue_capture(&icon) && !icon.width && campaignWork.unk53B2 == 32);
+    memset(record, 0, sizeof(record));
+    memset(dotr_campaign_work, 0, sizeof(dotr_campaign_work));
+}
+
 int main(void) {
+    prompt_clock();
     trim(64,23,0,0,1,1);
     trim(64,21,0,23,1,1);
     for(int dy = -1; dy <= 1; dy += 2) {

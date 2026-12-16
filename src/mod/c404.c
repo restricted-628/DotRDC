@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C404_NATIVE
+#include "dreamcast/map_effect_draw.h"
+#endif
 
 /* shape c404:01E00080 (c404), 329 insns, 1 copy: whole-module draw: code >= 0 clears 64 slots of 8 sprite quads; else
    from tick 13 to 67 fills slot t % 64 with 8 random cells and offsets, then draws every live slot growing and fading
@@ -104,13 +107,17 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
     Ctx_c404_01E00080 *g = (Ctx_c404_01E00080 *)arg0;
 
     ret = 0;
+#ifndef DOTR_C404_NATIVE
     ot = ExGetMyOT();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x2420);
         g->t = 0;
+#ifndef DOTR_C404_NATIVE
         g->tex0 = (void *)func_00202BF0(8, 0x18);
         g->tex1 = (void *)func_00202BF0(8, 0x19);
         g->tex2 = (void *)func_00202BF0(8, 0x1A);
+#endif
         g->pos = D_00298BA0[code].pos;
         g->pos.y += 5.0f;
         for (i = 0; i < 64; i++) {
@@ -134,6 +141,7 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
             g->slot[n].pos[i].y *= 0.5f;
         }
     }
+#ifndef DOTR_C404_NATIVE
     ((Spr_c404_01E00080 *)(s32)&pk)->flags = 0x26;
     ((Spr_c404_01E00080 *)(s32)&pk)->size = 5;
     ((Spr_c404_01E00080 *)(s32)&pk)->regs = 0x42421;
@@ -142,6 +150,7 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
     func_002086D0(&pk, func_00208D00(0));
     func_00208700(&pk, g->tex1, 1);
     func_00208CB0(&pk, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -163,13 +172,16 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
 #else
             al = (u32)(128.0f * func_0020B550((g->slot[i].t << 15) >> 6));
 #endif
+#ifndef DOTR_C404_NATIVE
             pk.r = 0x9E;
             pk.g = 0x8A;
             pk.b = 0x50;
             pk.a = al;
             pk.q = 1.0f;
+#endif
             f = func_00100D50(g->slot[i].t, 0x40, 1);
             for (l = 0; l < 8; l++) {
+#ifndef DOTR_C404_NATIVE
                 u = g->slot[i].kind[l] % 4;
                 w = g->slot[i].kind[l] / 4;
                 x = u * 32;
@@ -178,6 +190,7 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
                 ((Uv_c404_01E00080 *)(s32)&pk.uv0)->v = y << 4;
                 ((Uv_c404_01E00080 *)(s32)&pk.uv1)->u = (x + 32) << 4;
                 ((Uv_c404_01E00080 *)(s32)&pk.uv1)->v = (y + 32) << 4;
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
                 sceVu0ScaleVector(&c, &g->slot[i].pos[l], f);
 #else
@@ -186,9 +199,13 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
                 func_00187B00(&c, &c, &g->pos);
                 func_00187B00(&out[0], &v[0], &c);
                 func_00187B00(&out[1], &v[1], (Vec4f *)&c);
+#ifdef DOTR_C404_NATIVE
+                dotr_map_c404_glow(m,out,g->slot[i].kind[l],al);
+#else
                 if (func_00205630(out, D_0030FF00, m, &pk, &depth) == 1) {
                     func_002075F0(&pk, (s32)(ot), 0);
                 }
+#endif
             }
             g->slot[i].t++;
             if (g->slot[i].t > 64) {

@@ -7,6 +7,10 @@
  * The byte buffers need no additional alignment. Zero count touches nothing. */
 void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count);
 
+/* Same 16-byte stride and aliasing rules for positions. Only XYZ is
+ * consumed; add the translation directly instead of scaling it by 1. */
+void dotr_geom_transform_points(void *out, const void *matrix, const void *src, int count);
+
 /* Transform float-aligned vectors through the aligned current matrix.
  * The destination is disjoint from the matrix. Load all lanes of each
  * input before storing, in forward order. Borrow XMTRX for this call. */

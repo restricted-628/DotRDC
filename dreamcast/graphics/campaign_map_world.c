@@ -2,6 +2,9 @@
 #include "campaign_map_fade.h"
 #include "campaign_map_present.h"
 #include "campaign_cloud.h"
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+#include "campaign_map_effects.h"
+#endif
 #include "card_frame.h"
 #include <errno.h>
 
@@ -110,6 +113,9 @@ int dotr_campaign_map_poll(void) {
      * has its real bounds, texture bindings and motion clocks. */
     if(!rc && map.set == 2) rc = dotr_practice_actor_game_poll(map.medium);
     if(!rc) rc = dotr_battle_fields_poll(&fields, map.medium);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    if(!rc) rc = dotr_map_fx_poll();
+#endif
     if(!rc && !map.vmu.vram) rc = dotr_vmu_sprite_load(&map.vmu, &map.vmu_header);
     if(!rc) rc = dotr_battle_fields_publish(&fields, map.medium);
     if(rc && rc != -EAGAIN) map.failure = rc;
@@ -122,6 +128,9 @@ int dotr_campaign_map_close(void) {
     map.closing = true;
     int rc = dotr_battle_fields_close(&fields);
     if(!rc) rc = dotr_practice_actor_game_close();
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    if(!rc) rc = dotr_map_fx_close();
+#endif
     if(!rc) {
         if(map.vmu.vram) pvr_txr_surface_release(&map.vmu);
         map = (typeof(map)){0};
@@ -130,6 +139,22 @@ int dotr_campaign_map_close(void) {
 }
 
 static int after_scene(dotr_campaign_map_frame_t *frame, const dotr_campaign_map_ui_t *ui) {
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    /* Actor capture has finalized these spans. Only ordered can still
+     * grow (tint or crop); borrow the largest other tail for FX. Keep
+     * the tail out of the crop and concatenate it at snapshot time. */
+    const dotr_field_packet_buffer_t *spans[]={&frame->scene.opaque,&frame->sorted,&frame->scene.cutout};
+    for(unsigned i=0;i<3;++i) {
+        const dotr_field_packet_buffer_t *span=spans[i];
+        if(span->bytes>span->capacity) return frame->failure=-ENOSPC;
+        size_t free_bytes=span->capacity-span->bytes;
+        if(!i || free_bytes>frame->effects.capacity)
+            frame->effects=(dotr_field_packet_buffer_t){
+                (uint8_t *)span->packets+span->bytes,free_bytes,0};
+    }
+    int status=dotr_map_fx_capture(&frame->effects,frame->scene.gs_origin_x,frame->scene.gs_origin_y);
+    if(status) return frame->failure=status==-EAGAIN ? -EBUSY : status;
+#endif
     /* Capture the authored cloud tick once, but append after any deferred
      * leader composite so a crop cannot absorb the full-screen curtain. */
     frame->has_cloud = dotr_campaign_map_cloud(&frame->cloud);
@@ -208,7 +233,8 @@ int dotr_campaign_map_finish(dotr_campaign_map_frame_t *frame, const pvr_render_
     }
     if(rc == -EAGAIN) return rc;
     if(!rc && frame->has_cloud)
-        rc = dotr_campaign_cloud_append(&frame->cloud, &frame->scene.ordered);
+        rc = dotr_campaign_cloud_append(&frame->cloud,
+            frame->effects.bytes ? &frame->effects : &frame->scene.ordered);
     if(rc) return frame->failure = rc;
     frame->complete = true;
     return 0;

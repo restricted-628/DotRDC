@@ -4,6 +4,7 @@
 #include "campaign.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_cinema.h"
+#include "dreamcast/campaign_clock.h"
 #include "dreamcast/campaign_speaker.h"
 #include "dreamcast/practice_mode.h"
 #include <errno.h>
@@ -401,6 +402,9 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
     int n;
 
     if (fade == 0) {
+#ifdef DOTR_DREAMCAST
+        for(int left = dotr_campaign_visual_ticks; left && campaignWork.cinemaState == 1; --left)
+#endif
         if (campaignWork.cinemaState == 1 && campaignWork.windowOpen == 0) {
             n = 0;
             if (campaignWork.cinemaMode == 0) {

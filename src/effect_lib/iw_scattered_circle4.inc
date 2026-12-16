@@ -46,6 +46,14 @@ static void IW_SCATTERED_DRAW(void *scene, void *animation, void *packet) {
     IWCirclePacket *p = packet;
     f32 world[16], scale[4] = {1,1,1,0}, pos[4] = {a->x,a->y,a->z,0};
     const f32 outer = a->radius + a->width, inner = a->radius;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_begin(p,DOTR_MESH_LIT);
+    dotr_mesh_blend(p,DOTR_MESH_ADD);
+    dotr_mesh_surface(p,(unsigned)g->texture==23 ? 8 : 7,1);
+    dotr_b_mesh_wrap(p,2);
+    GT4_IN_RGBA(p,a->outer,1);
+    GT4_IN_RGBA(p,a->inner,2);
+#else
     const f32 t0 = (f32)g->v / 256.0f, t1 = (f32)(g->v + g->height) / 256.0f;
 
     p->count = 12;
@@ -56,11 +64,14 @@ static void IW_SCATTERED_DRAW(void *scene, void *animation, void *packet) {
     GT4_IN_RGBA(p, a->outer, 1);
     GT4_IN_RGBA(p, a->inner, 2);
     ExAssignTexture(p, g->texture, 1);
+#endif
     S_I_P_IN(world, scale, a->rotation, pos);
 
     for (int sector = 0; sector < 36; ++sector) {
         Vec4f points[4];
+#ifndef DOTR_BATTLE_NATIVE_SCENE
         f32 depth[4];
+#endif
         for (int end = 0; end < 2; ++end) {
             s16 angle = (s16)(a->angle + 10 * (sector + end));
             f32 x = SIN_COS_INRAD((s32)g->sine, angle, 1);
@@ -68,6 +79,9 @@ static void IW_SCATTERED_DRAW(void *scene, void *animation, void *packet) {
             points[end] = (Vec4f){outer*x, 0, outer*z, 1};
             points[end+2] = (Vec4f){inner*x, 0, inner*z, 1};
         }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_b_mesh_ring(p,points,world,g->v,g->height,g->repeats,0);
+#else
         int i = 0;
         while (i < 4 && Ex3d_RotTransPers(&points[i], world, p->vertex[i].xyz, &depth[i]))
             ++i;
@@ -85,5 +99,6 @@ static void IW_SCATTERED_DRAW(void *scene, void *animation, void *packet) {
         s32 z = func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f);
         for (int repeat = 0; repeat <= g->repeats; ++repeat)
             ExSortPrim(p, g->ot, z);
+#endif
     }
 }

@@ -686,7 +686,7 @@ static inline void restart_001F40D0(s32 model, s32 loop) {
 }
 
 #ifdef DOTR_DCO_STOCK_PILOT
-enum effect_capture_route { CAPTURE_CAMPAIGN, CAPTURE_PRACTICE };
+enum effect_capture_route { CAPTURE_CAMPAIGN, CAPTURE_PRACTICE, CAPTURE_MAP };
 
 struct practice_capture_plan {
     u32 drawable;
@@ -698,11 +698,27 @@ static unsigned capture_selector(const Entry_001F40D0 *entry) {
     return ((unsigned)entry->source << 16) | (unsigned)entry->target;
 }
 
-static unsigned practice_capture_family(unsigned card) {
-    switch (card) {
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
-        case DOTR_EFFECT_B096: return card;
+unsigned dotr_battle_pool_needed(void) {
+    EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
+    const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
+    for (unsigned i = 0; i < 24; ++i) {
+        if (entry[i].kind != 1 || entry[i].source > 1) continue;
+        const unsigned mask = dotr_battle_pool_mask(capture_selector(&entry[i]));
+        if (mask) return mask; /* Only one pool owner passes preflight. */
+    }
+    return 0;
+}
 #endif
+
+static unsigned practice_capture_family(unsigned card) {
+#if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DREAMCAST_PRACTICE_CLASH)
+    if (card == DOTR_EFFECT_GRAVITY) return card;
+#endif
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    if (card == 20 || card == 34 || dotr_battle_pool_mask(card)) return card;
+#endif
+    switch (card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
         case 501: case 502: return card;
 #endif
@@ -773,12 +789,20 @@ static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
     if (entry->kind != 1 && entry->kind != 2)
         return 0;
 #if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DREAMCAST_BATTLE_POOL)
-    if (route == CAPTURE_PRACTICE && entry->source == 1 && entry->target == 96)
-        return dotr_shared_matches(slot, 1, 96) ? 0 : -ESTALE;
+    if (route == CAPTURE_PRACTICE && entry->source == 1 &&
+        dotr_battle_pool_mask(capture_selector(entry)))
+        return dotr_shared_matches(slot, 1, entry->target) ? 0 : -ESTALE;
 #endif
 #if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DREAMCAST_PRACTICE_MARKERS)
     if (route == CAPTURE_PRACTICE && entry->source == 2 && entry->target == 0)
         return dotr_shared_matches(slot, 2, 0) ? 0 : -ESTALE;
+#endif
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    if (route == CAPTURE_MAP) {
+        if (entry->source != 0 || entry->target < 402 || entry->target > 404)
+            return -ENOTSUP;
+        return dotr_pilot_matches(slot, entry->target) ? 0 : -ESTALE;
+    }
 #endif
     const int supported = route == CAPTURE_CAMPAIGN
         ? (entry->target == 400 || entry->target == 401)
@@ -790,7 +814,7 @@ static int check_capture_slot(const Entry_001F40D0 *entry, unsigned slot,
 
 static int check_effect_capture(enum effect_capture_route route, struct practice_capture_plan *plan) {
     EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
-    if (SzGame_GetMode(1) != (route == CAPTURE_CAMPAIGN ? 11 : 1))
+    if (SzGame_GetMode(1) != (route == CAPTURE_PRACTICE ? 1 : 11))
         return -ENOTSUP;
     const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
     unsigned family = 0, members = 0, drawable = 0, motes = 0, breakups = 0;
@@ -809,7 +833,10 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
         family = member;
         if (family == 523 && (entry[i].target == 603 ? ++breakups > 1 : ++motes > 22))
             return -ENOTSUP;
-        const unsigned draw_limit = (family == 612 || family == 500 || family == 523) ? 24u :
+        /* Ta_SetGravityEffect can reserve one move per unit on both sides.
+         * These slots advance through the same pass, but emit no packets. */
+        const unsigned draw_limit = family == DOTR_EFFECT_GRAVITY ? 22u :
+                                    (family == 612 || family == 500 || family == 523) ? 24u :
                                     family == 513 ? 2u : 1u;
         if (++members > (family == 604 ? 24u : draw_limit))
             return -ENOTSUP;
@@ -918,6 +945,7 @@ void SzEffect_Draw(s32 group) {
 #ifdef DOTR_DCO_STOCK_PILOT
         if (dotr_pilot_is_closing(i)) continue;
         const unsigned card = capture_selector(entry);
+        const int record = capture && card != DOTR_EFFECT_GRAVITY;
         if (capture) {
             if (route == CAPTURE_PRACTICE) {
                 const u32 bit = 1u << i;
@@ -930,16 +958,19 @@ void SzEffect_Draw(s32 group) {
                     break;
                 }
             }
-            capture_status = capture->before(capture->context, i, card);
-            if (capture_status)
-                break;
+            if (record) {
+                capture_status = capture->before(capture->context, i, card);
+                if (capture_status)
+                    break;
+            }
         }
         SzEffect_SetTarget(entry->model);
         SzEffect_SetFrom(entry->motion);
         int32_t play_result;
         int status = dotr_pilot_invoke(i, flags, &play_result);
         if (capture) {
-            capture_status = capture->after(capture->context, i, card, status);
+            if (record)
+                capture_status = capture->after(capture->context, i, card, status);
             if (status) {
                 capture_status = status;
                 break;
@@ -1122,6 +1153,12 @@ static int capture_effect_group(enum effect_capture_route route,
     drawing = 0;
     return result;
 }
+
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+int dotr_map_effects_draw(const dotr_campaign_effect_capture_t *capture) {
+    return capture_effect_group(CAPTURE_MAP, capture);
+}
+#endif
 
 int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture) {
     return capture_effect_group(CAPTURE_CAMPAIGN, capture);

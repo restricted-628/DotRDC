@@ -73,6 +73,11 @@ void SzSound_Init(void) {
 int dotr_sound_boot_bank(void) {
 #ifdef DOTR_DC_SFX_BANKS
     extern void thd_sleep(unsigned ms);
+#ifdef DOTR_DC_ADX_BGM
+    /* Native music + banks are required. A failed SD_Init must not
+       look like an intentionally disabled sound driver at Main_Init. */
+    if(!soundState.enabled) return 0;
+#endif
     if(soundState.enabled) {
         if(!dotr_sfx_device_begin_boot()) return 0;
         int status;

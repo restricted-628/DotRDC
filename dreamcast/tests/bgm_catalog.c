@@ -1,6 +1,6 @@
 /* Host: first traversal and actual decoder rewind (or validated footer)
  * for each indexed retail song, against the independent little-endian table. */
-#include <kosdec/acx.h>
+#include "../platform/bgm_member.h"
 #include <kosdec/adx_stream.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,26 +24,25 @@ static int track(FILE *f,unsigned bytes,unsigned id,unsigned frames,unsigned sta
     struct kosdec_acx archive;
     struct kosdec_acx_member m;
     struct kosdec_adx_info info;
-    uint8_t h[64];size_t n;
     unsigned prefix=(-start)%32;
     if(kosdec_acx_open(&archive,input,f,bytes)!=KOSDEC_ACX_OK ||
        kosdec_acx_get(&archive,id/1000,&m)!=KOSDEC_ACX_OK ||
-       kosdec_acx_read(&m,0,h,sizeof h,&n)!=KOSDEC_ACX_OK ||
-       kosdec_adx_probe_header(h,n,&info)!=KOSDEC_ADX_DONE ||
+       dotr_bgm_member_info(&m,&info)<0 ||
        info.channels!=2 || info.sample_rate!=24000 || info.total_frames!=frames+prefix ||
        info.inserted_frames!=prefix || info.loop.present!=(end!=0) ||
        (end && (info.loop.start_frame!=start+prefix || info.loop.end_frame!=end+prefix))) return 0;
     struct kosdec_adx_stream stream;
     kosdec_adx_stream_init(&stream,member,&m,m.bytes,end!=0);
+    if(kosdec_adx_stream_set_initial_trim(&stream,info.inserted_frames)!=KOSDEC_ADX_DONE)
+        return 0;
     int16_t pcm[64]; unsigned got=0;
     for(unsigned calls=0;calls<4*frames+32;calls++) {
-        unsigned capacity=got<prefix ? prefix-got : 32;
-        struct kosdec_adx_stream_result r=kosdec_adx_stream_read(&stream,pcm,capacity);
-        if(stream.wraps) return stream.wraps==1 && end && got==end+prefix &&
+        struct kosdec_adx_stream_result r=kosdec_adx_stream_read(&stream,pcm,32);
+        if(stream.wraps) return stream.wraps==1 && end && got==end &&
                               stream.source_frame==start+prefix+r.frames;
         got+=r.frames;
-        if(r.status==KOSDEC_ADX_DONE) return !end && got==frames+prefix;
-        if(r.status!=KOSDEC_ADX_MORE || got>frames+prefix) return 0;
+        if(r.status==KOSDEC_ADX_DONE) return !end && got==frames;
+        if(r.status!=KOSDEC_ADX_MORE || got>frames) return 0;
     }
     return 0;
 }

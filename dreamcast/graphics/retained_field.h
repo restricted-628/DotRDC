@@ -50,6 +50,13 @@ int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
                                    dotr_field_packet_buffer_t *opaque,
                                    dotr_field_packet_buffer_t *cutout);
 
+/* Board and rotating terrain preview share the authored half-range
+ * texture modulation. Other Compact consumers supply native RGB. */
+int dotr_retained_stage_emit_split(const dotr_retained_field_mesh_t *mesh,
+                                  const dotr_model_vertex_t *vertices, const bool *visible,
+                                  const pvr_poly_hdr_t *const *materials, float viewport_y,
+                                  dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout);
+
 /* Optional half-open strip ranges for independently animated sheets. */
 typedef struct {
     size_t first, end;
@@ -69,6 +76,15 @@ typedef struct {
     const pvr_poly_hdr_t *invert;
     size_t subtract_end;
 } dotr_field_mixed_t;
+
+typedef struct { uint8_t rgba[4], mode; dotr_field_mixed_t mixed; } dotr_field_trail_t;
+
+/* Saved poses use 128 as neutral gain. Modes 2/3 approximate reverse subtraction.
+ * Keep mesh order, including punch-through holes, in one translucent span.
+ * On ENOSPC, required is the visible append size, not the whole mesh. */
+int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, const dotr_field_trail_t *style, dotr_field_packet_buffer_t *ordered, size_t *required);
 
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,

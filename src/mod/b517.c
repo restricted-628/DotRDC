@@ -13,6 +13,9 @@ static s32 func_01E01960_b517(void *, void *);
 #define b517_01E01440 func_01E01440_b517
 #endif
 
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+#include "dreamcast/battle_jitter.h"
+#else
 /* shape b003:01E00080, 552 insns, 183 copies: the module's first function. Texture coordinates of a
    sprite quad from a rectangle, in one of 8 corner orders (flips and quarter turns). Callers in the same
    file rely on it leaving $a0 alone, so it must stay in their file. */
@@ -482,6 +485,8 @@ static void func_01E00E90_b517(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s
     }
 }
 
+#endif
+
 /* shape b517:01E01440, 98 insns: count 0xB25E up; from 0x3E to 0xCD, twice a tick, place the scene 0.5 below model
    point 0xB228 and run b517:01E015D0; at 0x3E run b517:01E01960 at points 0xB22A and 0xB22C; all through
    b517:01E020A0 */
@@ -785,8 +790,10 @@ static s32 func_01E01B10_b517(s32 arg0, s32 arg) {
     s32 cam[4];
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_JITTER
     g->ot2 = (s32)func_00207500();
     g->ot = (s32)func_00207500();
+#endif
     if (arg >= 0) {
         enum { sine_workspace_size = 0xB5D0 };
         func_00195108(g, sine_workspace_size);
@@ -798,6 +805,7 @@ static s32 func_01E01B10_b517(s32 arg0, s32 arg) {
         g->joint[1] = func_001F5560(func_001F53A0(), 0x2F, 0);
         g->joint[2] = func_001F5560(func_001F53A0(), 0x3F, 0);
         g->joint3 = func_001F5560(func_001F5380(), 1, 1);
+#ifndef DOTR_BATTLE_NATIVE_JITTER
         for (k = 10; k < 16; k++) {
             g->texs[k] = func_00202BF0(4, k);
         }
@@ -805,6 +813,7 @@ static s32 func_01E01B10_b517(s32 arg0, s32 arg) {
         for (k = 0; k < 2; k++) {
             g->tex2[k] = func_00202BF0(5, k);
         }
+#endif
         func_001F6160(func_001F53A0(), cam);
         g->side = cam[1] / 180.0f;
         g->scale[0] = 0.1f;
@@ -834,6 +843,11 @@ static s32 func_01E01B10_b517(s32 arg0, s32 arg) {
         if (g->fx[i].live != 0) {
             n++;
             if (g->fx[i].fn == b517_01E015D0) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hC0 = 5;
+                dotr_jitter_node(&g->fx[i], g->trigD8, g->rnd, g->fx[i].v10.x,
+                    g->fx[i].v10.y, g->fx[i].v10.z, g->fx[i].frame, 1, 5, 0);
+#else
                 dotr_rect2_extra_word(r, 0x14, g->fx[i].frame, 0);
                 *(Vec4f *)g->rect = *(Vec4f *)r;
                 g->hC0 = 5;
@@ -845,8 +859,14 @@ static s32 func_01E01B10_b517(s32 arg0, s32 arg) {
                 g->hBE = 0;
                 b517_01E00920(g, &g->fx[i], 0x10, g->rnd);
                 g->hB8 = 0;
+#endif
             }
             if (g->fx[i].fn == b517_01E01960) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                dotr_spinning_node(&g->fx[i], g->trigD8, g->rnd, g->fx[i].v10.x,
+                    g->fx[i].v10.y, g->fx[i].v10.z, g->fx[i].frame, 10, g->hC0, 0,
+                    DOTR_JITTER_CLOUD);
+#else
                 g->tex = g->tex2[0];
                 dotr_rect2_extra_word(r2, 0x14, g->fx[i].frame, 0);
                 *(Vec4f *)g->rect = *(Vec4f *)r2;
@@ -855,6 +875,7 @@ static s32 func_01E01B10_b517(s32 arg0, s32 arg) {
                 b517_01E00E90(g, &g->fx[i], 0x10, g->rnd);
                 g->hB8 = 0;
                 g->hB0 = 0;
+#endif
             }
         }
     }
@@ -931,7 +952,9 @@ static s32 func_01E020A0_b517(Obj_b038_01E01E10 *obj, s32 arg1, s32 arg2) {
         s->c60[3] = obj->rgba[3];
         func_001076F0(s->c64, obj->rgba[0], obj->rgba[1], obj->rgba[2]);
         s->c64[3] = obj->rgba[3];
+#ifndef DOTR_BATTLE_NATIVE_JITTER
         func_00106AB0(s, obj->pos, 0);
+#endif
         s->pos[0] = obj->pos[0];
         s->pos[1] = obj->pos[1];
         s->pos[2] = obj->pos[2];

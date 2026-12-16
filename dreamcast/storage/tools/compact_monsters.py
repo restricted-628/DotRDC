@@ -1,0 +1,116 @@
+"""Optional field-page repack. Keep AFS ordinals, viewer and inline ranges."""
+from concurrent.futures import ThreadPoolExecutor
+import ctypes as c
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from storage.tools.pack_data_afs import align
+
+PATH = "DATA/MONSTER.AFS"
+
+
+def host_codec(sdk, work):
+    if sys.byteorder != "little":
+        raise ValueError("actor VQ requires a little-endian cooker")
+    vq = sdk / "addons/libvq"
+    lz = sdk / "addons/liblz4/upstream/lib"
+    target = work / "actors.so"
+    subprocess.run(["cc", "-O3", "-std=c11", "-shared", "-fPIC", "-I", vq,
+                    Path(__file__).with_name("actor_vq.c"), vq/"vq.c",
+                    lz/"lz4.c", lz/"lz4hc.c", "-lm", "-o", target], check=True)
+    codec = c.CDLL(str(target.resolve()))
+    codec.actor_vq.argtypes = [c.c_char_p, c.c_uint, c.c_void_p,
+                               c.POINTER(c.c_uint), c.POINTER(c.c_uint)]
+    return codec
+
+
+def encode(codec, role, raw):
+    n = len(raw)
+    if role == "texture":
+        size = 2048 + n//8
+        if n % 256 or align(size) >= align(n):
+            return None
+        data = c.create_string_buffer(size)
+        error, peak = c.c_uint(), c.c_uint()
+        status = codec.actor_vq(raw, n//2, data, c.byref(error), c.byref(peak))
+        if status < 0:
+            raise ValueError("libVQ training failed")
+        if status:
+            return data.raw, dict(rgb_sse=error.value, peak=peak.value)
+    elif n > 2048:
+        # One independent block per member. Never expand a read.
+        tmp = c.create_string_buffer(n)
+        count = codec.LZ4_compress_HC(raw, tmp, n, n, 9)
+        if count and align(count) < align(n):
+            decoded = c.create_string_buffer(n)
+            if codec.LZ4_decompress_safe(tmp, decoded, count, n) != n or decoded.raw != raw:
+                raise ValueError("LZ4 round trip failed")
+            return tmp.raw[:count], {}
+    return None
+
+
+def compact(sdk, dest, stream, catalog, pages, pinned):
+    roles = {}
+    excluded = set(pinned)
+    for row in pages:
+        cut = 5 + len(row["clips"])
+        animated = any(row.get(k) for k in ("program", "graded", "blink", "multi", "compiled"))
+        for i, key in enumerate(row["ordinals"]):
+            role = "body" if i < 5 else "motion" if i < cut else "texture"
+            if roles.setdefault(key, role) != role:
+                excluded.add(key)
+            if role == "texture" and (animated or row["books"][i-cut]):
+                excluded.add(key)
+    target = dest / "files" / PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    directory = bytearray(align(16+8*len(catalog)))
+    struct.pack_into("<4sI", directory, 0, b"AFS\0", len(catalog))
+    changed = {}
+    with tempfile.TemporaryDirectory() as temp, target.open("xb") as out:
+        codec = host_codec(sdk, Path(temp))
+        out.write(directory)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            # Bound outstanding payloads even on Python versions without
+            # Executor.map(buffersize). Emit in original ordinal order.
+            for start in range(0, len(catalog), 96):
+                jobs = []
+                for key, (offset, n) in enumerate(catalog[start:start+96], start):
+                    stream.seek(offset)
+                    raw = stream.read(n)
+                    if len(raw) != n:
+                        raise ValueError("truncated source member")
+                    job = pool.submit(encode, codec, roles[key], raw) if key in roles and key not in excluded else None
+                    jobs.append((key, raw, job))
+                for key, data, job in jobs:
+                    encoded = job.result() if job else None
+                    if encoded:
+                        data, metrics = encoded
+                        changed[key] = dict(role=roles[key], original=catalog[key][1],
+                                            size=len(data), sha256=sha256(data).hexdigest(), **metrics)
+                    struct.pack_into("<II", directory, 8+key*8, out.tell(), len(data))
+                    out.write(data)
+                    out.write(bytes(align(len(data))-len(data)))
+                if start % 1920 == 0:
+                    print("MONSTER.AFS:", start+len(jobs), "/", len(catalog), flush=True)
+        out.seek(0)
+        out.write(directory)
+    for row in pages:
+        cut = 5 + len(row["clips"])
+        row["lz4"] = {}
+        for i, key in enumerate(row["ordinals"]):
+            if key not in changed:
+                continue
+            item = changed[key]
+            if i < cut:
+                row["lz4"][key] = item
+            else:
+                row["books"][i-cut] = 256
+                row["surfaces"][i-cut][2] = [item["sha256"], item["size"]]
+    receipt = dest / "compact-monsters.json"
+    receipt.write_text(json.dumps(changed, sort_keys=True, indent=2)+"\n")
+    return target, receipt, directory

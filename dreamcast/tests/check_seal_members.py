@@ -44,7 +44,7 @@ def main():
               *["-I"+str(path) for path in (sdk/"include",sdk/"kernel/arch/dreamcast/include",
                 sdk/"addons/include",sdk/"addons/libkosoverlay","dreamcast/graphics","dreamcast/storage",
                 "dreamcast/math")]]
-    for src in ("src/effect_lib/lk.c","dreamcast/graphics/practice_seal.c","dreamcast/tests/seal_members.c"):
+    for src in ("src/effect_lib/lk.c","dreamcast/graphics/practice_seal.c","dreamcast/tests/overlay_sim_assert.c","dreamcast/tests/seal_members.c"):
         obj=out/(Path(src).stem+".o")
         defs=["-DLkChange2D=unused_change","-DLkInitTex2=unused_tex"] if "lk.c" in src else []
         sp.run([cc,*flags,*defs,"-g","-c",src,"-o",obj],check=True);objs.append(obj)

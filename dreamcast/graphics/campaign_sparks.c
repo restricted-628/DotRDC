@@ -74,6 +74,15 @@ void dotr_campaign_c400_append_quad(const dotr_c400_quad_t *quad) {
     }
     if(!quad->opacity)
         return;
+    /* Cull only if all four transformed corners share an outside edge.
+     * The authored timer, RNG and order of visible quads are unchanged. */
+    unsigned outside = 15;
+    for(unsigned i = 0; i < 4 && outside; ++i) {
+        const int x = quad->x[i], y = quad->y[i];
+        outside &= (x < -320) | ((x > 320) << 1) | ((y < -240) << 2) | ((y > 240) << 3);
+    }
+    if(outside)
+        return;
 
     const size_t bytes = 4 * sizeof(pvr_vertex_t);
     if(capture->remaining < bytes) {

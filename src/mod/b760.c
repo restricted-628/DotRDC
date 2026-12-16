@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+#include "dreamcast/battle_orbit.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 
 #define B760_CALL_00080(a0,a1,a2) func_01E00080_b760((void *)(a0),(void *)(a1),(s32)(a2))
@@ -154,6 +157,14 @@ typedef struct Buf_b016_01E00ED0 {
 } Buf_b016_01E00ED0;
 
 static void func_01E004D0_b760(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    extern void func_00108EF0(void *, void *, void *, void *);
+    float m[16], view[4][4], scale[4]={0.1f,0.1f,0.1f,1};
+    dotr_orbit_style_t style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fBE,&cam->at,NULL);
+    func_00108EF0(m,scale,&cam->pos,&c);
+    dotr_orbit_plane(view,cam->w,cam->h);
+    dotr_battle_orbit_quad(view,m,&style);
+#else
     extern void func_00108EF0(void *, void *, void *, void *);
     f32 view[4][4];
     Vec4f a;
@@ -200,6 +211,7 @@ static void func_01E004D0_b760(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
             func_002075F0((void *)p, obj->f80, -1);
         }
     }
+#endif
 }
 
 /* z offset: in-place divide (fq = t; fq /= 20.0f;) puts the quotient in the dividend's register (chatA fix pass 16 Oct). */
@@ -266,6 +278,15 @@ typedef struct Buf_b111_01E00D70 {
 } Buf_b111_01E00D70;
 
 static void func_01E00790_b760(Obj_b111_01E00D70 *obj, Data_b111_01E00D70 *data, s32 flags, s8 *tab) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    dotr_orbit_cloud_t d={
+        .style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fC0,&data->f60,NULL),
+        .origin=&obj->pos, .sine=obj->table, .samples=tab,
+        .half=data->f48, .count=obj->count, .base=data->f8, .spread=data->f50,
+        .spin=data->step, .rotate_before_z=1,
+    };
+    dotr_battle_orbit_cloud(&d);
+#else
     f32 fq;
     DOTR_PS2_IMPORT(extern void b760_01E00080();)
     DOTR_PS2_IMPORT(extern int func_00108950(void *row_v, void *v_v, int axis, int unit);)
@@ -359,6 +380,7 @@ static void func_01E00790_b760(Obj_b111_01E00D70 *obj, Data_b111_01E00D70 *data,
             }
         }
     }
+#endif
 }
 
 /* shape b760:01E00CE0 (B760_W_S), 844 insns, 1 copy: B760_W_S, the scene step: red scene colour, counts the frame
@@ -1112,19 +1134,25 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
     s32 k;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_ORBIT
     g->ot = (s32)func_00207500();
     g->ot80 = (s32)func_00207500();
+#endif
     if (id >= 0) {
         enum { sine_workspace_size = 0xDB00 };
         func_00195108(g, sine_workspace_size);
         DOTR_FILL_SINE_WORK_FIELD(g, trig, sine_workspace_size);
         DOTR_FILL_SINE_ARRAY(g->crdD8);
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+        for (i = 0; i < 3; ++i) g->tex[i] = i;
+#else
         for (i = 14; i < 16; i++) {
             g->tex290[i] = func_00202BF0(4, i);
         }
         for (i = 0; i < 3; i++) {
             g->tex[i] = func_00202BF0(5, i);
         }
+#endif
         g->jA = dotr_effect_ref16(func_001F53A0(), 1, 1);
         g->jB = dotr_effect_ref16(func_001F53A0(), 0x1D, 0);
         g->jC = dotr_effect_ref16(func_001F53A0(), 0x3C, 0);
@@ -1155,8 +1183,12 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
             n++;
             if (g->fx[k].fn == (s32 (*)())func_01E01A10_b760) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm;
+#endif
                 g->u94.uv[0] = 0;
                 g->u94.uv[1] = 0;
                 g->u94.uv[2] = 0x7F;
@@ -1168,8 +1200,12 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
                 func_01E004D0_b760(&storage->obj_0ed0, &g->draw[k].cam_0ed0, 0x10, v);
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01D50_b760) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm2;
+#endif
                 g->tex88 = g->tex[2];
                 g->hB8 = 5;
                 g->hC0 = g->fx[k].hA;
@@ -1180,8 +1216,12 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
                 g->hB8 = 0;
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01F30_b760) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm3, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm3;
+#endif
                 g->tex88 = g->tex[2];
                 g->hB8 = 5;
                 g->hC0 = g->fx[k].hA;
@@ -1193,8 +1233,12 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E02110_b760) {
                 g->tex88 = g->tex[2];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm4, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm4;
+#endif
                 g->hBE = 0;
                 v.x = g->fx[k].pos.x;
                 v.y = g->fx[k].pos.y;
@@ -1203,8 +1247,12 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E024A0_b760) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm5, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm5;
+#endif
                 g->u94.uv[0] = 0;
                 g->u94.uv[1] = 0;
                 g->u94.uv[2] = 0x7F;
@@ -1217,8 +1265,12 @@ static s32 func_01E02B00_b760(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E02820_b760) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm6, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm6;
+#endif
                 g->u94.uv[0] = 0;
                 g->u94.uv[1] = 0;
                 g->u94.uv[2] = 0x7F;

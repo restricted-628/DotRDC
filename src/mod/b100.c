@@ -2,6 +2,9 @@
 
 /* shape b100:01E00080 (b100), 1882 insns, 1 copy */
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+#include "dreamcast/battle_burst.h"
+#else
 typedef struct {
     u64 x : 16;
     u64 y : 16;
@@ -34,6 +37,7 @@ typedef struct {
     Xyz_b100_01E00080 p1;
     u8 tail[0x20];
 } Spr_b100_01E00080;
+#endif
 
 typedef struct {
     u8 on;
@@ -139,7 +143,9 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     extern u8 D_0030FF00[];
     extern u16 D_28BBF0[][4];
     s32 ret;
+#ifndef DOTR_BATTLE_NATIVE_BURST
     s32 ot;
+#endif
     s32 i;
     s32 j;
     s32 k;
@@ -177,20 +183,28 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     Vec4f cn[2];
     Vec4f out[2];
     Vec4f v;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    dotr_burst_t spr;
+#else
     Spr_b100_01E00080 spr __attribute__((aligned(8)));
     f32 depth;
+#endif
     u8 col[4];
 
     ret = 0;
+#ifndef DOTR_BATTLE_NATIVE_BURST
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0xBF60);
         g->t = 0;
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         g->obj = func_00100D00(g->unitA);
+#ifndef DOTR_BATTLE_NATIVE_BURST
         g->tex[0] = func_00202BF0(5, 0);
         g->tex[1] = func_00202BF0(5, 1);
+#endif
         func_001F53C0(1, g->unitB, &g->posB);
         g->m[0] = func_001F5560(g->unitA, 0xA, 1);
         g->m[1] = func_001F5560(g->unitA, 0x15, 0);
@@ -241,6 +255,10 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 0;
+    spr.additive = 1;
+#else
     ((Spr_b100_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b100_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b100_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -249,6 +267,7 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     func_00208700(&spr, (void *)(g->tex[0]), 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -262,7 +281,9 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         spr.c.g = 0x30;
         spr.c.b = 0x20;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 5.0f * (0.2f + 0.8f * g->trail[i].t / 8.0f);
         cn[0].x = -r;
         cn[0].y = -r;
@@ -278,19 +299,30 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         s1 = 0.9f + 0.1f * g->trail[i].t / 8.0f;
         for (j = 0; j < 6; j++) {
             for (k = 0; k < 8; k++) {
+#ifdef DOTR_BATTLE_NATIVE_BURST
+                spr.u0 = D_28BBF0[g->trail[i].c[j][k]][0];
+                spr.v0 = D_28BBF0[g->trail[i].c[j][k]][2];
+                spr.u1 = D_28BBF0[g->trail[i].c[j][k]][1];
+                spr.v1 = D_28BBF0[g->trail[i].c[j][k]][3];
+#else
                 ((Uv_b100_01E00080 *)(s32)&spr.uv0)->u = D_28BBF0[g->trail[i].c[j][k]][0];
                 ((Uv_b100_01E00080 *)(s32)&spr.uv0)->v = D_28BBF0[g->trail[i].c[j][k]][2];
                 ((Uv_b100_01E00080 *)(s32)&spr.uv1)->u = D_28BBF0[g->trail[i].c[j][k]][1];
                 ((Uv_b100_01E00080 *)(s32)&spr.uv1)->v = D_28BBF0[g->trail[i].c[j][k]][3];
+#endif
                 v.x = g->trail[i].v[j][k].x * s1;
                 v.y = -4.0f + 10.0f * h1 + g->trail[i].v[j][k].y;
                 v.z = g->trail[i].v[j][k].z * s1;
                 func_00187B00(&v, &v, &g->trail[i].pos[j]);
                 func_00187B00(&out[0], &cn[0], &v);
                 func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+                dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
                 if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                     func_002075F0(&spr, ot, (u32)depth);
                 }
+#endif
             }
         }
         g->trail[i].t++;
@@ -314,6 +346,10 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 1;
+    spr.additive = 1;
+#else
     ((Spr_b100_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b100_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b100_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -322,11 +358,19 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     func_00208700(&spr, (void *)(g->tex[1]), 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     x = 0;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.u0 = x;
+    spr.v0 = x;
+    spr.u1 = 0x800;
+    spr.v1 = 0x800;
+#else
     ((Uv_b100_01E00080 *)(s32)&spr.uv0)->u = x;
     ((Uv_b100_01E00080 *)(s32)&spr.uv0)->v = x;
     ((Uv_b100_01E00080 *)(s32)&spr.uv1)->u = 0x800;
     ((Uv_b100_01E00080 *)(s32)&spr.uv1)->v = 0x800;
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -341,7 +385,9 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         spr.c.g = 0x18;
         spr.c.b = 0x18;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 10.0f * (0.5f + 0.5f * g->ring[i].t / 24.0f);
         cn[0].x = -r;
         cn[0].y = -r;
@@ -362,9 +408,13 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
             func_00187B00(&v, &v, &g->ring[i].pos[j]);
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
             if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
             }
+#endif
         }
         g->ring[i].t++;
         if (g->ring[i].t > 24) {
@@ -382,6 +432,10 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 0;
+    spr.additive = 1;
+#else
     ((Spr_b100_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b100_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b100_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -390,6 +444,7 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     func_00208700(&spr, (void *)(g->tex[0]), 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -417,7 +472,9 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
             spr.c.g = 0x30;
             spr.c.b = 0x20;
             spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
             spr.c.q = 1.0f;
+#endif
             r = 4.0f * (0.2f + 0.8f * g->str[i].st[j] / 16.0f);
             cn[0].x = -r;
             cn[0].y = -r;
@@ -433,19 +490,30 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
             s3 = 0.9f + 0.1f * g->str[i].st[j] / 16.0f;
             h3 = -8.0f + 10.0f * h3;
             for (k = 0; k < 2; k++) {
+#ifdef DOTR_BATTLE_NATIVE_BURST
+                spr.u0 = D_28BBF0[g->str[i].c[j][k]][0];
+                spr.v0 = D_28BBF0[g->str[i].c[j][k]][2];
+                spr.u1 = D_28BBF0[g->str[i].c[j][k]][1];
+                spr.v1 = D_28BBF0[g->str[i].c[j][k]][3];
+#else
                 ((Uv_b100_01E00080 *)(s32)&spr.uv0)->u = D_28BBF0[g->str[i].c[j][k]][0];
                 ((Uv_b100_01E00080 *)(s32)&spr.uv0)->v = D_28BBF0[g->str[i].c[j][k]][2];
                 ((Uv_b100_01E00080 *)(s32)&spr.uv1)->u = D_28BBF0[g->str[i].c[j][k]][1];
                 ((Uv_b100_01E00080 *)(s32)&spr.uv1)->v = D_28BBF0[g->str[i].c[j][k]][3];
+#endif
                 v.x = g->str[i].v[j][k].x * s3;
                 v.y = h3 + g->str[i].v[j][k].y;
                 v.z = g->str[i].v[j][k].z * s3;
                 func_00187B00(&v, &v, &g->str[i].pos[j]);
                 func_00187B00(&out[0], &cn[0], &v);
                 func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+                dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
                 if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                     func_002075F0(&spr, ot, (u32)depth);
                 }
+#endif
             }
             g->str[i].st[j]++;
             if (g->str[i].st[j] > 16) {
@@ -469,6 +537,10 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 0;
+    spr.additive = 1;
+#else
     ((Spr_b100_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b100_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b100_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -477,6 +549,7 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     dotr_assign_texture_word(&spr, g->tex[0], 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -490,7 +563,9 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         spr.c.g = 0x30;
         spr.c.b = 0x20;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 10.0f * (0.2f + 0.8f * g->sp[i].t / 16.0f);
         cn[0].x = -r;
         cn[0].y = -r;
@@ -506,19 +581,30 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         s4 = 0.9f + 0.1f * g->sp[i].t / 16.0f;
         h4 = -25.0f + 50.0f * h4;
         for (j = 0; j < 32; j++) {
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            spr.u0 = D_28BBF0[g->sp[i].c[j]][0];
+            spr.v0 = D_28BBF0[g->sp[i].c[j]][2];
+            spr.u1 = D_28BBF0[g->sp[i].c[j]][1];
+            spr.v1 = D_28BBF0[g->sp[i].c[j]][3];
+#else
             ((Uv_b100_01E00080 *)(s32)&spr.uv0)->u = D_28BBF0[g->sp[i].c[j]][0];
             ((Uv_b100_01E00080 *)(s32)&spr.uv0)->v = D_28BBF0[g->sp[i].c[j]][2];
             ((Uv_b100_01E00080 *)(s32)&spr.uv1)->u = D_28BBF0[g->sp[i].c[j]][1];
             ((Uv_b100_01E00080 *)(s32)&spr.uv1)->v = D_28BBF0[g->sp[i].c[j]][3];
+#endif
             v.x = g->sp[i].v[j].x * s4;
             v.y = h4 + g->sp[i].v[j].y;
             v.z = g->sp[i].v[j].z * s4;
             func_00187B00(&v, &v, &g->posB);
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
             if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
             }
+#endif
         }
         g->sp[i].t++;
         if (g->sp[i].t > 16) {
@@ -534,6 +620,10 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         func_00101080(&g->dot[n].v, 1.5f);
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 1;
+    spr.additive = 1;
+#else
     ((Spr_b100_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b100_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b100_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -542,11 +632,19 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
     dotr_assign_texture_word(&spr, g->tex[1], 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     x = 0;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.u0 = x;
+    spr.v0 = x;
+    spr.u1 = 0x800;
+    spr.v1 = 0x800;
+#else
     ((Uv_b100_01E00080 *)(s32)&spr.uv0)->u = x;
     ((Uv_b100_01E00080 *)(s32)&spr.uv0)->v = x;
     ((Uv_b100_01E00080 *)(s32)&spr.uv1)->u = 0x800;
     ((Uv_b100_01E00080 *)(s32)&spr.uv1)->v = 0x800;
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -560,7 +658,9 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         spr.c.g = 0x18;
         spr.c.b = 0x18;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 20.0f * (0.5f + 0.5f * g->dot[i].t / 64.0f);
         cn[0].x = -r;
         cn[0].y = -r;
@@ -582,9 +682,13 @@ static s32 func_01E00080_b100(s32 arg0, s32 code) {
         func_00187B00(&v, &v, &g->posB);
         func_00187B00(&out[0], &cn[0], &v);
         func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+        dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
         if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
             func_002075F0(&spr, ot, (u32)depth);
         }
+#endif
         g->dot[i].t++;
         if (g->dot[i].t > 64) {
             g->dot[i].on = 0;

@@ -39,6 +39,7 @@ int dotr_loading_room_retire(void) { CHECK(0); return -EIO; }
 int dotr_title_room_present(const dotr_title_layer_t *layer, pvr_render_ticket_t *ticket) {
     (void)layer; (void)ticket; CHECK(0); return -EIO;
 }
+bool dotr_loading_has_feedback(const dotr_loading_frame_t *f) { (void)f; CHECK(0); return false; }
 int dotr_loading_room_present(const dotr_loading_frame_t *frame, pvr_ptr_t dst,
                               pvr_render_ticket_t *ticket) {
     (void)frame; (void)dst; (void)ticket; CHECK(0); return -EIO;

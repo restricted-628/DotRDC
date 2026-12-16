@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C006_NATIVE
+#include "dreamcast/rain_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -592,16 +595,24 @@ static s32 func_01E00B80_c006(s32 arg0, s32 code) {
     s32 id;
 
     n = 0;
+#ifndef DOTR_C006_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x2B10);
+#ifdef DOTR_C006_NATIVE
+        DOTR_FILL_SINE_ARRAY(g->cos);
+#else
         for (i = 0; i < 91; i++) {
             g->cos[i] = func_001A6A88(3.1415927f * i / 180.0f);
         }
+#endif
         g->code = code;
         g->timer = 162;
+#ifndef DOTR_C006_NATIVE
         g->texA8 = func_00202BF0(4, 2);
         g->texDC = func_00202BF0(4, 15);
+#endif
         c006_01E00710(g);
         g->mask = func_001F5380();
         return 0;
@@ -879,6 +890,9 @@ static void func_01E01180_c006(Ctx_c006_01E01180 *g, Fx_c006_01E01180 *o, Pkt_c0
     Vec4f v;
 
     if (mode == 0) {
+#ifdef DOTR_C006_NATIVE
+        dotr_rain_tint(p,&o->st0,&o->st1);
+#else
         dotr_rect2_extra_ptr(rect, 0x99, 2, rect);
         p->count = 0x34;
         p->tag = 0xC;
@@ -892,10 +906,15 @@ static void func_01E01180_c006(Ctx_c006_01E01180 *g, Fx_c006_01E01180 *o, Pkt_c0
         p->v[3].st = o->st1;
         func_00108500(p, rect, 1);
         func_00208700(p, g->tex, 1);
+#endif
     } else {
+#ifdef DOTR_C006_NATIVE
+        dotr_practice_c006_box((const void *)o,(const void *)p,g->depth);
+#else
         func_00106DD0(&v, 600.0f, 720.0f, 0.0f);
         func_001095D0(p, &v, o);
         func_002075F0(p, g->ot, (u32)g->depth);
+#endif
     }
 }
 
@@ -983,6 +1002,9 @@ static void func_01E012D0_c006(Ctx_c006_01E012D0 *g, Fx_c006_01E012D0 *o, Pkt_c0
     f32 x, y, z;
 
     if (mode == 0) {
+#ifdef DOTR_C006_NATIVE
+        dotr_rain_tint(p,&o->st0,&o->st1);
+#else
         if (o->h54 != 0) {
             dotr_rect2_extra_ptr(rect, 0x99, o->h52, rect);
         } else {
@@ -1004,11 +1026,13 @@ static void func_01E012D0_c006(Ctx_c006_01E012D0 *g, Fx_c006_01E012D0 *o, Pkt_c0
         } else {
             func_00208700(p, g->tex2, 1);
         }
+#endif
     } else {
         func_0020EB40(m);
         func_00205C40(&rot);
         func_0020C940(m1, 0, &rot, o);
         func_0020BC00(m, m1);
+#ifndef DOTR_C006_NATIVE
         z = y = x = 0.0f;
         func_00106DD0(&at, x, y, z);
         at.z = 300.0f * dotr_table_angle16(g->sin, 0, 1);
@@ -1020,6 +1044,7 @@ static void func_01E012D0_c006(Ctx_c006_01E012D0 *g, Fx_c006_01E012D0 *o, Pkt_c0
         func_00205C40(&rot);
         func_0020C940(m2, 0, 0, &at);
         func_0020BC00(m1, m2);
+#endif
         for (i = 0; i < 1; i++) {
             if (i == 0) {
                 q[0].x = -40.0f;
@@ -1035,9 +1060,13 @@ static void func_01E012D0_c006(Ctx_c006_01E012D0 *g, Fx_c006_01E012D0 *o, Pkt_c0
                 q[3].z = 0.0f;
                 q[1].z = 0.0f;
             }
+#ifdef DOTR_C006_NATIVE
+            dotr_practice_c006_mote(q,m,(const void *)p,&g->depth,o->h54,o->h52);
+#else
             if (func_00205630(q, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
                 func_002075F0(p, g->ot, func_001A23B0(g->depth));
             }
+#endif
         }
     }
 }

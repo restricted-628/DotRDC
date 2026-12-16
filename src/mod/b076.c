@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_ARC
+#include "dreamcast/battle_arc.h"
+#endif
 #include "dreamcast/effect_ribbon.h"
 #include "dreamcast/local_burst.h"
 
@@ -172,6 +175,11 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E00410_b076(void *arg0, s32 ot, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    (void)ot;
+    dotr_arc_smoke(arg0, n);
+    return 1;
+#else
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_001020B0(void *, s32, u32);
     DOTR_PS2_IMPORT(extern void func_00101D20(void *, void *, void *);)
@@ -295,6 +303,7 @@ static s32 func_01E00410_b076(void *arg0, s32 ot, s32 n) {
         }
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -623,6 +632,12 @@ typedef struct W_tbl_func_01E015A0_b076 {
 } W_tbl_func_01E015A0_b076;
 
 static s32 func_01E015A0_b076(Rib_b024_01E02120 *arg0, s32 id MW_ALIGN(8), s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern W_tbl_func_01E015A0_b076 D_01E05300_b076;
+    (void)id;
+    dotr_arc_ribbon(arg0, n, &D_01E05300_b076);
+    return 1;
+#else
     extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
     extern void func_00101BA0(void *, void *);
     extern void func_001020B0(void *, s32, u32);
@@ -787,6 +802,7 @@ static s32 func_01E015A0_b076(Rib_b024_01E02120 *arg0, s32 id MW_ALIGN(8), s32 n
         }
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -879,6 +895,14 @@ typedef struct Pk_b091_01E00410 {
 #pragma optimization_level 2
 
 static s32 func_01E02350_b076(Rib_b091_01E00410 *arg0, s32 id, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern Tbl_b091_01E00410 D_01E05360_b076;
+    extern Uvs_b091_01E00410 D_01E053B0_b076;
+    extern Uvs_b091_01E00410 D_01E053D0_b076;
+    (void)id;
+    dotr_arc_blade(arg0, n, &D_01E05360_b076, &D_01E053B0_b076, &D_01E053D0_b076);
+    return 1;
+#else
     extern s32 func_00101AF0(void *timerIn);
     extern void func_0020EB40(void *out);
     extern void func_00101BA0(void *, void *);
@@ -1143,6 +1167,7 @@ static s32 func_01E02350_b076(Rib_b091_01E00410 *arg0, s32 id, s32 n) {
         }
     }
     return 1;
+#endif
 }
 #pragma optimization_level reset
 
@@ -1206,6 +1231,12 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E035D0_b076(void *p, s32 target, s32 count) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern Tex_b213_01E00F90 D_01E053F0_b076;
+    (void)target;
+    dotr_arc_core(p, count, &D_01E053F0_b076);
+    return 1;
+#else
     extern Tex_b213_01E00F90 D_01E053F0_b076;
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_00101AF0(void *);
@@ -1340,6 +1371,7 @@ static s32 func_01E035D0_b076(void *p, s32 target, s32 count) {
         }
     }
     return 1;
+#endif
 }
 
 #pragma optimization_level reset
@@ -1421,6 +1453,12 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E03FE0_b076(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    extern Tex_b035_01E00410 D_01E05410_b076;
+    (void)tex;
+    dotr_arc_ring(obj, n, &D_01E05410_b076);
+    return 1;
+#else
     extern Tex_b035_01E00410 D_01E05410_b076;
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_00101AF0(void *);
@@ -1589,6 +1627,7 @@ static s32 func_01E03FE0_b076(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
         }
     }
     return 1;
+#endif
 }
 
 #pragma optimization_level reset
@@ -1704,7 +1743,11 @@ static s32 func_01E04B60_b076(Scene_b076_01E04B60 *g, s32 code) {
     s32 j;
     Rib_b024_01E02120 *r;
 
+#ifdef DOTR_BATTLE_NATIVE_ARC
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code == -3 || code == -2) {
         return 8;
     }
@@ -1713,10 +1756,12 @@ static s32 func_01E04B60_b076(Scene_b076_01E04B60 *g, s32 code) {
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         func_001F6160(g->unitA, g->cam);
+#ifndef DOTR_BATTLE_NATIVE_ARC
         func_00202BF0(4, 0xF);
         for (i = 0; i < 1; i++) {
             func_00202BF0(5, i);
         }
+#endif
         g->m0 = func_001F5560(g->unitA, 1, 1);
         g->m1 = func_001F5560(g->unitA, 0x17, 0);
         g->m2 = func_001F5560(g->unitA, 0xC, 0);

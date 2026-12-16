@@ -2,6 +2,8 @@
  * the field/crop, extra layer media, heap and tracked display endpoints. */
 #include "campaign_map_present.h"
 #include "campaign_map_world.h"
+#include "duel_dialog.h"
+#include "picture_draw.h"
 #include <errno.h>
 #include <string.h>
 #include <stdlib.h>
@@ -39,7 +41,22 @@ int dotr_native_world_preceding_ticket(pvr_render_ticket_t *t) {
     t->id=18;
     return 0;
 }
-bool dotr_native_world_palette_retained(void) { return draws>0; }
+/* The delayed map panel must never request a deck gallery picture. */
+int dotr_picture_append(const dotr_picture_frame_t *frame,dotr_picture_binding_t binding,
+                        const dotr_native_picture_t *picture,void *p,size_t capacity,size_t *used) {
+    (void)frame; (void)binding; (void)picture; (void)p; (void)capacity; (void)used;
+    REQUIRE(0);
+    return -ENOTSUP;
+}
+/* No help/quit dialog in this delayed replay fixture. */
+int dotr_map_popup_capture(dotr_duel_modal_t *popup) {
+    *popup=(dotr_duel_modal_t){0};
+    return 0;
+}
+static _Alignas(32) uint32_t fx[8];
+static unsigned fx_loads;
+int dotr_map_fx_activate(void) { REQUIRE(active); ++fx_loads; return 0; }
+bool dotr_native_world_palette_retained(void) { return draws>0 && draws!=3; }
 void pvr_fog_vertex_color(float r,float g,float b) { REQUIRE(r==1 && !g && !b); }
 int dotr_native_world_submit_letterboxed(const dotr_world_span_t *s,const dotr_fade_color_t *f,
                                          size_t count,pvr_render_ticket_t *t) {
@@ -51,7 +68,10 @@ int dotr_native_world_submit_letterboxed(const dotr_world_span_t *s,const dotr_f
         const uint8_t *data=s[i].packets;
         REQUIRE((uintptr_t)data>=(uintptr_t)pool &&
                 (uintptr_t)data+s[i].bytes<=(uintptr_t)pool+used);
-        REQUIRE(i==DOTR_WORLD_ORDERED_UI ? s[i].bytes>8000 : s[i].bytes==32);
+        if(i==DOTR_WORLD_ORDERED_FIELD) {
+            REQUIRE(s[i].bytes==64);
+            REQUIRE(*(const uint32_t *)(data+32)==tick+100);
+        } else REQUIRE(i==DOTR_WORLD_ORDERED_UI ? s[i].bytes>8000 : s[i].bytes==32);
         for(size_t j=0;j<s[i].bytes;j++) hash=hash*31+data[j];
     }
     if(digest[tick]) REQUIRE(hash==digest[tick]);
@@ -75,6 +95,8 @@ int dotr_campaign_map_capture(dotr_campaign_map_frame_t *b,uint32_t m,
         spans[i]->bytes=32;
         *(uint32_t *)spans[i]->packets=ticks;
     }
+    fx[0]=ticks+100;
+    b->effects=(dotr_field_packet_buffer_t){fx,sizeof fx,sizeof fx};
     finish_wait=2;
     return dotr_campaign_map_after(ui);
 }
@@ -174,6 +196,7 @@ int map_present_test(void) {
             REQUIRE(!display->submit(frames[j],&fade,1,&t) && t.id==draws && digest[j+1]);
         }
     }
+    REQUIRE(fx_loads==2);
     REQUIRE(display->prepare(11)==-EBUSY && ticks==3 && draws==6);
     medium=9;
     REQUIRE(display->submit(frames[0],NULL,0,NULL)==-ESTALE && draws==6);

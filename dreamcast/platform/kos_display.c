@@ -25,6 +25,10 @@
 #include <kos/thread.h>
 
 extern int32_t SzFile_DoRequestS(void);
+#ifdef DOTR_DC_BGM_CHECKPOINT
+#include "dreamcast/bgm.h"
+extern int *g_SDValue;
+#endif
 
 #define W 640
 #define H 448
@@ -34,7 +38,8 @@ static clear_page_t pages[PAGES];
 static uint64_t dimx;
 static pvr_ptr_t texture;
 static pvr_poly_hdr_t header;
-static pvr_poly_hdr_t solid_header, world_fade;
+static pvr_poly_hdr_t solid_header;
+static _Alignas(32) dotr_screen_fade_t world_fade;
 static bool tile_major_active;
 static uint32_t native_color[2], pending_color;
 static int native_active, recording, waiting_bank = -1;
@@ -143,7 +148,7 @@ static int open_device(bool tile_major, bool legacy_scanout) {
         c.gen.culling = PVR_CULLING_NONE;
         c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
         c.depth.write = PVR_DEPTHWRITE_DISABLE;
-        pvr_poly_compile(&world_fade, &c);
+        dotr_prepare_screen_fade(&world_fade, &c);
     }
     memset(&last,0,sizeof(last));
     world_history_id = 0;
@@ -169,7 +174,7 @@ int dotr_native_display_open(void) {
 int dotr_native_display_active(void) { return native_active || close_phase!=OPEN; }
 
 void dotr_native_unsupported(const char *operation) {
-    printf("DotR native scene stopped at %s\n",operation);
+    printf("DotR native scene stopped at %s (errno=%d)\n",operation,errno);
     arch_panic("DotR: unsupported native scene");
     __builtin_unreachable();
 }
@@ -314,6 +319,9 @@ int dotr_native_world_record(int mode) {
         int status;
         while((status = world_renderer->prepare(mode)) == -EAGAIN) {
             SzFile_DoRequestS();
+#ifdef DOTR_DC_BGM_CHECKPOINT
+            dotr_bgm_refill_due(g_SDValue);
+#endif
             thd_pass();
         }
         if(status != 0)
@@ -854,10 +862,16 @@ enum {
     HISTORY_PACKETS = sizeof(pvr_poly_hdr_t) + (W / 2) * 4 * sizeof(pvr_vertex_t),
 };
 
-static int submit_world_history(pvr_ptr_t front, unsigned level) {
+static int submit_world_history(pvr_ptr_t front, unsigned level, const dotr_field_history_t *field, bool copy) {
+    const bool tinted = field && field->argb;
+    const float *r = tinted ? field->rect : NULL;
+    const float sx = r ? W / (r[2] - r[0]) : 1.f;
+    const float sy = r ? H / (r[3] - r[1]) : 1.f;
+    const float left = r ? r[0] : 0.f;
+    const float top = r ? r[1] : 0.f;
     const bool high_bank = ((uintptr_t)front & PVR_RAM_SIZE) != 0;
     pvr_poly_cxt_t c;
-    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY,
+    pvr_poly_cxt_txr(&c, copy ? PVR_LIST_OP_POLY : PVR_LIST_TR_POLY,
                      PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED | PVR_TXRFMT_X32_STRIDE,
                      1024, 1024, front, PVR_FILTER_NEAREST);
     c.gen.culling = PVR_CULLING_NONE;
@@ -865,7 +879,7 @@ static int submit_world_history(pvr_ptr_t front, unsigned level) {
     c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     c.txr.alpha = PVR_TXRALPHA_DISABLE;
-    c.txr.env = PVR_TXRENV_DECAL;
+    c.txr.env = tinted ? PVR_TXRENV_MODULATE : PVR_TXRENV_DECAL;
     c.blend.src = PVR_BLEND_SRCALPHA;
     c.blend.dst = PVR_BLEND_INVSRCALPHA;
     pvr_poly_hdr_t hdr;
@@ -877,7 +891,7 @@ static int submit_world_history(pvr_ptr_t front, unsigned level) {
      * one half of the 64-bit aperture. Point sampling avoids reading
      * the other framebuffer's interleaved words. A displayed row
      * spans two stride-640 texture rows. Sample at their centers. */
-    const uint32_t argb = ((level * 16 * 255 + 64) >> 7) << 24 | 0xffffffu;
+    const uint32_t argb = tinted ? field->argb : ((level * 16 * 255 + 64) >> 7) << 24 | 0xffffffu;
     enum { STRIPS_PER_BATCH = 4 };
     _Static_assert((W / 2) % STRIPS_PER_BATCH == 0, "whole history batches");
     pvr_vertex_t vertices[STRIPS_PER_BATCH][4];
@@ -892,8 +906,8 @@ static int submit_world_history(pvr_ptr_t front, unsigned level) {
                 const bool bottom = corner & 2;
                 vertices[j][corner] = (pvr_vertex_t){
                     .flags = corner == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                    .x = x + (right ? 2 : 0),
-                    .y = HISTORY_TOP + (bottom ? H : 0), .z = 1.0f,
+                    .x = (x + (right ? 2 : 0) - left) * sx,
+                    .y = (copy ? 0 : HISTORY_TOP) + ((bottom ? H : 0) - top) * sy, .z = 1.0f,
                     .u = (u + (right ? 2 : 0)) / 1024,
                     .v = (v + (bottom ? 2 * H : 0)) / 1024,
                     .argb = argb,
@@ -903,6 +917,55 @@ static int submit_world_history(pvr_ptr_t front, unsigned level) {
         if(pvr_prim(vertices, sizeof(vertices)) < 0)
             return world_device_error();
     }
+    return 0;
+}
+
+#include "../graphics/battle_feedback.h"
+
+static int feedback_poll(dotr_battle_feedback_t *f) {
+    if(!f->started) return 0;
+    const pvr_render_ticket_t *t=&f->writer;
+    if(!t->id || !t->to_texture || t->target!=f->image.vram ||
+       t->width!=W || t->height!=H || t->stride!=W) return -EIO;
+    pvr_render_stage_t stage;
+    if(pvr_render_ticket_get_stage(t,&stage)<0) return world_device_error();
+    return stage<PVR_RENDER_STAGE_COMPLETE ? -EAGAIN : 0;
+}
+
+int dotr_battle_feedback_prepare(dotr_battle_feedback_t *f,const pvr_render_ticket_t *previous) {
+    if(!f->image.vram) return 0;
+    if(f->started) {
+        int rc=feedback_poll(f);
+        return rc ? rc : f->error;
+    }
+    if(!previous || previous->to_texture || !world_history_id ||
+       previous->id!=world_history_id || previous->id!=last.id) return -ESTALE;
+    pvr_render_stage_t stage;
+    if(pvr_render_ticket_get_stage(previous,&stage)<0) return world_device_error();
+    if(stage!=PVR_RENDER_STAGE_DISPLAYED) return -EAGAIN;
+    pvr_ptr_t front=pvr_get_front_buffer();
+    if(!front || front==pvr_get_back_buffer()) return -EIO;
+    if(pvr_wait_ready()<0) return world_device_error();
+    pvr_txr_set_stride(W);
+    if(pvr_txr_surface_begin_render(&f->image,W,H)<0) return world_device_error();
+    f->started=true;
+    int rc=0;
+    if(pvr_list_begin(PVR_LIST_OP_POLY)<0) rc=world_device_error();
+    else {
+        rc=submit_world_history(front,8,NULL,true);
+        if(pvr_list_finish()<0 && !rc) rc=world_device_error();
+    }
+    if(dotr_pvr_enter_ordered_pass()<0 && !rc) rc=world_device_error();
+    if(pvr_scene_finish_tracked(&f->writer)<0) return f->error=world_device_error();
+    f->error=rc;
+    return rc ? rc : feedback_poll(f);
+}
+
+int dotr_battle_feedback_retire(dotr_battle_feedback_t *f) {
+    int rc=feedback_poll(f);
+    if(rc) return rc;
+    if(f->image.vram) pvr_txr_surface_release(&f->image);
+    *f=(dotr_battle_feedback_t){0};
     return 0;
 }
 
@@ -917,7 +980,7 @@ static int submit_world_borders(void) {
         {.flags = PVR_CMD_VERTEX,     .x =   0, .y = 480, .z = 1, .argb = 0xff000000u},
         {.flags = PVR_CMD_VERTEX_EOL, .x = 640, .y = 480, .z = 1, .argb = 0xff000000u},
     };
-    return pvr_prim(&world_fade, sizeof(world_fade)) < 0 ||
+    return pvr_prim(&world_fade.header, sizeof(world_fade.header)) < 0 ||
            pvr_prim(vertices, sizeof(vertices)) < 0 ? world_device_error() : 0;
 }
 
@@ -937,7 +1000,16 @@ static int submit_world(const dotr_world_base_t *base,
         [DOTR_WORLD_CUTOUT] = base ? base->cutout : (dotr_world_span_t){0},
     };
     pvr_ptr_t history = NULL;
-    if(blur_level && world_history_id && last.id == world_history_id) {
+    const dotr_field_history_t field = base ? base->history : (dotr_field_history_t){0};
+    if(field.level && (field.level > 6 ||
+                       (field.argb && !(field.rect[2] > field.rect[0] && field.rect[3] > field.rect[1])) ||
+                       (field.offset & 31u) ||
+                       field.offset > spans[DOTR_WORLD_ORDERED_FIELD].bytes))
+        return -EINVAL;
+    const bool previous = world_history_id && last.id == world_history_id;
+    if(field.level && !previous)
+        return -ESTALE;
+    if((blur_level || field.level) && previous) {
         pvr_render_stage_t stage;
         if(last.to_texture || pvr_render_ticket_get_stage(&last, &stage) < 0)
             return last.to_texture ? -EPROTO : world_device_error();
@@ -949,7 +1021,8 @@ static int submit_world(const dotr_world_base_t *base,
 
         /* The existing TA reservation is shared. Leave the same overhead
          * margin as the scene and account for the two final fade quads. */
-        size_t bytes = HISTORY_PACKETS + 4096 + fade_count * 5 * sizeof(pvr_vertex_t);
+        size_t bytes = HISTORY_PACKETS * (!!field.level + !!blur_level) +
+                       4096 + fade_count * 5 * sizeof(pvr_vertex_t);
         for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
             if(bytes > (size_t)world_vertex_buffer_bytes ||
                prefix[i].bytes > (size_t)world_vertex_buffer_bytes - bytes)
@@ -967,7 +1040,8 @@ static int submit_world(const dotr_world_base_t *base,
         if(i >= DOTR_WORLD_ORDERED_FIELD && pvr_scene_next_pass() < 0)
             return world_device_error();
         const bool draw_fade = i == DOTR_WORLD_ORDERED_UI && fade_count;
-        const bool draw_history = i == DOTR_WORLD_ORDERED_UI && history;
+        const bool field_history = i == DOTR_WORLD_ORDERED_FIELD && field.level;
+        const bool draw_history = field_history || (i == DOTR_WORLD_ORDERED_UI && blur_level && history);
         const bool draw_borders = i == DOTR_WORLD_ORDERED_UI && letterbox;
         if(!prefix[i].bytes && !spans[i].bytes && !draw_fade && !draw_history && !draw_borders)
             continue;
@@ -975,13 +1049,20 @@ static int submit_world(const dotr_world_base_t *base,
             return world_device_error();
         if(prefix[i].bytes && pvr_prim(prefix[i].packets, prefix[i].bytes) < 0)
             return world_device_error();
-        if(spans[i].bytes && pvr_prim(spans[i].packets, spans[i].bytes) < 0)
+        const size_t before = field_history ? field.offset : spans[i].bytes;
+        if(before && pvr_prim(spans[i].packets, before) < 0)
             return world_device_error();
         if(draw_history) {
-            const int status = submit_world_history(history, blur_level);
+            /* B545 maps 640x448 texel centers 1:1. Sample the same word
+             * lanes as blur, before the field cards rather than over UI. */
+            const int status = submit_world_history(history, field_history ? field.level : blur_level,
+                                                    field_history ? &field : NULL, false);
             if(status < 0)
                 return status;
         }
+        if(before < spans[i].bytes &&
+           pvr_prim((const uint8_t *)spans[i].packets + before, spans[i].bytes - before) < 0)
+            return world_device_error();
         if(draw_fade) {
             for(size_t f = 0; f < fade_count; ++f) {
                 const dotr_fade_color_t *color = &fades[f];
@@ -1088,7 +1169,7 @@ int dotr_native_present(unsigned bank) {
     if (bank_kind[bank] == FRAME_LOADING) {
         int status = dotr_boot_card_close();
         if (status < 0) return reject(-status);
-        if(ensure_scanout_texture()<0) return -1;
+        if(!texture && dotr_loading_has_feedback(&loading_banks[bank]) && ensure_scanout_texture()<0) return -1;
         pvr_render_ticket_t ticket = {0};
         status = dotr_loading_room_present(&loading_banks[bank], texture, &ticket);
         if (ticket.id) last = ticket;

@@ -2842,10 +2842,13 @@ f32 func_001A6B70(f32 x) {
     }
 }
 
-/* Calls func_001A3130 with (`arg0`, `arg1`) (a libgcc helper). */
+#ifndef DOTR_DREAMCAST
+/* The EE register bridge is only used by the original bit-mask loop.
+ * Ta_ConvBitLengthToNumericLength uses integer shifts on Dreamcast. */
 s32 func_001A6BE8(s64 arg0, s32 arg1) {
     return ((s32 (*)(s64, s32))func_001A3130)(arg0, arg1);
 }
+#endif
 
 /* Arc sine wrapper used by LkVec2Mat. */
 f32 func_001A6C00(f32 x) {

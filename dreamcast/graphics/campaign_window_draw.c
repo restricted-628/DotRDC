@@ -135,6 +135,9 @@ static int chrome(const dotr_campaign_window_materials_t *materials, const dotr_
     return status;
 }
 
+static int name_buttons(const dotr_campaign_window_materials_t *windows, unsigned open,
+                        dotr_field_packet_buffer_t *ordered);
+
 int dotr_campaign_name_append(const dotr_campaign_window_materials_t *windows,
                               const pvr_poly_hdr_t *font, const pvr_poly_hdr_t *tiles,
                               const dotr_campaign_name_frame_t *frame, dotr_field_packet_buffer_t *ordered) {
@@ -150,6 +153,8 @@ int dotr_campaign_name_append(const dotr_campaign_window_materials_t *windows,
         status = chrome(windows, frame, DOTR_NAME_CHROME_ENTRY, &next);
     if (status == 0)
         status = chrome(windows, frame, DOTR_NAME_CHROME_LEGEND, &next);
+    if (status == 0)
+        status = name_buttons(windows, frame->content_open, &next);
     if (status == 0)
         status = dotr_name_font_append_legend(font, frame, &next);
     if (status == 0)
@@ -246,6 +251,42 @@ static int window_tile(window_writer_t *writer, const pvr_poly_hdr_t *header,
     ordered->bytes += bytes;
     writer->last = UINT32_MAX;
     return 0;
+}
+
+static const dotr_campaign_label_shape_t maple = {64, 32, 20, 20};
+
+int dotr_campaign_prompt_append(const dotr_campaign_choice_materials_t *materials,
+                                const dotr_duel_window_icon_t *icon, dotr_field_packet_buffer_t *ordered) {
+    if (!materials || !icon || !ordered || !ordered->packets || ordered->bytes > ordered->capacity ||
+        (((uintptr_t)ordered->packets | ordered->bytes) & 31u))
+        return -EINVAL;
+    if (!icon->width)
+        return 0;
+    window_writer_t writer = {NULL, *ordered, UINT32_MAX};
+    int status = window_tile(&writer, &materials->buttons, &maple, 0, 0, icon->x - 2, icon->y - 2, 20, 128);
+    if (!status)
+        ordered->bytes = writer.buffer.bytes;
+    return status;
+}
+
+static int name_buttons(const dotr_campaign_window_materials_t *windows, unsigned open,
+                        dotr_field_packet_buffer_t *ordered) {
+    if (!windows->buttons || !windows->start || open > 100)
+        return -EINVAL;
+    window_writer_t writer = {windows, *ordered, UINT32_MAX};
+    const int left = 640 - open * 640 / 100;
+    const dotr_campaign_label_shape_t start = {32, 32, 19, 18};
+    /* Enter: A or X. Delete: B. Finish: Start. */
+    int status = window_tile(&writer, windows->buttons, &maple, 0, 0, left + 151, 390, 20, 128);
+    if (!status)
+        status = window_tile(&writer, windows->buttons, &maple, 40, 0, left + 176, 390, 20, 128);
+    if (!status)
+        status = window_tile(&writer, windows->buttons, &maple, 20, 0, left + 277, 391, 20, 128);
+    if (!status)
+        status = window_tile(&writer, windows->start, &start, 0, 0, left + 388, 391, 19, 128);
+    if (!status)
+        ordered->bytes = writer.buffer.bytes;
+    return status;
 }
 
 static int choice_start(void *user, int x, int y) {

@@ -1,6 +1,7 @@
 /* Production choice reader, captions, label binder and KOS texture layout.
  * Only the medium, VRAM addresses and PVR submission are controlled. */
 #include "../graphics/campaign_opening_world.c"
+#include "dreamcast/campaign_effect_draw.h"
 #include <errno.h>
 #include <string.h>
 
@@ -19,7 +20,7 @@ volatile unsigned checks, failures, first;
 
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t bytes) {
-    const unsigned sizes[] = {2048, 4096, 8192, 6144, 8192};
+    const unsigned sizes[] = {2048, 4096, 8192, 10240, 8192};
     CHECK(allocs < 5 && bytes == sizes[allocs]);
     return (pvr_ptr_t)(0xa4010000u + 0x4000u * allocs++);
 }
@@ -36,7 +37,7 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t fil
     if(reads < 3) {
         CHECK(!strcmp(path, "/cd/UI/POSTDIAL.AFS") && off+n <= 32768);
     } else if(reads == 3) {
-        CHECK(!strcmp(path, "/cd/UI/CAMLABEL.PVR") && !off && n == 6144 && file == n);
+        CHECK(!strcmp(path, "/cd/UI/CAMLABEL.PVR") && !off && n == 10240 && file == n);
         if(busy) return -EBUSY;
     } else {
         CHECK(!strcmp(path, "/cd/UI/CAMDIAL.AFS") && off == 4096 && n == 8192);
@@ -57,7 +58,11 @@ int dotr_vram_read_poll(dotr_vram_read_t *r, dotr_vram_verify_t verify) {
 void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx, pvr_list_t list, int format, int w, int h,
                       pvr_ptr_t addr, pvr_filter_mode_t filter) {
     CHECK(list == PVR_LIST_TR_POLY && filter == PVR_FILTER_NONE);
-    CHECK((unsigned)format == (PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(compiled == 5 ? 61 : 63)));
+    if(compiled == 6) {
+        CHECK(format == PVR_TXRFMT_ARGB4444 && w == 64 && h == 32);
+        CHECK((uintptr_t)addr == (uintptr_t)world.choice.labels + 5632);
+    } else
+        CHECK((unsigned)format == (PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(compiled == 5 ? 61 : 63)));
     if(compiled < 2 || compiled == 5) {
         unsigned off = compiled == 0 ? 0 : compiled == 1 ? 4096 : 5120;
         CHECK((uintptr_t)addr == (uintptr_t)world.choice.labels + off);
@@ -112,7 +117,7 @@ static void replay(uint32_t choice) {
     dotr_campaign_dialogue_frame_t page = {.message = 2029, .count = 1};
     CHECK(dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &frame.dialogue) == -EAGAIN);
     CHECK(!dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &frame.dialogue));
-    CHECK(frame.dialogue && reads == 5 && compiled == 7); /* No palette-sector read. */
+    CHECK(frame.dialogue && reads == 5 && compiled == 8); /* No palette-sector read. */
     frame.choice = choice;
     frame.assets.stone.lease = 7;
     frame.assets.sparks = &world.stone.media.sparks;
@@ -160,9 +165,51 @@ static void replay(uint32_t choice) {
     CHECK(!dotr_campaign_dialogue_close(&world.dialogue) && !allocated && frees == 1);
 }
 
+static unsigned slots;
+int dotr_campaign_effects_draw(const dotr_campaign_effect_capture_t *capture) {
+    for(unsigned i=0;i<slots;++i) {
+        int rc=capture->before(capture->context,i,400);
+        if(rc) return rc;
+        dotr_c400_quad_t q={.brightness=128,.opacity=100,
+            .x={-500,500,-500,500},.y={-400,-400,400,400}};
+        dotr_campaign_c400_append_quad(&q); /* surrounding the viewport */
+        for(unsigned j=0;j<4;++j) q.x[j]=321;
+        dotr_campaign_c400_append_quad(&q); /* entirely outside */
+        for(unsigned j=0;j<4;++j) q.x[j]=i*20+j;
+        dotr_campaign_c400_append_quad(&q);
+        rc=capture->after(capture->context,i,400,0);
+        if(rc) return rc;
+    }
+    return 0;
+}
+
+static void cloud_packets(void) {
+    static _Alignas(32) pvr_vertex_t storage[32];
+    static dotr_campaign_sparks_t asset;
+    asset.surface.vram=(pvr_ptr_t)0xa4010000u;
+    dotr_campaign_opening_view_t assets={.sparks=&asset};
+    for(slots=1;slots<=2;++slots) {
+        for(unsigned prefix=0;prefix<=10;prefix+=5) {
+            memset(storage,0x33,sizeof storage);
+            dotr_field_packet_buffer_t span={storage,sizeof storage,32*prefix};
+            unsigned used=0;
+            CHECK(!dotr_campaign_opening_effects(&assets,0,0,&span,&used));
+            CHECK(used==DOTR_OPENING_SAMPLES_SPARKS && span.bytes==32*(prefix+slots*9));
+            CHECK((uint8_t *)span.packets+span.capacity==(uint8_t *)(storage+32));
+            pvr_vertex_t *out=span.packets;
+            for(unsigned i=0;i<prefix;++i) CHECK(out[i].flags==0x33333333u);
+            for(unsigned i=0;i<slots;++i) {
+                CHECK(out[prefix+9*i+1].x==320+i*20);
+                CHECK(out[prefix+9*i+5].x==-180);
+            }
+        }
+    }
+}
+
 __attribute__((noinline)) void label_result(void) { for(;;) {} }
 
 int main(void) {
+    cloud_packets();
     uint32_t previous = 0;
     for(unsigned mode = 0; mode < 6; ++mode) {
         const dotr_campaign_choice_materials_t *view;
@@ -184,15 +231,24 @@ int main(void) {
             waiting = false;
         } else if(mode >= 2) {
             waiting = false;
-            unsigned bad = mode == 2 ? 5631 : 6143;
+            unsigned bad = mode == 2 ? 9727 : 10239;
             labels[bad] ^= 1;
             CHECK(dotr_campaign_choice_media_poll(&world.choice, 1) == -EBADMSG && !compiled);
             labels[bad] ^= 1;
             CHECK(dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease) == -EBADMSG);
         } else {
             waiting = false;
-            CHECK(!dotr_campaign_choice_media_poll(&world.choice, 1) && compiled == 6);
+            CHECK(!dotr_campaign_choice_media_poll(&world.choice, 1) && compiled == 7);
             CHECK(world.choice.speakers[0].text_width == 168 && world.choice.speakers[1].text_width == 48);
+            _Alignas(32) pvr_vertex_t packets[5];
+            dotr_field_packet_buffer_t buffer = {packets, sizeof(packets), 0};
+            dotr_duel_window_icon_t prompt = {.x=600, .y=408};
+            CHECK(!dotr_campaign_prompt_append(&world.choice.materials, &prompt, &buffer) && !buffer.bytes);
+            prompt.width = 16;
+            CHECK(!dotr_campaign_prompt_append(&world.choice.materials, &prompt, &buffer));
+            CHECK(buffer.bytes == sizeof(packets) && packets[1].x == 598 && packets[1].y == 422);
+            CHECK(!packets[1].u && !packets[1].v && packets[4].u == 20.0f/64 && packets[4].v == 20.0f/32);
+            CHECK(dotr_campaign_prompt_append(&world.choice.materials, &prompt, &buffer) == -ENOSPC);
             for(unsigned i = 0; i < 3; ++i)
                 CHECK(!dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease+i) && lease[i] > previous);
             CHECK(dotr_campaign_choice_media_acquire(&world.choice, 1, &view, lease+3) == -EBUSY);

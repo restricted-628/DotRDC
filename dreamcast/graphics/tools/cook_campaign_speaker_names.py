@@ -7,7 +7,23 @@ import struct
 from cook_campaign_dialogue_pages import ELF, image_reader, recipe, render, sha
 
 
-def cook(executable, output, start=None):
+def maple_strip(guide):
+    # Same named cells as the Practice HUD. Direct color avoids using
+    # the C401 ribbon's palette while the speaker prompt is blinking.
+    from cook_duel_guide import GUIDE_TEXTURE_SHA, MAPLE_PALETTE, twiddled
+    if sha(guide) != GUIDE_TEXTURE_SHA:
+        raise ValueError("unrecognized Maple guide")
+    strip = bytearray(64 * 32 * 2)
+    for y in range(20):
+        for x in range(60):  # A, B, X
+            i = twiddled(58 + x, 100 + y, 128)
+            c = MAPLE_PALETTE[guide[i // 2] >> (4 * (i & 1)) & 15]
+            word = sum((((c >> (8*k) & 255) + 8) // 17) << (4*k) for k in range(4))
+            struct.pack_into("<H", strip, 2 * twiddled(x, y, 32), word)
+    return strip
+
+
+def cook(executable, output, start=None, guide=None):
     if sha(executable) != ELF:
         raise ValueError("unexpected campaign executable")
     read = image_reader(executable)
@@ -45,6 +61,9 @@ def cook(executable, output, start=None):
                       "    " + ", ".join(f"0x{c:08x}" for c in struct.unpack_from("<16I", button)), "};"))
         lines.append(f"enum {{ START_OFFSET = {len(pack)} }};")
         pack.extend(button[64:64 + 512])
+        if guide:
+            lines.append(f"#define MAPLE_STRIP_OFFSET {len(pack)}")
+            pack.extend(maple_strip(guide.read_bytes()))
         digest = ", ".join(f"0x{b:02x}" for b in bytes.fromhex(sha(pack)))
         stored = (len(pack) + 2047) & ~2047
         lines.append(f"static const dotr_model_extent_t label_range = {{0, {len(pack)}, {stored}, {{{digest}}}}};")
@@ -59,6 +78,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--iso", action="store_true")
     parser.add_argument("--start", type=Path, help="pack both names and the native Maple Start tile")
+    parser.add_argument("--guide", type=Path, help="verified Practice DUELGUID.PVR for Maple A/B/X")
     args = parser.parse_args()
     if args.iso:
         from cook_card_frame import Iso
@@ -67,4 +87,4 @@ if __name__ == "__main__":
             executable = disc.read(*disc.find("SLUS_205.15"))
     else:
         executable = args.executable.read_bytes()
-    cook(executable, args.output, args.start)
+    cook(executable, args.output, args.start, args.guide)

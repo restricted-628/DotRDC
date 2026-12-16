@@ -42,7 +42,10 @@ int __wrap_pvr_txr_surface_begin_render(const pvr_txr_surface_t *s,uint32_t w,ui
     return 0;
 }
 void pvr_fog_vertex_color(float r,float g,float b) { CHECK(0); }
-int pvr_scene_set_background_plane(const pvr_background_plane_t *bg) { return 0; }
+int pvr_scene_set_background_plane(const pvr_background_plane_t *bg) {
+    for(unsigned i=0; i<3; ++i) CHECK(bg->vertices[i].color == 0x00397baa);
+    return 0;
+}
 int dotr_pvr_enter_ordered_pass(void) { CHECK(lists==2); return 0; }
 int pvr_list_begin(pvr_list_t list) {
     CHECK(list==(lists==0?PVR_LIST_OP_POLY:lists==1?PVR_LIST_PT_POLY:PVR_LIST_TR_POLY));

@@ -35,6 +35,8 @@ static struct {
     struct dotr_bgm_status status;
     int bound, requested, target, slew, step, suspended;
     uint64_t cue_deadline;
+    uint32_t fade_ms;
+    int fade_gain;
     bool stop_pending, retained_output;
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     struct kosdec_adx_compat_service service;
@@ -148,8 +150,16 @@ void dotr_bgm_source_level(int target,int slew) {
 void dotr_bgm_fade(int step,int up) {
     int n=step>32767 || step< -32767 ? 32767 : step<0 ? -step : step;
     music.step=up ? n : -n;
+    music.fade_gain=music.status.raw_gain;
+    music.fade_ms=(uint32_t)timer_ms_gettime64();
 }
-void dotr_bgm_suspend(int suspend) { music.suspended=!!suspend; }
+void dotr_bgm_suspend(int suspend) {
+    if(music.suspended && !suspend && music.step) {
+        music.fade_gain=music.status.raw_gain;
+        music.fade_ms=(uint32_t)timer_ms_gettime64();
+    }
+    music.suspended=!!suspend;
+}
 static int apply_volume(int raw) {
     int effective=raw*music.status.source_gain/128;
     int volume=(effective*255+16383)/32767;
@@ -181,7 +191,15 @@ void dotr_bgm_vblank(int *w) {
         if(music.step<0) music.step=0;
         return;
     }
-    int raw=music.status.raw_gain+music.step;
+    int raw=music.status.raw_gain;
+    if(music.step) {
+        /* The sound envelope runs in NTSC fields, independently of draw
+         * and decoder turns. Apply only the latest level after a stall,
+         * never a burst of intermediate AICA writes. */
+        uint32_t ms=(uint32_t)timer_ms_gettime64()-music.fade_ms;
+        int fields=ms>=547000 ? 32767 : (int)((ms*60u+500u)/1001u);
+        raw=music.fade_gain+music.step*fields;
+    }
     if(raw>=32767) raw=32767;
     if(raw<=0) raw=0;
     int volume=apply_volume(raw);
@@ -393,6 +411,59 @@ static void fail_cue(int *w, int track, int error) {
     }
 }
 
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+/* Output-only service must never postpone the next title/watchdog pass. */
+static uint32_t last_full_ms, last_output_ms;
+#endif
+#ifdef DOTR_DC_BGM_CHECKED_RESTART
+static int poll_checked_player(void) {
+    struct kosdec_adx_compat_result pass;
+    if(kosdec_adx_compat_exec_server(&music.service,&pass)<0) return -1;
+    if(pass.failed_titles || pass.failed_phases) {
+        errno=pass.first_error ? pass.first_error : EIO;
+        return -1;
+    }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    last_output_ms=last_full_ms=(uint32_t)timer_ms_gettime64();
+#endif
+    return 0;
+}
+#endif
+
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+/* At 24 kHz one 4096-frame callback spans about 171 ms. A moving
+ * camera or a pending page read can keep us inside one game tick.
+ * Give a running stream a refill opportunity there, but never run the
+ * sequencer twice, release a held START, or poll over the worker. */
+void dotr_bgm_refill_due(int *w) {
+    if(!w || !(w[0]&1) || !(w[1]&2) || !music.bound || !music.status.playing ||
+       music.stop_pending || music.status.error || music.suspended ||
+       (uint32_t)timer_ms_gettime64()-last_output_ms < 50u)
+        return;
+    int worker=collect_bgm_worker();
+    if(worker>0) return;
+    if(worker==0) {
+        if(kosdec_adx_player_service_output(&music.player)==0) {
+            last_output_ms=(uint32_t)timer_ms_gettime64();
+            if(schedule_bgm_worker()==0) return;
+        } else if(errno==EAGAIN) {
+            /* A deferred poll leaves both clocks due. A backend fault can
+             * also report EAGAIN, but a failed player needs checked STOP. */
+            struct kosdec_adx_player_info info;
+            if(kosdec_adx_player_get_info(&music.player,&info)==0) {
+                if(info.state!=KOSDEC_ADX_PLAYER_FAILED) return;
+                errno=info.first_error ? info.first_error : EAGAIN;
+            }
+        }
+    }
+    const int error=errno;
+    music.checked_faulted=true;
+    remember_error(error);
+    (void)dotr_bgm_stop();
+    fail_cue(w,w[0x77],error);
+}
+#endif
+
 void dotr_bgm_watch(int *w) {
     if(!w || !(w[1]&2) || !(w[0]&1)) return;
     if(music.stop_pending) {
@@ -417,6 +488,19 @@ void dotr_bgm_watch(int *w) {
             (void)dotr_bgm_stop();
         return;
     }
+#if defined(DOTR_DC_SHARED_MEDIA_EXECUTOR) && defined(DOTR_DC_BGM_CHECKED_RESTART)
+    /* A live volume change samples both hardware cursors. Service the
+     * outgoing track first, using this tick's poll, so the fade doesn't
+     * depend on the previous frame's cursor after a long render. */
+    bool serviced=music.bound && music.status.playing && !music.status.error;
+    /* Only a full pass can satisfy this deadline. Drawing may have
+     * serviced the output many times without dispatching the title. */
+    const bool steady=music.requested && !music.suspended && !music.step &&
+        music.target==music.status.source_gain && music.status.output_volume>=0 &&
+        !w[0x79] && !w[0x7f] && !(w[0]&0x2000);
+    if(serviced && (!steady || (uint32_t)timer_ms_gettime64()-last_full_ms >= 40u) &&
+       poll_checked_player()<0) goto error;
+#endif
     dotr_bgm_vblank(w);
     if(music.stop_pending || (music.status.error && w[0x79]!=100))
         return;
@@ -437,6 +521,9 @@ void dotr_bgm_watch(int *w) {
             fail_cue(w,track,errno);
             return;
         }
+#if defined(DOTR_DC_SHARED_MEDIA_EXECUTOR) && defined(DOTR_DC_BGM_CHECKED_RESTART)
+        serviced=false; /* The new held stream still needs its own first poll. */
+#endif
         music.cue_deadline=timer_ms_gettime64()+5000;
         w[0x79]=2;
     }
@@ -461,12 +548,11 @@ void dotr_bgm_watch(int *w) {
         music.cue_deadline=timer_ms_gettime64()+5000;
     }
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
-    struct kosdec_adx_compat_result pass;
-    if(kosdec_adx_compat_exec_server(&music.service,&pass)<0) goto error;
-    if(pass.failed_titles || pass.failed_phases) {
-        errno=pass.first_error ? pass.first_error : EIO;
-        goto error;
-    }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(!serviced && poll_checked_player()<0) goto error;
+#else
+    if(poll_checked_player()<0) goto error;
+#endif
 #else
     if(kosdec_adx_player_poll(&music.player)<0) goto error;
 #endif

@@ -10,7 +10,7 @@ from monster_inventory import Iso, digest
 from rh2_surface import raster
 
 
-def cook(path):
+def effect_atlas(path):
     with path.open("rb") as file:
         disc = Iso(file)
         if digest(disc.read(*disc.find("SLUS_205.15"))) != ELF:
@@ -27,7 +27,11 @@ def cook(path):
         offset += size
     if digest(record) != "5a7f6cd351d260c8aeb2f039eb49ecb38e6fc23a45016d652f69fcbf97b0b6af":
         raise ValueError("wrong sword-trail texture")
-    atlas = raster(record, 256, 256)
+    return raster(record, 256, 256)
+
+
+def cook(path):
+    atlas = effect_atlas(path)
     # Authored U=142..173, V=84 maps to U=6..37, V=4. Keep real
     # neighbours on every side. 64x16 ARGB1555 is one complete GD sector.
     surface = bytearray(2048)

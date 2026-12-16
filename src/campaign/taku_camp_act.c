@@ -5,6 +5,11 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/practice_mode.h"
+#include "dreamcast/campaign_clock.h"
+#include "dreamcast/game_clock.h"
+#ifdef DOTR_DREAMCAST_GAME
+int dotr_campaign_visual_ticks = 1;
+#endif
 #include "dreamcast/save.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
 #include "dreamcast/campaign_opening_mode.h"
@@ -882,6 +887,11 @@ extern void SzDuel_OpenOptionPopup_b(s32 arg0, s32 arg1, s32 arg2);
 /* Runs one frame of the campaign map mode: input, the camera, pop-ups, the event and duel start, leaving. */
 void TkCamp_Act(void) {
     s32 ctx = (s32) &campaignState;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+    static dotr_campaign_clock_t visual_clock;
+    dotr_campaign_visual_ticks = dotr_campaign_sample(&visual_clock, dotr_game_refresh_count(),
+                                                      *(s16 *)(ctx + 0xC2));
+#endif
     s16 temp_s1;
     s16 temp_s2;
     s32 var_s3;
@@ -2082,18 +2092,26 @@ block_544:
 block_623:
             campaignWork.unk5446 = 0;
         }
+#ifdef DOTR_DREAMCAST
+        /* The two opening zooms and cloud cover share a presentation
+         * clock. Compute the camera only once, at the resulting position. */
+        const int visual_steps = dotr_campaign_visual_ticks;
+#define CAMP_DELTA(step) ((step) * visual_steps)
+#else
+#define CAMP_DELTA(step) step
+#endif
         temp_a1_7 = campaignWork.cameraMode;
         switch (temp_a1_7) {                        /* switch 13; irregular */
         case 1:                                     /* switch 13 */
             temp_v0_21 = campaignWork.zoomMove;
             if (temp_v0_21 == 1) {
-                campaignWork.zoom = (s16) (campaignWork.zoom + 0x10);
+                campaignWork.zoom = (s16) (campaignWork.zoom + CAMP_DELTA(0x10));
                 if (campaignWork.zoom > 0x1000) {
                     campaignWork.zoom = 0x1000;
                     campaignWork.zoomMove = 0;
                 }
             } else if (temp_v0_21 == 2) {
-                campaignWork.zoom = (s16) (campaignWork.zoom - 0x10);
+                campaignWork.zoom = (s16) (campaignWork.zoom - CAMP_DELTA(0x10));
                 if (campaignWork.zoom < 0) {
                     campaignWork.zoom = 0;
                     campaignWork.zoomMove = 0;
@@ -2106,18 +2124,19 @@ block_623:
             campaignWork.cameraEye[1] = (f32) (20.0f + campaignWork.cameraTarget[1] + ((1700.0f * (f32) campaignWork.zoom) / 4096.0f));
             campaignWork.cameraEye[2] = (f32) (1.0f + campaignWork.cameraTarget[2]);
             campaignWork.cameraEye[3] = campaignWork.cameraTarget[3];
-            campaignWork.stoneSpin = (s16) (campaignWork.stoneSpin - 0x300);
+            campaignWork.stoneSpin = (s16) (campaignWork.stoneSpin - CAMP_DELTA(0x300));
             break;
         case 2:                                     /* switch 13 */
             temp_v1_13 = campaignWork.zoomMove;
             if (temp_v1_13 == 1) {
-                campaignWork.zoom = (s16) (campaignWork.zoom + 0x100);
+                campaignWork.zoom = (s16) (campaignWork.zoom + CAMP_DELTA(0x100));
                 if (campaignWork.zoom > 0x1000) {
                     campaignWork.zoom = 0x1000;
                     campaignWork.zoomMove = 0;
                 }
             } else if (temp_v1_13 == 2) {
-                campaignWork.zoom = (s16) (campaignWork.zoom - 0x100);
+                campaignWork.zoom = (s16) (campaignWork.zoom - CAMP_DELTA(0x100));
+#undef CAMP_DELTA
                 if (campaignWork.zoom < 0) {
                     campaignWork.zoom = 0;
                     campaignWork.zoomMove = 0;

@@ -18,6 +18,8 @@ typedef struct {
     /* A full battle already holds its two active generations for the
      * stage pass. Borrow those exact views; never reacquire by slot. */
     const struct dotr_battle_frame *battle;
+    /* Only dereferenced during capture, under the battle's actor loans. */
+    const dotr_practice_model_draw_t *sampled[2];
     dotr_practice_actor_slot_t *owner[DOTR_PRACTICE_ACTOR_COUNT];
     uint32_t lease[DOTR_PRACTICE_ACTOR_COUNT];
     dotr_practice_actor_layer_t layer[DOTR_PRACTICE_ACTOR_TINTS];

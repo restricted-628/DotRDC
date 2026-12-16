@@ -1,0 +1,134 @@
+"""Compare a compact cook with a reference build and its original MONSTER.AFS."""
+import ctypes as c
+from hashlib import sha256
+import json
+import math
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def directory(f):
+    magic, count = struct.unpack("<4sI", f.read(8))
+    assert magic == b"AFS\0" and count == 11240
+    f.seek(0)
+    header = f.read((16+count*8+2047)&~2047)
+    entries = list(struct.iter_unpack("<II", header[8:8+8*count]))
+    return header, entries
+
+
+def payload(f, row):
+    offset, n = row
+    assert f.tell() == offset and offset%2048 == 0 and n
+    data = f.read((n+2047)&~2047)
+    assert len(data) >= n and not any(data[n:])
+    return data[:n]
+
+
+def check(base, source, dest, sdk, fixture):
+    changes = {int(k):v for k,v in json.loads((dest/"compact-monsters.json").read_text()).items()}
+    totals = {}
+    digest = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        lib = Path(tmp)/"checks.so"
+        subprocess.run(["cc", "-O2", "-std=c11", "-shared", "-fPIC", "-Idreamcast/storage",
+                        "-Idreamcast/graphics", "-I", sdk/"addons/include",
+                        "dreamcast/tests/actor_block.c", sdk/"addons/liblz4/upstream/lib/lz4.c",
+                        "-o", lib], check=True)
+        host = c.CDLL(str(lib))
+    arena = c.create_string_buffer(1100000)
+    buf = c.c_void_p((c.addressof(arena)+31)&~31)
+    peak_margin = peak = pixels = sse = 0
+    probes = {}
+    with source.open("rb") as a, (dest/"files/DATA/MONSTER.AFS").open("rb") as b:
+        _, old = directory(a)
+        header, new = directory(b)
+        for key,(raw, packed) in enumerate(zip(old, new, strict=True)):
+            orig, data = payload(a,raw), payload(b,packed)
+            digest[key] = sha256(data).digest()
+            if key not in changes:
+                assert data == orig
+                continue
+            item = changes[key]
+            kind = item["role"]
+            assert packed[1] == item["size"] and raw[1] == item["original"]
+            assert digest[key].hex() == item["sha256"]
+            saving = ((raw[1]+2047)//2048-(packed[1]+2047)//2048)*2048
+            assert saving > 0
+            group = totals.setdefault(kind, [0,0])
+            group[0] += 1
+            group[1] += saving
+            if kind == "texture":
+                error, maximum = c.c_uint(), c.c_uint()
+                assert host.check_texture(orig,len(orig),data,len(data),c.byref(error),c.byref(maximum)) == 0
+                assert (error.value,maximum.value) == (item["rgb_sse"],item["peak"])
+                peak = max(peak, maximum.value)
+                pixels += len(orig)//2
+                sse += error.value
+            else:
+                margin = host.check_block(buf,1099900,orig,len(orig),data,len(data))
+                assert margin >= 0, (key,margin)
+                peak_margin = max(peak_margin,margin)
+                for tag in (kind,len(data)%4,"largest"):
+                    if tag not in probes or (tag=="largest" and len(orig)>len(probes[tag][0])):
+                        probes[tag] = (orig,data)
+        assert not a.read(1) and not b.read(1)
+        assert a.tell()-b.tell() == sum(g[1] for g in totals.values())
+        size = b.tell()
+    archive = (dest/"afs-recipes/data_afs.generated.h").read_text()
+    seal = ",".join(map(str,sha256(header).digest()))
+    assert f'"DATA/MONSTER.AFS", {size}, {len(new)}, 9069, {{{seal}}}' in archive
+    match = re.search(r'"DATA/MONSTER.AFS".*?, ids(\d+),', archive)
+    ids = list(map(int,archive.split(f"ids{match[1]}[] = {{")[1].split("};")[0].split(",")))
+    assert ids == sorted(set(ids)) and len(ids) == 9069
+    original = (base/"files/DATA/ACTORS.BIN").read_bytes()
+    pack = (dest/"files/DATA/ACTORS.BIN").read_bytes()
+    plan = (dest/"afs-recipes/practice_actor_plan.inc").read_text()
+    assert f"dotr_actor_asset_bytes = {size}u;" in plan
+    assert f"viewer_package_bytes = {size}" in (dest/"afs-recipes/monster_viewer_ranges.inc").read_text()
+    lines = plan.split("field_pages[] = {")[1].split("};")[0].strip().splitlines()
+    assert len(lines) == 621
+    checked = set()
+    end = 0
+    for line in lines:
+        _,_,offset,n,span,*sha = map(int,re.findall(r"\d+",line.split("&")[0]))
+        page = pack[offset:offset+n]
+        assert offset == end and sha256(page).digest()==bytes(sha) and not any(pack[offset+n:offset+span])
+        end += span
+        ref = bytearray(original[offset:offset+n])
+        for i in range(12+struct.unpack_from("<H",page,6)[0]):
+            pos = 156+44*i
+            key,logical,stored = struct.unpack_from("<III",ref,pos)
+            if not key:
+                continue
+            assert key & 0x80000000 and not key&65535
+            ordinal = ids[(key>>16)&32767]
+            assert logical == old[ordinal][1]
+            if ordinal in changes:
+                checked.add(ordinal)
+                actual = new[ordinal][1]
+                if i>=12:
+                    assert changes[ordinal]["role"]=="texture" and not ref[141+i-12]
+                    ref[141+i-12] = 64
+                    logical,stored = actual,(actual+2047)&~2047
+                else:
+                    assert changes[ordinal]["role"]!="texture"
+                    stored = actual|0x80000000
+                struct.pack_into("<III32s",ref,pos,key,logical,stored,digest[ordinal])
+        assert ref==page
+    assert checked == set(changes) and pack[end:] == original[end:]
+    print(totals, "MONSTER bytes", size, "peak extra bytes/member", peak_margin)
+    print("verified",len(new),"members,",len(lines),"pages;",pixels,"VQ texels, peak",peak,
+          "PSNR",10*math.log10(31**2*3*pixels/sse) if sse else "lossless")
+    with fixture.open("xb") as out:
+        for orig,data in dict.fromkeys(probes.values()):
+            out.write(struct.pack("<II",len(orig),len(data))+orig+data)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("enable assertions")
+    check(*map(Path,sys.argv[1:]))

@@ -3,6 +3,9 @@
 #include "dreamcast/loading.h"
 #include <dc/pvr.h>
 
+/* Direct frames can present without allocating the feedback target. */
+bool dotr_loading_has_feedback(const dotr_loading_frame_t *frame);
+
 /* The display owns scanout. The loading owner must drain every use of it
  * before returning from close, including a submitted feedback pass. */
 int dotr_loading_room_present(const dotr_loading_frame_t *frame, pvr_ptr_t scanout,

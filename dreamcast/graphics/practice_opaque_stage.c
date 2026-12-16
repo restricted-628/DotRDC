@@ -1,4 +1,5 @@
 #include "practice_opaque_stage.h"
+#include "replay_copy.h"
 #include "field_stage_models.h"
 #include "practice_projection.h"
 
@@ -306,6 +307,25 @@ static int append_tile(opaque_frame_t *frame, const pvr_poly_hdr_t *side_header,
     return append_model(frame, state, cell->position, NULL);
 }
 
+static int append_stage_models(opaque_frame_t *frame, const dotr_practice_opaque_stage_t *stage,
+                               const dotr_stage_model_placement_t *models, int count) {
+    for(int i = 0; i < count;) {
+        const unsigned slot = models[i].slot;
+        dotr_practice_model_state_t state;
+        int status = dotr_practice_model_capture(&state, stage_binding(stage, slot), frame->view, frame->work);
+        if(status < 0)
+            return status;
+        do {
+            const dotr_stage_model_placement_t *draw = &models[i++];
+            status = append_model(frame, &state, draw->use_position ? draw->position : NULL,
+                                  draw->use_rotation ? draw->rotation : NULL);
+            if(status < 0)
+                return status;
+        } while(i < count && models[i].slot == slot);
+    }
+    return 0;
+}
+
 static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                           const dotr_practice_draw_view_t *view,
                           dotr_practice_model_work_t *work,
@@ -342,23 +362,39 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     const int model_count = dotr_duel_capture_stage_models(models, DOTR_STAGE_MODEL_CAPACITY);
     if(model_count < 0)
         return -ENOTSUP;
+    /* The board precedes the animated stage (slot 2) and the moving
+     * leader bases (5/6). A live suffix must not invalidate the tiles,
+     * and no later draw may move ahead of it in either list. */
+    int prefix = 0;
     for(int i = 0; i < model_count; ++i) {
         const unsigned slot = models[i].slot;
         if(!slot_matches(stage_binding(stage, slot), slot))
             return -ENODATA;
-        visible |= slot_bit(slot);
+        if(i == prefix && slot < 2) {
+            visible |= slot_bit(slot);
+            ++prefix;
+        }
     }
 
-    bool publish = false;
+    opaque_frame_t frame = {
+        .view = view, .work = work, .opaque = {packets, capacity, *written},
+    };
+    if(cutout)
+        frame.cutout = *cutout;
+    int status;
+    dotr_practice_selected_tile_t selected = {.source = chosen};
+    bool publish = false, reuse = false;
     if(cache && loan && tile && cutout && !*written && !cutout->bytes && visible) {
         /* Stage capture above applies the original draw-time color preamble
          * once even on a cache hit. The static asset lease owns all headers. */
-        const bool same = same_placements(cache, view, cells, cells_count, models, model_count, &chosen) &&
+        const bool same = same_placements(cache, view, cells, cells_count, models, prefix, &chosen) &&
                           capture_cache_inputs(cache, stage, visible, true);
         if(same && cache->storage && cache->packets.opaque.bytes <= capacity &&
            cache->packets.cutout.bytes <= cutout->capacity) {
-            borrow_base(cache, loan, &chosen, tile, fog_rgba);
-            return 0;
+            reuse = true;
+            frame.fog_set = cache->fog_set;
+            memcpy(frame.fog_rgba, cache->fog, sizeof(frame.fog_rgba));
+            goto live_models;
         }
         if(!cache->borrowers) {
             publish = same && !cache->storage;
@@ -369,9 +405,9 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                 if(cache->observed) {
                     memcpy(&cache->view, view, sizeof(*view));
                     memcpy(cache->cells, cells, cells_count * sizeof(*cells));
-                    memcpy(cache->models, models, model_count * sizeof(*models));
+                    memcpy(cache->models, models, prefix * sizeof(*models));
                     cache->cell_count = cells_count;
-                    cache->model_count = model_count;
+                    cache->model_count = prefix;
                     cache->selected_active = !!chosen.active;
                     if(chosen.active)
                         cache->selected = chosen.placement;
@@ -386,14 +422,6 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
             return stage_visible < 0 ? -ENOTSUP : 0;
     }
 
-    opaque_frame_t frame = {
-        .view = view, .work = work, .opaque = {packets, capacity, *written},
-    };
-    if(cutout)
-        frame.cutout = *cutout;
-    int status;
-
-    dotr_practice_selected_tile_t selected = {.source = chosen};
     if(selected_model) {
         dotr_practice_model_state_t state;
         status = dotr_practice_model_capture(&state, selected_model, view, work);
@@ -427,33 +455,21 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
             ++i;
         } while(i < cells_count && cells[i].model_slot == slot);
     }
-    for(int i = 0; i < model_count;) {
-        const unsigned slot = models[i].slot;
-        dotr_practice_model_state_t state;
-        status = dotr_practice_model_capture(&state, stage_binding(stage, slot), view, work);
-        if(status < 0)
-            return status;
-        do {
-            const dotr_stage_model_placement_t *draw = &models[i++];
-            status = append_model(&frame, &state,
-                                  draw->use_position ? draw->position : NULL,
-                                  draw->use_rotation ? draw->rotation : NULL);
-            if(status < 0)
-                return status;
-        } while(i < model_count && models[i].slot == slot);
-    }
+    status = append_stage_models(&frame, stage, models, prefix);
+    if(status < 0)
+        return status;
     /* Wait for consecutive matching inputs before allocating packet backing.
      * Moving views and actively animated stages stay on the scratch path. */
     if(publish && frame.opaque.bytes <= SIZE_MAX - frame.cutout.bytes) {
         const size_t used = frame.opaque.bytes + frame.cutout.bytes;
         uint8_t *storage = used ? aligned_alloc(32, used) : NULL;
         if(storage) {
-            memcpy(storage, frame.opaque.packets, frame.opaque.bytes);
-            memcpy(storage + frame.opaque.bytes, frame.cutout.packets, frame.cutout.bytes);
+            dotr_replay_copy(storage, frame.opaque.packets, frame.opaque.bytes);
+            dotr_replay_copy(storage + frame.opaque.bytes, frame.cutout.packets, frame.cutout.bytes);
             cache->storage = storage;
             cache->packets = (dotr_world_base_t){
-                {storage, frame.opaque.bytes},
-                {storage + frame.opaque.bytes, frame.cutout.bytes},
+                .opaque = {storage, frame.opaque.bytes},
+                .cutout = {storage + frame.opaque.bytes, frame.cutout.bytes},
             };
             cache->selected_offset = selected.model_packets ?
                 (const uint8_t *)selected.model_packets - (const uint8_t *)packets : 0;
@@ -461,9 +477,25 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
             cache->selected_cutout_bytes = selected.cutout_bytes;
             cache->fog_set = frame.fog_set;
             memcpy(cache->fog, frame.fog_rgba, sizeof(cache->fog));
-            borrow_base(cache, loan, &chosen, tile, fog_rgba);
-            return 0;
+            reuse = true;
         }
+    }
+
+live_models:
+    if(reuse) {
+        /* stage_frame moves the opaque start past the reserved bytes,
+         * but charges the cached cutout at the far end. Keep both live
+         * extents relative to those same starts, including on first use. */
+        frame.opaque.bytes = cache->packets.opaque.bytes;
+        frame.cutout.bytes = 0;
+        frame.cutout.capacity -= cache->packets.cutout.bytes;
+    }
+    status = append_stage_models(&frame, stage, models + prefix, model_count - prefix);
+    if(status < 0)
+        return status;
+    if(reuse) {
+        frame.opaque.bytes -= cache->packets.opaque.bytes;
+        borrow_base(cache, loan, &chosen, tile, fog_rgba);
     }
     *written = frame.opaque.bytes;
     if(cutout)
@@ -472,7 +504,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
         memcpy(fog_rgba, frame.fog_rgba, sizeof(frame.fog_rgba));
     if(selection)
         *selection = chosen;
-    if(tile)
+    if(tile && !reuse)
         *tile = selected;
     return 0;
 }

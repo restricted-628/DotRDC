@@ -1,4 +1,5 @@
 #include "campaign_opening_effects.h"
+#include "effect_packet_move.h"
 #include "dreamcast/campaign_effect_draw.h"
 
 #include <errno.h>
@@ -7,6 +8,7 @@
 typedef struct {
     const dotr_campaign_opening_view_t *assets;
     dotr_field_packet_buffer_t ordered;
+    void *base;
     union {
         dotr_campaign_spark_capture_t sparks;
         dotr_campaign_ribbon_capture_t ribbon;
@@ -18,6 +20,13 @@ typedef struct {
 static int before(void *context, unsigned slot, unsigned card) {
     (void)slot;
     opening_effects_t *effects = context;
+    /* A second same-frame effect needs the unused space in front of a
+     * backwards-built span. Restore the prefix only on that path. */
+    if(effects->ordered.packets != effects->base) {
+        effects->ordered.capacity += (uint8_t *)effects->ordered.packets - (uint8_t *)effects->base;
+        dotr_packet_move(effects->base, effects->ordered.packets, effects->ordered.bytes);
+        effects->ordered.packets = effects->base;
+    }
     uint8_t *next = (uint8_t *)effects->ordered.packets + effects->ordered.bytes;
     size_t remaining = effects->ordered.capacity - effects->ordered.bytes;
     switch(card) {
@@ -54,11 +63,20 @@ static int after(void *context, unsigned slot, unsigned card, int invocation) {
         return invocation;
     if(status < 0 || !span.bytes)
         return status;
-    /* C400 builds backwards inside the tail to preserve its OT order.
-     * Slide its final span down without requiring separate scratch. */
+    /* Move the smaller side of the gap. During narration this moves
+     * only the curtain in front of C400 instead of copying every spark.
+     * The end of the allocation remains the following UI bank's start. */
     uint8_t *next = (uint8_t *)effects->ordered.packets + effects->ordered.bytes;
-    if(span.packets != next)
-        memmove(next, span.packets, span.bytes);
+    if(span.packets != next) {
+        if(effects->ordered.bytes < span.bytes) {
+            size_t gap = (const uint8_t *)span.packets - next;
+            uint8_t *start = (uint8_t *)effects->ordered.packets + gap;
+            dotr_packet_move(start, effects->ordered.packets, effects->ordered.bytes);
+            effects->ordered.packets = start;
+            effects->ordered.capacity -= gap;
+        } else
+            dotr_packet_move(next, span.packets, span.bytes);
+    }
     effects->ordered.bytes += span.bytes;
     effects->samples |= sampled;
     return 0;
@@ -71,13 +89,14 @@ int dotr_campaign_opening_effects(const dotr_campaign_opening_view_t *assets,
        ordered->bytes > ordered->capacity)
         return -EINVAL;
     opening_effects_t effects = {
-        .assets = assets, .ordered = *ordered, .origin_x = gs_origin_x, .origin_y = gs_origin_y,
+        .assets = assets, .ordered = *ordered, .base = ordered->packets,
+        .origin_x = gs_origin_x, .origin_y = gs_origin_y,
     };
     const dotr_campaign_effect_capture_t scope = {.before = before, .after = after, .context = &effects};
     int status = dotr_campaign_effects_draw(&scope);
     if(status < 0)
         return status;
-    ordered->bytes = effects.ordered.bytes;
+    *ordered = effects.ordered;
     *samples = effects.samples;
     return 0;
 }

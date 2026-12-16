@@ -1,4 +1,5 @@
 #include "practice_world.h"
+#include "effect_packet_move.h"
 #include "practice_actor_game.h"
 #include "practice_lesson.h"
 #include "dreamcast/practice_entry.h"
@@ -147,8 +148,10 @@ extern int RhBase_GetScreenCenter(int *x, int *y);
 
 typedef struct {
     dotr_field_packet_buffer_t *span;
+    const dotr_duel_panel_frame_t *unbound_media;
     dotr_duel_effect_cards_t *cards;
     dotr_duel_effect_palette_t *palette;
+    dotr_field_history_t *history;
     float x, y;
     unsigned active_card, slot, single_card;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
@@ -281,6 +284,13 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
     clash_frame_t *frame = context;
     if(frame->active_card)
         return -ENOTSUP;
+    /* Gravity only moves units. Bind the HUD materials on the first
+     * actual draw, before that member can advance. */
+    if(frame->unbound_media) {
+        const int rc = bind_clash(frame->unbound_media);
+        if(rc < 0) return rc;
+        frame->unbound_media = NULL;
+    }
     unsigned family = card;
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
     if(card == 603) family = 523;
@@ -311,8 +321,32 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
 #endif
     int status;
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
-    if(card == DOTR_EFFECT_B096) {
-        status = dotr_battle_pool_begin(frame->span, frame->x, frame->y);
+    const unsigned pool_mask=dotr_battle_pool_mask(card);
+    if(pool_mask || card==20 || card==34) {
+        if(dotr_c_scene_mask(card) || dotr_b_mesh_mask(card))
+            status = dotr_c_scene_begin(frame->span, frame->x, frame->y, card, frame->cards);
+        else if(card==20 || card==34 || dotr_battle_rain_mask(card))
+            status = dotr_battle_weather_begin(frame->span, frame->x, frame->y, card);
+        else if(dotr_battle_arc_mask(card))
+            status = dotr_battle_arc_begin(frame->span, frame->x, frame->y, card);
+        else if(dotr_battle_fountain_mask(card))
+            status = dotr_battle_fountain_begin(frame->span, frame->x, frame->y, card);
+        else if(dotr_battle_orbit_mask(card))
+            status = dotr_battle_orbit_begin(frame->span, frame->x, frame->y, card);
+        else if(dotr_battle_burst_mask(card))
+            status = dotr_battle_burst_begin(frame->span, frame->x, frame->y, card);
+        else if(pool_mask==DOTR_POOL_SWAY)
+            status = dotr_battle_sway_begin(frame->span, frame->x, frame->y);
+        else if(pool_mask==DOTR_POOL_BILLBOARD)
+            status = dotr_battle_billboard_begin(frame->span, frame->x, frame->y);
+        else if(dotr_battle_emitter_mask(card))
+            status = dotr_battle_emitter_begin(frame->span, frame->x, frame->y, card);
+        else if(dotr_battle_ripple_selector(card))
+            status = dotr_battle_ripple_begin(frame->span, frame->x, frame->y);
+        else if(card == DOTR_EFFECT_B096)
+            status = dotr_battle_pool_begin(frame->span, frame->x, frame->y);
+        else
+            status = dotr_battle_jitter_begin(frame->span, frame->x, frame->y);
         if(!status) {
             frame->active_card = frame->single_card = card;
             frame->slot = slot;
@@ -492,8 +526,18 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     card = frame->active_card;
     frame->active_card = 0;
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
-    if(card == DOTR_EFFECT_B096)
-        return dotr_battle_pool_finish(invoke_status);
+    if(card==20 || card==34 || dotr_battle_pool_mask(card)) {
+        int status = dotr_battle_pool_finish(invoke_status);
+        if(!status) {
+            dotr_field_history_t prior={.offset=frame->span->bytes, .level=6};
+            if(dotr_c_scene_mask(card) || dotr_b_mesh_mask(card)) prior.argb=dotr_c_scene_history(prior.rect);
+            if(prior.argb || dotr_battle_pool_has_history()) {
+                if(!frame->history || frame->history->level) return -ENOTSUP;
+                *frame->history=prior;
+            }
+        }
+        return status;
+    }
 #endif
 #ifdef DOTR_DREAMCAST_PRACTICE_SEALS
     if(card==518 || card==533) {
@@ -578,18 +622,16 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
                          const dotr_practice_draw_view_t *view, dotr_practice_model_work_t *work,
                          dotr_field_packet_buffer_t spans[DOTR_PRACTICE_STAGE_SPANS],
                          const uint8_t fog[4], dotr_duel_effect_cards_t *anchors,
-                         dotr_duel_effect_palette_t *palette,
+                         dotr_duel_effect_palette_t *palette, dotr_field_history_t *history,
                          const dotr_duel_panel_frame_t *media) {
     (void)context; (void)scene; (void)view; (void)work; (void)fog;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     if(!SzEffect_IsUse2(-1, -1))
         return 0;
-    const int status = bind_clash(media);
-    if(status < 0)
-        return status;
     int center_x, center_y;
     RhBase_GetScreenCenter(&center_x, &center_y);
     clash_frame_t frame = {
+        .unbound_media = media, .history = history,
         .span = &spans[DOTR_WORLD_ORDERED_FIELD], .cards = anchors, .palette = palette,
         .x = center_x - 320, .y = center_y - 240,
     };
@@ -624,7 +666,7 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
 #endif
     return draw;
 #else
-    (void)spans; (void)anchors; (void)palette; (void)media;
+    (void)spans; (void)anchors; (void)palette; (void)history; (void)media;
     return SzEffect_IsUse2(-1, -1) ? -ENOTSUP : 0;
 #endif
 }
@@ -663,9 +705,10 @@ static int scene_after(const dotr_practice_dialog_bank_t *dialog,
     int status = append_fade(ui, frame->fade);
     if(status == 0 && join->capacity) {
         /* The authored after layer is fade, joining cards, then dialog.
-         * The join lives in its reserved tail until the fade is written. */
+         * The join stays in its original tail until the fade is written,
+         * even when the UI destination is a larger borrowed span. */
         ui->capacity += join->capacity;
-        memmove((uint8_t *)ui->packets + ui->bytes, join->packets, join->bytes);
+        dotr_packet_move((uint8_t *)ui->packets + ui->bytes, join->packets, join->bytes);
         ui->bytes += join->bytes;
     }
     if(!status) status=dotr_duel_modal_append(materials,&frame->modal,&dialog->art,ui);

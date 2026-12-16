@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+#include "dreamcast/battle_orbit.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -169,6 +172,14 @@ static void func_01E00920_b425(void *raw_obj, void *raw_cam, s32 flags, const vo
 #else
 static void func_01E00920_b425(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
 #endif
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    extern void func_00108EF0(void *, void *, void *, void *);
+    float m[16], view[4][4], scale[4]={0.1f,0.1f,0.1f,1};
+    dotr_orbit_style_t style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fBE,&cam->at,NULL);
+    func_00108EF0(m,scale,&cam->pos,&c);
+    dotr_orbit_plane(view,cam->w,cam->h);
+    dotr_battle_orbit_quad(view,m,&style);
+#else
     extern void func_00108EF0(void *, void *, void *, void *);
     f32 view[4][4];
     Vec4f a;
@@ -215,6 +226,7 @@ static void func_01E00920_b425(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
             func_002075F0((void *)p, obj->f80, -1);
         }
     }
+#endif
 }
 
 /* OVL_WARM */
@@ -296,6 +308,15 @@ extern void b425_01E00080(Pkt_b038_01E00920 *, void *, s32);
 
 static void func_01E00BE0_b425(DOTR_JITTER_PARAMS(Obj_b038_01E00920, Anim_b038_01E00920, Tbl_b038_01E00920)) {
     DOTR_JITTER_VIEWS(Obj_b038_01E00920, Anim_b038_01E00920)
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    dotr_orbit_cloud_t d={
+        .style=dotr_orbit_style(mode,o->texture,o->b94,o->hC0,an->col,NULL),
+        .origin=&o->x, .sine=o->bD8, .samples=tbl,
+        .half=an->size, .count=o->count, .base=an->base, .spread=an->scale,
+        .spin=an->spin, .tilt=an->tilt, .rotate_before_z=1,
+    };
+    dotr_battle_orbit_cloud(&d);
+#else
     f32 fq;
     extern u8 *func_00207500(void);
     extern void func_00107740(void *, void *);
@@ -399,6 +420,7 @@ static void func_01E00BE0_b425(DOTR_JITTER_PARAMS(Obj_b038_01E00920, Anim_b038_0
             }
         }
     }
+#endif
 }
 
 /* shape b425:01E01150, 322 insns: the module's spawn step: follows joint 0xDFA4; ticks 68..250 spawn one (odd tick)
@@ -935,8 +957,10 @@ static s32 func_01E020C0_b425(s32 arg0, s32 id) {
     s16 k;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_ORBIT
     g->ot = (s32)func_00207500();
     g->ot80 = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0xE3E0);
         DOTR_FILL_SINE_ARRAY(g->crd);
@@ -950,12 +974,16 @@ static s32 func_01E020C0_b425(s32 arg0, s32 id) {
         g->u.j.jE = dotr_effect_ref16(func_001F53A0(), 0x2F, 0);
         g->u.j.jF = dotr_effect_ref16(func_001F53A0(), 0x2C, 0);
         g->u.j.cam = dotr_effect_ref16(func_001F5380(), 1, 1);
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+        for (i = 0; i < 3; ++i) g->tex[i] = i;
+#else
         for (i = 15; i < 16; i++) {
             g->tex260[i] = func_00202BF0(4, i);
         }
         for (i = 0; i < 3; i++) {
             g->tex[i] = func_00202BF0(5, i);
         }
+#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;
@@ -999,8 +1027,12 @@ static s32 func_01E020C0_b425(s32 arg0, s32 id) {
         if (g->fx[k].used != 0) {
             n++;
             if (g->fx[k].fn == (s32 (*)())func_01E01660_b425) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->c.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->c.rm = *(Vec4f *)rm;
+#endif
                 if (g->fx[k].h56 < 2) {
                     g->c.h[0] = g->fx[k].h56 << 6;
                     g->c.h[1] = 0;
@@ -1011,8 +1043,12 @@ static s32 func_01E020C0_b425(s32 arg0, s32 id) {
                 g->c.h[2] = 0x3F;
                 g->c.h[3] = 0x3F;
                 if (g->fx[k].h06 == 0) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                    dotr_orbit_cell(g->c.rm, g->fx[k].h56);
+#else
                     dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
                     *(Vec4f *)g->c.rm = *(Vec4f *)rm2;
+#endif
                     g->tex88 = g->tex[2];
                 } else {
                     g->tex88 = g->tex[1];
@@ -1073,8 +1109,12 @@ static s32 func_01E020C0_b425(s32 arg0, s32 id) {
                 b425_01E00920(g, &g->fx[k], 0x10, &v);
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01C80_b425) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->c.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm3, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->c.rm = *(Vec4f *)rm3;
+#endif
                 g->tex88 = g->tex[2];
                 g->hC0 = g->fx[k].h06;
                 g->hB8 = 3;

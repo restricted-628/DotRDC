@@ -15,6 +15,9 @@ for source in dreamcast/tests/marker_native.c dreamcast/graphics/practice_marker
     "$cc" "$@" -c "$source" -o "$out/$(basename "$source" .c).o"
 done
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
+# Compile the same static M entry as the generated member wrapper.
+"$cc" "$@" -Isrc -I"$out" -DDOTR_DREAMCAST_MODULE -DDOTR_M000_NATIVE \
+    -c dreamcast/tests/m000_marker_member.c -o "$out/m000.o"
 for n in 606 607 608; do
     "$cc" "$@" -Isrc -I"$out" -DDOTR_DREAMCAST_MODULE -DDOTR_C${n}_NATIVE -c "src/mod/c$n.c" -o "$out/c$n.o"
 done

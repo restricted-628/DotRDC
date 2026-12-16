@@ -118,7 +118,17 @@ static int begin(scene_capture_t *scene,dotr_scene_model_frame_t *frame,
     scene->models=models;
     scene->frame=*frame;
     scene->cached=NULL;
-    return dotr_practice_draw_capture_view(&scene->view);
+    int rc=dotr_practice_draw_capture_view(&scene->view);
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+    if(!rc) {
+        extern int RhBase_GetScreenCenter(int *,int *);
+        int x,y;
+        RhBase_GetScreenCenter(&x,&y);
+        scene->frame.gs_origin_x=x-.5f*scene->view.view.width;
+        scene->frame.gs_origin_y=y-.5f*scene->view.view.height;
+    }
+#endif
+    return rc;
 }
 
 int dotr_scene_capture_late_stones(dotr_scene_model_frame_t *frame,const dotr_scene_models_t *models) {

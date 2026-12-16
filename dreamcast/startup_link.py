@@ -55,7 +55,7 @@ def shortest_paths(symbols, relocs, root, missing):
 
 def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=None,
           shared=None, shared_imports=None, shared_bindings=None, *,
-          compare_c400_direct_xy=False):
+          compare_c400_direct_xy=False, flycast_restart=False):
     b = build.resolve()
     report = json.loads((b / 'report.json').read_text())
     verify_core_providers(report)
@@ -219,6 +219,9 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         kos = Path(os.environ['KOS_BASE'])
         if run(['git','-C',kos,'rev-parse','HEAD']).strip() != report['kos_head']:
             raise ValueError('KOS revision differs from object build')
+        for relative, expected in scene.get("sdk_sha256", {}).items():
+            if hashlib.sha256((kos / relative).read_bytes()).hexdigest() != expected:
+                raise ValueError(f"native scene SDK input changed: {relative}")
         music = (report.get('adx_bgm') or {}).get('archives',{})
         movie = report.get('tm2x_movie') or {}
         native_libraries = (report.get('native_scene') or {}).get('archives', {})
@@ -227,6 +230,21 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
                 raise ValueError(f'audio archive changed: {f}')
         rest = sorted((set(rows) | set(extras)) - set(selected))
         platform = []
+        if flycast_restart:
+            if not (report.get('adx_bgm') or {}).get('checked_restart'):
+                raise ValueError('Flycast stream object requires checked ADX restart')
+            # The standard kernel archive omits the opt-in Flycast restart
+            # entry. Build the matching provider, not a stub or a second driver.
+            stream = kos/'kernel/arch/dreamcast/sound/snd_stream.c'
+            obj = out/'snd_stream.o'
+            run([kos_cc, '-DAICA_FLYCAST_PCM16_RESTART', '-c', stream, '-o', obj])
+            if not re.search(r'(?m) T _snd_flycast_pcm16_restart$', run([tool('nm'), '-g', obj])):
+                raise ValueError('SDK stream object lacks checked Flycast restart')
+            (out/'flycast-restart.json').write_text(json.dumps(dict(
+                kos_head=report['kos_head'], source_sha256=hashlib.sha256(stream.read_bytes()).hexdigest(),
+                object_sha256=hashlib.sha256(obj.read_bytes()).hexdigest()
+            ), indent=2)+'\n')
+            platform.append(obj)
         if stop_iface:
             # Explicit comparison/carrier for the game-pin STOP fix. Never
             # replace the SDK archive or pick a host's ambient object.
@@ -269,10 +287,20 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             names = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
             required = {'_dotr_bgm_has_cue', '_kosdec_acx_open', '_kosdec_acx_get', '_kosdec_acx_read',
                         '_kosdec_adx_stream_init', '_kosdec_adx_decode'}
+            if scene.get("audio_profile") == "full":
+                required.update({
+                    '_SzSound_PlayBGM', '_dotr_bgm_request_cue', '_dotr_bgm_watch',
+                    '_dotr_bgm_set_media_executor', '_dotr_adx_input_refill',
+                    '_dotr_sound_movie_enter', '_dotr_sound_movie_leave',
+                    '_dotr_sound_boot_bank', '_SzSound_TransferSEGrp', '_dotr_sfx_service_groups',
+                    '_SzSound_PlaySE', '_SzSound_StereoPlaySE', '_dotr_sfx_play',
+                    '_dotr_sfx_stop', '_dotr_sfx_watch', '_dotr_stage_submit_pool',
+                    '_dotr_sfx_cloud_start', '_dotr_sectl_member', '_dotr_sectl_verify',
+                })
             forbidden = {'_SD_vInitializeFileHandler', '__iDecodeLPCM', '__vLoadBGMFileToEE',
                          '__vDecodeLPCMThenSendToIOP'}
             if required - names or forbidden & names:
-                raise ValueError(f'native BGM: missing {sorted(required-names)}, legacy {sorted(forbidden & names)}')
+                raise ValueError(f'native audio: missing {sorted(required-names)}, legacy {sorted(forbidden & names)}')
         if movie and status == 0:
             names = {line.split()[-1] for line in run([tool('nm'), '--defined-only', image]).splitlines()
                      if line.strip()}
@@ -303,6 +331,8 @@ if __name__ == '__main__':
     p.add_argument('--cc',default='sh-elf-gcc')
     p.add_argument('--kos-cc',help='attempt an actual unmodified game executable link (requires --entry main)')
     p.add_argument('--stop-iface',type=Path,help='explicit snd_iface.o from tests/build_bgm_stop_control.sh')
+    p.add_argument('--flycast-restart', action='store_true',
+                   help='build the selected SDK stream provider for checked Flycast ADX and cloud SFX')
     p.add_argument('--stock-pilot',type=Path,help='sealed incomplete C400/C401 pilot artifact directory')
     p.add_argument('--overlay-sdk',type=Path,help='reviewed isolated SDK range-loader checkout')
     p.add_argument('--shared-overlay', type=Path, help='complete shared-window package and AFS directory')
@@ -315,6 +345,8 @@ if __name__ == '__main__':
         p.error('--kos-cc requires --entry main')
     if a.stop_iface and not a.kos_cc:
         p.error('--stop-iface requires --kos-cc')
+    if a.flycast_restart and (not a.kos_cc or a.stop_iface):
+        p.error('--flycast-restart requires --kos-cc without the old --stop-iface control')
     if a.stock_pilot and a.shared_overlay:
         p.error("select the two-member pilot or the full shared window, never both")
     if bool(a.stock_pilot or a.shared_overlay) != bool(a.overlay_sdk) or (
@@ -325,4 +357,5 @@ if __name__ == '__main__':
     raise SystemExit(trace(a.build,shutil.which(a.cc) or p.error('need SH-4 GCC'),a.entry,a.kos_cc,
                            a.stop_iface,a.stock_pilot,a.overlay_sdk,a.shared_overlay,
                            a.shared_imports,a.shared_bindings,
-                           compare_c400_direct_xy=a.compare_c400_direct_xy))
+                           compare_c400_direct_xy=a.compare_c400_direct_xy,
+                           flycast_restart=a.flycast_restart))

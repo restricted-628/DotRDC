@@ -551,6 +551,15 @@ typedef struct {
     u8 crd[0x174];
 } Scene_b272_01E013C0;
 
+#ifdef DOTR_B272_SPRITES
+/* Kind 0x14: eight inset 32-pixel cells in the first two rows. */
+static void b272_cell(Scene_b272_01E013C0 *g, unsigned frame) {
+    if(frame>=8) { dotr_battle_sprite_record(NULL); return; }
+    const s16 rect[4]={(frame%4)*32,(frame/4)*32+1,31,31};
+    __builtin_memcpy(g->rm,rect,sizeof(rect));
+}
+#endif
+
 static s32 func_01E013C0_b272(s32 arg0, s32 id) {
     extern void func_00195108(void *, s32);
     extern void func_00107C10(f32 *table);
@@ -567,9 +576,11 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
     s16 n;
     s16 m;
     Vec4f v;
+#ifndef DOTR_B272_SPRITES
     s32 rm[4];
     s32 rm2[4];
     s32 rm3[4];
+#endif
     s32 ang[4];
     s32 i;
     s16 k;
@@ -639,8 +650,12 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
             m++;
             if (g->fx[k].fn == (s32 (*)())func_01E00E80_b272) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_B272_SPRITES
+                b272_cell(g,g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->rm = *(Vec4f *)rm;
+#endif
                 g->hBE = 5;
                 v.x = g->fx[k].pos.x + 4.0f * dotr_table_angle32(g->crd, g->fx[k].h5A, 0);
                 v.y = g->fx[k].pos.y;
@@ -649,8 +664,12 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E00FE0_b272) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_B272_SPRITES
+                b272_cell(g,g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->rm = *(Vec4f *)rm2;
+#endif
                 g->hBE = g->fx[k].h52;
                 v.x = g->fx[k].pos.x + 4.0f * dotr_table_angle32(g->crd, g->fx[k].h5A, 0);
                 v.y = g->fx[k].pos.y;
@@ -659,8 +678,12 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E011C0_b272) {
                 g->tex88 = g->tex[0];
+#ifdef DOTR_B272_SPRITES
+                b272_cell(g,g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm3, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->rm = *(Vec4f *)rm3;
+#endif
                 g->hBE = 5;
                 v.x = g->fx[k].pos.x + 4.0f * dotr_table_angle32(g->crd, g->fx[k].h5A, 0);
                 v.y = g->fx[k].pos.y;

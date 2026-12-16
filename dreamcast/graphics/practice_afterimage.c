@@ -34,14 +34,12 @@ void dotr_practice_afterimage_card(const void *pose, unsigned depth) {
         return;
     }
     dotr_duel_card_draw_t *draw = &cards->cards[cards->count];
-    int status = dotr_duel_capture_bound_card_draw(&active->material, pose, draw);
+    int status = dotr_duel_capture_bound_card_draw(&active->material, pose, depth, draw);
     if(status < 0)
         active->error = status;
     if(status <= 0)
         return;
     draw->mode = DOTR_CARD_EFFECT_DRAW;
-    for(unsigned i = 0; i < draw->count; ++i)
-        draw->corners[i].reciprocal_w = depth * 0x1p-24f;
     ++cards->count;
 }
 

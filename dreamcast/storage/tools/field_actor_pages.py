@@ -228,7 +228,16 @@ def write(dest, rows, index):
         page.extend(bytes(44*(12+count)))
         for slot, ordinal, (digest, size) in zip(slots, row["ordinals"], refs, strict=True):
             key = 0x80000000 | index[ordinal] << 16
-            struct.pack_into("<III32s", page, 156+44*slot, key, size, (size+2047)&~2047, bytes.fromhex(digest))
+            stored = (size+2047)&~2047
+            packed = row.get("lz4", {}).get(ordinal)
+            if packed:
+                if slot >= 12 or packed["original"] != size or packed["size"] >= size:
+                    raise ValueError("invalid compressed body or clip")
+                # High bit marks an exact packed byte count. The page
+                # authenticates the compressed bytes before in-place decode.
+                stored = 0x80000000 | packed["size"]
+                digest = packed["sha256"]
+            struct.pack_into("<III32s", page, 156+44*slot, key, size, stored, bytes.fromhex(digest))
         page.extend(struct.pack("<f", row["translation"]))
         for sphere in bounds:
             if not all(map(math.isfinite, sphere)) or sphere[3] < 0:

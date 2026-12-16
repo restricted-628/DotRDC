@@ -9,6 +9,7 @@ import sys
 
 from .shared_window_layout import WINDOW, emit, validate
 from . import practice_profile
+from . import render_sites
 
 
 OPENING_DRAW_IMPORTS = {
@@ -36,9 +37,39 @@ def render_contracts(rows):
                      "_ExFlushTexture", "_ExGetAlphaVal"},
         "scratch_abi": {"_dotr_effect_scratchpad"},
         "native_projection_work": {"_dotr_overlay_projection_work"},
+        "native_map_effects": {"_dotr_map_" + m + "_" + leaf
+                               for m, leaf in practice_profile.MAP_EFFECTS.items()},
+        "native_b_mesh": {"_dotr_b_mesh_group_begin", "_dotr_b_mesh_group_end", "_dotr_b_mesh_group_back",
+                          "_dotr_b_mesh_group_at", "_dotr_b_mesh_shot", "_dotr_b_mesh_post", "_dotr_b_mesh_emit", "_dotr_b_mesh_corners", "_dotr_b_mesh_depth",
+                          "_dotr_b_mesh_point", "_dotr_b_mesh_frame", "_dotr_b_mesh_tile", "_dotr_b_mesh_wave"},
+        "native_c_scene": {"_dotr_mesh_project", "_dotr_mesh_paint", "_dotr_mesh_rect",
+                           "_dotr_mesh_half", "_dotr_mesh_cell", "_dotr_mesh_particle",
+                           "_dotr_c_scene_bind", "_dotr_c_scene_pose", "_dotr_c_scene_emit",
+                           "_dotr_c_scene_card", "_dotr_practice_c602_scatter", "_dotr_practice_c610_frame",
+                           "_dotr_practice_c610_raster"},
+        "native_weather": {"_dotr_practice_c020_drop", "_dotr_practice_c020_wave",
+                           "_dotr_practice_c034_light", "_dotr_practice_c022_band",
+                           "_dotr_practice_c026_ring", "_dotr_practice_c027_glow",
+                           "_dotr_practice_c030_column", "_dotr_practice_c031_flash",
+                           "_dotr_practice_c051_sheet", "_dotr_practice_c006_box",
+                           "_dotr_practice_c006_mote", "_dotr_practice_c015_icon",
+                           "_dotr_practice_c015_halo"},
         "native_model_flare": {"_dotr_battle_flare_draw"},
-        "model_shot": {"_SzEffect_ModelShotTexture2", "_SzEffect_ModelShotTextureWithFunc",
-                       "_SzEffect_ModelShotTextureWithFunc2"},
+        "native_battle_pool": {"_dotr_battle_particle_record", "_dotr_battle_jitter_emit",
+                               "_dotr_ripple_grid", "_dotr_ripple_sprite", "_dotr_battle_emitter",
+                               "_dotr_battle_orbit_quad", "_dotr_battle_orbit_cloud",
+                               "_dotr_arc_spiral", "_dotr_arc_column", "_dotr_arc_bolt", "_dotr_arc_spark",
+                               "_dotr_arc_ring", "_dotr_arc_needle", "_dotr_arc_fade", "_dotr_arc_pool",
+                               "_dotr_arc_smoke", "_dotr_arc_blade", "_dotr_arc_core", "_dotr_arc_ribbon",
+                               "_dotr_fountain_lines", "_dotr_fountain_sparks", "_dotr_fountain_spot",
+                               "_dotr_fountain_drift", "_dotr_fountain_history", "_dotr_fountain_beam",
+                               "_dotr_fountain_band", "_dotr_fountain_flash", "_dotr_fountain_trail",
+                               "_dotr_battle_burst",
+                               "_dotr_battle_sprite_record"},
+        "model_shot": render_sites.SHOT,
+        "texture_registry": render_sites.SAMPLER,
+        "packet_setup": render_sites.PACKET,
+        "packet_projection": render_sites.AUTO,
         "native_vu0_named_math": {"_sceVu0AddVector", "_sceVu0ApplyMatrix",
                                   "_sceVu0ScaleVector", "_sceVu0SubVector", "_sceVu0TransMatrix"},
     }
@@ -112,6 +143,8 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
         if report["native_scene"]["practice_effects"] != practice_profile.NAME:
             raise ValueError("unknown Practice effect profile")
         practice_profile.validate_imports(import_rows)
+    if report["native_scene"].get("campaign_map_models"):
+        practice_profile.validate_map_imports(import_rows)
     roots = sorted({item["name"] for row in import_rows for item in row["imports"]})
     if not roots or any(not re.fullmatch(r"_[A-Za-z0-9_]+", name) for name in roots):
         raise ValueError("unsupported native overlay import spelling")
@@ -143,6 +176,7 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     flags = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O2",
              "-ffunction-sections", "-fdata-sections", "-D_arch_dreamcast",
              "-DDOTR_DCO_STOCK_PILOT", "-DDOTR_DCO_SHARED_WINDOW",
+             f"-DDOTR_SHARED_WINDOW_BYTES={WINDOW}",
              *("-I" + str(p) for p in (root / "include", package, afs, sdk / "include",
                                       sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
                                       sdk_overlay, sdk / "addons/libkosdec/libAFS/include"))]
@@ -192,7 +226,7 @@ def finish(plan, image, out, nm, sdk, bindings_file):
         return dict(kind=kind, address=addr)
 
     base = defined("_dotr_shared_exec_start")["address"]
-    if (defined("_dotr_shared_exec_end")["address"] != base + WINDOW or
+    if (base & 0xfff or defined("_dotr_shared_exec_end")["address"] != base + WINDOW or
             defined("_dotr_shared_effect_call")["kind"] != "T"):
         raise ValueError("wrong shared execution boundary")
     slots = [dict(plan["project"]["slots"][0], base=base)]
@@ -219,5 +253,5 @@ def finish(plan, image, out, nm, sdk, bindings_file):
         audit = dict(**plan["render_contracts"], resident_sha256=linked["resident_sha256"],
                      project_sha256=plan["project_sha256"], import_audit_sha256=plan["import_audit_sha256"])
         (out / "overlay-render-contracts.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n")
-    print(f"{len(roots)} resolved import anchors and 56 KiB at 0x{base:08x}; "
+    print(f"{len(roots)} resolved import anchors and {WINDOW // 1024} KiB at 0x{base:08x}; "
           + ("same-link packages verified" if verified else "address probe only; do not boot"))

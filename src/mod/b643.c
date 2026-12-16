@@ -6,6 +6,9 @@
    a 4-sprite puff in 24, from 0xB5..0x149 a 32-sprite rising ring in 16, from 1..0x98 a 4-point tip trail in 8, plus
    a flickering tip glow; returns 1 / 6 / 2 / 8 at 0xAA / 0xB5..0x148 / 0x149 / >0x14A. The 24-slot puff spawn header takes (void)n after n = g->t % 24 */
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+#include "dreamcast/battle_burst.h"
+#else
 typedef struct {
     u64 x : 16;
     u64 y : 16;
@@ -38,6 +41,7 @@ typedef struct {
     Xyz_b643_01E00080 p1;
     u8 tail[0x20];
 } Spr_b643_01E00080;
+#endif
 
 typedef struct {
     u8 on;
@@ -134,7 +138,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     extern void func_00187B00(void *, void *, void *);
     extern void func_001878E0(void *, void *, void *);
     extern u8 D_0030FF00[];
+#ifndef DOTR_BATTLE_NATIVE_BURST
     s32 ot;
+#endif
     s32 ret;
     s32 i;
     s32 j;
@@ -149,7 +155,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     f32 s;
     f32 h;
     f32 k;
+#ifndef DOTR_BATTLE_NATIVE_BURST
     f32 depth;
+#endif
     f32 m[4][4];
     f32 m2[4][4];
     f32 m3[4][4];
@@ -157,18 +165,26 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     Vec4f out[2];
     Vec4f v;
     Vec4f v2;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    dotr_burst_t spr;
+#else
     Spr_b643_01E00080 spr __attribute__((aligned(8)));
+#endif
 
     ret = 0;
+#ifndef DOTR_BATTLE_NATIVE_BURST
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x4B40);
         g->t = 0;
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         g->obj = func_00100D00(g->unitA);
+#ifndef DOTR_BATTLE_NATIVE_BURST
         g->tex[0] = func_00202BF0(5, 0);
         g->tex[1] = func_00202BF0(5, 1);
+#endif
         g->j[0] = func_001F5560(g->unitA, 0x1D, 1);
         g->j[1] = func_001F5560(g->unitA, 0x1E, 0);
         g->k[0] = func_001F5560(g->unitA, 0x17, 0);
@@ -227,6 +243,10 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 0;
+    spr.additive = 1;
+#else
     ((Spr_b643_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b643_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b643_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -235,6 +255,7 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     func_002086D0(&spr, func_00208D00(1));
     func_00208700(&spr, (void *)(g->tex[0]), 1);
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -250,7 +271,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         spr.c.g = 0x38;
         spr.c.b = 0x19;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 12.0f * (0.5f + 0.5f * g->spark[i].t / 32.0f);
         cn[0].x = -r;
         cn[0].y = -r;
@@ -267,10 +290,17 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         for (q = 0; q < 8; q++) {
             x = g->spark[i].c[q] % 4 * 32;
             y = (g->spark[i].c[q] >> 2) * 32;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            spr.u0 = x << 4;
+            spr.v0 = y << 4;
+            spr.u1 = (x + 32) << 4;
+            spr.v1 = (y + 32) << 4;
+#else
             ((Uv_b643_01E00080 *)(s32)&spr.uv0)->u = x << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv0)->v = y << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
+#endif
             func_00187B48(&out[0], &cn[0], g->spark[i].sz[q]);
             func_00187B48(&out[1], &cn[1], g->spark[i].sz[q]);
             func_00187B48(&v, &g->spark[i].v[q], h);
@@ -278,9 +308,13 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
             func_00187B00(&v, &v, &g->spark[i].p);
             func_00187B00(&out[0], &out[0], &v);
             func_00187B00(&out[1], &out[1], &v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
             if (func_00205630((void *)out, (void *)D_0030FF00, (void *)m, (void *)&spr, &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
             }
+#endif
         }
         g->spark[i].t++;
         if (g->spark[i].t > 32) {
@@ -299,6 +333,10 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 0;
+    spr.additive = 1;
+#else
     ((Spr_b643_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b643_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b643_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -307,6 +345,7 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     func_00208700(&spr, (void *)(g->tex[0]), 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -321,7 +360,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         spr.c.g = 0x39;
         spr.c.b = 0x19;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 15.0f * (0.2f + 0.8f * (16 - g->ring[i].t) / 16.0f);
         cn[0].x = -r;
         cn[0].y = -r;
@@ -339,19 +380,30 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         for (j = 0; j < 32; j++) {
             x = g->ring[i].c[j] % 4 * 32;
             y = (g->ring[i].c[j] >> 2) * 32;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            spr.u0 = x << 4;
+            spr.v0 = y << 4;
+            spr.u1 = (x + 32) << 4;
+            spr.v1 = (y + 32) << 4;
+#else
             ((Uv_b643_01E00080 *)(s32)&spr.uv0)->u = x << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv0)->v = y << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
+#endif
             v.x = g->ring[i].v[j].x * s;
             v.y = h + g->ring[i].v[j].y;
             v.z = g->ring[i].v[j].z * s;
             func_00187B00(&v, &v, &g->tgt2);
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
             if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
             }
+#endif
         }
         g->ring[i].t++;
         if (g->ring[i].t > 16) {
@@ -371,6 +423,10 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 1;
+    spr.additive = 1;
+#else
     ((Spr_b643_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b643_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b643_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -379,6 +435,7 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     func_002086D0(&spr, func_00208D00(1));
     dotr_assign_texture_word(&spr, g->tex[1], 1);
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -403,7 +460,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         spr.c.g = 0x46;
         spr.c.b = 0x17;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         s = func_00100D50(g->puff[i].t, 0x18, 1);
         for (j = 0; j < 4; j++) {
             func_00187B48(&v, &g->puff[i].v[j], s);
@@ -412,13 +471,24 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
             func_00187B00(&out[1], &cn[1], (void *)&v);
             x = g->puff[i].c[j] % 4 * 32;
             y = (g->puff[i].c[j] >> 2) * 32;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            spr.u0 = x << 4;
+            spr.v0 = y << 4;
+            spr.u1 = (x + 32) << 4;
+            spr.v1 = (y + 32) << 4;
+#else
             ((Uv_b643_01E00080 *)(s32)&spr.uv0)->u = x << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv0)->v = y << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
             ((Uv_b643_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
+#endif
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            dotr_battle_burst(&spr, &out[0], &out[1], m, 0);
+#else
             if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
             }
+#endif
         }
         g->puff[i].t++;
         if (g->puff[i].t > 24) {
@@ -439,6 +509,10 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         }
     }
 
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.sheet = 1;
+    spr.additive = 1;
+#else
     ((Spr_b643_01E00080 *)(s32)&spr)->flags = 0x26;
     ((Spr_b643_01E00080 *)(s32)&spr)->size = 5;
     ((Spr_b643_01E00080 *)(s32)&spr)->regs = 0x42421;
@@ -447,15 +521,23 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
     dotr_assign_texture_word(&spr, g->tex[1], 1);
     func_002086D0(&spr, func_00208D00(1));
     func_00208CB0(&spr, 5);
+#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
     x = 96;
     y = 0;
+#ifdef DOTR_BATTLE_NATIVE_BURST
+    spr.u0 = x << 4;
+    spr.v0 = y << 4;
+    spr.u1 = (x + 32) << 4;
+    spr.v1 = (y + 32) << 4;
+#else
     ((Uv_b643_01E00080 *)(s32)&spr.uv0)->u = x << 4;
     ((Uv_b643_01E00080 *)(s32)&spr.uv0)->v = y << 4;
     ((Uv_b643_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
     ((Uv_b643_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
+#endif
     k = (f32)func_00101050(g->t, 0, 0x20) * func_00101050(0x99 - g->t, 0, 0x20) / 1024.0f;
     r = 2.0f;
     for (i = 0; i < 8; i++) {
@@ -468,7 +550,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         spr.c.g = 0x40;
         spr.c.b = 0x18;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         cn[0].x = -r;
         cn[0].y = -r;
         cn[0].z = 0.0f;
@@ -483,11 +567,15 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
             v = g->trail[i].p[j];
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+            dotr_battle_burst(&spr, &out[0], &out[1], m, 1);
+#else
             if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 spr.p0.z = 0xFFFFF8;
                 spr.p1.z = spr.p0.z;
                 func_002075F0(&spr, ot, 0);
             }
+#endif
         }
         g->trail[i].t++;
         if (g->trail[i].t > 8) {
@@ -503,7 +591,9 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         spr.c.g = 0x40;
         spr.c.b = 0x18;
         spr.c.a = alpha;
+#ifndef DOTR_BATTLE_NATIVE_BURST
         spr.c.q = 1.0f;
+#endif
         r = 4.0f;
         cn[0].x = -r;
         cn[0].y = -r;
@@ -518,11 +608,15 @@ static s32 func_01E00080_b643(s32 arg0, s32 code) {
         v = g->tip;
         func_00187B00(&out[0], &cn[0], &v);
         func_00187B00(&out[1], &cn[1], (void *)&v);
+#ifdef DOTR_BATTLE_NATIVE_BURST
+        dotr_battle_burst(&spr, &out[0], &out[1], m, 1);
+#else
         if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
             spr.p0.z = 0xFFFFF8;
             spr.p1.z = spr.p0.z;
             func_002075F0(&spr, ot, 0);
         }
+#endif
     }
 
     if (g->t == 0xAA) {

@@ -57,8 +57,9 @@ int dotr_duel_card_bind_reward(dotr_duel_card_binding_t *out, const pvr_txr_surf
 int dotr_duel_card_bind_effect(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                               bool large, enum dotr_duel_card_draw_mode mode) {
     const pvr_blend_mode_t destination = mode == DOTR_CARD_EFFECT_ERASE ? PVR_BLEND_ZERO : PVR_BLEND_ONE;
-    if(mode == DOTR_CARD_EFFECT_DRAW)
-        return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, PVR_BLEND_INVSRCALPHA, false);
+    if(mode == DOTR_CARD_EFFECT_DRAW || mode == DOTR_CARD_HAND_FOREGROUND)
+        return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, PVR_BLEND_INVSRCALPHA,
+                         mode == DOTR_CARD_HAND_FOREGROUND);
     if(mode != DOTR_CARD_EFFECT_ERASE && mode != DOTR_CARD_EFFECT_ADD)
         return -EINVAL;
     return bind_card(out, canvas, large, large, PVR_LIST_TR_POLY, false, destination, false);

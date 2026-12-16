@@ -1,5 +1,7 @@
 /* The Main_Init camera and fade lifecycles. No replacement math or camera. */
 #include "common.h"
+#include "dreamcast/game_clock.h"
+#include "dreamcast/campaign_clock.h"
 extern f32 identityMatrix[4];
 extern u16 gSzView_wFrame;
 static unsigned cases, failures;
@@ -18,6 +20,18 @@ void SzMem_Free(s32 p) { check(p == (s32)storage); ++releases; }
 #endif
 __attribute__((noinline)) int camera_result(void) { return failures != 0; }
 int main(void) {
+    dotr_campaign_clock_t clock = {0};
+    check(dotr_campaign_sample(&clock,0xfffffffeu,0x2724)==1);
+    check(dotr_campaign_sample(&clock,1,0x2724)==1);
+    check(dotr_campaign_sample(&clock,4,0x2724)==2);
+    check(dotr_campaign_sample(&clock,8,0x2724)==2);
+    check(dotr_campaign_sample(&clock,16,0x2738)==1);
+    check(dotr_campaign_sample(&clock,24,0x2738)==4);
+    check(dotr_campaign_sample(&clock,240,0x2738)==1);
+    check(dotr_campaign_sample(&clock,244,0x2742)==1);
+    check(dotr_campaign_sample(&clock,248,0x2742)==2);
+    check(dotr_campaign_sample(&clock,252,0x2756)==1);
+    check(dotr_campaign_sample(&clock,256,0x2756)==1);
     check(!views[0] && !SzView_GetRel(0) && SzView_Create(-1)==0 && SzView_Create(1)==0);
 #ifndef DOTR_CAMERA_DISC
     fail_alloc=1; check(!SzView_Create(0) && !views[0]); fail_alloc=0;
@@ -65,6 +79,44 @@ int main(void) {
     check(SzFade_GetRestCount(1)==90 && SzFade_IsDoing(1));
     check(SzFade_SetPauseFlag(1,0) && f[20]==0x24 && SzFade_Destroy(1));
     check(!SzFade_IsDoing(0) && SzFade_GetRestCount(1)==-1);
+    check(SzFade_Entry(0,1,1,0,60,0));
+    dotr_mode_fade_sync(0xfffffff0u);
+    dotr_mode_fade_sync(0x10u);
+    check(SzFade_GetRestCount(0)==44);
+    SzFade_SetPauseFlag(0,1);
+    dotr_mode_fade_sync(120);
+    check(SzFade_GetRestCount(0)==44);
+    SzFade_SetPauseFlag(0,0);
+    dotr_mode_fade_sync(200);
+    dotr_mode_fade_sync(288);
+    check(SzFade_GetRestCount(0)==0 && SzFade_Destroy(0));
+    check(SzFade_Entry(0,0,1,0,60,0));
+    dotr_mode_fade_sync(500);
+    dotr_mode_fade_sync(620);
+    check(SzFade_GetRestCount(0)==60 && SzFade_Destroy(0));
+    /* A new outgoing transition must not inherit the previous deadline.
+     * Loading holds the incoming fade while the outgoing fade advances. */
+    check(SzFade_Entry(0,1,1,0,60,0) && SzFade_Entry(1,0,1,0,60,0));
+    check(SzFade_SetPauseFlag(1,1));
+    dotr_mode_fade_sync(800);
+    dotr_mode_fade_sync(907);
+    check(SzFade_GetRestCount(0)==7 && SzFade_GetRestCount(1)==60);
+    dotr_mode_fade_sync(930);
+    check(!SzFade_GetRestCount(0) && SzFade_Destroy(0));
+    check(SzFade_SetPauseFlag(1,0));
+    dotr_mode_fade_sync(1400);
+    check(SzFade_GetRestCount(1)==60);
+    dotr_mode_fade_sync(1460);
+    check(SzFade_GetRestCount(1)==30);
+    check(SzFade_SetPauseFlag(1,1) && SzFade_SetPauseFlag(1,0));
+    dotr_mode_fade_sync(1810);
+    check(SzFade_GetRestCount(1)==30);
+    dotr_mode_fade_sync(1870);
+    check(!SzFade_GetRestCount(1) && SzFade_Destroy(1));
+    check(SzFade_Entry(0,1,1,0,16,0));
+    dotr_mode_fade_sync(1000);
+    dotr_mode_fade_sync(1032);
+    check(SzFade_GetRestCount(0)==16 && SzFade_Destroy(0));
     /* Both the real fade writer and the real sort/alpha code. */
     _Alignas(16) u64 packet[18];
     const u8 color[4]={0x11,0x22,0x33,0x44};

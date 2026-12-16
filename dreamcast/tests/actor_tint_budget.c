@@ -12,6 +12,13 @@ static _Alignas(32) uint8_t scratch[32*K+3*BASE];
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 static unsigned drained, releases;
 static int producer;
+#ifdef DOTR_BATTLE_FLARE_OWNER
+static int shot_status;
+int dotr_practice_shot_retire(dotr_practice_model_shot_t *shot,bool close) {
+    CHECK(shot==&frame.shot && !close && !releases);
+    return shot_status;
+}
+#endif
 int dotr_practice_tint_retire(dotr_practice_tint_t *t, bool close) {
     CHECK(!close && !releases);
     ++drained;
@@ -25,6 +32,11 @@ int dotr_battle_world_retire(dotr_battle_world_t *bank) {
 static void abort_wait(void) {
     static dotr_battle_world_t battle;
     frame.battle=&battle;
+#ifdef DOTR_BATTLE_FLARE_OWNER
+    shot_status=-EAGAIN;
+    CHECK(retire_battle_inputs(&frame)==-EAGAIN && !drained && !releases);
+    shot_status=0;
+#endif
     frame.actors.count=2;
     producer=-EAGAIN;
     CHECK(retire_battle_inputs(&frame)==-EAGAIN && drained==2 && !releases);
@@ -44,18 +56,16 @@ static void ranges(void) {
         .tint = {scratch+32*K+2*BASE,BASE},
     };
     dotr_field_packet_buffer_t spans[2];
-    for(unsigned i=0;i<4;++i) {
+    for(unsigned i=0;i<2;++i) {
         frame.hud.visible = i & 1;
-        frame.stage.tint.bytes = (i & 2) ? 32 : 0;
         actor_ranges(&frame, &b, spans);
         CHECK(spans[0].packets == scratch+(i&1 ? 32*K : 0));
         CHECK((uint8_t *)spans[0].packets+spans[0].capacity == spans[1].packets);
         CHECK((uint8_t *)spans[1].packets+spans[1].capacity ==
-              scratch+sizeof scratch-(i&2 ? BASE : 0));
+              scratch+sizeof scratch);
         if(!i) CHECK(spans[0].capacity+spans[1].capacity >= 2*PEAK);
     }
     frame.hud.visible = false;
-    frame.stage.tint.bytes = 0;
 }
 
 static void arena_pair(void) {

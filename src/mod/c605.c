@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES)
 #include "dreamcast/c605_flake.h"
@@ -249,33 +252,32 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             dy[j] = e->size * func_0020B730(radians);
         }
     }
-    /* Retain the source UV clock and projection scratch. No GS material
-     * setup or order-table packet is produced on this route. */
-    Pkt_b001_01E00A30 scratch = {.count = 0x34};
     for (s32 i = 0; i < e->count; ++i) {
         Pt_b001_01E00A30 *point = &e->pts[i];
         point->x += vel->x;
         point->y += vel->y;
         if (i == e->count - 1)
             e->cur = e->angle;
-        func_00105260(&scratch, e, i);
+        if (!dotr_effect_step_particle(e, i)) {
+            dotr_practice_c605_flame(NULL);
+            return 0;
+        }
         if (point->life < 0)
             continue;
         unsigned visible = 0;
+        dotr_c605_flame_t flame = {.u = e->u, .v = e->v, .gain = e->color.a};
         for (unsigned corner = 0; corner < 4; ++corner) {
             Vec_b001_01E00A30 p = {point->x + dx[corner], point->y + dy[corner], point->z, 0};
             f32 depth;
-            if (func_00205440(&p, cam->view, &scratch.v[corner].st + 1, &depth) != 0)
+            struct { u16 x, y; u32 z; } projected;
+            if (func_00205440(&p, cam->view, &projected, &depth) != 0) {
+                flame.x[corner] = projected.x;
+                flame.y[corner] = projected.y;
                 visible |= 1u << corner;
-        }
-        if (visible == 15) {
-            dotr_c605_flame_t flame = {.u = e->u, .v = e->v, .gain = e->color.a};
-            for (unsigned corner = 0; corner < 4; ++corner) {
-                flame.x[corner] = scratch.v[corner].x;
-                flame.y[corner] = scratch.v[corner].y;
             }
-            dotr_practice_c605_flame(&flame);
         }
+        if (visible == 15)
+            dotr_practice_c605_flame(&flame);
     }
     e->cx += vel->x;
     e->cy += vel->y;
@@ -1267,7 +1269,12 @@ static s32 func_01E02E40_c605(s32 arg0, s32 code) {
     s32 i;
     s32 fp;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C605_NATIVE_FLAKES) && \
+    defined(DOTR_C605_NATIVE_CARDS)
+    ot = 0; /* Native sinks own the ordered span. */
+#else
     ot = (s32)func_00207500();
+#endif
     idA = func_001F53A0();
     idB = func_001F5380();
     a = (Src_c605_01E02E40 *)func_001F5B30(idA);

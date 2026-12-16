@@ -5,7 +5,7 @@
 
 /* Call once at the source BUTTON_WAIT site after text and speaker chrome.
  * On success a zero width skips drawing. Retain the capture through retries
- * and append with the already leased window icon materials. */
+ * and center the Maple A on the captured rectangle. No legacy atlas UVs. */
 int dotr_campaign_continue_capture(dotr_duel_window_icon_t *out);
 
 #endif

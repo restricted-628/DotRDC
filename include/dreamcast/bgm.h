@@ -9,6 +9,8 @@ enum dotr_bgm_action { DOTR_BGM_PREPARE, DOTR_BGM_PLAY };
 int dotr_bgm_request_cue(int cue, enum dotr_bgm_action action);
 int dotr_bgm_stop_cue(void);
 void dotr_bgm_watch(int *work);
+/* Shared producer only: game-thread checkpoint, no game or cue tick. */
+void dotr_bgm_refill_due(int *work);
 int dotr_bgm_has_cue(int id);
 int dotr_bgm_stop(void);
 void dotr_bgm_fade(int step, int up);

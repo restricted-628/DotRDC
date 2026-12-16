@@ -11,7 +11,7 @@ set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-s
     -ffp-contract=off -fno-strict-aliasing -D_arch_dreamcast -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME \
     -Iinclude -Idreamcast/graphics -Idreamcast/math -Idreamcast/storage -I"$KOS_BASE/include" \
     -I"$KOS_BASE/addons/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" -isystem "$headers"
-for source in dreamcast/tests/c603_native_tiles.c dreamcast/graphics/practice_c603.c src/sdk/dreamcast/vu0_vectors.c; do
+for source in dreamcast/tests/c603_native_tiles.c dreamcast/graphics/practice_c603.c src/sdk/dreamcast/vu0_vectors.c dreamcast/tests/overlay_sim_assert.c; do
     "$cc" "$@" -c "$source" -o "$out/$(basename "$source" .c).o"
 done
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lc -lgcc -o "$out/test.elf"

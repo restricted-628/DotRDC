@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C024_NATIVE
+#include "dreamcast/c_mesh.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -325,7 +328,11 @@ static s32 func_01E005E0_c024(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
+#ifdef DOTR_C024_NATIVE
+    g->ot = 0;
+#else
     g->ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         v[0] = v[1] = v[2] = 0.0f;
         func_00195108(g, 0x3CF0);
@@ -340,7 +347,11 @@ static s32 func_01E005E0_c024(s32 arg0, s32 id) {
         g->id = id;
         g->count = 71;
         for (i = 15; i < 16; i++) {
+#ifdef DOTR_C024_NATIVE
+            g->tex[i] = dotr_mesh_view(4, i);
+#else
             g->tex[i] = func_00202BF0(4, i);
+#endif
         }
         return 0;
     }
@@ -659,18 +670,35 @@ static void func_01E00CD0_c024(Scene_c024_01E00CD0 *g, Obj_c024_01E00CD0 *o, Pkt
 
     if (mode == 0) {
         dotr_rect2_extra_ptr(rm, 0x9C, 0, rm);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_begin(p, DOTR_MESH_LIT);
+#else
         p->count = 0x34;
         p->tag = 0xC;
         p->regs = ((u64)0x4214 << 32) | 0x21421421;
+#endif
         p->pad = 0;
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_texels(p);
+        dotr_mesh_blend(p, DOTR_MESH_ADD);
+        dotr_mesh_tint(&(p->v[0].c), o->col0);
+        dotr_mesh_tint(&(p->v[1].c), o->col0);
+        dotr_mesh_tint(&(p->v[2].c), o->col1);
+        dotr_mesh_tint(&(p->v[3].c), o->col1);
+#else
         p->count |= 0x800;
         func_002086D0(p, ((u64)0x80 << 32) | 0x48);
         DOTR_WRITE_RGBAQ(p->v[0].c, o->col0);
         DOTR_WRITE_RGBAQ(p->v[1].c, o->col0);
         DOTR_WRITE_RGBAQ(p->v[2].c, o->col1);
         DOTR_WRITE_RGBAQ(p->v[3].c, o->col1);
+#endif
         func_00108500(p, rm, 0);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_surface(p, (unsigned)g->tex, 1);
+#else
         func_00208700(p, g->tex, 1);
+#endif
     } else {
         v[0].x = g->pt[o->j].x - g->pt[o->j].x;
         v[0].y = g->pt[o->j].y - g->pt[o->j].y;
@@ -707,8 +735,13 @@ static void func_01E00CD0_c024(Scene_c024_01E00CD0 *g, Obj_c024_01E00CD0 *o, Pkt
             func_00106B50(&g->quad[1], pos);
             func_00106B50(&g->quad[2], pos);
             func_00106B50(&g->quad[3], pos);
+#ifdef DOTR_C024_NATIVE
+            if (dotr_mesh_project(g->quad, g->m, p, &g->depth) != 0) {
+                dotr_c_scene_emit(p, func_001A23B0(g->depth));
+#else
             if (func_00205630(g->quad, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
                 func_002075F0(p, g->ot, func_001A23B0(g->depth));
+#endif
             }
         }
     }
@@ -783,13 +816,25 @@ static void func_01E01220_c024(Scene_c024_01E01220 *g, Anim_c024_01E01220 *an, P
         r.y = 0;
         r.w = 4;
         r.h = 0x7F;
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_quad(p);
+        dotr_mesh_tint(&(p->v[0].c), an->col);
+        dotr_mesh_tint(&(p->v[1].c), an->col);
+        dotr_mesh_tint(&(p->v[2].c), an->col2);
+        dotr_mesh_tint(&(p->v[3].c), an->col2);
+#else
         dotr_init_textured_quad(p);
         DOTR_WRITE_RGBAQ(p->v[0].c, an->col);
         DOTR_WRITE_RGBAQ(p->v[1].c, an->col);
         DOTR_WRITE_RGBAQ(p->v[2].c, an->col2);
         DOTR_WRITE_RGBAQ(p->v[3].c, an->col2);
+#endif
         func_00108500(p, &r, 0);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_surface(p, (unsigned)g->tex, 1);
+#else
         func_00208700(p, g->tex, 1);
+#endif
         return;
     }
     func_001F53B0(0, v);
@@ -831,8 +876,13 @@ static void func_01E01220_c024(Scene_c024_01E01220 *g, Anim_c024_01E01220 *an, P
     if (q[3].y < 12.0f) {
         q[3].y = 12.0f;
     }
+#ifdef DOTR_C024_NATIVE
+    if (dotr_mesh_project(q, g->m, p, &g->depth) != 0) {
+        dotr_c_scene_emit(p, (u32)g->depth);
+#else
     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
         func_002075F0(p, g->ot, (u32)g->depth);
+#endif
     }
 }
 
@@ -938,13 +988,25 @@ static void func_01E015D0_c024(Scene_c024_01E015D0 *g, s32 unused, Pkt_c024_01E0
     n = 0;
     if (mode == 0) {
         dotr_rect2_extra_ptr(rm, 0x9C, 0, rm);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_quad(p);
+        dotr_mesh_tint(&(p->v[0].c), g->col);
+        dotr_mesh_tint(&(p->v[1].c), g->col);
+        dotr_mesh_tint(&(p->v[2].c), g->col);
+        dotr_mesh_tint(&(p->v[3].c), g->col);
+#else
         dotr_init_textured_quad(p);
         DOTR_WRITE_RGBAQ(p->v[0].c, g->col);
         DOTR_WRITE_RGBAQ(p->v[1].c, g->col);
         DOTR_WRITE_RGBAQ(p->v[2].c, g->col);
         DOTR_WRITE_RGBAQ(p->v[3].c, g->col);
+#endif
         func_00108500(p, rm, 0);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_surface(p, (unsigned)g->tex, 1);
+#else
         func_00208700(p, g->tex, 1);
+#endif
     } else {
         func_0020EB40(m);
         c = DOTR_VIEW_CP(Vec4f, 0);
@@ -1020,8 +1082,13 @@ static void func_01E015D0_c024(Scene_c024_01E015D0 *g, s32 unused, Pkt_c024_01E0
                         func_00106B50(&v[1], &pos);
                         func_00106B50(&v[2], &pos);
                         func_00106B50(&v[3], &pos);
+#ifdef DOTR_C024_NATIVE
+                        if (dotr_mesh_project(v, 0, p, &g->depth) != 0) {
+                            dotr_c_scene_emit(p, func_001A23B0(g->depth));
+#else
                         if (func_00205630(v, (void *)SCRATCHPAD_ADDR, 0, p, &g->depth) != 0) {
                             func_002075F0(p, g->ot, func_001A23B0(g->depth));
+#endif
                         }
                     }
                     if (g->t == 34) {
@@ -1193,17 +1260,38 @@ static void func_01E02020_c024(Ctx_c024_01E02020 *g, Fx_c024_01E02020 *o, Pkt_c0
 
     if (mode == 0) {
         dotr_rect2_extra_word(rect, 0x99, o->frame, 0);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_quad(p);
+        dotr_mesh_color(p->v[0].c, o->col);
+#else
         dotr_init_textured_quad(p);
         func_00107710(p->v[0].c, o->col);
+#endif
         p->v[0].q = 1.0f;
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_color(p->v[1].c, o->col);
+#else
         func_00107710(p->v[1].c, o->col);
+#endif
         p->v[1].q = 1.0f;
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_color(p->v[2].c, o->col);
+#else
         func_00107710(p->v[2].c, o->col);
+#endif
         p->v[2].q = 1.0f;
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_color(p->v[3].c, o->col);
+#else
         func_00107710(p->v[3].c, o->col);
+#endif
         p->v[3].q = 1.0f;
         func_00108500(p, rect, 0);
+#ifdef DOTR_C024_NATIVE
+        dotr_mesh_surface(p, (unsigned)g->tex, 1);
+#else
         func_00208700(p, g->tex, 1);
+#endif
         return;
     }
     func_001F53B0(0, &pos);
@@ -1235,7 +1323,12 @@ static void func_01E02020_c024(Ctx_c024_01E02020 *g, Fx_c024_01E02020 *o, Pkt_c0
     q[2].z += o->r * dotr_table_angle16(g->sin, o->ang + 15, 0);
     q[3].x += o->r * dotr_table_angle16(g->sin, o->ang + 15, 1);
     q[3].z += o->r * dotr_table_angle16(g->sin, o->ang + 15, 0);
+#ifdef DOTR_C024_NATIVE
+    if (dotr_mesh_project(q, g->m, p, &g->depth) != 0) {
+        dotr_c_scene_emit(p, (u32)g->depth);
+#else
     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
         func_002075F0(p, g->ot, (u32)g->depth);
+#endif
     }
 }

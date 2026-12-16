@@ -42,7 +42,7 @@ STARTER_GRAPHICS = ("campaign_starter_draw", "campaign_starter_media")
 
 
 MAP_GRAPHICS = ("campaign_map_world", "campaign_map_hud", "campaign_map_fade", "campaign_map_present",
-                "campaign_map_route")
+                "campaign_map_route", "campaign_map_effects")
 
 PRACTICE_GRAPHICS = (
     "battle_flare_pvr", "battle_fields", "battle_room",
@@ -88,19 +88,23 @@ def hand_inputs(bundle, dest, digest, disc):
     return [Path("dreamcast/graphics/tools/cook_hand_bases.py"), pack, header]
 
 
-def campaign_label_inputs(root, bundle, dest, digest, disc, executable, *, iso=False):
+def campaign_label_inputs(root, bundle, dest, digest, disc, executable, *, iso=False, guide=None):
     cooker = Path("dreamcast/graphics/tools/cook_campaign_speaker_names.py")
     start, name = "UI/CAMSTART.PVR", "UI/CAMLABEL.PVR"
     header = dest / "campaign_labels.inc"
     pack = dest / name
-    expected = "bb2631993d409f3d56909e2eb23cd9b52fabe2c96e3b3caa6233ec3702a40047"
+    expected = "4ab916f7115c352601203b71641ef9af1ac241dae84563a48df66337f666386a"
+    guide = guide or bundle / "files/UI/DUELGUID.PVR"
+    if not guide.is_file():
+        raise ValueError("Opening needs UI/DUELGUID.PVR for Maple glyphs; supply --first-practice-assets or stage it in the opening bundle")
     if disc.get(start) != "1aedd7dd7eb454886b48a2a33a786297211687d0fe127bc69ca3f88704a9d87d" or name in disc:
         raise ValueError("unexpected campaign label selection")
     subprocess.run([sys.executable, "-B", cooker, executable.resolve(strict=True), header,
-                    "--start", bundle / "files" / start, *(["--iso"] if iso else [])],
+                    "--start", bundle / "files" / start, "--guide", guide.resolve(strict=True),
+                    *(["--iso"] if iso else [])],
                    cwd=root, check=True)
     if (digest(pack) != expected or
-            digest(header) != "2b1ceaee8200a852e8d027cbbb8cd349fe3b3713556556c763d793dbc4c88552"):
+            digest(header) != "672cdba9195f37bdc062f3a86da00b0a283743c9ea49153dbd95ffe06192c254"):
         raise ValueError("campaign labels differ from the verified textures")
     del disc[start]
     disc[name] = expected
@@ -129,7 +133,9 @@ def selected_inputs(bundle, dest, digest, expected_hash, profile):
 
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
           original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None,
-          practice_effect_assets=None, retail_elf=None, campaign_map=False):
+          practice_effect_assets=None, retail_elf=None, campaign_map=False, compact_monsters=False):
+    if compact_monsters and (first_practice is None or campaign_opening is None):
+        raise ValueError("compact monsters require field actor pages")
     if campaign_map and (first_practice is None or campaign_opening is None):
         raise ValueError("campaign map needs the campaign and duel model archives")
     card_dir, atlas, title_chunks = (Path(part).resolve(strict=True) for part in assets)
@@ -254,7 +260,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         opening_disc, opening_headers = selected_inputs(campaign_opening.resolve(strict=True), dest,
             digest, opening_sha, "campaign_opening")
         generated.extend(campaign_label_inputs(root, campaign_opening.resolve(strict=True), dest, digest,
-                                               opening_disc, retail_elf or original_disc, iso=retail_elf is None))
+                                               opening_disc, retail_elf or original_disc, iso=retail_elf is None,
+                                               guide=first_practice / "files/UI/DUELGUID.PVR" if first_practice else None))
         for name, sha256 in opening_disc.items():
             if name in disc and disc[name] != sha256:
                 raise ValueError(f"campaign opening conflicts with selected disc file: {name}")
@@ -306,6 +313,14 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError("unexpected campaign map pictures")
             disc["UI/MAPEVENT.PVR"] = event_sha
             generated.extend((event_tool, dest / "campaign_map_events.inc", dest / "UI/MAPEVENT.PVR"))
+            fx_tool = Path("dreamcast/graphics/tools/cook_map_effects.py")
+            subprocess.run([sys.executable, "-B", fx_tool, original_disc.resolve(strict=True), dest],
+                           cwd=root, check=True)
+            fx_sha = "c11af2c9af9189b67ae709bbcbceb6df2ed0ee1832288aa34572e52379eb04ca"
+            if digest(dest / "UI/MAPFX.PVR") != fx_sha or disc.get("UI/MAPFX.PVR", fx_sha) != fx_sha:
+                raise ValueError("unexpected map effect textures")
+            disc["UI/MAPFX.PVR"] = fx_sha
+            generated.extend((fx_tool, dest / "campaign_map_fx.inc", dest / "UI/MAPFX.PVR"))
             sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in MAP_GRAPHICS)
     native_archives = {}
     data_catalog = {}
@@ -356,7 +371,15 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         disc[cook_stage_camera.PATH] = cook_stage_camera.ARCHIVE
         generated.extend((Path("dreamcast/storage/tools/cook_stage_camera.py"),
                           Path("dreamcast/storage/tools/pack_data_afs.py"), camera))
-        bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors)
+        bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors,
+                                          compact_sdk=sdk if compact_monsters else None)
+        if compact_monsters:
+            archive = sdk / "addons/lib/dreamcast/liblz4.a"
+            native_archives[str(archive)] = digest(archive)
+            disc["DATA/MONSTER.AFS"] = digest(dest / "files/DATA/MONSTER.AFS")
+            generated.extend(Path("dreamcast") / p for p in (
+                "storage/tools/compact_monsters.py", "storage/tools/actor_vq.c",
+                "graphics/actor_block.h"))
         if field_actors is not None:
             from storage.tools.field_actor_pages import PATH as actor_path
             disc[actor_path] = digest(dest / "files" / actor_path)
@@ -369,12 +392,51 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         pool = Path("dreamcast/graphics/tools/cook_battle_pool.py")
         subprocess.run([sys.executable, "-B", pool, original_disc.resolve(strict=True), dest],
                        cwd=root, check=True)
-        pool_key = "UI/BATPOOL.PVR"
-        pool_sha = "44d89d012174bfc54724c289b1d787fb74a6a821d2dbecd441bc24ceebc0271d"
-        if digest(dest / pool_key) != pool_sha or disc.get(pool_key, pool_sha) != pool_sha:
-            raise ValueError("B096 particle cells changed")
-        disc[pool_key] = pool_sha
-        generated.extend((pool, pool.with_name("cook_battle_textures.py"), dest / pool_key))
+        for key, sha in {
+            "UI/BATPOOL.PVR": "44d89d012174bfc54724c289b1d787fb74a6a821d2dbecd441bc24ceebc0271d",
+            "UI/BATSMOKE.PVR": "c0e40a88363aa071438aa8bde923548e6bd33454626f3f66c48c882ea6757346",
+            "UI/BATDARK.PVR": "34e20575ddcc2dc437184b3a6027aa62518ef947d37d424d2de9b9eee0acae42",
+            "UI/BATRISE.PVR": "a462ba60c029cce9d0ca7b787c65a09689dc1784bb5840aacda8668cc45ea8fa",
+            "UI/BATRING.PVR": "6540ee1a30273b309b3de76cc79ad507c37f5c7f8cfa3c53ac8c24af12d097a5",
+            "UI/BATBLM0.PVR": "aabf0d570888e3f5f10dfa26872a937f22d892da13fab1586aa8009a28c6e66d",
+            "UI/BATBLM1.PVR": "44d54a85d0dbb388bfdc00b974eab0a7016f82feaa0e272edecc929d4c16e14d",
+            "UI/BATRIP.PVR": "02073034814170a648bd9f7a603cf13b899cec4e6d1160dc1f7c3e9dd8f5ab15",
+            "UI/BATSWAY.PVR": "2382f846dfc8f738223ef0ed4d31c76befc2a73714f1616260b882ccd3940e38",
+            "UI/BATORBIT.PVR": "bfa222fd0f716337bc8875231865a64290a3a3d7c0cf2ab0e18c5aee96d155c1",
+            "UI/BATRAD.PVR": "f7ffa94c8dd9f0c0eb927b4cb32079645b23aa01db6ed2084df4d1bfbbc3d267",
+            "UI/BATBOLT.PVR": "cf4c4f7df444802d916ebc78c1f8ea5915a63db3a250e26ba195479a571c539d",
+            "UI/BATCOL.PVR": "70411066eb2d80aa6470ad5ffc867bc41b2ae2b71e9be09fff16f9c89a3723e7",
+            "UI/BATMESH.PVR": "7cd6ed33b8f4fbc240a9d57bb3284d9005488b9424f77796902c45a557238bbc",
+            "UI/CEFFECT.PVR": "28844c1e47770f709dbe353a4016087d20e2ac247771cb0be4a3fe92276af686",
+            "UI/CRAIN.PVR": "53496fdcf1bf390aec4df9f9300dc1a0ea10e0bcbbbadf154cc0bdaed5d1b510",
+            "UI/BATARC.PVR": "b97c05340cdd33980940d4c6135168d9af03d64ef01dd33a38687600a887b7f3",
+            "UI/BATSHOW.PVR": "ecb72777aee83ff675dfe99748c7780c765a95a05bb21c3dcc942893b4eb62fc",
+            "UI/BATBEAM.PVR": "5bbc807c9b08feb32fd6b8a4a0b7ffc0a6bb60cfd6f18dbf3f152561abe196c7",
+            "UI/BATLINE.PVR": "be80d2b6f7a4f242d91ba7b976fca15cdd5f076a84d99c98b29c0316a8910748",
+            "UI/BATDRIFT.PVR": "3a4463db74b99a197e79abb6584726613d8505d03b397dc91a92cd3d8e4553f7",
+            "UI/BATBURST.PVR": "2763327dbd941cd336152d3134afbb8d5f4d2372a76a7479f4ff01a9a991c280",
+        }.items():
+            if digest(dest / key) != sha or disc.get(key, sha) != sha:
+                raise ValueError(f"battle particle cells changed: {key}")
+            disc[key] = sha
+            generated.append(dest / key)
+        generated.extend((pool, pool.with_name("cook_battle_textures.py"), root / "config/modules.tsv",
+                          pool.with_name("cook_b540_trail.py"),
+                          pool.with_name("cook_c_scene.py"), pool.with_name("cook_c_effect_sheets.py"),
+                          root / "dreamcast/graphics/battle_c_scene.inc",
+                          root / "dreamcast/graphics/c_scene_ranges.inc",
+                          pool.with_name("cook_b_mesh.py"), root / "dreamcast/graphics/b_mesh_ranges.inc",
+                          root / "include/dreamcast/c_scene_draw.h", root / "include/dreamcast/c_mesh.h",
+                          root / "dreamcast/graphics/battle_emitter.inc", root / "include/dreamcast/battle_emitter.h",
+                          root / "dreamcast/graphics/battle_orbit.inc", root / "include/dreamcast/battle_orbit.h",
+                          root / "dreamcast/graphics/battle_arc.inc",
+                          root / "include/dreamcast/battle_arc.h",
+                          root / "dreamcast/graphics/battle_shower.inc",
+                          root / "dreamcast/graphics/battle_fountain.inc", root / "include/dreamcast/battle_fountain.h",
+                          root / "dreamcast/graphics/battle_burst.inc", root / "include/dreamcast/battle_burst.h",
+                          root / "dreamcast/graphics/battle_billboard.inc", root / "include/dreamcast/battle_sprite.h",
+                          root / "dreamcast/graphics/battle_jitter.inc", root / "include/dreamcast/battle_jitter.h",
+                          root / "dreamcast/graphics/battle_ripple.inc", root / "include/dreamcast/battle_ripple.h"))
         native_archives[str(sh4der)] = practice_profile.SH4DER_SHA256
         sources.append(Path("dreamcast/graphics/battle_sea.c"))
         sources.append(Path("dreamcast/graphics/battle_sea_pass.c"))
@@ -402,6 +464,12 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         flags.append("-I" + str(d))
     sdk_inputs = {f"addons/libkosoverlay/sha256.{ext}": digest(overlay / f"sha256.{ext}")
                   for ext in ("c", "h")}
+    if compact_monsters:
+        for name in ("libvq/vq.c", "libvq/vq.h", "libvq/vq_metric.h", "libvq/vq_encode.h",
+                     "include/lz4.h",
+                     "liblz4/upstream/lib/lz4.c", "liblz4/upstream/lib/lz4hc.c",
+                     "liblz4/upstream/lib/lz4hc.h"):
+            sdk_inputs["addons/"+name] = digest(sdk / "addons" / name)
     actor_work = None
     if first_practice is not None:
         flags.append("-DDOTR_DUEL_PORTRAIT_ROWS")
@@ -414,7 +482,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_STAGED_CARD_ATLAS=1"] if not direct and path.stem == "boot_card_room" else []
-        if campaign_map and path.stem in ("campaign_window_draw", "duel_player_panel_draw"):
+        if campaign_map and path.stem in ("campaign_window_draw", "duel_player_panel_draw", "scene_models", *MAP_GRAPHICS):
             select.append("-DDOTR_DREAMCAST_CAMPAIGN_MAP")
         if vmu_picker and path.stem == "boot_card_room":
             select.append("-DDOTR_DC_VMU_FILE_PICKER")

@@ -14,6 +14,9 @@ extern s32 b086_01E01730(void *, s32, s32) __asm__("_func_01E01730_b086");
 #endif
 
 
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+#include "dreamcast/battle_jitter.h"
+#else
 /* shape b008:01E00080, 273 insns, 45 copies: the 4-mode version of b003:01E00080 (texture coordinates of a
    sprite quad from a rectangle). Callers rely on it being static in their file. */
 
@@ -212,6 +215,8 @@ static void func_01E004D0_b086(Obj_b008_01E004D0 *o, Spr_b008_01E004D0 *s, s32 m
         }
     }
 }
+
+#endif
 
 /* shape b086:01E00A50, 81 insns: sets the scene colour to red 0x80 and counts its timer; from frame 45 while the game state is
    past 70, puts the effect point at the model joint and spawns two b086:01E00BA0 then two b086:01E00F70 effects (sides 0, 1) */
@@ -526,8 +531,10 @@ static s32 func_01E01290_b086(s32 arg0, s32 code) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_JITTER
     h->ot = (s32)func_00207500();
     g->ot2 = (s32)func_00207500();
+#endif
     if (code >= 0) {
         enum { sine_workspace_size = 0x3D30 };
         func_00195108(g, sine_workspace_size);
@@ -545,6 +552,7 @@ static s32 func_01E01290_b086(s32 arg0, s32 code) {
         h->joint[4] = func_001F5560(func_001F53A0(), 0xF, 0);
         h->joint[5] = func_001F5560(func_001F53A0(), 0xA, 0);
         h->joint[6] = func_001F5560(func_001F53A0(), 0x3D, 0);
+#ifndef DOTR_BATTLE_NATIVE_JITTER
         for (i = 11; i < 16; i++) {
             g->tex[i] = func_00202BF0(4, i);
         }
@@ -552,6 +560,7 @@ static s32 func_01E01290_b086(s32 arg0, s32 code) {
         for (i = 0; i < 1; i++) {
             h->tex5[i] = func_00202BF0(5, i);
         }
+#endif
         for (i = 100; i < 180; i++) {
             h->jit[i] = func_0019A5C8() % 20 - 10;
         }
@@ -581,6 +590,10 @@ static s32 func_01E01290_b086(s32 arg0, s32 code) {
         if (g->slot[i].used != 0) {
             n++;
             if (g->slot[i].fn == b086_01E00BA0) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->frame = func_0019A5C8() % 4;
+                dotr_row_node(&g->slot[i], g->camD8, h->jit, g->slot[i].rot, 3, 0);
+#else
                 g->tex88 = h->tex5[0];
                 dotr_rect2_extra_word(&m1, 0x14, g->slot[i].rot, 0);
                 g->m94 = m1;
@@ -588,8 +601,13 @@ static s32 func_01E01290_b086(s32 arg0, s32 code) {
                 g->frame = func_0019A5C8() % 4;
                 b086_01E004D0(g, &g->slot[i], 0, h->jit);
                 g->mode = 0;
+#endif
             }
             if (g->slot[i].fn == b086_01E00F70) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->frame = func_0019A5C8() % 4;
+                dotr_row_node(&g->slot[i], g->camD8, h->jit2, g->slot[i].rot, 2, 1);
+#else
                 g->tex88 = h->tex5[0];
                 dotr_rect2_extra_word(&m2, 0x14, g->slot[i].rot, 0);
                 g->m94 = m2;
@@ -597,6 +615,7 @@ static s32 func_01E01290_b086(s32 arg0, s32 code) {
                 g->frame = func_0019A5C8() % 4;
                 b086_01E004D0(g, &g->slot[i], 1, h->jit2);
                 g->mode = 0;
+#endif
             }
         }
     }

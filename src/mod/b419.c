@@ -12,6 +12,9 @@ static s32 func_01E011A0_b419(void *raw_obj, s32 life, f32 y);
 #define b419_01E011A0 func_01E011A0_b419
 #endif
 
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+#include "dreamcast/battle_fountain.h"
+#else
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
 typedef struct Src_b000_01E00100 {
@@ -498,6 +501,8 @@ static s32 func_01E00910_b419(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
 /* OVL_WARM: compile warm (DK_WARM=1, after a runtime-helper call as in the original many-files-per-run build).
    Its float -> int casts are MWCC runtime calls: fptosi = 0x001A22C0, fptoui = 0x001A23B0 (link names). */
 
+#endif
+
 /* shape b015:01E01620, 110 insns, 54 copies: scatter the particles on a random ring (flag 0x1D) or at a spawn point */
 
 typedef struct {
@@ -551,6 +556,7 @@ static s32 func_01E011A0_b419(Obj_b015_01E01620 *obj, s32 life, f32 y) {
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b489:01E00240 (LkPrim_SortLineParticle), 853 insns, 55 copies: each live particle drawn as a camera-facing
    line quad from its position back along its direction (or straight down), texture-animated */
 
@@ -747,7 +753,11 @@ static s32 func_01E01360_b419(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
         }
         if (func_00104520(e->flags, 3) == 0) {
             e->parts[i].age++;
+#ifdef DOTR_DREAMCAST_MODULE
+            if (dotr_line_cell_due(e->parts[i].age, e->rate)) {
+#else
             if (e->parts[i].age % e->rate == 0) {
+#endif
                 e->parts[i].frame++;
                 if (e->nframes == e->parts[i].frame) {
                     e->parts[i].frame = 0;
@@ -757,6 +767,8 @@ static s32 func_01E01360_b419(s32 ot MW_ALIGN(8), Emit_b489_01E00240 *e, Cam_b48
     }
     return 0;
 }
+
+#endif
 
 typedef struct {
     f32 x, y, z;
@@ -806,6 +818,7 @@ static s32 func_01E020C0_b419(Trail_b025_01E01EF0 *o, Pt_b025_01E01EF0 *pts, Vec
     return 0;
 }
 
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
 /* shape b025:01E01FD0 (LkEFF_SortFieldThing), 616 insns, 9 copies: b013:01E02BE0's billboard particles with the points
    passed in (pts) and no count multiplier: per point the atlas cell of its frame (row- or column-major), frame advance
    every rate ticks, x jittered by rand() % 4 - 2 when the frame wraps, optional growth with age; depth-sorted unless
@@ -940,7 +953,12 @@ static s32 func_01E021A0_b419(s32 obj, Em_b025_01E01FD0 *o, Part_b025_01E01FD0 *
             u = o->u0 + o->cw * (pts[i].frame / (o->ah / o->ch));
             v = o->v0 + o->ch * (pts[i].frame % (o->ah / o->ch));
         }
+#ifdef DOTR_DREAMCAST_MODULE
+        /* Zero period leaves the dividend as the original remainder. */
+        if (o->rate ? pts[i].age % o->rate == 0 : pts[i].age == 0) {
+#else
         if (pts[i].age % o->rate == 0) {
+#endif
             pts[i].frame++;
             if (pts[i].frame > o->frames - 1) {
                 pts[i].frame = 0;
@@ -987,7 +1005,11 @@ static s32 func_01E021A0_b419(s32 obj, Em_b025_01E01FD0 *o, Part_b025_01E01FD0 *
         pos.x = out[3].x * s + pts[i].x;
         pos.y = out[3].y * s + pts[i].y;
         pos.z = out[3].z * s + pts[i].z;
+#ifdef DOTR_DREAMCAST_MODULE
+        if (func_00205440(&pos, cam->view, &pk.v[3].p, &depth[3]) != 0) {
+#else
         if (func_00205440(&pos, cam->view, &pk.v[3].p, &depth[1]) != 0) {
+#endif
             o->flags |= 0x800000;
         }
         func_00208CB0(&pk, (u64)0xA | ((u64)u << 4) | ((u64)(u + o->cw - 1) << 14) | ((u64)v << 24) |
@@ -1006,6 +1028,8 @@ static s32 func_01E021A0_b419(s32 obj, Em_b025_01E01FD0 *o, Part_b025_01E01FD0 *
     }
     return 0;
 }
+
+#endif
 
 /* shape b419:01E02B40 (b419), 811 insns, 1 copy: b419 scene manager (b103:01E02B40's form): code >= 0 sets up two
    trails, two discs/band sprites and two 128-particle emitters; else follows joint 0x35 (each side shifted by 8 on
@@ -1142,14 +1166,22 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
     DOTR_PS2_IMPORT(extern void func_001033D0(void *, f32, f32);)
     extern s32 func_0019A5C8(void);
     Vec4f v[2];
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    s32 tx[4] = {0}; /* Material identity belongs to the resident. */
+#else
     s32 tx[4];
+#endif
     s32 ot;
     s32 i;
     s32 r;
     s32 a;
     f32 d;
 
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+    ot = 0;
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1830);
         func_00103890(&g->m0);
@@ -1186,7 +1218,9 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
         g->disc2.radius = 4.0f;
         g->disc2.count = 0x24;
         g->disc2.height = 0;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         func_00103290(tx, 0);
+#endif
         g->band1.mode = 3;
         g->band1.uv[0] = 0;
         g->band1.uv[1] = 0;
@@ -1247,7 +1281,9 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
         g->aux2.c[1] = 0x80;
         g->aux2.c[0] = 0x80;
         g->aux2.c[3] = 0x80;
+#ifndef DOTR_BATTLE_NATIVE_FOUNTAIN
         func_00103290(tx, 1);
+#endif
         g->trail1.tex = tx[0];
         g->trail1.c[2] = 0x80;
         g->trail1.c[1] = 0x80;
@@ -1381,10 +1417,18 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
     func_001038D0(&g->cam5);
     func_001038D0(&g->cam6);
     if (g->t >= 0x66) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_history();
+#else
         func_01E00120_b419();
+#endif
     }
     if (g->t >= 0x98) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_flash(g->c);
+#else
         func_01E00250_b419(ot, (Src_b000_01E00400 *)g->c);
+#endif
         if (g->t < 0xA2) {
             func_001032C0(&g->c[3], 0xFF, 0x10);
         } else {
@@ -1392,9 +1436,17 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
         }
     }
     if (g->t >= 0x65) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_spot(&g->disc1, (const u8 *)&g->cam1 + 0x30);
+#else
         func_01E003B0_b419(ot, (Disc_b540_01E00250 *)&g->disc1, (Cam_b540_01E00250 *)&g->cam1);
+#endif
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_band(&g->band1, &g->aux1, (const u8 *)&g->cam1 + 0x30);
+#else
         func_01E00910_b419(ot, (Spr_b000_01E02A30 *)&g->band1, (Part_b000_01E02A30 *)&g->aux1,
                            (Cam_b000_01E02A30 *)&g->cam1);
+#endif
         if (g->t >= 0x84) {
             { f32 x = 5.0f; f32 h = 0.2f; func_001033D0(&g->cam1, x, h); }
             func_00103470(&g->disc1.c[3], 0, 0x10);
@@ -1402,9 +1454,17 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
         }
     }
     if (g->t >= 0x79) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_spot(&g->disc2, (const u8 *)&g->cam2 + 0x30);
+#else
         func_01E003B0_b419(ot, (Disc_b540_01E00250 *)&g->disc2, (Cam_b540_01E00250 *)&g->cam2);
+#endif
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_band(&g->band2, &g->aux2, (const u8 *)&g->cam2 + 0x30);
+#else
         func_01E00910_b419(ot, (Spr_b000_01E02A30 *)&g->band2, (Part_b000_01E02A30 *)&g->aux2,
                            (Cam_b000_01E02A30 *)&g->cam2);
+#endif
         if (g->t >= 0x98) {
             { f32 x; f32 h; h = 0.2f; x = 5.0f; func_001033D0(&g->cam2, x, h); }
             func_00103470(&g->disc2.c[3], 0, 0x10);
@@ -1412,7 +1472,11 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
         }
     }
     if (g->t >= 0x66 && g->t < 0xA2) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_lines(&g->emit1, (const u8 *)&g->cam5 + 0x30);
+#else
         func_01E01360_b419(ot, (Emit_b489_01E00240 *)&g->emit1, (Cam_b489_01E00240 *)&g->cam5);
+#endif
         if (g->t > 0x84) {
             func_00103470(&g->emit1.c[3], 0, 8);
         }
@@ -1432,14 +1496,22 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
                 }
             }
         }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_trail(&g->trail1, g->pts1, (const u8 *)&g->m0 + 0x30);
+#else
         func_01E021A0_b419(ot, (Em_b025_01E01FD0 *)&g->trail1, (Part_b025_01E01FD0 *)g->pts1,
                            (Cam_b025_01E01FD0 *)&g->m0);
+#endif
         for (i = 0; i < g->trail1.count; i++) {
             func_00103470(&g->pts1[i].c, 0, 8);
         }
     }
     if (g->t >= 0x7A && g->t < 0xA2) {
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_lines(&g->emit2, (const u8 *)&g->cam6 + 0x30);
+#else
         func_01E01360_b419(ot, (Emit_b489_01E00240 *)&g->emit2, (Cam_b489_01E00240 *)&g->cam6);
+#endif
         if (g->t > 0x98) {
             func_00103470(&g->emit2.c[3], 0, 8);
         }
@@ -1459,8 +1531,12 @@ static s32 func_01E02B40_b419(s32 arg0, s32 code) {
                 }
             }
         }
+#ifdef DOTR_BATTLE_NATIVE_FOUNTAIN
+        dotr_fountain_trail(&g->trail2, g->pts2, (const u8 *)&g->m0 + 0x30);
+#else
         func_01E021A0_b419(ot, (Em_b025_01E01FD0 *)&g->trail2, (Part_b025_01E01FD0 *)g->pts2,
                            (Cam_b025_01E01FD0 *)&g->m0);
+#endif
         for (i = 0; i < g->trail2.count; i++) {
             func_00103470(&g->pts2[i].c, 0, 3);
         }

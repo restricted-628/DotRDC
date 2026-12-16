@@ -404,6 +404,11 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
     const int result = dotr_practice_model_project(state, view, position, rotation, work);
     if(result <= 0)
         return result;
+    const unsigned slot = model->asset->slot;
+    if(slot < 5 || (slot >= 74 && slot < 84))
+        return dotr_retained_stage_emit_split(&model->mesh, work->project.vertices, work->project.accepted,
+                                              model->materials, viewport_y, opaque,
+                                              model->has_cutout ? cutout : NULL);
     return dotr_retained_field_emit_split(&model->mesh, work->project.vertices, work->project.accepted,
                                           model->materials, viewport_y, opaque,
                                           model->has_cutout ? cutout : NULL);

@@ -10,6 +10,9 @@ static s32 func_01E00B60_b538(void *, void *);
 #define b538_01E00A50 func_01E00A50_b538
 #endif
 
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+#include "dreamcast/battle_jitter.h"
+#else
 /* shape b008:01E00080, 273 insns, 45 copies: the 4-mode version of b003:01E00080 (texture coordinates of a
    sprite quad from a rectangle). Callers rely on it being static in their file. */
 
@@ -209,6 +212,7 @@ static void func_01E004D0_b538(Obj_b008_01E004D0 *o, Spr_b008_01E004D0 *s, s32 m
     }
 }
 
+#endif
 /* shape b538:01E00A50, 65 insns: scene colour (0x80, 0, 0, 0); count 0x35E8 up; between 0x58 and 0x12D place the
    scene at the model point 0x35C8 (y - 1, z +/- 3.5 by the side flag 0x35E4) and run the module's b538:01E00B60
    through b538:01E01220 once */
@@ -433,8 +437,10 @@ static s32 func_01E00EA0_b538(s32 arg0, s32 code) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_JITTER
     g->ot = (s32)func_00207500();
     g->ot2 = (s32)func_00207500();
+#endif
     if (code >= 0) {
         enum { sine_workspace_size = 0x3860 };
         func_00195108(g, sine_workspace_size);
@@ -452,9 +458,11 @@ static s32 func_01E00EA0_b538(s32 arg0, s32 code) {
         g->joint[4] = dotr_effect_ref16(func_001F53A0(), 0x4E, 0);
         func_001F6160(func_001F53A0(), ang);
         g->turn = (s16)(ang[1] / 180.0f);
+#ifndef DOTR_BATTLE_NATIVE_JITTER
         for (; n < 2; n++) {
             g->tex[n] = func_00202BF0(5, n);
         }
+#endif
         for (i = 0; i < 0x100; i++) {
             g->noise[i] = func_0019A5C8() % 30 - 15;
         }
@@ -472,10 +480,18 @@ static s32 func_01E00EA0_b538(s32 arg0, s32 code) {
         }
     }
     func_001F5F90(func_001F5380(), pos);
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+    const unsigned turns = dotr_row_turns(g->hC0);
+#endif
     for (i = 0; i < 200; i++) {
         if (g->slot[i].used != 0) {
             n++;
             if (g->slot[i].fn == b538_01E00B60) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_oriented_row_node(&g->slot[i], g->crdD8, g->noise,
+                    g->slot[i].frame, 7, DOTR_JITTER_TURN_ROW, turns);
+#else
                 g->tex88 = g->tex[0];
                 dotr_rect2_extra_ptr(rm, 0x14, g->slot[i].frame, 0);
                 g->rect = *(Vec4f *)rm;
@@ -483,6 +499,7 @@ static s32 func_01E00EA0_b538(s32 arg0, s32 code) {
                 g->hBE = func_0019A5C8() % 4;
                 b538_01E004D0(g, &g->slot[i], 0, g->noise);
                 g->hB8 = 0;
+#endif
             }
         }
     }

@@ -1,4 +1,5 @@
 #include "practice_c557.h"
+#include "effect_packet_move.h"
 #include "practice_effect_order.h"
 #include "duel_fx_ranges.h"
 #include "duel_hit_range.h"
@@ -99,13 +100,10 @@ int dotr_practice_c557_begin(dotr_practice_c557_t *out, const dotr_practice_c557
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
 /* Rotate two adjacent ranges of whole TA records without a second packet arena. */
 static void reverse_records(uint8_t *lo, uint8_t *end) {
-    uint8_t tmp[32];
-    while((size_t)(end - lo) > sizeof(tmp)) {
-        end -= sizeof(tmp);
-        memcpy(tmp, lo, sizeof(tmp));
-        memcpy(lo, end, sizeof(tmp));
-        memcpy(end, tmp, sizeof(tmp));
-        lo += sizeof(tmp);
+    while((size_t)(end - lo) > 32) {
+        end -= 32;
+        dotr_effect_swap_record(lo,end);
+        lo += 32;
     }
 }
 static void swap_runs(uint8_t *begin, size_t a, size_t b) {
@@ -218,7 +216,7 @@ void dotr_practice_c557_draw(enum dotr_c557_kind kind, const dotr_c557_draw_t *d
     pvr_vertex_t *next = (void *)((uint8_t *)out->span->packets + out->start + out->count * DOTR_EFFECT_QUAD_BYTES);
     if(rain) {
         rain_vertices(next, out, draw);
-        memcpy(next + 4, next, DOTR_EFFECT_QUAD_BYTES);
+        dotr_packet_move(next + 4, next, DOTR_EFFECT_QUAD_BYTES);
     } else {
         texture_vertices(next, out, kind, draw);
     }
@@ -282,7 +280,7 @@ int dotr_practice_c557_finish(dotr_practice_c557_t *out, int invocation) {
             memcpy(next, &out->materials->invert, sizeof(out->materials->invert));
         }
         next -= DOTR_EFFECT_QUAD_BYTES;
-        memmove(next, base + at * DOTR_EFFECT_QUAD_BYTES, DOTR_EFFECT_QUAD_BYTES);
+        dotr_packet_move(next, base + at * DOTR_EFFECT_QUAD_BYTES, DOTR_EFFECT_QUAD_BYTES);
         if(!at || at == cut || kinds[at - 1] != kind) {
             next -= sizeof(pvr_poly_hdr_t);
             const pvr_poly_hdr_t *header;

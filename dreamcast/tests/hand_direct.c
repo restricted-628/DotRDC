@@ -17,7 +17,7 @@ static dotr_duel_hand_frame_t bank;
 static dotr_gallery_cache_t gallery;
 static dotr_gallery_queue_t queue = {.cache=&gallery};
 static unsigned reads, staged, uploads, drawn, corrupt, wait, released;
-static unsigned ticket_id;
+static unsigned ticket_id, binds;
 volatile unsigned checks, failures, first;
 #define CHECK(v) do { ++checks; if(!(v)) { if(!failures++) first = __LINE__; } } while(0)
 
@@ -82,6 +82,7 @@ static int verify(const void *data, size_t bytes, const uint8_t hash[32]) {
 }
 int dotr_duel_card_bind(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *s,
                         bool large, pvr_list_t list, bool depth) {
+    ++binds;
     (void)out;
     CHECK(!large && s->byte_size == SLOT && list == PVR_LIST_TR_POLY && depth);
     return 0;
@@ -150,10 +151,18 @@ int main(void) {
         CHECK(!dotr_duel_hand_media_release(&owner,&bank));
     }
     CHECK(!uploads && !staged && !owner.field.scratch && drawn==10);
+    dotr_duel_hand_draw_t hand = {.count=6};
+    uint16_t warm_rows[DOTR_HAND_CARD_COUNT] = {0};
+    for(unsigned i=0;i<6;++i)
+        hand.cards[i].material=(dotr_duel_card_material_t){.face=DOTR_CARD_BACK,.skin=i<3 ? 8 : 9};
+    unsigned before=binds;
+    CHECK(!dotr_duel_hand_media_begin(&owner,&hand,warm_rows,2,packets,sizeof(packets),0));
+    CHECK(!poll(NULL) && bank.count==6 && drawn==16 && binds==before+2 && reads==10);
+    CHECK(!dotr_duel_hand_media_release(&owner,&bank));
     begin(DOTR_CARD_BACK,9,3,0);
     CHECK(poll(NULL)==-EAGAIN && poll(NULL)==-EAGAIN);
     corrupt=1;
-    CHECK(poll(NULL)==-EBADMSG && !bank.count && drawn==10);
+    CHECK(poll(NULL)==-EBADMSG && !bank.count && drawn==16);
     CHECK(!dotr_duel_hand_media_discard(&owner) && !owner.reserved);
     corrupt=0;
     begin(DOTR_CARD_BACK,9,3,0);

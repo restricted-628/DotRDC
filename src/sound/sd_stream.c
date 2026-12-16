@@ -280,7 +280,10 @@ int dotr_bgm_request_cue(int cue, enum dotr_bgm_action action) {
             w[0] &= ~CUE_LOADING;
             return 1;
         }
-        if (w[CUE_ACTION] == CUE_HELD) {
+        /* A slow first read may still be filling the requested cue when
+         * the event releases it. Don't stop and rebind that producer. */
+        if (w[CUE_ACTION] == CUE_HELD ||
+            (w[CUE_PHASE] == 2 && (w[CUE_ACTION] & CUE_BUFFER))) {
             w[CUE_ACTION] = CUE_START;
             return 1;
         }

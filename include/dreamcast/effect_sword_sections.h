@@ -14,7 +14,11 @@ static inline void dotr_sword_station(dotr_sword_station_t *s, Vec4f *a, Vec4f *
     func_001036E0((f32 *)a,(f32 *)b,(f32 *)&mid);
     Vec4f *points[3] = {&mid, a, b};
     for(unsigned k=0;k<3;++k)
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        s->p[k].valid=dotr_b_mesh_point(points[k],matrix,&s->p[k].xyz,&s->p[k].w);
+#else
         s->p[k].valid=func_00205440(points[k],matrix,&s->p[k].xyz,&s->p[k].w);
+#endif
 }
 
 static inline unsigned dotr_sword_store(const dotr_sword_projection_t *p, void *xyz, f32 *w,

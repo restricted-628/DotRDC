@@ -39,6 +39,8 @@ void dotr_loading_draw_init(dotr_loading_draw_t *d,pvr_ptr_t scanout,pvr_ptr_t a
     c.gen.culling = PVR_CULLING_NONE;
     c.gen.fog_type = PVR_FOG_DISABLE;
     pvr_poly_compile(&d->fade,&c);
+    d->used = 0;
+    if (!scanout) return;
     pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
                      1024,512,scanout,PVR_FILTER_NONE);
     c.txr.env=PVR_TXRENV_MODULATEALPHA;
@@ -48,16 +50,22 @@ void dotr_loading_draw_init(dotr_loading_draw_t *d,pvr_ptr_t scanout,pvr_ptr_t a
     c.gen.culling=PVR_CULLING_NONE;
     c.gen.fog_type=PVR_FOG_DISABLE;
     pvr_poly_compile(&d->image,&c);
-    d->used = 0;
 }
 
-static int rect(dotr_loading_draw_t *d,int x0,int y0,int x1,int y1,
-                float u0,float v0,float u1,float v1) {
+typedef struct { uint32_t a,b,c; } crop_uv_t;
+
+static crop_uv_t crop_uv(const loading_crop_t *c) {
+    float u=c->x/128.f, v=c->y/64.f;
+    return (crop_uv_t){PVR_PACK_16BIT_UV(u,(c->y+c->h)/64.f),
+                       PVR_PACK_16BIT_UV(u,v),PVR_PACK_16BIT_UV((c->x+c->w)/128.f,v)};
+}
+
+static int rect(dotr_loading_draw_t *d,float x0,float y0,float x1,float y1,crop_uv_t uv) {
     pvr_sprite_txr_t *s = &d->batch[d->used++];
     *s = (pvr_sprite_txr_t){
         .flags=PVR_CMD_VERTEX_EOL,
         .ax=x0,.ay=y1,.az=1,.bx=x0,.by=y0,.bz=1,.cx=x1,.cy=y0,.cz=1,.dx=x1,.dy=y1,
-        .auv=PVR_PACK_16BIT_UV(u0,v1),.buv=PVR_PACK_16BIT_UV(u0,v0),.cuv=PVR_PACK_16BIT_UV(u1,v0)
+        .auv=uv.a,.buv=uv.b,.cuv=uv.c
     };
     return d->used == sizeof(d->batch)/sizeof(*s) ? flush(d) : 0;
 }
@@ -65,7 +73,7 @@ static int rect(dotr_loading_draw_t *d,int x0,int y0,int x1,int y1,
 static unsigned scale(unsigned n) { return n >= 128 ? 255 : (n*255+64)>>7; }
 
 static int crop(dotr_loading_draw_t *d,const loading_crop_t *c,int x,int y) {
-    return rect(d,x,y,x+c->w,y+c->h,c->x/128.f,c->y/64.f,(c->x+c->w)/128.f,(c->y+c->h)/64.f);
+    return rect(d,x,y,x+c->w,y+c->h,crop_uv(c));
 }
 
 static int fades(dotr_loading_draw_t *d,const dotr_loading_frame_t *f,int top) {
@@ -93,10 +101,17 @@ int dotr_loading_draw_base(dotr_loading_draw_t *d,const dotr_loading_frame_t *f,
     if (l->tile_alpha && count) {
         d->atlas.argb=(scale(l->tile_alpha)<<24)|0xffffff;
         rc=submit(&d->atlas,sizeof(d->atlas));
-        for (unsigned i=0; !rc && i<count; ++i) {
-            unsigned row=i/35;
-            const loading_crop_t *page=&pages[i<l->prefix_cells ? l->page : l->previous_page];
-            rc=crop(d,page,5+(i%35)*18,top+4+row*24+(row>=8?48:0));
+        /* One page change at most in the entire 35x16 grid. Keep the
+         * original row-major packets and the two-row gap for the label. */
+        crop_uv_t uv=crop_uv(&pages[l->page]);
+        unsigned i=0;
+        float y=top+4;
+        for (unsigned row=0; !rc && i<count; ++row,y+=24) {
+            if (row==8) y+=48;
+            for (float x=5; !rc && x<635 && i<count; x+=18,++i) {
+                if (i==l->prefix_cells) uv=crop_uv(&pages[l->previous_page]);
+                rc=rect(d,x,y,x+18,y+24,uv);
+            }
         }
         if (!rc) rc=flush(d);
     }
@@ -120,8 +135,18 @@ static bool background_bit(const dotr_loading_frame_t *f) {
 
 bool dotr_loading_has_feedback(const dotr_loading_frame_t *f) {
     const dotr_loading_layer_t *l=&f->layer;
-    return background_bit(f) || (l->draw_atlas && (l->label_rgba[3]==128 ||
-           (l->tile_alpha==128 && (l->draw_previous || l->prefix_cells))));
+    const bool tiles=l->draw_atlas && l->tile_alpha && (l->draw_previous || l->prefix_cells);
+    const bool label=l->draw_atlas && l->label_rgba[3];
+    if (!background_bit(f))
+        return (label && l->label_rgba[3]==128) || (tiles && l->tile_alpha==128);
+    if (tiles || label) return true;
+    /* Blending an all-black frame with its preceding row is a no-op.
+     * Only the last nontransparent fade matters: it covers the screen. */
+    for (unsigned i=f->fade_count; i>0; --i) {
+        const dotr_fade_color_t *c=&f->fades[i-1];
+        if (c->opacity) return c->red || c->green || c->blue;
+    }
+    return false;
 }
 
 /* In the framebuffer copy, dy=12 is 12/16 of a pixel. The GS sample

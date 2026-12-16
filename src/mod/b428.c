@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+#include "dreamcast/battle_orbit.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Store and compare the same native callback that receives the shared scene/slot records. */
@@ -178,6 +181,16 @@ typedef struct Buf_b016_01E00920 {
 } Buf_b016_01E00920;
 
 static void func_01E00920_b428(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s32 flags, s8 *table) {
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    /* Both callers select the camera-facing variant. */
+    dotr_orbit_cloud_t d={
+        .style=dotr_orbit_style(flags,obj->f88,&obj->rect,0,&cam->at,NULL),
+        .origin=&cam->f10, .scale=&obj->f10, .sine=obj->fD8, .samples=table,
+        .turns=obj->fC0, .half=cam->f48, .count=obj->fB8,
+        .base=cam->h8, .spread=cam->f50, .spin=cam->f5A, .axis=0,
+    };
+    dotr_battle_orbit_cloud(obj->fB0 ? NULL : &d);
+#else
     f32 u;
     extern void func_00108EF0(void *, void *, void *, void *);
     extern f32 func_00205C40(void *);
@@ -291,6 +304,7 @@ static void func_01E00920_b428(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s
             }
         }
     }
+#endif
 }
 
 typedef struct {
@@ -332,6 +346,14 @@ static void func_01E00ED0_b428(Obj_b016_01E01190 *obj, Data_b016_01E01190 *data,
     Vec_b016_01E01190 pos;
     Vec_b016_01E01190 scale;
     f32 matrix[16];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    const dotr_orbit_style_t style=dotr_orbit_style(flags,DOTR_ORBIT_GRADIENT,NULL,0,
+                                                   data->mode1,data->mode0);
+    s32 i, a;
+    s16 width=data->width, j=0;
+    f32 inner, outer;
+    c=*color;
+#else
     f32 depth[4];
     u8 packet[0x90];
     s16 alpha;
@@ -358,6 +380,7 @@ static void func_01E00ED0_b428(Obj_b016_01E01190 *obj, Data_b016_01E01190 *data,
     } else {
         func_002086D0(pkt, ((s64)alpha << 2) | (((u64)0x80 << 32) | 0x40));
     }
+#endif
     scale.x = 0.1f;
     pos.x = c.x;
     scale.y = 0.1f;
@@ -382,6 +405,9 @@ static void func_01E00ED0_b428(Obj_b016_01E01190 *obj, Data_b016_01E01190 *data,
         quad[1].z = inner * dotr_table_angle16(obj->table, a, 0);
         quad[3].x = outer * dotr_table_angle16(obj->table, a, 1);
         quad[3].z = outer * dotr_table_angle16(obj->table, a, 0);
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+        dotr_battle_orbit_quad(quad,matrix,&style);
+#else
         if ((flags & 0xF) == 0) {
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, matrix, pkt, depth) != 0) {
                 func_002075F0(pkt, obj->texture, func_001A23B0(depth[0]));
@@ -392,6 +418,7 @@ static void func_01E00ED0_b428(Obj_b016_01E01190 *obj, Data_b016_01E01190 *data,
                 func_002075F0(pkt, obj->texture, 0);
             }
         }
+#endif
         j += data->step;
     }
 }
@@ -454,6 +481,14 @@ static void func_01E01230_b428(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
 #else
 static void func_01E01230_b428(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
 #endif
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+    extern void func_00108EF0(void *, void *, void *, void *);
+    float m[16], view[4][4], scale[4]={0.1f,0.1f,0.1f,1};
+    dotr_orbit_style_t style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fBE,&cam->at,NULL);
+    func_00108EF0(m,scale,&cam->pos,&c);
+    dotr_orbit_plane(view,cam->w,cam->h);
+    dotr_battle_orbit_quad(view,m,&style);
+#else
     extern void func_00108EF0(void *, void *, void *, void *);
     f32 view[4][4];
     Vec4f a;
@@ -500,6 +535,7 @@ static void func_01E01230_b428(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
             func_002075F0((void *)p, obj->f80, -1);
         }
     }
+#endif
 }
 
 /* shape b428:01E014F0, 252 insns: b428:01E01A70's grey puff with drift (rand % 100 - 50) / 400 in x and y, sliding
@@ -908,8 +944,10 @@ static s32 func_01E01F80_b428(s32 arg0, s32 id) {
     s16 k;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_ORBIT
     g->ot = (s32)func_00207500();
     g->ot80 = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0xB630);
         DOTR_FILL_SINE_ARRAY(g->crd);
@@ -923,12 +961,16 @@ static s32 func_01E01F80_b428(s32 arg0, s32 id) {
         g->jE = dotr_effect_ref16(func_001F53A0(), 0x2F, 0);
         g->jF = dotr_effect_ref16(func_001F53A0(), 0x2C, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+        for (i = 0; i < 2; ++i) g->tex[i] = i;
+#else
         for (i = 14; i < 16; i++) {
             g->tex260[i] = func_00202BF0(4, i);
         }
         for (i = 0; i < 2; i++) {
             g->tex[i] = func_00202BF0(5, i);
         }
+#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;
@@ -970,8 +1012,12 @@ static s32 func_01E01F80_b428(s32 arg0, s32 id) {
             n++;
             if (g->fx[k].fn == (s32 (*)())func_01E014F0_b428) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm;
+#endif
                 g->u94.uv[3] = 0x3F;
                 g->hBE = 0;
 #ifdef DOTR_DREAMCAST_MODULE
@@ -982,8 +1028,12 @@ static s32 func_01E01F80_b428(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E018E0_b428) {
                 g->tex88 = g->tex[0];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm2;
+#endif
                 g->hB8 = 4;
                 g->hBE = func_0019A5C8() % 4;
                 g->hB0 = 0;
@@ -992,8 +1042,12 @@ static s32 func_01E01F80_b428(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01A70_b428) {
                 g->tex88 = g->tex[1];
+#ifdef DOTR_BATTLE_NATIVE_ORBIT
+                dotr_orbit_cell(g->u94.rm, g->fx[k].h56);
+#else
                 dotr_rect2_extra_ptr(rm3, 0x14, g->fx[k].h56, NULL);
                 *(Vec4f *)g->u94.rm = *(Vec4f *)rm3;
+#endif
                 g->u94.uv[3] = 0x3F;
                 g->hBE = 0;
 #ifdef DOTR_DREAMCAST_MODULE

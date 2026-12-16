@@ -1,5 +1,7 @@
 #include "common.h"
 #include "dreamcast/duel_setup.h"
+#include "dreamcast/duel_leader_base.h"
+#include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/trade_frame.h"
 #include "../graphics/field_marks.h"
@@ -80,14 +82,86 @@ static void editor_actions(void) {
 
 static int game_mode=13;
 s64 SzGame_GetMode(s32 which) { (void)which; return game_mode; }
-s32 SzModel_GetDrawFlag(s32 slot) { return slot<5 || (slot>=74 && slot<84); }
+s32 SzModel_GetDrawFlag(s32 slot) { return slot<5 || slot==30 || slot==31 || (slot>=74 && slot<84); }
 s32 SzModel_IsModelDisp(s32 slot) { return SzModel_GetDrawFlag(slot); }
 u8 SzEffect_GetBlackOutForDuel(void) { return 128; }
-/* Battle selection tint is not part of the editor. */
-s32 SzModel_GetIntensityOnly(s32 slot, f32 *gain) { (void)slot; (void)gain; expect(0); return 0; }
-s32 func_001A23B0(f32 value) { (void)value; expect(0); return 0; }
+s32 SzModel_GetIntensityOnly(s32 slot, f32 *gain) {
+    expect(game_mode==1 && slot==74);
+    *gain=1;
+    return 1;
+}
+s32 func_001A23B0(f32 value) { expect(game_mode==1); return (s32)value; }
 void SzEffect_SetIntensityOnly(s32 slot, f32 gain) {
-    expect((slot==0 || slot==1 || slot==8) && gain==1.0f);
+    expect((slot==0 || slot==1 || slot==8 || slot==4 || slot==5) && gain==1.0f);
+}
+u8 SzEffect_GetBlackOutForMonster(void) { return 128; }
+s8 SzModel_GetModelType(s32 index) { (void)index; return -1; }
+f32 SzModel_GetAnimFrame(s32 index) { (void)index; return 0; }
+s32 SzModel_SetAnimDir(s32 index, s64 dir) { (void)index; (void)dir; return 1; }
+s32 SzModel_SetFilter(s32 index,s32 mode,void *color) {
+    (void)index; (void)mode; (void)color; return 1;
+}
+s32 SzModel_GetRot(s32 index,void *out) {
+    (void)index; __builtin_memset(out,0,16); return 1;
+}
+void RhGeom_GetRotXYZMatrix(void *dst,void *src) { (void)dst; (void)src; }
+void RhGeom_MulMatrixVectorArray(void *dst,void *mat,void *src,s32 count) {
+    (void)mat; expect(dst==src && count==4); /* controlled zero yaw */
+}
+s32 SzView_GetCP(s32 view) { (void)view; expect(0); return 0; }
+void *SzView_InqRequest(s32 owner,s32 target) { (void)owner; (void)target; expect(0); return NULL; }
+
+/* A leader selection must not fall through to the ordinary card path. */
+int __wrap_dotr_duel_card_world(void *node,int clip) {
+    (void)node; (void)clip; expect(0); return 0;
+}
+int __wrap_dotr_duel_capture_card_draw(const void *src,const void *node,dotr_duel_card_draw_t *out) {
+    (void)src; (void)node; (void)out; expect(0); return -1;
+}
+
+/* Match the game-side anchors. The model slot supplies its own origin;
+ * neither the cursor nor the actor offset is an extra rose elevation. */
+static int actor(void *context,unsigned slot,const float pos[3],const int rot[3],uint32_t flags) {
+    int *count=context;
+    expect(slot==30u+(*count) && rot && flags==0x80fffff6u);
+    expect(pos && pos[0]==0 && pos[2]==0);
+    int rate=SzDuel_GetFieldRate(3,4);
+    expect(pos && pos[1]==(slot==30 && rate>0 ? (float)rate*35/128 : 0));
+    ++*count;
+    return 0;
+}
+
+static void leader_planes(void) {
+    dotr_field_placement_t cells[49];
+    dotr_field_selection_t tile;
+    dotr_duel_leader_layer_t roses;
+    game_mode=1;
+    __builtin_memset(&duelState,0,sizeof duelState);
+    __builtin_memset(boardSquares,0,sizeof boardSquares);
+    __builtin_memset(duelUnits,0xff,sizeof duelUnits);
+    duelState.b[0xd57]=0x15;
+    duelState.b[0xd34]=128;
+    duelState.b[0x33d]=3;
+    duelState.b[0x33e]=4;
+    for(int i=0;i<2;++i) {
+        Unit *u=&duelUnits[i][0];
+        *u=(Unit){.team=i,.slot=0,.modelId=30+i,.locCol=3,.locRow=4-2*i,.CardHighlight=128};
+        boardSquares[u->locRow][3].unit=u;
+    }
+    for(int rate=-128;rate<=128;rate+=64) {
+        expect(SzDuel_SetFieldRate(3,4,rate)==rate);
+        expect(dotr_duel_capture_practice_stage(cells,49,&tile)==48 && tile.active);
+        expect(tile.placement.position[1]==rate*35.0f/128 && tile.placement.position[2]==50);
+        int count=0;
+        expect(!dotr_duel_capture_units(actor,&count) && count==2);
+        expect(!dotr_duel_capture_leader_layer(&roses) && roses.count==2);
+        for(unsigned i=0;i<2;++i) {
+            const float (*v)[3]=roses.bases[i].corners;
+            expect(v[0][0]>0 && v[0][0]==-v[2][0]);
+            expect(v[0][2]+v[2][2]==(i ? -100.0f : 100.0f));
+            for(int j=0;j<4;++j) expect(v[j][1]==0.0f);
+        }
+    }
 }
 
 /* Check every board with the real mode-1 base capture before selection.
@@ -292,5 +366,6 @@ int main(void) {
     editor_actions();
     editor_stage();
     duel_maps();
+    leader_planes();
     return setup_result();
 }

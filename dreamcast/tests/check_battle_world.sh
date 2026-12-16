@@ -10,7 +10,7 @@ dc=$KOS_BASE/kernel/arch/dreamcast
 pvr=$dc/hardware/pvr
 set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -ffp-contract=off -D_arch_dreamcast -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME \
-    -DDOTR_DREAMCAST_FIRST_PRACTICE -DDOTR_DREAMCAST_BATTLE_WORLD -DNDEBUG \
+    -DDOTR_DREAMCAST_FIRST_PRACTICE -DDOTR_DREAMCAST_BATTLE_WORLD -DDOTR_DREAMCAST_BATTLE_POOL -DDOTR_BATTLE_FLARE_OWNER -DNDEBUG \
     -Iinclude -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" -I"$dc/include" \
     -I"$KOS_BASE/addons/libkosoverlay" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"

@@ -2,6 +2,7 @@
 #include "practice_effect_order.h"
 #include "dreamcast/geom_transform.h"
 #include <math.h>
+#include <sh4der/sh4der_guard.h>
 
 static dotr_practice_marker_t *active;
 
@@ -43,9 +44,7 @@ void dotr_practice_marker_model(const void *points, const float view[16], unsign
     }
     out->invoked = true;
     dotr_marker_point_t p[6];
-    memcpy(p, points, sizeof(p));
-    for(unsigned i=0;i<6;++i) p[i].w=1;
-    dotr_geom_transform_batch(p, view, p, 6);
+    dotr_geom_transform_points(p, view, points, 6);
     uint16_t keys[2];
     unsigned which[2], count=0;
     for(unsigned t=0;t<2;++t) {
@@ -61,6 +60,12 @@ void dotr_practice_marker_model(const void *points, const float view[16], unsign
             v->z=q;
         }
         if(k!=3) continue;
+        /* Grid spacing is 1/16 pixel. Keep even a single grid cell of
+         * doubled area. Beyond exact float products, preserve thin slivers. */
+        const dotr_marker_point_t *a=&p[3*t], *b=a+1, *c=a+2;
+        if(!sh4der_tri_area_px_ok(a->x,a->y,b->x,b->y,c->x,c->y,1.f/256) &&
+           shz_fabsf(b->x-a->x)<=256 && shz_fabsf(c->y-a->y)<=256 &&
+           shz_fabsf(b->y-a->y)<=256 && shz_fabsf(c->x-a->x)<=256) continue;
         float depth=(p[3*t].w+p[3*t+1].w+p[3*t+2].w)/3.0f;
         keys[count] = depth < DOTR_EFFECT_LAST_OT_KEY ? (unsigned)depth : DOTR_EFFECT_LAST_OT_KEY;
         which[count++]=t;

@@ -14,7 +14,7 @@ python3 -B dreamcast/graphics/tools/cook_maple_textures.py "$out"
     -c dreamcast/graphics/card_frame.c -o "$out/card_frame.o"
 "$cc" -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -ffp-contract=off -D_arch_dreamcast -DDOTR_DREAMCAST \
-    -DDOTR_DREAMCAST_GAME -DNDEBUG -Wall -Wextra -Werror \
+    -DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_CAMPAIGN_MAP -DNDEBUG -Wall -Wextra -Werror \
     -Iinclude -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$tables" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
     -I"$KOS_BASE/addons/libkosoverlay" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \

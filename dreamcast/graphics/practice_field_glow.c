@@ -59,11 +59,11 @@ void dotr_practice_field_glow_frame(int *flags,const uint8_t bgra[4],float h,
     memcpy(p,points,4*sizeof(*p));
     unsigned n=(a==255)?12:8;
     for(unsigned i=0;i<4;++i) {
-        p[i][3]=1; memcpy(p[i+4],p[i],sizeof(*p));
+        memcpy(p[i+4],p[i],sizeof(*p));
         p[i+4][0]+=p[i][0]/6.0f; p[i+4][2]+=p[i][2]/6.0f;
         if(n==12) { memcpy(p[i+8],p[i],sizeof(*p)); p[i+8][1]+=h; }
     }
-    dotr_geom_transform_batch(p,m,p,n);
+    dotr_geom_transform_points(p,m,p,n);
     dotr_glow_vertex_t xy[12]; unsigned visible=0;
     for(unsigned i=0;i<n;++i) {
         float w=p[i][3], q=1.0f/w, x=p[i][0]*q, y=p[i][1]*q, z=p[i][2]*q;

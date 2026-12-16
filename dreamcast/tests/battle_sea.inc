@@ -1,5 +1,6 @@
 /* Controlled projection, real stage-4 mask geometry and SH4DER history. */
 #include "battle_sea_pass.h"
+#include "retained_surface.h"
 
 static volatile unsigned sea_reference, sea_waves;
 static unsigned sea_calls;
@@ -43,6 +44,7 @@ int __wrap_dotr_practice_model_project(const dotr_practice_model_state_t *state,
     CHECK(!p && !r && state->homogeneous && (sea_low || cache->strip_count == 32));
     work->project.vertices = projected;
     work->project.accepted = accepted;
+    work->project.vertex_capacity = sizeof(accepted) / sizeof(*accepted);
     for(unsigned j=0; j<cache->vertex_count; ++j) {
         unsigned k = cache->source_indices[j];
         CHECK(k < 256);
@@ -88,7 +90,75 @@ static int sea_stage(dotr_scene_model_frame_t *frame, const dotr_scene_models_t 
 }
 
 #include "battle_sea_pass.inc"
+/* Like the opening ground, two corners project inside and the third is
+ * behind the near plane. A strip sliced by accepted vertices yields zero. */
+static void check_opening_surface(void) {
+    static dotr_model_vertex_t points[257];
+    static bool valid[257];
+    static pvr_vertex_t base[3];
+    static uint16_t indices[] = {0, 1, 256};
+    pvr_chunk_cached_strip_t strip = {.vertex_count=3};
+    pvr_chunk_model_cache_t cache = {.strip_count=1, .strips=&strip, .vertices=base,
+                                     .source_indices=indices, .vertex_count=3};
+    pvr_poly_hdr_t header = {0};
+    const pvr_poly_hdr_t *materials[] = {&header};
+    dotr_practice_model_draw_t model = {.mesh={&cache,257}, .materials=materials};
+    retained_model_work_t work = {.vertices=points,.accepted=valid,.vertex_capacity=257};
+    dotr_model_view_t v = {.width=640, .height=448, .near_depth=1, .far_depth=100};
+    dotr_scene_model_frame_t frame = {.opaque={packets,sizeof(packets),0},
+        .cutout={low_pt,sizeof(low_pt),0}, .ordered={low_op,sizeof(low_op),0}};
+    points[0]=(dotr_model_vertex_t){.screen={200,600,2}};
+    points[1]=(dotr_model_vertex_t){.screen={1000,600,2}};
+    points[256]=(dotr_model_vertex_t){.screen={160,50,.5f}};
+    base[2].v=1;
+    memset(valid,1,sizeof(valid));
+    CHECK(!dotr_surface_packets(&v,&model,&work,&frame,true,0,NULL,0,NULL));
+    CHECK(frame.opaque.bytes==7*32 && !frame.cutout.bytes && !frame.ordered.bytes);
+    unsigned edges=0;
+    for(unsigned n=1;n<7;++n) {
+        CHECK(packets[n].z>=.5f && packets[n].z<1 && packets[n].y<=316);
+        if(packets[n].z>.5f) {
+            CHECK(packets[n].v>0 && packets[n].v<1);
+            ++edges;
+        }
+    }
+    CHECK(edges>=2);
+    memset(valid,1,sizeof(valid));
+    frame.opaque.capacity=6*32;
+    frame.opaque.bytes=0;
+    CHECK(dotr_surface_packets(&v,&model,&work,&frame,true,0,NULL,0,NULL)==-ENOSPC);
+    CHECK(!frame.opaque.bytes);
+    points[256]=(dotr_model_vertex_t){.screen={-20,100,2}};
+    memset(valid,1,sizeof(valid));
+    CHECK(!dotr_surface_packets(&v,&model,&work,&frame,true,0,NULL,0,NULL));
+    CHECK(frame.opaque.bytes==4*32 && packets[3].x==-10 && packets[3].z==.5f);
+    CHECK(points[256].screen[0]==-20 && points[256].screen[2]==2 && points[256].q==.5f);
+    frame.opaque.bytes=0;
+    frame.opaque.capacity=sizeof(packets);
+    points[256].screen[0]=-5000;
+    memset(valid,1,sizeof(valid));
+    CHECK(!dotr_surface_packets(&v,&model,&work,&frame,true,0,NULL,0,NULL));
+    CHECK(frame.opaque.bytes==7*32);
+    /* Fully contained Compact strip: identical screen inset, untouched
+     * homogeneous coordinates and a single end-of-strip, even at exact fit. */
+    for(size_t i=0; i<257; ++i) points[i].screen[2]=2;
+    points[256].screen[0]=500;
+    frame.opaque.bytes=0;
+    frame.opaque.capacity=4*32;
+    memset(valid,1,sizeof(valid));
+    CHECK(!dotr_surface_packets(&v,&model,&work,&frame,true,0,NULL,0,NULL));
+    CHECK(frame.opaque.bytes==4*32 && packets[1].x==100 && packets[1].y==316);
+    CHECK(packets[3].x==250 && packets[3].y==66 && packets[3].z==.5f && packets[3].v==1);
+    CHECK(packets[2].flags==PVR_CMD_VERTEX && packets[3].flags==PVR_CMD_VERTEX_EOL);
+    frame.opaque.bytes=0;
+    for(size_t i=0; i<257; ++i) points[i].screen[0]=-10;
+    memset(valid,1,sizeof(valid));
+    CHECK(!dotr_surface_packets(&v,&model,&work,&frame,true,0,NULL,0,NULL));
+    CHECK(!frame.opaque.bytes && !frame.cutout.bytes && !frame.ordered.bytes);
+}
+
 static void check_sea(dotr_battle_fields_t *owner) {
+    check_opening_surface();
     static _Alignas(32) sh4der_kos_image_t image;
     pvr_txr_surface_t surface;
     sh4der_kos_trail_history_t history;

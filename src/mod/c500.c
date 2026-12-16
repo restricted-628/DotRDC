@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_cell.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_ring_edges.h"
 #endif
@@ -347,11 +350,12 @@ static s32 func_01E00630_c500(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
         if (func_00205440(&position, cam->view, &projected[i], &projected[i].raw_w))
             visible |= 1u << i;
     }
-    Pkt_c500_01E00630 uv_scratch;
-    uv_scratch.count = 0x34;
     for (unsigned i = 0; i < 2; ++i) {
         /* Run the same fixed-UV clock even when this half is clipped. */
-        func_00104DC0(&uv_scratch, o);
+        if (!dotr_effect_step_cell(o)) {
+            dotr_practice_c500_strip_quad(NULL);
+            return 0;
+        }
         const unsigned mask = 0x30u | (3u << (2 * i));
         if (o->v != 0 || (o->u != 64 && o->u != 96)) {
             dotr_practice_c500_strip_quad(NULL);
@@ -1464,7 +1468,14 @@ static s32 func_01E027E0_c500(s32 arg0, s32 code) {
     s32 k;
     s32 m;
 
+#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH) && \
+    defined(DOTR_C500_NATIVE_STRIP) && \
+    defined(DOTR_C500_NATIVE_TAIL) && \
+    defined(DOTR_C500_NATIVE_PARTICLES)
+    ot = 0; /* Native sinks own the ordered span. */
+#else
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1800);
         func_00103890(&g->n0);

@@ -22,7 +22,7 @@ EXTENT = re.compile(r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*\{\s*"
                     r"((?:0x[0-9a-fA-F]{2}\s*,\s*){31}0x[0-9a-fA-F]{2})\s*,?\s*\}\s*\}")
 
 
-def generate(root, dest, files, *, actor_plan=None, field_actors=None):
+def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_sdk=None):
     """files: selected relative path -> authenticated archive. dest contains sealed headers."""
     output = dest / "afs-recipes"
     output.mkdir()
@@ -87,6 +87,12 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None):
             pages = None
             if name == "DATA/MONSTER.AFS" and field_actors is not None:
                 pages, members = field_actor_pages.collect(field_actors, catalog, stream)
+                if compact_sdk:
+                    from storage.tools import compact_monsters
+                    packed, receipt, directory = compact_monsters.compact(
+                        compact_sdk, dest, stream, catalog, pages, used)
+                    file_bytes = packed.stat().st_size
+                    generated.extend((packed, receipt))
                 used.update(members)
             ordinals = sorted(used)
             index = {ordinal: i for i, ordinal in enumerate(ordinals)}
@@ -97,6 +103,11 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None):
                     key = 0x80000000 | index[ordinal] << 16 | sector
                     source = source[:begin] + f"0x{key:08x}u" + source[end:]
                 if header == "practice_actor_plan.inc" and pages:
+                    if compact_sdk:
+                        source, n = re.subn(r"dotr_actor_asset_bytes = \d+u", f"dotr_actor_asset_bytes = {file_bytes}u", source)
+                        if n != 1:
+                            raise ValueError("missing actor file-size binding")
+                        source = "#define DOTR_FIELD_LZ4 1\n" + source
                     pack, directory_text = field_actor_pages.write(dest, pages, index)
                     generated.append(pack)
                     source += "\n" + directory_text

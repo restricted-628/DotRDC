@@ -3,6 +3,8 @@
 #ifndef DOTR_EFFECT_RING_EDGES_H
 #define DOTR_EFFECT_RING_EDGES_H
 
+#include "dreamcast/effect_project_point.h"
+
 typedef struct {
     u64 xyz[2];
     f32 depth[2];
@@ -15,8 +17,8 @@ typedef struct {
 
 static inline void dotr_ring_project_pair(dotr_ring_edge_t *e, void *view,
                                           void *inner, void *outer) {
-    e->visible = !!func_00205440(inner, view, &e->xyz[0], &e->depth[0]);
-    e->visible |= (!!func_00205440(outer, view, &e->xyz[1], &e->depth[1])) << 1;
+    e->visible = !!dotr_effect_project_point(inner, view, &e->xyz[0], &e->depth[0]);
+    e->visible |= (!!dotr_effect_project_point(outer, view, &e->xyz[1], &e->depth[1])) << 1;
 }
 
 static inline void dotr_ring_store_pair(const dotr_ring_edge_t *e, u8 *p,

@@ -7,14 +7,37 @@ import re
 import shutil
 import subprocess
 
-import practice_profile as profile
+if __package__:
+    from . import practice_profile as profile
+else:
+    import practice_profile as profile
 
 
 ROOT = Path(__file__).resolve().parents[2]
 OPENING_FLAGS = {
-    card: [f"-DDOTR_{card.upper()}_NATIVE_DRAW", f"-DDOTR_{card.upper()}_FTRV"]
+    card: [f"-DDOTR_{card.upper()}_NATIVE_DRAW", f"-DDOTR_{card.upper()}_FTRV", "-Os"]
     for card in ("c400", "c401")
 }
+
+
+# GCC 16.2 duplicates part of a function in these fixed members at -Os.
+# Keep the helper intact only where the linked extent shrinks. Applying this
+# to every member also enlarges B131, B238, B351 and C015.
+COMPACT_HELPERS = frozenset({
+    "b117", "b355", "b378", "b498", "b499", "b774",
+    "c020", "c022", "c034", "c059", "c500",
+})
+
+
+def selected_member_flags(campaign_map_models, compare_c400_direct_xy=False):
+    flags = OPENING_FLAGS | {card: profile.member_flags(card) for card in profile.MEMBER_FLAGS}
+    if campaign_map_models:
+        flags.update({m: [f"-DDOTR_{m.upper()}_NATIVE", "-Os"] for m in profile.MAP_EFFECTS})
+    if compare_c400_direct_xy:
+        flags["c400"] = [*flags["c400"], "-DDOTR_C400_DIRECT_XY"]
+    for card in COMPACT_HELPERS & flags.keys():
+        flags[card] = [*flags[card], "-fno-partial-inlining"]
+    return flags
 
 
 def imports(nm, obj):
@@ -53,9 +76,8 @@ def build(args):
     out = args.output.resolve()
     objects = out / "audited"
     objects.mkdir(parents=True)
-    selected_flags = OPENING_FLAGS | {card: profile.member_flags(card) for card in profile.MEMBER_FLAGS}
-    if args.compare_c400_direct_xy:
-        selected_flags["c400"] = [*selected_flags["c400"], "-DDOTR_C400_DIRECT_XY"]
+    selected_flags = selected_member_flags(report["native_scene"].get("campaign_map_models"),
+                                           args.compare_c400_direct_xy)
     results = []
     for row in rows:
         card, entry = row["member"], row["entry"]
@@ -77,6 +99,9 @@ def build(args):
             raw = out / f"{card}.unrooted.o"
             flags = [*report["flags"], "-DDOTR_DREAMCAST_GAME", "-DDOTR_DREAMCAST_MODULE",
                      "-ffp-contract=off", "-I" + str(build_dir), *selected_flags.get(card, ())]
+            if card.startswith("b") and card not in selected_flags:
+                # Workspace refreshes must match compile_c's rooted B profile.
+                flags.append("-Os")
             subprocess.run([cc, *flags, "-c", wrapper, "-o", raw], cwd=ROOT, check=True)
             subprocess.run([prefix + "ld", "-EL", "-r", "--gc-sections", "-u", "_" + entry,
                             raw, "-o", target], check=True)
@@ -102,6 +127,8 @@ def build(args):
                             unreviewed_metadata=markers,
                             imports=[dict(name=symbol) for symbol in names]))
     profile.validate_imports(results)
+    if report["native_scene"].get("campaign_map_models"):
+        profile.validate_map_imports(results)
     (out / "members.json").write_text(json.dumps(results, indent=2) + "\n")
     print(f"{len(results)} rooted Practice build members ({len(selected_flags)} selected variants)")
 

@@ -97,7 +97,9 @@ static void clipped(dotr_practice_c611_t *s,const pvr_poly_hdr_t *mat,const corn
 
 static void quad(dotr_practice_c611_t *s,float points[4][4],const void *view,
                  bool wave,unsigned alpha) {
-    dotr_geom_transform_batch(points,view,points,4);
+    /* The generated wave is positional; the caller owns the slash W. */
+    if(wave) dotr_geom_transform_points(points,view,points,4);
+    else dotr_geom_transform_batch(points,view,points,4);
     const uint32_t color=0xffffffu|(((alpha*255u+64)>>7)<<24);
     const pvr_poly_hdr_t *mat=wave?s->wave:s->slash;
     corner_t c[4]; unsigned any=0,all=63;

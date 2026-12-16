@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C034_NATIVE
+#include "dreamcast/weather_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -195,7 +198,11 @@ static s32 func_01E00350_c034(s32 arg0, s32 code) {
     extern void func_0020BC00(void *, void *);
     V4_c034_01E00350 a;
     V4_c034_01E00350 b;
+#ifdef DOTR_C034_NATIVE
+    void *pkt = NULL;
+#else
     u8 pkt[0x90];
+#endif
     s32 i;
     s32 k;
 #ifdef DOTR_DREAMCAST_MODULE
@@ -204,7 +211,9 @@ static s32 func_01E00350_c034(s32 arg0, s32 code) {
     void (*d)(void *, Slot_c034_01E00350 *, void *, s32);
 #endif
 
+#ifndef DOTR_C034_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         b.x = b.y = b.z = 0.0f;
         func_00195108(g, 0xF50);
@@ -372,6 +381,33 @@ typedef struct {
     u8 trig[1];
 } Ctx_c034_01E00740;
 
+#ifdef DOTR_C034_NATIVE
+static void func_01E00740_c034(void *ctx, void *slot, void *unused, s32 mode) {
+    Ctx_c034_01E00740 *g = ctx;
+    Slot_c034_01E00740 *s = slot;
+    (void)unused;
+    if (!mode) return;
+    g->turn = (func_001F5380() >> 8) == 0 ? 90 : -90;
+    dotr_weather_point_t rows[2][19];
+    for (int k=0; k<=9; ++k) {
+        int b = k*10;
+        float r = 35.0f - 0.3888889f*b;
+        float y = 16.0f*dotr_table_angle16(g->trig,b,0);
+        for (int j=0; j<=18; ++j) {
+            dotr_weather_point_t *p = &rows[k&1][j];
+            *p = (dotr_weather_point_t){r*dotr_table_angle16(g->trig,20*j,1),y,
+                                        r*dotr_table_angle16(g->trig,20*j,0),1};
+            dotr_rotate_row(p,&g->turn,1,g->trig);
+        }
+        if (k && s->count > 0) {
+            unsigned step = s->col[3]/9;
+            dotr_weather_tint_t tint = {g->cur[0],g->cur[1],g->cur[2],k*step,(k-1)*step};
+            dotr_practice_c034_light(g->m,rows[k&1],rows[(k-1)&1],&tint,s->count);
+        }
+    }
+    g->cur[3] = 8*(s->col[3]/9);
+}
+#else
 #ifdef DOTR_DREAMCAST_MODULE
 #ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00740_c034(void *raw_raw_g, void *raw_raw_s, void *raw_raw_p, s32 mode) {
@@ -463,3 +499,4 @@ static void func_01E00740_c034(Ctx_c034_01E00740 *g, Slot_c034_01E00740 *s, Pkt_
         b += 10;
     }
 }
+#endif

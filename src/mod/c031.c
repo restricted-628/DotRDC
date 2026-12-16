@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_C031_NATIVE
+#include "dreamcast/rain_draw.h"
+#endif
 
 #ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
@@ -310,17 +313,25 @@ static s32 func_01E006E0_c031(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_C031_NATIVE
     g->ot = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x5B0);
+#ifdef DOTR_C031_NATIVE
+        DOTR_FILL_SINE_ARRAY(g->sintab);
+#else
         for (; n < 91; n++) {
             g->sintab[n] = func_001A6A88(3.1415927f * n / 180.0f);
         }
+#endif
         g->id = id;
         g->count = 44;
+#ifndef DOTR_C031_NATIVE
         for (i = 9; i < 10; i++) {
             g->tex[i] = func_00202BF0(4, i);
         }
+#endif
         return 0;
     }
     DOTR_SCENE_STEP(func_01E00080_c031, g);
@@ -605,6 +616,9 @@ static void func_01E00D00_c031(Scene_c031_01E00D00 *g, Drop_c031_01E00D00 *o, Pk
     s32 j;
 
     if (lit == 0) {
+#ifdef DOTR_C031_NATIVE
+        dotr_rain_tint(p,o->col,o->col2);
+#else
         dotr_rect2_extra_ptr(rm, 0x5A, 0, rm);
         p->count = 0x34;
         p->tag = 0xC;
@@ -618,6 +632,7 @@ static void func_01E00D00_c031(Scene_c031_01E00D00 *g, Drop_c031_01E00D00 *o, Pk
         DOTR_WRITE_RGBAQ(p->v[3].c, o->col2);
         func_00108500(p, rm, 0);
         func_00208700(p, g->tex, 1);
+#endif
     } else {
         pos = *(Vec4f *)func_001F9D30(0);
         func_0020EB40(m);
@@ -629,6 +644,23 @@ static void func_01E00D00_c031(Scene_c031_01E00D00 *g, Drop_c031_01E00D00 *o, Pk
         func_0020C940(m2, 0, rot, &pos);
         func_0020BC00(m, m2);
         func_00106DD0(&pos, 0.0f, 10.0f, 0.0f);
+#ifdef DOTR_C031_NATIVE
+        const f32 dx = o->sx * func_00108030((s32)g->m438, o->ax, 0);
+        const f32 dy = pos.y + o->sy * func_00108030((s32)g->m438, o->ay, 0);
+        func_00106DE0(0.0f, 0.0f, o->rz, (s32 *)rm2);
+        for (i = 0; i < 4; ++i) {
+            for (unsigned j = 0; j < 4; ++j) {
+                q[j].x = (j & 1) ? 0.0f : (i & 1) ? 20.0f : -20.0f;
+                q[j].y = (j & 2) ? 0.0f : (i & 2) ? -20.0f : 20.0f;
+                q[j].z = 30.0f;
+                dotr_rotate_row(&q[j], rm2, 2, g->m438);
+                q[j].x += dx;
+                q[j].y += dy;
+            }
+            /* One projection; the resident retains all three additive layers. */
+            dotr_practice_c031_flash(q,m,(const void *)p,&g->depth,0);
+        }
+#else
         for (i = 0; i < 4; i++) {
             if (i == 0) {
                 q[0].x = -20.0f;
@@ -744,6 +776,7 @@ static void func_01E00D00_c031(Scene_c031_01E00D00 *g, Drop_c031_01E00D00 *o, Pk
                 }
             }
         }
+#endif
     }
 }
 
@@ -827,6 +860,9 @@ static void func_01E01950_c031(Scene_c031_01E01950 *g, Drop_c031_01E01950 *o, Pk
     s32 j;
 
     if (lit == 0) {
+#ifdef DOTR_C031_NATIVE
+        dotr_rain_tint(p,o->col,o->col2);
+#else
         dotr_rect2_extra_ptr(rm, 0x5A, 1, rm);
         p->count = 0x34;
         p->tag = 0xC;
@@ -840,6 +876,7 @@ static void func_01E01950_c031(Scene_c031_01E01950 *g, Drop_c031_01E01950 *o, Pk
         DOTR_WRITE_RGBAQ(p->v[3].c, o->col2);
         func_00108500(p, rm, 0);
         func_00208700(p, g->tex, 1);
+#endif
     } else {
         pos = *(Vec4f *)func_001F9D30(0);
         func_0020EB40(m);
@@ -893,11 +930,15 @@ static void func_01E01950_c031(Scene_c031_01E01950 *g, Drop_c031_01E01950 *o, Pk
             q[2].z = 30.0f;
             q[3].z = 30.0f;
             q[1].z = 30.0f;
+#ifdef DOTR_C031_NATIVE
+            dotr_practice_c031_flash(q,m,(const void *)p,&g->depth,1);
+#else
             for (j = 0; j < 3; j++) {
                 if (func_00205630(q, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
                     func_002075F0(p, g->ot, (u32)g->depth);
                 }
             }
+#endif
         }
     }
 }

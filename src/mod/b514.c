@@ -1,5 +1,9 @@
 #include "common.h"
 
+#ifdef DOTR_BATTLE_NATIVE_EMITTER
+#include "dreamcast/battle_emitter.h"
+typedef struct { u8 b, g, r, a; } Src_b000_01E01140;
+#else
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
 typedef struct Src_b000_01E00100 {
@@ -103,6 +107,7 @@ typedef struct {
     Vtx2_b000_01E01140 v[4];
     u8 tail[0x20];
 } Pkt2_b000_01E01140;
+#endif
 
 typedef struct {
     f32 x, y, z;
@@ -144,6 +149,7 @@ typedef struct {
     f32 view[1];
 } Cam_b000_01E01140;
 
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
 #define UV1(k) ((UV_b000_01E01140 *)(s32)&p1.v[k].tc)
 #define UV2(k) ((UV_b000_01E01140 *)(s32)&p2.v[k].tc)
 
@@ -453,6 +459,7 @@ static s32 func_01E00120_b514(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
     return 0;
 }
 
+#endif
 /* shape b514:01E01A10 (b514), 516 insns, 1 copy: b514 scene manager: setup (three joints, a 32-sparkle emitter and a
    128-point rising ring), then the sparkles fade (out over frames 0x89-0xC0 and past 0x120) and respawn, the ring
    points climb and spread in three speeds and respawn on a random angle; b227:01E01A10 with other timings and colours
@@ -509,7 +516,9 @@ static s32 func_01E01A10_b514(s32 arg0, s32 code) {
     s32 i;
     s32 a;
 
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
     ot = (s32)func_00207500();
+#endif
     if (code >= 0) {
         func_00195108(g, 0x1430);
         func_00103890(g);
@@ -521,8 +530,10 @@ static s32 func_01E01A10_b514(s32 arg0, s32 code) {
         g->timer = 0x136;
         g->t = 1;
         g->code = code;
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
         func_00103290(tex, 0);
         g->emit.texture = (void *)tex[0];
+#endif
         g->emit.flags = 0x48081003;
         g->emit.color.r = 0x80;
         g->emit.color.g = 0x80;
@@ -557,8 +568,10 @@ static s32 func_01E01A10_b514(s32 arg0, s32 code) {
             g->pts[i].a = 0x80;
             g->pts[i].frame = func_0019A5C8() % 8;
         }
+#ifndef DOTR_BATTLE_NATIVE_EMITTER
         func_00103290(tex, 1);
         g->ring.texture = (void *)tex[0];
+#endif
         g->ring.flags = 0xF8000003;
         g->ring.color.r = 0x80;
         g->ring.color.g = 0x80;
@@ -611,7 +624,11 @@ static s32 func_01E01A10_b514(s32 arg0, s32 code) {
         g->emit.color.a = 0x80;
         g->emit.flags &= ~0x1000;
     }
+#ifdef DOTR_BATTLE_NATIVE_EMITTER
+    dotr_battle_emitter(&g->emit, (u8 *)&g->cam + 0x30, DOTR_EMITTER_SPARK);
+#else
     func_01E00120_b514(ot, (Emit_b000_01E01140 *)&g->emit, (Cam_b000_01E01140 *)&g->cam);
+#endif
     if (g->t >= 0x89 && g->t < 0xC0) {
         func_00103470(&g->emit.color.a, 0, 4);
     } else if (g->t > 0x120) {
@@ -635,7 +652,11 @@ static s32 func_01E01A10_b514(s32 arg0, s32 code) {
             g->pts[i].a = 0x80;
         }
     }
+#ifdef DOTR_BATTLE_NATIVE_EMITTER
+    dotr_battle_emitter(&g->ring, (u8 *)&g->m + 0x30, DOTR_EMITTER_RING);
+#else
     func_01E00120_b514(ot, (Emit_b000_01E01140 *)&g->ring, (Cam_b000_01E01140 *)&g->m);
+#endif
     if (g->t >= 0x120) {
         func_00103470(&g->ring.color.a, 0, 8);
     } else {

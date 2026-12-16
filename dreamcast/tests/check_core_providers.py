@@ -8,6 +8,17 @@ from core_sources import ps2_sources, verify_core_providers
 
 
 class Providers(unittest.TestCase):
+    def test_shared_window_optimizes_resident_only(self):
+        from compile_c import FLAGS, resident_flags
+        before = FLAGS.copy()
+        selected = resident_flags(FLAGS, True)
+        self.assertEqual([f for f in selected if f.startswith("-O")], ["-Os"])
+        self.assertIn("-ffp-contract=off", selected)
+        self.assertIn("-fwrapv", selected)
+        self.assertNotIn("-ffast-math", selected)
+        self.assertEqual(resident_flags(FLAGS, False), before)
+        self.assertEqual(FLAGS, before)
+
     def test_native(self):
         sources = ["src/core/main.c", "src/sdk/dreamcast/game_packets.c",
                    "src/sdk/dreamcast/vu0_vectors.c", "src/game/szgame.c"]

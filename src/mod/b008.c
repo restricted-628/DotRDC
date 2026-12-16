@@ -7,6 +7,9 @@ extern s32 b008_01E01EB0(void *, s32, s32) __asm__("_func_01E01EB0_b008");
 #define b008_01E01EB0(scene, callback, mode) (b008_01E01EB0)((scene), (s32)(callback), (mode))
 #endif
 
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+#include "dreamcast/battle_jitter.h"
+#else
 /* shape b008:01E00080, 273 insns, 45 copies: the 4-mode version of b003:01E00080 (texture coordinates of a
    sprite quad from a rectangle). Callers rely on it being static in their file. */
 
@@ -205,6 +208,8 @@ static void func_01E004D0_b008(Obj_b008_01E004D0 *o, Spr_b008_01E004D0 *s, s32 m
         }
     }
 }
+
+#endif
 
 /* shape b008:01E00A50, 119 insns: the module's spawn step: sets the scene colour to red, ticks the timer; every tenth
    frame from 54 to 100 it spawns a pair of b008:01E012A0 puffs at the second joint once the scene stage reaches 63, and
@@ -690,8 +695,10 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
+#ifndef DOTR_BATTLE_NATIVE_JITTER
     g->ot = (s32)func_00207500();
     g->ot2 = (s32)func_00207500();
+#endif
     if (id >= 0) {
         func_00195108(g, 0x3D30);
         DOTR_FILL_SINE_ARRAY(g->cam);
@@ -708,6 +715,7 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
         g->model[4] = dotr_effect_ref16(func_001F53A0(), 0xF, 0);
         g->model[5] = dotr_effect_ref16(func_001F53A0(), 0xA, 0);
         g->model[6] = dotr_effect_ref16(func_001F53A0(), 0x3D, 0);
+#ifndef DOTR_BATTLE_NATIVE_JITTER
         for (i = 11; i < 16; i++) {
             g->tex[i] = func_00202BF0(4, i);
         }
@@ -715,6 +723,7 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
         for (i = 0; i < 1; i++) {
             g->tex5[i] = func_00202BF0(5, i);
         }
+#endif
         for (i = 100; i < 180; i++) {
             g->rnd[i] = func_0019A5C8() % 20 - 10;
         }
@@ -752,6 +761,10 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
         if (g->node[i].used != 0) {
             n++;
             if (g->node[i].fn == func_01E00C30_b008) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_row_node(&g->node[i], g->camD8, g->rnd, g->node[i].h34, 4, 0);
+#else
                 g->tex88 = g->tex5[0];
                 dotr_rect2_extra_ptr(&r1, 0x14, g->node[i].h34, 0);
                 g->rect = r1;
@@ -759,8 +772,13 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E004D0_b008((void *)g, (void *)&g->node[i], 0, g->rnd);
                 g->hB8 = 0;
+#endif
             }
             if (g->node[i].fn == func_01E00FB0_b008) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_row_node(&g->node[i], g->camD8, g->rnd2, g->node[i].h34, 2, 1);
+#else
                 g->tex88 = g->tex5[0];
                 dotr_rect2_extra_ptr(&r2, 0x14, g->node[i].h34, 0);
                 g->rect = r2;
@@ -768,8 +786,13 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E004D0_b008((void *)g, (void *)&g->node[i], 1, g->rnd2);
                 g->hB8 = 0;
+#endif
             }
             if (g->node[i].fn == func_01E012A0_b008) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_row_node(&g->node[i], g->camD8, g->rnd, g->node[i].h34, 8, 0);
+#else
                 g->tex88 = g->tex5[0];
                 dotr_rect2_extra_ptr(&r3, 0x14, g->node[i].h34, 0);
                 g->rect = r3;
@@ -777,8 +800,13 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E004D0_b008((void *)g, (void *)&g->node[i], 0, g->rnd);
                 g->hB8 = 0;
+#endif
             }
             if (g->node[i].fn == func_01E01660_b008) {
+#ifdef DOTR_BATTLE_NATIVE_JITTER
+                g->hBE = func_0019A5C8() % 4;
+                dotr_row_node(&g->node[i], g->camD8, g->rnd, g->node[i].h34, 4, 0);
+#else
                 g->tex88 = g->tex5[0];
                 dotr_rect2_extra_ptr(&r4, 0x14, g->node[i].h34, 0);
                 g->rect = r4;
@@ -786,6 +814,7 @@ static s32 func_01E01880_b008(s32 arg0, s32 id) {
                 g->hBE = func_0019A5C8() % 4;
                 func_01E004D0_b008((void *)g, (void *)&g->node[i], 0, g->rnd);
                 g->hB8 = 0;
+#endif
             }
         }
     }

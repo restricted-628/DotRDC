@@ -1,4 +1,5 @@
 #include "practice_c605_flakes.h"
+#include "effect_packet_move.h"
 #include "dreamcast/c605_flake.h"
 #include "dreamcast/c605_card.h"
 
@@ -247,7 +248,7 @@ int dotr_practice_c605_flakes_finish(dotr_practice_c605_flakes_t *capture, int i
     if(capture->run != C605_NO_RUN) {
         prepend_header(capture);
         const size_t bytes = capture->end - capture->next;
-        memmove((uint8_t *)span->packets + span->bytes, capture->next, bytes);
+        dotr_packet_move((uint8_t *)span->packets + span->bytes, capture->next, bytes);
         span->bytes += bytes;
     }
     return 0;

@@ -6,6 +6,9 @@
 #include "dreamcast/file_disc.h"
 
 static timer_val_t now;
+static unsigned vbl, passes;
+int pvr_get_vbl_count(void) { return (int)vbl; }
+void thd_pass(void) { ++vbl; ++passes; }
 static unsigned calls, refuse;
 volatile unsigned checks, failures;
 #define CHECK(x) do { ++checks; if (!(x)) ++failures; } while (0)
@@ -23,6 +26,16 @@ int setenv(const char *key,const char *value,int replace) {
 }
 __attribute__((noinline)) void core_result(void) { __asm__ volatile(""); }
 int main(void) {
+    advance_to(0); vbl=UINT32_MAX; dotr_game_clock_start();
+    dotr_game_wait_before_present(1);
+    CHECK(passes==1 && vbl==0);
+    dotr_game_wait_before_present(1);
+    CHECK(passes==1);
+    dotr_game_wait_before_present(2);
+    CHECK(passes==3);
+    advance_to(150000);
+    dotr_game_wait_before_present(4);
+    CHECK(passes==3);
     advance_to(0); dotr_game_clock_start();
     unsigned limits[]={520,1040,1560,540,12000};
     for(unsigned i=0;i<5;i++) {

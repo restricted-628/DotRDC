@@ -18,7 +18,7 @@ s32 func_00205440(void *point, void *matrix, void *out, f32 *w) {
 }
 /* Model the same projector as the scalar stub above at the four-vector
  * matrix boundary. Count the actual points; invisible particles stay out. */
-void dotr_geom_transform_batch(void *out, const void *view, const void *src, int n) {
+void dotr_geom_transform_points(void *out, const void *view, const void *src, int n) {
     (void)view;
     float (*to)[4]=out;
     const float (*from)[4]=src;

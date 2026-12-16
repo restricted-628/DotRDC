@@ -21,7 +21,8 @@ if stamp not in (OPENING_INPUTS_SHA256, STARTER_INPUTS_SHA256):
     raise ValueError("unknown opening selection")
 disc, _ = selected_inputs(bundle, out, digest, stamp, "campaign_opening")
 before = disc.copy()
-_, _, header, pack = campaign_label_inputs(Path.cwd(), bundle, out, digest, disc, elf)
+guide = Path(sys.argv[5]) if len(sys.argv) > 5 else bundle.parent / "first_practice/files/UI/DUELGUID.PVR"
+_, _, header, pack = campaign_label_inputs(Path.cwd(), bundle, out, digest, disc, elf, guide=guide)
 before.pop("UI/CAMSTART.PVR")
 assert disc == {**before, "UI/CAMLABEL.PVR": digest(pack)}
 
@@ -34,7 +35,17 @@ old = (out / "campaign_speaker_names.generated.h").read_text()
 new = header.read_text()
 start = (bundle / "files/UI/CAMSTART.PVR").read_bytes()
 names = bytes(array(old, "speaker_196[]") + array(old, "speaker_197[]"))
-assert pack.read_bytes() == names + start[64:576] + bytes(512)
+sys.path.insert(0, str(Path("dreamcast/graphics/tools").resolve()))
+from cook_duel_guide import MAPLE_PALETTE, twiddled
+pixels = guide.read_bytes()
+expected = bytearray(4096)
+for y in range(20):
+    for x in range(60):
+        pos = twiddled(x+58, y+100, 128)
+        argb = MAPLE_PALETTE[(pixels[pos//2] >> (4*(pos%2))) & 15]
+        texel = sum(round(v/17) << (4*i) for i, v in enumerate(argb.to_bytes(4, "little")))
+        struct.pack_into("<H", expected, 2*twiddled(x, y, 32), texel)
+assert pack.read_bytes() == names + start[64:576] + expected + bytes(512)
 assert array(old, "speaker_palette[16]") == array(new, "speaker_palette[16]")
 dialogue = bundle / "files/UI/CAMDIAL.AFS"
 archive = dialogue.read_bytes()
@@ -68,6 +79,8 @@ subprocess.run([*flags, "-Wall", "-Wextra", "-Werror", "-Idreamcast/graphics", "
                 "-isystem", sdk/"addons/libsh4zam/upstream/include", "dreamcast/tests/campaign_labels.c",
                 "dreamcast/graphics/campaign_name_media.c", "dreamcast/graphics/duel_window_assets.c",
                 "dreamcast/graphics/campaign_choice_media.c", "dreamcast/graphics/campaign_dialogue_media.c",
+                "dreamcast/graphics/campaign_opening_effects.c", "dreamcast/graphics/campaign_sparks.c",
+                "dreamcast/graphics/campaign_ribbon.c",
                 "dreamcast/graphics/campaign_window_draw.c", out / "tkcamp.o", overlay/"sha256.c",
                 pvr/"pvr_texture_layout.c", pvr/"pvr_texture.c", data, "-nostdlib",
                 "-Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=aligned_alloc,--wrap=free",

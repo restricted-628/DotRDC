@@ -20,6 +20,7 @@
 #endif
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #include "dreamcast/practice_entry.h"
+#include "dreamcast/game_clock.h"
 #include "dreamcast/gallery_legacy.h"
 #include "dreamcast/viewer_entry.h"
 #include "dreamcast/viewer_models.h"
@@ -2406,6 +2407,34 @@ typedef struct {
 void func_00237730(void);
 #endif
 
+#ifdef DOTR_DREAMCAST
+/* Only the asset owners are repeatable. Never re-enter ModeAct, advance
+ * the loading animation or tick the sound sequencer within this slice. */
+static int poll_scene_assets(int (*poll)(void)) {
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    const uint64_t start = dotr_game_elapsed_us();
+    for (unsigned i = 0; i < 8; ++i) {
+        if (i) {
+            if (dotr_game_elapsed_us() - start >= 4000)
+                break;
+            SzFile_DoRequestS();
+            thd_pass();
+            if (dotr_game_elapsed_us() - start >= 4000)
+                break;
+            if (SzFile_InqRequestEx() != 0)
+                continue;
+        }
+        const int status = poll();
+        if (status != -EAGAIN)
+            return status;
+    }
+    return -EAGAIN;
+#else
+    return poll();
+#endif
+}
+#endif
+
 /* Runs one frame of the current game mode, then the models, camera, effects and fades they share. */
 void SzGame_ModeAct(void) {
     extern void SzGame_ReqBGM();
@@ -2428,13 +2457,13 @@ void SzGame_ModeAct(void) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #ifdef DOTR_DREAMCAST_DECK_EDIT
         if(event == 6 || event == 8 || event == 9 || event == 13 || event == 15) {
-            const int status = dotr_deck_poll();
+            const int status = poll_scene_assets(dotr_deck_poll);
             if(status == -EAGAIN) return;
             if(status) dotr_native_unsupported("deck window readiness");
         }
 #endif
         if(event == 7 && viewer_loading) {
-            const int status = dotr_viewer_poll();
+            const int status = poll_scene_assets(dotr_viewer_poll);
             if(status == -EAGAIN)
                 return;
             if(status) {
@@ -2448,7 +2477,7 @@ void SzGame_ModeAct(void) {
 #ifdef DOTR_DREAMCAST
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
         if (event == 11) {
-            const int status = dotr_campaign_map_poll();
+            const int status = poll_scene_assets(dotr_campaign_map_poll);
             if (status == -EAGAIN)
                 return;
             if (status < 0)
@@ -2456,7 +2485,7 @@ void SzGame_ModeAct(void) {
         }
 #endif
         if (event == 1) {
-            const int status = dotr_practice_mode_poll();
+            const int status = poll_scene_assets(dotr_practice_mode_poll);
             if (status == -EAGAIN)
                 return;
             if (status < 0)
@@ -2470,7 +2499,7 @@ void SzGame_ModeAct(void) {
                     return;
                 opening_pictures_pending = false;
             }
-            const int stone_status = dotr_campaign_opening_mode_poll();
+            const int stone_status = poll_scene_assets(dotr_campaign_opening_mode_poll);
             if (stone_status == -EAGAIN)
                 return;
             if (stone_status < 0)

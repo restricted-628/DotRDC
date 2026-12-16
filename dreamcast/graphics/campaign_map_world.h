@@ -17,7 +17,7 @@ typedef struct {
 
 typedef struct {
     dotr_scene_model_frame_t scene;
-    dotr_field_packet_buffer_t sorted;
+    dotr_field_packet_buffer_t sorted, effects;
     dotr_practice_actor_frame_t leader;
     union {
         dotr_practice_tint_t fade;

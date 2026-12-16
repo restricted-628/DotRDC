@@ -17,8 +17,9 @@
 #include <string.h>
 #include <sys/stat.h>
 
-enum { RECORDS = 32, WINDOW_BYTES = 56 * 1024, CACHE_BYTES = 1024 * 1024,
+enum { RECORDS = 32, WINDOW_BYTES = DOTR_SHARED_WINDOW_BYTES, CACHE_BYTES = 1024 * 1024,
        PACKAGE_BYTES = 64 * 1024 };
+_Static_assert(WINDOW_BYTES > 0 && WINDOW_BYTES % 32 == 0, "whole P1 cache lines required");
 
 /* Defined by the same resident link that reserved .dco_effect_exec.
  * An old stock-pilot linker script cannot silently select this backend. */

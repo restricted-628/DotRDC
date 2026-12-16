@@ -1,4 +1,5 @@
 #include "practice_field_preview.h"
+#include "effect_packet_move.h"
 #include "dreamcast/duel_field_preview.h"
 #include "native_pvr.h"
 
@@ -68,8 +69,6 @@ static int capture_piece(unsigned slot, const int rotation[3], uint32_t backgrou
     return 0;
 }
 
-static int prepare_target(dotr_practice_preview_t *preview);
-
 int dotr_practice_preview_capture(dotr_practice_preview_t *preview,
                                    const dotr_practice_scene_frame_t *stage,
                                    const dotr_duel_player_panels_t *hud,
@@ -95,9 +94,6 @@ int dotr_practice_preview_capture(dotr_practice_preview_t *preview,
     if(status < 0)
         return status;
     if(recorder.capture.bytes || recorder.capture.cutout_bytes) {
-        const int prepared = prepare_target(preview);
-        if(prepared < 0)
-            return prepared;
         preview->stage_generation = stage->generation;
         preview->state = PREVIEW_CAPTURED;
     }
@@ -179,6 +175,9 @@ int dotr_practice_preview_render(dotr_practice_preview_t *preview,
     }
     if(preview->state != PREVIEW_CAPTURED)
         return -EINVAL;
+    const int prepared = prepare_target(preview);
+    if(prepared < 0)
+        return prepared;
     if(preceding && pvr_render_ticket_wait(preceding, PVR_RENDER_STAGE_COMPLETE, PREVIEW_WAIT_MS) < 0)
         return pvr_error();
     if(pvr_wait_ready() < 0)
@@ -188,7 +187,8 @@ int dotr_practice_preview_render(dotr_practice_preview_t *preview,
     preview->state = PREVIEW_UNKNOWN;
     preview->failure = -EIO;
 
-    const uint32_t ink = capture->background;
+    /* Background planes take RGB, unlike the ARGB used by TA vertices. */
+    const uint32_t ink = capture->background & 0x00ffffffu;
     const pvr_background_plane_t bg = {
         .depth = 0.00001f,
         .vertices = {{0, 0, 0.00001f, ink}, {2 * PREVIEW_WIDTH, 0, 0.00001f, ink},
@@ -254,6 +254,118 @@ int dotr_practice_preview_append(const dotr_practice_preview_t *preview,
     memcpy(out, &preview->composite, sizeof(preview->composite));
     memcpy(out + sizeof(preview->composite), vertices, sizeof(vertices));
     *written += bytes;
+    return 0;
+}
+
+enum { PANEL_QUAD = sizeof(pvr_poly_hdr_t) + 4 * sizeof(pvr_vertex_t) };
+
+/* Only the opaque, fully contained subset can share the presorted UI
+ * pass. Never turn a punch-through draw into a blended polygon. */
+static bool fits_panel(const dotr_practice_preview_capture_t *c, const uint8_t fog[4]) {
+    if(!c->bytes || c->cutout_bytes || 338.5f + c->slide + PREVIEW_HEIGHT > 448)
+        return false;
+    bool have_header = false, open = false, vertex_fog = false;
+    for(size_t i = 0; i < c->bytes; i += sizeof(pvr_vertex_t)) {
+        const uint8_t *p = (const uint8_t *)c->packets + i;
+        pvr_vertex_t v;
+        memcpy(&v, p, sizeof(v));
+        if(v.flags == PVR_CMD_VERTEX || v.flags == PVR_CMD_VERTEX_EOL) {
+            if(!have_header || !(v.x >= 0 && v.x <= PREVIEW_WIDTH &&
+               v.y >= 0 && v.y <= PREVIEW_HEIGHT && v.z > 0 && v.z < 0.5f))
+                return false;
+            if(vertex_fog && (v.oargb >> 24) && memcmp(c->fog_rgba, fog, 3))
+                return false;
+            open = v.flags != PVR_CMD_VERTEX_EOL;
+        } else {
+            pvr_poly_hdr_t h;
+            memcpy(&h, p, sizeof(h));
+            if(open || h.m0.hdr_type != PVR_HDR_POLY || h.m0.list_type != PVR_LIST_OP_POLY ||
+               (h.m2.fog_type != PVR_FOG_DISABLE && h.m2.fog_type != PVR_FOG_VERTEX))
+                return false;
+            vertex_fog = h.m2.fog_type == PVR_FOG_VERTEX;
+            have_header = true;
+            open = true;
+        }
+    }
+    return have_header && !open;
+}
+
+static void write_panel(uint8_t *dst, const dotr_practice_preview_capture_t *c,
+                        const pvr_poly_hdr_t *solid) {
+    const float x = (c->left ? 6 : 538) + 2.5f, y = 338.5f + c->slide + 16;
+    /* Reset depth only under the panel. Keep the original reciprocal
+     * depths for texture interpolation and terrain self-occlusion. */
+    pvr_poly_hdr_t h = *solid;
+    h.m1.depth_cmp = PVR_DEPTHCMP_ALWAYS;
+    h.m1.depth_write_dis = false;
+    memcpy(dst, &h, sizeof(h));
+    dst += sizeof(h);
+    for(unsigned i = 0; i < 4; ++i) {
+        const pvr_vertex_t v = {
+            .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = x + (i & 1 ? PREVIEW_WIDTH : 0), .y = y + (i & 2 ? PREVIEW_HEIGHT : 0),
+            .z = 0.00001f, .argb = c->background | 0xff000000u,
+        };
+        memcpy(dst, &v, sizeof(v));
+        dst += sizeof(v);
+    }
+    for(size_t i = 0; i < c->bytes; i += sizeof(pvr_vertex_t)) {
+        const uint8_t *p = (const uint8_t *)c->packets + i;
+        pvr_vertex_t v;
+        memcpy(&v, p, sizeof(v));
+        if(v.flags == PVR_CMD_VERTEX || v.flags == PVR_CMD_VERTEX_EOL) {
+            v.x += x;
+            v.y += y;
+            memcpy(dst + i, &v, sizeof(v));
+        } else {
+            memcpy(&h, p, sizeof(h));
+            h.m0.list_type = PVR_LIST_TR_POLY;
+            h.m1.depth_cmp = PVR_DEPTHCMP_GEQUAL;
+            h.m1.depth_write_dis = false;
+            h.m2.blend_src = PVR_BLEND_ONE;
+            h.m2.blend_dst = PVR_BLEND_ZERO;
+            memcpy(dst + i, &h, sizeof(h));
+        }
+    }
+}
+
+int dotr_practice_preview_insert(dotr_practice_preview_t *preview,
+                                 const dotr_practice_preview_capture_t *c,
+                                 const uint8_t fog[4], const pvr_poly_hdr_t *solid,
+                                 const pvr_render_ticket_t *preceding,
+                                 dotr_field_packet_buffer_t *ui, size_t at) {
+    if(!preview || !c || !fog || !solid || !ui || !ui->packets || at > ui->bytes ||
+       ui->bytes > ui->capacity || (at & 31u) || !span_valid(ui->packets, ui->bytes) ||
+       !span_valid(c->packets, c->bytes) || !span_valid(c->cutout, c->cutout_bytes))
+        return -EINVAL;
+    if(!c->bytes && !c->cutout_bytes)
+        return preview->state == PREVIEW_IDLE ? 0 : -ESTALE;
+    if(!c->stage_generation || c->stage_generation != preview->stage_generation)
+        return -ESTALE;
+    const size_t space = ui->capacity - ui->bytes;
+    if(space < PANEL_QUAD)
+        return -ENOSPC;
+    uint8_t *p = (uint8_t *)ui->packets + at;
+    if(preview->state == PREVIEW_CAPTURED && c->bytes <= space - PANEL_QUAD && fits_panel(c, fog)) {
+        const size_t bytes = PANEL_QUAD + c->bytes;
+        dotr_packet_move(p + bytes, p, ui->bytes - at);
+        write_panel(p, c, solid);
+        ui->bytes += bytes;
+        return 0;
+    }
+    /* The RTT may be pending. Leave all recorded layers untouched until
+     * its ticket completes, then insert the original composite. */
+    int status = dotr_practice_preview_render(preview, c, preceding);
+    if(status < 0)
+        return status;
+    _Alignas(32) uint8_t sprite[PANEL_QUAD];
+    size_t bytes = 0;
+    status = dotr_practice_preview_append(preview, c, sprite, sizeof(sprite), &bytes);
+    if(status < 0)
+        return status;
+    dotr_packet_move(p + bytes, p, ui->bytes - at);
+    memcpy(p, sprite, bytes);
+    ui->bytes += bytes;
     return 0;
 }
 

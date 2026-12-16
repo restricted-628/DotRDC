@@ -9,11 +9,37 @@ static volatile unsigned checks, failures, first;
 static unsigned stage, captures, loans, masks, pending, allocations, ticks, starts, finishes;
 static int paused, fault;
 static int map_alpha=-1;
+static dotr_practice_model_draw_t models[3];
+static int trail_test;
+static unsigned trail_passes, trail_poses;
+int dotr_szmodel_take_trails(int slot,dotr_model_trail_pass_t *pass,
+                             dotr_model_trail_t *poses,size_t capacity) {
+    CHECK(!pass->captured && capacity==31);
+    if(!trail_test || slot!=(trail_test==2 ? -1 : 21)) return 0;
+    ++trail_passes;
+    for(unsigned i=0;i<3;++i)
+        poses[i]=(dotr_model_trail_t){.model=21,.rgba={128,128,128,128-i*43}};
+    *pass=(dotr_model_trail_pass_t){poses,3,slot,true};
+    return 0;
+}
+int dotr_szmodel_capture_trail_inputs(const dotr_model_trail_t *pose,
+    const dotr_retained_draw_source_t *source,dotr_retained_draw_inputs_t *input,
+    dotr_duel_unit_filter_t *filter) {
+    CHECK(trail_test && pose->model==21 && source==&models[2].source);
+    ++trail_poses;
+    *input=(dotr_retained_draw_inputs_t){0};
+    *filter=(dotr_duel_unit_filter_t){0};
+    memcpy(filter->composite_rgba,pose->rgba,4);
+    if(trail_test==2) {
+        filter->composite_mode=trail_poses%3+1;
+        filter->composite_rgba[0]=32;
+    }
+    return 1;
+}
 static const pvr_chunk_cached_strip_t strip = {.vertex_count=3};
 static const uint16_t indices[]={0,1,2};
 static const pvr_chunk_model_cache_t cache={.strips=&strip,.strip_count=1,.source_indices=indices};
 static const dotr_practice_model_asset_t assets[]={{.slot=7},{.slot=20},{.slot=21}};
-static dotr_practice_model_draw_t models[3];
 static dotr_practice_model_work_t work;
 static dotr_battle_world_t bank;
 static dotr_battle_room_t room={.active=true,.medium=12,.first_bank=2};
@@ -48,7 +74,10 @@ int __wrap_pvr_txr_surface_begin_render(const pvr_txr_surface_t *s,uint32_t w,ui
     masks=0;
     return 0;
 }
-int pvr_scene_set_background_plane(const pvr_background_plane_t *bg) { return 0; }
+int pvr_scene_set_background_plane(const pvr_background_plane_t *bg) {
+    for(unsigned i=0; i<3; ++i) CHECK(bg->vertices[i].color == 0x00ffffff);
+    return 0;
+}
 int pvr_list_begin(pvr_list_t list) { CHECK(list==PVR_LIST_OP_POLY); return 0; }
 int pvr_prim(const void *data,size_t n) {
     CHECK(n>=128 && n%32==0 && masks<3);
@@ -131,6 +160,13 @@ void RhGeom_MulMatrixVector(void *dst,void *matrix,void *vec) {
 }
 int dotr_szmodel_capture_retained_shot(int slot,dotr_retained_draw_inputs_t *in,
                                       const dotr_retained_draw_source_t *s) { return 1; }
+/* The controlled projector below has no live game skeleton. Never let a
+ * reflection, shadow or map pass publish game-owned effect anchors. */
+int dotr_szmodel_actor_coordinates(int slot, const dotr_model_pose_t *pose,
+        size_t nodes, const float root_view[4], const float inverse[16]) {
+    CHECK(0);
+    return -EINVAL;
+}
 int dotr_practice_model_prepare(dotr_practice_model_state_t *s,const dotr_practice_model_draw_t *m,
     const dotr_practice_draw_view_t *v,dotr_practice_model_work_t *w,const dotr_retained_draw_inputs_t *in) {
     s->model=m;
@@ -140,7 +176,8 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *s,const dotr_
         const float *p,const int *r,dotr_practice_model_work_t *w) {
     static bool ok[]={true,true,true};
     static dotr_model_vertex_t points[]={{{20,40,2}},{{180,40,2}},{{80,140,2}}};
-    CHECK(map_alpha>=0 || (v->view.width==160 && v->view.height==112 && s->homogeneous));
+    CHECK(trail_test || map_alpha>=0 || (v->view.width==160 && v->view.height==112 && s->homogeneous));
+    if(trail_test) CHECK(!p && !r && s->model==models+2);
     points[0].screen[0]=s->model==models?-20:20;
     w->project.vertices=points;
     w->project.accepted=ok;
@@ -310,6 +347,79 @@ static void check_units(void) {
               ranges+2,ranges+3)==(i?-EBUSY:0));
     CHECK(samples==2 && draws==2 && ranges[0].bytes==64);
     CHECK(!dotr_practice_actor_frame_retire(&frame) && !frame.battle);
+    {
+        const dotr_practice_actor_plan_t fixed={.physical_id=102};
+        const dotr_practice_actor_view_t actor={.plan=&fixed,.slot=21};
+        const dotr_practice_model_draw_t saved=models[2];
+        pvr_vertex_t verts[3]={0};
+        pvr_chunk_model_cache_t geometry=cache;
+        geometry.vertices=verts;
+        geometry.vertex_count=3;
+        pvr_poly_hdr_t h={0};
+        const pvr_poly_hdr_t *materials[]={&h};
+        models[2].mesh.cache=&geometry;
+        models[2].materials=materials;
+        _Alignas(32) pvr_vertex_t ordered[13];
+        b.views[1]=&actor;
+        trail_test=1;
+        for(unsigned short_by=0;short_by<=32;short_by+=32) {
+            draws=0;
+            frame.battle=&b;
+            frame.ordered=(dotr_field_packet_buffer_t){ordered,sizeof(ordered)-short_by,32};
+            CHECK(dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,ranges+1,
+                  ranges+2,ranges+3)==(short_by?-ENOSPC:0));
+            CHECK(dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,ranges+1,
+                  ranges+2,ranges+3)==-EBUSY);
+            CHECK(trail_passes==1+short_by/32 && trail_poses==3*trail_passes);
+            CHECK(draws==(short_by?0:2));
+            if(!short_by) {
+                CHECK(frame.ordered.bytes==sizeof(ordered));
+                CHECK(ordered[2].argb>>24==255 && ordered[6].argb>>24==169 && ordered[10].argb>>24==84);
+                pvr_poly_hdr_t first_header;
+                memcpy(&first_header,ordered+1,32);
+                CHECK(first_header.m0.list_type==PVR_LIST_TR_POLY && first_header.m1.depth_write_dis);
+                CHECK(h.m0.list_type==PVR_LIST_OP_POLY && !h.m1.depth_write_dis);
+            }
+            CHECK(!dotr_practice_actor_frame_retire(&frame));
+        }
+        /* Room for exactly three trails after borrowing one 32-byte
+         * packet from opaque. Keep the initial ordered and sorted bytes. */
+        _Alignas(32) uint8_t contiguous[256+64+384]={0};
+        dotr_field_packet_buffer_t op={contiguous,256,32};
+        dotr_field_packet_buffer_t tr={contiguous+256,64,32};
+        frame.ordered=(dotr_field_packet_buffer_t){contiguous+320,384,32};
+        contiguous[256]=0x33;
+        contiguous[320]=0x77;
+        draws=0;
+        frame.battle=&b;
+        CHECK(!dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,&op,ranges+1,
+                                                 &tr,ranges+3));
+        CHECK(op.capacity==224 && tr.packets==contiguous+224 && contiguous[224]==0x33);
+        CHECK(frame.ordered.packets==contiguous+288 && contiguous[288]==0x77);
+        CHECK(frame.ordered.bytes==416 && frame.ordered.capacity==416);
+        CHECK(trail_passes==3 && trail_poses==9 && draws==2);
+        CHECK(!dotr_practice_actor_frame_retire(&frame));
+        draws=0;
+        trail_test=2;
+        frame.battle=&b;
+        frame.ordered=(dotr_field_packet_buffer_t){ordered,sizeof(ordered),32};
+        CHECK(!dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,ranges+1,
+              ranges+2,ranges+3));
+        CHECK(trail_passes==4 && trail_poses==12 && frame.ordered.bytes==sizeof(ordered));
+        for(unsigned i=0;i<3;++i) {
+            pvr_poly_hdr_t header;
+            memcpy(&header,ordered+1+i*4,32);
+            CHECK(header.m2.blend_dst==(i==0 ? PVR_BLEND_INVDESTCOLOR :
+                                        i==1 ? PVR_BLEND_ZERO : PVR_BLEND_ONE));
+            CHECK(((ordered[2+i*4].argb>>16)&255)<=64);
+        }
+        CHECK(!dotr_practice_actor_frame_retire(&frame));
+        trail_test=0;
+        models[2]=saved;
+        b.views[1]=views+1;
+        samples=draws=2;
+        ranges[0].bytes=64;
+    }
     b.actor_leases[1]=0;
     CHECK(dotr_practice_actor_reflections(&b,out)==-ESTALE);
     frame.battle=&b;

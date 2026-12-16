@@ -5,6 +5,7 @@
 #include "dreamcast/geom_transform.h"
 #include "dreamcast/matrix_math.h"
 
+s32 RhBase_GetScreenCenter(s32 *x,s32 *y) { *x=*y=2048; return 0; }
 static volatile unsigned checks, failures;
 #define CHECK(x) do { ++checks; if(!(x)) ++failures; } while(0)
 static _Alignas(16) u8 card[0x98];
@@ -132,5 +133,21 @@ int main(void) {
     b[10].position[0]=1234;
     CHECK(dotr_card_clip(10,a,b)<0 && b[10].position[0]==1234);
     CHECK(dotr_card_clip(11,a,b)<0 && dotr_card_clip(4,a,a)<0);
+    /* Projected overlay nodes: live W versus fixed afterimage priority. */
+    static _Alignas(16) float vertices[3][12];
+    for(unsigned i=0;i<3;++i) vertices[i][3]=2.f+i;
+    *(void **)(card+0x78)=vertices;
+    *(u16 *)(card+0x82)=3;
+    dotr_duel_card_material_t material={0};
+    CHECK(dotr_duel_capture_bound_card_draw(&material,card,0,&draw)==1 && draw.count==3);
+    for(unsigned i=0;i<3;++i) CHECK(draw.corners[i].reciprocal_w==1.f/(2.f+i));
+    for(unsigned depth=0xfffffe;depth<=0xffffff;++depth) {
+        CHECK(dotr_duel_capture_bound_card_draw(&material,card,depth,&draw)==1);
+        for(unsigned i=0;i<3;++i) CHECK(draw.corners[i].reciprocal_w==depth*0x1p-24f);
+    }
+    before=draw;
+    vertices[2][3]=0;
+    CHECK(dotr_duel_capture_bound_card_draw(&material,card,0xffffff,&draw)<0);
+    CHECK(!__builtin_memcmp(&draw,&before,sizeof(draw)));
     return dotr_card_node_result();
 }

@@ -3,6 +3,7 @@
 #include "common.h"
 #include "dreamcast/effect_entry.h"
 extern const u8 header_c000[], header_c572[], header_b737[];
+extern int gravity_at_tick(int tick);
 static unsigned failures, issued, freed, ended, pushes, pops;
 static int model_present;
 static u8 cue[0x800];
@@ -103,7 +104,7 @@ unsigned run_manager_io(void) {
     C(SzEffect_EntryCallback(0,572,0x507,0x20a,0x100,(s32)finished,77)==0);
     for(int i=1;i<=32;++i) {
         SzEffect_Draw(0);
-        C(*(s32 *)(dotr_slot_work+0x48)==i && SzEffect_IsUse(0)==(i!=32));
+        C(gravity_at_tick(i) && SzEffect_IsUse(0)==(i!=32));
     }
     C(ended==1 && pushes==pops && RhFile_Term());
     printf("DOTR disc manager polls=%u completed=%u failures=%u\n",polls,ended,failures);
@@ -123,12 +124,12 @@ unsigned run_manager_io(void) {
     SzEffect_Clear(); deliver(3,NULL,1); C(freed==1);
     C(SzEffect_LoadModule(0,572,0,NULL)!=0); deliver(4,header_c572,1); deliver(5,NULL,1);
     C(SzEffect_EntryCallback(0,572,0x507,0x20a,0x100,(s32)finished,77)==0);
-    C(*(s32 *)(dotr_slot_work+0x44)==32 && SzEffect_IsUse(0)==1);
+    C(gravity_at_tick(0) && SzEffect_IsUse(0)==1);
     C(SzEffect_LoadModule(0,0,0,NULL)!=0); deliver(6,header_c000,1); deliver(7,NULL,0);
     C(SzEffect_EntryCallback(0,0,0,0x20a,0x100,(s32)finished,77)==-1 && ended==1);
     for(int i=1;i<=32;++i){
         SzEffect_Draw(0);
-        C(*(s32 *)(dotr_slot_work+0x48)==i && SzEffect_IsUse(0)==(i!=32));
+        C(gravity_at_tick(i) && SzEffect_IsUse(0)==(i!=32));
     }
     C(ended==2 && pushes==pops && pushes==34);
     model_present=1;

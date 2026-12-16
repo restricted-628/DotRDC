@@ -5,26 +5,41 @@ from pathlib import Path
 import re
 import subprocess
 
+from audio_inputs import FAMILIES, music_catalogue, verify_member
 
-def emit(source, volumes, dest):
+
+def emit(source, volumes, dest, *, full=False):
     build = dest.resolve() / "acx-index"
     subprocess.run(["make", "-C", source, "host", f"BUILD={build}"], check=True)
     rows, digests = [], {}
-    for path in sorted(volumes.glob("*.ACX")):
+    paths = sorted(volumes.glob("*.ACX"))
+    if full:
+        expected = {f"F{base:04d}.ACX" for base in FAMILIES}
+        actual = {p.name for p in paths}
+        if expected != actual:
+            raise ValueError(f"BGM: missing {sorted(expected-actual)}, unexpected {sorted(actual-expected)}")
+    catalog = music_catalogue(volumes) if full else None
+    for path in paths:
         match = re.fullmatch(r"F0([0-9]{3})\.ACX", path.name)
         if not match:
             raise ValueError(f"unexpected BGM volume name: {path.name}")
         lines = subprocess.check_output([build/"host/acx", "list", path], text=True).splitlines()
         if not lines or lines.pop(0).split() != ["id", "offset", "bytes"]:
             raise ValueError(f"unexpected libACX listing for {path.name}")
+        base = int(match[1])
+        if full and len(lines) != FAMILIES[base]:
+            raise ValueError(f"missing or extra BGM variants in {path.name}")
+        data = path.read_bytes()
         for i, line in enumerate(lines):
             ordinal, offset, size = map(int, line.split())
-            if ordinal != i or size <= 0 or offset <= 0:
+            if ordinal != i or size <= 0 or offset <= 0 or offset + size > len(data):
                 raise ValueError(f"invalid member {i} in {path.name}")
+            if full:
+                verify_member(catalog, base, i, memoryview(data)[offset:offset+size])
         if not 0 < len(lines) <= 65535:
             raise ValueError(f"invalid cue count in {path.name}")
-        rows.append(f"    {{{int(match[1])}, {len(lines)}}},")
-        digests["BGM/" + path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        rows.append(f"    {{{base}, {len(lines)}}},")
+        digests["BGM/" + path.name] = hashlib.sha256(data).hexdigest()
     if not rows:
         raise ValueError("no staged F0nnn.ACX music volumes")
     (dest/"bgm_volumes.generated.h").write_text("\n".join(rows) + "\n")

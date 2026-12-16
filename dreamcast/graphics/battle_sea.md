@@ -60,8 +60,9 @@ reflected ordered and cutout lists until COMPLETE. These are CPU spans,
 not extra VRAM. Repeated placements and clipping still need runtime checks.
 
 After the offscreen pass, filtered actors share the two coverage ranges.
-When unused, the adjacent HUD cutout and selected-tile color buffers bring
-the pool to 845,600 bytes. Two all-visible model 671 silhouettes need
+The adjacent HUD cutout (when hidden) and retired offscreen scratch bring
+the pool to 845,600 bytes. Selected terrain uses the preserved depth in the
+ordered field pass and never borrows that scratch. Two all-visible model 671 silhouettes need
 831,040 bytes. Each cropped color pass borrows its future ordered output
 until COMPLETE, then the composite replaces it. Aborting an unpublished
 frame must drain that pass before releasing the two actor loans.

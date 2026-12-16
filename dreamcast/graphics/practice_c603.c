@@ -96,9 +96,8 @@ void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) 
         points[i][0] = tile->x + (i & 1 ? tile->half : -tile->half);
         points[i][1] = tile->y + (i & 2 ? -tile->half : tile->half);
         points[i][2] = tile->z;
-        points[i][3] = 1.0f;
     }
-    dotr_geom_transform_batch(points, view, points, 4);
+    dotr_geom_transform_points(points, view, points, 4);
     dotr_c603_quad_t quad = {.u = tile->u, .v = tile->v, .gain = tile->gain};
     for(unsigned i = 0; i < 4; ++i) {
         float w = points[i][3];

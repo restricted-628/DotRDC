@@ -8,12 +8,39 @@ cc=$(command -v "${2:-sh-elf-gcc}")
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/sfx-wave-XXXXXXXX)
 sdk=$KOS_BASE
-"$cc" -std=gnu17 -ml -m4-single -Os -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections \
+full=${3:-}
+set -- -std=gnu17 -ml -m4-single -Os -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections \
     -D_arch_dreamcast -D_arch_sub_pristine -Iinclude -I"$sdk/include" -I"$sdk/kernel/arch/dreamcast/include" \
     -I"$sdk/kernel/arch/dreamcast/sound" -I"$sdk/kernel/arch/dreamcast/sound/arm" \
     -DDOTR_DC_FLYCAST_CLOUD_SFX -DDOTR_DC_FLYCAST_BANK_REUSE -DDOTR_DC_FLYCAST_MONSTER_SFX \
-    -DDOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE -DDOTR_DC_FLYCAST_MONSTER_POOL \
-    dreamcast/tests/sfx_wave_payload.c src/sdk/dreamcast/sfx_read.c src/sdk/dreamcast/sfx_bank.c \
+    -DDOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE -DDOTR_DC_FLYCAST_MONSTER_POOL
+if [ "$full" = --full ]; then
+    python3 -B - "$banks" "$out/catalog.bin" <<'PY'
+from pathlib import Path
+import struct
+import sys
+sys.path.insert(0, "dreamcast")
+from audio_inputs import sound_banks
+
+root = Path(sys.argv[1])
+sound_banks(root)
+with Path(sys.argv[2]).open("xb") as out:
+    for name in ["SYSTEM0", "CARD00", *(f"M{i:03}" for i in range(683))]:
+        with (root / (name + ".SFB")).open("rb") as f:
+            header = f.read(32)
+            cues, samples = struct.unpack_from("<II", header, 8)
+            out.write(header)
+            out.write(f.read(8*cues + 16*samples))
+PY
+    "$cc" "$@" dreamcast/tests/sfx_catalog.c src/sdk/dreamcast/sfx_bank.c \
+        src/sdk/dreamcast/sfx_voice.c -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections -lc -lgcc -o "$out/catalog.elf"
+    "${cc%gcc}gdb" -nx -q -batch "$out/catalog.elf" -ex 'set endian little' -ex 'target sim' -ex load \
+        -ex 'break *main' -ex 'break *catalogue_result' -ex run -ex 'set $r15=0x3ff000' \
+        -ex "restore $out/catalog.bin binary 0x500000" -ex continue \
+        -ex 'printf "banks=%u cues=%u samples=%u long=%u peak=%u failures=%u\n",*(unsigned*)&banks,*(unsigned*)&cues,*(unsigned*)&samples,*(unsigned*)&long_samples,*(unsigned*)&peak,*(unsigned*)&failures' >"$out/catalog.log" 2>&1
+    grep -E '^banks=685 cues=8106 samples=7696 long=179 peak=[1-9][0-9]* failures=0$' "$out/catalog.log"
+fi
+"$cc" "$@" dreamcast/tests/sfx_wave_payload.c src/sdk/dreamcast/sfx_read.c src/sdk/dreamcast/sfx_bank.c \
     src/sdk/dreamcast/sfx_voice.c -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections -lc -lgcc -o "$out/test.elf"
 for bank in SYSTEM0 CARD00 M013 M035 M505; do
     case "$bank" in SYSTEM0) slot=0;; CARD00) slot=1;; *) slot=2;; esac

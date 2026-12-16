@@ -1,4 +1,5 @@
 #include "practice_card_frame.h"
+#include "effect_packet_move.h"
 
 #include <errno.h>
 #include <dc/pvr.h>
@@ -88,6 +89,8 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
         frame->phase = CARD_REQUESTS;
     }
 
+    frame->next_anchor = 0;
+    frame->anchor_start = used;
     if(frame->anchors.count) {
         int status = select_rows(media->pictures->cache, media->field.open,
                                  frame->anchors.cards, frame->anchors.count, frame->anchor_rows);
@@ -181,19 +184,30 @@ static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card
 }
 
 static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_card_skin_view_t backs[2]) {
-    const size_t tail = frame->used;
-    const int status = prepare_batch(frame, frame->anchors.cards, frame->anchor_rows,
-                                     frame->anchors.count, backs);
-    if(status < 0)
-        return status;
+    const size_t tail = frame->anchor_start;
+    /* Two independent four-pose trails in C543 and C600. Keep the six-card
+     * media ABI, advancing only after a complete batch has been leased. */
+    while(frame->next_anchor < frame->anchors.count) {
+        unsigned i = frame->next_anchor, count = frame->anchors.count - i;
+        if(count > DOTR_HAND_CARD_COUNT) count = DOTR_HAND_CARD_COUNT;
+        int status = prepare_batch(frame, frame->anchors.cards + i, frame->anchor_rows + i,
+                                   count, backs);
+        if(status < 0) return status;
+        frame->next_anchor += count;
+    }
     if(frame->anchors.fragments) {
-        if(frame->anchors.count != 1 || frame->used != tail ||
+        /* C603 is a single fragmented draw. C610 can precede the strips
+         * with the other intact card, which must follow them on replay. */
+        if(!frame->anchors.count || frame->anchors.count > 2 ||
+           (frame->anchors.count == 1 && frame->used != tail) || frame->anchors.offset > tail ||
            tail - frame->anchors.offset < sizeof(pvr_poly_hdr_t))
             return -EINVAL;
-        const dotr_duel_card_draw_t *draw = &frame->anchors.cards[0];
+        const unsigned last = frame->anchors.count - 1;
+        const dotr_duel_card_draw_t *draw = &frame->anchors.cards[last];
+        if(draw->count) return -EINVAL;
         const dotr_duel_hand_frame_t *loan = &frame->bank->batches[frame->bank->count - 1];
         dotr_duel_card_binding_t binding;
-        const int bound = dotr_duel_card_bind_effect(&binding, loan->cards[0].surface,
+        const int bound = dotr_duel_card_bind_effect(&binding, loan->cards[last].surface,
                                                      draw->material.large, draw->mode);
         if(bound < 0)
             return bound;
@@ -219,9 +233,9 @@ static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_car
         for(size_t done = 0; done < anchor_bytes;) {
             const size_t left = anchor_bytes - done;
             const size_t n = left < sizeof(scratch) ? left : sizeof(scratch);
-            memcpy(scratch, packets + tail + done, n);
-            memmove(packets + offset + done + n, packets + offset + done, tail - offset);
-            memcpy(packets + offset + done, scratch, n);
+            dotr_packet_move(scratch, packets + tail + done, n);
+            dotr_packet_move(packets + offset + done + n, packets + offset + done, tail - offset);
+            dotr_packet_move(packets + offset + done, scratch, n);
             done += n;
         }
     }

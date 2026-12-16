@@ -16,6 +16,7 @@ static int cloudPairStartError;
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
+#include "dreamcast/campaign_clock.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
 #include "dreamcast/campaign_map_mode.h"
 #include "dreamcast/native_scene.h"
@@ -3868,14 +3869,14 @@ extern s8 D_0030F0B0[];
 #ifdef DOTR_DREAMCAST
 static void campaign_simple_window_tick(CampaignWork *state) {
     if (state->eventWindowState == 1) {
-        state->eventWindowOpen += 6;
+        state->eventWindowOpen += 6 * dotr_campaign_visual_ticks;
         if (state->eventWindowOpen >= 100) {
             state->eventWindowOpen = 100;
             state->eventWindowState = 2;
         }
     }
     if (state->eventWindowState == 3) {
-        state->eventWindowOpen -= 6;
+        state->eventWindowOpen -= 6 * dotr_campaign_visual_ticks;
         if (state->eventWindowOpen < 0) {
             state->eventWindowOpen = 0;
             state->eventWindowState = 4;
@@ -4055,17 +4056,7 @@ int dotr_campaign_name_emit_chrome(const dotr_campaign_ui_sink_t *sink,
         return 0;
     }
     case DOTR_NAME_CHROME_LEGEND:
-        status = emit_name_box(sink, 9, left + 48, 383, 540, 34, 3, 64);
-        if (status < 0)
-            return status;
-        for (unsigned i = 0; i < 6; ++i) {
-            if (i == 3 || i == 4)
-                continue;
-            status = emit_name_art(sink, &D_0029A840.item[i], left, 0, true, -1);
-            if (status < 0)
-                return status;
-        }
-        return 0;
+        return emit_name_box(sink, 9, left + 48, 383, 540, 34, 3, 64);
     case DOTR_NAME_CHROME_SELECTION:
         return emit_name_box(sink, 10, left + 76 + frame->column * 32,
                              144 + frame->row * 36, 36, 36, 3, 0);
@@ -5454,6 +5445,9 @@ void *Taku_Camp_Clouds(void *packetIn) {
 
     state = campaignWork.cloudState;
     if (state != 0) {
+#ifdef DOTR_DREAMCAST
+        for(int left = dotr_campaign_visual_ticks; left && state == campaignWork.cloudState; --left)
+#endif
         switch ((s16)state) {
         case 2:
             break;

@@ -1,4 +1,5 @@
 #include "viewer_world.h"
+#include "replay_copy.h"
 #include "native_world.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -78,7 +79,7 @@ static int retain(replay_t *next) {
     for(unsigned i = 0; i < 3; ++i) {
         dotr_field_packet_buffer_t *list = lists[i];
         if(list->bytes)
-            memcpy(p, list->packets, list->bytes);
+            dotr_replay_copy(p, list->packets, list->bytes);
         list->packets = list->bytes ? p : NULL;
         list->capacity = list->bytes;
         p += list->bytes;

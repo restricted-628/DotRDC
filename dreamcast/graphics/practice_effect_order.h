@@ -5,6 +5,9 @@
 
 #include <errno.h>
 #include <string.h>
+#if defined(__sh__) || __has_include(<sh4zam/shz_mem.h>)
+#include <sh4zam/shz_mem.h>
+#endif
 
 enum {
     DOTR_EFFECT_LAST_OT_KEY = (1u << 12) - 2,
@@ -16,8 +19,44 @@ static inline uint16_t dotr_effect_ot_key(uint32_t key) {
 }
 
 static inline void dotr_effect_order(const uint16_t *keys, unsigned count, uint16_t *order) {
-    /* Equal OT keys replay last inserted first. Walk backwards so insertion
-     * into the order array does not shift a run of equal depths. */
+    /* Small spans are cheap to insert. Long particle runs often have
+     * monotone depth. Never lose the newest-first tie break, even across
+     * different materials or the gaps of the mixed-depth Shell sort. */
+    if(count >= 32) {
+        unsigned i=1;
+        while(i<count && keys[i-1]<=keys[i]) ++i;
+        if(i==count) {
+            for(i=0;i<count;++i) order[i]=count-1-i;
+            return;
+        }
+        i=1;
+        while(i<count && keys[i-1]>=keys[i]) ++i;
+        if(i==count) {
+            for(unsigned start=0;start<count;) {
+                unsigned end=start+1;
+                while(end<count && keys[start]==keys[end]) ++end;
+                for(unsigned j=end;j>start;--j) order[start+end-j]=j-1;
+                start=end;
+            }
+            return;
+        }
+        for(i=0;i<count;++i) order[i]=count-1-i;
+        static const uint16_t gaps[]={301,132,57,23,10,4,1};
+        for(unsigned k=0;k<sizeof gaps/sizeof *gaps;++k) {
+            unsigned gap=gaps[k];
+            for(i=gap;i<count;++i) {
+                unsigned draw=order[i], j=i;
+                while(j>=gap) {
+                    unsigned prev=order[j-gap];
+                    if(keys[prev]>keys[draw] || (keys[prev]==keys[draw] && prev>draw)) break;
+                    order[j]=prev;
+                    j-=gap;
+                }
+                order[j]=draw;
+            }
+        }
+        return;
+    }
     for(unsigned i = count, used = 0; i; ++used) {
         const unsigned draw = --i;
         unsigned j = used;
@@ -27,7 +66,72 @@ static inline void dotr_effect_order(const uint16_t *keys, unsigned count, uint1
     }
 }
 
+#if defined(__sh__) || __has_include(<sh4zam/shz_mem.h>)
+/* Keep a single copy of each inner loop. At -Os duplicating these sites
+ * makes GCC call out to the SH4ZAM leaf once for every vertex. */
+static __attribute__((noinline,unused)) void dotr_quad_swap(void *a,void *b) {
+    #pragma GCC unroll 4
+    for(unsigned v=0;v<DOTR_EFFECT_QUAD_BYTES;v+=32)
+        shz_memswap32_1((uint8_t *)a+v,(uint8_t *)b+v);
+}
+
+static __attribute__((noinline,unused)) void dotr_quad_expand(void *dst,const void *src) {
+    #pragma GCC unroll 4
+    for(unsigned j=4;j--;)
+        shz_memcpy32_1((uint8_t *)dst+32*j,(const uint8_t *)src+32*j);
+}
+#endif
+
+/* Disjoint, aligned TA records in the CPU packet buffer. */
+static inline void dotr_effect_swap_record(uint8_t *a,uint8_t *b) {
+#ifdef __sh__
+    shz_memswap32_1(a,b);
+#else
+    uint8_t tmp[32];
+    memcpy(tmp,a,32);
+    memcpy(a,b,32);
+    memcpy(b,tmp,32);
+#endif
+}
+
+/* Each sprite is one 32-byte material and two 32-byte vertex lines.
+ * The battle pool admits only aligned spans. Walk each permutation cycle
+ * once, trading adjacent cycle entries instead of spilling a whole sprite. */
+static inline void dotr_effect_permute_sprites(uint8_t *base, uint16_t *order, unsigned count) {
+    for(unsigned i=0;i<count;++i) {
+        unsigned j=i;
+        while(order[j]!=i) {
+            unsigned src=order[j];
+            #pragma GCC unroll 3
+            for(unsigned off=0;off<96;off+=32) {
+                uint8_t *a=base+96*j+off, *b=base+96*src+off;
+                dotr_effect_swap_record(a,b);
+            }
+            order[j]=j;
+            j=src;
+        }
+        order[j]=j;
+    }
+}
+
 static inline void dotr_effect_permute_quads(uint8_t *base, uint16_t *order, unsigned count) {
+#ifdef __sh__
+    /* The selected TA spans are aligned, and each index names a
+     * disjoint quad. A cycle of length k takes k-1 packet swaps. */
+    if(!((uintptr_t)base&7)) {
+        for(unsigned i=0;i<count;++i) {
+            unsigned j=i;
+            while(order[j]!=i) {
+                unsigned src=order[j];
+                dotr_quad_swap(base+j*DOTR_EFFECT_QUAD_BYTES,base+src*DOTR_EFFECT_QUAD_BYTES);
+                order[j]=j;
+                j=src;
+            }
+            order[j]=j;
+        }
+        return;
+    }
+#endif
     uint8_t saved[DOTR_EFFECT_QUAD_BYTES];
     for(unsigned i = 0; i < count; ++i) {
         if(order[i] == i)
@@ -67,7 +171,14 @@ static inline int dotr_effect_finish_quads(dotr_field_packet_buffer_t *span, con
     for(unsigned i = count; i; --i) {
         const unsigned entry = i - 1;
         next -= DOTR_EFFECT_QUAD_BYTES;
-        memmove(next, base + entry * DOTR_EFFECT_QUAD_BYTES, DOTR_EFFECT_QUAD_BYTES);
+        uint8_t *src=base + entry * DOTR_EFFECT_QUAD_BYTES;
+#ifdef __sh__
+        if(!((uintptr_t)next&31)) {
+            /* Even a one-header displacement is safe back to front. */
+            dotr_quad_expand(next,src);
+        } else
+#endif
+            memmove(next, src, DOTR_EFFECT_QUAD_BYTES);
         if(!entry || sorted_kinds[entry - 1] != sorted_kinds[entry]) {
             next -= sizeof(pvr_poly_hdr_t);
             memcpy(next, materials[sorted_kinds[entry]], sizeof(pvr_poly_hdr_t));
