@@ -102,7 +102,7 @@ static void check_opening_surface(void) {
                                      .source_indices=indices, .vertex_count=3};
     pvr_poly_hdr_t header = {0};
     const pvr_poly_hdr_t *materials[] = {&header};
-    dotr_practice_model_draw_t model = {.mesh={&cache,257}, .materials=materials};
+    dotr_practice_model_draw_t model = {.mesh={&cache,257,NULL}, .materials=materials};
     retained_model_work_t work = {.vertices=points,.accepted=valid,.vertex_capacity=257};
     dotr_model_view_t v = {.width=640, .height=448, .near_depth=1, .far_depth=100};
     dotr_scene_model_frame_t frame = {.opaque={packets,sizeof(packets),0},

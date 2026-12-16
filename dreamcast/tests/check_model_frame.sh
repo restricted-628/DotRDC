@@ -13,11 +13,12 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -fno-strict-aliasing \
     -Iinclude -Isrc -I"$out" -I"$KOS_BASE/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
     -I"$KOS_BASE/addons/include"
 "$cc" "$@" -c src/core/main.c -o "$out/main.o"
-"$cc" "$@" -c src/battle/szmodel.c -o "$out/model.o"
+"$cc" "$@" -DDOTR_DREAMCAST_PRACTICE_ACTORS -c src/battle/szmodel.c -o "$out/model.o"
 # Keep the real booking walk but let the fixture supply the load endpoint.
 "${cc%gcc}ld" -EL -r --gc-sections -u _lMain_LoadModel "$out/main.o" -o "$out/load.o"
 "${cc%gcc}ld" -EL -r --gc-sections -u _SzModel_IsModelReady -u _SzModel_GetModelType \
     -u _dotr_szmodel_next_pending -u _dotr_szmodel_set_retained_motion -u _SzModel_Motion \
+    -u _dotr_szmodel_actor_clips \
     -u _dotr_szmodel_advance_all -u _dotr_szmodel_clear_order_hints \
     -u _SzModel_GetAnimFrameMax -u _SzModel_GetAnimFrame -u _SzModel_SetAnimFrame \
     -u _SzModel_SetAnimSpeed -u _SzModel_GetAnimFrameParam -u _SzModel_SetAnimFrameParam \

@@ -24,6 +24,27 @@ static inline int dotr_actor_sheet_view(dotr_field_uv_range_t *out, const dotr_p
     return 0;
 }
 
+static inline int dotr_atlas_range(const dotr_retained_field_mesh_t *mesh, size_t first, size_t end,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
+    dotr_retained_field_mesh_t part = *mesh;
+    pvr_chunk_model_cache_t cache;
+    dotr_actor_geometry_t actor;
+    if(mesh->actor) {
+        actor = *mesh->actor;
+        actor.strips += first;
+        actor.strip_count = end - first;
+        part.actor = &actor;
+    } else {
+        cache = *mesh->cache;
+        cache.strips += first;
+        cache.strip_count = end - first;
+        part.cache = &cache;
+    }
+    return dotr_retained_field_emit_split(&part, vertices, visible, materials + first,
+                                          viewport_y, opaque, cutout);
+}
+
 /* Only opaque moving strips need a UV adjustment. Emit the original
  * visibility runs (including odd-entry degenerates), then map their fresh
  * packets. Neither the source cache nor previously captured banks change. */
@@ -31,9 +52,7 @@ static inline int dotr_actor_atlas_emit(const dotr_actor_atlas_t *atlas, const u
     const dotr_actor_surface_extent_t *source, const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, dotr_field_packet_buffer_t *opaque) {
-    const size_t count = mesh->cache->strip_count;
-    pvr_chunk_model_cache_t range = *mesh->cache;
-    const dotr_retained_field_mesh_t part = {&range, mesh->projected_count};
+    const size_t count = dotr_mesh_strips(mesh);
     dotr_field_packet_buffer_t output = *opaque;
     const float scale = 1.0f / atlas->side;
     const float su = source->width * scale, sv = source->height * scale;
@@ -44,9 +63,7 @@ static inline int dotr_actor_atlas_emit(const dotr_actor_atlas_t *atlas, const u
         if(start < first || start > count)
             return -EBADMSG;
         if(first < start) {
-            range.strips = mesh->cache->strips + first;
-            range.strip_count = start-first;
-            int rc = dotr_retained_field_emit_split(&part, vertices, visible, materials+first,
+            int rc = dotr_atlas_range(mesh, first, start, vertices, visible, materials,
                                                      viewport_y, &output, NULL);
             if(rc < 0)
                 return rc;
@@ -59,9 +76,7 @@ static inline int dotr_actor_atlas_emit(const dotr_actor_atlas_t *atlas, const u
         const dotr_actor_uv_view_t *cell = atlas->views + views[span->group];
         const float du = cell->u * scale, dv = cell->v * scale;
         size_t offset = output.bytes;
-        range.strips = mesh->cache->strips + start;
-        range.strip_count = span->end-start;
-        int rc = dotr_retained_field_emit_split(&part, vertices, visible, materials+start,
+        int rc = dotr_atlas_range(mesh, start, span->end, vertices, visible, materials,
                                                  viewport_y, &output, NULL);
         if(rc < 0)
             return rc;

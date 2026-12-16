@@ -14,12 +14,17 @@ typedef struct {
     dotr_practice_motion_asset_t motion[DOTR_ACTOR_MOTIONS];
     pvr_chunk_texture_table_view_t textures, animated_textures;
     const dotr_sheet_state_t *sheet;
+    /* Board only: motion[] describes all authored clips. The game thread
+     * owns these mutable spans until synchronous pose sampling finishes;
+     * render banks retain packets, not pointers into the motion data. */
+    const dotr_practice_span_t *resident;
 } dotr_practice_actor_view_t;
 
 struct dotr_practice_actor_state;
 typedef struct {
     struct dotr_practice_actor_state *state;
     uint32_t sequence;
+    bool board;
 } dotr_practice_actor_slot_t;
 
 /* Keep the zero-initialized owner on the game thread. Units use slots
@@ -36,9 +41,16 @@ const dotr_practice_palette_t *dotr_practice_actor_select_palette(
     const dotr_practice_palette_t *profiles, size_t count);
 
 /* Poll outside SzFile's callback and service SzFile separately. Success
- * means the CPU spans and initial surfaces are fully verified and ready.
+ * verifies the body and initial surfaces. Board slots start with clip 0;
+ * request the live pose mask before each new capture.
  * The caller publishes game slot data only after its draw bind succeeds. */
 int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t medium);
+/* Release obsolete keys on every slot before the first cold allocation. */
+void dotr_practice_actor_slot_trim(dotr_practice_actor_slot_t *owner, unsigned mask);
+/* Keep the active, blend and sampled trail clips. Retry a pending read
+ * without advancing gameplay. Never change the mask during pose sampling. */
+int dotr_practice_actor_slot_motion(dotr_practice_actor_slot_t *owner, uint32_t medium,
+                                    unsigned mask);
 int dotr_practice_actor_slot_acquire(dotr_practice_actor_slot_t *owner, uint32_t medium,
                                      const dotr_practice_actor_view_t **view, uint32_t *lease);
 

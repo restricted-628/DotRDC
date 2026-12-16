@@ -14,11 +14,11 @@ set -- "$@" -D_arch_dreamcast -Os -Idreamcast/math -Idreamcast/graphics -Idreamc
     -I"$KOS_BASE/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/include" \
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
 for unit in dreamcast/graphics/practice_model_draw.c dreamcast/math/model_vertex.c dreamcast/math/model_point.c \
-    src/render/dotr_model_material.c dreamcast/tests/model_trail_inputs.c; do
+    src/render/dotr_model_material.c src/render/dotr_model_motion.c dreamcast/tests/model_trail_inputs.c; do
     "$cc" "$@" -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out"/*.o -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' \
     -ex load -ex 'break *main' -ex 'break *dotr_trail_result' -ex run -ex 'set $r15=0xf0000' \
     -ex continue -ex 'printf "checks=%u failures=%u first_line=%u\n", *(unsigned int*)&checks, *(unsigned int*)&failures, *(unsigned int*)&first_failure' >"$out/run.log" 2>&1
-grep -Fx 'checks=2304 failures=0 first_line=0' "$out/run.log"
+grep -Fx 'checks=2343 failures=0 first_line=0' "$out/run.log"

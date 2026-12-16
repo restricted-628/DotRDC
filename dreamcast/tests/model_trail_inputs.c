@@ -1,6 +1,7 @@
 /* Compare a saved pose to an ordinary draw with the original temporary slot
  * substitutions. Only the view light and scene state are controlled. */
 #include "practice_model_draw.h"
+#include "actor_motion_pack.h"
 #include <string.h>
 #include <errno.h>
 
@@ -15,6 +16,27 @@ int dotr_szview_capture_practice_light(dotr_practice_light_state_t *out,int set,
 static volatile unsigned checks,failures,first_failure;
 #define CHECK(v) do { ++checks; if(!(v)) { if(!failures) first_failure=__LINE__; ++failures; } } while(0)
 static void putf(unsigned off,float v) { memcpy(live+off,&v,4); }
+/* Controlled interpolation endpoints. Exercise the production time lookup,
+ * including fractional, exact and past-end samples, on both layouts. */
+long long RhGeom_RotationInterpolate(int a,int b,float x,float y) {
+    return (int)(a*x+b*y);
+}
+void RhGeom_RoationComplexInterpolate(int *o,int *a,int *b,float x,float y) {
+    for(int i=0;i<3;i++) o[i]=(int)(a[i]*x+b[i]*y);
+}
+static void compare_rotations(const dotr_model_motion_tracks_t *raw,
+                              const dotr_model_motion_tracks_t *packed) {
+    for(unsigned i=0;i<18;i++) {
+        float p[3]={0},s[3]={0};
+        int a[3]={0},b[3]={0};
+        dotr_model_motion_pulse(raw,i,7,p,a,s,1);
+        dotr_model_motion_pulse(packed,i,7,p,b,s,1);
+        CHECK(!memcmp(a,b,sizeof(a)));
+        dotr_model_motion_blend(raw,i+0.5f,0.25f,raw,17-i,0.75f,7,p,a,s,1);
+        dotr_model_motion_blend(packed,i+0.5f,0.25f,packed,17-i,0.75f,7,p,b,s,1);
+        CHECK(!memcmp(a,b,sizeof(a)));
+    }
+}
 __attribute__((noinline)) int dotr_trail_result(void) { return failures!=0; }
 int main(void) {
     static dotr_practice_actor_binding_t binding;
@@ -24,15 +46,29 @@ int main(void) {
     static dotr_model_material_t materials[1];
     static _Alignas(32) uint8_t scratch[256];
     const float offset[]={-3,6,-9};
-    const uint32_t empty_track=0;
+    const int raw[]={0,5, 0,-32768,70000,-10, 2,32767,70000,3,
+                     6,16,70000,0, 7,-90,70000,100, 13,0,70000,12};
+    int packed[sizeof(raw)/4];
+    size_t used;
+    memcpy(packed,raw,sizeof(raw));
+    CHECK(!dotr_pack_actor_motion(packed,sizeof(raw),2,&used) && used<sizeof(raw));
+    const dotr_practice_span_t resident[8] = {{packed,used},{packed,used}};
+    const dotr_model_motion_tracks_t before={.rotation={raw+2,5}};
+    const dotr_model_motion_tracks_t after={.rotation={packed+2,(uint32_t)packed[1]}};
+    compare_rotations(&before,&after);
+    int wide[sizeof(raw)/4];
+    memcpy(wide,raw,sizeof(raw));
+    wide[3]--;
+    CHECK(!dotr_pack_actor_motion(wide,sizeof(wide),2,&used) && used==sizeof(wide));
+    CHECK(dotr_pack_actor_motion(wide,sizeof(wide)-4,2,&used)==-EBADMSG);
     dotr_practice_model_draw_t model={.asset=&asset,.packed=&binding,.list=PVR_LIST_TR_POLY};
     dotr_practice_model_work_t work={.materials=materials,.tracks=tracks,.track_capacity=2,
         .project={.pose=(void *)scratch,.vertices=(void *)scratch,.accepted=(void *)scratch,
                   .joint_storage=(void *)scratch,.pose_capacity=1}};
     asset.slot=7; asset.node_count=1; asset.translation_factor=7;
     for(unsigned i=0;i<2;i++){
-        asset.motion[i].frames=14; asset.motion[i].channels=1;
-        asset.motion[i].span.data=(void *)&empty_track; asset.motion[i].span.bytes=4;
+        asset.motion[i].frames=14; asset.motion[i].channels=2;
+        asset.motion[i].span.data=raw; asset.motion[i].span.bytes=sizeof(raw);
     }
     for(unsigned n=0;n<128;n++) {
         modelSlots[7]=live;
@@ -67,7 +103,9 @@ int main(void) {
         memcpy(live,&t.transform,64);
         CHECK(dotr_szmodel_capture_unit_filter(7,&wf));
         dotr_practice_model_state_t baseline={0},candidate={0};
+        asset.resident=NULL;
         CHECK(!dotr_practice_model_capture(&baseline,&model,&view,&work));
+        asset.resident=resident;
         memcpy(live,original,sizeof(live));
         CHECK(dotr_szmodel_capture_trail_inputs(&t,&model.source,&got,&gf));
         CHECK(!memcmp(&want.placement,&got.placement,sizeof(got.placement)));

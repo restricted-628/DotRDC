@@ -5,6 +5,8 @@
 
 typedef struct {
     const void *keys;
+    /* Board-only packed rotation tracks carry a model_rotation_keys.h
+     * tag here. All other callers supply ordinary 16-byte key counts. */
     uint32_t count;
 } dotr_model_motion_track_t;
 

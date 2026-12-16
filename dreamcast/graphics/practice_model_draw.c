@@ -1,4 +1,5 @@
 #include "practice_model_draw.h"
+#include "dreamcast/model_rotation_keys.h"
 #include "field_model_bounds.h"
 #include "model_draw_bounds.h"
 #include "model_palette.h"
@@ -212,8 +213,9 @@ int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {
     return 0;
 }
 
-static bool clip_tracks(const dotr_practice_motion_asset_t *clip, size_t nodes,
+static bool clip_tracks(const dotr_practice_motion_asset_t *clip, size_t nodes, bool board,
                         dotr_model_motion_tracks_t *tracks) {
+    if(clip->channels > 3) return false;
     const uint8_t *cursor = clip->span.data;
     size_t remaining = clip->span.bytes;
     for(size_t node = 0; node < nodes; ++node) {
@@ -227,11 +229,20 @@ static bool clip_tracks(const dotr_practice_motion_asset_t *clip, size_t nodes,
             memcpy(&count, cursor, sizeof(count));
             cursor += sizeof(count);
             remaining -= sizeof(count);
-            if(count > remaining / 16u)
-                return false;
+            size_t bytes;
+            if(count & DOTR_ROTATION_PACKED) {
+                if(!board || channel != 1 || (count & 0x7ff80000u) ||
+                   (uint16_t)count < 3 || ((uintptr_t)cursor & 3u))
+                    return false;
+                bytes = dotr_rotation_bytes(count);
+                if(bytes > remaining) return false;
+            } else {
+                if(count > remaining / 16u) return false;
+                bytes = count * 16u;
+            }
             *channels[channel] = (dotr_model_motion_track_t){count ? cursor : NULL, count};
-            cursor += 16u * count;
-            remaining -= 16u * count;
+            cursor += bytes;
+            remaining -= bytes;
         }
     }
     return !remaining;
@@ -251,9 +262,12 @@ static int prepare_motion(dotr_practice_model_state_t *state,
         const int index = in->clip[i];
         if(index < 0 || index >= 8)
             return -ENODATA;
-        const dotr_practice_motion_asset_t *clip = &asset->motion[index];
+        dotr_practice_motion_asset_t clip = asset->motion[index];
+        if(asset->resident)
+            clip.span = asset->resident[index];
         dotr_model_motion_tracks_t *tracks = work->tracks + i * asset->node_count;
-        if(!clip->frames || !clip_tracks(clip, asset->node_count, tracks))
+        if(!clip.frames || !clip.span.data ||
+           !clip_tracks(&clip, asset->node_count, asset->resident != NULL, tracks))
             return -ENODATA;
         state->motion.tracks[i] = tracks;
         state->motion.track_count[i] = asset->node_count;

@@ -3,6 +3,9 @@
 #include "common.h"
 #include "dreamcast/model_frame.h"
 #include "dreamcast/model_motion_state.h"
+#include "dreamcast/practice_actor_game_bridge.h"
+#include "battle/model_blur_layout.h"
+extern Slot_001EDFD0 motionBlurs[32];
 
 enum { N = 84 };
 Obj_0031ABB0 *modelSlots[N];
@@ -105,6 +108,18 @@ static void motion(void) {
 }
 
 static void controls(void) {
+    Obj_0031ABB0 *actor = modelSlots[21];
+    actor->lv[0] = 1;
+    actor->lv[1] = -1;
+    CHECK(dotr_szmodel_actor_clips(21, false) == 2);
+    actor->lv[1] = 0;
+    CHECK(dotr_szmodel_actor_clips(21, false) == 3);
+    motionBlurs[31] = (Slot_001EDFD0){.index=21, .level={6,1}, .timer=9};
+    CHECK(dotr_szmodel_actor_clips(21, false) == 3);
+    CHECK(dotr_szmodel_actor_clips(21, true) == 67 && motionBlurs[31].timer == 9);
+    actor->lv[0] = -1;
+    CHECK(dotr_szmodel_actor_clips(21, false) == 1);
+    CHECK(!dotr_szmodel_actor_clips(19, true) && !dotr_szmodel_actor_clips(33, true));
     /* Slot 1 has Compact frame counts only. Slot 2 has a legacy backing. */
     for(int i=1; i<=2; ++i) {
         Obj_0031ABB0 *obj=modelSlots[i];

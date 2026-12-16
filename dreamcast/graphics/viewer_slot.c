@@ -362,7 +362,7 @@ static int record_mixed(viewer_capture_t *capture, const float *pos, const int *
         cache.strip_count = end - first;
         if(tr && cache.strip_count > 6)
             return -EBADMSG;
-        dotr_retained_field_mesh_t mesh = {&cache, draw->mesh.projected_count};
+        dotr_retained_field_mesh_t mesh = {&cache, draw->mesh.projected_count,NULL};
         const size_t before = frame->translucent.bytes;
         status = dotr_retained_field_emit_split(&mesh, work->vertices, work->accepted,
             tr ? cells : draw->materials + first, 16.0f,

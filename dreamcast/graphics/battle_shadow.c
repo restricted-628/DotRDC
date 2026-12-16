@@ -61,28 +61,34 @@ static int silhouette(dotr_field_packet_buffer_t *out, unsigned offset,
     c.gen.fog_type = PVR_FOG_DISABLE;
     pvr_poly_compile(out->packets, &c);
     out->bytes = sizeof(pvr_poly_hdr_t);
-    const pvr_chunk_model_cache_t *cache = mesh->cache;
-    for(size_t i=0; i<cache->strip_count; ++i) {
-        const pvr_chunk_cached_strip_t *strip = cache->strips+i;
-        const uint16_t *idx = cache->source_indices + strip->first_vertex;
+    for(size_t i=0; i<dotr_mesh_strips(mesh); ++i) {
+        size_t count;
+        const uint16_t *idx;
+        if(mesh->actor) {
+            count = mesh->actor->strips[i].count;
+            idx = mesh->actor->indices + mesh->actor->strips[i].first;
+        } else {
+            count = mesh->cache->strips[i].vertex_count;
+            idx = mesh->cache->source_indices + mesh->cache->strips[i].first_vertex;
+        }
         bool inside = true;
-        for(unsigned k=0; k<strip->vertex_count; ++k) {
+        for(unsigned k=0; k<count; ++k) {
             if(idx[k] >= mesh->projected_count || !work->accepted[idx[k]]) return -EBADMSG;
             const float *p = work->vertices[idx[k]].screen;
             if(!(p[2]>=f.w_near && p[2]<=f.w_far && p[0]>=0 && p[0]<=f.right*p[2] &&
                  p[1]>=0 && p[1]<=f.bottom*p[2])) inside = false;
         }
         if(inside) {
-            if(strip->vertex_count > (out->capacity-out->bytes)/sizeof(pvr_vertex_t)) return -ENOSPC;
+            if(count > (out->capacity-out->bytes)/sizeof(pvr_vertex_t)) return -ENOSPC;
             pvr_vertex_t *dst = (void *)((uint8_t *)out->packets + out->bytes);
-            for(unsigned k=0; k<strip->vertex_count; ++k) {
+            for(unsigned k=0; k<count; ++k) {
                 const float *p = work->vertices[idx[k]].screen;
                 float q = 1.f/p[2];
-                dst[k] = (pvr_vertex_t){.flags=k+1==strip->vertex_count?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
+                dst[k] = (pvr_vertex_t){.flags=k+1==count?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
                     .x=offset+p[0]*q, .y=BORDER+p[1]*q, .z=q, .argb=0xff000000};
             }
-            out->bytes += strip->vertex_count*sizeof(*dst);
-        } else for(unsigned k=2; k<strip->vertex_count; ++k) {
+            out->bytes += count*sizeof(*dst);
+        } else for(unsigned k=2; k<count; ++k) {
             _Alignas(32) pvr_vertex_t tri[3];
             for(unsigned n=0; n<3; ++n) {
                 const float *p = work->vertices[idx[k-2+n]].screen;

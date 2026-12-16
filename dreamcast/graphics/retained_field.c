@@ -15,20 +15,33 @@ int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
         if(cache->source_indices[i] >= projected_count)
             return -ERANGE;
     }
-    *out = (dotr_retained_field_mesh_t){cache, projected_count};
+    *out = (dotr_retained_field_mesh_t){cache, projected_count, NULL};
     return 0;
 }
 
-static pvr_vertex_t make_vertex(const pvr_vertex_t *base, const dotr_model_vertex_t *projection,
+static pvr_vertex_t make_vertex(const dotr_retained_field_mesh_t *mesh, size_t index, uint32_t strip_color,
+                                const dotr_model_vertex_t *projection,
                                 float viewport_y, unsigned flags) {
     const uint8_t *color = projection->rgba;
+    float u, v;
+    uint32_t offset;
+    if(mesh->actor) {
+        u = mesh->actor->uv[index].u;
+        v = mesh->actor->uv[index].v;
+        offset = mesh->actor->offsets ? mesh->actor->offsets[index] : strip_color;
+    } else {
+        const pvr_vertex_t *base = mesh->cache->vertices + index;
+        u = base->u;
+        v = base->v;
+        offset = base->oargb;
+    }
     return (pvr_vertex_t){
         .flags = flags, .x = projection->screen[0],
         .y = projection->screen[1] + viewport_y, .z = projection->q,
-        .u = base->u, .v = base->v,
+        .u = u, .v = v,
         .argb = (uint32_t)color[3] << 24 | (uint32_t)color[0] << 16 |
                 (uint32_t)color[1] << 8 | color[2],
-        .oargb = (base->oargb & 0x00ffffffu) | (uint32_t)(255u - projection->fog) << 24,
+        .oargb = (offset & 0x00ffffffu) | (uint32_t)(255u - projection->fog) << 24,
     };
 }
 
@@ -36,10 +49,10 @@ static bool frame_valid(const dotr_retained_field_mesh_t *mesh,
                         const dotr_model_vertex_t *vertices, const bool *visible,
                         const pvr_poly_hdr_t *const *materials, void *output,
                         size_t capacity, const size_t *written) {
-    if(!mesh || !mesh->cache || !vertices || !visible || !materials || !output || !written ||
+    if(!mesh || (!mesh->cache && !mesh->actor) || !vertices || !visible || !materials || !output || !written ||
        ((uintptr_t)output & 31u) || (*written & 31u) || *written > capacity)
         return false;
-    for(size_t i = 0; i < mesh->cache->strip_count; ++i) {
+    for(size_t i = 0; i < dotr_mesh_strips(mesh); ++i) {
         if(!materials[i])
             return false;
     }
@@ -106,7 +119,7 @@ static inline uint32_t stage_modulate(uint32_t argb) {
 }
 
 /* Keep the regular field path free of mixed-material corner work. */
-static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_model_cache_t *cache,
+static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_field_mesh_t *mesh,
                       const dotr_model_vertex_t *vertices, const bool *visible,
                       const pvr_poly_hdr_t *const *materials,
                       float viewport_y,
@@ -124,15 +137,27 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
     const dotr_sheet_state_t *state = mixed ? mixed->program : NULL;
     bool inverted = false;
     size_t run = 0;
-    for(size_t strip = 0; strip < cache->strip_count; ++strip) {
+    for(size_t strip = 0; strip < dotr_mesh_strips(mesh); ++strip) {
         if(mixed && inverted && strip == mixed->subtract_end) {
             if(invert_destination(&writers[2], mixed->invert, measure)) return -ENOSPC;
             inverted = false;
         }
-        const pvr_chunk_cached_strip_t *record = &cache->strips[strip];
-        const size_t first = record->first_vertex;
-        const size_t count = record->vertex_count;
-        const uint16_t *indices = cache->source_indices + first;
+        size_t first, count;
+        uint32_t strip_color;
+        const uint16_t *indices;
+        if(mesh->actor) {
+            const dotr_actor_strip_t *record = mesh->actor->strips + strip;
+            first = record->first;
+            count = record->count;
+            strip_color = record->alpha_rgb;
+            indices = mesh->actor->indices + first;
+        } else {
+            const pvr_chunk_cached_strip_t *record = mesh->cache->strips + strip;
+            first = record->first_vertex;
+            count = record->vertex_count;
+            strip_color = record->state.diffuse_argb;
+            indices = mesh->cache->source_indices + first;
+        }
         const pvr_poly_hdr_t *header = materials[strip];
         const bool modulate = stage && header->m0.txr_en &&
             (header->m2.shading == PVR_TXRENV_MODULATE || header->m2.shading == PVR_TXRENV_MODULATEALPHA);
@@ -224,13 +249,13 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
                 }
                 for(size_t corner = begin - parity; corner < end; ++corner) {
                     const size_t source = corner < begin ? begin : corner;
-                    pvr_vertex_t packet = make_vertex(&cache->vertices[first + source],
+                    pvr_vertex_t packet = make_vertex(mesh, first + source, strip_color,
                         &vertices[indices[source]], viewport_y,
                         corner + 1 == end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
                     if(modulate)
                         packet.argb = stage_modulate(packet.argb);
                     if(blend)
-                        packet.argb = (packet.argb & 0xffffffu) | (record->state.diffuse_argb & 0xff000000u);
+                        packet.argb = (packet.argb & 0xffffffu) | (strip_color & 0xff000000u);
                     if(style) {
                         unsigned a = blend ? packet.argb >> 24 : 255;
                         a = (a * style->rgba[3] + 64) >> 7;
@@ -265,10 +290,10 @@ static inline __attribute__((always_inline)) int emit_lists(const pvr_chunk_mode
     return 0;
 }
 
-static int emit_bound(const pvr_chunk_model_cache_t *cache,
+static int emit_bound(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
-    return emit_lists(cache, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, false, 0);
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, false, 0);
 }
 
 int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
@@ -277,11 +302,10 @@ int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
     if(!ordered || !required || !style || style->mode>3 || !frame_valid(mesh,vertices,visible,materials,ordered->packets,
                                              ordered->capacity,&ordered->bytes)) return -EINVAL;
     if(!style->rgba[3]) return 0;
-    const pvr_chunk_model_cache_t *cache=mesh->cache;
     /* Only measure if the full mesh might exceed the remaining span. */
-    if(cache->vertex_count + cache->strip_count > (ordered->capacity-ordered->bytes)/32u) {
+    if(dotr_mesh_packets(mesh) > (ordered->capacity-ordered->bytes)/32u) {
         dotr_field_packet_buffer_t measure={ordered->packets,SIZE_MAX,0};
-        int rc=emit_lists(cache,vertices,visible,materials,viewport_y,&measure,NULL,NULL,&style->mixed,
+        int rc=emit_lists(mesh,vertices,visible,materials,viewport_y,&measure,NULL,NULL,&style->mixed,
                           true,false,style);
         if(rc) return rc;
         if(measure.bytes>ordered->capacity-ordered->bytes) {
@@ -289,7 +313,7 @@ int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
             return -ENOSPC;
         }
     }
-    return emit_lists(mesh->cache,vertices,visible,materials,viewport_y,ordered,NULL,NULL,&style->mixed,
+    return emit_lists(mesh,vertices,visible,materials,viewport_y,ordered,NULL,NULL,&style->mixed,
                       false,false,style);
 }
 
@@ -299,7 +323,7 @@ int dotr_retained_stage_emit_split(const dotr_retained_field_mesh_t *mesh,
                                   dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
     if(!buffer_valid(opaque) || (cutout && !buffer_valid(cutout)))
         return -EINVAL;
-    return emit_lists(mesh->cache, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, true, 0);
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, true, 0);
 }
 
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
@@ -323,15 +347,14 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted,
     dotr_field_packet_buffer_t *ordered) {
     if(!buffer_valid(opaque) || !buffer_valid(cutout) || !buffer_valid(sorted) ||
-       !mixed || (mixed->subtract_end && (!mixed->invert || mixed->subtract_end >= mesh->cache->strip_count)))
+       !mixed || (mixed->subtract_end && (!mixed->invert || mixed->subtract_end >= dotr_mesh_strips(mesh))))
         return -EINVAL;
     for(unsigned i = 0; i < 4; ++i) {
         const dotr_field_uv_range_t *s = &mixed->sheets[i];
-        if(s->first > s->end || s->end > mesh->cache->strip_count ||
+        if(s->first > s->end || s->end > dotr_mesh_strips(mesh) ||
            (i && s->end && (!mixed->sheets[i-1].end || s->first < mixed->sheets[i-1].end)))
             return -EINVAL;
     }
-    const pvr_chunk_model_cache_t *cache = mesh->cache;
     /* A clipped run's parity vertex replaces a rejected corner. One
      * header per strip bounds the rest. Count exact visible packets only
      * if this bound threatens the split, without replaying the draw. */
@@ -339,14 +362,14 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
         (uint8_t *)sorted->packets + sorted->capacity == ordered->packets &&
         (uint8_t *)ordered->packets + ordered->capacity == cutout->packets;
     const bool move_blend = mixed->borrow_opaque &&
-        cache->vertex_count + cache->strip_count + (mixed->invert ? 10 : 0) >
+        dotr_mesh_packets(mesh) + (mixed->invert ? 10 : 0) >
             (sorted->capacity - sorted->bytes) / 32;
     if((move_cutout || move_blend) &&
        (uint8_t *)opaque->packets + opaque->capacity == sorted->packets) {
         dotr_field_packet_buffer_t op = *opaque, pt = *cutout, tr = *sorted;
         if(move_cutout) pt.capacity = SIZE_MAX;
         if(mixed->borrow_opaque) tr.capacity = SIZE_MAX;
-        int rc = emit_lists(cache, vertices, visible, materials, viewport_y, &op, &pt, &tr, mixed, true, false, 0);
+        int rc = emit_lists(mesh, vertices, visible, materials, viewport_y, &op, &pt, &tr, mixed, true, false, 0);
         if(rc < 0) return rc;
         const size_t punch = pt.bytes > cutout->capacity ? pt.bytes - cutout->capacity : 0;
         const size_t blend = tr.bytes > sorted->capacity ? tr.bytes - sorted->capacity : 0;
@@ -363,7 +386,7 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
             cutout->capacity += punch;
         }
     }
-    return emit_lists(cache, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed, false, false, 0);
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed, false, false, 0);
 }
 
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
@@ -374,7 +397,7 @@ int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
     if(!frame_valid(mesh, vertices, visible, materials, output, capacity, written))
         return -EINVAL;
     dotr_field_packet_buffer_t span = {output, capacity, *written};
-    const int status = emit_bound(mesh->cache, vertices, visible, materials, viewport_y,
+    const int status = emit_bound(mesh, vertices, visible, materials, viewport_y,
                                   &span, NULL);
     if(!status)
         *written = span.bytes;
@@ -402,7 +425,7 @@ int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
                                    dotr_field_packet_buffer_t *cutout) {
     if(!buffer_valid(opaque) || (cutout && !buffer_valid(cutout)))
         return -EINVAL;
-    return emit_bound(mesh->cache, vertices, visible, materials, viewport_y, opaque, cutout);
+    return emit_bound(mesh, vertices, visible, materials, viewport_y, opaque, cutout);
 }
 
 int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned slot,
@@ -427,7 +450,7 @@ int dotr_retained_field_capture(const dotr_retained_field_mesh_t *mesh, unsigned
         int status = project(&placements[i], projected, visible, context);
         if(status < 0)
             return status;
-        status = emit_bound(mesh->cache, projected, visible, materials,
+        status = emit_bound(mesh, projected, visible, materials,
                             viewport_y, &span, NULL);
         if(status < 0)
             return status;

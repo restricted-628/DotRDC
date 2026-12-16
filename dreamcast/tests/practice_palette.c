@@ -408,7 +408,7 @@ static void test_packets(const dotr_actor_surface_extent_t *surface, const uint8
             strips[j].vertex_count = 5;
     const pvr_chunk_model_cache_t cache = {.strips=strips, .strip_count=count,
         .vertices=base, .vertex_count=5, .source_indices=indices};
-    const dotr_retained_field_mesh_t mesh = {&cache,2};
+    const dotr_retained_field_mesh_t mesh = {&cache,2,NULL};
     dotr_field_packet_buffer_t out = {packets,sizeof(packets),32};
     CHECK(!dotr_actor_atlas_emit(atlas, views, surface, &mesh, projected, visible, materials, 16, &out));
     unsigned packet = 1;

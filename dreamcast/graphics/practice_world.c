@@ -79,6 +79,16 @@ static int prepare(int mode) {
             if(status) return status;
         }
 #endif
+        /* New slots can become ready during service. Check their exact
+         * animation masks before the first draw callback, even on retries. */
+        status = dotr_practice_actor_game_service(owner->sources.medium);
+        if(status < 0 && status != -EAGAIN) return status;
+        bool trails = false;
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+        trails = arena.active;
+#endif
+        status = dotr_practice_actor_game_motion(owner->sources.medium, trails);
+        if(status) return status;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
         if(arena.active) {
             if(!frame->battle) {
@@ -86,8 +96,6 @@ static int prepare(int mode) {
                 if(!frame->battle) return -ENOMEM;
                 *frame->battle = (dotr_battle_world_t){0};
             }
-            status = dotr_practice_actor_game_service(owner->sources.medium);
-            if(status < 0 && status != -EAGAIN) return status;
             status = dotr_battle_world_prepare(frame->battle, &arena, &owner->sources,
                 &owner->buffers[bank], preceding.id ? &preceding : NULL, &wave_ticks);
             if(status) return status;

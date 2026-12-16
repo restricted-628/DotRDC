@@ -1,6 +1,8 @@
 /* Exercise the actual packed draw on private, admitted MONSTER rows.
  * Use controlled view-space poses; animation and target timing are separate. */
 #include "practice_actor_binding.h"
+#include "actor_geometry.h"
+#include "actor_motion_pack.h"
 #include "dreamcast/model_material.h"
 #include "retained_skin.h"
 #include "practice_actor_plan.inc"
@@ -55,14 +57,18 @@ static void *member(FILE *file, unsigned id, size_t *bytes) {
     if(e->stored_bytes & DOTR_ACTOR_LZ4_TAG) {
         dotr_model_extent_t wire;
         size_t skip, allocated;
-        assert(!(e->stored_bytes & DOTR_ACTOR_LANES_TAG));
         assert(!offset && !dotr_actor_block_layout(e, &wire, &skip, &allocated));
         assert(wire.logical_bytes == record[1]);
         uint8_t *buf = aligned_alloc(32,allocated);
         assert(buf && !fseek(file, record[0], SEEK_SET));
         assert(fread(buf+skip,1,record[1],file)==record[1]);
         *bytes = e->logical_bytes;
-        assert(!dotr_actor_block_expand(buf,*bytes,buf+skip,record[1]));
+        if(e->stored_bytes & DOTR_ACTOR_LANES_TAG) {
+            uint32_t scratch[DOTR_ACTOR_SCRATCH_WORDS];
+            assert(!dotr_actor_motion_expand(buf,*bytes,buf+skip,record[1],scratch));
+        } else {
+            assert(!dotr_actor_block_expand(buf,*bytes,buf+skip,record[1]));
+        }
         return buf;
     }
 #endif
@@ -77,6 +83,100 @@ static void *member(FILE *file, unsigned id, size_t *bytes) {
 }
 
 static size_t accepted, rejected, scheduled, plan_bytes, loads[2], hits[2];
+
+static size_t motion_keys, compact_keys, clip_count, other_nodes;
+static void check_motion(FILE *file, const dotr_practice_actor_plan_t *p) {
+    for(unsigned j=0; j<DOTR_ACTOR_MOTIONS; ++j) {
+        const dotr_actor_motion_extent_t *clip = p->motion + j;
+        if(clip->extent == DOTR_ACTOR_NO_EXTENT) continue;
+        size_t bytes, used;
+        uint8_t *raw = member(file, clip->extent, &bytes);
+        uint8_t *packed = malloc(bytes);
+        assert(packed);
+        memcpy(packed, raw, bytes);
+        assert(!dotr_pack_actor_motion(packed, bytes, clip->channels, &used) && used <= bytes);
+        const uint8_t *read = raw, *at = packed;
+        unsigned tracks = 0;
+        while(read < raw + bytes) {
+            uint32_t count, tag;
+            memcpy(&count,read,4);
+            memcpy(&tag,at,4);
+            read += 4;
+            at += 4;
+            if(tag & DOTR_ROTATION_PACKED) {
+                assert(tracks % clip->channels == 1 && count == (uint16_t)tag);
+                for(unsigned k=0; k<count; ++k) {
+                    int xyz[3];
+                    uint32_t tick = dotr_rotation_key(at,tag,k,xyz);
+                    assert(tick == dotr_rotation_tick(at,tag,k));
+                    assert(!memcmp(&tick,read+k*16,4) && !memcmp(xyz,read+k*16+4,12));
+                }
+                compact_keys += count;
+                at += dotr_rotation_bytes(tag);
+            } else {
+                assert(tag == count && !memcmp(at,read,count*16u));
+                at += count*16u;
+            }
+            read += count*16u;
+            motion_keys += count;
+            ++tracks;
+        }
+        assert(at == packed+used && read == raw+bytes);
+        if(tracks != p->node_count * clip->channels) ++other_nodes;
+        if(getenv("DOTR_ACTOR_RAM"))
+            printf("motion %u %u %zu %zu\n",p->physical_id,j,bytes,used);
+        ++clip_count;
+        free(packed);
+        free(raw);
+    }
+}
+
+/* Compare against the selected SDK, not a second parser of strip commands. */
+static size_t corners, strips, varying;
+static void check_geometry(FILE *file, const dotr_practice_actor_plan_t *p) {
+    size_t vb, pb;
+    void *v = member(file, p->body[DOTR_ACTOR_VERTEX], &vb);
+    void *poly = member(file, p->body[DOTR_ACTOR_POLYGON], &pb);
+    pvr_chunk_model_t model = {.vertex_words=v, .vertex_word_count=vb/4,
+        .polygon_words=poly, .polygon_word_count=pb/2, .radius=1000000};
+    pvr_chunk_model_view_t view;
+    pvr_chunk_model_plan_requirements_t req;
+    pvr_chunk_model_plan_t plan;
+    pvr_chunk_cache_requirements_t need;
+    pvr_chunk_model_cache_t cache;
+    assert(!pvr_chunk_model_open(&model,&view) && !pvr_chunk_model_plan_query(&view,&req));
+    void *index = malloc(req.vertex_index_bytes);
+    assert(index && !pvr_chunk_model_plan_build(&view,index,req.vertex_index_entries,&plan));
+    assert(!pvr_chunk_model_cache_query(&plan,&need));
+    void *storage = aligned_alloc(need.alignment, need.bytes);
+    assert(storage && !pvr_chunk_model_cache_build(&plan,storage,need.bytes,NULL,NULL,&cache));
+    dotr_actor_geometry_t *g = NULL;
+    assert(!dotr_field_pack_actor(&g,&cache));
+    assert(g->strip_count==cache.strip_count && g->vertex_count==cache.vertex_count);
+    assert(!memcmp(g->indices,cache.source_indices,cache.vertex_count*sizeof(uint16_t)));
+    for(size_t i=0; i<cache.strip_count; ++i) {
+        const pvr_chunk_cached_strip_t *s = cache.strips+i;
+        const dotr_actor_strip_t *r = g->strips+i;
+        assert(r->first==s->first_vertex && r->count==s->vertex_count);
+        assert(!((r->alpha_rgb ^ s->state.diffuse_argb) & 0xff000000u));
+        for(size_t j=r->first; j<r->first+r->count; ++j) {
+            const pvr_vertex_t *base = cache.vertices+j;
+            uint32_t rgb = g->offsets ? g->offsets[j] : r->alpha_rgb;
+            assert(!((base->oargb ^ rgb) & 0xffffffu));
+            assert(!memcmp(&base->u,&g->uv[j].u,4) && !memcmp(&base->v,&g->uv[j].v,4));
+        }
+    }
+    if(getenv("DOTR_ACTOR_RAM"))
+        printf("geometry %u %zu %zu %d\n",p->physical_id,g->strip_count,g->vertex_count,!!g->offsets);
+    strips += g->strip_count;
+    corners += g->vertex_count;
+    varying += !!g->offsets;
+    free(g);
+    free(storage);
+    free(index);
+    free(poly);
+    free(v);
+}
 
 static void check_order(const retained_packed_model_t *p, const size_t *offsets, int arm) {
     size_t n = p->model.sample_count, seen_count = 0;
@@ -210,6 +310,8 @@ int main(int argc, char **argv) {
         } else
 #endif
             p = &dotr_actor_plans[i];
+        check_geometry(file,p);
+        check_motion(file,p);
         dotr_practice_actor_source_t src = {.node_count = p->node_count};
         src.skeleton = member(file, p->body[DOTR_ACTOR_SKELETON], &src.skeleton_bytes);
         src.skin = member(file, p->body[DOTR_ACTOR_SKIN], &src.skin_bytes);
@@ -263,6 +365,9 @@ int main(int argc, char **argv) {
         free((void *)src.skin);
         if(!p->inline_bounds) free((void *)src.bounds);
     }
+    printf("actor cache: %zu strips, %zu corners, %zu varying offset tables\n",strips,corners,varying);
+    printf("motion: %zu clips, %zu keys, %zu packed, %zu with other node counts\n",
+           clip_count,motion_keys,compact_keys,other_nodes);
     fclose(file);
 #ifdef DOTR_FIELD_ACTOR_PAGES
     fclose(pages);

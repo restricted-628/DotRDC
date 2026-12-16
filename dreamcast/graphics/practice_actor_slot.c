@@ -2,6 +2,7 @@
 #include "practice_actor_mesh.h"
 #include "dreamcast/practice_actor_game_bridge.h"
 #include "actor_sheet.h"
+#include "actor_motion_pack.h"
 #include "ready_texture_read.h"
 
 #include <errno.h>
@@ -109,6 +110,9 @@ typedef struct dotr_practice_actor_state {
     actor_texture_t *pending_texture;
     const dotr_practice_palette_t *palette;
     dotr_practice_actor_view_t view;
+    dotr_practice_span_t resident[DOTR_ACTOR_MOTIONS];
+    struct dotr_practice_actor_state *next_resident;
+    unsigned resident_mask;
     dotr_practice_actor_mesh_t *mesh;
     actor_animation_t *animation;
     struct {
@@ -124,6 +128,61 @@ typedef struct dotr_practice_actor_state {
     int failure;
     bool reader_leased, cancel_requested;
 } actor_state_t;
+
+/* Game-thread only. A short list of slots with immutable, fully decoded
+ * clips avoids allocating a dictionary or retaining keys after last use.
+ * Never share the reader, writer, pose clocks or blend state. */
+static actor_state_t *motion_owners;
+
+static void publish_clip(actor_state_t *state, unsigned i, dotr_practice_span_t span) {
+    if(!state->resident_mask) {
+        state->next_resident = motion_owners;
+        motion_owners = state;
+    }
+    state->resident[i] = span;
+    state->resident_mask |= 1u << i;
+}
+
+static bool borrow_clip(actor_state_t *state, unsigned i, const dotr_model_extent_t *range) {
+    const dotr_practice_actor_plan_t *plan = state->view.plan;
+    for(actor_state_t *p = motion_owners; p; p = p->next_resident) {
+        if(p == state || !(p->resident_mask & (1u << i)) ||
+           p->medium != state->medium || p->verify != state->verify ||
+           p->phase == FAILED || p->phase == CLOSING)
+            continue;
+        const dotr_practice_actor_plan_t *peer = p->view.plan;
+        if(peer->physical_id != plan->physical_id || peer->node_count != plan->node_count ||
+           peer->motion[i].frames != plan->motion[i].frames ||
+           peer->motion[i].channels != plan->motion[i].channels)
+            continue;
+        const dotr_model_extent_t *extents = dotr_actor_extents;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+        if(p->field)
+            extents = ((const dotr_actor_page_t *)(const void *)p->field->bytes)->extent;
+#endif
+        if(memcmp(range, extents + peer->motion[i].extent, sizeof(*range))) continue;
+        publish_clip(state, i, p->resident[i]);
+        return true;
+    }
+    return false;
+}
+
+static void drop_clip(actor_state_t *state, unsigned i) {
+    const void *keys = state->resident[i].data;
+    if(!keys) return;
+    state->resident[i] = (dotr_practice_span_t){0};
+    state->resident_mask &= ~(1u << i);
+    if(!state->resident_mask) {
+        actor_state_t **link = &motion_owners;
+        while(*link != state) link = &(*link)->next_resident;
+        *link = state->next_resident;
+        state->next_resident = NULL;
+    }
+    /* Aliasing is restricted to the same ordinal, including retiring slots. */
+    for(actor_state_t *p = motion_owners; p; p = p->next_resident)
+        if(p->resident[i].data == keys) return;
+    free((void *)keys);
+}
 
 static int failure(actor_state_t *state, int status) {
     state->failure = status == -EAGAIN ? -EIO : status;
@@ -232,6 +291,8 @@ int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned s
 #endif
     state->view.plan = plan;
     state->view.slot = slot;
+    if(owner->board)
+        state->view.resident = state->resident;
     if(plan->inline_bounds) {
         state->view.body[DOTR_ACTOR_BOUNDS] = (dotr_practice_span_t){
             plan->inline_bounds, sizeof(float) + sizeof(dotr_model_node_sphere_t) * plan->node_count
@@ -573,7 +634,21 @@ static int commit_member(actor_state_t *state, const void *data, size_t bytes,
     } else {
         const unsigned clip = member - MOTION_START;
         const dotr_actor_motion_extent_t *motion = &plan->motion[clip];
-        state->view.motion[clip] = (dotr_practice_motion_asset_t){span, motion->channels, motion->frames};
+        if(state->view.resident) {
+            size_t used;
+            int rc = dotr_pack_actor_motion(state->staging, bytes, motion->channels, &used);
+            if(rc < 0) return rc;
+            /* The writer is retired. Give the tail back without allocating
+             * another full-size clip. A failed shrink keeps its old owner. */
+            if(used < bytes) {
+                void *smaller = realloc(state->staging, used);
+                if(smaller) state->staging = smaller;
+                span = (dotr_practice_span_t){state->staging, used};
+            }
+            publish_clip(state, clip, span);
+        } else {
+            state->view.motion[clip] = (dotr_practice_motion_asset_t){span, motion->channels, motion->frames};
+        }
     }
     state->staging = NULL;
     ++state->member;
@@ -619,48 +694,9 @@ static int poll_page(actor_state_t *state) {
 }
 #endif
 
-int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t medium) {
-    if(!owner || !owner->state)
-        return -ENOENT;
-    actor_state_t *state = owner->state;
-    if(state->phase == CLOSING)
-        return -ENOENT;
-    if(state->phase == FAILED)
-        return state->failure;
-    if(state->medium != medium)
-        return failure(state, -ESTALE);
-    if(state->phase == READY)
-        return 0;
-#ifdef DOTR_FIELD_ACTOR_PAGES
-    if(state->field && !state->field->plan.inline_bounds)
-        return poll_page(state);
-#endif
-
-    const unsigned limit = SURFACE_START + state->view.plan->surface_count;
-    while(state->member < limit && member_extent(state) == DOTR_ACTOR_NO_EXTENT)
-        ++state->member;
-    if(state->member == limit) {
-        const pvr_chunk_texture_table_t textures = {state->bindings, state->view.plan->surface_count};
-        if(pvr_chunk_texture_table_open(&textures, &state->view.textures) < 0)
-            return failure(state, -errno);
-        const dotr_actor_texture_plan_t *motion = state->view.plan->animation;
-        if(state->animation && !motion->atlas && (!motion->cycle || motion->cycle->second)) {
-            actor_animation_t *animation = state->animation;
-            memcpy(animation->bindings, state->bindings, sizeof(animation->bindings));
-            for(unsigned i = 0; i < textures.binding_count; ++i) {
-                if(state->surfaces[i]->pair) {
-                    const actor_pair_texture_t *pair = (const actor_pair_texture_t *)state->surfaces[i];
-                    animation->bindings[i].surface = &pair->alternate;
-                }
-            }
-            const pvr_chunk_texture_table_t alternate = {animation->bindings, textures.binding_count};
-            if(pvr_chunk_texture_table_open(&alternate, &state->view.animated_textures) < 0)
-                return failure(state, -errno);
-        }
-        state->phase = READY;
-        return 0;
-    }
-
+/* One authenticated transfer and optional worker decode. A successful
+ * commit advances member and yields, just as during initial admission. */
+static int poll_member(actor_state_t *state) {
     const dotr_model_extent_t *range;
 #ifdef DOTR_FIELD_ACTOR_PAGES
     if(state->field) {
@@ -683,6 +719,11 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
     }
 #endif
     if(!state->read_generation) {
+        if(state->view.resident && state->member >= MOTION_START &&
+           borrow_clip(state, state->member - MOTION_START, range)) {
+            ++state->member;
+            return -EAGAIN;
+        }
         const dotr_model_extent_t *read_range = range;
         size_t offset = 0, allocation = (range->logical_bytes + 31u) & ~(size_t)31u;
 #ifdef DOTR_FIELD_LZ4
@@ -718,6 +759,98 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
         return failure(state, released);
     const int committed = commit_member(state, data, bytes, range);
     return committed && committed != -EAGAIN ? failure(state, committed) : -EAGAIN;
+}
+
+int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t medium) {
+    if(!owner || !owner->state)
+        return -ENOENT;
+    actor_state_t *state = owner->state;
+    if(state->phase == CLOSING)
+        return -ENOENT;
+    if(state->phase == FAILED)
+        return state->failure;
+    if(state->medium != medium)
+        return failure(state, -ESTALE);
+    if(state->phase == READY)
+        return 0;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+    if(state->field && !state->field->plan.inline_bounds)
+        return poll_page(state);
+#endif
+
+    const unsigned limit = SURFACE_START + state->view.plan->surface_count;
+    while(state->member < limit) {
+        if(member_extent(state) != DOTR_ACTOR_NO_EXTENT) {
+            if(!state->view.resident || state->member < MOTION_START || state->member >= SURFACE_START)
+                break;
+            /* Frame counts drive SzModel even when the clip is cold.
+             * Admit only the initial pose; publish no temporary pointer. */
+            unsigned i = state->member - MOTION_START;
+            const dotr_actor_motion_extent_t *clip = &state->view.plan->motion[i];
+            state->view.motion[i] = (dotr_practice_motion_asset_t){
+                .channels = clip->channels, .frames = clip->frames
+            };
+            if(!i) break;
+        }
+        ++state->member;
+    }
+    if(state->member == limit) {
+        const pvr_chunk_texture_table_t textures = {state->bindings, state->view.plan->surface_count};
+        if(pvr_chunk_texture_table_open(&textures, &state->view.textures) < 0)
+            return failure(state, -errno);
+        const dotr_actor_texture_plan_t *motion = state->view.plan->animation;
+        if(state->animation && !motion->atlas && (!motion->cycle || motion->cycle->second)) {
+            actor_animation_t *animation = state->animation;
+            memcpy(animation->bindings, state->bindings, sizeof(animation->bindings));
+            for(unsigned i = 0; i < textures.binding_count; ++i) {
+                if(state->surfaces[i]->pair) {
+                    const actor_pair_texture_t *pair = (const actor_pair_texture_t *)state->surfaces[i];
+                    animation->bindings[i].surface = &pair->alternate;
+                }
+            }
+            const pvr_chunk_texture_table_t alternate = {animation->bindings, textures.binding_count};
+            if(pvr_chunk_texture_table_open(&alternate, &state->view.animated_textures) < 0)
+                return failure(state, -errno);
+        }
+        state->phase = READY;
+        return 0;
+    }
+
+    return poll_member(state);
+}
+
+/* Only between captures. Pose evaluation consumes the tracks immediately;
+ * replays use copied TA packets and never resample a clip. Finish a pending
+ * writer before changing its target, even if the requested mask changed. */
+void dotr_practice_actor_slot_trim(dotr_practice_actor_slot_t *owner, unsigned mask) {
+    actor_state_t *state = owner->state;
+    if(!state || state->phase != READY || !state->view.resident) return;
+    for(unsigned bits = state->resident_mask & ~mask; bits; bits &= bits - 1)
+        drop_clip(state, __builtin_ctz(bits));
+}
+
+int dotr_practice_actor_slot_motion(dotr_practice_actor_slot_t *owner, uint32_t medium,
+                                    unsigned mask) {
+    actor_state_t *state = owner ? owner->state : NULL;
+    if(!state || state->medium != medium || !state->view.resident)
+        return -ESTALE;
+    if(state->phase != READY)
+        return state->phase == FAILED ? state->failure : -EBUSY;
+    if(!mask || mask >= (1u << DOTR_ACTOR_MOTIONS))
+        return -EINVAL;
+    if(state->staging)
+        return poll_member(state);
+    if(mask == state->resident_mask)
+        return 0;
+
+    unsigned missing = mask & ~state->resident_mask;
+    for(unsigned bits = missing; bits; bits &= bits - 1)
+        if(!state->view.motion[__builtin_ctz(bits)].frames)
+            return -ENODATA;
+    dotr_practice_actor_slot_trim(owner, mask);
+    if(!missing) return 0;
+    state->member = MOTION_START + __builtin_ctz(missing);
+    return poll_member(state);
 }
 
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
@@ -964,8 +1097,10 @@ int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner) {
     for(unsigned i = 0; i < DOTR_ACTOR_BODY_MEMBERS; ++i)
         if(i != DOTR_ACTOR_BOUNDS || !state->view.plan->inline_bounds)
             free((void *)state->view.body[i].data);
-    for(unsigned i = 0; i < DOTR_ACTOR_MOTIONS; ++i)
-        free((void *)state->view.motion[i].span.data);
+    for(unsigned i = 0; i < DOTR_ACTOR_MOTIONS; ++i) {
+        if(state->view.resident) drop_clip(state, i);
+        else free((void *)state->view.motion[i].span.data);
+    }
     for(unsigned i = 0; i < state->view.plan->surface_count; ++i)
         drop_texture(state->surfaces[i]);
     free(state->animation);

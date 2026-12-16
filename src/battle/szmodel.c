@@ -4567,6 +4567,35 @@ static dotr_model_motion_state_t dotr_szmodel_motion(const Obj_0031ABB0 *obj, in
     return result;
 }
 
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+unsigned dotr_szmodel_actor_clips(int slot, bool trails) {
+    if (slot < 20 || slot > DOTR_SUMMON_SLOT || !modelSlots[slot])
+        return 0;
+    const Obj_0031ABB0 *obj = modelSlots[slot];
+    const int available = retained_motion_masks[slot];
+    const dotr_model_motion_state_t motion = dotr_szmodel_motion(obj, available);
+    unsigned needed = motion.kind == DOTR_MODEL_REST ? 1u : 1u << motion.clip[0];
+    if (motion.kind == DOTR_MODEL_BLEND)
+        needed |= 1u << motion.clip[1];
+    if (trails) {
+        /* A trail can outlast the live blend. Match capture_trail_inputs
+         * without taking, aging or cancelling a single saved pose. */
+        for (unsigned i = 1; i < 32; ++i) {
+            const Slot_001EDFD0 *saved = &motionBlurs[i];
+            if (saved->index != slot)
+                continue;
+            for (unsigned j = 0; j < 2; ++j) {
+                int clip = saved->level[j];
+                if (!dotr_szmodel_clip_ready(obj, clip, available))
+                    break;
+                needed |= 1u << clip;
+            }
+        }
+    }
+    return needed & available;
+}
+#endif
+
 int dotr_szmodel_capture_motion(int slot, dotr_model_motion_state_t *out) {
     if (!out || slot < 0 || slot >= 0x54)
         return 0;

@@ -6,10 +6,38 @@
 #include "model_vertex.h"
 #include "practice_actor_assets.h"
 
+/* After material binding an actor no longer needs the SDK's rest vertices,
+ * deformation rows or strip states. Preserve full float UVs and offset RGB.
+ * The two forms are exclusive; never pass reduced data back to the SDK. */
+typedef struct {
+    uint16_t first, count;
+    uint32_t alpha_rgb;
+} dotr_actor_strip_t;
+
+typedef struct { float u, v; } dotr_actor_uv_t;
+
+typedef struct {
+    const dotr_actor_strip_t *strips;
+    const dotr_actor_uv_t *uv;
+    const uint32_t *offsets; /* only for varying specular RGB within a strip */
+    const uint16_t *indices;
+    size_t strip_count, vertex_count;
+} dotr_actor_geometry_t;
+
 typedef struct {
     const pvr_chunk_model_cache_t *cache;
     size_t projected_count;
+    const dotr_actor_geometry_t *actor;
 } dotr_retained_field_mesh_t;
+
+static inline size_t dotr_mesh_strips(const dotr_retained_field_mesh_t *mesh) {
+    return mesh->actor ? mesh->actor->strip_count : mesh->cache->strip_count;
+}
+
+static inline size_t dotr_mesh_packets(const dotr_retained_field_mesh_t *mesh) {
+    return dotr_mesh_strips(mesh) +
+           (mesh->actor ? mesh->actor->vertex_count : mesh->cache->vertex_count);
+}
 
 typedef struct {
     void *packets;

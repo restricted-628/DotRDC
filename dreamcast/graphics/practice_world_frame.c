@@ -157,12 +157,8 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(blur_level > 6)
         return -ERANGE;
 
-    int status = frame->battle ? 0 : dotr_practice_actor_game_service(sources->medium);
-    if(status < 0 && status != -EAGAIN)
-        return status;
-
     dotr_practice_scene_frame_t scene;
-    status = dotr_practice_scene_acquire(sources->scene, sources->medium, &scene);
+    int status = dotr_practice_scene_acquire(sources->scene, sources->medium, &scene);
     if(status < 0)
         return status;
     frame->scene = sources->scene;

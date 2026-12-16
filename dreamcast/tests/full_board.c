@@ -7,6 +7,7 @@
 #include "../graphics/duel_window_media.c"
 #include "board_limits.inc"
 #include <kos/mutex.h>
+#include "dreamcast/file_disc.h"
 #include <stdio.h>
 
 static volatile unsigned checks, errors, first, actors, hud, total, reads;
@@ -31,7 +32,124 @@ void *__wrap_calloc(size_t n, size_t size) {
     cursor += need;
     return heap+at;
 }
-void __wrap_free(void *p) { (void)p; ++errors; }
+/* A paged actor with controlled motion sectors. Use the ordinary range
+ * reader, including its delayed cancellation and digest rejection paths. */
+static actor_state_t unit;
+static _Alignas(32) uint8_t recipe[sizeof(field_actor_t)+2048], blocks[2][64];
+static unsigned allocated, cancelled;
+static dotr_file_exact_complete_t done;
+static void *reader;
+static bool corrupt;
+/* The fixture sectors are plain; no lane-decoder scratch is expected. */
+void *malloc(size_t bytes) { (void)bytes; CHECK(0); return NULL; }
+void *aligned_alloc(size_t align, size_t bytes) {
+    CHECK(align==32 && bytes==64);
+    for(unsigned i=0; i<2; ++i)
+        if(!(allocated & (1u<<i))) {
+            allocated |= 1u<<i;
+            return blocks[i];
+        }
+    return NULL;
+}
+void *realloc(void *p, size_t bytes) {
+    CHECK((p==blocks[0] || p==blocks[1]) && bytes==32);
+    return p==blocks[0] ? p : NULL; /* Allocation survives a refused shrink. */
+}
+void __wrap_free(void *p) {
+    if(!p || p==recipe || p==&unit) return;
+    unsigned bit = p==blocks[0] ? 1 : p==blocks[1] ? 2 : 0;
+    CHECK(bit && (allocated&bit));
+    allocated &= ~bit;
+}
+void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) { CHECK(!mesh); }
+void dotr_vram_read_cancel(dotr_vram_read_t *r) { (void)r; CHECK(0); }
+int dotr_file_read_exact_sectors(const char *path,unsigned size,unsigned off,void *dst,
+        unsigned bytes,dotr_file_exact_complete_t cb,void *ctx,uint32_t *ticket) {
+    CHECK(!done && !strcmp(path,dotr_actor_asset_path) && size==dotr_actor_asset_bytes);
+    CHECK(bytes==2048 && (off==0 || off==2048));
+    memset(dst,0,bytes);
+    uint32_t *words=dst;
+    words[1]=3;
+    for(unsigned i=0; i<3; ++i) {
+        words[2+4*i]=i;
+        words[3+4*i]=i+1+off/2048;
+    }
+    done=cb; reader=ctx; *ticket=7;
+    return 0;
+}
+int dotr_file_cancel_exact(uint32_t ticket) {
+    CHECK(done && ticket==7);
+    ++cancelled;
+    return 0;
+}
+static int verify(const void *data,size_t bytes,const uint8_t digest[32]) {
+    return !corrupt && bytes==56 && ((const uint32_t *)data)[3]==digest[0];
+}
+static void complete(int rc) {
+    dotr_file_exact_complete_t cb=done;
+    done=NULL;
+    cb(reader,7,rc);
+}
+static void motion_test(void) {
+    field_actor_t *f=(void *)recipe;
+    dotr_actor_page_t *page=(void *)f->bytes;
+    for(unsigned trial=0; trial<2; ++trial) {
+        dotr_practice_actor_slot_t slot={.state=&unit,.board=true};
+        unit=(actor_state_t){.phase=READY,.field=f,.medium=1,.verify=verify};
+        unit.view.plan=&f->plan;
+        unit.view.resident=unit.resident;
+        for(unsigned i=0; i<2; ++i) {
+            f->plan.motion[i]=(dotr_actor_motion_extent_t){5+i,12,2};
+            unit.view.motion[i].frames=12;
+            page->extent[5+i]=(dotr_model_extent_t){.offset=i*2048,.logical_bytes=56,
+                .stored_bytes=2048,.sha256={1+i}};
+        }
+        CHECK(dotr_practice_actor_slot_motion(&slot,2,1)==-ESTALE);
+        CHECK(dotr_practice_actor_slot_motion(&slot,1,4)==-ENODATA && !allocated);
+        CHECK(dotr_practice_actor_slot_motion(&slot,1,1)==-EAGAIN && done);
+        complete(2048);
+        corrupt=trial!=0;
+        int rc=dotr_practice_actor_slot_motion(&slot,1,1);
+        if(corrupt) {
+            CHECK(rc==-EBADMSG && !unit.resident_mask && unit.phase==FAILED);
+            CHECK(!dotr_practice_actor_slot_close(&slot) && !allocated);
+            continue;
+        }
+        CHECK(rc==-EAGAIN && !dotr_practice_actor_slot_motion(&slot,1,1));
+        CHECK(unit.resident_mask==1 && !done && allocated==1);
+        unit.leases[0]=8;
+        CHECK(dotr_practice_actor_slot_motion(&slot,1,3)==-EAGAIN && done);
+        CHECK(dotr_practice_actor_slot_motion(&slot,1,2)==-EAGAIN && allocated==3);
+        complete(2048);
+        CHECK(dotr_practice_actor_slot_motion(&slot,1,3)==-EAGAIN);
+        CHECK(!dotr_practice_actor_slot_motion(&slot,1,3) && unit.resident_mask==3);
+        CHECK(unit.resident[0].bytes==32 && unit.resident[1].bytes==32);
+        static actor_state_t copy;
+        copy=(actor_state_t){.phase=READY,.field=f,.medium=2,.verify=verify};
+        copy.view.plan=&f->plan;
+        copy.view.resident=copy.resident;
+        copy.view.motion[0].frames=12;
+        dotr_practice_actor_slot_t peer={.state=&copy,.board=true};
+        CHECK(!borrow_clip(&copy,0,page->extent+5));
+        copy.medium=1;
+        dotr_model_extent_t changed=page->extent[5];
+        changed.sha256[1]++;
+        CHECK(!borrow_clip(&copy,0,&changed));
+        CHECK(dotr_practice_actor_slot_motion(&peer,1,1)==-EAGAIN && !done);
+        CHECK(!dotr_practice_actor_slot_motion(&peer,1,1));
+        CHECK(copy.resident[0].data==unit.resident[0].data);
+        CHECK(!dotr_practice_actor_slot_motion(&slot,1,2) && allocated==3 && !done);
+        CHECK(((const uint32_t *)copy.resident[0].data)[1]==(DOTR_ROTATION_PACKED|0x10003));
+        dotr_practice_actor_slot_trim(&peer,2);
+        CHECK(!dotr_practice_actor_slot_motion(&slot,1,2) && allocated==2 && !done);
+        CHECK(dotr_practice_actor_slot_motion(&slot,1,1)==-EAGAIN && allocated==1);
+        CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && cancelled==1 && allocated==1);
+        complete(-ECANCELED);
+        CHECK(dotr_practice_actor_slot_close(&slot)==-EAGAIN && allocated==1);
+        CHECK(!dotr_practice_actor_slot_release(&slot,8));
+        CHECK(!dotr_practice_actor_slot_close(&slot) && !allocated && !motion_owners);
+    }
+}
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t __real_pvr_mem_malloc(size_t bytes);
 pvr_ptr_t __wrap_pvr_mem_malloc(size_t bytes) {
@@ -138,6 +256,7 @@ static void actor(unsigned p, unsigned slot, unsigned profile, enum booking mode
 
 __attribute__((noinline)) void result(void) { __asm__ volatile(""); }
 int main(void) {
+    motion_test();
     pvr_mem_initialize((pvr_ptr_t)(PVR_RAM_INT_BASE+PVR_BANKS), 8*1024*1024-PVR_BANKS);
     for(unsigned j=0; j<sizeof(practice_profiles)/sizeof(*practice_profiles); ++j) {
         if(!practice_profiles[j].count) continue;

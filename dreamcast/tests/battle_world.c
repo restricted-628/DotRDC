@@ -484,7 +484,7 @@ static void check_arena_edges(void) {
     const pvr_chunk_cached_strip_t record={.vertex_count=10};
     const pvr_chunk_model_cache_t geometry={.strips=&record,.strip_count=1,
         .vertices=corner,.source_indices=order,.vertex_count=10};
-    const dotr_retained_field_mesh_t mesh={&geometry,10};
+    const dotr_retained_field_mesh_t mesh={&geometry,10,NULL};
     const dotr_field_mixed_t policy={.trim_display=true};
     dotr_model_vertex_t v[10]={0};
     bool show[10];

@@ -23,10 +23,14 @@ esac
     -ffp-contract=off -fno-strict-aliasing -ffunction-sections -fdata-sections "$gc" \
     -DSHZ_TLS_MODEL=SHZ_TLS_PTHREAD \
     -Idreamcast/graphics -Idreamcast/math -Idreamcast/storage -Iinclude -I"$headers" \
+    -I"$KOS_BASE/utils/pvr-chunk-cache-test/include" -I"$KOS_BASE/utils/pvr-chunk-render-test/include" \
     -I"$KOS_BASE/utils/pvr-deform-test/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
     -isystem "$KOS_BASE/addons/include" dreamcast/tests/actor_work.c \
     dreamcast/graphics/practice_actor_binding.c dreamcast/graphics/retained_model_draw.c \
     dreamcast/math/model_vertex.c dreamcast/math/model_point.c \
     dreamcast/math/model_palette.c dreamcast/math/model_strip.c \
+    "$KOS_BASE/kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c" \
+    "$KOS_BASE/kernel/arch/dreamcast/hardware/pvr/pvr_chunk_render.c" \
+    "$KOS_BASE/kernel/arch/dreamcast/hardware/pvr/pvr_chunk_cache.c" \
     "$@" -lm -o "$out/check"
 "$out/check" "$archive" ${pages:+"$pages"}

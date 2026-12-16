@@ -3,6 +3,7 @@
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
 #include "dreamcast/model_motion.h"
+#include "dreamcast/model_rotation_keys.h"
 
 #include <stdbool.h>
 
@@ -39,18 +40,26 @@ static motion_key_t load_key(const dotr_model_motion_track_t *track, uint32_t in
 {
     const unsigned char *keys = track->keys;
     motion_key_t key;
+    if(track->count & DOTR_ROTATION_PACKED) {
+        key.tick = dotr_rotation_key(keys, track->count, index, key.value.angle);
+        return key;
+    }
     __builtin_memcpy(&key, keys + index * sizeof(key), sizeof(key));
     return key;
 }
 
-static uint32_t left_key(const dotr_model_motion_track_t *track, motion_time_t time)
+static uint32_t left_key(const dotr_model_motion_track_t *track, motion_time_t time,
+                         uint32_t count)
 {
-    uint32_t low = 0, high = track->count;
+    uint32_t low = 0, high = count;
     while (low < high) {
         const uint32_t mid = low + (high - low) / 2;
         const unsigned char *keys = track->keys;
         uint32_t tick;
-        __builtin_memcpy(&tick, keys + mid * sizeof(motion_key_t), sizeof(tick));
+        if(track->count & DOTR_ROTATION_PACKED)
+            tick = dotr_rotation_tick(keys, track->count, mid);
+        else
+            __builtin_memcpy(&tick, keys + mid * sizeof(motion_key_t), sizeof(tick));
         const bool passed = time.pulse ? tick <= time.tick : tick_float(tick) <= time.time;
         if (passed)
             low = mid + 1;
@@ -65,9 +74,11 @@ static bool single_key(const dotr_model_motion_track_t *track, motion_time_t tim
 {
     /* The retail float and pulse functions both read key zero for a
      * channel with fewer than three keys, even for a two-key channel. */
-    const uint32_t index = track->count < 3 ? 0 : left_key(track, time);
+    const uint32_t count = track->count & DOTR_ROTATION_PACKED ?
+                           (uint16_t)track->count : track->count;
+    const uint32_t index = count < 3 ? 0 : left_key(track, time, count);
     *left = load_key(track, index);
-    if (track->count < 3 || index + 1 == track->count ||
+    if (count < 3 || index + 1 == count ||
         (time.pulse && left->tick == time.tick))
         return true;
     *right = load_key(track, index + 1);

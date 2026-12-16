@@ -81,7 +81,7 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     actor_admission_t *entry = malloc(sizeof(*entry));
     if(!entry)
         return board.failure = -ENOMEM;
-    *entry = (actor_admission_t){0};
+    *entry = (actor_admission_t){.assets.board = !dotr_campaign_leader_active()};
     const int result = dotr_practice_actor_slot_begin(&entry->assets, slot, kind, xax, physical,
                                                      board.medium, board.verify);
     if(result < 0) {
@@ -211,6 +211,28 @@ int dotr_practice_actor_game_service(uint32_t medium) {
     if(dotr_campaign_leader_active())
         return advance(medium, 1, DOTR_PRACTICE_LEADER_COUNT, false);
     return advance(medium, DOTR_PRACTICE_LEADER_COUNT, DOTR_PRACTICE_ACTOR_COUNT, false);
+}
+
+int dotr_practice_actor_game_motion(uint32_t medium, bool trails) {
+    if(board.failure) return board.failure;
+    if(board.closing || !medium || board.medium != medium || dotr_campaign_leader_active())
+        return -ESTALE;
+    unsigned masks[DOTR_PRACTICE_ACTOR_COUNT] = {0};
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i) {
+        if(!(board.ready & (1u << i))) continue;
+        masks[i] = dotr_szmodel_actor_clips(dotr_practice_actor_slots[i], trails);
+        if(!masks[i]) return board.failure = -ESTALE;
+    }
+    /* Avoid paying for the previous lineup's blends while the first
+     * incoming member still needs its full decode allocation. */
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
+        if(masks[i]) dotr_practice_actor_slot_trim(&board.active[i]->assets, masks[i]);
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i) {
+        if(!masks[i]) continue;
+        int rc = dotr_practice_actor_slot_motion(&board.active[i]->assets, medium, masks[i]);
+        if(rc) return rc == -EAGAIN ? rc : (board.failure = rc);
+    }
+    return 0;
 }
 
 dotr_practice_actor_slot_t *dotr_practice_actor_game_draw_slot(int slot) {

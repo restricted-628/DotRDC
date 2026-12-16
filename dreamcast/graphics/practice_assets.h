@@ -24,6 +24,7 @@ typedef struct {
     unsigned slot, node_count;
     float translation_factor;
     dotr_practice_motion_asset_t motion[8];
+    const dotr_practice_span_t *resident;
     pvr_chunk_texture_table_view_t textures;
 } dotr_practice_model_asset_t;
 

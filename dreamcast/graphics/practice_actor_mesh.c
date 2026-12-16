@@ -1,4 +1,5 @@
 #include "practice_actor_mesh.h"
+#include "actor_geometry.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -83,7 +84,8 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
         mesh->pivot[i] = skeleton[1].translation[i] / factor;
 
     mesh->asset = (dotr_practice_model_asset_t){
-        .geometry = &mesh->geometry, .skin = spans[DOTR_ACTOR_SKIN], .materials = spans[DOTR_ACTOR_MATERIAL],
+        .geometry = &mesh->geometry, .resident = view->resident,
+        .skin = spans[DOTR_ACTOR_SKIN], .materials = spans[DOTR_ACTOR_MATERIAL],
         .skeleton = skeleton, .root = mesh->packed.spheres, .slot = view->slot, .node_count = nodes,
         .translation_factor = factor, .textures = view->textures,
     };
@@ -207,6 +209,27 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
     return 0;
 }
 
+/* All material headers and per-phase choices have been frozen. Publish the
+ * same reduced topology to every draw variant before retiring the SDK cache. */
+static int pack_board(dotr_practice_actor_mesh_t *mesh) {
+    dotr_actor_geometry_t *geometry;
+    int rc = dotr_field_pack_actor(&geometry, &mesh->geometry.cache);
+    if(rc) return rc;
+    mesh->draw.mesh.cache = NULL;
+    mesh->draw.mesh.actor = geometry;
+    mesh->asset.geometry = NULL;
+    if(mesh->alternate) {
+        mesh->alternate->draw.mesh = mesh->draw.mesh;
+        mesh->alternate->asset.geometry = NULL;
+    }
+    for(unsigned i = 1; i < mesh->phase_count; ++i)
+        mesh->phases[i-1].draw.mesh = mesh->draw.mesh;
+    free(mesh->geometry_storage);
+    mesh->geometry_storage = geometry;
+    mesh->geometry = (pvr_chunk_cache_draw_t){0};
+    return 0;
+}
+
 int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
                                   const dotr_practice_actor_view_t *view,
                                   const pvr_poly_cxt_t *base) {
@@ -220,6 +243,8 @@ int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
     int result = prepare_actor_geometry(mesh, view, base);
     if(!result)
         result = prepare_phases(mesh, view);
+    if(!result && view->resident)
+        result = pack_board(mesh);
     if(result < 0) {
         dotr_practice_actor_mesh_close(mesh);
         return result;

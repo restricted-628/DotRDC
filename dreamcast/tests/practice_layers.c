@@ -1,6 +1,12 @@
 /* Actual retained strip and card writers; intercept only KOS header compilation. */
 #include "../graphics/retained_field.c"
 #include "../graphics/duel_card_draw_pvr.c"
+#include <stdlib.h>
+static _Alignas(32) uint8_t scratch[256];
+static void *fixture_alloc(size_t bytes) { return bytes <= sizeof(scratch) ? scratch : NULL; }
+#define malloc fixture_alloc
+#include "actor_geometry.h"
+#undef malloc
 
 volatile unsigned checks, errors;
 #define CHECK(test) do { ++checks; if(!(test)) ++errors; } while(0)
@@ -17,8 +23,48 @@ void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *ctx) {
     h->m1.depth_cmp = ctx->depth.comparison;
     h->m1.depth_write_dis = ctx->depth.write == PVR_DEPTHWRITE_DISABLE;
 }
+static void compare_actor(void) {
+    pvr_chunk_cached_strip_t strips[2] = {
+        {.first_vertex=0,.vertex_count=5}, {.first_vertex=5,.vertex_count=3}
+    };
+    strips[1].state.diffuse_argb = 0x75000000;
+    const uint16_t indices[] = {0,1,2,3,4, 2,4,1};
+    pvr_vertex_t base[8] = {0};
+    const pvr_chunk_model_cache_t cache = {.strips=strips,.strip_count=2,.vertex_count=8,
+                                            .source_indices=indices,.vertices=base};
+    pvr_poly_hdr_t headers[2] = {0};
+    headers[1].m0.list_type = PVR_LIST_TR_POLY;
+    const pvr_poly_hdr_t *materials[2] = {headers,headers+1};
+    const bool visible[5] = {false,true,true,true,true};
+    dotr_model_vertex_t projected[5] = {0};
+    for(unsigned i=0; i<5; ++i) projected[i].q = i*.125f;
+    const dotr_field_mixed_t fx = {.sheets={{1,2,.25f,.5f,.5f}}};
+    for(unsigned varying=0; varying<2; ++varying) {
+        for(unsigned i=0; i<8; ++i)
+            base[i]=(pvr_vertex_t){.u=i*.125f,.v=i*.25f,.oargb=0x112233u+i*varying};
+        dotr_actor_geometry_t *actor=NULL;
+        CHECK(!dotr_field_pack_actor(&actor,&cache));
+        if(!actor) return;
+        CHECK(!!actor->offsets == varying);
+        const dotr_retained_field_mesh_t meshes[] = {{&cache,5,NULL},{NULL,5,actor}};
+        _Alignas(32) uint8_t bytes[2][3][192] = {0};
+        for(unsigned i=0; i<2; ++i) {
+            dotr_field_packet_buffer_t dst[3];
+            for(unsigned j=0; j<3; ++j)
+                dst[j]=(dotr_field_packet_buffer_t){bytes[i][j],192,0};
+            CHECK(!dotr_retained_field_emit_mixed(meshes+i,projected,visible,materials,
+                                                   16,&fx,dst,dst+1,dst+2));
+            CHECK(dst[0].bytes==192 && !dst[1].bytes && dst[2].bytes==128);
+        }
+        CHECK(!memcmp(bytes[0],bytes[1],sizeof(bytes[0])));
+        strips[1].vertex_count=4;
+        CHECK(dotr_field_pack_actor(&actor,&cache)==-EBADMSG);
+        strips[1].vertex_count=3;
+    }
+}
 __attribute__((noinline)) void layers_done(void) { __asm__ volatile(""); }
 int main(void) {
+    compare_actor();
     for(unsigned i = 0; i < 256; ++i) {
         unsigned c = i >= 128 ? 255 : 2 * i;
         CHECK(stage_modulate(0x7f0080ffu | i << 16) == (0x7f00ffffu | c << 16));
@@ -30,7 +76,7 @@ int main(void) {
     const pvr_vertex_t v[3] = {0};
     const pvr_chunk_model_cache_t cache = {.strips=&strip, .strip_count=1, .vertex_count=3,
                                           .source_indices=indices, .vertices=v};
-    const dotr_retained_field_mesh_t mesh = {&cache,1};
+    const dotr_retained_field_mesh_t mesh = {&cache,1,NULL};
     const dotr_model_vertex_t p = {.rgba={101,101,101,128}, .fog=240, .q=0.25f};
     pvr_poly_hdr_t h = {0};
     const pvr_poly_hdr_t *material = &h;

@@ -22,6 +22,55 @@ a frame-time measurement. The SDK's scene controls are independent options.
   opening cap 1,048,608 B). Actual packet bytes vary. It does not remove
   the current scratch area or the need to copy a replayable frame.
 
+## Practice main RAM
+
+Board actors share packed strips across material variants. Keep the original
+float UVs, vertex indices and colors; release the SDK bind cache after packing.
+Keep all motion descriptors but only the keys sampled by the active pose,
+blend or trails. Drop stale keys across the board before admitting cold
+clips. Cold reads must finish before capture, without ticking gameplay
+again. Replay uses copied packets and still holds its surface leases.
+
+After decode, store ticks and offsets from each axis minimum as halfwords
+where exact; constant axes need only the minimum. Retain raw tracks for
+larger ranges. No disc changes. Matching actors on the same medium can
+borrow verified immutable keys until the last slot drops the clip. Their
+pose clocks, blend weights and sampled transforms remain independent.
+
+| Twelve actors in the texture stress fixture | Previous bytes | New bytes at clip 0 |
+| --- | ---: | ---: |
+| Geometry | 6,602,112 | 869,504 |
+| Motion allocations | 4,258,272 | 241,408 |
+| Other body and page data | 1,063,616 | 1,063,616 |
+| Total | 11,924,000 | 2,174,528 |
+
+Run `DOTR_ACTOR_RAM=1 sh dreamcast/tests/check_actor_work.sh <recipes> <MONSTER.AFS> <ACTORS.BIN>`
+to compare packed data with the SDK cache. The sweep covered 685 recipes,
+520,556 strips and 4,017,098 corners. All 11,852,608 keys across 3,482 clips
+matched, including 10,734,283 packed rotations. Thirteen clips have a
+different track-group count from the model's node count. Packing preserves
+these counts; this does not establish that the pose binder accepts them.
+The twelve sampled physical IDs are
+676, 182, 679, 677, 168, 671, 184, 202, 629, 644, 47 and 52. Their largest
+single clips bring the actor subtotal to 3,095,200 B; their two largest
+to 3,797,024 B. This fixture maximizes texture cost, not main RAM.
+
+Reusing the prior 8,940,116 B non-actor estimate plus up to 1 MiB of replay:
+
+| Retained board data, MiB | Clip 0 | Largest clip | Two largest | Every clip |
+| --- | ---: | ---: | ---: | ---: |
+| Texture stress fixture | 10.60–11.60 | 11.48–12.48 | 12.15–13.15 | 12.77–13.77 |
+| Twelve distinct IDs ranked separately by RAM cost | 11.29–12.29 | 12.30–13.30 | 13.09–14.09 | 14.11–15.11 |
+
+The two-clip RAM stress set is 677, 671, 682, 382, 644, 517, 307, 678, 679,
+2, 80 and 155. Before rotation packing the largest two-clip set required
+15.55–16.55 MiB. Round retained blocks up to 32 bytes, assume successful
+shrinks and charge full decode allocations for unchanged members. The
+every-clip column is a stress control, not an observed trail combination.
+These are retained subtotals, not peaks. Temporary bind caches, cold decode
+buffers, replacements, metadata, allocator costs and runtime services still
+need live heap measurements before claiming a 16 MiB fit.
+
 ## Practice VRAM budget
 
 | Allocation | Bytes | Basis |

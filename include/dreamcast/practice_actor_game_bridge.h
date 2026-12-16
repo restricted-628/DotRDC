@@ -18,6 +18,8 @@ bool dotr_practice_actor_game_owns(int slot);
 bool dotr_practice_actor_game_loading(int slot);
 int dotr_practice_actor_game_status(int slot);
 int dotr_practice_actor_game_release(int slot);
+/* Read-only preflight, before drawing or advancing saved battle trails. */
+unsigned dotr_szmodel_actor_clips(int slot, bool trails);
 
 /* Publish native bounds, animation and game readiness without binding an
  * RH0 pointer. The actor owner owns the verification and lease. */
