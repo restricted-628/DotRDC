@@ -53,3 +53,16 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# First-port build outputs, local dependencies and game inputs
+/work/
+/sources/
+/extracted/
+/exports/
+/dreamcast/build/
+__pycache__/
+*.pyc
+.DS_Store
+*.cdi
+*.gdi
+*.iso

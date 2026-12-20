@@ -1,0 +1,14 @@
+CC ?= cc
+CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -Werror -O2
+
+.PHONY: test clean
+
+test: build/test_app_state
+	./build/test_app_state
+
+build/test_app_state: src/app_state.c tests/test_app_state.c include/dotr/app_state.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -Iinclude src/app_state.c tests/test_app_state.c -o $@
+
+clean:
+	rm -rf build
