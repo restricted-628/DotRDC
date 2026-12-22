@@ -1,0 +1,28 @@
+# Files tools/cc.sh compiles with an EE GCC instead of the game's Metrowerks: Sony's SDK 2.4
+# libraries (libkernl, libpad, libmc, libcdvd, libgraph, libdma, libipu, libsdr). They sit in
+# one run of GCC-style code (dk.json gcc_ranges). One file per line from the project root:
+# path, ee-gcc version, -G value, compiler flags. Change a line only together with a
+# `make check` that stays OK.
+src/sdk/kernel_syscalls_3.c 2.9-991111 0 -O2
+src/sdk/kernel_glue.c 2.9-991111 0 -O2
+src/sdk/kernel_sif.c 2.9-991111 0 -O2
+src/sdk/sif_fileio.c 2.9-991111 0 -O2
+src/sdk/libgraph.c 2.9-991111 0 -O2
+src/sdk/libdev.c 2.9-991111 0 -O2
+src/sdk/libvu0_1.c 2.9-991111 0 -O2
+src/sdk/libvu0_2.c 2.9-991111-01 0 -O2
+src/sdk/libmpeg_1.c 2.9-991111 0 -O2
+src/sdk/libmpeg_2.c 2.9-991111 0 -O2
+src/sdk/libcdvd_1.c 2.9-991111 0 -O2
+src/sdk/libcdvd_2.c 2.9-991111 0 -O2
+src/sdk/libmc.c 2.9-991111 0 -O2
+src/sdk/newlib_1.c 2.96 0 -O2
+src/sdk/newlib_findenv_r.c 2.96 0 -O2
+src/sdk/newlib_2.c 2.96 0 -O2
+src/sdk/newlib_3.c 2.96 0 -O2
+src/sdk/newlib_4.c 2.96 0 -O2
+src/sdk/newlib_5.c 2.96 0 -O2
+src/sdk/newlib_6.c 2.96 0 -O2
+src/sdk/newlib_7.c 2.96 0 -O2
+src/sdk/newlib_8.c 2.96 0 -O2
+src/sdk/lgcc.c 2.96 0 -O2

@@ -1,0 +1,204 @@
+#include <sh4zam/shz_scalar.h>
+#include "model_vertex.h"
+#include "model_transform.h"
+#include "model_fog.h"
+
+void dotr_model_prepare_directional(float out[3][3], const float world_to_view[4][4],
+                                    const float world_directions[3][3], const float light_rgb[3][3])
+{
+    if (!world_directions) {
+        __builtin_memset(out, 0, sizeof(float[3][3]));
+        return;
+    }
+
+    shz_vec3_t view[3], rgb[3];
+    const shz_vec3_t x = shz_vec3_init(world_to_view[0][0], world_to_view[0][1], world_to_view[0][2]);
+    const shz_vec3_t y = shz_vec3_init(world_to_view[1][0], world_to_view[1][1], world_to_view[1][2]);
+    const shz_vec3_t z = shz_vec3_init(world_to_view[2][0], world_to_view[2][1], world_to_view[2][2]);
+    for (int i = 0; i < 3; ++i) {
+        const float *world = world_directions[i];
+        const float *color = light_rgb[i];
+        view[i] = shz_vec3_add(shz_vec3_add(shz_vec3_scale(x, world[0]), shz_vec3_scale(y, world[1])),
+                               shz_vec3_scale(z, world[2]));
+        rgb[i] = shz_vec3_init(color[0], color[1], color[2]);
+    }
+    const float row[3][3] = {{view[0].x, view[1].x, view[2].x},
+                             {view[0].y, view[1].y, view[2].y},
+                             {view[0].z, view[1].z, view[2].z}};
+    for (int col = 0; col < 3; ++col) {
+        shz_vec3_t color = shz_vec3_add(shz_vec3_scale(rgb[0], row[col][0]),
+                                        shz_vec3_scale(rgb[1], row[col][1]));
+        color = shz_vec3_add(color, shz_vec3_scale(rgb[2], row[col][2]));
+        out[col][0] = color.x;
+        out[col][1] = color.y;
+        out[col][2] = color.z;
+    }
+}
+
+static uint8_t material_channel(float direct, const dotr_model_material_t *m, size_t ch)
+{
+    float lit = shz_fmaxf(direct, 0.0f) * m->diffuse[ch] + m->ambient[ch];
+    return (uint8_t)shz_fmaxf(0.0f, shz_fminf(lit, shz_fminf(255.0f, m->ceiling[ch])));
+}
+
+/* Specialize the homogeneous path at the call site, without changing
+ * the arithmetic shared with weighted and non-surface draws. */
+static inline __attribute__((always_inline)) bool finish_position(const dotr_model_nonpoint_t *method,
+                                 shz_vec4_t position, dotr_model_vertex_t *vertex, bool homogeneous)
+{
+    shz_vec4_t projected = position;
+    float depth = position.w;
+    if (method->clipped) {
+        projected = project(method->view_to_screen, position);
+        const float view[3] = {position.x, position.y, position.z};
+        if (!homogeneous && dotr_model_clip_reject(&method->clip, view, projected.w))
+            return false;
+        depth = position.z;
+    }
+    if (!homogeneous && !(projected.w > 0.0f))
+        return false;
+
+    float world_y = 0.0f;
+    dotr_model_fog_t fog = method->fog;
+    if (method->height_fog) {
+        const float *row = method->screen_to_world_y;
+        world_y = ((row[0] * projected.x + row[1] * projected.y) +
+                   row[2] * projected.z) + row[3] * projected.w;
+    } else {
+        fog.height_offset = fog.height_slope = 0.0f;
+    }
+    float q = homogeneous ? 1.0f : 1.0f / projected.w;
+    vertex->screen[0] = projected.x * q;
+    vertex->screen[1] = projected.y * q;
+    vertex->screen[2] = homogeneous ? projected.w : projected.z * q;
+    vertex->q = q;
+    vertex->fog = dotr_model_fog_inline(&fog, depth, world_y);
+    return true;
+}
+
+static inline __attribute__((always_inline)) void shade_vertex(dotr_model_vertex_t *vertex,
+                                 shz_vec3_t light, const dotr_model_material_t *material)
+{
+    vertex->rgba[0] = material_channel(light.x, material, 0);
+    vertex->rgba[1] = material_channel(light.y, material, 1);
+    vertex->rgba[2] = material_channel(light.z, material, 2);
+    vertex->rgba[3] = (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha));
+}
+
+static inline __attribute__((always_inline)) bool finish_vertex(const dotr_model_nonpoint_t *method,
+                                 shz_vec4_t position, shz_vec3_t light,
+                                 const dotr_model_material_t *material, dotr_model_vertex_t *vertex,
+                                 bool homogeneous)
+{
+    if(!finish_position(method, position, vertex, homogeneous))
+        return false;
+    shade_vertex(vertex, light, material);
+    return true;
+}
+
+bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
+                                const dotr_model_joint_t *joints, size_t joint_count,
+                                const dotr_model_influence_t *influences, size_t count,
+                                bool weighted, const dotr_model_material_t *material,
+                                dotr_model_vertex_t *vertex)
+{
+    if (count == 0 || (!weighted && count != 1))
+        return false;
+
+    shz_vec4_t position = shz_vec4_fill(0.0f);
+    shz_vec3_t light = shz_vec3_fill(0.0f);
+    for (size_t i = 0; i < count; ++i) {
+        const dotr_model_influence_t *input = &influences[i];
+        if (input->joint >= joint_count)
+            return false;
+        const dotr_model_joint_t *joint = &joints[input->joint];
+        shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+        shz_vec4_t transformed = skin_position(joint->position, point, method->joint_in_xmtrx);
+        shz_vec3_t lit = direct_rgb(joint->normal_rgb, input->normal);
+        if (weighted) {
+            float w = input->weight * (1.0f / 4096.0f);
+            position = shz_vec4_add(position, shz_vec4_scale(transformed, w));
+            light = shz_vec3_add(light, shz_vec3_scale(lit, w));
+        } else {
+            position = transformed;
+            light = lit;
+        }
+    }
+
+    return finish_vertex(method, position, light, material, vertex, method->homogeneous);
+}
+
+void dotr_model_rigid_span(const dotr_model_nonpoint_t *method,
+                           const dotr_model_joint_t *joint,
+                           const dotr_model_rigid_row_t *rows, size_t count,
+                           const dotr_model_material_t *materials,
+                           dotr_model_vertex_t *vertices, bool *accepted)
+{
+    for(size_t i = 0; i < count; ++i) {
+        const dotr_model_influence_t *input = &rows[i].influence;
+        const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+        const shz_vec4_t position = skin_position(joint->position, point, i != 0 || method->joint_in_xmtrx);
+        const shz_vec3_t light = direct_rgb(joint->normal_rgb, input->normal);
+        accepted[i] = finish_vertex(method, position, light, &materials[rows[i].material], vertices + i, false);
+    }
+}
+
+bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
+                              const dotr_model_joint_t *joint,
+                              const dotr_model_rigid_row_t *rows, size_t count,
+                              const dotr_model_material_t *materials,
+                              dotr_model_vertex_t *vertices, bool scene_saves_xmtrx,
+                              const dotr_surface_planes_t *planes, unsigned char *codes,
+                              dotr_surface_summary_t *summary, const uint8_t *shade_back)
+{
+    unsigned any = 0, common = 63;
+    bool finite = true;
+#if SHZ_BACKEND == SHZ_SH4
+    shz_mat4x4_t saved;
+    if(count > 1) {
+        if(!scene_saves_xmtrx)
+            shz_xmtrx_store_4x4(&saved);
+        shz_xmtrx_load_4x4((const void *)joint->position);
+    }
+#else
+    (void)scene_saves_xmtrx;
+#endif
+    for(size_t i = 0; i < count; ++i) {
+        const dotr_model_influence_t *input = &rows[i].influence;
+        const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+        /* Keep the same FIPR/FTRV split as the general skin loop. */
+        const shz_vec4_t position = skin_position(joint->position, point, i != 0);
+        finish_position(method, position, vertices + i, true);
+        /* Only RGBA is position-independent. Never reuse depth, fog or
+         * clip codes, and never read color from another model or frame. */
+        const unsigned back = shade_back ? shade_back[i] : 0;
+        if(back) {
+            /* Both colors are aligned inside the vertex, even though the
+             * array element type alone would allow byte alignment. */
+            _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0, "aligned color");
+            __builtin_memcpy(__builtin_assume_aligned(vertices[i].rgba, 4),
+                             __builtin_assume_aligned(vertices[i-back].rgba, 4), 4);
+        } else
+            shade_vertex(vertices + i, direct_rgb(joint->normal_rgb, input->normal),
+                         &materials[rows[i].material]);
+        if(planes) {
+            const float *p = vertices[i].screen;
+            if(!shz_isfinitef(p[0]) || !shz_isfinitef(p[1]) || !shz_isfinitef(p[2])) {
+                finite = false;
+                break;
+            }
+            unsigned code = dotr_surface_code(p, planes, true);
+            codes[i] = code;
+            any |= code;
+            common &= code;
+            vertices[i].q = 0;
+        }
+    }
+    if(planes && finite)
+        *summary = (dotr_surface_summary_t){any, common, true};
+#if SHZ_BACKEND == SHZ_SH4
+    if(count > 1 && !scene_saves_xmtrx)
+        shz_xmtrx_load_4x4(&saved);
+#endif
+    return finite;
+}

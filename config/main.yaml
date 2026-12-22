@@ -1,0 +1,195 @@
+name: dotr (SLUS_205.15)
+sha1: bee9fc13d12ab2818822d905d820320fc6427f23
+options:
+  basename: main
+  target_path: assets/SLUS_205.15
+  base_path: ..
+  platform: ps2
+  compiler: EEGCC
+
+  asm_path: asm
+  src_path: src
+  build_path: build
+  ld_script_path: linker/main.ld
+
+  migrate_rodata_to_functions: False
+  find_file_boundaries: True
+  # Without this, re-splitting next to an existing src/main.c skips some functions.
+  disassemble_all: True
+
+  o_as_suffix: False
+  use_legacy_include_asm: False
+
+  asm_function_macro: glabel
+  asm_jtbl_label_macro: jlabel
+  asm_data_macro: dlabel
+  generate_asm_macros_files: True
+
+  section_order: [".text", ".data", ".rodata", ".sdata", ".sbss", ".bss"]
+
+  symbol_addrs_path:
+    - config/symbol_addrs.txt
+  undefined_funcs_auto_path: linker/undefined_funcs_auto.txt
+  undefined_syms_auto_path: linker/undefined_syms_auto.txt
+
+  subalign: 4
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+  ld_bss_is_noload: True
+
+segments:
+  - name: elf_header
+    type: bin
+    start: 0x0
+
+  - name: main
+    type: code
+    start: 0x6900
+    vram: 0x00100000
+    align: 4
+    subalign: 4
+    bss_size: 0x41400
+    subsegments:
+      - [0x6900, c, core/crt0]
+      - [0x69D0, c, core/main]
+      - [0x7400, c, effect_lib/g]
+      - [0x7F00, c, effect_lib/shfx]
+      - [0x9B60, c, effect_lib/lk]
+      - [0xC600, c, effect_lib/objlib]
+      - [0x10390, c, sound/sd]
+      - [0x11080, c, sound/sd_stream]
+      - [0x11FC0, c, sound/sd_queue]
+      - [0x12BC0, c, sound/sdfs]
+      - [0x13100, c, sound/sdrpc]
+      - [0x13240, c, ai/weevil]
+      - [0x179D0, c, ai/seto]
+      - [0x1E760, c, ai/rex]
+      - [0x22F00, c, ai/keith]
+      - [0x28100, c, ai/ishtar]
+      - [0x2D580, c, ai/necromancer]
+      - [0x32470, c, ai/darkness_ruler]
+      - [0x37960, c, ai/labyrinth_ruler]
+      - [0x3BB30, c, ai/pegasus]
+      - [0x40190, c, ai/richard]
+      - [0x445A0, c, ai/tea]
+      - [0x48DB0, c, ai/tristan]
+      - [0x4D260, c, ai/mai]
+      - [0x52200, c, ai/mako]
+      - [0x56640, c, ai/joey]
+      - [0x5AB20, c, ai/jasper_dice]
+      - [0x5F580, c, ai/bakura]
+      - [0x63C50, c, ai/yugi]
+      - [0x69A30, c, ai/manawyddan]
+      - [0x6E1B0, c, ai/manawyddan2]
+      - [0x71CC0, c, ai/default]
+      - [0x791A0, c, tutorial/lessons_1_2]
+      - [0x7C4A0, c, tutorial/lessons_3_5]
+      - [0x81C40, c, sdk/kernel_syscalls_1]
+      - [0x82090, c, sdk/kernel_syscalls_2]
+      - [0x823B0, c, sdk/kernel_syscalls_3]
+      - [0x828D0, c, sdk/kernel_glue]
+      - [0x839C0, c, sdk/kernel_sif]
+      - [0x85B88, c, sdk/sif_fileio]
+      - [0x89AA0, c, sdk/libgraph]
+      - [0x8AF50, c, sdk/libdev]
+      - [0x8D678, c, sdk/libvu0_1]
+      - [0x8E4E8, c, sdk/libvu0_2]
+      - [0x90C18, textbin, blob_func_0018A318]
+      - [0x90C78, c, sdk/libmpeg_1]
+      - [0x943A8, c, sdk/libmpeg_2]
+      - [0x95F48, c, sdk/libcdvd_1]
+      - [0x98550, c, sdk/libcdvd_2]
+      - [0x9A618, c, sdk/libmc]
+      - [0x9B970, c, sdk/newlib_1]
+      - [0x9DE70, c, sdk/newlib_findenv_r]
+      - [0x9DFB8, c, sdk/newlib_2]
+      - [0xA1778, c, sdk/newlib_3]
+      - [0xA2DC8, c, sdk/newlib_4]
+      - [0xA3D30, c, sdk/newlib_5]
+      - [0xA4570, c, sdk/newlib_6]
+      - [0xA46E8, c, sdk/newlib_7]
+      - [0xA5FE8, c, sdk/newlib_8]
+      - [0xA6F60, c, sdk/lgcc]
+      - [0xAD580, c, game/szgame]
+      - [0xB4260, c, duel/szduel_main]
+      - [0xB58C0, c, duel/szduel_window]
+      - [0xBEE20, c, duel/szduel_builddeck]
+      - [0xC8AA0, c, duel/szduel_trade]
+      - [0xCC670, c, duel/szduel_customduel]
+      - [0xD1FB0, c, duel/szduel_act]
+      - [0xDE610, c, duel/szduel_cards]
+      - [0xE3590, c, duel/szduel_board]
+      - [0xE4920, c, duel/szduel_state]
+      - [0xE5E40, c, duel/szduel_unit]
+      - [0xE8B20, c, duel/szduel_map]
+      - [0xEA150, c, duel/szduel_ui]
+      - [0xEAE70, c, battle/szbattle]
+      - [0xEE0E0, c, battle/szevent]
+      - [0xEE360, c, battle/szmodel]
+      - [0xFA000, c, battle/szeffect]
+      - [0xFDDC0, c, game/szview]
+      - [0x101E00, c, game/szview_look]
+      - [0x103520, c, game/szfade]
+      - [0x103BB0, c, game/szmsg]
+      - [0x105480, c, system/szfile]
+      - [0x1070D0, c, system/sztext]
+      - [0x109AF0, c, system/szpad]
+      - [0x10A5D0, c, system/szdebug]
+      - [0x10BD40, c, render/ex3d]
+      - [0x10C770, c, render/ex3d_clip]
+      - [0x10DC60, c, render/exprim]
+      - [0x10F640, c, render/rhvu1mac]
+      - [0x10FE10, c, render/rhbase]
+      - [0x111C00, c, render/rhmem]
+      - [0x111D80, c, render/rhmath]
+      - [0x112370, c, render/rhgeom]
+      - [0x1142F0, c, render/rhgeomex]
+      - [0x1146B0, c, render/rhview]
+      - [0x115B50, c, render/rhtext]
+      - [0x115C70, c, render/rhmodel]
+      - [0x1198D0, c, render/rhmodelcpu]
+      - [0x11A990, c, render/njareloc]
+      - [0x11AB90, c, system/szdata]
+      - [0x11DCD0, c, system/rhmemcard]
+      - [0x11DD10, c, sound/szsound]
+      - [0x11E400, c, system/szmem]
+      - [0x11E4D0, c, campaign/taku_ui]
+      - [0x122E10, c, campaign/tkcamp]
+      - [0x12CF00, c, campaign/taku_camp]
+      - [0x139FF0, c, campaign/taku_camp_cinema]
+      - [0x13BDA0, c, campaign/taku_camp_act]
+      - [0x142CF0, c, campaign/tkmc]
+      - [0x147B00, c, system/szcolor]
+      - [0x148390, c, movie/readbuf]
+      - [0x148520, c, movie/disp]
+      - [0x148D70, c, movie/main]
+      - [0x149610, c, movie/callbacks]
+      - [0x149960, c, movie/audiodec]
+      - [0x14A390, c, movie/strfile]
+      - [0x14A7E0, c, movie/vibuf]
+      - [0x14B8B0, c, movie/videodec]
+      - [0x14C070, c, movie/vobuf]
+      - [0x14C280, c, game/shanime]
+      - [0x14C4E0, c, game/shface]
+      - [0x14CDF0, c, rules/ta_battle]
+      - [0x14F730, c, rules/ta_enchant]
+      - [0x14FF80, c, rules/ta_finishmove]
+      - [0x151C10, c, rules/ta_util]
+      - [0x158D40, c, rules/ta_effects_1]
+      - [0x162200, c, rules/ta_effects_2]
+      - [0x16BD40, c, rules/ta_effects_3]
+      - [0x178590, c, rules/ta_leader]
+      - [0x178DF0, c, rules/ta_endphase]
+      - [0x17C600, c, ai/talogic]
+      - [0x185140, c, rules/ta_misc]
+      - [0x185CE0, c, tutorial/tatuto]
+      - [0x186960, c, game/shslot]
+      - [0x18D210, c, core/mw_cpp_rts]
+      - [0x18D264, data, data]
+  - name: elf_tail
+    type: bin
+    start: 0x216800
+
+  - [0x21EBD8]

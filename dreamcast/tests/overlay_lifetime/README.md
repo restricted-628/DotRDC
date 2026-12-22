@@ -1,0 +1,35 @@
+# DotRDC overlay callback ownership
+
+C035 is the first verified effect in this trace that writes a module-local function address into game work and calls it after the initializer has returned. The C400/C401 pilot pair returns between frame updates. The pair keeps state and texture references in its group-0 per-effect work. C400 separately reads a flag from the shared campaign work. The manager also keeps a separate callable address in `loaded_play`.
+
+## Native call paths
+
+- `SzEffect_EntryCallback` selects a typed entry, calls the initializer with the effect work area and mode, then records the active slot and completion callback. `Main_Draw` calls `SzEffect_Draw(0/1/2)` in order. Each draw pass selects the entry again, calls it with a negative mode, then processes its result. Frame flip and VSync wait follow `Main_Draw`. [Effect init](../../../src/battle/szeffect.c#L871), [draw dispatch](../../../src/battle/szeffect.c#L659), [completion](../../../src/battle/szeffect.c#L762), [frame loop](../../../src/core/main.c#L172), [draw passes](../../../src/core/main.c#L316).
+- The Dreamcast generator emits typed `dotr_play_*` bridges. Its catalogue validates the named MWo3 header and selects a currently resident symbol. `select_play` caches the address by group and card. A failed selection preserves the old key. The callback bounds in the module inventory are header metadata. C035, C400 and C401 all have empty callback ranges there. [Bridge generator](../../effect_entries.py#L55), [catalogue generator](../../effect_catalog.py#L25), [manager cache](../../../src/battle/szeffect.c#L27), [inventory](../../../config/modules.tsv#L698).
+- C400 and C401 initialize, return, and draw on subsequent calls. Their traced paths do not save a module-local callable in that per-effect work. The texture request returns a texture entry value. The Dreamcast point-light path copies C401's 48-byte payload to view-owned storage. The pilot partial links expose rendering and game-state imports and no direct thread or fiber import. The trace gives no evidence of an in-call yield for this pair. [C400](../../../src/mod/c400.c#L93), [C400 campaign flag](../../../src/mod/c400.c#L122), [C401](../../../src/mod/c401.c#L133), [texture request](../../../src/system/sztext.c#L1122), [point-light copy](../../../src/game/szview.c#L1077).
+- C035 initializes group-0 effect work, writes its native `step`, and returns zero. The next applicable draw calls `step` and can also call function fields in active subslots. Additional setup saves local callbacks and their arguments in the same work area. The work area belongs to the effect slot, which can remain active across many returns. [C035 init and draw](../../../src/mod/c035.c#L631), [subslot callbacks](../../../src/mod/c035.c#L766), [work selection](../../../src/battle/szeffect.c#L23).
+
+## Ownership at the application boundary
+
+| Boundary | Owner and retirement |
+| --- | --- |
+| C400/C401 entry selection | Keep the validated logical image identity in the resident cache. Resolve the typed entry under a fresh acquired view for each init or draw. Keep the token live through the resident wrapper's return from that call. Keep existing group/card, failed-selection and per-effect work behavior when replacing the raw cache. |
+| C035 persistent work and its subslots | Acquire before init can publish a code address. Keep one stable resident token for the effect while its step and serialized subslot callbacks remain reachable. An independently scheduled callback needs its own owner. Retain the effect work and any borrowed arguments through the last invocation. Replacement and unload must return `EBUSY` even between draws. |
+| Callback admission and reuse | Pass logical tickets for delayed calls. Validate slot identity, image generation, effect epoch and callback kind in resident code before reading a saved address or its argument. Issue a fresh epoch on work-record reuse, including reuse with the same loaded image. Reject a stale ticket with `ESTALE`. A reused address can belong to a different image. |
+| Closing and completion | Close admission and invalidate pending tickets. Let every admitted call and return retire, make the saved addresses unreachable, then release from resident code. A close requested inside a live callback must defer final release to the outer resident caller. `SzEffect_Destroy` clears the active bit before invoking completion. That bit alone cannot serve as a retirement check. The traced model completion target is resident and clears the model's effect reference. [Destroy](../../../src/battle/szeffect.c#L968), [model callback](../../../src/battle/szmodel.c#L2758), [registration](../../../src/battle/szmodel.c#L4635). |
+| Suspension or another carrier | A future yield must retain the token, stack, work and live return chain until resumption and return. The fixture serializes admission and use on one owner carrier. The game VSync hook is resident. Keep overlay dispatch and retirement on the ordinary owner carrier if an IRQ producer needs to request work. [VSync registration](../../../src/core/main.c#L161), [effect hook](../../../src/battle/szeffect.c#L2301). |
+| Asset reads and shutdown | Pending module reads target separate resident buffers. `SzEffect_Clear` can invalidate their publication while the queued write remains live. Keep buffer retirement independent of the overlay execution token. Shutdown ordering and adoption of this contract belong to the wrapper integration. [Read owners](../../../src/battle/szeffect.c#L16), [clear](../../../src/battle/szeffect.c#L121), [game teardown](../../../src/core/main.c#L148). |
+
+A single slot can accept a new image after all its loans retire. C035 can therefore block a single-slot switch while its saved step remains reachable. If actual scheduling must interleave C035 with another image during this interval, it needs a placement that keeps both resident or a deliberate conversion of the saved module addresses to logical callbacks resolved on each call. Skipping a draw or replacing live code changes effect behavior.
+
+## Focused host test
+
+From the game root, run this with the accepted SDK checkout at `0102277a228cbf7e6720285948dc6b199c5d97da`.
+
+```sh
+python3 -B dreamcast/tests/overlay_lifetime/run.py --sdk /path/to/accepted/kos
+```
+
+The fixture uses the accepted P1 overlay runtime, package generator and host shims. Its two generated members contain four bytes of marker data apiece. The fixture saves the acquired entry as the C035-shaped work pointer and uses a host function to represent the callback. It tests busy replacement and unload between frames, deferred retirement during a callback, same-image epoch reuse, and A/B/A replacement at the same slot address. It tests each of the two ticket fields independently. The single fixture slot and callback kind are implicit.
+
+The command runs with ASan and UBSan at `-O0` and `-O2`. It covers the host ownership and admission protocol. Actual SH-4 callback execution, a suspended game stack, renderer state and physical hardware remain outside this test.

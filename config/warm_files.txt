@@ -1,0 +1,46 @@
+# Files tools/cc.sh compiles "warm": in one mwccps2 run right after a tiny warm-up file,
+# the way the original build (many files per run) left the compiler. Once it has called a
+# runtime helper with arguments in a0/a1 (double maths or compare, 64-bit divide), every
+# later `(s32)` float cast (`jal fptosi`) comes out differently. dk try follows this list.
+# One path from the project root per line (src/duel/szduel_act.c). Add a file only together with
+# a `make check` that stays OK.
+src/core/crt0.c
+src/core/main.c
+src/effect_lib/g.c
+src/effect_lib/shfx.c
+src/effect_lib/lk.c
+src/effect_lib/objlib.c
+src/duel/szduel_main.c
+src/duel/szduel_window.c
+src/duel/szduel_builddeck.c
+src/duel/szduel_act.c
+src/duel/szduel_cards.c
+src/duel/szduel_board.c
+src/duel/szduel_state.c
+src/battle/szbattle.c
+src/battle/szevent.c
+src/battle/szmodel.c
+src/battle/szeffect.c
+src/game/szview.c
+src/game/szview_look.c
+src/game/szfade.c
+src/game/szmsg.c
+src/system/szfile.c
+src/render/rhbase.c
+src/render/rhmem.c
+src/render/rhmath.c
+src/render/rhgeom.c
+src/render/rhgeomex.c
+src/render/rhview.c
+src/render/rhtext.c
+src/render/rhmodel.c
+src/render/rhmodelcpu.c
+src/render/njareloc.c
+src/system/szdata.c
+src/campaign/taku_camp.c
+src/campaign/taku_camp_act.c
+src/campaign/tkmc.c
+src/system/szcolor.c
+src/movie/readbuf.c
+src/movie/disp.c
+src/movie/main.c

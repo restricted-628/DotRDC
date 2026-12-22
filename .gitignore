@@ -53,3 +53,31 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Local Dreamcast inputs and generated build outputs
+/assets/
+/asm/
+/work/
+/build/
+/staging/
+/exports/
+/dk.local.json
+__pycache__/
+*.pyc
+.DS_Store
+*.iso
+*.cdi
+*.gdi
+*.chd
+*.elf
+*.dco
+*.afs
+*.mrg
+*.mwo
+*.grp
+*.sfb
+*.pvr
+*.pss
+*.sfd
+*.adx
+*.acx

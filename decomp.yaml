@@ -1,0 +1,14 @@
+# Written by dk from dk.json, for tools that read decomp.yaml (coddog).
+name: dotr
+platform: ps2
+versions:
+- name: main
+  fullname: SLUS_205.15
+  sha1: bee9fc13d12ab2818822d905d820320fc6427f23
+  paths:
+    target: assets/SLUS_205.15
+    build_dir: build
+    map: build/main.map
+    compiled_target: build/SLUS_205.15
+    elf: build/main.elf
+    asm: asm/nonmatchings

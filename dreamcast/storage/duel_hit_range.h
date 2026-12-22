@@ -1,0 +1,18 @@
+#ifndef DOTR_DUEL_HIT_RANGE_H
+#define DOTR_DUEL_HIT_RANGE_H
+
+#include "model_range.h"
+
+enum { DOTR_DUEL_HIT_SIZE = 128, DOTR_DUEL_HIT_BYTES = 16384 };
+static const char dotr_duel_hit_path[] = "UI/DUELHIT.PVR";
+static const dotr_model_extent_t dotr_duel_hit_extent = {
+    .logical_bytes = DOTR_DUEL_HIT_BYTES, .stored_bytes = DOTR_DUEL_HIT_BYTES,
+    .sha256 = {
+        0x69, 0x9a, 0x36, 0x98, 0x19, 0x13, 0xdb, 0x73,
+        0x37, 0x58, 0xc1, 0xfb, 0x83, 0xd3, 0x43, 0x6f,
+        0xad, 0x25, 0x16, 0x23, 0xb3, 0xb9, 0x91, 0xc0,
+        0xaa, 0x6b, 0x8c, 0x11, 0x5d, 0xf1, 0x7f, 0x3e,
+    },
+};
+
+#endif
