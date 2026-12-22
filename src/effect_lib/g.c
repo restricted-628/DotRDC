@@ -278,7 +278,11 @@ void GSet_RandVector(void *destination, f32 scale) {
     vector[2] = sign * *value;
 #endif
     vector[3] = 1.0f;
+#ifdef DOTR_DREAMCAST
+    dotr_vec4_scale(vector, vector, scale);
+#else
     sceVu0ScaleVector(vector, vector, scale);
+#endif
     RhGeom_UnitMatrix(matrix);
 #ifdef DOTR_DREAMCAST
     rotate_00101080(matrix, (s32)(((u32)func_0019A5C8() >> 23) << 8), 0);
@@ -289,7 +293,11 @@ void GSet_RandVector(void *destination, f32 scale) {
     rotate_00101080(matrix, (((func_0019A5C8() >> 23) % 256) << 16) >> 8, 1);
     rotate_00101080(matrix, (((func_0019A5C8() >> 23) % 256) << 16) >> 8, 2);
 #endif
+#ifdef DOTR_DREAMCAST
+    dotr_mat4_apply(vector, matrix, vector);
+#else
     sceVu0ApplyMatrix(vector, matrix, vector);
+#endif
 }
 
 #if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)

@@ -1,6 +1,7 @@
 /* Cold retail duel (stage zero) and battle initialization. Game mode and
  * the light binding are observed at their caller boundary; no game scene. */
 #include "common.h"
+#include "dreamcast/duel_card_draw.h"
 extern s32 battleState[];
 extern u16 D_00318118;
 extern u8 gSzDuel_MapData[][7][7],gSzDuel_CardConstInfo[],D_002C9DF0[],D_002CC5F0[];
@@ -85,7 +86,12 @@ int main(void) {
     check(duelState.b[0xd34]==0x80 && !duelState.b[0xd37] && duelState.b[0xd50]==2);
     for(int i=0;i<32;i++) {
         CardRequest *r=(void *)(cardRequests+i*160);
-        check((u32)r->nodePtr==SCRATCHPAD_ADDR+0x2000 && (u32)r->work==SCRATCHPAD_ADDR && !r->unit);
+        /* Geometry is clipped in two aligned native banks, not EE scratch. */
+        const CardRequest *first=(const void *)cardRequests;
+        check(r->nodePtr && !((u32)r->nodePtr & 15) &&
+              (u32)r->work-(u32)r->nodePtr==DOTR_CARD_CORNERS*sizeof(dotr_card_vertex_t) &&
+              (r->flags & 0xfff)==DOTR_CARD_CORNERS && !r->unit &&
+              r->nodePtr==first->nodePtr && r->work==first->work);
     }
     for(int i=0;i<6;i++) { u8 *r=cardControls+160*i;
         check(!*(s32 *)r && !*(u32 *)(r+0x98) && *(u32 *)(r+0x9c)==255);

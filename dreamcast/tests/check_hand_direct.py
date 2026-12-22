@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from pvr_sources import pvr_source
+
 sdk, bundle = map(Path, sys.argv[1:3])
 cc = shutil.which(sys.argv[3] if len(sys.argv) > 3 else "sh-elf-gcc")
 sys.path.insert(0, str(Path("dreamcast").resolve()))
@@ -41,7 +43,7 @@ subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                     "duel_large_card_canvas", "duel_large_card_io")),
                 "dreamcast/storage/model_range.c", "dreamcast/storage/gallery_window.c",
                 "dreamcast/storage/gallery_queue.c", pvr/"pvr_texture_layout.c",
-                pvr/"pvr_mem_reservation.c", pvr/"pvr_texture_reservation.c", pvr/"pvr_texture_residency.c",
+                pvr/"pvr_mem_reservation.c", pvr/"pvr_texture_reservation.c", pvr_source(sdk, "texture_residency"),
                 data, "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections", "-lc", "-lgcc", "-o", guest],
                check=True)
 log = subprocess.check_output([cc[:-3]+"gdb", "-nx", "-q", "-batch", guest,

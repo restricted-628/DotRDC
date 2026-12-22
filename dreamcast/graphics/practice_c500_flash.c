@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <math.h>
+#include <sh4zam/shz_scalar.h>
 
 static dotr_practice_c500_flash_t *active;
 
@@ -23,10 +24,10 @@ int dotr_practice_c500_flash_begin(dotr_practice_c500_flash_t *capture,
         return -EINVAL;
 
     /* C500 emits a constant GS 12.4 rectangle with test depth 0xffffff. */
-    const float left = fmaxf(1536.0f - origin_x, viewport[0]);
-    const float top = fmaxf(1792.0f - origin_y, viewport[1]);
-    const float right = fminf(2560.0f - origin_x, viewport[2]);
-    const float bottom = fminf(2304.0f - origin_y, viewport[3]);
+    const float left = shz_fmaxf(1536.0f - origin_x, viewport[0]);
+    const float top = shz_fmaxf(1792.0f - origin_y, viewport[1]);
+    const float right = shz_fminf(2560.0f - origin_x, viewport[2]);
+    const float bottom = shz_fminf(2304.0f - origin_y, viewport[3]);
     *capture = (dotr_practice_c500_flash_t){
         .materials = materials, .span = ordered, .rect = {left, top, right - left, bottom - top},
         .original_bytes = ordered->bytes, .bytes = ordered->bytes,

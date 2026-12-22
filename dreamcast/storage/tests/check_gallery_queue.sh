@@ -26,10 +26,12 @@ if [[ ${3:-} == --native || ${3:-} == --join ]]; then
     if [[ $3 == --join ]]; then
         entry=gallery_texture_join_test
         hardware="$SDK/kernel/arch/dreamcast/hardware/pvr"
+        graphics="$hardware"
+        if [[ -d "$SDK/addons/libPVR/src" ]]; then graphics="$SDK/addons/libPVR/src"; fi
         units+=(dreamcast/graphics/gallery_texture.c dreamcast/storage/gallery_texture_source.c
             "$case_dir/gallery_texture_join_test.c" "$hardware/pvr_mem_reservation.c"
             "$hardware/pvr_texture_layout.c" "$hardware/pvr_texture_reservation.c"
-            "$hardware/pvr_texture_residency.c")
+            "$graphics/pvr_texture_residency.c")
     fi
 fi
 inc=(-Iinclude -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -D_arch_dreamcast -D_arch_sub_pristine

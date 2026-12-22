@@ -76,5 +76,17 @@ int main(void){
     test(0x80003039,0,2049,0,0,1); test(0x80003039,1,2048,1,0,1);
     test(0,0,2048,0,0,0);
     named();
+    Record_001FF360 *rows=FILE_BASE(D_00320370_2);
+    for(unsigned i=0;i<256;++i) rows[i].status=-1;
+    const s16 ids[]={-32768,-1,0,1023,1024,2048,3072,4096,5119,5120,32767};
+    for(unsigned i=0;i<sizeof(ids)/sizeof(*ids);++i) {
+        rows[255].id=ids[i];
+        rows[255].status=0;
+        int expected=0;
+        for(int group=0;group<5;++group) expected |= !!SzFile_InqRequestX(group,1);
+        FILE_CHECK(SzFile_InqRequestEx()==expected);
+    }
+    rows[0].id=0; rows[0].status=1;
+    FILE_CHECK(SzFile_InqRequestEx());
     return dotr_file_kind_result();
 }

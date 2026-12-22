@@ -11,7 +11,7 @@ python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
     -DDOTR_DREAMCAST -Iinclude -Isrc -ffunction-sections -fdata-sections
-"$cc" "$@" -DDOTR_DREAMCAST_GAME -DDOTR_DC_LEGACY_SCREEN_TEST -c src/campaign/tkcamp.c -o "$out/tkcamp.o"
+"$cc" "$@" -DDOTR_DREAMCAST_GAME -DDOTR_TEST_CAMP_REFERENCE -c src/campaign/tkcamp.c -o "$out/tkcamp.o"
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/battle/szeffect.c -o "$out/effect.o"
 "$cc" "$@" -c src/sdk/dreamcast/game_runtime.c -o "$out/runtime.o"
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c dreamcast/tests/campaign_mode.c -o "$out/test.o"

@@ -1849,16 +1849,16 @@ static s32 func_01E02EC0_b555(s32 arg0, s32 code) {
                 g->hBE = func_0019A5C8() % 4;
                 func_001F5620(func_001F53A0(), g->joint[2], &p[0]);
                 func_001F5620(func_001F53A0(), g->joint[1], &p[1]);
-                p[0].x += (f32)(0.55 * (p[1].x - p[0].x));
-                p[0].y += (f32)(0.55 * (p[1].y - p[0].y));
-                p[0].z += (f32)(0.55 * (p[1].z - p[0].z));
+                p[0].x += (f32)(DOTR_REAL(0.55) * (p[1].x - p[0].x));
+                p[0].y += (f32)(DOTR_REAL(0.55) * (p[1].y - p[0].y));
+                p[0].z += (f32)(DOTR_REAL(0.55) * (p[1].z - p[0].z));
                 p[0].x += 0.5f;
                 func_01E00EA0_b555((void *)g, (void *)&g->slot[i], 1, p[0]);
                 func_001F5620(func_001F53A0(), g->joint[2], &p[0]);
                 func_001F5620(func_001F53A0(), g->joint[1], &p[1]);
-                p[0].x += (f32)(0.55 * (p[1].x - p[0].x));
-                p[0].y += (f32)(0.55 * (p[1].y - p[0].y));
-                p[0].z += (f32)(0.55 * (p[1].z - p[0].z));
+                p[0].x += (f32)(DOTR_REAL(0.55) * (p[1].x - p[0].x));
+                p[0].y += (f32)(DOTR_REAL(0.55) * (p[1].y - p[0].y));
+                p[0].z += (f32)(DOTR_REAL(0.55) * (p[1].z - p[0].z));
                 p[0].x -= 0.5f;
                 func_01E00EA0_b555((void *)g, (void *)&g->slot[i], 1, p[0]);
             }
@@ -1869,16 +1869,16 @@ static s32 func_01E02EC0_b555(s32 arg0, s32 code) {
                 g->hBE = func_0019A5C8() % 4;
                 func_001F5620(func_001F53A0(), g->joint[2], &p[0]);
                 func_001F5620(func_001F53A0(), g->joint[1], &p[1]);
-                p[0].x += (f32)(0.55 * (p[1].x - p[0].x));
-                p[0].y += (f32)(0.55 * (p[1].y - p[0].y));
-                p[0].z += (f32)(0.55 * (p[1].z - p[0].z));
+                p[0].x += (f32)(DOTR_REAL(0.55) * (p[1].x - p[0].x));
+                p[0].y += (f32)(DOTR_REAL(0.55) * (p[1].y - p[0].y));
+                p[0].z += (f32)(DOTR_REAL(0.55) * (p[1].z - p[0].z));
                 p[0].x += 0.5f;
                 func_01E00EA0_b555((void *)g, (void *)&g->slot[i], 1, p[0]);
                 func_001F5620(func_001F53A0(), g->joint[2], &p[0]);
                 func_001F5620(func_001F53A0(), g->joint[1], &p[1]);
-                p[0].x += (f32)(0.55 * (p[1].x - p[0].x));
-                p[0].y += (f32)(0.55 * (p[1].y - p[0].y));
-                p[0].z += (f32)(0.55 * (p[1].z - p[0].z));
+                p[0].x += (f32)(DOTR_REAL(0.55) * (p[1].x - p[0].x));
+                p[0].y += (f32)(DOTR_REAL(0.55) * (p[1].y - p[0].y));
+                p[0].z += (f32)(DOTR_REAL(0.55) * (p[1].z - p[0].z));
                 p[0].x -= 0.5f;
                 func_01E00EA0_b555((void *)g, (void *)&g->slot[i], 1, p[0]);
             }

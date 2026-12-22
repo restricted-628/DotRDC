@@ -36,6 +36,8 @@ static pvr_ptr_t front=(void *)32, back=(void *)64;
 static int begins, pos, strips, world_fade;
 static char order[32];
 static unsigned char field[64], ui[32];
+static _Alignas(32) unsigned char banks[2][256];
+static unsigned char *panel;
 static int world_device_error(void) { return -EIO; }
 static int pvr_render_ticket_get_stage(const pvr_render_ticket_t *t,int *out) {
     if(t->to_texture) { *out=writer_stage; return 0; }
@@ -68,7 +70,10 @@ static void pvr_poly_compile(pvr_poly_hdr_t *h,pvr_poly_cxt_t *c) {
     memset(h,0,sizeof(*h));
 }
 static int pvr_prim(const void *data,size_t n) {
-    if(data==field || data==field+32 || data==ui) {
+    if(panel && data==panel) { assert(n==32); order[pos++]='P'; }
+    else if(panel && data==panel+96) { assert(n==160); order[pos++]='V'; }
+    else if(panel && data==panel+32) { assert(n==64); order[pos++]='D'; }
+    else if(data==field || data==field+32 || data==ui) {
         assert(n==32); order[pos++]=data==ui?'U':data==field?'A':'B';
     } else if(n==32) order[pos++]='H';
     else {
@@ -125,6 +130,18 @@ int main(void) {
     ++world_vertex_buffer_bytes;
     front=(void *)(PVR_RAM_SIZE+32); last.id=world_history_id=2;
     assert(!run(2) && !strcmp(order,"AHBUHF") && strips==640);
+    /* Storage is panel, dialogue, preview. Replay relocates this bank. */
+    world_vertex_buffer_bytes+=224;
+    base.ui_insert_at=32; base.ui_insert_bytes=160;
+    for(int bank=0; bank<2; bank++) {
+        panel=banks[bank];
+        spans[DOTR_WORLD_ORDERED_UI]=(dotr_world_span_t){panel,256};
+        assert(!run(2) && !strcmp(order,"AHBPVDHF") && strips==640);
+    }
+    panel=NULL;
+    base.ui_insert_bytes=0;
+    spans[DOTR_WORLD_ORDERED_UI]=(dotr_world_span_t){ui,32};
+    world_vertex_buffer_bytes-=224;
     base.history.offset=0; spans[DOTR_WORLD_ORDERED_FIELD]=(dotr_world_span_t){0};
     assert(!run(0) && !strcmp(order,"HUF") && strips==320);
     base.history.argb=0xbfff8090;

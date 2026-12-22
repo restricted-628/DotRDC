@@ -22,4 +22,4 @@ done
     -ex 'target sim' -ex load -ex 'break *main' -ex 'break *dotr_rule_result' \
     -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/run.log" 2>&1
-grep -Fx 'cases=84 failures=0' "$out/run.log"
+grep -Fx 'cases=117 failures=0' "$out/run.log"

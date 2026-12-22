@@ -619,7 +619,7 @@ static s32 func_01E00080_b248(s32 arg0, s32 code) {
             for (j = 0; j < 21; j++) {
                 t0 = h * j / 20.0f;
                 e = (f32)((0.1f + 0.9f * j / 20.0f) *
-                          (0.8 + 0.2f * func_0020B550(((j % 12 << 16) / 12 - g->t2 * 0x8AE) & 0xFFFF)));
+                          (DOTR_REAL(0.8) + 0.2f * func_0020B550(((j % 12 << 16) / 12 - g->t2 * 0x8AE) & 0xFFFF)));
                 for (k = 0; k < 17; k++) {
                     func_00187B48(&g->grid[j][k], &g->ring[k], e);
                     g->grid[j][k].y = t0;
@@ -724,7 +724,7 @@ static s32 func_01E00080_b248(s32 arg0, s32 code) {
             for (n = 0; n < 21; n++) {
                 t0 = h * n / 20.0f;
                 e = (f32)((0.1f + 0.9f * n / 20.0f) *
-                          (0.8 + 0.2f * func_0020B550(((n % 12 << 16) / 12 - g->t2 * 0x8AE) & 0xFFFF)));
+                          (DOTR_REAL(0.8) + 0.2f * func_0020B550(((n % 12 << 16) / 12 - g->t2 * 0x8AE) & 0xFFFF)));
                 func_0020BBB0(&m4);
                 func_00100E00(&m4, (s32)(5461.0f * func_0020B550((((n % 8 << 16) >> 3) + (((g->t2 + i * 5) % 46) << 16) / 46) & 0xFFFF)), 1);
                 for (k = 0; k < 17; k++) {
@@ -823,7 +823,7 @@ static s32 func_01E00080_b248(s32 arg0, s32 code) {
         b = 10.0f * (0.5f + 0.5f * func_00101050(g->t2, 0, 16) / 16.0f);
         for (i = 0; i < 20; i++) {
             r = (f32)(b * ((0.1f + 0.9f * i / 20.0f) *
-                           (0.8 + 0.2f * func_0020B550(((i % 12 << 16) / 12 - g->t2 * 0x8AE) & 0xFFFF))));
+                           (DOTR_REAL(0.8) + 0.2f * func_0020B550(((i % 12 << 16) / 12 - g->t2 * 0x8AE) & 0xFFFF))));
             for (j = 0; j < 4; j++) {
                 g->burst[n].c[i][j] = (func_0019A5C8() >> 23) % 8;
                 func_00187B48(&v2, &v, i / 20.0f + 0.05f * ((func_0019A5C8() >> 23) % 256) / 256.0f);

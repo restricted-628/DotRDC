@@ -1,6 +1,4 @@
-#include "model_strip.h"
-
-#include <sh4zam/shz_scalar.h>
+#include "model_fog.h"
 
 bool dotr_model_clip_reject(const dotr_model_clip_t *clip,
                            const float view_xyz[3], float projected_w)
@@ -18,8 +16,5 @@ bool dotr_model_strip_admitted(bool first, bool second, bool third)
 
 uint8_t dotr_model_fog_byte(const dotr_model_fog_t *fog, float depth, float world_y)
 {
-    float depth_fog = shz_fminf(255.0f, fog->depth_offset - depth * fog->depth_slope);
-    float height_fog = shz_fminf(0.0f, fog->height_offset - world_y * fog->height_slope);
-
-    return (uint8_t)shz_fmaxf(0.0f, depth_fog + height_fog);
+    return dotr_model_fog_inline(fog, depth, world_y);
 }

@@ -254,6 +254,8 @@ static void tile_depth(void) {
     tile[2].z = 0.02f;
     tile[3].z = 0.04f;
     tile[2].oargb = 0xffffffff;
+    tile[2].u = 0.25f;
+    tile[2].v = 0.75f;
     const dotr_practice_selected_tile_t selected = {
         .source = {.active = 1, .rgba = {255,128,64,192}},
         .model_packets = tile, .model_bytes = sizeof(tile)
@@ -273,6 +275,7 @@ static void tile_depth(void) {
         CHECK(result[i+1].flags == tile[i].flags && result[i+1].x == tile[i].x &&
               result[i+1].y == tile[i].y && result[i+1].z == tile[i].z);
         CHECK(result[i+1].argb == 0xffffc060 && !result[i+1].oargb);
+        CHECK(result[i+1].u == tile[i].u && result[i+1].v == tile[i].v);
     }
     CHECK(tile[2].oargb == 0xffffffff);
     dst = (dotr_field_packet_buffer_t){tile, sizeof(tile), 0};

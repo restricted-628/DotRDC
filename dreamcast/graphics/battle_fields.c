@@ -171,7 +171,11 @@ static int texture_step(field_t *s, unsigned id) {
         const dotr_model_extent_t *e = &ranges[im->first+s->band];
         unsigned offset = s->band*32768u;
         const bool pack = im->first >= BATTLE_PACK_FIRST;
+#ifdef DOTR_SCENE_BANKS
+        int rc = dotr_ready_texture_whole(&s->direct, pack ? "/cd/UI/BATPAL.PVR" : "/cd/DATA/MODEL.AFS",
+#else
         int rc = dotr_ready_texture_step(&s->direct, pack ? "/cd/UI/BATPAL.PVR" : "/cd/DATA/MODEL.AFS",
+#endif
             pack ? BATTLE_PACK_BYTES : BATTLE_BYTES, e, &out->surface, offset);
         if(rc) return rc;
         if(++s->band < im->bands) return -EAGAIN;

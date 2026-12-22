@@ -673,6 +673,7 @@ int dotr_rhview_capture_practice(dotr_practice_camera_state_t *out) {
 }
 #endif
 
+#ifndef DOTR_DREAMCAST
 /* Sends the current view's matrices and clip values to VU1. */
 s32 RhView_SendViewParameters(s32 packet) {
     u8 matrix_storage[0x4F];
@@ -693,6 +694,7 @@ s32 RhView_SendViewParameters(s32 packet) {
         *(f32 *)(item + 0x174), *(f32 *)(item + 0x178),
         *(f32 *)(item + 0x17C), *(f32 *)(item + 0x180));
 }
+#endif
 
 typedef struct {
     f32 x, y, z, w;

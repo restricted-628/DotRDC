@@ -6,7 +6,7 @@ typedef struct {
     pvr_sprite_hdr_t atlas;
     pvr_poly_hdr_t image;
     pvr_poly_hdr_t fade;
-    pvr_sprite_txr_t batch[16];
+    pvr_sprite_txr_t batch[35]; /* one complete row, reused for the label */
     unsigned used;
 } dotr_loading_draw_t;
 

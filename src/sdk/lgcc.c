@@ -1034,10 +1034,20 @@ void func_001A2260(fp_union_f *src, fp_number_f *dst) {
 /* fptosi (float_to_si) */
 
 #ifdef DOTR_DREAMCAST
-s32 func_001A22C0(f32 arg_a) {
+/* Cast only representable values. The old unpacker saturates infinities
+ * and even NaNs according to the sign bit. Test bits before FTRC so no
+ * nonfinite input reaches an FP compare or an out-of-range C cast. */
+int dotr_f2i_sat(float value) {
+    u32 bits;
+    __builtin_memcpy(&bits, &value, sizeof(bits));
+    if ((bits & 0x7fffffffu) < 0x3f800000u)
+        return 0;  /* Includes subnormals regardless of FPSCR.DN. */
+    if ((bits & 0x7fffffffu) >= 0x4f000000u)
+        return bits >> 31 ? (-2147483647 - 1) : 2147483647;
+    return (s32)value;
+}
 #else
 s64 func_001A22C0(f32 arg_a) {
-#endif
     fp_number_f a;
     s32 tmp;
     fp_union_f au;
@@ -1059,6 +1069,7 @@ s64 func_001A22C0(f32 arg_a) {
     r = a.sign ? (-tmp) : (tmp);
     return r;
 }
+#endif
 
 /* __make_fp */
 f32 func_001A2340(fp_class_type class, u32 sign, s32 exp, u32 frac) {
@@ -1083,6 +1094,20 @@ double func_001A2370(f32 arg_a) {
 
 /* fptoui (float_to_usi) */
 
+#ifdef DOTR_DREAMCAST
+int dotr_f2u_sat(float value) {
+    u32 bits;
+    __builtin_memcpy(&bits, &value, sizeof(bits));
+    if ((s32)bits < 0x3f800000)
+        return 0;
+    if (bits >= 0x4f800000u)
+        return -1;
+    /* SH-4 FTRC is signed. Subtraction is exact in [2^31, 2^32). */
+    if (bits >= 0x4f000000u)
+        return (s32)(value - 0x1p31f) + (-2147483647 - 1);
+    return (s32)value;
+}
+#else
 s32 func_001A23B0(f32 arg_a) {
     fp_number_f a;
     fp_union_f au;
@@ -1107,6 +1132,7 @@ s32 func_001A23B0(f32 arg_a) {
     }
 }
 
+#endif
 /* __pack_d */
 
 #ifdef DOTR_DREAMCAST
@@ -1945,357 +1971,7 @@ double func_001A4088(double x) {
     return z;
 }
 
-/* Arc sine of `x`; the unit endpoints produce signed pi/2. */
-f32 func_001A43A8(f32 x) {
-    f32 t, w, p, q, c, r, s;
-    s32 hx, ix;
-
-    do { fshape gf_u; gf_u.value = (x); (hx) = gf_u.word; } while (0);
-    ix = hx & 0x7fffffff;
-    if (ix == 0x3f800000) {
-        return x * (f32)1.570796310901641845703125 + x * (f32)0.000000075497897711329642334021627902984619140625;
-    } else if (ix > 0x3f800000) {
-        return (x - x) / (x - x);
-    } else if (ix < 0x3f000000) {
-        if (ix < 0x32000000) {
-            if ((f32)1000000052826398082833850564608.0 + x > (f32)1.000000059604644775390625) return x;
-        } else {
-            t = x * x;
-            p = t * ((f32)0.166666679084300994873046875 + t * ((f32)-0.32556582987308502197265625 + t * ((f32)0.201212532818317413330078125 + t * ((f32)-0.04005553759634494781494140625 + t * ((f32)0.00079153504339046776294708251953125 + t * (f32)0.000034793310987879522144794464111328125)))));
-            q = (f32)1.000000059604644775390625 + t * ((f32)-2.40339505672454833984375 + t * ((f32)2.02094590663909912109375 + t * ((f32)-0.6882840096950531005859375 + t * (f32)0.0770381577312946319580078125)));
-            w = p / q;
-            return x + x * w;
-        }
-    }
-    w = (f32)1.000000059604644775390625 - func_001A6970(x);
-    t = w * (f32)0.5000000298023223876953125;
-    p = t * ((f32)0.166666679084300994873046875 + t * ((f32)-0.32556582987308502197265625 + t * ((f32)0.201212532818317413330078125 + t * ((f32)-0.04005553759634494781494140625 + t * ((f32)0.00079153504339046776294708251953125 + t * (f32)0.000034793310987879522144794464111328125)))));
-    q = (f32)1.000000059604644775390625 + t * ((f32)-2.40339505672454833984375 + t * ((f32)2.02094590663909912109375 + t * ((f32)-0.6882840096950531005859375 + t * (f32)0.0770381577312946319580078125)));
-    s = func_001A5700(t);
-    if (ix >= 0x3F79999A) {
-        w = p / q;
-        t = (f32)1.570796310901641845703125 - ((f32)2.00000011920928955078125 * (s + s * w) - (f32)0.000000075497897711329642334021627902984619140625);
-    } else {
-        s32 iw;
-        w = s;
-        do { fshape gf_u; gf_u.value = (w); (iw) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (iw & 0xfffff000); (w) = sf_u.value; } while (0);
-        c = (t - w * w) / (s + w);
-        r = p / q;
-        p = (f32)2.00000011920928955078125 * s * r - ((f32)0.000000075497897711329642334021627902984619140625 - (f32)2.00000011920928955078125 * c);
-        q = (f32)0.7853982150554656982421875 - (f32)2.00000011920928955078125 * w;
-        t = (f32)0.7853982150554656982421875 - (p - q);
-    }
-    if (hx > 0) return t; else return -t;
-}
-
-/* newlib __ieee754_atan2f: the angle of (`x`, `y`). */
-f32 func_001A4760(f32 y, f32 x) {
-    f32 z;
-    s32 k, m, hx, hy, ix, iy;
-
-    do { fshape gf_u; gf_u.value = (x); (hx) = gf_u.word; } while (0);
-    ix = hx & 0x7fffffff;
-    do { fshape gf_u; gf_u.value = (y); (hy) = gf_u.word; } while (0);
-    iy = hy & 0x7fffffff;
-    if (0 || 0)
-        return x + y;
-    if (hx == 0x3f800000) return func_001A65F8(y);
-    m = ((hy >> 31) & 1) | ((hx >> 30) & 2);
-
-    if (iy < 0x00800000L) {
-        switch (m) {
-        case 0:
-        case 1: return y;
-        case 2: return (f32)3.14159262180328369140625 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-        case 3: return -(f32)3.14159262180328369140625 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-        }
-    }
-    if (ix < 0x00800000L) return (hy < 0) ? -(f32)1.570796430110931396484375 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 : (f32)1.570796430110931396484375 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-
-    if (0) {
-        if (0) {
-            switch (m) {
-            case 0: return (f32)0.7853982150554656982421875 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            case 1: return -(f32)0.7853982150554656982421875 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            case 2: return (f32)3.00000011920928955078125 * (f32)0.7853982150554656982421875 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            case 3: return (f32)-3.00000011920928955078125 * (f32)0.7853982150554656982421875 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            }
-        } else {
-            switch (m) {
-            case 0: return (f32)0.0;
-            case 1: return -(f32)0.0;
-            case 2: return (f32)3.14159262180328369140625 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            case 3: return -(f32)3.14159262180328369140625 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            }
-        }
-    }
-    if (0) return (hy < 0) ? -(f32)1.570796430110931396484375 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 : (f32)1.570796430110931396484375 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-
-    k = (iy - ix) >> 23;
-    if (k > 60) z = (f32)1.570796549320220947265625; /* pi_o_2 + 0.5 * pi_lo, folded with rounding (0x3FC90FDC) */
-    else if (hx < 0 && k < -60) z = 0.0;
-    else z = func_001A65F8(func_001A6970(y / x));
-    switch (m) {
-    case 0: return z;
-    case 1: {
-        u32 zh;
-        do { fshape gf_u; gf_u.value = (z); (zh) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (zh ^ 0x80000000); (z) = sf_u.value; } while (0);
-    }
-        return z;
-    case 2: return (f32)3.14159262180328369140625 - (z - (f32)0.00000015099579542265928466804325580596923828125);
-    default:
-        return (z - (f32)0.00000015099579542265928466804325580596923828125) - (f32)3.14159262180328369140625;
-    }
-}
-
-/* newlib __ieee754_fmodf: remainder of `x` / `y`. */
-f32 func_001A4948(f32 x, f32 y) {
-    s32 n, hx, hy, hz, ix, iy, sx, i;
-
-    do { fshape gf_u; gf_u.value = (x); (hx) = gf_u.word; } while (0);
-    do { fshape gf_u; gf_u.value = (y); (hy) = gf_u.word; } while (0);
-    sx = hx & 0x80000000;
-    hx ^= sx;
-    hy &= 0x7fffffff;
-
-    if (hy < 0x00800000L || !1 || 0)
-        return (x * y) / (x * y);
-    if (hx < hy) return x;
-    if (hx == hy)
-        return D_002BE120[(u32)sx >> 31];
-
-    if (0) {
-        for (ix = -126, i = (hx << 8); i > 0; i <<= 1) ix -= 1;
-    } else ix = (hx >> 23) - 127;
-
-    if (0) {
-        for (iy = -126, i = (hy << 8); i >= 0; i <<= 1) iy -= 1;
-    } else iy = (hy >> 23) - 127;
-
-    if (ix >= -126)
-        hx = 0x00800000 | (0x007fffff & hx);
-    else {
-        n = -126 - ix;
-        hx = hx << n;
-    }
-    if (iy >= -126)
-        hy = 0x00800000 | (0x007fffff & hy);
-    else {
-        n = -126 - iy;
-        hy = hy << n;
-    }
-
-    n = ix - iy;
-    while (n--) {
-        hz = hx - hy;
-        if (hz < 0) { hx = hx + hx; }
-        else {
-            if (hz == 0)
-                return D_002BE120[(u32)sx >> 31];
-            hx = hz + hz;
-        }
-    }
-    hz = hx - hy;
-    if (hz >= 0) { hx = hz; }
-
-    if (hx == 0)
-        return D_002BE120[(u32)sx >> 31];
-    while (hx < 0x00800000) {
-        hx = hx + hx;
-        iy -= 1;
-    }
-    if (iy >= -126) {
-        hx = ((hx - 0x00800000) | ((iy + 127) << 23));
-        do { fshape sf_u; sf_u.word = (hx | sx); (x) = sf_u.value; } while (0);
-    } else {
-        n = -126 - iy;
-        hx >>= n;
-        do { fshape sf_u; sf_u.word = (hx | sx); (x) = sf_u.value; } while (0);
-        x *= (f32)1.000000059604644775390625;
-    }
-    return x;
-}
-
-/* newlib __ieee754_powf: `x` to the power `y`. */
-#ifdef DOTR_DREAMCAST
-/* Keep the recovered scalbnf behavior, including its denormal policy,
- * alongside the float math consumers, independent of PS2 stdio assembly. */
-#include "newlib_float_scale.inc"
-/* Newlib libm/math/ef_pow.c; same SunPro permissive notice as sf_atan.c
- * below. The retail constant for folded overflow is maximum finite. */
-f32 D_002BE128[]={1.0f,1.5f};
-f32 D_002BE130[]={0.0f,5.84960938e-01f};
-f32 D_002BE138[]={0.0f,1.56322085e-06f};
-f32 D_002BE1AC=0x1.fffffep127f;
-#endif
-f32 func_001A4B18(f32 x, f32 y) {
-    f32 z, ax, z_h, z_l, p_h, p_l;
-    f32 y1, t1, t2, r, s, t, u, v, w;
-    s32 i, j, k, yisint, n;
-    s32 hx, hy, ix, iy, is;
-
-    do { fshape gf_u; gf_u.value = (x); (hx) = gf_u.word; } while (0);
-    do { fshape gf_u; gf_u.value = (y); (hy) = gf_u.word; } while (0);
-    ix = hx & 0x7fffffff; iy = hy & 0x7fffffff;
-
-    if (iy < 0x00800000L) return (f32)1.000000059604644775390625;
-
-    if (0 || 0) {
-        if (ix == 0x3f800000) return (f32)1.000000059604644775390625;
-        else return x + y;
-    }
-
-    yisint = 0;
-    if (hx < 0) {
-        if (iy >= 0x4b800000) yisint = 2;
-        else if (iy >= 0x3f800000) {
-            k = (iy >> 23) - 0x7f;
-            j = iy >> (23 - k);
-            if ((j << (23 - k)) == iy) yisint = 2 - (j & 1);
-        }
-    }
-
-    if (0) {
-        if (ix == 0x3f800000)
-            return (f32)1.000000059604644775390625;
-        else if (ix > 0x3f800000)
-            return (hy >= 0) ? y : (f32)0.0;
-        else
-            return (hy < 0) ? -y : (f32)0.0;
-    }
-    if (iy == 0x3f800000) {
-        if (hy < 0) return (f32)1.000000059604644775390625 / x; else return x;
-    }
-    if (hy == 0x40000000) return x * x;
-    if (hy == 0x3f000000) {
-        if (hx >= 0)
-            return func_001A5700(x);
-    }
-
-    ax = func_001A6970(x);
-    if (0 || ix < 0x00800000L || ix == 0x3f800000) {
-        z = ax;
-        if (hy < 0) z = (f32)1.000000059604644775390625 / z;
-        if (hx < 0) {
-            if (((ix - 0x3f800000) | yisint) == 0) {
-                z = (z - z) / (z - z);
-            } else if (yisint == 1)
-                z = -z;
-        }
-        return z;
-    }
-
-    if (((((u32)hx >> 31) - 1) | yisint) == 0) return (x - x) / (x - x);
-
-    if (iy > 0x4d000000) {
-        if (ix < 0x3f7ffff8) return (hy < 0) ? D_002BE1AC : (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 * (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-        if (ix > 0x3f800007) return (hy > 0) ? D_002BE1AC : (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 * (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-        t = x - 1;
-        w = (t * t) * ((f32)0.5000000298023223876953125 - t * ((f32)0.33333335816860198974609375 - t * (f32)0.25000001490116119384765625));
-        u = (f32)1.442688047885894775390625 * t;
-        v = t * (f32)0.000007052607770674512721598148345947265625 - w * (f32)1.442695081233978271484375;
-        t1 = u + v;
-        do { fshape gf_u; gf_u.value = (t1); (is) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (is & 0xfffff000); (t1) = sf_u.value; } while (0);
-        t2 = v - (t1 - u);
-    } else {
-        f32 s2, s_h, s_l, t_h, t_l;
-        n = 0;
-        if (0) {
-            ax *= (f32)16777217.0; n -= 24;
-            do { fshape gf_u; gf_u.value = (ax); (ix) = gf_u.word; } while (0);
-        }
-        n += ((ix) >> 23) - 0x7f;
-        j = ix & 0x007fffff;
-        ix = j | 0x3f800000;
-        if (j <= 0x1cc471) k = 0;
-        else if (j < 0x5db3d7) k = 1;
-        else { k = 0; n += 1; ix -= 0x00800000; }
-        do { fshape sf_u; sf_u.word = (ix); (ax) = sf_u.value; } while (0);
-
-        u = ax - D_002BE128[k];
-        v = (f32)1.000000059604644775390625 / (ax + D_002BE128[k]);
-        s = u * v;
-        s_h = s;
-        do { fshape gf_u; gf_u.value = (s_h); (is) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (is & 0xfffff000); (s_h) = sf_u.value; } while (0);
-        do { fshape sf_u; sf_u.word = (((ix >> 1) | 0x20000000) + 0x0040000 + (k << 21)); (t_h) = sf_u.value; } while (0);
-        t_l = ax - (t_h - D_002BE128[k]);
-        s_l = v * ((u - s_h * t_h) - s_h * t_l);
-        s2 = s * s;
-        r = s2 * s2 * ((f32)0.6000000536441802978515625 + s2 * ((f32)0.42857144773006439208984375 + s2 * ((f32)0.33333335816860198974609375 + s2 * ((f32)0.27272813022136688232421875 + s2 * ((f32)0.230660758912563323974609375 + s2 * (f32)0.206975020468235015869140625)))));
-        r += s_l * (s_h + s);
-        s2 = s_h * s_h;
-        t_h = (f32)3.00000011920928955078125 + s2 + r;
-        do { fshape gf_u; gf_u.value = (t_h); (is) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (is & 0xfffff000); (t_h) = sf_u.value; } while (0);
-        t_l = r - ((t_h - (f32)3.00000011920928955078125) - s2);
-        u = s_h * t_h;
-        v = s_l * t_h + t_l * s;
-        p_h = u + v;
-        do { fshape gf_u; gf_u.value = (p_h); (is) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (is & 0xfffff000); (p_h) = sf_u.value; } while (0);
-        p_l = v - (p_h - u);
-        z_h = (f32)0.9617920219898223876953125 * p_h;
-        z_l = (f32)0.000004701738589574233628809452056884765625 * p_h + p_l * (f32)0.9617967307567596435546875 + D_002BE138[k];
-        t = (f32)n;
-        t1 = (((z_h + z_l) + D_002BE130[k]) + t);
-        do { fshape gf_u; gf_u.value = (t1); (is) = gf_u.word; } while (0);
-        do { fshape sf_u; sf_u.word = (is & 0xfffff000); (t1) = sf_u.value; } while (0);
-        t2 = z_l - (((t1 - t) - D_002BE130[k]) - z_h);
-    }
-
-    s = (f32)1.000000059604644775390625;
-    if (((((u32)hx >> 31) - 1) | (yisint - 1)) == 0)
-        s = -(f32)1.000000059604644775390625;
-
-    do { fshape gf_u; gf_u.value = (y); (is) = gf_u.word; } while (0);
-    do { fshape sf_u; sf_u.word = (is & 0xfffff000); (y1) = sf_u.value; } while (0);
-    p_l = (y - y1) * t1 + y * t2;
-    p_h = y1 * t1;
-    z = p_l + p_h;
-    do { fshape gf_u; gf_u.value = (z); (j) = gf_u.word; } while (0);
-    i = j & 0x7fffffff;
-    if (j > 0) {
-        if (i > 0x43010000L)
-            return s * (f32)1000000052826398082833850564608.0 * (f32)1000000052826398082833850564608.0;
-        else if (i == 0x43010000L)
-            if (p_l + (f32)0.0000000429956674707909769495017826557159423828125 > z - p_h) return s * (f32)1000000052826398082833850564608.0 * (f32)1000000052826398082833850564608.0;
-    } else {
-        if (i > 0x42fc0000L)
-            return s * (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 * (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-        else if (i == 0x42fc0000L)
-            if (p_l <= z - p_h) return s * (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 * (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-    }
-    k = (i >> 23) - 0x7f;
-    n = 0;
-    if (i > 0x3f000000) {
-        n = j + (0x00800000 >> (k + 1));
-        k = ((n & 0x7fffffff) >> 23) - 0x7f;
-        do { fshape sf_u; sf_u.word = (n & ~(0x007fffff >> k)); (t) = sf_u.value; } while (0);
-        n = ((n & 0x007fffff) | 0x00800000) >> (23 - k);
-        if (j < 0) n = -n;
-        p_h -= t;
-    }
-    t = p_l + p_h;
-    do { fshape gf_u; gf_u.value = (t); (is) = gf_u.word; } while (0);
-    do { fshape sf_u; sf_u.word = (is & 0xfffff000); (t) = sf_u.value; } while (0);
-    u = t * (f32)0.6931457817554473876953125;
-    v = (p_l - (t - p_h)) * (f32)0.6931472122669219970703125 + t * (f32)0.00000142860659479993046261370182037353515625;
-    z = u + v;
-    w = v - (z - u);
-    t = z * z;
-    t1 = z - t * ((f32)0.166666679084300994873046875 + t * ((f32)-0.002777777961455285549163818359375 + t * ((f32)0.00006613756340811960399150848388671875 + t * ((f32)-0.00000165339025670618866570293903350830078125 + t * (f32)0.0000000413813712185628901352174580097198486328125))));
-    r = (z * t1) / (t1 - (f32)2.00000011920928955078125) - (w + z * w);
-    z = (f32)1.000000059604644775390625 - (r - z);
-    do { fshape gf_u; gf_u.value = (z); (j) = gf_u.word; } while (0);
-    j += (n << 23);
-    if ((j >> 23) <= 0) z = func_0019B4F8(z, (int)n);
-    else do { fshape sf_u; sf_u.word = (j); (z) = sf_u.value; } while (0);
-    return s * z;
-}
+#include "float_functions.inc"
 
 /* newlib __ieee754_rem_pio2f: `x` reduced by multiples of pi/2 (into `y`); returns the multiple. */
 s32 func_001A5338(f32 x, f32 *y) {
@@ -2383,54 +2059,7 @@ s32 func_001A5338(f32 x, f32 *y) {
     return n;
 }
 
-/* newlib __ieee754_sqrtf: square root of `x`. */
-f32 func_001A5700(f32 x) {
-    f32 z;
-    u32 r, hx;
-    s32 ix, s, q, m, t, i;
-
-    do { fshape gf_u; gf_u.value = (x); (ix) = gf_u.word; } while (0);
-    hx = ix & 0x7fffffff;
-    if (hx < 0x00800000L) return x;
-    if (ix < 0) return (x - x) / (x - x);
-    m = (ix >> 23);
-    if (0) {
-        for (i = 0; (ix & 0x00800000L) == 0; i++) ix <<= 1;
-        m -= i - 1;
-    }
-    m -= 127;
-    ix = (ix & 0x007fffffL) | 0x00800000L;
-    if (m & 1)
-        ix += ix;
-    m >>= 1;
-    ix += ix;
-    q = s = 0;
-    r = 0x01000000L;
-    while (r != 0) {
-        t = s + r;
-        if (t <= ix) {
-            s = t + r;
-            ix -= t;
-            q += r;
-        }
-        ix += ix;
-        r >>= 1;
-    }
-    if (ix != 0) {
-        z = (f32)1.000000059604644775390625 - (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-        if (z >= (f32)1.000000059604644775390625) {
-            z = (f32)1.000000059604644775390625 + (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625;
-            if (z > (f32)1.000000059604644775390625)
-                q += 2;
-            else
-                q += (q & 1);
-        }
-    }
-    ix = (q >> 1) + 0x3f000000L;
-    ix += (m << 23);
-    do { fshape sf_u; sf_u.word = (ix); (z) = sf_u.value; } while (0);
-    return z;
-}
+#include "float_root.inc"
 
 /* newlib __kernel_cosf: cosine on [-pi/4, pi/4] (`x` + tail `y`). */
 f32 func_001A57D8(f32 x, f32 y) {
@@ -2676,62 +2305,7 @@ double func_001A65C0(double x) {
     return x;
 }
 
-/* newlib atanf: arc tangent of `x`. */
-#ifdef DOTR_DREAMCAST
-/* Coefficients from newlib/libm/math/sf_atan.c, float conversion by
- * Ian Lance Taylor, Cygnus Support.
- * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
- * Developed at SunPro, a Sun Microsystems, Inc. business.
- * Permission to use, copy, modify, and distribute this software is
- * freely granted, provided that this notice is preserved. */
-f32 D_002BE608[] = {4.6364760399e-01f,7.8539812565e-01f,9.8279368877e-01f,1.5707962513e+00f};
-f32 D_002BE618[] = {5.0121582440e-09f,3.7748947079e-08f,3.4473217170e-08f,7.5497894159e-08f};
-f32 D_002BE628[] = {3.3333334327e-01f,-2.0000000298e-01f,1.4285714924e-01f,
-    -1.1111110449e-01f,9.0908870101e-02f,-7.6918758452e-02f,6.6610731184e-02f,
-    -5.8335702866e-02f,4.9768779427e-02f,-3.6531571299e-02f,1.6285819933e-02f};
-#endif
-f32 func_001A65F8(f32 x) {
-    f32 w, s1, s2, z;
-    s32 ix, hx, id;
-
-    do { fshape gf_u; gf_u.value = (x); (hx) = gf_u.word; } while (0);
-    ix = hx & 0x7fffffff;
-    if (ix >= 0x50800000) {
-        if (0)
-            return x + x;
-        if (hx > 0) return D_002BE608[3] + D_002BE618[3];
-        else return -D_002BE608[3] - D_002BE618[3];
-    } if (ix < 0x3ee00000) {
-        if (ix < 0x31000000) {
-            if ((f32)1000000052826398082833850564608.0 + x > (f32)1.000000059604644775390625) return x;
-        }
-        id = -1;
-    } else {
-        x = func_001A6970(x);
-        if (ix < 0x3f980000) {
-            if (ix < 0x3f300000) {
-                id = 0; x = ((f32)2.00000011920928955078125 * x - (f32)1.000000059604644775390625) / ((f32)2.00000011920928955078125 + x);
-            } else {
-                id = 1; x = (x - (f32)1.000000059604644775390625) / (x + (f32)1.000000059604644775390625);
-            }
-        } else {
-            if (ix < 0x401c0000) {
-                id = 2; x = (x - (f32)1.500000059604644775390625) / ((f32)1.000000059604644775390625 + (f32)1.500000059604644775390625 * x);
-            } else {
-                id = 3; x = -(f32)1.000000059604644775390625 / x;
-            }
-        }
-    }
-    z = x * x;
-    w = z * z;
-    s1 = z * (D_002BE628[0] + w * (D_002BE628[2] + w * (D_002BE628[4] + w * (D_002BE628[6] + w * (D_002BE628[8] + w * D_002BE628[10])))));
-    s2 = w * (D_002BE628[1] + w * (D_002BE628[3] + w * (D_002BE628[5] + w * (D_002BE628[7] + w * D_002BE628[9]))));
-    if (id < 0) return x - x * (s1 + s2);
-    else {
-        z = D_002BE608[id] - ((x * (s1 + s2) - D_002BE618[id]) - x);
-        return (hx < 0) ? -z : z;
-    }
-}
+#include "float_angle.inc"
 
 f32 __kernel_sinf(f32 x, f32 y, s32 iy); /* func_001A61F0, called by name */
 s32 __ieee754_rem_pio2f(f32 x, f32 *y); /* func_001A5338, called by name */
@@ -2763,10 +2337,14 @@ f32 func_001A6898(f32 x) {
 
 /* newlib fabsf: absolute value of `x`. */
 f32 func_001A6970(f32 x) {
+#ifdef DOTR_DREAMCAST
+    return __builtin_fabsf(x);
+#else
     u32 ix;
     do { fshape gf_u; gf_u.value = (x); (ix) = gf_u.word; } while (0);
     do { fshape sf_u; sf_u.word = (ix & 0x7fffffff); (x) = sf_u.value; } while (0);
     return x;
+#endif
 }
 
 /* newlib floorf: `x` rounded down. */

@@ -52,10 +52,11 @@ void dotr_bgm_vblank(int *work) { check(work == g_SDValue); }
 
 int dotr_bgm_has_cue(int id) { return id == 7; }
 void dotr_bgm_watch(int *work) {
-    if (work[0x7f] == 3 && work[0x79] == 100 && work[0x892] == 7) {
+    dotr_sound_state_t *state=dotr_sound_state(work);
+    if (state->action == 3 && state->phase == 100 && state->next == 7) {
         bgm = 1;
-        work[0] |= 0x100;
-        work[0x7f] = 0;
+        state->flags |= 0x100;
+        state->action = 0;
     }
 }
 

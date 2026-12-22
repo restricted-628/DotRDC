@@ -1,6 +1,6 @@
 import unittest
 
-from .shared_window_layout import WINDOW, emit, validate
+from .shared_window_layout import WINDOW, emit, resident_config, validate
 
 
 class SharedWindowLayout(unittest.TestCase):
@@ -14,6 +14,22 @@ class SharedWindowLayout(unittest.TestCase):
             for family, count in (("b", 683), ("c", 78), ("m", 1)) for i in range(count)
         ]
         self.project = dict(slots=[self.slot], members=self.members)
+
+    def test_probe_rebases_only_the_slot(self):
+        address = self.base - 0x1000
+        config = resident_config(self.project, address)
+        self.assertEqual(config["slots"], [dict(self.slot, base=address)])
+        self.assertEqual(config["imports"], {})
+        self.assertEqual(self.slot["base"], self.base)
+
+    def test_member_imports_must_agree(self):
+        self.members[0]["identity"]["imports"] = {"_tick": 0x8c010080}
+        self.members[1]["identity"]["imports"] = {"_tick": 0x8c010080}
+        config = resident_config(self.project, self.base)
+        self.assertEqual(config["imports"], {"_tick": 0x8c010080})
+        self.members[1]["identity"]["imports"]["_tick"] += 4
+        with self.assertRaisesRegex(ValueError, "conflicting resident import"):
+            resident_config(self.project, self.base)
 
     def test_unpadded_member_and_exact_fit(self):
         self.assertEqual(WINDOW, 20 * 1024)

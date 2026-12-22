@@ -7,7 +7,7 @@ mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/battle-sprite-XXXXXX)
 python3 -B -c 'from pathlib import Path;import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(), Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections -ffp-contract=off -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -Idreamcast/graphics -I"$out" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
-for f in src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhmath.c src/sdk/lgcc.c src/sdk/dreamcast/vu0_vectors.c dreamcast/graphics/battle_sprite.c; do
+for f in src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhmath.c src/sdk/dreamcast/numeric.c src/sdk/dreamcast/vu0_vectors.c dreamcast/graphics/battle_sprite.c; do
     "$cc" "$@" -c "$f" -o "$out/$(basename "$f" .c).o"
 done
 "$cc" "$@" -c dreamcast/tests/battle_sprite.c -o "$out/test.o"

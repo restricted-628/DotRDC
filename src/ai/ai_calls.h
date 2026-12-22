@@ -1,5 +1,21 @@
 #ifndef DOTR_AI_CALLS_H
 #define DOTR_AI_CALLS_H
+/* Each read-only walk gets its own bound. Building a new list (even in
+ * the same array) must always take a fresh count of occupied slots. */
+#ifdef DOTR_DREAMCAST
+#define AI_SNAPSHOT_UNITS(list) const s32 unitLimit = TaLogic_GetUnitCtlLstLen(list)
+s32 dotr_ai_spell_play(s32 side, u8 *combo, void *info, s32 mode);
+s32 dotr_ai_open_move(s32 side, s32 id, s32 x, s32 z, s32 gx, s32 gz);
+s32 dotr_ai_special_combo(s32 side, void *combo, void *info, s32 score);
+#define AI_UNIT_LIMIT(list) unitLimit
+#define AI_FOR_UNITS(i, first, list) \
+    for (s32 unitLimit = ((i) = (first), TaLogic_GetUnitCtlLstLen(list)); (i) < unitLimit; ++(i))
+#else
+#define AI_SNAPSHOT_UNITS(list)
+#define AI_UNIT_LIMIT(list) TaLogic_GetUnitCtlLstLen(list)
+#define AI_FOR_UNITS(i, first, list) for (i = first; i < TaLogic_GetUnitCtlLstLen(list); i++)
+#endif
+
 /* Recovered local declarations are for the original MW caller. On SH-4
  * use the resident definition's signature; these adapters describe cases
  * where an incoming EE argument register was not read by the callee. */

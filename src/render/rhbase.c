@@ -128,7 +128,7 @@ s32 RhBase_Init(s32 modeIn, s32 interlace, s32 field, s32 start, s32 end, s32 si
 enum { TERM_FILES, TERM_CARD, TERM_DISPLAY, TERM_DISPLAY_ONLY, TERM_DONE };
 static int term_phase=TERM_DONE, term_failure;
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 static void *arena_allocation;
 
 /* The original 0x600000 / 0x780000 are two packet areas, not addresses
@@ -161,7 +161,7 @@ int dotr_start_screen(int mode,int color,int depth,int size,int flags) {
 static int stop_screen_checked(void) {
     int status=dotr_display_close_status();
     if(status!=1) return status;
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
     __builtin_free(arena_allocation); arena_allocation=NULL;
 #endif
     __builtin_memset(screenState,0,0x2a0);
@@ -172,7 +172,7 @@ int dotr_stop_screen(void) {
     return stop_screen_checked()==1;
 }
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 s32 RhBase_Init(s32 mode,s32 color,s32 depth,s32 start,s32 end,s32 size,s32 flags) {
     (void)start; (void)end;
     if(arena_allocation || dotr_native_display_active() || !RhFile_Init()) return 0;
@@ -393,7 +393,7 @@ static void dotr_native_frame_period(void) {
     dotr_wait_vblank();
 }
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 static void dotr_legacy_frame_period(void) {
     if(sceGsSyncV(0)!=0) sceGsSyncV(0);
 }
@@ -440,7 +440,7 @@ int dotr_native_game_flip(void) {
     return ticks;
 }
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 s32 RhBase_FlipBuffer(void) {
     State_002099D0 *s=(void *)screenState;
     if(dotr_native_display_active()) return dotr_native_game_flip();
@@ -662,6 +662,7 @@ s32 RhBase_SetVSyncCallback(void (*callback)(void)) {
     return 1;
 }
 
+#ifndef DOTR_DREAMCAST
 /* Sets the frame buffer register with write mask `mask` (the render frame's if one is on). */
 void *RhBase_MaskFBuffer(void *packetIn, u32 mask) {
     typedef struct {
@@ -788,6 +789,7 @@ s32 RhBase_SetZBufferMode(s32 cursor, s32 write) {
     sceVif1PkCloseDirectHLCode(gSceVif1);
     return sceVif1PkTerminate(gSceVif1);
 }
+#endif
 
 typedef struct Flags_0020A280 {
     s8 enabled : 1;
@@ -835,6 +837,7 @@ void RhBase_GetZBufInfo(void *out) {
     }
 }
 
+#ifndef DOTR_DREAMCAST
 /* Sets the GS fog colour. */
 void *RhBase_SetFogColor(void *packet, void *color) {
     *(s32 *)((u8 *)packet + 0) = 0x10000002;
@@ -848,6 +851,7 @@ void *RhBase_SetFogColor(void *packet, void *color) {
     *(s64 *)((u8 *)packet + 0x28) = 0x3D;
     return (u8 *)packet + 0x30;
 }
+#endif
 
 /* Copies the shown frame buffer into main memory at `address`. */
 #ifdef DOTR_DREAMCAST
@@ -886,7 +890,7 @@ void RhBase_CopyFrameBuffer(u32 address) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* GS offscreen pages are only meaningful to the original renderer. */
 typedef struct {
     s32 id;
@@ -1346,7 +1350,7 @@ typedef struct {
     u8 reserved[0x20];
 } Sizes_0020AD10;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* A 12.4 fixed-point value as an integer. */
 static inline s32 from_fixed_0020AD10(s32 value) {
     return value >> 6;
@@ -1431,7 +1435,7 @@ int dotr_native_game_open(void) {
     const s32 *row=(const void *)screenModes;
     State_0020AD10 *s=(void *)screenState;
     extern void dotr_boot_disc_failure(void);
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
     if(arena_allocation) return 0;
 #endif
     if(dotr_native_display_active()) return 0;
@@ -1475,7 +1479,7 @@ int dotr_native_game_open(void) {
     return 1;
 }
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 /* Only logical layout is established here. The caller owns the lifecycle
  * of both the screen and any previously submitted work before resetting it. */
 int dotr_init_screen_layout(int mode, int color, int depth) {
@@ -1494,7 +1498,7 @@ int dotr_init_screen_layout(int mode, int color, int depth) {
 #endif
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* Resets the GS and VIF1 for mode `mode`. */
 s32 lRhBase_InitGsAndVif(s32 mode) {
     extern void sceVif1PkAddGsAD();

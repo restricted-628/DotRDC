@@ -73,6 +73,35 @@ static uint8_t point_material_channel(float direct, float point, const dotr_mode
     return (uint8_t)shz_fmaxf(0.0f, shz_fminf(lit, shz_fminf(255.0f, m->ceiling[ch])));
 }
 
+static inline __attribute__((always_inline)) bool finish_point(
+                         const dotr_model_point_t *method, shz_vec4_t position,
+                         shz_vec3_t directional, shz_vec3_t normal, bool weighted,
+                         const dotr_model_material_t *material, dotr_model_vertex_t *vertex)
+{
+    shz_vec4_t projected = project(method->view_to_screen, position);
+    const float view[3] = {position.x, position.y, position.z};
+    if (!method->homogeneous && (!(projected.w > 0.0f) ||
+        (method->clipped && dotr_model_clip_reject(&method->clip, view, projected.w))))
+        return false;
+
+    const shz_vec3_t point = point_color(&method->light, position, normal);
+    const bool separate = weighted || method->clipped;
+    const float q = method->homogeneous ? 1.0f : 1.0f / projected.w;
+    dotr_model_fog_t fog = method->fog;
+    fog.height_offset = fog.height_slope = 0.0f;
+    const dotr_model_vertex_t result = {
+        .screen = {projected.x * q, projected.y * q, method->homogeneous ? projected.w : projected.z * q},
+        .q = q,
+        .rgba = {point_material_channel(directional.x, point.x, material, 0, separate),
+                 point_material_channel(directional.y, point.y, material, 1, separate),
+                 point_material_channel(directional.z, point.z, material, 2, separate),
+                 (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha))},
+        .fog = dotr_model_fog_byte(&fog, projected.w, 0.0f),
+    };
+    *vertex = result;
+    return true;
+}
+
 bool dotr_model_point_vertex(const dotr_model_point_t *method,
                              const dotr_model_point_joint_t *joints, size_t joint_count,
                              const dotr_model_influence_t *influences, size_t count,
@@ -106,26 +135,23 @@ bool dotr_model_point_vertex(const dotr_model_point_t *method,
         }
     }
 
-    shz_vec4_t projected = project(method->view_to_screen, position);
-    const float view[3] = {position.x, position.y, position.z};
-    if (!method->homogeneous && (!(projected.w > 0.0f) ||
-        (method->clipped && dotr_model_clip_reject(&method->clip, view, projected.w))))
-        return false;
+    return finish_point(method, position, directional, normal, weighted, material, vertex);
+}
 
-    const shz_vec3_t point = point_color(&method->light, position, normal);
-    const bool separate = weighted || method->clipped;
-    const float q = method->homogeneous ? 1.0f : 1.0f / projected.w;
-    dotr_model_fog_t fog = method->fog;
-    fog.height_offset = fog.height_slope = 0.0f;
-    const dotr_model_vertex_t result = {
-        .screen = {projected.x * q, projected.y * q, method->homogeneous ? projected.w : projected.z * q},
-        .q = q,
-        .rgba = {point_material_channel(directional.x, point.x, material, 0, separate),
-                 point_material_channel(directional.y, point.y, material, 1, separate),
-                 point_material_channel(directional.z, point.z, material, 2, separate),
-                 (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha))},
-        .fog = dotr_model_fog_byte(&fog, projected.w, 0.0f),
-    };
-    *vertex = result;
-    return true;
+void dotr_model_point_span(const dotr_model_point_t *method,
+                           const dotr_model_point_joint_t *joint,
+                           const dotr_model_rigid_row_t *rows, size_t count,
+                           const dotr_model_material_t *materials,
+                           dotr_model_vertex_t *vertices, bool *accepted)
+{
+    for(size_t i = 0; i < count; ++i) {
+        const dotr_model_influence_t *input = &rows[i].influence;
+        const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+        const shz_vec4_t position = skin_position(joint->joint.position, point,
+                                                 i != 0 || method->joint_in_xmtrx);
+        const shz_vec3_t light = direct_rgb(joint->joint.normal_rgb, input->normal);
+        const shz_vec3_t normal = direct_rgb(joint->normal_view, input->normal);
+        accepted[i] = finish_point(method, position, light, normal, false,
+                                   &materials[rows[i].material], vertices + i);
+    }
 }

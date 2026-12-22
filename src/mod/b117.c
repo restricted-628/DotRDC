@@ -1345,11 +1345,8 @@ static void func_01E025E0_b117(Scene_b117_01E025E0 *g, Fx_b117_01E025E0 *o, void
     f32 rm[4];
     f32 m[16];
     s32 rot[4];
+#ifndef DOTR_BATTLE_NATIVE_SCENE
     s32 v;
-
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-    v = 0;
-#else
     v = (s32)func_00207500();
 #endif
     if (mode == 0) {
@@ -1387,7 +1384,11 @@ static void func_01E025E0_b117(Scene_b117_01E025E0 *g, Fx_b117_01E025E0 *o, void
         pos.z = o->z + o->dz / 10;
         func_00108EF0(m, NULL, rot, &pos);
         func_00108CE0(quad, o->size, o->size);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_b_mesh_paint(quad, p, m, 0);
+#else
         func_00108F90(quad, p, m, v);
+#endif
     }
 }
 
@@ -1597,12 +1598,12 @@ static void func_01E02C00_b117(Scene_b117_01E02C00 *g, Fx_b117_01E02C00 *o, void
     f32 rm[4];
     f32 m[16];
     s32 rot[4];
+#ifndef DOTR_BATTLE_NATIVE_SCENE
     s32 v;
+#endif
     f32 t;
 
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-    v = 0;
-#else
+#ifndef DOTR_BATTLE_NATIVE_SCENE
     v = (s32)func_00207500();
 #endif
     if (mode == 0) {
@@ -1638,6 +1639,10 @@ static void func_01E02C00_b117(Scene_b117_01E02C00 *g, Fx_b117_01E02C00 *o, void
         pos.z += t;
         func_00108EF0(m, &scale, rot, &pos);
         func_00108CE0(quad, o->size, o->size);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        dotr_b_mesh_paint(quad, p, m, 0);
+#else
         func_00108F90(quad, p, m, v);
+#endif
     }
 }

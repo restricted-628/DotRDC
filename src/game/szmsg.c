@@ -21,7 +21,7 @@ void SzMsg_Initialize(void) {
     RhMem_FillMemory((s8 *)textState, 0, 0x27C);
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXT_REFERENCE)
 /* Starts the message system with palette `palette` at GS address `address`. */
 s32 SzMsg_Init(s32 palette, s32 address) {
     s32 sp3C;
@@ -105,7 +105,7 @@ void SzMsg_SetDefPrioZ(s32 z) {
     Msg_DefPrioZ = z;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXT_REFERENCE)
 typedef union Packet_001FD4C0 {
     u64 words[14];
     struct {
@@ -441,7 +441,7 @@ int lSzMsg_FontTrace(unsigned short *p, char (*half)[53], short (*code)[53], uns
     return ret;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXT_REFERENCE)
 typedef struct {
     u64 TBP0 : 14;
     u64 TBW : 6;

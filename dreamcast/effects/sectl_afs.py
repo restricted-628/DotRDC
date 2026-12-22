@@ -14,6 +14,7 @@ SECTOR = 2048
 
 def build_reader(root, sdk, cc, dest):
     """Build the SDK add-on privately, never from a host or ambient SDK archive."""
+    from .overlay_sdk import addon
     afs = sdk.resolve() / "addons/libkosdec/libAFS"
     flags = ["-ml", "-m4-single", "-Os", "-ffunction-sections", "-fdata-sections"]
     obj = dest / "sectl_archive.o"
@@ -23,7 +24,7 @@ def build_reader(root, sdk, cc, dest):
                     f"SH_AR={ar}", "SH_CFLAGS=" + " ".join(flags)], check=True)
     for source, target in (("sectl_archive", obj), ("archive_directory", dest / "archive_directory.o")):
         subprocess.run([cc, *flags, "-std=gnu17", "-I" + str(afs / "include"),
-                    "-I" + str(sdk.resolve() / "addons/libkosoverlay"),
+                    "-I" + str(addon(sdk.resolve())),
                     "-I" + str(root / "include"), "-I" + str(dest), "-c",
                     root / f"dreamcast/storage/{source}.c", "-o", target], check=True)
     return obj, build / "sh4/libAFS.a"

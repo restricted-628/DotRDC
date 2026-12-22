@@ -68,8 +68,6 @@ static int prepare(int mode) {
             ++bank;
         if(bank == DOTR_PRACTICE_WORLD_BANKS)
             return -EBUSY;
-        status = preserve_packets(owner);
-        if(status < 0) return status;
         dotr_practice_world_frame_t *frame = &owner->frames[bank];
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
         /* A cold read can yield. Do it before either owner ticks a body. */
@@ -79,6 +77,22 @@ static int prepare(int mode) {
             if(status) return status;
         }
 #endif
+        /* Queue the immutable previous board before servicing the next
+         * actor set. A motion retry sees scratch_frame cleared and reuses
+         * the same preceding ticket. Keep arena RTT transitions serialized. */
+        if(owner->scratch_frame
+#ifdef DOTR_DREAMCAST_BATTLE_WORLD
+           && !arena.active && !owner->scratch_frame->battle
+#endif
+        ) {
+            status = dotr_native_world_submit_ahead(owner->scratch_frame);
+            if(status < 0) return status;
+            if(status) {
+                owner->scratch_frame = NULL;
+                status = dotr_native_world_preceding_ticket(&preceding);
+                if(status < 0) return status;
+            }
+        }
         /* New slots can become ready during service. Check their exact
          * animation masks before the first draw callback, even on retries. */
         status = dotr_practice_actor_game_service(owner->sources.medium);
@@ -89,6 +103,8 @@ static int prepare(int mode) {
 #endif
         status = dotr_practice_actor_game_motion(owner->sources.medium, trails);
         if(status) return status;
+        status = preserve_packets(owner);
+        if(status < 0) return status;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
         if(arena.active) {
             if(!frame->battle) {

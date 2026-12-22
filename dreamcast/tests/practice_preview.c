@@ -70,7 +70,16 @@ int main(void) {
     mesh.h.m2.fog_type = PVR_FOG_VERTEX;
     for(unsigned i=0; i<3; ++i)
         mesh.v[i] = (pvr_vertex_t){.flags = i == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = i == 1 ? 640 : 0, .y = i == 2 ? 448 : 0, .z = 0.125f, .u = 0.25f, .argb = 0xabcdef00};
+    const pvr_poly_hdr_t header = mesh.h;
+    const dotr_field_packet_buffer_t span = {&mesh, sizeof(mesh), sizeof(mesh)};
+    remap_preview(&span);
+    CHECK(!memcmp(&header, &mesh.h, sizeof(header)));
+    for(unsigned i=0; i<3; ++i) {
+        const pvr_vertex_t expected = {.flags = i == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = i == 1 ? 90 : 0, .y = i == 2 ? 61 : 0, .z = 0.125f, .u = 0.25f, .argb = 0xabcdef00};
+        CHECK(!memcmp(&mesh.v[i], &expected, sizeof(expected)));
+    }
     dotr_practice_preview_t p = {.state=PREVIEW_CAPTURED, .stage_generation=9};
     dotr_practice_preview_capture_t c = {.packets=&mesh, .bytes=sizeof(mesh),
         .stage_generation=9, .background=0xff335577};
@@ -80,20 +89,20 @@ int main(void) {
         memcpy(packets, original, sizeof(packets));
         c.left = side;
         ui.bytes = 96;
-        CHECK(!dotr_practice_preview_insert(&p,&c,fog,&solid,NULL,&ui,32));
+        CHECK(!dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui));
         CHECK(ui.bytes == ui.capacity && !allocations && !renders && !waits);
-        CHECK(!memcmp(packets, original, 32) && !memcmp(packets+ui.bytes-64, original+32, 64));
+        CHECK(!memcmp(packets, original, 96));
         CHECK(!memcmp(packets+ui.bytes, original+ui.bytes, sizeof(packets)-ui.bytes));
         pvr_poly_hdr_t h;
-        memcpy(&h, packets+32, sizeof(h));
+        memcpy(&h, packets+96, sizeof(h));
         CHECK(h.m1.depth_cmp == PVR_DEPTHCMP_ALWAYS && !h.m1.depth_write_dis);
-        memcpy(&h, packets+32+PANEL_QUAD, sizeof(h));
+        memcpy(&h, packets+96+PANEL_QUAD, sizeof(h));
         CHECK(h.m0.list_type == PVR_LIST_TR_POLY && h.m1.depth_cmp == PVR_DEPTHCMP_GEQUAL &&
               !h.m1.depth_write_dis && h.m2.blend_src == PVR_BLEND_ONE && h.m2.blend_dst == PVR_BLEND_ZERO);
         CHECK(mesh.h.m0.list_type == PVR_LIST_OP_POLY && solid.m1.depth_write_dis);
         for(unsigned i=0; i<3; ++i) {
             pvr_vertex_t v;
-            memcpy(&v, packets+64+PANEL_QUAD+32*i, sizeof(v));
+            memcpy(&v, packets+128+PANEL_QUAD+32*i, sizeof(v));
             pvr_vertex_t expected = mesh.v[i];
             expected.x += side ? 8.5f : 540.5f;
             expected.y += 354.5f;
@@ -115,20 +124,20 @@ int main(void) {
     memcpy(packets, original, sizeof(packets));
     ui.bytes = 96;
     ui.capacity = 96 + PANEL_QUAD - 1;
-    CHECK(dotr_practice_preview_insert(&p,&c,fog,&solid,NULL,&ui,32) == -ENOSPC);
+    CHECK(dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui) == -ENOSPC);
     ++ui.capacity;
     ++c.stage_generation;
-    CHECK(dotr_practice_preview_insert(&p,&c,fog,&solid,NULL,&ui,32) == -ESTALE);
+    CHECK(dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui) == -ESTALE);
     --c.stage_generation;
     CHECK(!allocations && !memcmp(packets, original, sizeof(packets)));
     delayed = true;
-    CHECK(dotr_practice_preview_insert(&p,&c,fog,&solid,NULL,&ui,32) == -EAGAIN);
+    CHECK(dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui) == -EAGAIN);
     CHECK(ui.bytes == 96 && !memcmp(packets, original, sizeof(packets)));
     CHECK(dotr_practice_preview_retire(&p,true) == -EAGAIN && p.surface.vram);
     delayed = false;
-    CHECK(!dotr_practice_preview_insert(&p,&c,fog,&solid,NULL,&ui,32));
+    CHECK(!dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui));
     CHECK(renders == 1 && allocations == 1 && waits == 2 && ui.bytes == ui.capacity);
-    CHECK(!memcmp(packets+ui.bytes-64, original+32, 64));
+    CHECK(!memcmp(packets, original, 96));
     CHECK(!dotr_practice_preview_retire(&p,true) && !p.surface.vram);
     preview_done();
     return 0;

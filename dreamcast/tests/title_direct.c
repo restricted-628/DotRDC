@@ -36,7 +36,7 @@ int dotr_file_read_exact_sectors(const char *path, unsigned size, unsigned off, 
         memcpy(dest,title,bytes);
     } else {
         CHECK(!strcmp(path,"MODEL/TROSES.BIN") && size==34816 && off==32768);
-        CHECK(dest==media.reader.tail && media.reader.destination==(void *)media.roses.samples);
+        CHECK(dest==(void *)media.roses.samples && bytes<=sizeof(media.roses.samples));
         memcpy(dest,roses+off,bytes);
     }
     callback=cb;

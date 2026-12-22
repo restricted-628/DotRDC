@@ -20,7 +20,7 @@ static int camera_owned;
 #define battleStateWords battleState
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_STAGE_REFERENCE)
 typedef struct {
     u16 count;
     u16 flags;
@@ -552,7 +552,7 @@ void SzBattle_Return(s32 side, s32 restore) {
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_STAGE_REFERENCE)
 /* Draws the battle stage if it is shown. */
 s32 SzBattle_DrawStage_Pipe(s32 packet) {
     if (SzModel_GetDrawFlag(8) != 0) {

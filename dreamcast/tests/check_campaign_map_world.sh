@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select the KOS SDK}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 tables=${1:?directory containing practice_palette.inc}
 cc=$(command -v "${2:-sh-elf-gcc}")
 out=$(mktemp -d build/dreamcast/map-world-XXXXXXXX)
@@ -17,7 +19,7 @@ python3 -B dreamcast/graphics/tools/cook_maple_textures.py "$out"
     -DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_CAMPAIGN_MAP -DNDEBUG -Wall -Wextra -Werror \
     -Iinclude -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$tables" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
-    -I"$KOS_BASE/addons/libkosoverlay" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
+    -I"$ovl" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     dreamcast/graphics/practice_actor_game.c dreamcast/graphics/campaign_map_world.c \
     dreamcast/graphics/campaign_map_fade.c "$out/card_frame.o" -Wa,-I"$out" \
     dreamcast/tests/campaign_map_world.c -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \

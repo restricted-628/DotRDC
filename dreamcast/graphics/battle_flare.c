@@ -18,7 +18,9 @@ enum { FLARE_IDLE, FLARE_DRAWING, FLARE_DRAWN };
 
 void dotr_flare_ring(const dotr_flare_fan_t *fan, unsigned ring,
                      dotr_flare_point_t rim[8]) {
-    const float h = 0.5f * ring * fan->scale;
+    /* The loop is bounded by the fan's byte-sized ring count. Avoid
+     * switching FPSCR precision for an unsigned-word conversion. */
+    const float h = 0.5f * (int)ring * fan->scale;
     /* Quantize before removing the original viewport bias. In particular
      * truncating the negative top offset directly is one subpixel off. */
     const int left = (int)(27648 - 16.0f * h) - 27648;

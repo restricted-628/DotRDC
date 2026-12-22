@@ -4,9 +4,10 @@
 #include <stddef.h>
 #include "dreamcast/sfx_device.h"
 #include "dreamcast/bgm.h"
+#include "dreamcast/sound_work.h"
 #include "dreamcast/sound_transition.h"
 s32 *g_SDValue,g_SDBuffer;
-_Alignas(32) u8 dotr_sd_work[0x2a80+32];
+_Alignas(32) u8 dotr_sd_work[DOTR_SD_WORK_BYTES];
 static volatile unsigned cases,failures;
 static int device_ok,init_calls,bgm_stop_ok,clear_ok,clear_calls;
 static int file_calls,voice_ticks,bgm_ticks,bgm_polls,levels,resumes;
@@ -29,7 +30,7 @@ s32 SDFS_ReadToEE(s32 f,s32 dst,s32 off,s32 len) { ++unexpected;return -1; }
 s32 SDFS_IsUsingNow(void) { return 0; }
 void dotr_bgm_source_level(int a,int b) { levels++; unexpected+=a!=128 || b!=128; }
 void dotr_bgm_suspend(int a) { resumes++; unexpected+=a!=0; }
-void dotr_bgm_vblank(int *w) { ++bgm_ticks; w[0x7b]=23000; }
+void dotr_bgm_vblank(int *w) { ++bgm_ticks; dotr_sound_state(w)->gain=23000; }
 void dotr_bgm_watch(int *w) { ++bgm_polls; unexpected+=w!=g_SDValue; dotr_bgm_vblank(w); }
 int dotr_bgm_has_cue(int id) { return id==2; }
 static int last_fade;
@@ -69,41 +70,42 @@ int main(void) {
     boot_wait=0; boot_poll=1;
     check(dotr_sound_boot_bank() && boot_wait==1);
     check(SzSound_IsStandby() && init_calls==3 && !file_calls && resumes==1 && levels==1);
-    check(g_SDValue[0]==0xf1 && g_SDValue[1]==14 && !g_SDValue[5] && g_SDValue[0x7a]==-1);
+    dotr_sound_state_t *state=dotr_sound_state(g_SDValue);
+    check(state->flags==0xf1 && state->services==14 && state->current==-1 && state->playing_id==-1);
     SzSound_Init(); check(!file_calls && init_calls==3);
     check(!SzSound_PlayBGM(1,0) && !SzSound_PlayBGM(1,1) && !SzSound_IsLoadingBGM());
-    check(SzSound_PlayBGM(2,0) && g_SDValue[0x892]==2 && SzSound_IsLoadingBGM());
-    check(!SzSound_PlayBGM(1,1) && g_SDValue[0x892]==2 && g_SDValue[0x7f]==1);
-    check(SzSound_PlayBGM(0x23a7,1) && g_SDValue[0x892]==0x23a7);
+    check(SzSound_PlayBGM(2,0) && state->next==2 && SzSound_IsLoadingBGM());
+    check(!SzSound_PlayBGM(1,1) && state->next==2 && state->action==1);
+    check(SzSound_PlayBGM(0x23a7,1) && state->next==0x23a7);
     /* A held KOSdec stream must not rebind or publish before checked START. */
-    g_SDValue[0]&=~0x2000;
-    g_SDValue[0x77]=2; g_SDValue[0x7f]=4; g_SDValue[0x79]=0;
+    state->flags&=~0x2000;
+    state->current=2; state->action=4; state->phase=0;
     last_fade=0;
-    check(SzSound_PlayBGM(2,1) && g_SDValue[0x7f]==2 && !last_fade &&
-          !(g_SDValue[0]&0x100) && !g_SDValue[0x79]);
-    g_SDValue[0]|=0x300; g_SDValue[0x7b]=32767; g_SDValue[0x895]=2;
-    check(SzSound_PlayBGM(0x23a7,1) && last_fade==-256 && g_SDValue[0x79]==100);
+    check(SzSound_PlayBGM(2,1) && state->action==2 && !last_fade &&
+          !(state->flags&0x100) && !state->phase);
+    state->flags|=0x300; state->gain=32767; state->playing_id=2;
+    check(SzSound_PlayBGM(0x23a7,1) && last_fade==-256 && state->phase==100);
     check(SzSound_PlayBGM(2,1) && last_fade==256 && !SzSound_IsLoadingBGM() &&
-          !g_SDValue[0x7f] && !g_SDValue[0x79] && (g_SDValue[0]&0x100));
-    check(SzSound_PlayBGM(2,0) && SzSound_IsLoadingBGM() && g_SDValue[0x7f]==1);
+          !state->action && !state->phase && (state->flags&0x100));
+    check(SzSound_PlayBGM(2,0) && SzSound_IsLoadingBGM() && state->action==1);
     SD_BGMStop();
-    check((g_SDValue[0]&0x2300)==0x2300 && g_SDValue[0x79]==100 &&
-          g_SDValue[0x7f]==1 && g_SDValue[0x895]==2);
+    check((state->flags&0x2300)==0x2300 && state->phase==100 &&
+          state->action==1 && state->playing_id==2);
     bgm_stop_ok=1; SD_BGMStop(); bgm_stop_ok=0;
-    check(!(g_SDValue[0]&0x2300) && !g_SDValue[0x79] &&
-          !g_SDValue[0x7f] && g_SDValue[0x895]==-1);
-    g_SDValue[0x2208/4]=1; g_SDValue[0x2218/4]=23;
+    check(!(state->flags&0x2300) && !state->phase &&
+          !state->action && state->playing_id==-1);
+    state->ambience_state[0]=1; state->ambience_id[0]=23;
     SzSound_VSync();
-    check(voice_ticks==1 && bgm_ticks==1 && bgm_polls==1 && g_SDValue[0x7b]==23000);
-    check(probes==1 && !errors && !g_SDValue[0x2208/4] && !SD_DoesExistAnySIFReq());
-    has_env=1; g_SDValue[0x2208/4]=1; SzSound_VSync();
-    check(probes==2 && errors==1 && !g_SDValue[0x2208/4] && !SD_DoesExistAnyCDReq());
-    g_SDValue[0x2208/4]=1; g_SDValue[0x204c/4]=1;
+    check(voice_ticks==1 && bgm_ticks==1 && bgm_polls==1 && state->gain==23000);
+    check(probes==1 && !errors && !state->ambience_state[0] && !state->bank_active);
+    has_env=1; state->ambience_state[0]=1; SzSound_VSync();
+    check(probes==2 && errors==1 && !state->ambience_state[0] && !state->ambience_pending);
+    state->ambience_state[0]=1; state->ambience_pending=1;
     SzSound_VSync();
-    check(g_SDValue[0x2208/4]==1 && probes==2);
-    g_SDValue[0x204c/4]=0; g_SDValue[0x2218/4]=-1;
+    check(state->ambience_state[0]==1 && probes==2);
+    state->ambience_pending=0; state->ambience_id[0]=-1;
     SzSound_VSync();
-    check(!g_SDValue[0x2208/4] && probes==2 && errors==1);
+    check(!state->ambience_state[0] && probes==2 && errors==1);
     SzSound_Term(); check(SzSound_IsStandby() && !clear_calls);
     bgm_stop_ok=1; SzSound_Term(); check(SzSound_IsStandby() && clear_calls==1);
     clear_ok=1; SzSound_Term(); check(!SzSound_IsStandby() && clear_calls==2);

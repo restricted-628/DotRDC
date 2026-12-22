@@ -23,7 +23,7 @@ with (out/'ids.S').open('x') as f:
     for off in range(0,len(data),16): print('.byte '+','.join(map(str,data[off:off+16])),file=f)
 PY
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections \
-    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_DC_LEGACY_SCREEN_TEST -Iinclude -Isrc -I"$out"
+    -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -DDOTR_TEST_MODEL_REFERENCE -Iinclude -Isrc -I"$out"
 for f in "$out/resident.S" "$out/ids.S" src/battle/szmodel.c src/duel/szduel_state.c src/render/rhmem.c; do
     "$cc" "$@" -c "$f" -o "$out/$(basename "$f").o"
 done
@@ -92,9 +92,9 @@ grep -Ex 'model routes: cases=[1-9][0-9]+ failures=0' "$out/routes/sim.log"
     -ex 'printf "sidecars: cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/routes/sidecars.log" 2>&1
 grep -Ex 'sidecars: cases=[1-9][0-9]+ failures=0' "$out/routes/sidecars.log"
 for name in board map act; do
-    "$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -c "src/duel/szduel_$name.c" -o "$out/routes/$name.o"
+    "$cc" "$@" -UDOTR_TEST_MODEL_REFERENCE -c "src/duel/szduel_$name.c" -o "$out/routes/$name.o"
 done
-"$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -c dreamcast/tests/battle_transition.c -o "$out/routes/turn.o"
+"$cc" "$@" -UDOTR_TEST_MODEL_REFERENCE -c dreamcast/tests/battle_transition.c -o "$out/routes/turn.o"
 "${cc%gcc}ld" -EL -r --gc-sections -u _main "$out/routes/turn.o" "$out/routes/act.o" \
     "$out/routes/map.o" "$out/routes/board.o" -o "$out/routes/duel.rel"
 # SzDuel_Act also contains the rest of the turn. Trap any call outside

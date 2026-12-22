@@ -58,8 +58,9 @@ typedef struct {
 uint32_t dotr_gallery_vram_crc32(const volatile uint32_t *row);
 
 /* Use one serialized game-thread owner and an immutable, retained PICTURE.MRG
- * source. Zero-initialize the cache before its first open. Close it after
- * its reads and leases retire. Reopen preserves the ticket sequence. */
+ * source. On fresh storage initialize issued and initialized to zero. The
+ * initializer resets all other metadata, and only a completed read makes
+ * rows visible. Close after reads and leases retire. Reopen preserves issued. */
 int dotr_gallery_init(dotr_gallery_cache_t *cache, dotr_gallery_read_fn read,
                       void *source, size_t file_bytes);
 /* Initialize for an external, asynchronously pumped queue. A miss from

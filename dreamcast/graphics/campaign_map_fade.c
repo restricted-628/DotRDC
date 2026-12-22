@@ -104,8 +104,8 @@ static int send_crop(const dotr_field_packet_buffer_t *s, const dotr_campaign_cr
         size_t begin = at;
         unsigned outside = 15;
         for(;;) {
-            outside &= (v.x < crop->x) | ((v.x > crop->x+crop->width)<<1) |
-                       ((v.y < crop->y)<<2) | ((v.y > crop->y+crop->height)<<3);
+            outside &= (v.x < (int)crop->x) | ((v.x > (int)crop->x+(int)crop->width)<<1) |
+                       ((v.y < (int)crop->y)<<2) | ((v.y > (int)crop->y+(int)crop->height)<<3);
             at += 32;
             if(v.flags == PVR_CMD_VERTEX_EOL) break;
             if(at == s->bytes) return -EBADMSG;
@@ -124,8 +124,8 @@ static int send_crop(const dotr_field_packet_buffer_t *s, const dotr_campaign_cr
                 used = 0;
             }
             memcpy(&batch[used], src+begin, 32);
-            batch[used].x -= crop->x;
-            batch[used].y -= crop->y;
+            batch[used].x -= (int)crop->x;
+            batch[used].y -= (int)crop->y;
             ++used;
         }
         if(used == 16) {
@@ -208,8 +208,8 @@ static void composite(const dotr_campaign_crop_t *c, uint8_t *out, int x, int y,
         unsigned dx = i&1 ? c->width : 0, dy = i&2 ? c->height : 0;
         pvr_vertex_t v = {
             .flags = i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = x+(int)dx, .y = y+(int)dy, .z = (depth+1u)*0x1p-24f,
-            .u = (float)dx/c->target.width, .v = (float)dy/c->target.height,
+            .x = x+(int)dx, .y = y+(int)dy, .z = (int)(depth+1u)*0x1p-24f,
+            .u = (float)(int)dx/(int)c->target.width, .v = (float)(int)dy/(int)c->target.height,
             .argb = (alpha<<24) | 0xffffffu,
         };
         memcpy(out+32*(i+1), &v, 32);

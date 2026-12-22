@@ -24,7 +24,8 @@ typedef struct {
     size_t sample_count;
 } retained_model_t;
 
-/* One contiguous span of admitted skin rows. Work order may differ from
+/* One contiguous span of admitted skin rows: either all weighted, or
+ * all rigid with the same joint. Work order may differ from
  * strip order; first always indexes the original projected vertex table. */
 typedef struct {
     uint32_t byte_offset;
@@ -56,6 +57,10 @@ typedef struct {
      * The same pose can feed the final volume test, opaque and alpha draws. */
     bool reuse_view_pose;
     bool homogeneous; /* Surface consumer performs clipping before division. */
+    bool scene_saves_xmtrx; /* Rigid surfaces only; matrix contents never shared across models. */
+    bool stone_surface; /* Emit guarded outcodes into accepted[] for the packet pass. */
+    uint16_t rigid_joint; /* Nonzero certifies fixed rows with this joint. */
+    const uint8_t *shade_back;
 } retained_instance_t;
 
 typedef struct {
@@ -68,6 +73,7 @@ typedef struct {
     dotr_model_vertex_t *vertices;
     bool *accepted;
     size_t vertex_capacity;
+    dotr_surface_summary_t surface;
 } retained_model_work_t;
 
 /* The scene owner provides the chosen route and passes the result of the

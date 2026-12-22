@@ -1289,11 +1289,11 @@ static s32 func_01E01D10_b378(s32 arg0, s32 id) {
         }
     }
     if (g->timer > 20) {
-        if (g->sx < 0.5) {
+        if (g->sx < DOTR_REAL(0.5)) {
             g->sx += 0.01f;
         }
         g->sy = 0.1f;
-        if (g->sz < 0.5) {
+        if (g->sz < DOTR_REAL(0.5)) {
             g->sz += 0.01f;
         }
     }
@@ -1757,7 +1757,7 @@ static void func_01E02D00_b378(Ctx_b378_01E02D00 *c, Band_b378_01E02D00 *o, void
     sc = o->size;
     sc /= 250.0f;
     sx = sc / 3.0f;
-    func_00106DD0(&scale, sx, 1.2 * sc, sc);
+    func_00106DD0(&scale, sx, DOTR_REAL(1.2) * sc, sc);
     func_00108EF0(m, &scale, o->rot, &pos);
     for (j = 0; j < 1; j++) {
         tl = o->tilt;
@@ -1888,7 +1888,7 @@ static void func_01E03080_b378(Ctx_b378_01E03080 *c, Band_b378_01E03080 *o, void
     sc = o->size;
     sc /= 250.0f;
     sy = 2.0f * sc;
-    func_00106DD0(&scale, 1.3 * (sc / 3.0f), sy, 1.3 * sc);
+    func_00106DD0(&scale, DOTR_REAL(1.3) * (sc / 3.0f), sy, DOTR_REAL(1.3) * sc);
     func_00108EF0(m, &scale, o->rot, &pos);
     for (j = 0; j < 1; j++) {
         tl = o->tilt;

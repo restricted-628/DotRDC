@@ -854,7 +854,7 @@ static s32 func_01E00080_b722(s32 arg0, s32 code) {
             continue;
         }
         alpha = (u32)(48.0f * func_00101020((f32)g->rg[i].t, 16.0f) * func_00100FF0((f32)g->rg[i].t, 250.0f, 234.0f) *
-                      (0.5 + 0.5f * (g->rg[i].t % 2)));
+                      (DOTR_REAL(0.5) + 0.5f * (g->rg[i].t % 2)));
         pk.v[0].c.r = 0xAA;
         pk.v[0].c.g = 0xFF;
         pk.v[0].c.b = 0x46;

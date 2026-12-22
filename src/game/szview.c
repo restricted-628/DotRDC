@@ -586,12 +586,9 @@ s32 SzView_Set_Pipe(s32 packet, s32 view) {
     RhView_Set(&render);
 #ifdef DOTR_DREAMCAST
     return 1;
-}
-
-s32 SzView_Set_Pipe(s32 packet, s32 view) {
-    if(!dotr_apply_game_view(view)) return packet;
-#endif
+#else
     return RhView_SendViewParameters(packet);
+#endif
 }
 
 typedef struct {
@@ -671,6 +668,7 @@ int dotr_szview_capture_practice_light(dotr_practice_light_state_t *out, int set
 }
 #endif
 
+#ifndef DOTR_DREAMCAST
 /* Sends the fog of setting set `set` of view `view` for depth `depth`. */
 void *SzView_SetFog_Pipe(void *packet, s32 view, s32 set, f32 depth) {
     Object_001F8B50 *obj;
@@ -781,6 +779,7 @@ s32 SzView_SetLight_Pipe(s32 packet, s32 view, s32 set) {
     }
 }
 
+#endif
 typedef struct Vec4_001F8F80 {
     f32 x, y, z, w;
 } Vec4_001F8F80;

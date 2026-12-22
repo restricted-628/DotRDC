@@ -9,7 +9,9 @@ import re
 import subprocess
 
 
-SUBMIT = {"_ExSortPrim", "_ExSortPrim_Pipe"}
+# These resident projectors also submit through ExSortPrim on success.
+SUBMIT = {"_ExSortPrim", "_ExSortPrim_Pipe",
+          "_PAINT_PIRM_G4", "_PAINT_PIRM_GT4", "_PAINT_PIRM_LG2"}
 MATERIAL = {"_ExAssignAlpha", "_ExAssignClamp", "_ExAssignTexture", "_ExGetAlphaVal", "_ExFlushTexture"}
 ORDER = {"_ExGetMyOT", "_ExSetAnchor", "_ExSortAnchor"}
 FEEDBACK = {"_ExAssignFrameBuffer", "_ExFrameBuffer2Texture", "_ExFrameBuffer2Texture_Pipe", "_ExSortDispBlur", "_RhBase_GetUserGsAddress"}

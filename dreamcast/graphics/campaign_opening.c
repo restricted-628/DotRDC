@@ -1,9 +1,16 @@
 #include "campaign_opening.h"
 #include "campaign_cloud.h"
 #include "retained_surface.h"
+#include <sh4zam/shz_xmtrx.h>
 
 #include <errno.h>
 #include <string.h>
+
+#ifdef DOTR_DATA_AFS
+#include "campaign_stone_shades.inc"
+_Static_assert(sizeof stone_shade_back / sizeof *stone_shade_back == DOTR_CAMPAIGN_STONE_COUNT,
+               "one lighting plan per opening model");
+#endif
 
 extern int RhBase_GetScreenCenter(int *x, int *y);
 extern int SzModel_IsModelDisp(int slot);
@@ -17,6 +24,10 @@ typedef struct {
     dotr_stone_cache_t *cache;
     unsigned previous, valid;
     bool draw_models;
+#if SHZ_BACKEND == SHZ_SH4
+    bool saved;
+    shz_mat4x4_t entry;
+#endif
 } opening_capture_t;
 
 static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
@@ -58,6 +69,23 @@ static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
         if(status < 0)
             return status;
         state.homogeneous = true;
+        state.stone_surface = true;
+#ifdef DOTR_DATA_AFS
+        /* The game supplies a rotation override only for the mode-1 descent. */
+        if(rotation)
+            state.shade_back = stone_shade_back[index];
+#endif
+#if SHZ_BACKEND == SHZ_SH4
+        /* Batch only cache misses. Each rigid mesh still loads its own
+         * pose, so intervening clipping and animated draws can use XMTRX. */
+        if(model->rigid_joint) {
+            if(!capture->saved) {
+                shz_xmtrx_store_4x4(&capture->entry);
+                capture->saved = true;
+            }
+            state.scene_saves_xmtrx = true;
+        }
+#endif
         status = dotr_practice_model_project(&state, &capture->view, NULL, rotation, capture->work);
         if(status <= 0)
             return status;
@@ -108,6 +136,10 @@ int dotr_campaign_opening_capture(dotr_campaign_opening_frame_t *frame,
     capture.frame.gs_origin_y = y - 0.5f * capture.view.view.height;
     dotr_campaign_cloud_t cloud;
     status = dotr_campaign_capture_opening(draw_stone, &capture, &cloud);
+#if SHZ_BACKEND == SHZ_SH4
+    if(capture.saved)
+        shz_xmtrx_load_4x4(&capture.entry);
+#endif
     if(status < 0)
         return status;
     status = dotr_campaign_cloud_append(&cloud, &capture.frame.ordered);

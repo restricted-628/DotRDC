@@ -36,13 +36,13 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-al
     -fkeep-static-functions -fdiagnostics-color=never -Werror=return-local-addr -Werror=overflow \
     -DDOTR_DREAMCAST -Iinclude -Isrc -ffunction-sections -fdata-sections
 for f in src/battle/szeffect.c src/effect_lib/shfx.c src/rules/ta_util.c src/duel/szduel_board.c src/render/exprim.c \
-    src/sdk/lgcc.c src/sdk/dreamcast/game_runtime.c; do
+    src/sdk/dreamcast/numeric.c src/sdk/dreamcast/game_runtime.c; do
     case $f in src/sdk/*) game=;; *) game=-DDOTR_DREAMCAST_GAME;; esac
     "$cc" "$@" $game -I"$out" -c "$f" -o "$out/$(basename "$f").o"
 done
 for variant in native legacy; do
     extra=
-    if [ "$variant" = legacy ]; then extra=-DDOTR_DC_LEGACY_SCREEN_TEST; fi
+    if [ "$variant" = legacy ]; then extra=-DDOTR_TEST_REELS_REFERENCE; fi
     for f in src/game/shslot.c dreamcast/tests/slot_mode.c; do
         "$cc" "$@" -DDOTR_DREAMCAST_GAME $extra -I"$out" -c "$f" -o "$out/$(basename "$f").o"
     done

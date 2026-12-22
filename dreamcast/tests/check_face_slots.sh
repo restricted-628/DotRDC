@@ -19,4 +19,4 @@ check_variant() {
     grep -Fx "cases=$expected failures=0" "$out/$variant.log"
 }
 check_variant native 40
-check_variant legacy 114 -DDOTR_DC_LEGACY_SCREEN_TEST
+check_variant legacy 114 -DDOTR_TEST_FACE_REFERENCE

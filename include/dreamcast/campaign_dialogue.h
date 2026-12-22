@@ -16,6 +16,7 @@ typedef struct {
     uint16_t player_name[DOTR_DIALOGUE_NAME_WORDS];
     uint8_t count;
     dotr_campaign_dialogue_quad_t quads[3];
+    uint16_t next_message; /* Optional immutable-page hint, never a draw request. */
 } dotr_campaign_dialogue_frame_t;
 
 /* Capture once at Taku_Camp_TEXT_SHOW's mode-after phase. The original

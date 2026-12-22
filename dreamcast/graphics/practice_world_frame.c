@@ -1,6 +1,9 @@
 #include "practice_world_frame.h"
 #include "effect_packet_move.h"
 #include "practice_actor_game.h"
+#ifdef DOTR_BOARD_SHADOWS
+#include "board_contacts.h"
+#endif
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
 #include "dreamcast/campaign_effect_draw.h"
 #endif
@@ -19,7 +22,6 @@
 #endif
 
 extern int8_t SzGame_InqAutoBlur(void);
-extern int SzEffect_IsUse2(int group, int card);
 
 static int refuse_at(dotr_practice_world_frame_t *frame, int status, unsigned line) {
     fprintf(stderr, "DotR: duel capture line %u status %d, actors %u, opaque %lu, field %lu, UI %lu\n",
@@ -230,13 +232,12 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     dotr_field_packet_buffer_t *field = &frame->stage.spans[DOTR_WORLD_ORDERED_FIELD];
 
 #if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500) || defined(DOTR_DREAMCAST_BATTLE_POOL)
-    int large = 0;
+    int large;
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
-    /* C020 and C034 need ordered packet space but have no pool media. */
-    large |= !!dotr_battle_pool_needed() | SzEffect_IsUse2(0, 20) | SzEffect_IsUse2(0, 34);
-#endif
-#if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
-    large |= SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500);
+    const unsigned recipe = dotr_battle_packet_needs(&large);
+    (void)recipe;
+#else
+    large = SzEffect_IsUse2(0, 612) | SzEffect_IsUse2(0, 500);
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
     large |= SzEffect_IsUse2(0, 523);
 #endif
@@ -259,7 +260,6 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     *history = (dotr_field_history_t){0};
 #ifdef DOTR_BATTLE_FLARE_OWNER
     world_flare_t flare;
-    unsigned recipe=dotr_battle_pool_needed();
     flare.mesh=dotr_b_model_recipe(recipe);
     bool shot=flare.mesh || dotr_b_flare_recipe(recipe);
     if(shot) {
@@ -308,6 +308,29 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
             return refuse(frame, -EINVAL);
     }
 
+#ifdef DOTR_BOARD_SHADOWS
+    /* Borrow only unused opaque storage after all emitters and any packet
+     * rebalancing. The normal frame snapshot then retains the suffix. */
+    size_t *modifiers=&frame->stage.base.packets.modifier_bytes;
+    *modifiers=0;
+    if(frame->actors.contact_count) {
+        const dotr_model_view_t *v=&view.view;
+        matrix_t camera;
+        memcpy(camera,v->world_to_view,sizeof(camera));
+        pvr_frustum_t frustum;
+        if(dotr_practice_projection(&frustum,&camera,v->view_to_screen[0][0],v->view_to_screen[1][1],
+            v->view_to_screen[2][0],v->view_to_screen[2][1]+16,0,16,v->width,v->height+16,
+            v->near_depth,v->far_depth)<0)
+            return refuse(frame,-errno);
+        pvr_mod_hdr_t header={0};
+        pvr_mod_compile(&header,PVR_LIST_OP_MOD,PVR_MODIFIER_INCLUDE_LAST_POLY,PVR_CULLING_NONE);
+        dotr_field_packet_buffer_t *op=&frame->stage.spans[DOTR_WORLD_OPAQUE];
+        status=dotr_board_contacts((uint8_t *)op->packets+op->bytes,op->capacity-op->bytes,
+            modifiers,&frustum,frame->actors.contacts,frame->actors.contact_count,&header);
+        if(status<0 && status!=-ENOSPC) return refuse(frame,status);
+        op->bytes+=*modifiers;
+    }
+#endif
     if(anchors->count && anchors->offset < spans[DOTR_WORLD_ORDERED_FIELD].bytes)
         return refuse(frame, -EINVAL);
     status = dotr_practice_cards_capture(sources->card_scratch, &frame->cards, sources->cards,
@@ -425,16 +448,30 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
         status = dotr_practice_hud_frame_append(&frame->hud, &frame->ui);
         if(status < 0)
             return refuse(frame, status);
+        const size_t after_at = frame->ui.bytes;
         if(frame->after)
             status = frame->after(dialog,&frame->ui, &frame->join, frame->hud.media.materials);
         dialog->scratch=NULL;
         if(status < 0)
             return refuse(frame, status);
         frame->hud.layers_recorded = true;
+        if(frame->after && dotr_practice_trim_reveal(frame, after_at)) {
+            /* The terrain preview is below the cover. No RTT needed. */
+            frame->reveal_only = frame->hud.ready = frame->ready = true;
+            return 0;
+        }
     }
+    const size_t layers = frame->ui.bytes;
     status = dotr_practice_hud_frame_prepare(&frame->hud, preceding, frame->stage.fog_rgba, &frame->ui);
     if(status < 0)
         return status == -EAGAIN ? status : refuse(frame, status);
+    /* Budget the preview last, but draw it before banners and dialogue. */
+    dotr_world_base_t *base = &frame->stage.base.packets;
+    base->ui_insert_bytes = 0;
+    if(frame->ui.bytes > layers && frame->hud.preview_at < layers) {
+        base->ui_insert_at = frame->hud.preview_at;
+        base->ui_insert_bytes = frame->ui.bytes - layers;
+    }
     frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){frame->ui.packets, frame->ui.bytes};
     frame->ready = true;
     return 0;
@@ -459,7 +496,7 @@ int dotr_practice_world_frame_submit(const dotr_practice_world_frame_t *frame,
 #ifdef DOTR_BATTLE_FLARE_OWNER
     if(frame->feedback.image.vram) pvr_txr_set_stride(640);
 #endif
-    status = dotr_native_world_submit_base(&frame->stage.base.packets, frame->spans,
+    status = dotr_native_world_submit_base(frame->reveal_only ? NULL : &frame->stage.base.packets, frame->spans,
                                           fades, fade_count, frame->blur_level, ticket);
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
     if(frame->battle)
@@ -554,6 +591,6 @@ int dotr_practice_world_frame_retire(dotr_practice_world_frame_t *frame, bool cl
     frame->scene = NULL;
     frame->medium = 0;
     frame->failure = 0;
-    frame->captured = frame->ready = frame->retiring = false;
+    frame->captured = frame->ready = frame->retiring = frame->reveal_only = false;
     return 0;
 }

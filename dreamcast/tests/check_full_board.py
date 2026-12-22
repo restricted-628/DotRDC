@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+from pvr_sources import overlay_dir
 import re
 import subprocess
 import sys
@@ -29,7 +30,7 @@ def verify(work, sdk, pack, recipes, headers):
     lib = work/"checks.so"
     subprocess.run(["cc","-O2","-std=c11","-shared","-fPIC","-Idreamcast/storage",
                     "-Idreamcast/graphics","-I",sdk/"addons/include",
-                    "dreamcast/tests/actor_block.c",sdk/"addons/liblz4/upstream/lib/lz4.c",
+                    "dreamcast/tests/actor_block.c",sdk/"addons/libLZ4/upstream/lib/lz4.c",
                     "-o",lib], check=True)
     decoder = c.CDLL(str(lib))
     texels = total_error = peak = 0
@@ -75,8 +76,10 @@ def verify(work, sdk, pack, recipes, headers):
 
 def simulate(work, sdk, pack, recipes, headers):
     pvr = sdk/"kernel/arch/dreamcast/hardware/pvr"
-    paths = [work,pack,recipes/"afs-recipes",headers,sdk/"include",sdk/"addons/include",
-             sdk/"kernel/arch/dreamcast/include",sdk/"addons/libkosoverlay",
+    # A combined build also contains the pre-AFS actor plan at its root.
+    # Match the paged plan used by board.sources() and the game.
+    paths = [work,recipes/"afs-recipes",pack,headers,sdk/"include",sdk/"addons/include",
+             sdk/"kernel/arch/dreamcast/include",overlay_dir(sdk),
              sdk/"addons/libsh4zam/upstream/include"]
     exe = work/"check.elf"
     # GNU SH has no PVR bus. Relocate only the address window; keep the
@@ -95,7 +98,8 @@ def simulate(work, sdk, pack, recipes, headers):
                     "-Wl,-e,_main,-Ttext,0x1001000,--gc-sections,--wrap=calloc,--wrap=free",
                     "-Wl,--wrap=pvr_mem_malloc",pvr/"pvr_mem.c",pvr/"pvr_mem_core.c",
                     "dreamcast/tests/full_board.c","dreamcast/storage/model_range.c",
-                    sdk/"addons/libkosoverlay/sha256.c",sdk/"addons/lib/dreamcast/liblz4.a",
+                    overlay_dir(sdk) / "sha256.c",sdk/"addons/lib/dreamcast/libLZ4.a",
+                    "dreamcast/tests/overlay_sim_assert.c",sdk/"addons/lib/dreamcast/libsh4zam.a",
                     pvr/"pvr_texture.c",pvr/"pvr_texture_layout.c","-lc","-lgcc","-o",exe],check=True)
     names = ["checks","errors","first","actors","hud","total","reads","failing_id","image","status",
              "actual","predicted","max_over","available","largest","after_swap","after_summon"]

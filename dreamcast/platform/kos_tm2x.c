@@ -2,6 +2,9 @@
  * SzGame holds the game file and sound barriers around this call. */
 #include <kos.h>
 #include <kosdec/tm2x_player.h>
+#ifdef DOTR_DC_TM2X_NATIVE
+#include <kosdec/tm2x_stride.h>
+#endif
 #include <kosdec/tm2x_disc.h>
 #include <kosdec/duck.h>
 #include <malloc.h>
@@ -14,6 +17,11 @@ extern int dotr_display_movie_open(unsigned,unsigned,bool);
 extern int dotr_display_movie_finish(void);
 
 enum { CACHE_BYTES = 384 * 1024, RETIRE_MS = 5000 };
+#ifdef DOTR_DC_TM2X_NATIVE
+enum { MOVIE_W = 640, MOVIE_H = 448 };
+#else
+enum { MOVIE_W = 512, MOVIE_H = 352 };
+#endif
 
 int dotr_movie_play_id(enum dotr_movie_id id, int audio, int allow_skip, bool transition) {
     const char *path = dotr_movie_path(id);
@@ -32,7 +40,7 @@ int dotr_movie_play_id(enum dotr_movie_id id, int audio, int allow_skip, bool tr
         errno = EINVAL;
         return -1;
     }
-    if(dotr_display_movie_open(512, 352, transition) < 0)
+    if(dotr_display_movie_open(MOVIE_W, MOVIE_H, transition) < 0)
         return -1;
     fd = fs_open(path, O_RDONLY);
     if(fd == FILEHND_INVALID)
@@ -43,7 +51,7 @@ int dotr_movie_play_id(enum dotr_movie_id id, int audio, int allow_skip, bool tr
     reader = true;
     if(kosdec_tm2x_open_disc_async(&avi, &disc, 0, disc.bytes, 4000) < 0)
         goto failed;
-    if(avi.width != 512 || avi.height != 352 || !avi.scale ||
+    if(avi.width != MOVIE_W || avi.height != MOVIE_H || !avi.scale ||
        (uint64_t)avi.scale * 30 != avi.rate || !avi.audio ||
        avi.audio_tag != KOSDEC_DUCK_DK4 || avi.channels != 2 ||
        avi.sample_rate != 48000 || avi.block_bytes != 1607) {
@@ -54,7 +62,14 @@ int dotr_movie_play_id(enum dotr_movie_id id, int audio, int allow_skip, bool tr
         avi.audio = 0;
     else if(dotr_sound_stream_init() < 0)
         goto failed;
+#ifdef DOTR_DC_TM2X_NATIVE
+    /* Same global stride as game scanout and feedback. Movie owns the PVR
+     * from display open through the last render ticket and player close. */
+    pvr_txr_set_stride(MOVIE_W);
+    player = kosdec_tm2x_create_strided(&avi, &view);
+#else
     player = kosdec_tm2x_create(&avi, &view);
+#endif
     if(!player)
         goto failed;
     if(allow_skip && dotr_pad_sample(0, &pad))

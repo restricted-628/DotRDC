@@ -1489,13 +1489,13 @@ static s32 func_01E02AE0_b430(Scene_b430_01E02AE0 *g, Fx_b430_01E02AE0 *o) {
             g->hEC2 = 0x156;
         }
         if (g->frame > 0xFF) {
-            if (g->lv[0] < 0.15) {
+            if (g->lv[0] < DOTR_REAL(0.15)) {
                 g->lv[0] += 0.01f;
             }
-            if (g->lv[1] < 0.15) {
+            if (g->lv[1] < DOTR_REAL(0.15)) {
                 g->lv[1] += 0.01f;
             }
-            if (g->lv[2] < 0.15) {
+            if (g->lv[2] < DOTR_REAL(0.15)) {
                 g->lv[2] += 0.01f;
             }
         }

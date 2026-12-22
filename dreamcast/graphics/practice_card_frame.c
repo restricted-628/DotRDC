@@ -10,12 +10,12 @@ extern int SzModel_GetDrawFlag(int slot);
 
 enum { CARD_ANCHORS, CARD_REQUESTS, CARD_BASES, CARD_SELECTED, CARD_HAND, CARD_JOIN, CARD_POPUP, CARD_DONE };
 
-static int select_rows(dotr_gallery_cache_t *gallery, bool field, const dotr_duel_card_draw_t *draws,
+/* A travelling hand card can switch sizes. The media owner chooses the
+ * small or field surface; gallery rows are independent of that choice. */
+static int select_rows(dotr_gallery_cache_t *gallery, const dotr_duel_card_draw_t *draws,
                         unsigned count, uint16_t *rows) {
     for(unsigned i = 0; i < count; ++i) {
         const dotr_duel_card_material_t *card = &draws[i].material;
-        if(card->large && !field)
-            return -ENOTSUP;
         rows[i] = card->picture;
         if(card->face != DOTR_CARD_FACE || card->alternate_picture == card->picture ||
            card->alternate_picture >= DOTR_GALLERY_ROWS)
@@ -73,16 +73,16 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
          * alternate admitted after a retry affects the next capture. */
         dotr_gallery_cache_t *gallery = media->pictures->cache;
         if(frame->leaders.selected.count)
-            status = select_rows(gallery, media->field.open, &frame->leaders.selected, 1, &frame->selected_row);
+            status = select_rows(gallery, &frame->leaders.selected, 1, &frame->selected_row);
         if(!status)
-            status = select_rows(gallery, false, frame->hand.cards, frame->hand.count, frame->hand_rows);
+            status = select_rows(gallery, frame->hand.cards, frame->hand.count, frame->hand_rows);
         if(status < 0)
             return status;
         frame->phase = CARD_REQUESTS;
     }
 
     if(frame->requests_count) {
-        int status = select_rows(media->pictures->cache, media->field.open,
+        int status = select_rows(media->pictures->cache,
                                  frame->requests, frame->requests_count, frame->request_rows);
         if(status < 0)
             return status;
@@ -92,7 +92,7 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
     frame->next_anchor = 0;
     frame->anchor_start = used;
     if(frame->anchors.count) {
-        int status = select_rows(media->pictures->cache, media->field.open,
+        int status = select_rows(media->pictures->cache,
                                  frame->anchors.cards, frame->anchors.count, frame->anchor_rows);
         if(status < 0)
             return status;
@@ -128,7 +128,7 @@ int dotr_practice_cards_capture_join(dotr_practice_card_frame_t *frame, dotr_fie
     if(n<0) return n;
     if(n) {
         dotr_duel_hand_media_t *m=frame->bank->media;
-        int rc=select_rows(m->pictures->cache,m->field.open,frame->popup,n,frame->popup_rows);
+        int rc=select_rows(m->pictures->cache,frame->popup,n,frame->popup_rows);
         if(rc) return rc;
         frame->popup_count=n;
         if(frame->phase==CARD_DONE && !count) frame->phase=CARD_POPUP;
@@ -136,7 +136,7 @@ int dotr_practice_cards_capture_join(dotr_practice_card_frame_t *frame, dotr_fie
     if(count <= 0)
         return count;
     dotr_duel_hand_media_t *media = frame->bank->media;
-    const int status = select_rows(media->pictures->cache, media->field.open,
+    const int status = select_rows(media->pictures->cache,
                                  frame->join, count, frame->join_rows);
     if(status < 0)
         return status;

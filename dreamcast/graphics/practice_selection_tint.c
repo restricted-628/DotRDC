@@ -64,17 +64,17 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
         return -EINVAL;
 
     float min_x = TINT_FRAME_WIDTH, min_y = TINT_FRAME_BOTTOM, max_x = 0, max_y = TINT_FRAME_TOP;
-    for(size_t at = 0; at < bytes; at += sizeof(pvr_vertex_t)) {
-        pvr_vertex_t vertex;
-        memcpy(&vertex, (const uint8_t *)source + at, sizeof(vertex));
-        if(!is_vertex(vertex.flags))
+    const dotr_field_packet_t *packets = source;
+    for(size_t i = 0; i < bytes / sizeof(*packets); ++i) {
+        if(!is_vertex(packets[i].command))
             continue;
-        if(!__builtin_isfinite(vertex.x) || !__builtin_isfinite(vertex.y))
+        const float px = packets[i].vertex.x, py = packets[i].vertex.y;
+        if(!__builtin_isfinite(px) || !__builtin_isfinite(py))
             return -ERANGE;
-        if(vertex.x < min_x) min_x = vertex.x;
-        if(vertex.y < min_y) min_y = vertex.y;
-        if(vertex.x > max_x) max_x = vertex.x;
-        if(vertex.y > max_y) max_y = vertex.y;
+        if(px < min_x) min_x = px;
+        if(py < min_y) min_y = py;
+        if(px > max_x) max_x = px;
+        if(py > max_y) max_y = py;
     }
     const unsigned x = crop_begin(min_x, 0, TINT_FRAME_WIDTH);
     const unsigned y = crop_begin(min_y, TINT_FRAME_TOP, TINT_FRAME_BOTTOM);
@@ -188,19 +188,16 @@ int dotr_practice_tile_tint_append(const dotr_practice_selected_tile_t *tile,
     pvr_poly_hdr_t header;
     pvr_poly_compile(&header, &c);
     const uint32_t color = 0xff000000u | additive_rgb(rgba);
-    for(size_t at = 0; at < bytes; at += sizeof(pvr_vertex_t)) {
-        const uint8_t *packet = (const uint8_t *)tile->model_packets + at;
-        pvr_vertex_t v;
-        memcpy(&v, packet, sizeof(v));
-        if(is_vertex(v.flags)) {
-            v.argb = color;
-            v.oargb = 0;
-            memcpy(dst + at, &v, sizeof(v));
+    const dotr_field_packet_t *src = tile->model_packets;
+    dotr_field_packet_t *out = (void *)dst;
+    for(size_t i = 0; i < bytes / sizeof(*src); ++i) {
+        if(is_vertex(src[i].command)) {
+            const pvr_vertex_t *v = &src[i].vertex;
+            out[i].vertex = (pvr_vertex_t){.flags = v->flags, .x = v->x, .y = v->y,
+                .z = v->z, .u = v->u, .v = v->v, .argb = color, .oargb = 0};
         } else {
-            pvr_poly_hdr_t original;
-            memcpy(&original, packet, sizeof(original));
-            header.m1.culling = original.m1.culling;
-            memcpy(dst + at, &header, sizeof(header));
+            header.m1.culling = src[i].header.m1.culling;
+            out[i].header = header;
         }
     }
     field->bytes += bytes;
@@ -284,8 +281,8 @@ static int submit_additive(const dotr_practice_tint_t *tint) {
     for(unsigned i = 0; i < 4; ++i) {
         packets.vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = i & 1 ? tint->width : 0,
-            .y = i & 2 ? tint->height : 0,
+            .x = i & 1 ? (int)tint->width : 0,
+            .y = i & 2 ? (int)tint->height : 0,
             .z = 1.0f, .argb = argb,
         };
     }
@@ -333,20 +330,20 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint,
     }
     memcpy(color_packets, tint->coverage, tint->bytes);
     const float sx = crop_scale(tint->shift_x), sy = crop_scale(tint->shift_y);
-    for(size_t at = 0; at < tint->bytes; at += sizeof(pvr_vertex_t)) {
-        pvr_vertex_t *vertex = (pvr_vertex_t *)((uint8_t *)color_packets + at);
-        if(is_vertex(vertex->flags)) {
-            vertex->x = (vertex->x - tint->x) * sx;
-            vertex->y = (vertex->y - tint->y) * sy;
+    const float x = (int)tint->x, y = (int)tint->y;
+    dotr_field_packet_t *packets = color_packets;
+    for(size_t i = 0; i < tint->bytes / sizeof(*packets); ++i) {
+        if(is_vertex(packets[i].command)) {
+            pvr_vertex_t *vertex = &packets[i].vertex;
+            vertex->x = (vertex->x - x) * sx;
+            vertex->y = (vertex->y - y) * sy;
             if(tint->matte) {
                 vertex->argb = 0xffffffffu;
                 vertex->oargb = 0;
             }
         } else if(tint->matte) {
-            pvr_poly_hdr_t header;
-            memcpy(&header, vertex, sizeof(header));
-            white.m1.culling = header.m1.culling;
-            memcpy(vertex, &white, sizeof(white));
+            white.m1.culling = packets[i].header.m1.culling;
+            packets[i].header = white;
         }
     }
     int status = 0;
@@ -355,8 +352,8 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint,
          * the model. Black contributes nothing to the destination. */
         const pvr_background_plane_t bg = {
             .depth = 0x1p-26f,
-            .vertices = {{0, 0, 0x1p-26f, 0}, {2*tint->width, 0, 0x1p-26f, 0},
-                         {0, 2*tint->height, 0x1p-26f, 0}},
+            .vertices = {{0, 0, 0x1p-26f, 0}, {2*(int)tint->width, 0, 0x1p-26f, 0},
+                         {0, 2*(int)tint->height, 0x1p-26f, 0}},
         };
         if(pvr_scene_set_background_plane(&bg) < 0)
             status = pvr_error();
@@ -400,8 +397,8 @@ int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
     const uintptr_t a = (uintptr_t)tint->coverage, b = (uintptr_t)target;
     if((a < b ? b - a : a - b) < tint->bytes)
         return -EINVAL;
-    const float inv_w = crop_scale(tint->shift_x) / tint->target.width;
-    const float inv_h = crop_scale(tint->shift_y) / tint->target.height;
+    const float inv_w = crop_scale(tint->shift_x) / (int)tint->target.width;
+    const float inv_h = crop_scale(tint->shift_y) / (int)tint->target.height;
     pvr_poly_cxt_t c;
     pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(&tint->target),
                       tint->target.width, tint->target.height, tint->target.vram, PVR_FILTER_NONE);
@@ -426,22 +423,21 @@ int dotr_practice_tint_append(const dotr_practice_tint_t *tint,
     pvr_poly_hdr_t composite;
     pvr_poly_compile(&composite, &c);
 
-    for(size_t at = 0; at < tint->bytes; at += sizeof(pvr_vertex_t)) {
-        pvr_vertex_t v;
-        const uint8_t *packet = (const uint8_t *)tint->coverage + at;
-        memcpy(&v, packet, sizeof(v));
-        if(is_vertex(v.flags)) {
-            v.u = (v.x - tint->x) * inv_w;
-            v.v = (v.y - tint->y) * inv_h;
-            v.z = (0xFFFFF6u + 1u) * 0x1p-24f;
-            v.argb = color;
-            v.oargb = 0;
-            memcpy(target + at, &v, sizeof(v));
+    const float x = (int)tint->x, y = (int)tint->y;
+    const dotr_field_packet_t *src = tint->coverage;
+    dotr_field_packet_t *out = (void *)target;
+    for(size_t i = 0; i < tint->bytes / sizeof(*src); ++i) {
+        if(is_vertex(src[i].command)) {
+            const pvr_vertex_t *v = &src[i].vertex;
+            out[i].vertex = (pvr_vertex_t){
+                .flags = v->flags, .x = v->x, .y = v->y,
+                .z = (0xFFFFF6u + 1u) * 0x1p-24f,
+                .u = (v->x - x) * inv_w, .v = (v->y - y) * inv_h,
+                .argb = color, .oargb = 0,
+            };
         } else {
-            pvr_poly_hdr_t original;
-            memcpy(&original, packet, sizeof(original));
-            composite.m1.culling = original.m1.culling;
-            memcpy(target + at, &composite, sizeof(composite));
+            composite.m1.culling = src[i].header.m1.culling;
+            out[i].header = composite;
         }
     }
     ordered_field->bytes += tint->bytes;

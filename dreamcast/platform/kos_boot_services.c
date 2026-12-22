@@ -24,7 +24,15 @@
 #include <kos/init.h>
 #include <kos/irq.h>
 /* Load and execute the game's overlays in directly mapped P1 RAM. */
+#ifdef DOTR_DC_DEVELOPMENT_SERVICES
 KOS_INIT_FLAGS(INIT_DEFAULT & ~INIT_MMU);
+#else
+/* Explicit disc allowlist. Keep the PTY console (including diagnostics),
+ * /dev/null, Maple controllers, VMUs and GD-ROM/VFS. No host transport.
+ * Build this TU with -fdata-sections so unused init pointers can die too. */
+KOS_INIT_FLAGS(INIT_IRQ | INIT_FS_PTY | INIT_FS_NULL | INIT_CONTROLLER |
+               INIT_VMU | INIT_CDROM | INIT_NO_DCLOAD);
+#endif
 #endif
 
 /* VMUFS borrows the service's volume record, never game-state pointers. */
@@ -90,11 +98,15 @@ static int consume_vms(void *payload,size_t length,void *extra,size_t capacity,v
 
 /* DRL1: four magic bytes, the little-endian inner DRS length, then
  * one LZ4 Block. Only store it if the new VMS needs fewer blocks. */
-static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
+static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length,uint8_t *scratch) {
     size_t limit=(vms_blocks(*length)-1)*VMUFS_BLOCK_SIZE;
     if(limit<=sizeof(vmu_hdr_t)+VMS_LZ4_HEADER) return NULL;
     size_t capacity=limit-sizeof(vmu_hdr_t)-VMS_LZ4_HEADER;
-    uint8_t *packed=malloc(VMS_LZ4_HEADER+capacity);
+    /* A result saving at least one block fits the consumed capture record. */
+    _Static_assert((DOTR_SAVE_MAX+sizeof(vmu_hdr_t)-1)/VMUFS_BLOCK_SIZE*VMUFS_BLOCK_SIZE
+                   <= DOTR_SAVE_BYTES+sizeof(vmu_hdr_t),
+                   "compressed save must fit a capture record");
+    uint8_t *packed=scratch ? scratch : malloc(VMS_LZ4_HEADER+capacity);
     if(!packed) return NULL;
 
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
@@ -107,7 +119,7 @@ static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
     size_t state_bytes=(size_t)LZ4_sizeofState();
     void *state=aligned_alloc(8,(state_bytes+7)&~(size_t)7);
     if(!state) {
-        free(packed);
+        if(!scratch) free(packed);
         return NULL;
     }
     int bytes=LZ4_compress_fast_extState(state,(const char *)payload,
@@ -115,7 +127,7 @@ static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
     free(state);
 #endif
     if(bytes<=0) {
-        free(packed);
+        if(!scratch) free(packed);
         return NULL;
     }
     memcpy(packed,vms_lz4_magic,4);
@@ -124,17 +136,25 @@ static uint8_t *compress_vms_payload(const uint8_t *payload,size_t *length) {
     return packed;
 }
 
-static uint8_t *prepare_vms_payload(const uint8_t *record,size_t *length) {
-    if(!*length) return NULL;
-    uint8_t *payload=malloc(*length);
-    if(!payload) return NULL;
-    if(dotr_save_encode(record,payload,*length)!=*length) {
-        free(payload);
-        return NULL;
+static uint8_t *prepare_vms_payload(const uint8_t *record,size_t *length,
+                                    uint8_t *inner,uint8_t *packed_work) {
+    uint8_t *payload=inner;
+    if(inner) *length=dotr_save_encode(record,inner,DOTR_SAVE_BYTES);
+    if(!inner || !*length) {
+        /* No free second slot on overwrite. A dense DRS1 can also be
+         * five bytes larger than a slot. Never truncate either record. */
+        if(!*length) *length=dotr_save_encode(record,NULL,0);
+        if(!*length) return NULL;
+        payload=malloc(*length);
+        if(!payload) return NULL;
+        if(dotr_save_encode(record,payload,*length)!=*length) {
+            free(payload);
+            return NULL;
+        }
     }
-    uint8_t *packed=compress_vms_payload(payload,length);
+    uint8_t *packed=compress_vms_payload(payload,length,packed_work);
     if(packed) {
-        free(payload);
+        if(payload!=inner) free(payload);
         return packed;
     }
     return payload;
@@ -144,7 +164,7 @@ unsigned dotr_vms_blocks(const uint8_t *record) {
     size_t length=dotr_save_encode(record,NULL,0);
     if(!length) return 0;
     if(vms_blocks(length)>1) {
-        uint8_t *payload=prepare_vms_payload(record,&length);
+        uint8_t *payload=prepare_vms_payload(record,&length,NULL,NULL);
         if(!payload) return 0;
         free(payload);
     }
@@ -232,9 +252,10 @@ int dotr_vms_finish(int wait) {
     }
     return s.result==-7 || s.error==ENOSPC ? -2 : -1;
 }
-static uint8_t *build_save_package(const uint8_t *record,int *bytes) {
-    size_t len=dotr_save_encode(record,NULL,0);
-    uint8_t *payload=prepare_vms_payload(record,&len);
+static uint8_t *build_save_package(const uint8_t *record,int *bytes,
+                                   uint8_t *inner,uint8_t *packed_work) {
+    size_t len=0;
+    uint8_t *payload=prepare_vms_payload(record,&len,inner,packed_work);
     if(!payload) return NULL;
     vmu_pkg_t pkg={0};
     strcpy(pkg.app_id,save_id);
@@ -243,7 +264,7 @@ static uint8_t *build_save_package(const uint8_t *record,int *bytes) {
     pkg.data=payload; pkg.data_len=(int)len;
     uint8_t *file=NULL;
     int built=vmu_pkg_build(&pkg,&file,bytes)==0;
-    free(payload);
+    if(payload!=inner && payload!=packed_work) free(payload);
     return built ? file : NULL;
 }
 
@@ -262,7 +283,7 @@ int dotr_vms_write(int port,const uint8_t *record,const uint8_t *old) {
     if(!d || save_req || !record) return -1;
     if(old && !read_record(d,NULL,old)) return -1;
     int bytes=0;
-    uint8_t *file=build_save_package(record,&bytes);
+    uint8_t *file=build_save_package(record,&bytes,NULL,NULL);
     if(!file) return -1;
     int result=submit_save_package(d,save_name,file,bytes,old?VMUFS_OVERWRITE:0);
     if(result<0) free(file);
@@ -524,7 +545,10 @@ static void picker_check(uint8_t *record,uint8_t *old,int (*capture)(uint8_t *),
     if(!picker_same_bank(d) || !picker_resolve_file(d,name) ||
        (picker.overwrite && (!read_named_record(d,name,old,NULL) || !verify(old))) ||
        !capture(record)) return;
-    picker.package=build_save_package(record,&picker.bytes);
+    /* Consume the capture only after DRS encoding. Keep the confirmed old
+     * record intact for the second compare just before async submission.
+     * Only the final, independently owned VMS survives this menu step. */
+    picker.package=build_save_package(record,&picker.bytes,picker.overwrite ? NULL : old,record);
     if(!picker.package) return;
     picker.stage=picker_space(d);
     if(picker.stage!=DOTR_VMU_SAVE_SAVING) picker_discard();
@@ -762,7 +786,7 @@ int dotr_card_service_end(void) {
     mc_open=0;
     return 1;
 }
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 extern int *sceGsGetGParam(void);
 int sceGsSyncV(int mode) {
     (void)mode; /* original waits regardless of this argument */

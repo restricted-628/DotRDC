@@ -23,7 +23,7 @@ static unsigned init,n,commands[32],cases,failures;
 static unsigned status_polls;
 static unsigned char range[2052];
 static void check(int ok) { ++cases; if(!ok) { ++failures; printf("DOTR sound check %u failed\n",cases); } }
-s32 SDRPC_Init(void) { ++init;return 1; }
+s32 dotr_sound_device_init(void) { ++init;return 1; }
 s32 SDRPC_SendCommand(s32 op,...) {
     if(op==0x5002) { ++status_polls; return 1; } /* no PS2 device snapshot */
     if(n<32) commands[n]=op; ++n; return 1;

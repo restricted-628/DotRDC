@@ -266,6 +266,25 @@ u8 TaEnc_GetEncID(s32 nCardNo) {
 
 /* The fusion result of cards `No1` and `No2`, or none. */
 u32 Fusion(s32 No1, s32 No2) {
+#ifdef DOTR_DREAMCAST
+    extern const u16 dotr_fusion_start[], dotr_fusion_entry[];
+    extern const u8 dotr_fusion_high[];
+    if ((u32)No1 >= 1024 || (u32)No2 >= 1024) return 999;
+    u32 large = No1 > No2 ? No1 : No2;
+    u32 small = No1 > No2 ? No2 : No1;
+    u32 lo = dotr_fusion_start[large], hi = dotr_fusion_start[large + 1];
+    while (lo < hi) {
+        u32 mid = (lo + hi) >> 1;
+        u32 entry = dotr_fusion_entry[mid], key = entry & 1023;
+        if (key < small) lo = mid + 1;
+        else if (key > small) hi = mid;
+        else {
+            u32 high = dotr_fusion_high[mid >> 1] >> ((mid & 1) * 4);
+            return ((high & 15) << 6) | (entry >> 10);
+        }
+    }
+    return 999;
+#else
     s32 i;
     u32 *entry;
     u32 packed;
@@ -288,6 +307,7 @@ u32 Fusion(s32 No1, s32 No2) {
         entry++;
     } while (i < 0x67AC);
     return 0x3E7U;
+#endif
 }
 
 /* The fusion result of unit (nSide, nID) with a wall card, or none. */

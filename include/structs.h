@@ -50,6 +50,7 @@ typedef struct PadSlot_00192A88 {
     s32 unk14[2];
 } PadSlot_00192A88;
 
+#ifndef DOTR_DREAMCAST
 typedef struct {
     u32 DIR : 1;
     u32 p0 : 1;
@@ -72,6 +73,7 @@ typedef struct {
     void *tadr;
     u32 p3[3];
 } sceDmaChan;
+#endif
 
 /* TaLogic_GetFusionTree's tree node (the dotr-decomp CC0 bundle's TreeTag; TaLogic_TreeAloc, TaLogic_InitTree). */
 struct TreeTag {

@@ -23,7 +23,7 @@ _Alignas(16) u8 dotr_custom_duel[0xa0];
 #endif
 extern u8 duelIcons[]; /* original: gSzDuel_Icon */
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 typedef struct {
     u16 count;
     u16 flags;
@@ -525,7 +525,7 @@ int dotr_editor_capture(dotr_editor_frame_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the map editor. */
 void SzDuel_DrawMapEdit(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawMapEdit_Pipe(RhBase_GetVifPacketArea()));
@@ -1317,7 +1317,7 @@ s32 SzDuel_DoCardControl0(void *control) {
     return 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the monsters and cards on the board. */
 void SzDuel_DrawUnit(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawUnit_Pipe(RhBase_GetVifPacketArea()));
@@ -1499,18 +1499,6 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
-static int draw_unit_packet(void *context, unsigned slot, const float *pos, const int *rot, uint32_t color) {
-    s32 *cursor = context;
-    *cursor = SzModel_ExSort_Pipe(*cursor, slot, (s32)pos, (s32)rot, 0, 0, color);
-    return 0;
-}
-
-s32 SzDuel_DrawUnit_Pipe(s32 packet) {
-    draw_units(0, draw_unit_packet, &packet);
-    return packet;
-}
-#endif
 
 int dotr_duel_capture_units(dotr_duel_unit_draw_t draw, void *context) {
     if(!draw)

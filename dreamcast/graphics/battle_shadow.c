@@ -1,4 +1,5 @@
 #include "battle_shadow.h"
+#include "native_pvr.h"
 #include <dc/pvr_frustum.h>
 #include <errno.h>
 #include <sh4zam/shz_scalar.h>
@@ -10,8 +11,7 @@ extern int SzModel_GetAlpha(int);
 extern int SzModel_GetPos(int, void *);
 extern int SzView_InqStraightLight(int, int);
 extern int SzView_GetStraightLightVector(int, int, int, void *);
-extern void RhGeom_CreateCameraMatrix2(float *, float *, float *, int);
-extern void RhGeom_InvertMatrix(void *, void *);
+#include "dreamcast/geom_transform.h"
 extern void RhGeom_MulMatrixVector(void *, void *, void *);
 
 /* Three 160x112 light cameras in one RGB565 render. White gutters keep
@@ -34,7 +34,7 @@ static pvr_frustum_t viewport(const dotr_model_view_t *v) {
 
 /* Both paths clip in (X,Y,W) before division. Cell offsets are in pixels. */
 static int triangle(dotr_field_packet_buffer_t *span, const pvr_frustum_t *f,
-                    pvr_vertex_t tri[3], unsigned x, unsigned y) {
+                    pvr_vertex_t tri[3], int x, int y) {
     tri[0].flags = tri[1].flags = PVR_CMD_VERTEX;
     tri[2].flags = PVR_CMD_VERTEX_EOL;
     pvr_vertex_t *dst = (void *)((uint8_t *)span->packets + span->bytes);
@@ -61,6 +61,10 @@ static int silhouette(dotr_field_packet_buffer_t *out, unsigned offset,
     c.gen.fog_type = PVR_FOG_DISABLE;
     pvr_poly_compile(out->packets, &c);
     out->bytes = sizeof(pvr_poly_hdr_t);
+    /* This projection is private to one light. Cache the inside test and
+     * reciprocal per shared vertex; leave X/Y/W intact for crossing faces. */
+    for(size_t i=0;i<mesh->projected_count;++i)
+        work->vertices[i].q=0;
     for(size_t i=0; i<dotr_mesh_strips(mesh); ++i) {
         size_t count;
         const uint16_t *idx;
@@ -74,18 +78,22 @@ static int silhouette(dotr_field_packet_buffer_t *out, unsigned offset,
         bool inside = true;
         for(unsigned k=0; k<count; ++k) {
             if(idx[k] >= mesh->projected_count || !work->accepted[idx[k]]) return -EBADMSG;
-            const float *p = work->vertices[idx[k]].screen;
-            if(!(p[2]>=f.w_near && p[2]<=f.w_far && p[0]>=0 && p[0]<=f.right*p[2] &&
-                 p[1]>=0 && p[1]<=f.bottom*p[2])) inside = false;
+            dotr_model_vertex_t *vertex = &work->vertices[idx[k]];
+            if(!vertex->q) {
+                const float *p = vertex->screen;
+                vertex->q = p[2]>=f.w_near && p[2]<=f.w_far && p[0]>=0 &&
+                    p[0]<=f.right*p[2] && p[1]>=0 && p[1]<=f.bottom*p[2] ? 1.f/p[2] : -1.f;
+            }
+            if(vertex->q<0) inside = false;
         }
         if(inside) {
             if(count > (out->capacity-out->bytes)/sizeof(pvr_vertex_t)) return -ENOSPC;
             pvr_vertex_t *dst = (void *)((uint8_t *)out->packets + out->bytes);
             for(unsigned k=0; k<count; ++k) {
                 const float *p = work->vertices[idx[k]].screen;
-                float q = 1.f/p[2];
+                float q = work->vertices[idx[k]].q;
                 dst[k] = (pvr_vertex_t){.flags=k+1==count?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
-                    .x=offset+p[0]*q, .y=BORDER+p[1]*q, .z=q, .argb=0xff000000};
+                    .x=(int)offset+p[0]*q, .y=BORDER+p[1]*q, .z=q, .argb=0xff000000};
             }
             out->bytes += count*sizeof(*dst);
         } else for(unsigned k=2; k<count; ++k) {
@@ -141,7 +149,7 @@ static int receiver(dotr_field_packet_buffer_t *out, pvr_txr_surface_t *surface,
             RhGeom_MulMatrixVector(eye, (void *)view->world_to_view, world);
             RhGeom_MulMatrixVector(screen, (void *)view->view_to_screen, eye);
             next[side] = (pvr_vertex_t){.x=screen[0], .y=screen[1], .z=screen[3],
-                .u=(float)(offset+side*CELL_W)/WIDTH, .v=(BORDER+t*CELL_H)/HEIGHT};
+                .u=(float)(int)(offset+side*CELL_W)/WIDTH, .v=(BORDER+t*CELL_H)/HEIGHT};
         }
         float sq = 0;
         for(unsigned j=0; j<3; ++j) {
@@ -202,8 +210,7 @@ static int cast(void *data, const dotr_stage_draw_t *draw, const dotr_practice_d
     eye[3] = 1;
     direction[3] = 0;
     dotr_practice_draw_view_t camera = *view;
-    RhGeom_CreateCameraMatrix2(camera.world_to_view, eye, direction, 0);
-    RhGeom_InvertMatrix(inverse, camera.world_to_view);
+    dotr_camera_pair(camera.world_to_view, inverse, eye, direction, 0);
     for(unsigned j=0; j<16; ++j)
         if(!__builtin_isfinite(inverse[j])) return -EDOM;
     dotr_model_view_t *v = &camera.view;
@@ -299,6 +306,9 @@ int dotr_battle_shadow_resolve(dotr_battle_shadow_t *pass, const pvr_render_tick
             if(pvr_prim(pass->mask[i].packets, pass->mask[i].bytes)<0) rc = error();
         if(pvr_list_finish()<0 && !rc) rc = error();
     }
+    /* Only the opaque pass has mask geometry. Close the remaining tile
+     * passes before asking the driver for the render-to-texture ticket. */
+    if(dotr_pvr_enter_ordered_pass()<0) return error();
     if(pvr_scene_finish_tracked(&pass->producer)<0) return error();
     if(!pass->producer.id || !pass->producer.to_texture ||
        pass->producer.target != pass->surface.vram || pass->producer.width != WIDTH ||

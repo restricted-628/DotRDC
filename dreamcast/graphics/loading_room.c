@@ -32,6 +32,12 @@ static int device_error(void) { return errno ? -errno : -EIO; }
 
 static uint32_t medium(void) { return __atomic_load_n(&atlas.observed,__ATOMIC_ACQUIRE); }
 
+bool dotr_loading_media_epoch(uint32_t *epoch) {
+    if(!atlas.listening || atlas.closing) return false;
+    *epoch=medium();
+    return true;
+}
+
 static void media_event(const cdrom_media_event_t *event,void *ctx) {
     (void)ctx;
     __atomic_store_n(&atlas.observed,event->current.sequence,__ATOMIC_RELEASE);
@@ -167,8 +173,13 @@ static int issue(const dotr_loading_frame_t *f,bool offscreen,bool copy,pvr_rend
     if (f->layer.draw_atlas && room->admitted!=medium()) return -ESTALE;
     dotr_pvr_prepare_ordered();
     if (offscreen) {
-        if (pvr_scene_begin_rtt(room->scanout,640,448,1024)<0) return device_error();
-    } else pvr_scene_begin();
+        if (pvr_scene_begin_rtt(room->scanout,640,448,DOTR_LOADING_PITCH)<0) return device_error();
+    } else {
+        /* Only this display pass samples the completed feedback image.
+         * Direct atlas frames don't own or change the global stride. */
+        if (copy) pvr_txr_set_stride(DOTR_LOADING_PITCH);
+        pvr_scene_begin();
+    }
     room->state=UNKNOWN;
     int rc=0;
     if (offscreen) {
@@ -188,7 +199,7 @@ static int issue(const dotr_loading_frame_t *f,bool offscreen,bool copy,pvr_rend
     pvr_render_ticket_t t={0};
     if (pvr_scene_finish_tracked(&t)<0) return device_error();
     if (!t.id || !!t.to_texture!=offscreen || t.target!=(offscreen?room->scanout:NULL) ||
-        (offscreen && (t.width!=640 || t.height!=448 || t.stride!=1024))) return -EIO;
+        (offscreen && (t.width!=640 || t.height!=448 || t.stride!=DOTR_LOADING_PITCH))) return -EIO;
     room->ticket=t;
     room->state=offscreen?FEEDBACK:DISPLAY;
     room->draw_error=rc==-ETIMEDOUT?-EIO:rc;

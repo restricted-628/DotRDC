@@ -20,30 +20,30 @@ volatile unsigned checks, failures, first;
 
 int hardware_sys_mode(int *region) { (void)region; return HW_TYPE_RETAIL; }
 pvr_ptr_t pvr_mem_malloc(size_t bytes) {
-    const unsigned sizes[] = {2048, 4096, 8192, 10240, 8192};
-    CHECK(allocs < 5 && bytes == sizes[allocs]);
-    return (pvr_ptr_t)(0xa4010000u + 0x4000u * allocs++);
+    const unsigned sizes[] = {2048, 4096, 8192, 10240, 8192, 32768, 16384};
+    CHECK(allocs < 7 && bytes == sizes[allocs]);
+    return (pvr_ptr_t)(0xa4010000u + 0x8000u * allocs++);
 }
 void pvr_mem_free(pvr_ptr_t p) {
     CHECK(p && !world.choice.direct.request);
-    if((uintptr_t)p != 0xa4020000u)
+    if((uintptr_t)p < 0xa4030000u)
         CHECK(!world.choice.leases[0] && !world.choice.leases[1] && !world.choice.leases[2]);
     ++frees;
 }
 int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t file, size_t off,
                                void *dest, size_t n, size_t cap) {
-    CHECK(!r->request && reads < 5 && cap == n && off+n <= file);
-    CHECK((uintptr_t)dest == 0xa4010000u + 0x4000u * reads);
+    CHECK(!r->request && reads < 7 && cap == n && off+n <= file);
+    CHECK((uintptr_t)dest == 0xa4010000u + 0x8000u * reads);
     if(reads < 3) {
         CHECK(!strcmp(path, "/cd/UI/POSTDIAL.AFS") && off+n <= 32768);
     } else if(reads == 3) {
         CHECK(!strcmp(path, "/cd/UI/CAMLABEL.PVR") && !off && n == 10240 && file == n);
         if(busy) return -EBUSY;
     } else {
-        CHECK(!strcmp(path, "/cd/UI/CAMDIAL.AFS") && off == 4096 && n == 8192);
+        CHECK(!strcmp(path, "/cd/UI/CAMDIAL.AFS") && off >= 4096 && off+n <= 61440);
     }
     *r = (dotr_vram_read_t){.request=dest, .bytes=n,
-        .destination=(void *)(reads == 4 ? opening_page : reads == 3 ? labels : captions+off)};
+        .destination=(void *)(reads >= 4 ? opening_page+(off-4096) : reads == 3 ? labels : captions+off)};
     ++reads;
     return 0;
 }
@@ -159,10 +159,30 @@ static void replay(uint32_t choice) {
     frame.after.choice.visible = true;
     CHECK(!activate_palettes(&frame) && sparks == 2 && windows == 2 && start == 2 && dialogue == 2);
     retained = true;
+    uint32_t extra = 0;
+    page.next_message = 2030;
+    CHECK(!dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &extra));
+    CHECK(reads == 6 && compiled == 8);
+    CHECK(!dotr_campaign_dialogue_release(&world.dialogue, extra));
+    waiting = true;
+    CHECK(!dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &extra));
+    CHECK(!dotr_campaign_dialogue_release(&world.dialogue, extra));
+    CHECK(reads == 6 && !frees);
+    waiting = false;
+    CHECK(!dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &extra));
+    CHECK(!dotr_campaign_dialogue_release(&world.dialogue, extra) && compiled == 9);
+    page.message = 2030;
+    page.next_message = 2031;
+    CHECK(!dotr_campaign_dialogue_acquire(&world.dialogue, 1, &page, &extra));
+    CHECK(reads == 7 && compiled == 9 && !frees);
+    waiting = true;
+    CHECK(dotr_campaign_dialogue_close(&world.dialogue) == -EAGAIN && !frees);
+    waiting = false;
+    CHECK(!dotr_campaign_dialogue_release(&world.dialogue, extra));
     CHECK(dotr_campaign_dialogue_close(&world.dialogue) == -EAGAIN && allocated);
     CHECK(!dotr_campaign_dialogue_release(&world.dialogue, frame.dialogue));
     CHECK(activate_palettes(&frame) == -ESTALE);
-    CHECK(!dotr_campaign_dialogue_close(&world.dialogue) && !allocated && frees == 1);
+    CHECK(!dotr_campaign_dialogue_close(&world.dialogue) && !allocated && frees == 3);
 }
 
 static unsigned slots;
@@ -260,13 +280,13 @@ int main(void) {
             CHECK(dialogue == 1);
             if(mode == 0) replay(lease[0]);
             for(unsigned i = 0; i < 3; ++i) {
-                CHECK(dotr_campaign_choice_media_close(&world.choice) == -EBUSY && frees == (mode == 0));
+                CHECK(dotr_campaign_choice_media_close(&world.choice) == -EBUSY && frees == (mode == 0 ? 3 : 0));
                 CHECK(!dotr_campaign_choice_media_release(&world.choice, lease[i]));
             }
             previous = lease[2];
             CHECK(dotr_campaign_choice_media_activate(&world.choice, previous, false) == -ESTALE);
         }
-        CHECK(!dotr_campaign_choice_media_close(&world.choice) && frees == 4 + (mode == 0));
+        CHECK(!dotr_campaign_choice_media_close(&world.choice) && frees == 4 + (mode == 0 ? 3 : 0));
     }
     label_result();
 }

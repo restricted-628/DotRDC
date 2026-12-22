@@ -1041,7 +1041,11 @@ static inline void normalize_0020D5E0(f32 *dest, f32 *src) {
 }
 
 /* The camera matrix for a camera at `eye` looking at `target`, rolled by `roll`, into `out`. */
+#ifdef DOTR_DREAMCAST
+void dotr_camera_pose(f32 *out, f32 *eye, f32 *target, s32 roll) {
+#else
 void RhGeom_CreateCameraMatrix2(f32 *out, f32 *eye, f32 *target, s32 roll) {
+#endif
     Angles_0020D5E0 angles;
     Matrix_0020D5E0 matrix;
 
@@ -1090,8 +1094,19 @@ void RhGeom_CreateCameraMatrix2(f32 *out, f32 *eye, f32 *target, s32 roll) {
     angles.a[0] = 0;
     angles.a[1] = 0;
     angles.a[2] = roll;
+#ifdef DOTR_DREAMCAST
+    if(!roll)
+        return;
+#endif
     RhGeom_GetRotXYZMatrix(&matrix, angles.a);
     RhGeom_MulMatrix(out, &matrix);
+#ifdef DOTR_DREAMCAST
+}
+
+/* Keep the game's ordered inverse for cameras feeding game logic. */
+void RhGeom_CreateCameraMatrix2(f32 *out, f32 *eye, f32 *target, s32 roll) {
+    dotr_camera_pose(out, eye, target, roll);
+#endif
     RhGeom_InvertMatrix(out, out);
 }
 #if defined(DOTR_DREAMCAST) && defined(__sh__) && defined(__GNUC__) && !defined(__clang__)

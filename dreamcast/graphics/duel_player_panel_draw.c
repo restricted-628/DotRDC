@@ -171,10 +171,13 @@ static int emit_quad(panel_writer_t *writer, panel_quad_t quad, const pvr_poly_h
         return 0;
 
     const size_t prefix = writer->last == header ? 0 : sizeof(*header);
-    pvr_vertex_t vertices[4];
-    const size_t bytes = prefix + sizeof(vertices);
+    const size_t bytes = prefix + 4 * sizeof(pvr_vertex_t);
     if(bytes > writer->capacity - writer->used)
         return -ENOSPC;
+    unsigned char *out = writer->packets + writer->used;
+    if(prefix)
+        memcpy(out, header, sizeof(*header));
+    pvr_vertex_t *vertices = (void *)(out + prefix);
     const float t0 = (top - quad.y) / quad.height, t1 = (bottom - quad.y) / quad.height;
     const float dv = (int)quad.uv[3] - quad.uv[1];
     const float du = ((int)quad.uv[2] - quad.uv[0]) / quad.width;
@@ -190,10 +193,6 @@ static int emit_quad(panel_writer_t *writer, panel_quad_t quad, const pvr_poly_h
             .argb = colors[i >> 1],
         };
     }
-    unsigned char *out = writer->packets + writer->used;
-    if(prefix)
-        memcpy(out, header, prefix);
-    memcpy(out + prefix, vertices, sizeof(vertices));
     writer->last = header;
     writer->used += bytes;
     return 0;
@@ -237,7 +236,7 @@ static int emit_font_line(panel_writer_t *writer, const pvr_poly_hdr_t *header,
         const unsigned width = (unsigned)(line->width * ratio);
         scale = (float)width / line->width;
     }
-    unsigned offset = 0;
+    int offset = 0;
     for(unsigned i = 0; i < line->count; ++i) {
         const unsigned token = duel_font_tokens[line->offset + i];
         const unsigned advance = token & 128 ? 12 : DUEL_FONT_GLYPH_SIZE;
@@ -687,15 +686,14 @@ static int emit_help_polygon(panel_writer_t *writer, const pvr_poly_hdr_t *heade
     out += prefix;
     for(unsigned i = 1; i + 1 < count; ++i) {
         const unsigned indices[] = {0, i, i + 1};
-        pvr_vertex_t triangle[3];
+        pvr_vertex_t *triangle = (void *)out;
         for(unsigned j = 0; j < 3; ++j) {
             const help_corner_t p = clipped[indices[j]];
             triangle[j] = (pvr_vertex_t){.flags = j == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
                                          .x = p.x, .y = p.y + 16, .z = writer->depth,
                                          .u = p.u, .v = p.v, .argb = color};
         }
-        memcpy(out, triangle, sizeof(triangle));
-        out += sizeof(triangle);
+        out += 3 * sizeof(*triangle);
     }
     writer->used += prefix + bytes;
     writer->last = header;

@@ -2409,7 +2409,7 @@ static s32 func_01E05BD0_b040(Cyl_b040_01E05BD0 *arg0, s32 ot MW_ALIGN(8), s32 n
     f32 ustep;
     f32 v0;
     f32 u0;
-    f32 z;
+    DOTR_MESH_DEPTH z;
     u8 al;
 
     e = arg0;
@@ -2975,6 +2975,21 @@ typedef struct {
     u8 pad88AC[4];
 } Scene_b040_01E06E20;
 
+#ifdef DOTR_DREAMCAST
+/* Keep the original one-round flare placement. Recover the low part
+ * of 3*d/4 by exact subtraction, then compensate the final addition.
+ * Requires the member build's ordered float operations. */
+static inline float flare_anchor(float origin, float target) {
+    float d = target - origin;
+    float step = 0.75f * d;
+    float tail = (d - step) - 0.25f * d;
+    float sum = origin + step;
+    float high = sum - origin;
+    float error = (origin - (sum - high)) + (step - high);
+    return sum + (error + tail);
+}
+#endif
+
 static s32 func_01E06E20_b040(Scene_b040_01E06E20 *g, s32 code) {
     extern u8 *func_00207500(void);
     extern void * func_00198948(void *dst, s32 c, u32 n);
@@ -3281,9 +3296,15 @@ static s32 func_01E06E20_b040(Scene_b040_01E06E20 *g, s32 code) {
     if (g->flear[0].cur != 0) {
         func_001F5620(g->unitA, g->m0, &q[0]);
         func_001F5620(g->unitA, g->m1, &q[1]);
+#ifdef DOTR_DREAMCAST
+        q[2].x = flare_anchor(q[0].x, q[1].x);
+        q[2].y = flare_anchor(q[0].y, q[1].y);
+        q[2].z = flare_anchor(q[0].z, q[1].z);
+#else
         q[2].x = q[0].x + 0.75 * (q[1].x - q[0].x);
         q[2].y = q[0].y + 0.75 * (q[1].y - q[0].y);
         q[2].z = q[0].z + 0.75 * (q[1].z - q[0].z);
+#endif
         g->flear[0].pos = g->rib[0].pos = g->beam[0].pos = g->beam[1].pos = g->beam[2].pos = g->beam[3].pos = q[2];
     }
     if (g->bm.life != 0) {

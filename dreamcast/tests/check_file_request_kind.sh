@@ -12,4 +12,4 @@ out=$(mktemp -d build/dreamcast/file-kind-XXXXXX)
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' \
     -ex load -ex 'break *main' -ex 'break *dotr_file_kind_result' -ex run -ex 'set $r15=0xf0000' \
     -ex continue -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/test.log" 2>&1
-grep -Fx "cases=23 failures=0" "$out/test.log"
+grep -Fx "cases=35 failures=0" "$out/test.log"

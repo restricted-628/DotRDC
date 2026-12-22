@@ -5,8 +5,7 @@
 
 enum { IDLE, CAPTURED, UNCERTAIN, SUBMITTED, PUBLISHED };
 enum { WIDTH = 320, HEIGHT = 224 };
-extern void RhGeom_CreateCameraMatrix2(float *, float *, float *, int);
-extern void RhGeom_InvertMatrix(void *, void *);
+#include "dreamcast/geom_transform.h"
 
 static int device_error(void) { return errno ? -errno : -EIO; }
 
@@ -17,10 +16,9 @@ static int reflected_camera(dotr_battle_sea_t *sea) {
     /* The game has already reflected the eye, direction and roll. Retain
      * the angular frustum and scale only the pixel-space projection. */
     _Alignas(16) float matrix[16], inverse[16] = {[1]=__builtin_nanf("")};
-    RhGeom_CreateCameraMatrix2(matrix, m->eye, m->direction, m->roll);
+    dotr_camera_pair(matrix, inverse, m->eye, m->direction, m->roll);
     for(unsigned i=0; i<16; ++i)
         if(!__builtin_isfinite(matrix[i])) return -ERANGE;
-    RhGeom_InvertMatrix(inverse, matrix);
     memcpy(v->world_to_view, matrix, sizeof matrix);
     memcpy(camera->world_to_view, matrix, sizeof matrix);
     if(!(v->width > 0 && v->height > 0)) return -EINVAL;

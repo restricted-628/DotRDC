@@ -3,7 +3,10 @@
 #include "practice_actor_binding.h"
 #include "actor_geometry.h"
 #include "actor_motion_pack.h"
+#include "model_motion_tracks.h"
 #include "dreamcast/model_material.h"
+#include "dreamcast/matrix_math.h"
+#include "model_palette.h"
 #include "retained_skin.h"
 #include "practice_actor_plan.inc"
 #ifdef DOTR_FIELD_LZ4
@@ -21,9 +24,8 @@ int dotr_model_pose_build(dotr_model_pose_t *p, const dotr_model_pose_node_t *n,
                           float t[3]) { abort(); }
 int dotr_model_pose_build_fast(dotr_model_pose_t *p, const dotr_model_pose_node_t *n,
                                size_t count, const float m[16], const float v[16]) { abort(); }
-void dotr_model_pose_joint(const dotr_model_pose_t *p, float position[4][4], float normal[3][3]) {
+void dotr_model_pose_position(const dotr_model_pose_t *p, float *position) {
     memcpy(position, p->position_basis, sizeof(p->position_basis));
-    memcpy(normal, p->normal_basis, sizeof(p->normal_basis));
 }
 
 #ifdef DOTR_FIELD_ACTOR_PAGES
@@ -122,6 +124,14 @@ static void check_motion(FILE *file, const dotr_practice_actor_plan_t *p) {
             ++tracks;
         }
         assert(at == packed+used && read == raw+bytes);
+        const size_t groups = tracks / clip->channels;
+        const size_t expected = groups < p->node_count ? groups : p->node_count;
+        dotr_model_motion_tracks_t *bound = malloc(p->node_count * sizeof(*bound));
+        assert(bound && expected && !(tracks % clip->channels));
+        assert(dotr_bind_motion_tracks(raw, bytes, clip->channels, false, p->node_count, bound) == expected);
+        assert(dotr_bind_motion_tracks(packed, used, clip->channels, true, p->node_count, bound) == expected);
+        assert(!dotr_bind_motion_tracks(packed, used-1, clip->channels, true, p->node_count, bound));
+        free(bound);
         if(tracks != p->node_count * clip->channels) ++other_nodes;
         if(getenv("DOTR_ACTOR_RAM"))
             printf("motion %u %u %zu %zu\n",p->physical_id,j,bytes,used);
@@ -187,14 +197,18 @@ static void check_order(const retained_packed_model_t *p, const size_t *offsets,
         size_t first = p->run_count ? p->runs[r].first : 0;
         size_t count = p->run_count ? p->runs[r].count : n;
         size_t offset = p->run_count ? p->runs[r].byte_offset : 0;
+        unsigned run_key = 0;
         for(size_t i = first; i < first + count; ++i) {
             assert(i < n && !seen[i] && offsets[i] == offset);
             seen[i] = true;
             ++seen_count;
             const dotr_packed_skin_row_t *row = (const void *)((const char *)p->skin + offset);
             unsigned key = dotr_packed_skin_uses_weights(row) ? UINT16_MAX + 1u : row->influences[0].joint;
-            if(p->run_count)
+            if(p->run_count) {
+                if(i == first) run_key = key;
+                assert(key == run_key);
                 assert(key >= last_key);
+            }
             last_key = key;
             if(key > UINT16_MAX)
                 previous = SIZE_MAX;
@@ -213,7 +227,8 @@ static void check_order(const retained_packed_model_t *p, const size_t *offsets,
     free(seen);
 }
 
-static void compare(const retained_packed_model_t *a, const retained_packed_model_t *b) {
+static void compare(const retained_packed_model_t *a, const retained_packed_model_t *b,
+                    uint16_t rigid_joint) {
     const size_t n = a->model.sample_count;
     const float light[3][3] = {{90, 4, 10}, {5, 76, 20}, {25, 10, 50}};
     dotr_model_view_t view = {
@@ -245,6 +260,23 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
             p->position_basis[14] = (m & 1) ? 2 : 50;
             p->position_basis[15] = 1;
         }
+        /* Check alpha projection independently of the grouped draw, using
+         * the original full matrix product on the same live joint IDs. */
+        if(m == 0) {
+            const retained_model_t *model = &b->model;
+            float (*alpha)[16] = buffers[1];
+            float projection[16];
+            memcpy(projection, view.view_to_screen, sizeof(projection));
+            assert(dotr_model_prepare_alpha_palette(alpha, model->joint_count, w.pose,
+                                                     model->nodes, model->node_count, projection));
+            for(size_t j=0; j<model->node_count; ++j) {
+                const unsigned id = model->nodes[j].joint;
+                if(!id) continue;
+                float expected[16];
+                dotr_multiply(expected, projection, w.pose[j].position_basis);
+                assert(!memcmp(alpha[id], expected, sizeof(expected)));
+            }
+        }
         retained_instance_t instance = {
             .view = &view, .reuse_view_pose = true, .light_rgb = light,
             .point_in_range = m >= 4 ? &point : NULL, .route = DOTR_MODEL_NORMAL,
@@ -253,6 +285,8 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
         };
         dotr_model_draw_plan_t plan[2];
         for(unsigned k = 0; k < 2; ++k) {
+            instance.homogeneous = rigid_joint != 0;
+            instance.rigid_joint = k ? rigid_joint : 0;
             w.joint_storage = buffers[k];
             w.joint_bytes = sizes[k];
             w.vertices = v + k*n;
@@ -353,7 +387,7 @@ int main(int argc, char **argv) {
         plan_bytes += sorted.run_count * sizeof(*runs);
         check_order(&binding.topology, offsets, 0);
         check_order(&sorted, offsets, 1);
-        compare(&binding.topology, &sorted);
+        compare(&binding.topology, &sorted, 0);
         if(i == 1 || i+1 == plans)
             printf("%zu plans: %zu grouped, %zu run bytes; %zu accepted %zu rejected; modeled loads %zu -> %zu, hits %zu -> %zu\n",
                    i+1, scheduled, plan_bytes, accepted, rejected, loads[0], loads[1], hits[0], hits[1]);
@@ -375,4 +409,23 @@ int main(int argc, char **argv) {
     printf("largest joint table %zu -> %zu (game capacity %u)\n", max_before, max_after, DOTR_ACTOR_MAX_JOINTS);
     assert(accepted && rejected);
     assert(scheduled && loads[1] < loads[0] && hits[1] > hits[0]);
+    /* Surface projection must preserve X/Y/W even behind the near plane.
+     * Exercise changing materials, height fog and point fallback. */
+    const dotr_model_pose_node_t root = {.joint=1};
+    const dotr_model_rigid_row_t rows[] = {
+        {0,1,{1,4096,{32760,0,0},{10,-200,500}}},
+        {1,1,{1,4096,{0,-32760,0},{-50,90,-4000}}},
+        {0,1,{1,4096,{12,43,655},{10,200,30000}}},
+    };
+    const dotr_model_material_t colors[] = {
+        {{17,9,2},{1,2,3},{255,255,255},128},
+        {{3,25,33},{2,1,1},{90,99,127},255},
+    };
+    retained_packed_model_t surface = {
+        .model={.nodes=&root,.node_count=1,.joint_count=2,.sample_count=3},
+        .skin=rows,.materials=colors,
+    };
+    compare(&surface, &surface, 1);
+    surface.model.sample_count=1;
+    compare(&surface, &surface, 1);
 }

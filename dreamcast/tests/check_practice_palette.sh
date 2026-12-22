@@ -3,6 +3,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select the KOS SDK}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 headers=$1
 cc=$(command -v "${2:-sh-elf-gcc}")
 test -f "$headers/practice_palette.inc"
@@ -10,6 +12,11 @@ out=$(mktemp -d build/dreamcast/palette-test-XXXXXX)
 pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
 recipes=${3:-$headers}
 pages=${4:-$headers}
+# A packed build also retains its pre-pack plan at the root. Use the same
+# starter roster and page layout as the resident unless explicitly overridden.
+if [ -z "${3:-}" ] && [ -f "$headers/afs-recipes/practice_actor_plan.inc" ]; then
+    recipes=$headers/afs-recipes
+fi
 set --
 if grep -q '^#define DOTR_FIELD_ACTOR_PAGES ' "$recipes/practice_actor_plan.inc"; then
     set -- dreamcast/storage/model_range.c "-Wa,-I$pages"
@@ -18,10 +25,10 @@ fi
     -ffunction-sections -fdata-sections -Iinclude -Idreamcast/storage -Idreamcast/graphics \
     -I"$recipes" -I"$headers" -Idreamcast/math -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" \
-    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/libkosoverlay" \
+    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$ovl" \
     -Wa,-I"$headers" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     -Wl,--wrap=pvr_txr_surface_upload_part,--wrap=calloc,--wrap=free \
-    "$KOS_BASE/addons/libkosoverlay/sha256.c" \
+    "$ovl/sha256.c" \
     "$@" dreamcast/tests/practice_palette.c dreamcast/graphics/duel_window_assets.c \
     dreamcast/graphics/model_texture_motion.c dreamcast/graphics/retained_field.c \
     dreamcast/graphics/duel_window_icon.c "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c" \

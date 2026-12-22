@@ -26,6 +26,10 @@ typedef struct {
     /* For effects that require source order rather than tile depth sorting. */
     dotr_field_packet_buffer_t ordered;
     unsigned visited, count;
+#ifdef DOTR_BOARD_SHADOWS
+    float contacts[12][3]; /* Two sides, one leader and five units each. */
+    unsigned contact_count;
+#endif
     bool captured;
     /* Slot 30 on the campaign map only. A mixed fade is resolved after
      * the actor has emitted all of its lists, never per triangle. */

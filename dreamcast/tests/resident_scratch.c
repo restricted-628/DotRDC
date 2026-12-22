@@ -1,18 +1,28 @@
-/* Actual VU1 cache setters, projection-matrix multiply, and packet writers. */
+/* Native camera and scalar provider. Retain the old packet and double
+ * checks for a separately compiled reference, never the game link. */
 #include "common.h"
 
 extern f32 D_00325DF0, D_00325DF4, D_00325DF8, D_00325DFC;
 static volatile unsigned checks, failures;
 #define CHECK(x) do { ++checks; if (!(x)) ++failures; } while (0)
 
+#ifndef DOTR_DREAMCAST_GAME
 typedef union { u32 u[24]; f32 f[24]; } Packet;
 static _Alignas(16) Packet pkt;
 static f32 colors[3][4] = {{99,1,2,3}, {77,3,5,7}, {55,11,13,17}};
 static f32 dirs[3][4] = {{1,2,4,88}, {2,1,5,66}, {7,3,1,44}};
+#endif
 
 __attribute__((noinline)) int scratch_result(void) { return failures != 0; }
 
 int main(void) {
+#ifdef DOTR_DREAMCAST_GAME
+    CHECK(dotr_depth_float(0x1000001ULL) == 0x1p24f);
+    CHECK(dotr_depth_float(~0ULL) == 0x1p64f);
+    CHECK(dotr_f2i_sat(0x1p31f) == 0x7fffffff);
+    CHECK(dotr_f2u_sat(-1.0f) == 0);
+    CHECK(dotr_sqrtf(4.0f) == 2.0f);
+#else
     s32 p = (s32)&pkt;
     /* Call the game's double arithmetic, not the host math library. Compare
        packed bits so a wrong NaN payload or signed zero can't pass. */
@@ -30,6 +40,7 @@ int main(void) {
     PACKED(func_001A2BC8(pinf.value,pinf.value),qnan);
     PACKED(func_001A2BC8(3.0,2.0),0x3ff8000000000000ULL);
 #undef PACKED
+#endif
     /* Look through the real camera stack. Clip a triangle wholly outside
        each of the six planes, then one crossing the right edge at x=5. */
     RhView_SetScreen(10,0,0,0,0);
@@ -53,6 +64,7 @@ int main(void) {
             CHECK(edge==2);
         }
     }
+#ifndef DOTR_DREAMCAST_GAME
     /* Cold BSS, and no reset or packet output on an invalid light. */
     CHECK(vu1DrawMethod == 0);
     CHECK(RhVu1Mac_SetFogOnOff(&pkt, 1, 1) == pkt.u+8);
@@ -91,5 +103,6 @@ int main(void) {
     }
     CHECK(RhVu1Mac_ChangeDrawMethod(&pkt,0x60) == pkt.u+8 && vu1DrawMethod == 0x60 && pkt.u[4] == 0x274);
     CHECK(RhVu1Mac_ChangeDrawMethod(&pkt,0x20) == pkt.u+8 && vu1DrawMethod == 0x20 && pkt.u[4] == 0x1a4);
+#endif
     return scratch_result();
 }

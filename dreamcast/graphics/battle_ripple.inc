@@ -138,7 +138,7 @@ void dotr_ripple_grid(const void *points,const void *matrix,float scroll,uint32_
     for(unsigned k=0;k<=16;++k) {
         _Alignas(16) float v[17][4];
         unsigned b=k&1, a=b^1;
-        dotr_geom_transform_batch(v,matrix,(const uint8_t *)points+k*sizeof(v),17);
+        dotr_geom_draw_vectors(v,matrix,(const uint8_t *)points+k*sizeof(v),17);
         for(unsigned j=0;j<=16;++j) {
             row[b][j]=ripple_project(v[j]);
             w[b][j]=v[j][3];

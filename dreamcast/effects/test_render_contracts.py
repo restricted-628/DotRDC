@@ -1,4 +1,7 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from . import practice_profile
 from .build_practice_members import COMPACT_HELPERS, selected_member_flags
@@ -12,6 +15,51 @@ def row(member, *names):
 
 
 class RenderBoundary(unittest.TestCase):
+    def test_packet_writers_cannot_return_through_shared_helpers(self):
+        from .shared_resident import check_native_symbols
+        native = ["_dotr_mat4_apply", "_dotr_battle_particle_record"]
+        for resident in (False, True):
+            check_native_symbols(native, resident=resident)
+            for name in ("_ExSortPrim", "_ExSortPrim_Pipe", "_PAINT_PIRM_G4",
+                         "_PAINT_PIRM_GT4", "_PAINT_PIRM_LG2", "_Ex3d_RotTransPersAuto",
+                         "_Ex3d_RotTransPersAutoCalcQ", "_dotr_overlay_projection_work",
+                         "_RhBase_GetVifPacketArea", "_RhBase_SetVifPacketArea",
+                         "_dotr_effect_scratchpad"):
+                with self.subTest(resident=resident, name=name), self.assertRaisesRegex(
+                        ValueError, name):
+                    check_native_symbols(native + [name], resident=resident)
+
+    def test_reject_stale_native_abi(self):
+        from .shared_resident import check_native_symbols
+        check_native_symbols(["_dotr_vec4_scale", "_dotr_f2i_sat", "_abs", "_scene"])
+        check_native_symbols(["_dotr_sinf", "_dotr_cosf"], resident=True)
+        with self.assertRaisesRegex(ValueError, "non-native"):
+            check_native_symbols(["_func_001A6C60"], resident=True)
+        for name in ("_scePrintf", "_sceVu0ApplyMatrix", "_isceSifDmaStat",
+                     "__sceVu0ecossin", "_func_001A22C0", "_func_001A23B0",
+                     "_func_001A6970", "_func_001A6C60", "_func_001A6A88", "_func_001A6898",
+                     "__f_ulltof", "_func_001A2918", "_func_001A6C48", "_dotr_sinf", "_dotr_cosf"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "non-native"):
+                check_native_symbols(["_dotr_mat4_apply", name])
+
+    def test_sh4der_archive_is_bound_to_sdk_revision(self):
+        with TemporaryDirectory() as tmp, patch.object(practice_profile, "ASSETS", {}):
+            sdk = Path(tmp).resolve()
+            archive = sdk / "addons/lib/dreamcast/libsh4der.a"
+            archive.parent.mkdir(parents=True)
+            archive.touch()
+            with patch.object(practice_profile.subprocess, "check_output") as git, \
+                    patch.object(practice_profile, "digest") as digest:
+                for revision, expected in practice_profile.SH4DER_BY_SDK.items():
+                    git.return_value = revision + "\n"
+                    digest.return_value = expected
+                    self.assertEqual(practice_profile.select(sdk, sdk), (archive, expected))
+                    for other in (*practice_profile.SH4DER_BY_SDK, "unknown"):
+                        if other != revision:
+                            git.return_value = other
+                            with self.assertRaisesRegex(ValueError, "SH4DER"):
+                                practice_profile.select(sdk, sdk)
+
     def test_fixed_member_size_selection(self):
         selected = selected_member_flags(True)
         self.assertEqual(len(selected), 762)
@@ -204,6 +252,13 @@ class RenderBoundary(unittest.TestCase):
         rows.extend((row("b057", "_dotr_fountain_lines", "_dotr_fountain_drift"),
                      row("b416", "_dotr_fountain_drift")))
         practice_profile.validate_imports(rows)
+        # Retain all valid native imports: a single extra legacy helper
+        # used to pass this check even with both kinds of draw in B117.
+        for helper in ("_PAINT_PIRM_G4", "_PAINT_PIRM_GT4", "_PAINT_PIRM_LG2"):
+            stale = [row("b117", *(i["name"] for i in r["imports"]), helper)
+                     if r["member"] == "b117" else r for r in rows]
+            with self.subTest(helper=helper), self.assertRaisesRegex(ValueError, "b117"):
+                practice_profile.validate_imports(stale)
         for m in practice_profile.C_SCENES | practice_profile.B_MESH | practice_profile.B_CONTROLLERS:
             with self.subTest(member=m, missing=True), self.assertRaises(ValueError):
                 practice_profile.validate_imports([r for r in rows if r["member"] != m])
@@ -370,10 +425,10 @@ class RenderBoundary(unittest.TestCase):
     def test_typed_draw_does_not_cancel_a_packet_dependency(self):
         report = render_contracts([row("c603", "_dotr_practice_c603_quad", "_ExSortPrim",
                                        "_dotr_effect_scratchpad", "_ExSortPrim_Pipe"),
-                                   row("c401", "_sceVu0TransMatrix")])
+                                   row("c401", "_dotr_mat4_translate_copy")])
         self.assertEqual(report["member_counts"]["submit"], 1)
         self.assertEqual(report["members"]["c603"]["submit"], ["_ExSortPrim", "_ExSortPrim_Pipe"])
-        self.assertEqual(report["members"]["c401"], {"native_vu0_named_math": ["_sceVu0TransMatrix"]})
+        self.assertEqual(report["members"]["c401"], {"native_vector_math": ["_dotr_mat4_translate_copy"]})
 
     def test_opening_refuses_packet_submission_or_framebuffer_alias(self):
         for member, required in OPENING_DRAW_IMPORTS.items():

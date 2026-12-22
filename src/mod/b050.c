@@ -1800,7 +1800,7 @@ static s32 func_01E04CC0_b050(Scene_b050_01E04CC0 *g, s32 code) {
     Vec4f v;
     s32 i;
     s32 j;
-    u8 k;
+    s32 k;
     Rib_b024_01E02120 *r;
 
 #ifdef DOTR_BATTLE_NATIVE_ARC

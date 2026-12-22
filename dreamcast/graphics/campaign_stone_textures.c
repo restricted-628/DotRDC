@@ -1,5 +1,8 @@
 #include "campaign_stone_textures.h"
 #include "ready_texture_read.h"
+#ifdef DOTR_SCENE_BANKS
+#include "scene_bank.h"
+#endif
 
 #include <errno.h>
 #include <stdbool.h>
@@ -15,8 +18,12 @@ typedef struct { uint8_t slot, texture, surface; } stone_binding_plan_t;
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
 typedef struct dotr_campaign_stone_textures_state {
+#ifdef DOTR_SCENE_BANKS
+    _Alignas(32) dotr_scene_writer_t writer;
+#else
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
+#endif
     dotr_model_verify_t verify;
     void *scratch;
     uint32_t medium, generation;
@@ -51,6 +58,7 @@ int dotr_campaign_stone_textures_begin(dotr_campaign_stone_textures_t *owner, ui
     return 0;
 }
 
+#ifndef DOTR_SCENE_BANKS
 static int staging_read(stone_state_t *state, const stone_read_plan_t *plan) {
     if(!state->generation) {
         const int status = dotr_model_begin(&state->reader, "DATA/CAMSTONE.AFS", package_bytes,
@@ -91,9 +99,17 @@ static int read_texture(stone_state_t *state, const stone_read_plan_t *plan) {
                 PVR_TXR_SURFACE_PAL8BPP, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return device_error();
     }
-    return dotr_ready_texture_step(&state->direct, "/cd/DATA/CAMSTONE.AFS", package_bytes,
-                                   &plan->extent, surface, plan->upload_offset);
+    /* Only overlap adjacent bands in this still-unpublished allocation.
+     * The next surface (and the palette) has its own admission step. */
+    const stone_read_plan_t *next = state->read + 1u < COUNT(reads) ? plan + 1 : NULL;
+    return dotr_ready_texture_band(&state->direct, "/cd/DATA/CAMSTONE.AFS", package_bytes,
+        &plan->extent, surface, plan->upload_offset,
+        next && next->surface == plan->surface &&
+        next->upload_offset == plan->upload_offset + plan->extent.stored_bytes
+            ? &next->extent : NULL);
 }
+
+#endif
 
 static int available(const stone_state_t *state, uint32_t medium) {
     if(!state || state->closing)
@@ -110,15 +126,24 @@ int dotr_campaign_stone_textures_poll(dotr_campaign_stone_textures_t *owner, uin
     const int status = available(state, medium);
     if(status != -EAGAIN)
         return status;
+#ifdef DOTR_SCENE_BANKS
+    const int progress = dotr_scene_bank_step(&state->writer, &dotr_bank_stone,
+        state->textures, SURFACE_COUNT, state->palette, sizeof(state->palette));
+#else
     const stone_read_plan_t *plan = &reads[state->read];
     const int progress = plan->surface == UINT8_MAX ? staging_read(state, plan) : read_texture(state, plan);
+#endif
     if(progress < 0) {
         if(progress != -EAGAIN)
             state->failure = progress;
         return progress;
     }
+#ifdef DOTR_SCENE_BANKS
+    state->read = COUNT(reads);
+#else
     if(++state->read != COUNT(reads))
         return -EAGAIN;
+#endif
     state->scratch = NULL;
     return 0;
 }
@@ -158,6 +183,12 @@ int dotr_campaign_stone_textures_activate(const dotr_campaign_stone_textures_t *
 }
 
 static int drain(stone_state_t *state) {
+#ifdef DOTR_SCENE_BANKS
+    return dotr_scene_bank_drain(&state->writer);
+#else
+    const int direct = dotr_ready_texture_drain(&state->direct);
+    if(direct < 0)
+        return direct;
     if(!state->generation)
         return 0;
     if(state->acquired)
@@ -170,6 +201,7 @@ static int drain(stone_state_t *state) {
     }
     const int status = dotr_model_discard(&state->reader, state->generation);
     return status == -EBUSY ? -EAGAIN : status;
+#endif
 }
 
 int dotr_campaign_stone_textures_close(dotr_campaign_stone_textures_t *owner) {
@@ -179,9 +211,7 @@ int dotr_campaign_stone_textures_close(dotr_campaign_stone_textures_t *owner) {
     if(!state)
         return 0;
     state->closing = true;
-    int status = dotr_ready_texture_drain(&state->direct);
-    if(status == 0)
-        status = drain(state);
+    int status = drain(state);
     if(status < 0)
         return status;
     for(unsigned i = 0; i < SURFACE_COUNT; ++i)

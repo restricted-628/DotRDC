@@ -1339,7 +1339,7 @@ static s32 func_01E01F60_c021(Game_c021_01E01F60 *g, Fly_c021_01E01F60 *o, s32 n
         if (o->y > 110.0f || g->frame < 10) {
             a = func_001A22C0(o->y);
             if (o->scale[0] > 0.0f) {
-                o->scale[0] = 0.1 * dotr_table_angle16(g->trig, a, 0);
+                o->scale[0] = DOTR_REAL(0.1) * dotr_table_angle16(g->trig, a, 0);
             }
             o->scale[1] = o->scale[0];
             o->scale[2] = o->scale[0];

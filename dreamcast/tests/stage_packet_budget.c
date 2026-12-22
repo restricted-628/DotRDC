@@ -113,6 +113,8 @@ int main(void) {
                 CHECK((uint8_t *)pt->packets+pt->capacity+(cached?pt_size:0) == end);
                 CHECK(tr->capacity == 112*1024 && ordered->capacity == field && ordered->bytes == 32);
                 CHECK(pt->bytes == (cached?0:pt_size) && *end == 0x71);
+                if(cached && pt_size >= 32768)
+                    CHECK(pt->capacity == 0 && pt->packets == end-pt_size);
                 for(unsigned i=0; i<pt->bytes; i+=32)
                     CHECK(((uint8_t *)pt->packets)[i] == (uint8_t)(i/32));
                 CHECK(!dotr_practice_stage_frame_retire(&frame,false));

@@ -132,17 +132,17 @@ static unsigned filter,black;
 void SzEffect_SetBlackOutForBattle(int v) { black=v; }
 void SzEffect_SetModelFilter2(int id,int v) { filter=filter*31+id+v; }
 int LkRotSF(void *p) { extern void LkSetCoordinate(void *);LkSetCoordinate(p);return 0; }
-float func_001A6970(float v) { return __builtin_fabsf(v); }
-float func_001A6C60(float v) { return __builtin_sqrtf(v); }
+float dotr_fabsf(float v) { return __builtin_fabsf(v); }
+float dotr_sqrtf(float v) { return __builtin_sqrtf(v); }
 void RhGeom_NormalizeVector(float *v) {
-    float n=func_001A6C60(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+    float n=dotr_sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
     if(n>0) for(int j=0;j<3;++j) v[j]/=n;
 }
 float RhMath_Sin(float a) { return __builtin_sinf(a); }
 float RhMath_Cos(float a) { return __builtin_cosf(a); }
 #include "../../src/render/effect_billboard.inc"
-int func_001A22C0(float v) { return (int)v; }
-unsigned func_001A23B0(float v) { return (unsigned)v; }
+int dotr_f2i_sat(float v) { return (int)v; }
+int dotr_f2u_sat(float v) { return (unsigned)v; }
 int LkInitTex2(int *out,int id) { (void)id;*out=0;return 0; }
 static unsigned seed;
 static float origin[4];

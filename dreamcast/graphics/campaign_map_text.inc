@@ -76,7 +76,7 @@ static int map_message(panel_writer_t *w, dotr_map_layout_t *p,
         if(word==0xffff) { pen=0; ++line; continue; }
         unsigned id=word&8191, advance=word&0x2000 ? 12 : 22;
         unsigned u=id%21*24*16, v=id/21*24*16;
-        const panel_quad_t q = {item->x+pen*scale, item->y+22*(int)line, advance*scale, 22,
+        const panel_quad_t q = {item->x+(int)pen*scale, item->y+22*(int)line, (int)advance*scale, 22,
             {u,v,u+advance*16,v+22*16},0xffffffffu,0xffffffffu,0};
         int rc=emit_quad(w,q,header,0x1p-13f,0x1p-13f);
         if(rc) return rc;

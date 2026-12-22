@@ -124,7 +124,13 @@ s32 lSzFile_DoRequestMain(s32 index) {
     } else {
         name = (const char *)e->name;
     }
-    if (!name || (disc_op.fd = dotr_disc_open(name)) < 0) goto finish;
+    if (!name) goto finish;
+#ifdef DOTR_DATA_AFS
+    disc_op.fd = exact ? dotr_asset_open(name) : dotr_disc_open(name);
+#else
+    disc_op.fd = dotr_disc_open(name);
+#endif
+    if (disc_op.fd < 0) goto finish;
     size = dotr_disc_size(disc_op.fd);
     if (size < 0 || e->offset.value < 0) goto finish;
     if (exact && (unsigned)size != exact_read.file_bytes) goto finish;
@@ -176,7 +182,13 @@ s32 lSzFile_DoRequestMain(s32 index) {
     s->flags.busy = 1;
     return 0;
 finish:
-    if (disc_op.fd >= 0) dotr_disc_close(disc_op.fd);
+    if (disc_op.fd >= 0) {
+#ifdef DOTR_DATA_AFS
+        if (exact) dotr_asset_release(disc_op.fd, result > 0 && !exact_read.cancelled);
+        else
+#endif
+            dotr_disc_close(disc_op.fd);
+    }
     disc_op.fd = disc_op.slot = -1;
     disc_op.request = NULL;
     dotr_file_servicing = 1;

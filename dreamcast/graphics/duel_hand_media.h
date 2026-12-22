@@ -23,7 +23,7 @@ typedef struct {
     size_t capacity, written;
     uint32_t medium, transfer, picture_ticket, back_generation;
     int failure;
-    bool palette_ready, back_palette_ready, campaign_backs, skin_ready, reading_picture, active, closing;
+    bool palette_ready, back_palette_ready, campaign_backs, skin_ready, reading_picture, active, closing, warmed;
 } dotr_duel_hand_media_t;
 
 /* A stable scene-thread owner, with a borrowed native picture queue.
@@ -43,6 +43,10 @@ int dotr_duel_hand_media_enable_campaign_backs(dotr_duel_hand_media_t *owner);
 /* Admit the budgeted 16 KiB field cache before beginning a practice
  * capture. Existing hand-only callers keep using their small-card cache. */
 int dotr_duel_hand_media_enable_field(dotr_duel_hand_media_t *owner, unsigned surfaces);
+
+/* Populate the small face cache in loading, without emitting a frame. */
+int dotr_duel_hand_media_warm(dotr_duel_hand_media_t *owner,
+                              int (*collect)(dotr_duel_hand_draw_t *));
 
 /* Copy the one authored hand capture and each chosen picture row. The
  * caller selects alternate art only when admitted by the game. The packet

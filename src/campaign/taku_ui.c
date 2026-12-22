@@ -38,7 +38,7 @@ struct Sprite_00217CB0 { s16 u,v,width,height; u8 pad08[8]; u16 texture; u8 pad1
 #endif
 extern struct Sprite_00217CB0 campaignSprites[]; /* original: tex_uv_data */
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
 /* Draws campaign sprite `src` (its picture from campaignSprites) moved by (dx, dy). */
 s32 Taku_Obj_Set(s32 packet, void *src, s16 dx, s16 dy) {
     Sprite_00217BD0 *sprite = src;
@@ -192,7 +192,7 @@ typedef struct {
     u16 pad12;
 } Texture_00218020;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
 void *Taku_Prim_Set_FT4(void *, s16, s16, s16, s16, s16, s16, s16, s16,
                    s16, s16, s16, s16, s16, s16, s16, s16,
                    u8, u8, u8, u8, u8, u16, u8, s16);
@@ -849,7 +849,7 @@ static inline s32 sprite_002195E0(s32 p, Prim_002195E0 *s, s16 dx, WINDOW_SINK_A
     if (sink)
         return emit_window_sprite(sink, s, e, dx, dy, e->v);
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
     return func_00217D70(p, (s16)(s->x0 + dx), (s16)(s->y0 + dy),
                          (s16)(s->x1 + dx), (s16)(s->y1 + dy),
                          e->u, e->v, e->width, e->height,
@@ -872,7 +872,7 @@ static inline s32 flipped_002195E0(s32 p, Prim_002195E0 *s, s16 dx, WINDOW_SINK_
     if (sink)
         return emit_window_sprite(sink, s, e, dx, dy, e->v - 1);
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
     return func_00217D70(p, (s16)(s->x0 + dx), (s16)(s->y0 + dy),
                          (s16)(s->x1 + dx), (s16)(s->y1 + dy),
                          e->u, e->v - 1, e->width, e->height,
@@ -906,7 +906,7 @@ static inline s32 quad_002195E0(s32 p, Prim_002195E0 *q, s16 x, WINDOW_SINK_ARG(
         return sink->emit(sink->user, &quad);
     }
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
     return func_00218C10(p,
         q->x0 + x, q->y0 + y,
         q->x1 + x, q->y1 + y,
@@ -1252,7 +1252,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
                 if (sink)
                     return dotr_campaign_ui_ft4(sink, &q, (s16)dx, (s16)dy, false);
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
                 p = (s32)func_00218020((void *)p, &q, dx, dy, 0);
 #endif
             }
@@ -1529,7 +1529,7 @@ s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, 
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_UI_REFERENCE
 s32 Taku_Window_Set(s32 p, void *rect_arg, u16 style, u16 mode, u16 dx, u16 dy, u16 depth,
                     s32 unused, s16 alpha) {
     return campaign_window_set(p, rect_arg, style, mode, dx, dy, depth, unused, alpha, NULL);
@@ -1816,7 +1816,7 @@ void tri_diag(f32 *a, f32 *b, f32 *c, f32 *r, f32 *u, s32 n) {
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
 /* Draws message `msg` in text slot `slot` at (x, y) in colour `color` (loads, draws and frees it). (original: Taku_Bunsyou_Set) */
 s32 Taku_Text_Set(s32 packet, s32 slot, s32 msg, s64 x, s64 y, s32 arg5, s32 color) {
     s32 result;

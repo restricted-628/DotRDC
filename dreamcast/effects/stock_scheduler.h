@@ -11,6 +11,9 @@ int dotr_pilot_is_closing(unsigned slot);
 /* Read-only: exact card and generation of the SDK image currently on loan. */
 int dotr_pilot_matches(unsigned slot, unsigned card);
 #ifdef DOTR_DCO_SHARED_WINDOW
+/* Seven fixed work areas also cover both VMU records + campaign backup.
+ * For higher non-campaign slots, pass NULL to request lifetime-owned work. */
+#define DOTR_FIXED_EFFECT_SLOTS 7
 int dotr_shared_matches(unsigned slot, unsigned group, unsigned card);
 int dotr_shared_begin(unsigned slot, unsigned group, unsigned card, void *work);
 #else

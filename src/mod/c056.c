@@ -295,7 +295,7 @@ static s32 func_01E00360_c056(Ctx_c056_01E00360 *g, Card_c056_01E00360 *o, s32 n
                 o->falling = 1;
             }
         } else if (o->falling != 0) {
-            o->y += (f32)(1.6 * o->speed);
+            o->y += (f32)(DOTR_REAL(1.6) * o->speed);
             if (o->x + o->dx > 0.0f) {
                 o->dx += 1.5f;
             }
@@ -1261,28 +1261,28 @@ static void func_01E015A0_c056(Scene_c056_01E015A0 *g, Fx_c056_01E015A0 *o, void
         if (p == NULL) {
             c[0] = o->col;
             c[0].c[3] = 0;
-            c[0].c[0] *= 0.5;
-            c[0].c[1] *= 0.5;
-            c[0].c[2] *= 0.5;
+            c[0].c[0] *= DOTR_REAL(0.5);
+            c[0].c[1] *= DOTR_REAL(0.5);
+            c[0].c[2] *= DOTR_REAL(0.5);
         } else {
             c[1] = o->col;
-            c[1].c[3] *= 0.8;
-            c[1].c[0] *= 0.5;
-            c[1].c[1] *= 0.5;
-            c[1].c[2] *= 0.5;
+            c[1].c[3] *= DOTR_REAL(0.8);
+            c[1].c[0] *= DOTR_REAL(0.5);
+            c[1].c[1] *= DOTR_REAL(0.5);
+            c[1].c[2] *= DOTR_REAL(0.5);
         }
         if (o->f94) {
             c[2] = o->col;
-            c[2].c[3] *= 0.8;
-            c[2].c[0] *= 0.5;
-            c[2].c[1] *= 0.5;
-            c[2].c[2] *= 0.5;
+            c[2].c[3] *= DOTR_REAL(0.8);
+            c[2].c[0] *= DOTR_REAL(0.5);
+            c[2].c[1] *= DOTR_REAL(0.5);
+            c[2].c[2] *= DOTR_REAL(0.5);
         } else {
             c[3] = o->col2;
             c[3].c[3] = 0;
-            c[3].c[0] *= 0.5;
-            c[3].c[1] *= 0.5;
-            c[3].c[2] *= 0.5;
+            c[3].c[0] *= DOTR_REAL(0.5);
+            c[3].c[1] *= DOTR_REAL(0.5);
+            c[3].c[2] *= DOTR_REAL(0.5);
         }
         for (i = 0; i < 12; i++) {
             if (p != NULL) {
@@ -1326,10 +1326,10 @@ static void func_01E015A0_c056(Scene_c056_01E015A0 *g, Fx_c056_01E015A0 *o, void
             func_00107790(pk, &c[3], 2);
         }
         if (p != NULL) {
-            r0 = 2.5 * p->hAA;
+            r0 = DOTR_REAL(2.5) * p->hAA;
         }
-        r1 = 2.5 * o->hA8;
-        r2 = 2.5 * o->hAA;
+        r1 = DOTR_REAL(2.5) * o->hA8;
+        r2 = DOTR_REAL(2.5) * o->hAA;
         dotr_rect2_extra_word(rm, 0x8C, 0, 0);
         dotr_rect2_extra_word(rm2, 0x96, 0, 0);
         v[0] = *(Vec4f *)o->m70;

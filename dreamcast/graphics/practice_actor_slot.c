@@ -640,7 +640,7 @@ static int commit_member(actor_state_t *state, const void *data, size_t bytes,
             if(rc < 0) return rc;
             /* The writer is retired. Give the tail back without allocating
              * another full-size clip. A failed shrink keeps its old owner. */
-            if(used < bytes) {
+            if(used < bytes || bytes > DOTR_MODEL_SECTOR_BYTES) {
                 void *smaller = realloc(state->staging, used);
                 if(smaller) state->staging = smaller;
                 span = (dotr_practice_span_t){state->staging, used};
@@ -735,11 +735,17 @@ static int poll_member(actor_state_t *state) {
             read_range = &wire;
         }
 #endif
+        /* Board clips are compacted and trimmed immediately after decoding.
+         * Give the DMA writer the last sector too, without moving the LZ4
+         * input toward the output or retaining padding in the motion span. */
+        if(state->view.resident && state->member >= MOTION_START &&
+           read_range->logical_bytes > DOTR_MODEL_SECTOR_BYTES)
+            allocation = offset + read_range->stored_bytes;
         state->staging = aligned_alloc(32, allocation);
         if(!state->staging)
             return failure(state, -ENOMEM);
         const int started = dotr_model_begin(&state->reader, dotr_actor_asset_path, dotr_actor_asset_bytes,
-            read_range, (uint8_t *)state->staging + offset, read_range->logical_bytes,
+            read_range, (uint8_t *)state->staging + offset, allocation - offset,
             state->verify, &state->read_generation);
         if(started < 0)
             return failure(state, started);

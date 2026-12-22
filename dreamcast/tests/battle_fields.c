@@ -5,6 +5,12 @@
 #include "dreamcast/data_afs.h"
 #include "dreamcast/file_disc.h"
 #include "vram_read.h"
+#ifdef DOTR_SCENE_BANKS
+#undef DOTR_SHARED_PACKET_HELPERS
+#define dotr_ready_texture_verify verify_mapped
+#include "ready_texture_read.h"
+#undef dotr_ready_texture_verify
+#endif
 #include "sha256.h"
 #include <kos/regfield.h>
 #include <errno.h>
@@ -128,15 +134,15 @@ static int verify(const void *p,size_t n,const uint8_t *want) {
     return !memcmp(actual,want,32);
 }
 int dotr_disc_read_prefix(const char *path,unsigned bytes,void *p,unsigned n) {
-    CHECK(!strcmp(path,"DATA/MODEL.AFS") && bytes==21313536);
+    CHECK(!strcmp(path,"DATA/MODEL.AFS") && bytes==TEST_MODEL_BYTES);
     memcpy(p,samples,n);
     return 1;
 }
 int dotr_file_read_exact_sectors(const char *path,unsigned size,unsigned off,void *dst,
         unsigned bytes,dotr_file_exact_complete_t cb,void *ctx,uint32_t *ticket) {
     bool pack=!strcmp(path,"UI/BATPAL.PVR");
-    CHECK(!callback && !outstanding && (pack ? size==110592 : !strcmp(path,"DATA/MODEL.AFS") && size==21313536));
-    CHECK(bytes<=32768 && off+bytes<=size);
+    CHECK(!callback && !outstanding && (pack ? size==110592 : !strcmp(path,"DATA/MODEL.AFS") && size==TEST_MODEL_BYTES));
+    CHECK(bytes && !(((uintptr_t)dst & 31) | ((off | bytes) & 2047)) && off+bytes<=size);
     memcpy(dst,(pack?arena_pack:samples)+off,bytes);
     callback=cb; context=ctx; pending=bytes; *ticket=1;
     return 0;
@@ -146,11 +152,32 @@ int dotr_file_cancel_exact(uint32_t ticket) {
     pending=0;
     return 0;
 }
+#ifdef DOTR_SCENE_BANKS
+static const unsigned char *source;
+static uintptr_t device;
+static size_t transfer;
+static volatile unsigned reads, bands;
+int dotr_ready_texture_verify(const volatile uint32_t *src,size_t n,const dotr_model_extent_t *e) {
+    size_t delta=(uintptr_t)src-device;
+    CHECK(delta+n<=transfer && n<=32768 && !outstanding);
+    ++bands;
+    return verify_mapped((const volatile uint32_t *)(source+delta),n,e);
+}
+#endif
 int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t size,size_t off,
                                void *dst,size_t bytes,size_t capacity) {
     bool pack=!strcmp(path,"/cd/UI/BATPAL.PVR");
-    CHECK(!callback && !outstanding && (pack ? size==110592 : !strcmp(path,"/cd/DATA/MODEL.AFS") && size==21313536));
-    CHECK(bytes<=32768 && bytes<=capacity && off+bytes<=size && !((uintptr_t)dst&31u));
+    CHECK(!callback && !outstanding && (pack ? size==110592 : !strcmp(path,"/cd/DATA/MODEL.AFS") && size==TEST_MODEL_BYTES));
+    CHECK(bytes<=capacity && off+bytes<=size && !((uintptr_t)dst&31u));
+#ifdef DOTR_SCENE_BANKS
+    CHECK(bytes==capacity);
+    ++reads;
+    source=(pack?arena_pack:samples)+off;
+    device=(uintptr_t)dst;
+    transfer=bytes;
+#else
+    CHECK(bytes<=32768);
+#endif
     *r=(dotr_vram_read_t){.request=dst,.destination=(void *)((pack?arena_pack:samples)+off),.bytes=bytes};
     ++outstanding;
     return 0;
@@ -167,9 +194,19 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t v) {
 __attribute__((noinline)) void field_result(void) { __asm__ volatile("nop"); }
 static const dotr_scene_models_t *active_map;
 static volatile unsigned map_placements, map_strips;
+static unsigned map_bytes[3], map_peak[3];
 void check_map_placement(unsigned slot) {
     const dotr_practice_model_draw_t *d = slot<84 ? active_map->slots[slot] : NULL;
     CHECK(d && d->asset->slot==slot);
+    /* Every authored frame starts with the six terrain models at 34..39.
+     * Count repeated placements, not just the unique catalogue. The material
+     * counts are checked against actual packet emission by check_arena_policy. */
+    if(slot==34) memset(map_bytes,0,sizeof map_bytes);
+    const unsigned counts[]={d->opaque_packets,d->cutout_packets,d->blend_packets};
+    for(unsigned i=0;i<3;++i) {
+        map_bytes[i]+=32u*counts[i];
+        if(map_bytes[i]>map_peak[i]) map_peak[i]=map_bytes[i];
+    }
     ++map_placements;
 }
 
@@ -239,6 +276,8 @@ static void check_map(dotr_battle_fields_t *owner) {
     extern int map_control(void);
     active_map=&scene;
     CHECK(!map_control() && map_placements>=180*33);
+    CHECK(map_peak[0]<=DOTR_MAP_OPAQUE_BYTES && map_peak[1]<=DOTR_MAP_CUTOUT_BYTES &&
+          map_peak[2]<=DOTR_MAP_ORDERED_BYTES);
     active_map=NULL;
     colors=0;
     CHECK(!dotr_battle_fields_activate(owner,loans[0]) && colors==1);

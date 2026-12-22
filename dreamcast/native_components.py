@@ -5,10 +5,30 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from effects import practice_profile
+import tempfile
+from effects import overlay_sdk, practice_profile
 
 
-GRAPHICS = ("boot_card_room", "card_text", "card_frame", "card_commands",
+def renderer_flags(path, release):
+    """SH4ZAM checks are compiled into callers, not just its archive."""
+    if not release:
+        return []
+    # Keep the replay bank's borrower/lifetime assertions in every profile.
+    if path.as_posix() == "dreamcast/graphics/practice_opaque_stage.c":
+        return []
+    if path.parts[:2] == ("dreamcast", "graphics"):
+        flags = ["-DNDEBUG", "-DDOTR_SHARED_PACKET_HELPERS"]
+        if path.stem in ("battle_sprite", "practice_c603", "picture_draw"):
+            flags.extend(("-O2", "-ffp-contract=off"))
+        return flags
+    if path.parts[:2] == ("dreamcast", "math") or path.as_posix() in (
+            "src/render/dotr_model_placement.c", "src/render/dotr_model_alpha.c",
+            "src/sdk/dreamcast/vu0_vectors.c"):
+        return ["-DNDEBUG"]
+    return []
+
+
+GRAPHICS = ("shared_packets", "boot_card_room", "card_text", "card_frame", "card_commands",
             "gallery_texture", "title_assets", "picture_draw", "model_texture_motion",
             "title_draw", "title_rose_mesh", "title_rose_light", "title_rose_layers",
             "title_media", "title_room", "loading_draw", "loading_room",
@@ -131,10 +151,38 @@ def selected_inputs(bundle, dest, digest, expected_hash, profile):
     return expected["files"], generated
 
 
+def narration_catalog(sdk, bundle, dest, expected):
+    """Re-index the pinned CAMNARR file without changing its disc layout."""
+    pixels = (bundle / "files/UI/CAMNARR.PVR").read_bytes()
+    if hashlib.sha256(pixels).hexdigest() != expected:
+        raise ValueError("narration texture changed")
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        stage = Path(tmp)
+        rows, start = [], 0
+        # Plate zero spans two textures. Keep the existing ARGB1555 layout.
+        for index, width in enumerate((256, 128, 256, 256, 512, 256), 1):
+            end = start + width * 256 * 2
+            leaf = f"surface{index}"
+            (stage / leaf).write_bytes(pixels[start:end])
+            rows.append(dict(id=index, kind="texture", layout=width, file=leaf))
+            start = end
+        recipe = stage / "narration_bank.json"
+        recipe.write_text(json.dumps(rows))
+        subprocess.run([sys.executable, "-B", sdk / "utils/kos-overlay/bank.py",
+                        recipe, stage / "out"], check=True)
+        if start != len(pixels) or (stage / "out/narration_bank.bin").read_bytes() != pixels:
+            raise ValueError("narration bank must reproduce CAMNARR byte for byte")
+        return shutil.copyfile(stage / "out/narration_bank.h", dest / "narration_bank.h")
+
+
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
           original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None,
           practice_effect_assets=None, retail_elf=None, campaign_map=False, compact_monsters=False,
-          shared_media_executor=False):
+          shared_media_executor=False, release_renderer=False, replay_trace=False, board_shadows=False,
+          narration_bank=False, scene_banks=False):
+    narration_bank = narration_bank or scene_banks
+    if narration_bank and campaign_opening is None:
+        raise ValueError("narration bank needs campaign opening assets")
     if compact_monsters and (first_practice is None or campaign_opening is None):
         raise ValueError("compact monsters require field actor pages")
     if campaign_map and (first_practice is None or campaign_opening is None):
@@ -150,14 +198,17 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     if digest(title_chunks) != chunk_hash:
         raise ValueError("title descriptors do not match the approved chunk manifest")
     shutil.copyfile(title_chunks, dest / "title_chunks.h")
+    card_text = dest / "files/UI/CARDTEXT.PVR" if vmu_picker else card_dir / "CARDTEXT.PVR"
     subprocess.run([sys.executable, "-B", cooker, card_dir, dest / "card_assets.generated.h",
-                    "--frame-atlas", atlas, *(["--vmu-text"] if vmu_picker else [])],
+                    "--frame-atlas", atlas, *(["--native-vmu", retail_elf, card_text] if vmu_picker else [])],
                    cwd=root, check=True)
 
     sources = [Path(f"dreamcast/{folder}/{stem}.c") for folder, names in
                (("graphics", GRAPHICS), ("storage", STORAGE), ("math", MATH))
                for stem in names]
     generated = [cooker]
+    if vmu_picker:
+        generated.extend((cooker.with_name("cook_vmu_card_text.py"), card_text))
     # Owner-authored art is a source input, not a file from the game disc.
     spiral_source = Path("dreamcast/graphics/assets/save-spiral.pvr")
     spiral_cooker = Path("dreamcast/graphics/tools/cook_save_spiral.py")
@@ -165,7 +216,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     subprocess.run([sys.executable, "-B", spiral_cooker, spiral_source, spiral_header],
                    cwd=root, check=True)
     generated.extend((spiral_cooker, spiral_source, spiral_header))
-    disc = {"UI/CARDTEXT.PVR": digest(card_dir / "CARDTEXT.PVR"), "UI/CARDFRME.PVR": digest(atlas)}
+    disc = {"UI/CARDTEXT.PVR": digest(card_text), "UI/CARDFRME.PVR": digest(atlas)}
     manifest, package = (Path(part).resolve(strict=True) for part in rose_assets)
     title, ranges, loading_layout, loading = (Path(part).resolve(strict=True) for part in title_scene)
     expected = (
@@ -324,8 +375,12 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             generated.extend((fx_tool, dest / "campaign_map_fx.inc", dest / "UI/MAPFX.PVR"))
             sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in MAP_GRAPHICS)
     # VMU save/load uses the SDK block codec even without compact actors.
-    lz4 = sdk / "addons/lib/dreamcast/liblz4.a"
+    lz4 = sdk / "addons/lib/dreamcast/libLZ4.a"
     native_archives = {str(lz4): digest(lz4)}
+    if narration_bank:
+        generated.append(narration_catalog(sdk, campaign_opening, dest, disc["UI/CAMNARR.PVR"]))
+        ovl = sdk / "addons/lib/dreamcast/libOVL.a"
+        native_archives[str(ovl)] = digest(ovl)
     data_catalog = {}
     if campaign_opening is not None:
         from storage.tools.bind_afs_recipes import generate
@@ -341,6 +396,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 cooker = Path(f"dreamcast/graphics/tools/prepare_{scene}.py")
                 table = dest / f"{scene}.inc"
                 options = ["--campaign-map"] if campaign_map and scene == "battle_fields" else []
+                if scene == "battle_fields" and compact_monsters:
+                    converter = sdk / "utils/pvr-model-convert/pvr-model-convert"
+                    options.extend(["--strip-converter", converter])
+                    generated.extend(cooker.with_name(f) for f in (
+                        "arena_strips.py", "rh0_compact.py", "cook_practice.py"))
                 subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
                                 files["DATA/MODEL.AFS"], table, *options], cwd=root, check=True)
                 generated.extend((cooker, table))
@@ -375,17 +435,19 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.extend((Path("dreamcast/storage/tools/cook_stage_camera.py"),
                           Path("dreamcast/storage/tools/pack_data_afs.py"), camera))
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors,
-                                          compact_sdk=sdk if compact_monsters else None)
+                                          compact_sdk=sdk if compact_monsters else None,
+                                          arena_strips=compact_monsters)
         if compact_monsters:
             from storage.tools import board_vq
             board = board_vq.cook(sdk, dest, dest, dest)
             disc[board_vq.PATH] = digest(board)
             generated.extend((board, dest/"board_vq.inc", dest/"board-vq.json"))
             disc["DATA/MONSTER.AFS"] = digest(dest / "files/DATA/MONSTER.AFS")
+            disc["DATA/MODEL.AFS"] = digest(dest / "files/DATA/MODEL.AFS")
             generated.extend(Path("dreamcast") / p for p in (
                 "storage/tools/board_vq.py", "storage/tools/board_vq.c", "storage/tools/board_surfaces.c",
-                "storage/tools/compact_monsters.py", "storage/tools/actor_vq.c",
-                "graphics/actor_block.h"))
+                "storage/tools/compact_monsters.py", "storage/tools/actor_strips.py",
+                "storage/tools/actor_vq.c", "graphics/actor_block.h"))
         if field_actors is not None:
             from storage.tools.field_actor_pages import PATH as actor_path
             disc[actor_path] = digest(dest / "files" / actor_path)
@@ -394,7 +456,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     if practice_effect_assets is not None:
         if first_practice is None or retail_elf is None:
             raise ValueError("Practice effect assets require the selected Practice bundle and ELF")
-        sh4der = practice_profile.select(practice_effect_assets, sdk)
+        sh4der, sh4der_hash = practice_profile.select(practice_effect_assets, sdk)
         pool = Path("dreamcast/graphics/tools/cook_battle_pool.py")
         subprocess.run([sys.executable, "-B", pool, original_disc.resolve(strict=True), dest],
                        cwd=root, check=True)
@@ -443,7 +505,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                           root / "dreamcast/graphics/battle_billboard.inc", root / "include/dreamcast/battle_sprite.h",
                           root / "dreamcast/graphics/battle_jitter.inc", root / "include/dreamcast/battle_jitter.h",
                           root / "dreamcast/graphics/battle_ripple.inc", root / "include/dreamcast/battle_ripple.h"))
-        native_archives[str(sh4der)] = practice_profile.SH4DER_SHA256
+        native_archives[str(sh4der)] = sh4der_hash
         sources.append(Path("dreamcast/graphics/battle_sea.c"))
         sources.append(Path("dreamcast/graphics/battle_sea_pass.c"))
         sources.append(Path("dreamcast/graphics/battle_world.c"))
@@ -453,7 +515,13 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError(f"Practice effects conflict with selected disc file: {name}")
             disc[name] = sha256
         sources.extend(Path(f"dreamcast/graphics/{stem}.c") for stem in practice_profile.GRAPHICS)
-    overlay = sdk / "addons/libkosoverlay"
+    if scene_banks:
+        from graphics.tools.scene_banks import generate as bank_catalogs
+        generated.extend((Path("dreamcast/graphics/tools/scene_banks.py"),
+                          bank_catalogs(sdk, campaign_opening, title, dest, disc, campaign_map,
+                                        practice_effect_assets)))
+        sources.append(Path("dreamcast/graphics/scene_bank.c"))
+    overlay = overlay_sdk.addon(sdk)
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
              "-D_arch_dreamcast", "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME"]
@@ -468,17 +536,33 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
               sdk / "include", sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
               overlay, dest):
         flags.append("-I" + str(d))
-    sdk_inputs = {f"addons/libkosoverlay/sha256.{ext}": digest(overlay / f"sha256.{ext}")
+    sdk_inputs = {f"addons/{overlay.name}/sha256.{ext}": digest(overlay / f"sha256.{ext}")
                   for ext in ("c", "h")}
+    # Most SH4ZAM code is inline. Changing a submodule checkout need not
+    # change KOS HEAD or the archive, so verify these inputs at link too.
+    for folder in {(sdk / "addons/include/sh4zam").resolve(),
+                   (sh4zam_headers / "sh4zam").resolve()}:
+        for header in sorted(folder.rglob("*.h")):
+            key = header.relative_to(sdk) if header.is_relative_to(sdk) else header
+            sdk_inputs[str(key)] = digest(header)
     sdk_inputs["addons/include/lz4.h"] = digest(sdk / "addons/include/lz4.h")
+    if scene_banks:
+        flags.append("-DDOTR_SCENE_BANKS")
+        if practice_effect_assets is not None:
+            flags.append("-DDOTR_DUEL_BANKS")
+    if narration_bank:
+        flags.append("-DDOTR_NARRATION_BANK")
+        for item in ("addons/include/kos/ovl_bank.h", "utils/kos-overlay/bank.py"):
+            sdk_inputs[item] = digest(sdk / item)
     if shared_media_executor:
         for header in ("addons/include/kos/lz4_block_service.h", "include/kos/fiber_service.h"):
             sdk_inputs[header] = digest(sdk / header)
     if compact_monsters:
         flags.append("-DDOTR_BOARD_VQ")
-        for name in ("libvq/vq.c", "libvq/vq.h", "libvq/vq_metric.h", "libvq/vq_encode.h",
-                     "liblz4/upstream/lib/lz4.c", "liblz4/upstream/lib/lz4hc.c",
-                     "liblz4/upstream/lib/lz4hc.h"):
+        sdk_inputs["utils/pvr-model-convert/pvr-model-convert"] = digest(converter)
+        for name in ("libVQ/vq.c", "libVQ/vq.h", "libVQ/vq_metric.h", "libVQ/vq_encode.h",
+                     "libLZ4/upstream/lib/lz4.c", "libLZ4/upstream/lib/lz4hc.c",
+                     "libLZ4/upstream/lib/lz4hc.h"):
             sdk_inputs["addons/"+name] = digest(sdk / "addons" / name)
     actor_work = None
     if first_practice is not None:
@@ -505,8 +589,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if path.parts[:2] == ("dreamcast", "math") or path.stem in (
                 "card_frame", "battle_sea", "battle_sea_pass", "battle_world", "battle_shadow"):
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
-        if path in (Path("dreamcast/math/model_point.c"),
-                    Path("dreamcast/math/model_vertex.c")):
+        # Hoist invariant draw choices out of the weighted skin loop.
+        if path == Path("dreamcast/graphics/retained_model_draw.c"):
+            select.append("-O3")
+        elif path in (Path("dreamcast/math/model_point.c"), Path("dreamcast/math/model_vertex.c")):
             select.append("-O2")
         if path.stem == "card_frame":
             select.append("-DDOTR_SAVE_SPIRAL_ATLAS")
@@ -528,6 +614,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                            "-isystem", str(sh4zam_headers.resolve())))
             if campaign_starter:
                 select.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
+        if board_shadows:
+            select.append("-DDOTR_BOARD_SHADOWS")
+        if replay_trace and path.name in ("campaign_opening_world.c", "practice_world.c"):
+            select.append("-DDOTR_DC_REPLAY_TRACE")
+        select.extend(renderer_flags(path, release_renderer))
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
     return dict(objects=objects, data_afs=data_catalog, atlas_route="direct" if direct else "staged-comparison",
@@ -537,7 +628,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 campaign_map_models=campaign_map,
                 actor_work=actor_work,
                 practice_effects=practice_profile.NAME if practice_effect_assets is not None else None,
-                archives=native_archives,
+                archives=native_archives, narration_bank=narration_bank, scene_banks=scene_banks,
                 disc_asset_sha256=disc,
                 title_chunks_sha256=chunk_hash,
                 duel_panel_layout_sha256=panel_layout_hash,

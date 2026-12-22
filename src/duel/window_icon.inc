@@ -33,7 +33,7 @@ int dotr_duel_window_icon_capture(dotr_duel_window_icon_t *out, const void *reco
 
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 #ifdef DOTR_DREAMCAST
 /* Short form disables both UV flips and draws at the original full alpha. */
 s32 lSzDuel_DrawWindow_Icon_Pipe(s32 packet, const void *src, s32 x, s32 y,

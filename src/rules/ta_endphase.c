@@ -666,7 +666,6 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
 {
     struct jp_6989c_273e60 * eInfo = eInfo_v;
     struct jp_69942_273e60 * Temp = Temp_v;
-    int stored;
     struct jp_6989c_273e60 eCall;
     struct jp_6989c_273e60 *pCall = &eCall;
     int temp;
@@ -757,9 +756,9 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwPar = 0;
                 
 
-                if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) >= 0) {
-                    Temp->oNum++;
-                }
+                const s32 slot = Ta_Do_Effect(pCall, Temp);
+                if (slot >= 0)
+                    Temp->eID[Temp->oNum++] = slot;
             }
             if (((eInfo->dwPar >> 22) & 3) != 0) {
                 SzDuel_OpenMsgPopup(0, -120, 80, 260);
@@ -767,9 +766,9 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwFrom = 0;
                 pCall->dwTo = (unsigned short)eInfo->dwTo;
                 pCall->dwPar = 0;
-                if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) > 0) {
-                    Temp->oNum++;
-                }
+                const s32 slot = Ta_Do_Effect(pCall, Temp);
+                if (slot >= 0)
+                    Temp->eID[Temp->oNum++] = slot;
             }
             Temp->wLvl++;
         }
@@ -937,7 +936,6 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
 {
     struct jp_6989c * eInfo = eInfo_v;
     struct jp_69942 * Temp = Temp_v;
-    int stored;
     struct jp_6989c eCall;
     struct jp_6989c *pCall = &eCall;
     int temp;
@@ -1023,9 +1021,9 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwPar = 0;
                 
 
-                if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) >= 0) {
-                    Temp->oNum++;
-                }
+                const s32 slot = Ta_Do_Effect(pCall, Temp);
+                if (slot >= 0)
+                    Temp->eID[Temp->oNum++] = slot;
             }
             if (((eInfo->dwPar >> 22) & 3) != 0) {
                 SzDuel_OpenMsgPopup(0, -120, 80, 260);
@@ -1033,9 +1031,9 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwFrom = 0;
                 pCall->dwTo = (unsigned short)eInfo->dwTo;
                 pCall->dwPar = 0;
-                if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) > 0) {
-                    Temp->oNum++;
-                }
+                const s32 slot = Ta_Do_Effect(pCall, Temp);
+                if (slot >= 0)
+                    Temp->eID[Temp->oNum++] = slot;
             }
             Temp->wLvl++;
         }
@@ -1091,10 +1089,11 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
                         pCall->dwPar = (((eInfo->dwPar >> 20) & 1) << 19) | temp | (((eInfo->dwPar >> 22) & 1) << 20);
                     }
                 }
-                if ((stored = (Temp->eID[0] = Ta_Do_Effect(pCall, Temp))) >= 0) {
-                    Temp->ePos[0] = 0;
-                    Temp->oNum++;
-                }
+                /* The first phase always occupies index 0. The sleeping
+                 * defeat effect must remain separate from the slot we poll. */
+                Temp->eID[0] = Ta_Do_Effect(pCall, Temp);
+                Temp->ePos[0] = 0;
+                Temp->oNum++;
                 pCall->eNO = 605;
                 pCall->dwFrom = (unsigned short)eInfo->dwFrom;
                 pCall->dwTo = (unsigned short)eInfo->dwTo;

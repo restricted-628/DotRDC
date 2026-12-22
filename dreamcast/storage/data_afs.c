@@ -7,9 +7,9 @@ struct data_archive {
     const char *path;
     unsigned bytes, count, keep;
     uint8_t sha[32];
-    const uint16_t *ordinals;
-    struct kosdec_afs_range *rows;
+    struct dotr_afs_index index;
 };
+#define DOTR_AFS_PACKED_INDEX
 #include "data_afs.generated.h"
 static int mounted;
 
@@ -17,8 +17,7 @@ int dotr_data_afs_mount(void) {
     mounted = 0;
     for (unsigned i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
         const struct data_archive *a = archives+i;
-        int rc = dotr_archive_directory(a->path, a->bytes, a->count, a->sha,
-                                       a->ordinals, a->keep, a->rows);
+        int rc = dotr_archive_index(a->path, a->bytes, a->count, a->sha, a->keep, &a->index);
         if (rc < 0) return rc;
     }
     mounted = 1;
@@ -31,11 +30,13 @@ int dotr_data_afs_member(const char *path, unsigned ordinal, unsigned *file_byte
     for (unsigned i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
         const struct data_archive *a = archives+i;
         if (strcmp(path, a->path)) continue;
-        if (a->keep != a->count || ordinal >= a->keep || a->ordinals[ordinal] != ordinal)
+        /* Strictly ascending, in-range ordinals covering count imply identity. */
+        if (a->keep != a->count || ordinal >= a->keep)
             return -ERANGE;
+        const struct kosdec_afs_range r = dotr_archive_row(&a->index, ordinal);
         *file_bytes = a->bytes;
-        *offset = a->rows[ordinal].offset;
-        *bytes = a->rows[ordinal].bytes;
+        *offset = r.offset;
+        *bytes = r.bytes;
         return 0;
     }
     return -ENOENT;
@@ -61,7 +62,7 @@ int dotr_data_afs_resolve(const char *path, uint32_t bytes, uint32_t ref,
         if (strcmp(path, a->path)) continue;
         unsigned key = (ref >> 16) & 0x7fff, within = (ref & 0xffff) * 2048u;
         if (bytes != a->bytes || key >= a->keep) return -EINVAL;
-        const struct kosdec_afs_range r = a->rows[key];
+        const struct kosdec_afs_range r = dotr_archive_row(&a->index, key);
         if (!logical || within > r.bytes || logical > r.bytes-within ||
             stored != ((logical+2047u) & ~2047u) || stored > bytes-r.offset-within)
             return -ERANGE;

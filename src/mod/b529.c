@@ -780,11 +780,6 @@ static Rect_b152_01E014F0 func_01E01800_b529(s32 unused, s16 n, s32 unused2) {
         r.y = 65;
         r.w = 30;
         r.h = 126;
-    } else if (n < 8) {
-        r.x = n % 2 * 32 + 1;
-        r.y = 97;
-        r.w = 30;
-        r.h = 126;
     }
     r.w = 31;
     r.h = 31;

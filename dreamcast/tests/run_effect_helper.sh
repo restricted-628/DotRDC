@@ -20,22 +20,22 @@ case "${1:-}" in
   byte-steps) impl=src/effect_lib/lk.c; test=effect_byte_steps; stop=dotr_byte_steps_result; cases=3042 ;;
   rgb) impl=src/effect_lib/objlib.c; test=effect_rgb; stop=dotr_rgb_result; cases=2048 ;;
   ring) impl='src/effect_lib/objlib.c src/render/ex3d.c'; test_flags=-DEx3d_RotTransPersAuto=dotr_test_project; test=c051_ring; stop=dotr_ring_result; cases=2 ;;
-  packet-math) impl='src/effect_lib/objlib.c src/sdk/lgcc.c'; test=packet_math; stop=dotr_packet_result; cases=77 ;;
+  packet-math) impl='src/effect_lib/objlib.c src/sdk/dreamcast/numeric.c'; test=packet_math; stop=dotr_packet_result; cases=77 ;;
   sound-queue) impl=src/sound/sd_queue.c; test=sound_queue; stop=dotr_queue_result; cases=12 ;;
   sound-controls) impl='src/sound/szsound.c src/sound/sd.c src/sound/sd_stream.c'; impl_flags='-DDOTR_DC_ADX_BGM -DDOTR_DC_SFX_VOICES'; test=sound_controls; stop=dotr_control_result; cases=7 ;;
-  sound-native-work) impl='src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c src/sound/sd_queue.c src/sound/sd_stream.c src/render/rhmem.c'; impl_flags='-DDOTR_DC_ADX_BGM -DDOTR_DC_SFX_BANKS -DDOTR_DC_SFX_VOICES'; test=sound_native_work; stop=dotr_native_result; cases=29 ;;
+  sound-native-work) impl='src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c src/sound/sd_queue.c src/sound/sd_stream.c src/render/rhmem.c'; impl_flags='-DDOTR_DC_ADX_BGM -DDOTR_DC_SFX_BANKS -DDOTR_DC_SFX_VOICES'; test_flags=$impl_flags; test=sound_native_work; stop=dotr_native_result; cases=29 ;;
   sound-cue) impl='src/sound/szsound.c src/sound/sd.c src/sound/sd_stream.c'; test=sound_cue; stop=dotr_cue_result; cases=14 ;;
   sound-start) impl='src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c src/sound/sd_queue.c src/render/rhmem.c src/sdk/dreamcast/file_strings.c'; test=sound_start; stop=dotr_sound_result; cases=15 ;;
   geometry) impl=src/effect_lib/g.c; test=effect_geometry; stop=dotr_geometry_result; cases=16 ;;
-  camera) impl='src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/render/ex3d.c src/sdk/lgcc.c'; test=native_camera; stop=dotr_camera_result; cases=9 ;;
-  lights) impl='src/render/rhgeom.c src/render/rhgeomex.c src/render/rhmath.c src/sdk/lgcc.c'; test=native_lights; stop=dotr_lights_result; cases=6 ;;
+  camera) impl='src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/render/ex3d.c src/sdk/dreamcast/numeric.c'; test=native_camera; stop=dotr_camera_result; cases=9 ;;
+  lights) impl='src/render/rhgeom.c src/render/rhgeomex.c src/render/rhmath.c src/sdk/dreamcast/numeric.c'; test=native_lights; stop=dotr_lights_result; cases=6 ;;
   textures) impl='src/system/sztext.c src/render/rhmem.c'; test=native_textures; stop=dotr_textures_result; cases=10 ;;
-  facing) impl='src/effect_lib/g.c src/effect_lib/shfx.c src/render/rhgeom.c src/render/rhmath.c src/sdk/lgcc.c'; test=effect_facing; stop=dotr_facing_result; cases=32 ;;
+  facing) impl='src/effect_lib/g.c src/effect_lib/shfx.c src/render/rhgeom.c src/render/rhmath.c src/sdk/dreamcast/numeric.c'; test=effect_facing; stop=dotr_facing_result; cases=32 ;;
   material) impl='src/effect_lib/objlib.c src/effect_lib/shfx.c src/render/exprim.c'; test=effect_material; stop=dotr_material_result; cases=9 ;;
   scene) impl='src/effect_lib/objlib.c src/render/ex3d.c'; test_flags=-DEx3d_RotTransPersAuto=dotr_test_project; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
-  scene-projection) impl='src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/sdk/lgcc.c'; test_flags=-DDOTR_C051_REAL_GEOMETRY; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
-  scene-packets) impl='src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/render/exprim.c src/system/sztext.c src/sdk/lgcc.c'; test_flags='-DDOTR_C051_REAL_GEOMETRY -DDOTR_C051_REAL_PACKETS'; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
-  sine-table) impl='src/effect_lib/objlib.c src/sdk/lgcc.c'; test=effect_sine_table; stop=dotr_sine_result; cases=32 ;;
+  scene-projection) impl='src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/sdk/dreamcast/numeric.c'; test_flags=-DDOTR_C051_REAL_GEOMETRY; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
+  scene-packets) impl='src/effect_lib/objlib.c src/render/ex3d.c src/render/rhgeom.c src/render/rhview.c src/render/rhmem.c src/render/rhmath.c src/render/exprim.c src/system/sztext.c src/sdk/dreamcast/numeric.c'; test_flags='-DDOTR_C051_REAL_GEOMETRY -DDOTR_C051_REAL_PACKETS'; test=c051_scene; stop=dotr_scene_result; cases=72 ;;
+  sine-table) impl='src/effect_lib/objlib.c src/sdk/dreamcast/numeric.c'; test=effect_sine_table; stop=dotr_sine_result; cases=32 ;;
   *) echo "unknown SH-4 fixture: ${1:-<missing>}" >&2; exit 2 ;;
 esac
 cc=$(command -v "${2:-sh-elf-gcc}")

@@ -1,4 +1,5 @@
 #include "battle_world.h"
+#include "dreamcast/fp32.h"
 #include <errno.h>
 
 extern int SzModel_GetPauseFlag(int);
@@ -182,7 +183,7 @@ int dotr_battle_world_prepare(dotr_battle_world_t *bank, dotr_battle_room_t *roo
             if(!rc) reflection_lists(bank, &scratch, reflected, &field);
             if(!rc) rc = dotr_sea_record(&bank->pass.sea, bank->held.fields, bank->held.lease,
                 reflected, src->model_scratch, &bank->display, &scratch,
-                DOTR_SEA_WAVES, *ticks / 30.0f);
+                DOTR_SEA_WAVES, dotr_u32_float(*ticks) / 30.0f);
             if(!rc && !SzModel_GetPauseFlag(8)) ++*ticks;
         } else {
             rc = dotr_battle_shadow_record(&bank->pass.shadow, &bank->held,

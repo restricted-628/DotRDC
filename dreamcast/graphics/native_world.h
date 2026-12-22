@@ -21,7 +21,9 @@ enum { DOTR_FLIP_WORLD_BANKS = 2 };
  *
  * Frame leases retain the packet storage and every sampled binding, including
  * its texture address generation, through replay and the last render. Release
- * drops one lease without submitting work. At most three leases are held:
+ * drops one lease without submitting work. The explicit submit-ahead
+ * operation below can end CPU packet replay early, never texture custody.
+ * At most three leases are held:
  * two replayable display banks and the next capture.
  */
 typedef struct {
@@ -90,9 +92,23 @@ typedef struct {
     float rect[4];
 } dotr_field_history_t;
 
+/* A cursor move pulls one cell to the front and returns the old one to
+ * terrain order: two singles and at most three uninterrupted ranges. */
+typedef struct {
+    size_t offset[2], bytes[2]; /* opaque, cutout */
+} dotr_board_run_t;
+
 typedef struct {
     dotr_world_span_t opaque, cutout;
     dotr_field_history_t history;
+    /* Submit the final ui_insert_bytes at this earlier packet boundary.
+     * Offsets stay valid when the replay bank relocates. Zero disables. */
+    size_t ui_insert_at, ui_insert_bytes;
+    unsigned run_count;
+    dotr_board_run_t runs[5];
+#ifdef DOTR_BOARD_SHADOWS
+    size_t modifier_bytes; /* Tail of dynamic opaque span, included in replay and TA budgets. */
+#endif
 } dotr_world_base_t;
 
 /* Submit a captured frame prepared for the tile-major profile. The owner
@@ -125,6 +141,12 @@ int dotr_native_world_submit_base(const dotr_world_base_t *base,
  * A zero id means the display has not submitted a tracked render yet.
  * This copies the ticket and does not change display or render custody. */
 int dotr_native_world_preceding_ticket(pvr_render_ticket_t *ticket);
+
+/* During prepare only, for retire-on-flip frames whose submit consumes
+ * all CPU spans synchronously. 1: the exact preceding bank was submitted;
+ * its packets can be reused, but its lease stays live through DISPLAYED.
+ * 0: no overlap, preserve replay. Negative: stop, retaining the old bank. */
+int dotr_native_world_submit_ahead(const void *frame);
 
 /* During submit only: no other presentation owner has had access to the
  * palette since this renderer's last tracked submission. The renderer must

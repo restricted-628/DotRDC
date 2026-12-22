@@ -22,9 +22,11 @@ def audit(elf, nm):
     names = {line.split()[-1] for line in subprocess.check_output(
         [nm, '-g', '--defined-only', elf], text=True).splitlines() if line.strip()}
     required = {'_main', '_Main_Init', '_Main_Loop', '_SzGame_PlayMovieNo', '_dotr_movie_play_id',
-                '_dotr_display_movie_open', '_kosdec_tm2x_open_disc_async', '_kosdec_tm2x_create',
+                '_dotr_display_movie_open', '_kosdec_tm2x_open_disc_async',
                 '_kosdec_tm2x_poll', '_kosdec_tm2x_close', '_kosdec_tm2x_disc_close',
                 '_kosdec_dk4_decode'}
+    if not names & {'_kosdec_tm2x_create', '_kosdec_tm2x_create_strided'}:
+        raise ValueError('missing TM2X constructor')
     if any(n.startswith('_kosdec_sfd_') for n in names):
         raise ValueError('SFD unexpectedly linked')
     if required - names:

@@ -675,7 +675,7 @@ static s32 func_01E01660_b062(Lbb_b005_01E012D0 *arg0, s32 ot MW_ALIGN(8), s32 n
     f32 v0;
     f32 pdep;
     f32 cross;
-    f32 z;
+    DOTR_MESH_DEPTH z;
     u8 al;
 
     e = arg0;
@@ -971,7 +971,7 @@ static s32 func_01E020A0_b062(Cyl_b062_01E020A0 *arg0, s32 ot MW_ALIGN(8), s32 n
     f32 ustep;
     f32 v0;
     f32 u0;
-    f32 z;
+    DOTR_MESH_DEPTH z;
     u8 al;
 
     e = arg0;

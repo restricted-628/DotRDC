@@ -189,7 +189,7 @@ int dotr_campaign_speaker_emit(const dotr_campaign_speaker_sink_t *sink,
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
 /* Draws the speaker's name (dare: who) of a campaign text. (original: Taku_Camp_BUN_DARE) */
 int Taku_Camp_TEXT_WHO(int cursor)
 {
@@ -531,7 +531,7 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                 continue;
             }
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
             q.flag = 0;
             cursor = func_00218970_b(cursor, (struct DotrTikeiItem *)&q, 0, 0);
 #endif
@@ -566,7 +566,7 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                 }
             }
         }
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
         for (i = 0; i < 2; i++) {
             for (j = 0; j < 8; j++) {
                 q.w[j] = cinemaBlackBars[i].w[j];
@@ -579,7 +579,7 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
     return cursor;
 }
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_UI_REFERENCE
 int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade) {
     return campaign_cinema_cut(cursor, fade, NULL);
 }
@@ -590,11 +590,11 @@ void dotr_campaign_cinema_capture(dotr_campaign_cinema_bar_t bars[2]) {
 }
 #endif
 #undef DOTR_SINEMA_C0
-#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_TEST_UI_REFERENCE)
 #define DOTR_MAP_PANELS
 #include "map_panel_begin.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST) || defined(DOTR_MAP_PANELS)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE) || defined(DOTR_MAP_PANELS)
 #undef DOTR_SINEMA_C1
 #undef DOTR_SINEMA_C2
 

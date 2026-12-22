@@ -32,11 +32,10 @@ typedef struct {
     int x, y;
     dotr_practice_dialog_t dialog;
     int hand_x, hand_y;
-    unsigned hand_angle;
     unsigned hand_visible;
     dotr_duel_modal_t modal;
     uint8_t notice, selection;
-    bool detail_visible;
+    bool detail_visible, turn_reveal;
     dotr_deck_frame_t detail;
 } dotr_practice_after_t;
 int dotr_duel_detail_capture(dotr_deck_frame_t *detail, unsigned card, unsigned side);

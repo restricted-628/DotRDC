@@ -36,7 +36,7 @@ static inline shz_vec4_t skin_position(const float matrix[4][4], shz_vec4_t v,
     return project(matrix, v);
 }
 
-static shz_vec3_t direct_rgb(const float basis[3][3], const int16_t normal[3])
+static inline __attribute__((always_inline)) shz_vec3_t direct_rgb(const float basis[3][3], const int16_t normal[3])
 {
     shz_vec3_t c0 = shz_vec3_init(basis[0][0], basis[0][1], basis[0][2]);
     shz_vec3_t c1 = shz_vec3_init(basis[1][0], basis[1][1], basis[1][2]);

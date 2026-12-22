@@ -144,7 +144,10 @@ static int bind_model(stone_state_t *state, const stone_body_plan_t *plan) {
     if(pvr_chunk_texture_table_open(&textures, &model->asset.textures) < 0)
         return errno ? -errno : -EIO;
 
-    model->headers = aligned_alloc(32, plan->strips * sizeof(*model->headers));
+    /* The same rigid Compact layout as the map and arena. Bind the
+     * immutable skin in place and share bit-identical PVR headers. */
+    const unsigned capacity = plan->strips < 64 ? plan->strips : 64;
+    model->headers = aligned_alloc(32, capacity * sizeof(*model->headers));
     model->materials = malloc(plan->strips * sizeof(*model->materials));
     if(!model->headers || !model->materials)
         return -ENOMEM;
@@ -154,11 +157,12 @@ static int bind_model(stone_state_t *state, const stone_body_plan_t *plan) {
     base.gen.fog_type = PVR_FOG_VERTEX;
     base.gen.specular = true;
     base.txr.env = PVR_TXRENV_MODULATE;
-    status = dotr_practice_opaque_bind_with_spheres(&model->draw, &model->asset, spheres, nodes,
-                                                     &base, model->headers, model->materials,
-                                                     plan->strips);
+    status = dotr_battle_field_bind(&model->draw, &model->asset, &base, model->headers,
+                                    model->materials, plan->strips, capacity);
     if(status < 0)
         return status;
+    if(model->draw.blend_packets)
+        return -ENOTSUP;
     state->draws[state->model] = &model->draw;
     return 0;
 }

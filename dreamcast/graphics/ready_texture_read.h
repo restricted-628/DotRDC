@@ -34,13 +34,14 @@ static inline int dotr_ready_texture_begin(dotr_vram_read_t *read, const char *p
 /* The reader already checked exact transfer and final file generation.
  * Hash the retired VRAM slice through aligned 32-bit reads. Keep this small
  * scratch private to the check and keep the destination unpublished. */
-static inline int dotr_ready_texture_poll(dotr_vram_read_t *read,
-                                           const dotr_model_extent_t *extent) {
-    const volatile uint32_t *source = read->destination;
-    const size_t bytes = read->bytes;
-    const int status = dotr_vram_read_poll(read, NULL);
-    if(status < 0)
-        return status;
+#if defined(DOTR_SHARED_PACKET_HELPERS) && !defined(DOTR_DEFINE_PACKET_HELPERS)
+int dotr_ready_texture_verify(const volatile uint32_t *, size_t, const dotr_model_extent_t *);
+#else
+#ifndef DOTR_DEFINE_PACKET_HELPERS
+static inline
+#endif
+int dotr_ready_texture_verify(const volatile uint32_t *source, size_t bytes,
+                              const dotr_model_extent_t *extent) {
     if(bytes != extent->stored_bytes || (bytes & 31u))
         return -EBADMSG;
 
@@ -64,6 +65,15 @@ static inline int dotr_ready_texture_poll(dotr_vram_read_t *read,
     ovl_sha256_final(&sha, digest);
     return memcmp(digest, extent->sha256, sizeof(digest)) ? -EBADMSG : 0;
 }
+#endif
+
+static inline int dotr_ready_texture_poll(dotr_vram_read_t *read,
+                                          const dotr_model_extent_t *extent) {
+    const volatile uint32_t *source = read->destination;
+    const size_t bytes = read->bytes;
+    const int status = dotr_vram_read_poll(read, NULL);
+    return status < 0 ? status : dotr_ready_texture_verify(source, bytes, extent);
+}
 
 static inline int dotr_ready_texture_step(dotr_vram_read_t *read, const char *path,
                                           size_t file_bytes, const dotr_model_extent_t *extent,
@@ -76,6 +86,59 @@ static inline int dotr_ready_texture_step(dotr_vram_read_t *read, const char *pa
     const int status = dotr_ready_texture_begin(read, path, file_bytes, extent,
         (uint8_t *)surface->vram + offset, surface->capacity - offset);
     return status == 0 || status == -EBUSY ? -EAGAIN : status;
+}
+
+#ifdef DOTR_SCENE_BANKS
+/* One contiguous cooked texture, not the rest of its archive. The caller
+ * advances offset only after a successful step. Keep the original band
+ * digests so no poll hashes the entire image or needs texture staging. */
+static inline int dotr_ready_texture_whole(dotr_vram_read_t *read, const char *path,
+        size_t file_bytes, const dotr_model_extent_t *part, pvr_txr_surface_t *surface,
+        size_t offset) {
+    if(!offset) {
+        if(!read->request) {
+            const dotr_model_extent_t image = {
+                .offset = part->offset, .logical_bytes = surface->byte_size,
+                .stored_bytes = (surface->byte_size + 2047u) & ~2047u
+            };
+            int rc = dotr_ready_texture_begin(read, path, file_bytes, &image,
+                                               surface->vram, surface->capacity);
+            return !rc || rc == -EBUSY ? -EAGAIN : rc;
+        }
+        int rc = dotr_vram_read_poll(read, NULL);
+        if(rc) return rc;
+    }
+    if(offset + part->stored_bytes > surface->capacity ||
+       offset + part->logical_bytes > surface->byte_size)
+        return -ERANGE;
+    return dotr_ready_texture_verify((const volatile uint32_t *)((uint8_t *)surface->vram + offset),
+                                     part->stored_bytes, part);
+}
+#endif
+
+/* Ordered bands of one unpublished surface. Retire the old writer before
+ * launching the adjacent one; only the CPU verifier reads the old band.
+ * A successful step consumes exactly one extent even if the next is busy.
+ * On a failed hash the owner must still drain the new writer before free. */
+static inline int dotr_ready_texture_band(dotr_vram_read_t *read, const char *path,
+        size_t file_bytes, const dotr_model_extent_t *extent, pvr_txr_surface_t *surface,
+        size_t offset, const dotr_model_extent_t *next) {
+    if(!read->request || !next)
+        return dotr_ready_texture_step(read,path,file_bytes,extent,surface,offset);
+    const volatile uint32_t *source = read->destination;
+    const size_t bytes = read->bytes;
+    int status = dotr_vram_read_poll(read,NULL);
+    if(status < 0) return status;
+    if(offset >= surface->capacity || bytes > surface->capacity-offset ||
+       (const volatile void *)source != (uint8_t *)surface->vram+offset ||
+       bytes != extent->stored_bytes)
+        return -EBADMSG;
+    offset += bytes;
+    status = dotr_ready_texture_step(read,path,file_bytes,next,surface,offset);
+    if(status != -EAGAIN) return status;
+    status = dotr_ready_texture_verify(source,bytes,extent);
+    if(status && read->request) dotr_vram_read_cancel(read);
+    return status;
 }
 
 /* Ordinary twiddled surfaces with a sector tail use caller-owned backing.

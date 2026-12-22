@@ -789,7 +789,9 @@ extern char s_szReadPCMListAtFirst[];
 
 extern s32 globals;
 
+#ifndef DOTR_DREAMCAST
 extern s32 sceDmaDebugMode;
+#endif
 
 extern s8 D_002BCA98;
 
@@ -876,7 +878,9 @@ extern s32 D_00315500;
 extern s32 D_002BC900;
 extern s32 D_002BC920;
 
+#ifndef DOTR_DREAMCAST
 extern s32 _sceSifInitCheck;
+#endif
 
 extern s8 D_002BD0A0;
 extern s32 D_00315CC0;
@@ -1045,7 +1049,9 @@ extern f32 D_002BE628[]; /* aT[11] */
 extern s32 cb_thid;
 extern s32 cb_semid;
 extern volatile s32 c_cb_sem;
+#ifndef DOTR_DREAMCAST
 extern s32 sceCdCbfunc_num;
+#endif
 extern volatile s32 D_0028DD18;
 extern char D_002BCBE8[];
 extern void (*D_003156C0)(s32);
@@ -1170,9 +1176,11 @@ extern __int128 D_0028D9F0[];
 
 
 extern s32 ttyinit;
+#ifndef DOTR_DREAMCAST
 typedef struct { void *func; void *data; } SifCmdHandlerData;
 extern SifCmdHandlerData *D_00310EA4;
 extern SifCmdHandlerData *D_00310EAC;
+#endif
 
 extern const char D_002BD0C0[];
 typedef struct su_reent { s32 _errno; } su_reent;

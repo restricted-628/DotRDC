@@ -56,7 +56,7 @@ cdrom_request_t *fs_iso9660_read_direct_async(file_t fd, void *buffer, size_t se
     CHECK(fd == 32 && open_fd && !request.active && !timeout && !callback && !context);
     CHECK(!((uintptr_t)buffer & 31) && !(bytes & 2047) && bytes <= file_bytes - position);
 #ifdef DOTR_MODEL_RANGE_TEST
-    CHECK(bytes > 0 && bytes <= DOTR_MODEL_READ_BYTES && position < file_bytes);
+    CHECK(position < file_bytes && !(position & 2047));
 #elif defined(DOTR_GALLERY_NATIVE_TEST)
     CHECK(bytes && !(bytes % DOTR_GALLERY_ROW_BYTES) && bytes <= DOTR_GALLERY_WINDOW_BYTES);
     CHECK(!(position % DOTR_GALLERY_ROW_BYTES) && position < file_bytes);

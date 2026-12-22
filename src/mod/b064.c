@@ -611,7 +611,7 @@ static void func_01E00F30_b064(Scene_b064_01E00F30 *g) {
                 b064_01E03A20(g, b064_01E01D70, 0);
             }
             func_001F6160(func_001F53A0(), w);
-            g->pts[i].z -= 2.7 * func_00108030((s32)g->trig, (s16)func_001A22C0(w[1] / 180.0f) - 180, 1);
+            g->pts[i].z -= DOTR_REAL(2.7) * func_00108030((s32)g->trig, (s16)func_001A22C0(w[1] / 180.0f) - 180, 1);
         }
     }
     if (g->t > 32 && g->t % 4 == 1 && g->level > 30) {

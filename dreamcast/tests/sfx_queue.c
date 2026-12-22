@@ -4,8 +4,8 @@
 #include <dc/spu.h>
 #include "dreamcast/sfx_bank.h"
 #include "dreamcast/sfx_device.h"
-extern int SDRPC_Init(void),SzSound_TransferSEGrp(int,int,int);
-extern void SD_vTransferSEGrpToIopProc(void);
+extern int dotr_sound_device_init(void),SzSound_TransferSEGrp(int,int,int);
+extern void dotr_sfx_service_groups(void);
 extern unsigned char soundState[];
 static int work[0x2a80/4];
 int *g_SDValue=work;
@@ -13,17 +13,17 @@ static unsigned cases,failures,stops;
 static void check(int b) { ++cases; if(!b) printf("DOTR queue check %u failed\n",cases),++failures; }
 void SD_SEStop(int slot,int id) { ++stops;check((unsigned)slot<4 && id==-1); }
 static int service(int slot,int group,int require_busy) {
-    SD_vTransferSEGrpToIopProc();
+    dotr_sfx_service_groups();
     if(require_busy) check((work[0]&0x4000) && !dotr_sfx_device_ready(slot,group));
     uint64_t end=timer_ms_gettime64()+7000;
     while((work[0]&0x4000) && timer_ms_gettime64()<end) {
-        thd_sleep(1); SD_vTransferSEGrpToIopProc();
+        thd_sleep(1); dotr_sfx_service_groups();
     }
     check(!(work[0]&0x4000));
     return dotr_sfx_device_ready(slot,group);
 }
 int main(void) {
-    check(SDRPC_Init()); work[0]=1; work[1]=4;
+    check(dotr_sound_device_init()); work[0]=1; work[1]=4;
     memset(soundState,255,8);soundState[8]=1;
     check(SzSound_TransferSEGrp(0,0,0) && SzSound_TransferSEGrp(0,0,0) && stops==1);
     check(!dotr_sfx_device_ready(0,0) && service(0,0,1));
@@ -51,7 +51,7 @@ int main(void) {
         }
         check(ok);
         check(SzSound_TransferSEGrp(0,0,1));
-        SD_vTransferSEGrpToIopProc();
+        dotr_sfx_service_groups();
         check(((int16_t *)soundState)[0]==-1 && !dotr_sfx_device_clear() && !dotr_sfx_device_ready(0,0));
     }
     dotr_sfx_read_drop(&ref);

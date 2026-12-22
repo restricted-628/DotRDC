@@ -19,10 +19,15 @@ int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
     return 0;
 }
 
-static pvr_vertex_t make_vertex(const dotr_retained_field_mesh_t *mesh, size_t index, uint32_t strip_color,
-                                const dotr_model_vertex_t *projection,
-                                float viewport_y, unsigned flags) {
-    const uint8_t *color = projection->rgba;
+static void write_vertex(pvr_vertex_t *packet, const dotr_retained_field_mesh_t *mesh,
+                         size_t index, uint32_t strip_color, const dotr_model_vertex_t *projection,
+                         float viewport_y, unsigned flags) {
+    /* RGBA bytes form ABGR on SH-4. Exchange red and blue in one
+     * aligned word; leave green and alpha in their original lanes. */
+    typedef uint32_t __attribute__((may_alias)) rgba_word_t;
+    _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0, "aligned projected color");
+    const uint32_t color = *(const rgba_word_t *)projection->rgba;
+    const uint32_t swap = (color ^ (color >> 16)) & 0xffu;
     float u, v;
     uint32_t offset;
     if(mesh->actor) {
@@ -35,12 +40,11 @@ static pvr_vertex_t make_vertex(const dotr_retained_field_mesh_t *mesh, size_t i
         v = base->v;
         offset = base->oargb;
     }
-    return (pvr_vertex_t){
+    *packet = (pvr_vertex_t){
         .flags = flags, .x = projection->screen[0],
         .y = projection->screen[1] + viewport_y, .z = projection->q,
         .u = u, .v = v,
-        .argb = (uint32_t)color[3] << 24 | (uint32_t)color[0] << 16 |
-                (uint32_t)color[1] << 8 | color[2],
+        .argb = color ^ swap ^ (swap << 16),
         .oargb = (offset & 0x00ffffffu) | (uint32_t)(255u - projection->fog) << 24,
     };
 }
@@ -70,12 +74,12 @@ static bool buffer_valid(const dotr_field_packet_buffer_t *buffer) {
 }
 
 static uint32_t add_rgb(uint32_t color, uint32_t add) {
-    uint32_t result = color & 0xff000000u; /* vertex fog */
-    for(unsigned shift = 0; shift < 24; shift += 8) {
-        unsigned sum = ((color >> shift) & 255u) + ((add >> shift) & 255u);
-        result |= (sum > 255 ? 255 : sum) << shift;
-    }
-    return result;
+    /* Sum seven low bits independently. Saturate lanes with two high
+     * bits, or one high bit plus a carry. Offset alpha holds vertex fog. */
+    const uint32_t low = (color & 0x007f7f7fu) + (add & 0x007f7f7fu);
+    const uint32_t high = (color ^ add) & 0x00808080u;
+    const uint32_t carry = ((color & add) | (low & high)) & 0x00808080u;
+    return (color & 0xff000000u) | (low ^ high) | ((carry >> 7) * 255u);
 }
 
 /* In an ordered pass, 1 - clamp((1 - dst) + src) implements a
@@ -119,13 +123,20 @@ static inline uint32_t stage_modulate(uint32_t argb) {
 }
 
 /* Keep the regular field path free of mixed-material corner work. */
+typedef struct {
+    const dotr_actor_atlas_t *atlas;
+    const uint8_t *views;
+    float scale, su, sv;
+} atlas_mapping_t;
+
 static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_field_mesh_t *mesh,
                       const dotr_model_vertex_t *vertices, const bool *visible,
                       const pvr_poly_hdr_t *const *materials,
                       float viewport_y,
                       dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout,
                       dotr_field_packet_buffer_t *sorted, const dotr_field_mixed_t *mixed,
-                      bool measure, bool stage, const dotr_field_trail_t *style) {
+                      bool measure, bool stage, const dotr_field_trail_t *style,
+                      const atlas_mapping_t *mapping) {
     _Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "32-byte TA packet");
     field_writer_t writers[3] = {{.buffer = *opaque}};
     if(sorted)
@@ -165,7 +176,20 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
         const dotr_field_uv_range_t *moving = NULL;
         float scale_u = 1;
         dotr_field_uv_range_t chosen;
-        if(state) {
+        bool transpose = false;
+        if(mapping) {
+            const dotr_actor_atlas_t *atlas = mapping->atlas;
+            while(run < atlas->span_count && strip >= atlas->spans[run].end) ++run;
+            if(run < atlas->span_count && strip >= atlas->spans[run].first) {
+                const unsigned group = atlas->spans[run].group;
+                const dotr_actor_uv_view_t *cell = atlas->views + mapping->views[group];
+                chosen = (dotr_field_uv_range_t){.du = cell->u * mapping->scale,
+                    .dv = cell->v * mapping->scale, .scale_v = mapping->sv};
+                scale_u = mapping->su;
+                transpose = cell->transpose;
+                moving = &chosen;
+            }
+        } else if(state) {
             const dotr_sheet_program_t *p = state->program;
             while(run < p->span_count && strip >= p->spans[run].end) ++run;
             if(run < p->span_count && strip >= p->spans[run].first) {
@@ -249,34 +273,37 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
                 }
                 for(size_t corner = begin - parity; corner < end; ++corner) {
                     const size_t source = corner < begin ? begin : corner;
-                    pvr_vertex_t packet = make_vertex(mesh, first + source, strip_color,
+                    /* Capacity and winding are settled for this run. Build
+                     * directly in the aligned TA span, not a stack copy. */
+                    pvr_vertex_t *packet = (void *)(packets + buffer->bytes);
+                    write_vertex(packet, mesh, first + source, strip_color,
                         &vertices[indices[source]], viewport_y,
                         corner + 1 == end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
                     if(modulate)
-                        packet.argb = stage_modulate(packet.argb);
+                        packet->argb = stage_modulate(packet->argb);
                     if(blend)
-                        packet.argb = (packet.argb & 0xffffffu) | (strip_color & 0xff000000u);
+                        packet->argb = (packet->argb & 0xffffffu) | (strip_color & 0xff000000u);
                     if(style) {
-                        unsigned a = blend ? packet.argb >> 24 : 255;
+                        unsigned a = blend ? packet->argb >> 24 : 255;
                         a = (a * style->rgba[3] + 64) >> 7;
                         if(a>255) a=255;
                         unsigned color=a<<24;
                         for(unsigned ch=0;ch<3;++ch) {
                             unsigned shift=16-8*ch;
-                            unsigned value=(((packet.argb>>shift)&255)*style->rgba[ch]+64)>>7;
+                            unsigned value=(((packet->argb>>shift)&255)*style->rgba[ch]+64)>>7;
                             if(style->mode==2) value=(value*a+127)/255;
                             color|=(value>255 ? 255 : value)<<shift;
                         }
-                        packet.argb=color;
+                        packet->argb=color;
                     }
                     if(mixed && mixed->additive)
-                        packet.oargb = add_rgb(packet.oargb, mixed->additive);
+                        packet->oargb = add_rgb(packet->oargb, mixed->additive);
                     if(moving) {
-                        packet.u = packet.u * scale_u + moving->du;
-                        packet.v = packet.v * moving->scale_v + moving->dv;
+                        const float u = packet->u * scale_u, v = packet->v * moving->scale_v;
+                        packet->u = (transpose ? v : u) + moving->du;
+                        packet->v = (transpose ? u : v) + moving->dv;
                     }
-                    memcpy(packets + buffer->bytes, &packet, sizeof(packet));
-                    buffer->bytes += sizeof(packet);
+                    buffer->bytes += sizeof(*packet);
                 }
             }
             begin = next;
@@ -293,7 +320,29 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
 static int emit_bound(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, false, 0);
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, false, NULL, NULL);
+}
+
+/* A UV window change does not change the bound material. Keep the same
+ * opaque writer across all windows, including intervening static strips. */
+int dotr_actor_atlas_emit(const dotr_actor_atlas_t *atlas, const uint8_t views[2],
+    const dotr_actor_surface_extent_t *source, const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, dotr_field_packet_buffer_t *opaque) {
+    if(!buffer_valid(opaque))
+        return -EINVAL;
+    size_t end = 0;
+    for(unsigned i = 0; i < atlas->span_count; ++i) {
+        const dotr_actor_uv_span_t *span = atlas->spans + i;
+        if(span->first < end || span->end <= span->first || span->end > dotr_mesh_strips(mesh) ||
+           span->group >= 2 || views[span->group] >= atlas->view_count)
+            return -EBADMSG;
+        end = span->end;
+    }
+    const float scale = 1.0f / atlas->side;
+    const atlas_mapping_t mapping = {atlas, views, scale, source->width * scale, source->height * scale};
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, NULL, NULL, NULL,
+                      false, false, NULL, &mapping);
 }
 
 int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
@@ -306,7 +355,7 @@ int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
     if(dotr_mesh_packets(mesh) > (ordered->capacity-ordered->bytes)/32u) {
         dotr_field_packet_buffer_t measure={ordered->packets,SIZE_MAX,0};
         int rc=emit_lists(mesh,vertices,visible,materials,viewport_y,&measure,NULL,NULL,&style->mixed,
-                          true,false,style);
+                          true,false,style,NULL);
         if(rc) return rc;
         if(measure.bytes>ordered->capacity-ordered->bytes) {
             *required=measure.bytes;
@@ -314,7 +363,7 @@ int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
         }
     }
     return emit_lists(mesh,vertices,visible,materials,viewport_y,ordered,NULL,NULL,&style->mixed,
-                      false,false,style);
+                      false,false,style,NULL);
 }
 
 int dotr_retained_stage_emit_split(const dotr_retained_field_mesh_t *mesh,
@@ -323,7 +372,7 @@ int dotr_retained_stage_emit_split(const dotr_retained_field_mesh_t *mesh,
                                   dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
     if(!buffer_valid(opaque) || (cutout && !buffer_valid(cutout)))
         return -EINVAL;
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, true, 0);
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, true, NULL, NULL);
 }
 
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
@@ -331,7 +380,7 @@ int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted) {
     return dotr_retained_field_emit_actor(mesh, vertices, visible, materials, viewport_y, mixed,
-                                          opaque, cutout, sorted, NULL);
+                                          opaque, cutout, sorted, NULL, NULL);
 }
 
 static void shift_prefix(dotr_field_packet_buffer_t *span, size_t distance) {
@@ -345,7 +394,7 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted,
-    dotr_field_packet_buffer_t *ordered) {
+    dotr_field_packet_buffer_t *ordered, const dotr_field_counts_t *full) {
     if(!buffer_valid(opaque) || !buffer_valid(cutout) || !buffer_valid(sorted) ||
        !mixed || (mixed->subtract_end && (!mixed->invert || mixed->subtract_end >= dotr_mesh_strips(mesh))))
         return -EINVAL;
@@ -367,10 +416,22 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
     if((move_cutout || move_blend) &&
        (uint8_t *)opaque->packets + opaque->capacity == sorted->packets) {
         dotr_field_packet_buffer_t op = *opaque, pt = *cutout, tr = *sorted;
-        if(move_cutout) pt.capacity = SIZE_MAX;
-        if(mixed->borrow_opaque) tr.capacity = SIZE_MAX;
-        int rc = emit_lists(mesh, vertices, visible, materials, viewport_y, &op, &pt, &tr, mixed, true, false, 0);
-        if(rc < 0) return rc;
+        /* For a complete model, binding already counted these exact runs.
+         * Only a visibility break, screen trim or inversion can alter them. */
+        if(full && !mixed->trim_display && !mixed->invert &&
+           !memchr(visible, 0, mesh->projected_count * sizeof(*visible))) {
+            op.bytes += 32u * full->opaque;
+            pt.bytes += 32u * full->cutout;
+            tr.bytes += 32u * full->blend;
+            if(op.bytes > opaque->capacity || (!move_cutout && pt.bytes > cutout->capacity) ||
+               (!mixed->borrow_opaque && tr.bytes > sorted->capacity))
+                return -ENOSPC;
+        } else {
+            if(move_cutout) pt.capacity = SIZE_MAX;
+            if(mixed->borrow_opaque) tr.capacity = SIZE_MAX;
+            int rc = emit_lists(mesh, vertices, visible, materials, viewport_y, &op, &pt, &tr, mixed, true, false, NULL, NULL);
+            if(rc < 0) return rc;
+        }
         const size_t punch = pt.bytes > cutout->capacity ? pt.bytes - cutout->capacity : 0;
         const size_t blend = tr.bytes > sorted->capacity ? tr.bytes - sorted->capacity : 0;
         const size_t free_bytes = opaque->capacity - op.bytes;
@@ -386,7 +447,7 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
             cutout->capacity += punch;
         }
     }
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed, false, false, 0);
+    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed, false, false, NULL, NULL);
 }
 
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,

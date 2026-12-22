@@ -2,13 +2,15 @@
 # Pass the generated practice headers directory and the matching DUELFLD.PVR.
 set -eu
 : "${KOS_BASE:?select KOS Experimental}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 cc=$(command -v "${3:-sh-elf-gcc}")
 headers=$(cd "$1" && pwd)
 pack=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 cd "$(dirname "$0")/../.."
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/field-card-XXXXXXXX)
-overlay="$KOS_BASE/addons/libkosoverlay"
+overlay="$ovl"
 set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -D_arch_dreamcast -D_arch_sub_pristine -D__DREAMCAST__ \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -Idreamcast/graphics \

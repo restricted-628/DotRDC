@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from pvr_sources import overlay_dir, pvr_source
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "dreamcast"))
 from storage.tools.bind_afs_recipes import EXTENT, generate
@@ -61,7 +63,7 @@ def run(sdk, practice, cc, disc=None):
     (out / "samples.inc").write_text("\n".join(lines + ["};"]) + "\n")
     dc = sdk / "kernel/arch/dreamcast"
     afs = sdk / "addons/libkosdec/libAFS"
-    sha = sdk / "addons/libkosoverlay"
+    sha = overlay_dir(sdk)
     subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O0", "-ffreestanding",
                     "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
                     "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME", "-Iinclude", "-Isrc",
@@ -73,7 +75,7 @@ def run(sdk, practice, cc, disc=None):
            "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
            "-D_arch_dreamcast", "-DDOTR_DATA_AFS", "-DDOTR_AFS_VIEWER_RECIPE",
            "-DNDEBUG", "-ffp-contract=off",
-           *(["-DDOTR_COMPACT_JOINT_SPANS", dc / "hardware/pvr/pvr_chunk_work.c"]
+           *(["-DDOTR_COMPACT_JOINT_SPANS", pvr_source(sdk, "chunk_work")]
              if (dc / "include/dc/pvr_chunk_work.h").is_file() else []),
            "-Wa,-I" + str(practice / "files"), *["-I" + str(d) for d in includes],
            "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
@@ -82,10 +84,10 @@ def run(sdk, practice, cc, disc=None):
            "-Wl,--wrap=dotr_practice_model_project",
            out / "viewer.o",
            *(["-DTEST_VIEWER_ROOM", "-DDOTR_AFS_DUEL_LEADERS", "dreamcast/graphics/viewer_room.c",
-              "dreamcast/graphics/field_model_bounds.c", dc / "hardware/pvr/pvr_chunk_cache_asset.c",
+              "dreamcast/graphics/field_model_bounds.c", pvr_source(sdk, "chunk_cache_asset"),
               "dreamcast/graphics/viewer_world.c",
               "dreamcast/graphics/viewer_draw.c", "dreamcast/math/practice_projection.c",
-              dc / "hardware/pvr/pvr_frustum.c",
+              pvr_source(sdk, "frustum"),
               "dreamcast/graphics/model_texture_motion.c"] if disc else []),
            out / "samples.S", "dreamcast/tests/viewer_direct.c", "dreamcast/graphics/viewer_slot.c",
            *[f"dreamcast/storage/{x}.c" for x in ("monster_viewer", "model_range",
@@ -93,7 +95,7 @@ def run(sdk, practice, cc, disc=None):
            *[f"dreamcast/graphics/{x}.c" for x in ("practice_actor_mesh", "practice_actor_binding",
                "practice_assets", "retained_field", "practice_model_draw")],
            sha / "sha256.c", afs / "src/afs.c",
-           *[dc / f"hardware/pvr/pvr_{x}.c" for x in ("texture", "texture_layout", "chunk_model",
+           *[pvr_source(sdk, x) for x in ("texture", "texture_layout", "chunk_model",
                "chunk_cache", "chunk_render", "chunk_binding", "chunk_texture_binding", "chunk_route",
                "material", "prim")],
            "-lm", "-lc", "-lgcc", "-o", out / "test.elf"]

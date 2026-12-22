@@ -76,7 +76,7 @@ void dotr_practice_c020_drop(const dotr_weather_point_t ends[2],const dotr_weath
 void dotr_practice_c020_wave(const dotr_weather_point_t pairs[20],const dotr_weather_tint_t *t) {
     if(!weather_ready(20)) return;
     _Alignas(16) float v[20][4];
-    dotr_geom_transform_batch(v,rain_view,pairs,20);
+    dotr_geom_draw_vectors(v,rain_view,pairs,20);
     ripple_point_t p[4]={ripple_project(v[0]),{0},ripple_project(v[1]),{0}};
     uint32_t top=weather_color(t,t->first),bottom=weather_color(t,t->last);
     for(unsigned i=0;i<18;i+=2) {
@@ -94,8 +94,8 @@ void dotr_practice_c034_light(const float matrix[16],const dotr_weather_point_t 
                               unsigned layers) {
     if(!weather_ready(34) || !layers) return;
     _Alignas(16) float v[2][19][4];
-    dotr_geom_transform_batch(v[0],matrix,upper,19);
-    dotr_geom_transform_batch(v[1],matrix,lower,19);
+    dotr_geom_draw_vectors(v[0],matrix,upper,19);
+    dotr_geom_draw_vectors(v[1],matrix,lower,19);
     ripple_point_t p[4]={{0},ripple_project(v[0][0]),{0},ripple_project(v[1][0])};
     uint32_t top=weather_color(t,t->first),bottom=weather_color(t,t->last);
     for(unsigned i=1;i<=18 && !pool.error;++i) {

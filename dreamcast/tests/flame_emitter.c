@@ -15,7 +15,7 @@ static float observed_w[4];
 #define CHECK(c) do { ++checks; if(!(c)) ++errors; } while(0)
 
 int func_0019A5C8(void) { seed = seed*1664525u + 1013904223u; return seed >> 8; }
-int func_001A23B0(float w) { return (int)w; }
+int dotr_f2u_sat(float w) { return (int)w; }
 float RhMath_Cos(float unused) { (void)unused; ++errors; return 1; }
 float RhMath_Sin(float unused) { (void)unused; ++errors; return 0; }
 int ExAssignAlpha(void *p, s64 value) {

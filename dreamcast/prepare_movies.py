@@ -12,7 +12,7 @@ from disc_map import Iso
 NAMES = {"OPMV_US": 3440, "EDMV_A5": 3600, "EDMV_C5": 3600}
 
 
-def disc_assets(directory):
+def disc_assets(directory, *, native=False):
     """Bind the three complete cooked files to the selected resident report."""
     manifest = json.loads((directory/"inputs.json").read_text())
     rows = manifest["files"]
@@ -34,7 +34,7 @@ def disc_assets(directory):
                     struct.unpack_from("<I", header, 4)[0] + 8 != row["bytes"] or
                     header[112:116] != b"TM2X" or
                     struct.unpack_from("<4I", header, 128) != (1, 30, 0, frames) or
-                    struct.unpack_from("<2I", header, 176) != (512, 352) or
+                    struct.unpack_from("<2I", header, 176) != ((640, 448) if native else (512, 352)) or
                     struct.unpack_from("<HHIIHHHH", header, 296) !=
                     (0x61, 2, 48000, 1607 * 30, 1607, 4, 2, 1600)):
                 raise ValueError(f"unexpected TM2X/DK4 cooker output: {path}")
@@ -81,17 +81,20 @@ def soundtrack(data, frames):
     return pcm
 
 
-def extract(iso, name, ffmpeg, work):
+def extract(iso, name, ffmpeg, work, *, native=False):
     source = "MOVIE/" + name + ".PSS"
     data = iso.read(*iso.find(source))
     frames = NAMES[name]
     pcm, yuv = work/"audio.pcm", work/"video.yuv"
     pcm.write_bytes(soundtrack(data, frames))
+    width, height = (640, 448) if native else (512, 352)
+    # Do not resample the NTSC-U picture in the native profile.
+    filters = [] if native else ["-vf", "scale=512:352:flags=lanczos"]
     subprocess.run([ffmpeg, "-v", "error", "-xerror", "-nostdin", "-f", "mpeg",
                     "-i", "pipe:0", "-an", "-map", "0:v:0", "-fps_mode", "passthrough",
-                    "-vf", "scale=512:352:flags=lanczos", "-pix_fmt", "yuv420p",
+                    *filters, "-pix_fmt", "yuv420p",
                     "-f", "rawvideo", yuv], input=data, check=True)
-    if yuv.stat().st_size != frames * 512 * 352 * 3 // 2:
+    if yuv.stat().st_size != frames * width * height * 3 // 2:
         raise ValueError(f"unexpected picture count in {source}")
     print(source, hashlib.sha256(data).hexdigest(), frames, "pictures", flush=True)
     return pcm, yuv
@@ -104,7 +107,13 @@ def main():
     cli.add_argument("--tools", type=Path, required=True, help="KOSdec tools/.build")
     cli.add_argument("--ffmpeg", default="ffmpeg")
     cli.add_argument("--opening-only", action="store_true")
+    cli.add_argument("--native-movies", action="store_true",
+                     help="retain 640x448 and use the SDK's offline --detail encoder")
+    cli.add_argument("--target-bytes", type=int, default=33100,
+                     help="TM2X video budget per frame, not a hard size limit (default 33100)")
     args = cli.parse_args()
+    if not 4096 <= args.target_bytes <= 33100:
+        cli.error("use a video target from 4096 through 33100 bytes")
     directory = args.output/"files/MOVIE"
     directory.mkdir(parents=True, exist_ok=False)
     rows = []
@@ -112,11 +121,14 @@ def main():
         iso = Iso(f)
         for name in NAMES:
             with tempfile.TemporaryDirectory(dir=args.output) as tmp:
-                pcm, yuv = extract(iso, name, args.ffmpeg, Path(tmp))
+                pcm, yuv = extract(iso, name, args.ffmpeg, Path(tmp), native=args.native_movies)
                 audio = Path(tmp)/"audio.dk4"
                 avi = directory/(name+".AVI")
                 subprocess.run([args.tools/"dk4enc", pcm, audio], check=True)
-                subprocess.run([args.tools/"tm2xenc", "512", "352", yuv, audio, avi, "33100"], check=True)
+                shape = ("640", "448") if args.native_movies else ("512", "352")
+                subprocess.run([args.tools/"tm2xenc", *shape, yuv, audio, avi,
+                                str(args.target_bytes), *(["--detail"] if args.native_movies else [])],
+                               check=True)
                 rows.append(dict(path="/cd/MOVIE/"+avi.name, bytes=avi.stat().st_size,
                                  sha256=hashlib.sha256(avi.read_bytes()).hexdigest()))
             if args.opening_only:

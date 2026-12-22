@@ -1,5 +1,5 @@
 #include "practice_model_draw.h"
-#include "dreamcast/model_rotation_keys.h"
+#include "model_motion_tracks.h"
 #include "field_model_bounds.h"
 #include "model_draw_bounds.h"
 #include "model_palette.h"
@@ -91,6 +91,11 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
             material.header.m2.txralpha_dis = false;
         } else if(material.list != list && !(cells && material.list == PVR_LIST_TR_POLY))
             return -ENOTSUP;
+#ifdef DOTR_BOARD_SHADOWS
+        if(!packed && !battle && asset->slot >= 74 && asset->slot <= 83 &&
+           material.list == PVR_LIST_OP_POLY)
+            material.header.cmd |= PVR_TA_CMD_MODIFIER;
+#endif
         if(packed || battle) {
             size_t existing = 0;
             while(existing < headers_used &&
@@ -164,11 +169,22 @@ int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     const size_t nmat = asset->materials.bytes / sizeof(dotr_model_material_record_t);
     if(!skin || !count || asset->skin.bytes % sizeof(*skin)) return -EBADMSG;
     if(count > DOTR_WORLD_VERTICES) return -ENOSPC;
-    for(size_t i = 0; i < count; ++i)
+    uint16_t common = skin[0].influence.joint;
+    for(size_t i = 0; i < count; ++i) {
         if(skin[i].count != 1 || skin[i].influence.weight != 4096 || skin[i].material >= nmat)
             return -EBADMSG;
-    return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
-                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
+        if(skin[i].influence.joint != common)
+            common = 0;
+    }
+    int status = bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
+                            PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
+    if(!status && common)
+        for(unsigned i = 0; i < asset->node_count; ++i)
+            if(asset->skeleton[i].joint == common) {
+                out->rigid_joint = common;
+                break;
+            }
+    return status;
 }
 
 int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
@@ -213,41 +229,6 @@ int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {
     return 0;
 }
 
-static bool clip_tracks(const dotr_practice_motion_asset_t *clip, size_t nodes, bool board,
-                        dotr_model_motion_tracks_t *tracks) {
-    if(clip->channels > 3) return false;
-    const uint8_t *cursor = clip->span.data;
-    size_t remaining = clip->span.bytes;
-    for(size_t node = 0; node < nodes; ++node) {
-        tracks[node] = (dotr_model_motion_tracks_t){0};
-        dotr_model_motion_track_t *const channels[] = {
-            &tracks[node].position, &tracks[node].rotation, &tracks[node].scale};
-        for(unsigned channel = 0; channel < clip->channels; ++channel) {
-            if(remaining < sizeof(uint32_t))
-                return false;
-            uint32_t count;
-            memcpy(&count, cursor, sizeof(count));
-            cursor += sizeof(count);
-            remaining -= sizeof(count);
-            size_t bytes;
-            if(count & DOTR_ROTATION_PACKED) {
-                if(!board || channel != 1 || (count & 0x7ff80000u) ||
-                   (uint16_t)count < 3 || ((uintptr_t)cursor & 3u))
-                    return false;
-                bytes = dotr_rotation_bytes(count);
-                if(bytes > remaining) return false;
-            } else {
-                if(count > remaining / 16u) return false;
-                bytes = count * 16u;
-            }
-            *channels[channel] = (dotr_model_motion_track_t){count ? cursor : NULL, count};
-            cursor += bytes;
-            remaining -= bytes;
-        }
-    }
-    return !remaining;
-}
-
 static int prepare_motion(dotr_practice_model_state_t *state,
                           const dotr_model_motion_state_t *in, dotr_practice_model_work_t *work) {
     const dotr_practice_model_asset_t *asset = state->model->asset;
@@ -266,11 +247,14 @@ static int prepare_motion(dotr_practice_model_state_t *state,
         if(asset->resident)
             clip.span = asset->resident[index];
         dotr_model_motion_tracks_t *tracks = work->tracks + i * asset->node_count;
-        if(!clip.frames || !clip.span.data ||
-           !clip_tracks(&clip, asset->node_count, asset->resident != NULL, tracks))
+        if(!clip.frames || !clip.span.data)
+            return -ENODATA;
+        const size_t bound = dotr_bind_motion_tracks(clip.span.data, clip.span.bytes, clip.channels,
+                                                     asset->resident != NULL, asset->node_count, tracks);
+        if(!bound)
             return -ENODATA;
         state->motion.tracks[i] = tracks;
-        state->motion.track_count[i] = asset->node_count;
+        state->motion.track_count[i] = bound;
     }
     return 0;
 }
@@ -279,17 +263,18 @@ static void prepare_draw_materials(dotr_practice_model_work_t *work, const dotr_
                             size_t material_count, const float gain[2]) {
     const dotr_practice_model_asset_t *asset = model->asset;
     const dotr_model_material_record_t *material = asset->materials.data;
-    const dotr_model_material_control_t control = {
-        .scale = 1, .diffuse_gain = gain[0], .ambient_gain = gain[1], .ceiling_gain = 1.0f,
-    };
+    /* Scale-only draw: the authored diffuse red lane gates both gains.
+     * Unpack straight into the lighting rows; alpha and ceiling are fixed. */
     for(size_t i = 0; i < material_count; ++i) {
-        dotr_model_material_record_t record = material[i];
-        dotr_model_adjust_material(&record, &control);
+        const dotr_model_material_record_t *record = &material[i];
         dotr_model_material_t *out = &work->materials[i];
-        memcpy(out->ambient, record.ambient, sizeof(out->ambient));
-        memcpy(out->diffuse, record.diffuse, sizeof(out->diffuse));
-        memcpy(out->ceiling, record.ceiling, sizeof(out->ceiling));
-        out->alpha = record.alpha;
+        const bool lit = record->diffuse[0] != 0.0f && (gain[0]!=1.f || gain[1]!=1.f);
+        for(unsigned ch = 0; ch < 3; ++ch) {
+            out->ambient[ch] = lit ? record->ambient[ch] * gain[1] : record->ambient[ch];
+            out->diffuse[ch] = lit ? record->diffuse[ch] * gain[0] : record->diffuse[ch];
+            out->ceiling[ch] = record->ceiling[ch];
+        }
+        out->alpha = record->alpha;
     }
     if(model->packed || model->sheet_phase == &arena_policy)
         return;
@@ -346,9 +331,21 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
     if(model->list == PVR_LIST_OP_POLY) {
         memcpy(state.fog.depth, light->depth_range, sizeof(state.fog.depth));
         memcpy(state.fog.height, light->height_range, sizeof(state.fog.height));
-        dotr_model_prepare_directional(state.directional, view->view.world_to_view,
-                                       light->directional_active ? light->directional_world : NULL,
-                                       light->directional_rgb);
+        if(light->directional_active) {
+            const float (*basis)[4] = view->view.world_to_view;
+            if(!work->sun.valid ||
+               memcmp(work->sun.basis,basis,sizeof work->sun.basis) ||
+               memcmp(work->sun.world,light->directional_world,sizeof work->sun.world) ||
+               memcmp(work->sun.rgb,light->directional_rgb,sizeof work->sun.rgb)) {
+                dotr_model_prepare_directional(work->sun.result,basis,
+                    light->directional_world,light->directional_rgb);
+                memcpy(work->sun.basis,basis,sizeof work->sun.basis);
+                memcpy(work->sun.world,light->directional_world,sizeof work->sun.world);
+                memcpy(work->sun.rgb,light->directional_rgb,sizeof work->sun.rgb);
+                work->sun.valid=true;
+            }
+            memcpy(state.directional,work->sun.result,sizeof state.directional);
+        }
         if(light->point_candidate && !light->height_fog) {
             if(!dotr_model_prepare_point_light(&state.point, view->view.world_to_view, light->point_world,
                                                light->point_rgb, light->point_range[0], light->point_range[1],
@@ -457,6 +454,10 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
         .use_depth_fog = state->lighting.light.depth_fog, .use_height_fog = state->lighting.light.height_fog,
         .reuse_view_pose = state->motion.kind != DOTR_MODEL_REST,
         .homogeneous = state->homogeneous,
+        .scene_saves_xmtrx = state->scene_saves_xmtrx,
+        .stone_surface = state->stone_surface,
+        .shade_back = state->shade_back,
+        .rigid_joint = model->rigid_joint,
     };
     dotr_model_draw_plan_t plan;
     int status;

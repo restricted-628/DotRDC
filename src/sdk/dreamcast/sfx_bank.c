@@ -20,27 +20,51 @@ unsigned dotr_sfx_directory_size(const uint8_t *p,unsigned bytes) {
     return at<=bytes ? at : 0;
 }
 
-int dotr_sfx_bank_directory(struct dotr_sfx_bank *out,const uint8_t *p,unsigned available,
-                            unsigned bytes,const uint8_t *const *waves) {
+static int directory(struct dotr_sfx_bank *out,const uint8_t *p,unsigned available,
+                     unsigned bytes,const uint8_t *const *waves,unsigned pool_index) {
     if(!out || available<32 || available>bytes || (!waves && available!=bytes)) return 0;
-    unsigned at=dotr_sfx_directory_size(p,bytes);
+    unsigned at;
+    if(pool_index) {
+        if(!p || !waves || bytes%DOTR_SFX_SECTOR || memcmp(p,"SFA1",4) ||
+           word(p+4)!=bytes || word(p+16)!=pool_index-1) return 0;
+        for(unsigned i=20;i<32;i++) if(p[i]) return 0;
+        unsigned nc=word(p+8), ns=word(p+12);
+        if(!ns || ns>nc || nc>255) return 0;
+        at=32+8*nc+16*ns;
+    } else at=dotr_sfx_directory_size(p,bytes);
     if(!at || at>available) return 0;
     unsigned cues=word(p+8),samples=word(p+12);
-    unsigned alignment=p[3]=='2' ? 2048 : 32;
+    unsigned alignment=pool_index || p[3]=='2' ? DOTR_SFX_SECTOR : 32;
     at=(at+alignment-1)&~(alignment-1);
     for(unsigned i=0;i<cues;i++) if(index16(p+32+8*i+6)>=samples) return 0;
     for(unsigned i=0;i<samples;i++) {
         const uint8_t *s=p+32+8*cues+16*i;
         uint32_t offset=word(s), n=word(s+4), frames=word(s+8), loop=word(s+12);
-        /* bytes is itself aligned; rounding any at <= bytes cannot wrap. */
-        if(offset!=((at+31)&~31u) || offset>bytes || n>bytes-offset ||
-           !frames || frames%28 || n!=frames/2 ||
+        at=(at+31)&~31u;
+        if(offset>bytes || n>bytes-offset || !frames || frames%28 || n!=frames/2 ||
            (loop!=UINT32_MAX && (loop>=frames || loop%28))) return 0;
-        at=offset+n;
+        if(pool_index) {
+            /* Pool offsets can repeat and go backwards. Limit the *logical*
+             * bank separately; never size a RAM allocation from the pool. */
+            if(offset<DOTR_SFX_MONSTERS*DOTR_SFX_SECTOR || offset%DOTR_SFX_SECTOR ||
+               n>2*1024*1024-at) return 0;
+        } else if(offset!=at) return 0;
+        at+=n;
     }
-    if(((at+alignment-1)&~(alignment-1))!=bytes) return 0;
+    if(!pool_index && ((at+alignment-1)&~(alignment-1))!=bytes) return 0;
     *out=(struct dotr_sfx_bank){p,cues,samples,waves};
     return 1;
+}
+
+int dotr_sfx_pool_directory(struct dotr_sfx_bank *out,const uint8_t *p,unsigned bytes,
+                            unsigned member,const uint8_t *const *waves) {
+    return member<DOTR_SFX_MONSTERS &&
+           directory(out,p,DOTR_SFX_SECTOR,bytes,waves,member+1);
+}
+
+int dotr_sfx_bank_directory(struct dotr_sfx_bank *out,const uint8_t *p,unsigned available,
+                            unsigned bytes,const uint8_t *const *waves) {
+    return directory(out,p,available,bytes,waves,0);
 }
 
 int dotr_sfx_bank_open(struct dotr_sfx_bank *out,const void *p,uint32_t bytes) {

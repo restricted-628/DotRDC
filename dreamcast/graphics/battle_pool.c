@@ -1,4 +1,5 @@
 #include "battle_pool.h"
+#include "dreamcast/fp32.h"
 #include "ready_texture_read.h"
 #include "practice_effect_order.h"
 #include "effect_packet_move.h"
@@ -6,6 +7,7 @@
 #include "dreamcast/campaign_effect_draw.h"
 #include "dreamcast/geom_transform.h"
 #include <sh4der/sh4der_guard.h>
+#include <sh4zam/shz_scalar.h>
 #include <math.h>
 
 /* B515 alternates 3/4 spawns per tick for each of two populations.
@@ -292,7 +294,7 @@ void dotr_battle_particle_record(unsigned texture,unsigned blend,unsigned mode,
     float y[2]={(uint16_t)(int)(cy-half)*0.0625f-pool.y,(uint16_t)(int)(cy+half)*0.0625f-pool.y};
     static const uint8_t turns[4][4]={{0,1,2,3},{2,0,3,1},{3,2,1,0},{1,3,0,2}};
     const uint8_t *r=turns[rotation];
-    float z=depth*0x1p-24f;
+    float z=dotr_u32_float(depth)*0x1p-24f;
     pool.keys[pool.count]=dotr_effect_ot_key(order);
     packet_t *p=&pool.packets[pool.count++];
     p->header=pool.headers[frame&1];

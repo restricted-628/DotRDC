@@ -63,6 +63,7 @@ int dotr_native_world_submit_letterboxed(const dotr_world_span_t *s,const dotr_f
     REQUIRE(count==1 && f->opacity==51 && active);
     const unsigned tick=*(const uint32_t *)s[0].packets;
     REQUIRE(tick>0 && tick<=3);
+    if(!tick || tick>3) return -EINVAL;
     uint32_t hash=0;
     for(unsigned i=0;i<DOTR_WORLD_LIST_COUNT;i++) {
         const uint8_t *data=s[i].packets;
@@ -177,7 +178,9 @@ int map_present_test(void) {
     REQUIRE(!dotr_map_present_enter(&p) && display && held==1);
     REQUIRE(display->accepts(11) && !display->accepts(1) && display->tile_major);
     REQUIRE(display->prepare(1)==-ENOTSUP);
-    for(unsigned i=0;i<7;i++) REQUIRE(display->prepare(11)==-EAGAIN && !ticks);
+    /* Start the first font band, then verify one and queue the next on
+     * each pass. The fourth completion admits the first map tick. */
+    for(unsigned i=0;i<4;i++) REQUIRE(display->prepare(11)==-EAGAIN && !ticks);
     const void *frames[3]={0};
     for(unsigned i=0;i<3;i++) {
         REQUIRE(display->prepare(11)==-EAGAIN && ticks==i+1);

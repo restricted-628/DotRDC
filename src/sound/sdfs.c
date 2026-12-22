@@ -3,7 +3,10 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/sound_state.h"
+#ifndef DOTR_NATIVE_SOUND_STATE
 #include "sdfs_dc.inc"
+#endif
 #else
 
 /* Whether the sound driver's file reader is busy. */

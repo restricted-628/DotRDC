@@ -36,6 +36,19 @@ int main(void) {
     advance_to(150000);
     dotr_game_wait_before_present(4);
     CHECK(passes==3);
+    advance_to(0); vbl=UINT32_MAX; dotr_game_clock_start();
+    dotr_game_present_queued();
+    dotr_game_wait_before_present(1);
+    CHECK(passes==5 && vbl==1);
+    dotr_game_wait_before_present(1);
+    CHECK(passes==5);
+    dotr_game_clock_start(); vbl += 3;
+    dotr_game_present_queued();
+    dotr_game_wait_before_present(1);
+    CHECK(passes==5);
+    dotr_game_clock_start();
+    dotr_game_wait_before_present(1);
+    CHECK(passes==6);
     advance_to(0); dotr_game_clock_start();
     unsigned limits[]={520,1040,1560,540,12000};
     for(unsigned i=0;i<5;i++) {

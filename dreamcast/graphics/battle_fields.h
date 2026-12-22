@@ -2,6 +2,14 @@
 #define DOTR_BATTLE_FIELDS_H
 #include "scene_models.h"
 
+/* CPU recording spans for the map, not additional TA memory. Full-visibility
+ * map placements reach 848864 opaque and 231808 ordered bytes independently. */
+enum {
+    DOTR_MAP_OPAQUE_BYTES = 832 * 1024,
+    DOTR_MAP_ORDERED_BYTES = 240 * 1024,
+    DOTR_MAP_CUTOUT_BYTES = 32 * 1024
+};
+
 typedef struct {
     struct dotr_battle_fields_state *state;
     uint32_t serial;

@@ -5,7 +5,7 @@
 static uint8_t *const input=(void *)0x500000;
 static _Alignas(32) uint8_t heap[400000],wave_ram[1024*1024];
 static unsigned top,io_bytes,pending,dma_bytes,cold_reads,live_writes;
-volatile unsigned checks,failures,probe_slot;
+volatile unsigned checks,failures,probe_slot,probe_member;
 #define CHECK(x) do { ++checks; if(!(x)) ++failures; } while(0)
 void *aligned_alloc(size_t align,size_t n) {
     top=(top+31)&~31u;
@@ -13,12 +13,27 @@ void *aligned_alloc(size_t align,size_t n) {
     void *p=heap+top;top+=n;return p;
 }
 void *calloc(size_t n,size_t size){return aligned_alloc(32,n*size);}
-void free(void *p){(void)p;}
-int dotr_disc_open(const char *p){(void)p;return 2;}
+static void *released[2];
+static unsigned releases;
+void free(void *p){
+    if(!p) return;
+    if(releases<2) released[releases]=p;
+    ++releases;
+}
+int dotr_disc_open(const char *p){
+#ifdef DOTR_DC_SHARED_MONSTER_SFX
+    if(probe_slot>=2) CHECK(!strcmp(p,"SFX/MONSTER.SFA"));
+#endif
+    (void)p;
+    return 2;
+}
 int dotr_disc_size(int fd){CHECK(fd==2);return *(uint32_t *)(input+4);}
 void dotr_disc_close(int fd){CHECK(fd==2 && !pending && !dma_bytes);}
 void *dotr_disc_submit(int fd,unsigned off,void *p,unsigned n){
     CHECK(fd==2 && !pending && !dma_bytes && !((uintptr_t)p&31u));
+#ifdef DOTR_DC_SHARED_MONSTER_SFX
+    if(probe_slot>=2) CHECK(!(off%2048) && !(n%2048));
+#endif
     if(off+n>(unsigned)dotr_disc_size(fd)) return NULL;
     memcpy(p,input+off,n);pending=1;io_bytes=n;return &pending;
 }
@@ -46,7 +61,8 @@ int main(void){
     unsigned slot=probe_slot&3u;
     transfer.slot=slot;
     transfer.cold=slot==0;
-    CHECK(dotr_sfx_meta_begin(&transfer.read,slot,0));
+    transfer.bank.member=transfer.bank.group=probe_member;
+    CHECK(dotr_sfx_meta_begin(&transfer.read,slot,probe_member));
     int rc=0;
     for(unsigned t=0;t<2048 && !rc;t++) rc=pump_bank();
     CHECK(rc==1);
@@ -61,6 +77,31 @@ int main(void){
             if(v->address) CHECK(!memcmp(wave_ram+(v->address-0x20000),input+c.offset,c.bytes));
             else CHECK(c.adpcm && !memcmp(c.adpcm,input+c.offset,c.bytes));
         }
+    }
+    if(rc==1 && slot>=2) {
+        const struct long_source_plan *plan=&transfer.source_plan;
+        unsigned side=slot-2;
+        uint32_t gen=0;
+        CHECK(!long_source_install(side,plan,&gen,transfer.waves,transfer.read.bank.samples));
+        for(unsigned i=0;i<plan->count;i++) {
+            const struct long_source_entry *wave=&plan->entry[i];
+            CHECK(!transfer.waves[wave->sample]);
+            struct long_source_lease lease;
+            CHECK(!long_source_pin(side,gen,wave->sample,0,&lease));
+            CHECK(lease.source.adpcm==wave->adpcm);
+            CHECK(long_source_freeze(side)==EBUSY);
+            CHECK(long_source_install(side,&(struct long_source_plan){0},&gen,NULL,0)==EBUSY);
+            CHECK(!releases && !memcmp(lease.source.adpcm,input+transfer.spans[wave->sample].file,
+                                      wave->frames/2));
+            CHECK(!long_source_unpin(&lease));
+            CHECK(!long_source_resume(side,gen));
+        }
+        uint32_t old=gen;
+        CHECK(!long_source_freeze(side));
+        CHECK(!long_source_install(side,&(struct long_source_plan){0},&gen,NULL,0));
+        CHECK(long_source_resume(side,old)==ESTALE);
+        CHECK(releases==plan->count);
+        for(unsigned i=0;i<plan->count;i++) CHECK(released[i]==plan->entry[i].adpcm);
     }
     wave_payload_result();return !!failures;
 }

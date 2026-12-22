@@ -19,9 +19,9 @@ def check(build, elf, cc):
                     build/"src/rules/ta_enchant.o",build/"src/game/shanime.o","-nostdlib","-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
                     "-lc","-lgcc","-o","test.elf"],cwd=out,check=True)
     commands = ["set endian little","target sim","load","break *main","break *card_rules_result",
-                "run","set $r15=0xf0000","continue",
+                "run","set $r15=0x3f0000","continue",
                 "dump binary memory equip.bin &equip_results (char*)&equip_results+683*32",
-                "dump binary memory fusion.bin &fusion_results (char*)&fusion_results+5*16",
+                "dump binary memory fusion.bin &fusion_results (char*)&fusion_results+2097152",
                 "dump binary memory effects.bin &effects (char*)&effects+49*16",
                 "dump binary memory portraits.bin &portrait (char*)&portrait+8*(int)used"]
     with (out/"sim.log").open("w") as log:
@@ -73,11 +73,12 @@ def check(build, elf, cc):
         answers.setdefault(word & 0xfffff,word>>20 & 1023)  # first match wins
     assert 0xfffff not in answers
     fusion = (out/"fusion.bin").read_bytes()
-    for i, key in enumerate([words[j]&0xfffff for j in (0,1,0x33d6,0x67ab)]+[0xfffff]):
-        a, b = key & 1023, key >> 10
+    assert len(fusion) == 2 * 1024**2
+    for i, (value,) in enumerate(struct.iter_unpack("<H", fusion)):
+        a, b = divmod(i, 1024)
         expected = answers.get(max(a,b) | min(a,b)<<10,999)
-        assert struct.unpack_from("<4I",fusion,i*16) == (a,b,expected,expected), i
-    print(f"{out}: 683 equip lists and toon flags, 10 fusion lookups match")
+        assert value == expected, (a,b,value,expected)
+    print(f"{out}: 683 equip lists and toon flags, 1048576 fusion lookups match")
 
 if __name__ == "__main__":
     check(*(Path(a).resolve() for a in sys.argv[1:]))

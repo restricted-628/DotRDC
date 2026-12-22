@@ -22,7 +22,7 @@ static void deck_message_ink(deck_writer_t *w,const dotr_deck_text_t *text,unsig
     unsigned lines=1;
     for(unsigned i=0;i<line.count;++i) lines+=tokens[i]==127;
     unsigned fit=line.width<width ? line.width : width;
-    float sx=(float)fit/line.width, sy=lines*22>256 ? 256.0f/(lines*22) : 1;
+    float sx=(float)(int)fit/(int)line.width, sy=lines*22>256 ? 256.0f/((int)lines*22) : 1;
     int left=w->x+x-(center?(int)fit/2:0);
     unsigned at=0,row=0;
     for(unsigned i=0;i<line.count && !w->status;++i) {
@@ -30,7 +30,7 @@ static void deck_message_ink(deck_writer_t *w,const dotr_deck_text_t *text,unsig
         if(token==127) { ++row; at=0; continue; }
         unsigned advance=token&128 ? 12 : 22;
         unsigned u=(token&127)%10*24*16, v=(token&127)/10*24*16;
-        panel_quad_t q={left+at*sx,w->y+y+row*22*sy,advance*sx,22*sy,
+        panel_quad_t q={left+(int)at*sx,w->y+y+(int)row*22*sy,(int)advance*sx,22*sy,
                          {u,v,u+advance*16,v+22*16},0xffffffff,0xffffffff,0};
         w->status=emit_quad(&w->writer,q,&text->headers[ink],0x1p-12f,0x1p-12f);
         at+=advance;

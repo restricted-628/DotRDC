@@ -97,6 +97,51 @@ int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsi
 }
 void dotr_disc_close(int fd) { fs_close(fd); }
 
+/* The main thread alternates SzFile and direct VRAM transfers from the
+ * same archives. Never lend one seek cursor to two outstanding requests. */
+static struct asset_file {
+    const char *path;
+    int fd, borrowed;
+} archives[] = {
+    {"DATA/MODEL.AFS", -1, 0},
+    {"DATA/MONSTER.AFS", -1, 0},
+    {"DATA/ACTORS.BIN", -1, 0}
+};
+
+int dotr_asset_open(const char *relative) {
+    for(size_t i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
+        struct asset_file *a = &archives[i];
+        if(a->borrowed || strcmp(relative, a->path)) continue;
+        if(a->fd < 0)
+            a->fd = dotr_disc_open(relative);
+        a->borrowed = a->fd >= 0;
+        return a->fd;
+    }
+    return dotr_disc_open(relative);
+}
+
+void dotr_asset_release(int fd, int success) {
+    for(size_t i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
+        struct asset_file *a = &archives[i];
+        if(a->fd != fd) continue;
+        a->borrowed = 0;
+        if(success) return;
+        a->fd = -1;
+        break;
+    }
+    fs_close(fd);
+}
+
+void dotr_asset_shutdown(void) {
+    for(size_t i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
+        struct asset_file *a = &archives[i];
+        if(a->fd >= 0 && !a->borrowed) {
+            fs_close(a->fd);
+            a->fd = -1;
+        }
+    }
+}
+
 int dotr_disc_load_wave(int fd,unsigned file_bytes,unsigned offset,unsigned bytes,unsigned *out) {
     iso9660_file_info_t f,after;
     gdrom_direct_probe_result_t probe;

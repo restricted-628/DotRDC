@@ -1,5 +1,6 @@
 """SH-4 Deck Edit replay, portrait generation and cold close test."""
 from pathlib import Path
+from pvr_sources import overlay_dir
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ if len(sys.argv)>5:
         stream.write(f'.global _slot_data\n_slot_data:\n.incbin "{slot}"\n'
                      f'.incbin "{pictures}",0,55296\n')
     options.append("-DSLOT_DATA")
-overlay = sdk / "addons/libkosoverlay"
+overlay = overlay_dir(sdk)
 subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-fdata-sections", "-ffunction-sections", "-fno-strict-aliasing",
                 "-Wall", "-Wextra", "-Werror", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",

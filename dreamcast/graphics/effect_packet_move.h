@@ -13,7 +13,10 @@
 static inline void dotr_packet_move(void *to,const void *from,size_t bytes) {
     if(to==from || !bytes) return;
 #ifdef __sh__
-    if(!(((uintptr_t)to|(uintptr_t)from|bytes)&31u)) {
+    /* Keep short packet shifts local. At 256 bytes SH4ZAM's memmove
+     * switches to a whole-span line loop; the game link binds memmove
+     * to that provider, including for unaligned spans. */
+    if(bytes < 256 && !(((uintptr_t)to|(uintptr_t)from|bytes)&31u)) {
         uint8_t *dst=to;
         const uint8_t *src=from;
         if((uintptr_t)to<(uintptr_t)from) {

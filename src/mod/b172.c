@@ -962,7 +962,7 @@ static s32 func_01E020F0_b172(Afx_b172_01E020F0 *arg0, s32 ot MW_ALIGN(8), s32 n
         pkt.v[2].xyz.y = xy[0].y;
         pkt.v[3].xyz.y = xy[1].y;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&pkt, (u32)((u32)(depth[0] + depth[1]) / 2.0f));
+        dotr_b_mesh_emit(&pkt, (u32)((depth[0] + depth[1]) / 2.0f));
 #else
         func_002075F0(&pkt, ot, (u32)((u32)(depth[0] + depth[1]) / 2.0f));
 #endif

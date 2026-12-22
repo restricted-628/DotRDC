@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?set the selected KOS SDK}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 cc=$(command -v "${1:-sh-elf-gcc}")
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/c523-XXXXXX)
@@ -9,7 +11,7 @@ python3 -B -c 'from pathlib import Path;import sys;sys.path.insert(0,"dreamcast"
 set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -fno-strict-aliasing -ffunction-sections -fdata-sections -ffp-contract=off \
   -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$out" \
   -DDOTR_DREAMCAST_PRACTICE_C523 -DNDEBUG -D_arch_dreamcast -I"$KOS_BASE/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
-  -I"$KOS_BASE/addons/include" -I"$KOS_BASE/addons/libkosoverlay" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
+  -I"$KOS_BASE/addons/include" -I"$ovl" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
 pvr="$KOS_BASE/kernel/arch/dreamcast/hardware/pvr"
 for src in dreamcast/tests/c523_packets.c dreamcast/graphics/practice_flame.c dreamcast/graphics/practice_c557.c \
     dreamcast/graphics/practice_c603.c src/effect_lib/lk.c "$pvr/pvr_prim.c" "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c"; do

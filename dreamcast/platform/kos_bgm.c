@@ -12,7 +12,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "dreamcast/bgm.h"
+#include "dreamcast/sound_state.h"
 #include "bgm_member.h"
+#ifdef DOTR_DC_FIXED_ADX_24000_500
+#include "bgm_fixed_setup.inc"
+#endif
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 #ifndef DOTR_DC_BGM_CHECKED_RESTART
 #error The borrowed BGM producer requires checked ordinary restart
@@ -55,7 +59,6 @@ static struct {
     struct dotr_adx_input input;
     uint32_t generation;
     bool in_flight;
-    uint8_t window[4096];
 } borrowed;
 
 struct dotr_media_stack dotr_bgm_media_stack(void) {
@@ -178,8 +181,9 @@ static int apply_volume(int raw) {
 static void fail_cue(int *w, int track, int error);
 
 void dotr_bgm_vblank(int *w) {
-    if(!w || !(w[0]&1) || !(w[1]&2) || music.status.error || music.stop_pending) return;
-    w[0x7b]=music.status.raw_gain;
+    dotr_cue_state_t *state=dotr_cue_state(w);
+    if(!w || !(state->flags&1) || !(state->services&2) || music.status.error || music.stop_pending) return;
+    state->gain=music.status.raw_gain;
     if(music.suspended) return;
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
     const int prior_gain=music.status.source_gain;
@@ -210,22 +214,23 @@ void dotr_bgm_vblank(int *w) {
     if(volume<0) {
         const int error=errno;
         (void)dotr_bgm_stop();
-        fail_cue(w,w[0x77],error);
+        fail_cue(w,state->current,error);
         return;
     }
     if(!raw || (raw==32767 && music.step>0)) music.step=0;
     if(!raw && dotr_bgm_stop()<0) return;
-    w[0x7b]=music.status.raw_gain=raw;
+    state->gain=music.status.raw_gain=raw;
     if(!raw) {
-        w[0]&=~0x300; w[0x895]=-1;
+        state->flags&=~0x300; state->playing_id=-1;
+#if defined(DOTR_DC_ADX_BGM) && !defined(DOTR_NATIVE_SOUND_STATE)
         w[6]=w[0x70]=w[0x71]=w[0x75]=w[0x76]=0;
+#endif
     }
 }
 
 /* One reader, synchronous and bounded. Cache the disc bytes, not a
  * decoded loop: the ADX reader must carry both predictor histories. */
-static ptrdiff_t read_archive(void *ctx,uint64_t pos,void *dst,size_t count) {
-    (void)ctx;
+static ptrdiff_t archive_window(uint64_t pos,const uint8_t **view) {
     if(pos>=music.bytes) return 0;
     if(!music.valid || pos<music.base || pos-music.base>=music.valid) {
         unsigned base=(unsigned)pos & ~(CACHE-1u), n=music.bytes-base;
@@ -240,17 +245,38 @@ static ptrdiff_t read_archive(void *ctx,uint64_t pos,void *dst,size_t count) {
         }
         music.base=base; music.valid=n;
     }
-    unsigned offset=(unsigned)pos-music.base, n=music.valid-offset;
-    if(n>count) n=count;
-    memcpy(dst,music.cache+offset,n);
+    unsigned offset=(unsigned)pos-music.base;
+    *view=music.cache+offset;
+    return music.valid-offset;
+}
+static ptrdiff_t read_archive(void *ctx,uint64_t pos,void *dst,size_t count) {
+    (void)ctx;
+    const uint8_t *view;
+    ptrdiff_t n=archive_window(pos,&view);
+    if(n<=0) return n;
+    if((size_t)n>count) n=count;
+    memcpy(dst,view,n);
     return n;
 }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+/* libACX has validated the member. Only the owner can replace the cache,
+ * between completed jobs. Never expose padding or the next member to ADX. */
+static struct kosdec_adx_input_result member_window(void *ctx,uint32_t off,const uint8_t **view) {
+    const struct kosdec_acx_member *m=ctx;
+    if(off>=m->bytes) return (struct kosdec_adx_input_result){KOSDEC_ADX_INPUT_END,0};
+    ptrdiff_t n=archive_window((uint64_t)m->offset+off,view);
+    if(n<=0) return (struct kosdec_adx_input_result){KOSDEC_ADX_INPUT_ERROR,0};
+    if((size_t)n>m->bytes-off) n=m->bytes-off;
+    return (struct kosdec_adx_input_result){KOSDEC_ADX_INPUT_DATA,n};
+}
+#else
 static struct kosdec_adx_input_result read_member(void *ctx,uint32_t off,uint8_t *dst,size_t n) {
     size_t got=0;
     enum kosdec_acx_status s=kosdec_acx_read(ctx,off,dst,n,&got);
     return (struct kosdec_adx_input_result){s==KOSDEC_ACX_OK ? KOSDEC_ADX_INPUT_DATA :
             s==KOSDEC_ACX_EOF ? KOSDEC_ADX_INPUT_END : KOSDEC_ADX_INPUT_ERROR,got};
 }
+#endif
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
 static uint64_t music_clock_us(void *context) {
     (void)context;
@@ -335,7 +361,7 @@ static int prepare(int id) {
                        &borrowed.generation)<0)
         goto close_fd;
     if(dotr_adx_input_init(&borrowed.input,borrowed.generation,music.member.bytes,
-                           borrowed.window,sizeof borrowed.window,read_member,&music.member)<0)
+                           member_window,&music.member)<0)
         goto close_fd;
     kosdec_adx_stream_init(&music.stream,dotr_adx_input_read,&borrowed.input,
                            music.member.bytes,info.loop.present);
@@ -399,15 +425,16 @@ close_fd: {
     }
 }
 static void fail_cue(int *w, int track, int error) {
+    dotr_cue_state_t *state=dotr_cue_state(w);
     remember_error(error);
     fprintf(stderr,"DotR: BGM cue %d failed (%d)\n",track,music.status.error);
     /* Resolve the game's loading request even if the device still needs
      * retirement. dotr_bgm_stop retains that ownership on failure. */
-    w[0]&=~0x2000;
-    w[0x79]=w[0x7f]=0;
+    state->flags&=~0x2000;
+    state->phase=state->action=0;
     if(!music.bound) {
-        w[0]&=~0x300;
-        w[0x895]=-1;
+        state->flags&=~0x300;
+        state->playing_id=-1;
     }
 }
 
@@ -436,7 +463,8 @@ static int poll_checked_player(void) {
  * Give a running stream a refill opportunity there, but never run the
  * sequencer twice, release a held START, or poll over the worker. */
 void dotr_bgm_refill_due(int *w) {
-    if(!w || !(w[0]&1) || !(w[1]&2) || !music.bound || !music.status.playing ||
+    dotr_cue_state_t *state=dotr_cue_state(w);
+    if(!w || !(state->flags&1) || !(state->services&2) || !music.bound || !music.status.playing ||
        music.stop_pending || music.status.error || music.suspended ||
        (uint32_t)timer_ms_gettime64()-last_output_ms < 50u)
         return;
@@ -460,14 +488,15 @@ void dotr_bgm_refill_due(int *w) {
     music.checked_faulted=true;
     remember_error(error);
     (void)dotr_bgm_stop();
-    fail_cue(w,w[0x77],error);
+    fail_cue(w,state->current,error);
 }
 #endif
 
 void dotr_bgm_watch(int *w) {
-    if(!w || !(w[1]&2) || !(w[0]&1)) return;
+    dotr_cue_state_t *state=dotr_cue_state(w);
+    if(!w || !(state->services&2) || !(state->flags&1)) return;
     if(music.stop_pending) {
-        if(w[0]&0x2000) fail_cue(w,w[0x892],music.status.error);
+        if(state->flags&0x2000) fail_cue(w,state->next,music.status.error);
         return;
     }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
@@ -475,15 +504,15 @@ void dotr_bgm_watch(int *w) {
     if(worker<0)
         goto error;
     if(worker>0) {
-        if((w[0]&0x2000) && !music.status.playing &&
+        if((state->flags&0x2000) && !music.status.playing &&
            timer_ms_gettime64()>=music.cue_deadline) {
             /* Keep the borrowed state parked until the producer retires. */
-            fail_cue(w,w[0x77],ETIMEDOUT);
+            fail_cue(w,state->current,ETIMEDOUT);
         }
         return;
     }
 #endif
-    if(music.status.error && w[0x79]!=100) {
+    if(music.status.error && state->phase!=100) {
         if(music.bound)
             (void)dotr_bgm_stop();
         return;
@@ -497,24 +526,24 @@ void dotr_bgm_watch(int *w) {
      * serviced the output many times without dispatching the title. */
     const bool steady=music.requested && !music.suspended && !music.step &&
         music.target==music.status.source_gain && music.status.output_volume>=0 &&
-        !w[0x79] && !w[0x7f] && !(w[0]&0x2000);
+        !state->phase && !state->action && !(state->flags&0x2000);
     if(serviced && (!steady || (uint32_t)timer_ms_gettime64()-last_full_ms >= 40u) &&
        poll_checked_player()<0) goto error;
 #endif
     dotr_bgm_vblank(w);
-    if(music.stop_pending || (music.status.error && w[0x79]!=100))
+    if(music.stop_pending || (music.status.error && state->phase!=100))
         return;
-    if(w[0x79]==100 && !music.status.playing) {
-        const int track=w[0x892];
+    if(state->phase==100 && !music.status.playing) {
+        const int track=state->next;
         music.status.error=0;
         if(music.bound && dotr_bgm_stop()<0) {
             fail_cue(w,track,errno);
             return;
         }
-        w[0x77]=track;
+        state->current=track;
         if(track==0x23a7) {
-            w[0]&=~0x2300;
-            w[0x79]=w[0x7f]=0;
+            state->flags&=~0x2300;
+            state->phase=state->action=0;
             return;
         }
         if(prepare(track)<0) {
@@ -525,12 +554,12 @@ void dotr_bgm_watch(int *w) {
         serviced=false; /* The new held stream still needs its own first poll. */
 #endif
         music.cue_deadline=timer_ms_gettime64()+5000;
-        w[0x79]=2;
+        state->phase=2;
     }
     if(!music.bound || music.status.stopped) return;
-    if((w[0x7f]&2) && !music.requested) {
-        if(w[0x79]==0) {
-            w[0x79]=2;
+    if((state->action&2) && !music.requested) {
+        if(state->phase==0) {
+            state->phase=2;
             music.cue_deadline=timer_ms_gettime64()+5000;
         }
         music.status.output_volume=-1; /* stage actual START config */
@@ -565,7 +594,7 @@ void dotr_bgm_watch(int *w) {
 #endif
     music.status.ready=i.ready_start;
     int playing=i.state==KOSDEC_ADX_PLAYER_PLAYING || i.state==KOSDEC_ADX_PLAYER_SOURCE_END;
-    if(playing && !music.status.playing) w[0x7b]=music.status.raw_gain=32767;
+    if(playing && !music.status.playing) state->gain=music.status.raw_gain=32767;
     music.status.playing=playing;
     music.status.rate=i.sample_rate; music.status.channels=i.channels;
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
@@ -582,10 +611,10 @@ void dotr_bgm_watch(int *w) {
         errno=ETIMEDOUT;
         goto error;
     }
-    if(music.status.playing && w[0x79]!=100) {
-        w[0]=(w[0]|0x100)&~0x2000; w[0x895]=w[0x77]; w[0x7f]=0; w[0x79]=0;
+    if(music.status.playing && state->phase!=100) {
+        state->flags=(state->flags|0x100)&~0x2000; state->playing_id=state->current; state->action=0; state->phase=0;
     } else if(i.ready_start && !music.requested) {
-        w[0]&=~0x2000; w[0x7f]=4; w[0x79]=0;
+        state->flags&=~0x2000; state->action=4; state->phase=0;
     }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     if(schedule_bgm_worker()<0)
@@ -599,7 +628,7 @@ error:
     const int error=errno;
     remember_error(error);
     (void)dotr_bgm_stop();
-    fail_cue(w,w[0x77],error);
+    fail_cue(w,state->current,error);
 }
 int dotr_bgm_stop(void) {
     if(!music.bound) return 0;

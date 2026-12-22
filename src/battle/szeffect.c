@@ -17,6 +17,7 @@ extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
 #endif
 #ifdef DOTR_DCO_STOCK_PILOT
 #include "dreamcast/campaign_effect_draw.h"
+#include "dreamcast/campaign_clock.h"
 #include "stock_scheduler.h"
 #ifdef DOTR_DCO_SHARED_WINDOW
 #include "shared_effect_window.h"
@@ -26,7 +27,14 @@ extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
 /* Battle/campaign scratch is shared; common and monster slots are distinct.
  * Cache blocks retain the original file read size and queue lifecycle. */
 _Alignas(32) u8 dotr_campaign_work[0x10000];
+#ifdef DOTR_DCO_SHARED_WINDOW
+#include "dreamcast/effect_dco_call.h"
+_Alignas(32) u8 dotr_slot_work[DOTR_FIXED_EFFECT_SLOTS * DOTR_EFFECT_DCO_WORK_BYTES];
+_Static_assert(sizeof dotr_slot_work >= 2 * 0x100f0 + 0x3fe8 * sizeof(s32),
+               "VMU records and GAME_DATA_COPY_ADDR must fit together");
+#else
 _Alignas(32) u8 dotr_slot_work[24 * 0x8000];
+#endif
 #ifndef DOTR_DCO_STOCK_PILOT
 static _Alignas(32) u8 module_blocks[32][0x8000];
 #endif
@@ -45,7 +53,13 @@ static void *queue_sectl(unsigned card, unsigned slot) {
 
 #endif
 static void *work_for_slot(s32 group,s32 slot) {
+#ifdef DOTR_DCO_SHARED_WINDOW
+    if (group == 1) return dotr_campaign_work;
+    if ((u32)slot >= DOTR_FIXED_EFFECT_SLOTS) return NULL;
+    return dotr_slot_work + slot * DOTR_EFFECT_DCO_WORK_BYTES;
+#else
     return group==1 ? dotr_campaign_work : dotr_slot_work+(u32)slot*0x8000;
+#endif
 }
 _Alignas(16) DotrEffectState dotrEffectState;
 #ifndef DOTR_DCO_STOCK_PILOT
@@ -699,15 +713,43 @@ static unsigned capture_selector(const Entry_001F40D0 *entry) {
 }
 
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
-unsigned dotr_battle_pool_needed(void) {
+unsigned dotr_battle_packet_needs(int *large) {
     EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
     const Entry_001F40D0 *entry = SLOTS_AS(Entry_001F40D0);
+    if (large) *large = 0;
     for (unsigned i = 0; i < 24; ++i) {
         if (entry[i].kind != 1 || entry[i].source > 1) continue;
         const unsigned mask = dotr_battle_pool_mask(capture_selector(&entry[i]));
-        if (mask) return mask; /* Only one pool owner passes preflight. */
+        if (mask) {
+            if (large) *large = 1;
+            return mask; /* Only one pool owner passes preflight. */
+        }
+        /* Some C effects borrow opaque packet space without pool media.
+         * Keep looking for a pool owner even after finding one of these. */
+        if (!large || entry[i].source != 0) continue;
+        switch (entry[i].target) {
+            case 20: case 34:
+#if defined(DOTR_DREAMCAST_PRACTICE_C612) || defined(DOTR_DREAMCAST_PRACTICE_C500)
+            case 612: case 500:
+#ifdef DOTR_DREAMCAST_PRACTICE_C523
+            case 523:
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_HOMING
+            case 509: case 547:
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+            case 518: case 533:
+#endif
+#endif
+                *large = 1;
+                break;
+        }
     }
     return 0;
+}
+
+unsigned dotr_battle_pool_needed(void) {
+    return dotr_battle_packet_needs(NULL);
 }
 #endif
 
@@ -967,6 +1009,8 @@ void SzEffect_Draw(s32 group) {
         SzEffect_SetTarget(entry->model);
         SzEffect_SetFrom(entry->motion);
         int32_t play_result;
+        if (capture && route == CAPTURE_CAMPAIGN && (card == 400 || card == 401))
+            flags = dotr_opening_draw_code(flags, dotr_campaign_visual_ticks);
         int status = dotr_pilot_invoke(i, flags, &play_result);
         if (capture) {
             if (record)
@@ -1254,7 +1298,7 @@ s32 SzEffect_EntryCallback(s32 kind, s32 card, s32 mode, s32 from, s32 target, s
 #else
         int status = dotr_pilot_begin(index, card, work_for_slot(kind,index));
 #endif
-        if (status == -EBUSY || status == -EAGAIN) return -1;
+        if (status == -EBUSY || status == -EAGAIN || status == -ENOMEM) return -1;
         if (status) dotr_pilot_fault(kind, card, status);
         SzEffect_SetTarget(from);
         SzEffect_SetFrom(target);
@@ -1500,10 +1544,10 @@ s32 SzEffect_Sleep(s32 slot, s32 on) {
     Entry_001F4F10 *entry;
     s32 state;
 
-    entry = (Entry_001F4F10 *)(MODULES_AS(u8) + slot * 0x18 + 0x100);
     if ((slot < 0) || (slot >= 0x18)) {
         return 0;
     }
+    entry = (Entry_001F4F10 *)(MODULES_AS(u8) + slot * 0x18 + 0x100);
     state = entry->state;
     if (state == 0) {
         return 0;
@@ -1623,11 +1667,11 @@ s32 SzEffect_IsUse(s32 slot) {
     s32 state;
     s32 result;
 
-    entry = &STATE_AS(State_001F51D0).entries[slot];
-    result = 0;
     if ((slot < 0) || (slot >= 0x18)) {
         return 0;
     }
+    entry = &STATE_AS(State_001F51D0).entries[slot];
+    result = 0;
     state = entry->flags & 7;
     if (state == 1) {
         result |= 1;
@@ -1693,15 +1737,10 @@ EE_STATE_DECL(extern Data_001F52D0 effectState_2;) /* original: gSzEffect_el */
 
 /* Effect slot `slot`'s status word, or -1. */
 s32 SzEffect_GetStatus(s32 slot) {
-    Entry_001F52D0 *entry = &STATE_AS(Data_001F52D0).entries[slot];
-    s32 ret;
-
     if ((slot < 0) || (slot >= 0x18)) {
-        ret = -1;
-    } else {
-        ret = entry->unk10;
+        return -1;
     }
-    return ret;
+    return STATE_AS(Data_001F52D0).entries[slot].unk10;
 }
 
 typedef struct Bits_001F5320 {
@@ -1711,11 +1750,12 @@ typedef struct Bits_001F5320 {
 
 /* How many frames effect slot `slot` has run, or -1. */
 s32 SzEffect_GetCount(s32 slot) {
-    Entry_001F52D0 *entry = &STATE_AS(Data_001F52D0).entries[slot];
+    Entry_001F52D0 *entry;
 
     if ((slot < 0) || (slot >= 0x18)) {
         return -1;
     }
+    entry = &STATE_AS(Data_001F52D0).entries[slot];
     return ((Bits_001F5320 *)entry)->value;
 }
 
@@ -2685,7 +2725,7 @@ s32 SzEffect_GetPlayMotion(s32 flag) {
     return SzDuel_GetPlayMotion(attackerSide, attackerUnit, defenderSide, defenderUnit, x, y, flag);
 }
 
-#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST)
 #include "dreamcast/model_shot.h"
 #include <errno.h>
 
@@ -2767,7 +2807,7 @@ s32 SzEffect_ModelShotTextureWithFunc2(s32 id, s32 arg1, s32 arg2, s32 arg3, s32
     if (id < 0) {
         return 0;
     }
-#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST)
     return record_model_shot(id, arg1, arg2, arg3, arg4, arg5);
 #else
     SzModel_ShotTextureWithFunc(id, arg1, arg2, arg3, arg4, arg5);

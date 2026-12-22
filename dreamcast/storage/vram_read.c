@@ -1,4 +1,7 @@
 #include "vram_read.h"
+#ifdef DOTR_DATA_AFS
+#include "dreamcast/file_disc.h"
+#endif
 
 #include <dc/fs_iso9660.h>
 #include <dc/pvr/pvr_regs.h>
@@ -45,7 +48,11 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path,
     if(read->request)
         return -EBUSY;
 
+#ifdef DOTR_DATA_AFS
+    file_t fd = dotr_asset_open(path + 4);
+#else
     file_t fd = fs_open(path, O_RDONLY);
+#endif
     if(fd == FILEHND_INVALID)
         return errno ? -errno : -EIO;
     int error = file_extent(fd, file_bytes);
@@ -53,7 +60,7 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path,
     if(!error && fs_iso9660_get_backend() != FS_ISO9660_BACKEND_DIRECT)
         error = -ENOTSUP;
 
-    if(!error && offset) {
+    if(!error) {
         off_t pos = fs_seek(fd, (off_t)offset, SEEK_SET);
         if(pos != (off_t)offset)
             error = pos < 0 && errno ? -errno : -EIO;
@@ -71,7 +78,11 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path,
         error = errno ? -errno : -EIO;
     }
 
+#ifdef DOTR_DATA_AFS
+    dotr_asset_release(fd, 0);
+#else
     fs_close(fd);
+#endif
     return error;
 }
 
@@ -100,7 +111,11 @@ int dotr_vram_read_poll(dotr_vram_read_t *read, dotr_vram_verify_t verify) {
             error = file_extent(read->fd, read->file_bytes);
     }
 
+#ifdef DOTR_DATA_AFS
+    dotr_asset_release(read->fd, !error);
+#else
     fs_close(read->fd);
+#endif
     *read = (dotr_vram_read_t){0};
     return error == -EAGAIN || error == -EINPROGRESS ? -EBUSY : error;
 }

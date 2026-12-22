@@ -484,13 +484,13 @@ static s32 func_01E00A30_b089(Scene_b089_01E00A30 *g, Obj_b089_01E00A30 *o) {
             g->pos[o->slot].x += g->vel[o->slot].x;
             g->pos[o->slot].y += g->vel[o->slot].y;
             g->pos[o->slot].z += g->vel[o->slot].z;
-            if (g->scale[o->slot].x < 0.3) {
+            if (g->scale[o->slot].x < DOTR_REAL(0.3)) {
                 g->scale[o->slot].x += 0.02f;
             }
-            if (g->scale[o->slot].y < 0.3) {
+            if (g->scale[o->slot].y < DOTR_REAL(0.3)) {
                 g->scale[o->slot].y += 0.02f;
             }
-            if (g->scale[o->slot].z < 0.3) {
+            if (g->scale[o->slot].z < DOTR_REAL(0.3)) {
                 g->scale[o->slot].z += 0.02f;
             }
             g->flag[o->slot] = 1;
@@ -1038,7 +1038,7 @@ static s32 func_01E020E0_b089(Game_b089_01E020E0 *g, Obj_b089_01E020E0 *o) {
     g->w2630 = 0;
     g->h = 20.0f;
     if (o->mode == 2) {
-        if (g->level < 1.0) {
+        if (g->level < DOTR_REAL(1.0)) {
             g->level += 0.05f;
         } else {
             o->mode = 3;
@@ -1102,7 +1102,7 @@ static s32 func_01E022C0_b089(Ctx_b089_01E022C0 *g, Fx_b089_01E022C0 *o) {
         }
         g->lt.f20 = 0.0f;
         g->lt.f24 = 30.0f;
-        if (g->lt.level < 1.0) {
+        if (g->lt.level < DOTR_REAL(1.0)) {
             g->lt.level += 0.2f;
         }
     } else {
@@ -1112,7 +1112,11 @@ static s32 func_01E022C0_b089(Ctx_b089_01E022C0 *g, Fx_b089_01E022C0 *o) {
         if (g->lt.c[1] > 9.0f) {
             g->lt.c[1] -= 3.0f;
         }
+#ifdef DOTR_DREAMCAST
+        if (g->lt.level >= 0.1f) {
+#else
         if (g->lt.level > 0.1) {
+#endif
             g->lt.level -= 0.1f;
         }
     }

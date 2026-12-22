@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from verify_disc_layout import DataTrack, SECTOR, verify
+from verify_disc_layout import DataTrack, SECTOR, verify, cd_r_budget
 
 
 def reject(iso, manifest, phrase, options=()):
@@ -22,6 +22,13 @@ def reject(iso, manifest, phrase, options=()):
 
 
 def main():
+    assert cd_r_budget(11702, 348148, 359850)["free_sectors"] == 0
+    for capacity in (359849, 0, -1):
+        try:
+            cd_r_budget(11702, 348148, capacity)
+        except ValueError:
+            continue
+        raise AssertionError("accepted an invalid CD-R sector budget")
     assert shutil.which("hdiutil")
     files = {
         "1ST_READ.BIN": b"layout input only",

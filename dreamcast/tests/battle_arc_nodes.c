@@ -58,15 +58,15 @@ void pvr_poly_compile(pvr_poly_hdr_t *h,const pvr_poly_cxt_t *c) {
 static unsigned filter,black,alpha_mode,expected;
 void SzEffect_SetBlackOutForBattle(int v) { black=v; }
 void SzEffect_SetModelFilter2(int id,int v) { filter=filter*31+id+v; }
-float func_001A6970(float v) { return __builtin_fabsf(v); }
-float func_001A6C60(float v) { return __builtin_sqrtf(v); }
+float dotr_fabsf(float v) { return __builtin_fabsf(v); }
+float dotr_sqrtf(float v) { return __builtin_sqrtf(v); }
 void RhGeom_NormalizeVector(float *v) {
-    float n=func_001A6C60(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+    float n=dotr_sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
     if(n>0) for(int j=0;j<3;++j) v[j]/=n;
 }
 float RhMath_Sin(float a) { return __builtin_sinf(a); }
 float RhMath_Cos(float a) { return __builtin_cosf(a); }
-unsigned func_001A23B0(float v) { return (unsigned)v; }
+int dotr_f2u_sat(float v) { return (unsigned)v; }
 static unsigned seed;
 static float origin[4];
 static float camera[4][4]={{128,0,0,0},{0,128,0,0},{0,128,0,0},{262144,262144,1280,128}};
@@ -106,7 +106,7 @@ static int area(const uint16_t *p) {
 float func_001A6898(float v) { return RhMath_Cos(v); }
 float func_001A6A88(float v) { return RhMath_Sin(v); }
 float func_001A6C18(float a,float b) { return atan2f(a,b); }
-int func_001A22C0(float v) { return (int)v; }
+int dotr_f2i_sat(float v) { return (int)v; }
 int SzEffect_GetModelRot2(int unit,void *p) { return SzEffect_GetModelPos2(unit,p); }
 void SzEffect_SetPointLightForMonster(int value) { filter=filter*31+value; }
 int SzText_LoadRequest(int category,int id) { return category*100+id; }

@@ -36,16 +36,44 @@ static float tick_float(uint32_t tick)
     return (float)(int)((tick >> 1) | (tick & 1)) * 2.0f;
 }
 
-static motion_key_t load_key(const dotr_model_motion_track_t *track, uint32_t index)
+/* Packed tracks have at least three keys. Locate the interval and decode
+ * its two endpoints together: the row stride and axis minima are shared. */
+static bool packed_keys(const dotr_model_motion_track_t *track, motion_time_t time,
+                        motion_key_t *left, motion_key_t *right)
 {
-    const unsigned char *keys = track->keys;
-    motion_key_t key;
-    if(track->count & DOTR_ROTATION_PACKED) {
-        key.tick = dotr_rotation_key(keys, track->count, index, key.value.angle);
-        return key;
+    const unsigned tag = track->count;
+    const unsigned count = (uint16_t)tag;
+    const unsigned stride = dotr_rotation_stride(tag);
+    const uint16_t *rows = track->keys;
+    /* Packed ticks fit exactly in binary32. A larger pulse still sorts last. */
+    const float target = time.pulse ? tick_float(time.tick) : time.time;
+    unsigned low = 0, high = count;
+    while (low < high) {
+        const unsigned mid = (low + high) / 2;
+        if ((float)rows[mid * stride] <= target)
+            low = mid + 1;
+        else
+            high = mid;
     }
-    __builtin_memcpy(&key, keys + index * sizeof(key), sizeof(key));
-    return key;
+
+    const unsigned index = low ? low - 1 : 0;
+    const uint16_t *row = rows + index * stride;
+    left->tick = row[0];
+    const bool single = index + 1 == count || (time.pulse && left->tick == time.tick);
+    if (!single)
+        right->tick = row[stride];
+    ++row;
+    int base[3];
+    __builtin_memcpy(base, rows + dotr_rotation_base_offset(count, stride), sizeof(base));
+    for (unsigned a = 0; a < 3; ++a) {
+        const bool varying = tag & (1u << (16 + a));
+        left->value.angle[a] = base[a] + (varying ? *row : 0);
+        if (!single)
+            right->value.angle[a] = base[a] + (varying ? row[stride] : 0);
+        if (varying)
+            ++row;
+    }
+    return single;
 }
 
 static uint32_t left_key(const dotr_model_motion_track_t *track, motion_time_t time,
@@ -56,10 +84,7 @@ static uint32_t left_key(const dotr_model_motion_track_t *track, motion_time_t t
         const uint32_t mid = low + (high - low) / 2;
         const unsigned char *keys = track->keys;
         uint32_t tick;
-        if(track->count & DOTR_ROTATION_PACKED)
-            tick = dotr_rotation_tick(keys, track->count, mid);
-        else
-            __builtin_memcpy(&tick, keys + mid * sizeof(motion_key_t), sizeof(tick));
+        __builtin_memcpy(&tick, keys + mid * sizeof(motion_key_t), sizeof(tick));
         const bool passed = time.pulse ? tick <= time.tick : tick_float(tick) <= time.time;
         if (passed)
             low = mid + 1;
@@ -72,16 +97,19 @@ static uint32_t left_key(const dotr_model_motion_track_t *track, motion_time_t t
 static bool single_key(const dotr_model_motion_track_t *track, motion_time_t time,
                        motion_key_t *left, motion_key_t *right)
 {
+    if (track->count & DOTR_ROTATION_PACKED)
+        return packed_keys(track, time, left, right);
+
     /* The retail float and pulse functions both read key zero for a
      * channel with fewer than three keys, even for a two-key channel. */
-    const uint32_t count = track->count & DOTR_ROTATION_PACKED ?
-                           (uint16_t)track->count : track->count;
+    const uint32_t count = track->count;
+    const unsigned char *keys = track->keys;
     const uint32_t index = count < 3 ? 0 : left_key(track, time, count);
-    *left = load_key(track, index);
+    __builtin_memcpy(left, keys + index * sizeof(*left), sizeof(*left));
     if (count < 3 || index + 1 == count ||
         (time.pulse && left->tick == time.tick))
         return true;
-    *right = load_key(track, index + 1);
+    __builtin_memcpy(right, keys + (index + 1) * sizeof(*right), sizeof(*right));
     return false;
 }
 

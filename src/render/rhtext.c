@@ -2,7 +2,7 @@
 
 #include "common.h"
 
-#ifdef DOTR_DREAMCAST
+#if defined(DOTR_DREAMCAST) && defined(DOTR_TEST_TEXTURE_REFERENCE)
 /* Scratch for the legacy packet representation, not a GPU address. Word
  * zero is the moving cursor; the GIF tag must remain quadword aligned. */
 _Alignas(16) u8 D_0032A5E0[0x20];
@@ -24,6 +24,7 @@ void RhText_BindAddress(s32 address) {
     }
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXTURE_REFERENCE)
 /* Adds a texture-cache flush to the packet. */
 s32 RhText_SetTextureFlush(s32 cursor) {
     sceVif1PkInit((void *)D_0032A5E0, cursor);
@@ -39,3 +40,4 @@ s32 RhText_SetTextureFlush(s32 cursor) {
     sceVif1PkCloseDirectHLCode(D_0032A5E0);
     return sceVif1PkTerminate(D_0032A5E0);
 }
+#endif

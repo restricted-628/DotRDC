@@ -7,7 +7,7 @@ out=$(mktemp -d build/dreamcast/card-node-XXXXXX)
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
-for src in src/duel/szduel_cards.c src/duel/szduel_act.c src/render/ex3d_clip.c src/render/rhgeom.c src/sdk/lgcc.c; do
+for src in src/duel/szduel_cards.c src/duel/szduel_act.c src/render/ex3d_clip.c src/render/rhgeom.c src/sdk/dreamcast/numeric.c; do
     "$cc" "$@" -I"$out" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 "$cc" "$@" -c dreamcast/tests/card_node.c -o "$out/check.o"

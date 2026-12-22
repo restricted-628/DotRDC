@@ -4,25 +4,25 @@
 /* The game thread is the sole producer and consumer. Keep the active and
  * queue markers in the shared sound work area for movie/exit barriers.
  * Pending entries are numbers, never filenames or transfer addresses. */
-struct dotr_group_request {
-    unsigned slot;
-    int group;
-    unsigned member;
-};
-
-struct dotr_group_queue {
-    u8 write, read;
-    struct dotr_group_request entries[8];
-};
-
-_Static_assert(sizeof(struct dotr_group_queue) <= 4 + 8 * 32, "sound queue workspace");
+#include "dreamcast/sound_state.h"
+#ifdef DOTR_NATIVE_SOUND_STATE
+#define BANK_ACTIVE (dotr_sound_state(g_SDValue)->bank_active)
+#define BANK_SLOT (dotr_sound_state(g_SDValue)->bank_slot)
+#else
+#define BANK_ACTIVE g_SDValue[0x82c]
+#define BANK_SLOT g_SDValue[0x82d]
+#endif
 
 static inline struct dotr_group_queue *group_queue(void) {
+#ifdef DOTR_NATIVE_SOUND_STATE
+    return &dotr_sound_state(g_SDValue)->banks;
+#else
     return (struct dotr_group_queue *)((u8 *)g_SDValue + 0x20c4);
+#endif
 }
 
 static inline int sound_groups_pending(void) {
-    return g_SDValue && (g_SDValue[0x82c] || group_queue()->read != group_queue()->write);
+    return g_SDValue && (BANK_ACTIVE || group_queue()->read != group_queue()->write);
 }
 
 int dotr_sfx_queue_group(unsigned slot, int group, unsigned member);

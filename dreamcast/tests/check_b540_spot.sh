@@ -14,7 +14,7 @@ set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-s
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
 for src in dreamcast/tests/b540_spot_native.c dreamcast/graphics/battle_spot.c src/render/ex3d.c \
-           src/render/rhgeom.c src/render/rhmath.c src/sdk/lgcc.c src/sdk/dreamcast/vu0_vectors.c; do
+           src/render/rhgeom.c src/render/rhmath.c src/sdk/dreamcast/numeric.c src/sdk/dreamcast/vu0_vectors.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -c dreamcast/tests/b540_spot_member.c -o "$out/original.o"

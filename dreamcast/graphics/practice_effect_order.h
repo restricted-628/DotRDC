@@ -69,17 +69,28 @@ static inline void dotr_effect_order(const uint16_t *keys, unsigned count, uint1
 #if defined(__sh__) || __has_include(<sh4zam/shz_mem.h>)
 /* Keep a single copy of each inner loop. At -Os duplicating these sites
  * makes GCC call out to the SH4ZAM leaf once for every vertex. */
-static __attribute__((noinline,unused)) void dotr_quad_swap(void *a,void *b) {
+#if defined(DOTR_SHARED_PACKET_HELPERS) && !defined(DOTR_DEFINE_PACKET_HELPERS)
+void dotr_quad_swap(void *, void *);
+void dotr_quad_expand(void *, const void *);
+#else
+#ifdef DOTR_DEFINE_PACKET_HELPERS
+#define DOTR_QUAD_HELPER
+#else
+#define DOTR_QUAD_HELPER static __attribute__((noinline,unused))
+#endif
+DOTR_QUAD_HELPER void dotr_quad_swap(void *a,void *b) {
     #pragma GCC unroll 4
     for(unsigned v=0;v<DOTR_EFFECT_QUAD_BYTES;v+=32)
         shz_memswap32_1((uint8_t *)a+v,(uint8_t *)b+v);
 }
 
-static __attribute__((noinline,unused)) void dotr_quad_expand(void *dst,const void *src) {
+DOTR_QUAD_HELPER void dotr_quad_expand(void *dst,const void *src) {
     #pragma GCC unroll 4
     for(unsigned j=4;j--;)
         shz_memcpy32_1((uint8_t *)dst+32*j,(const uint8_t *)src+32*j);
 }
+#undef DOTR_QUAD_HELPER
+#endif
 #endif
 
 /* Disjoint, aligned TA records in the CPU packet buffer. */

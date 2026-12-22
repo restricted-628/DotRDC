@@ -23,15 +23,15 @@ COMMON = (
 )
 FUNCS = {
     "c400": (*COMMON, "GCalc_Decrease", "RhGeom_UnitMatrix", "RhMath_SinI",
-             "sceVu0AddVector", "sceVu0ApplyMatrix"),
+             "dotr_vec4_add", "dotr_mat4_apply"),
     "c401": (*COMMON, "Ex3d_RotTransPersAutoCalcQ", "GCalc_Increase",
              "GCalc_Trans", "GVec2RotMat_Z", "RhGeom_MulMatrix", "RhMath_CosI",
              "RhView_GetWorldScreenMatrix", "SzView_SetPointLight",
-             "func_001A6C48", "func_001A6C60", "sceVu0SubVector",
-             "sceVu0TransMatrix"),
+             "dotr_powf", "dotr_sqrtf", "dotr_vec4_sub",
+             "dotr_mat4_translate_copy"),
 }
 THUNKS = {
-    "sceVu0ApplyMatrix": "dotr_stock_c400_apply_matrix",
+    "dotr_mat4_apply": "dotr_stock_c400_apply_matrix",
     "Ex3d_RotTransPersAutoCalcQ": "dotr_stock_c401_project_quad",
 }
 DATA = {

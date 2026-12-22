@@ -228,7 +228,7 @@ s32 TaLogic_Tea_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1E, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if ((SzDuel_GetUnitKind(list[i] >> 8, list[i] & 0xFF) >> 5) == 3 &&
             TaLogic_IsUnitReadyMove(list[i]) == 1 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
@@ -255,7 +255,7 @@ s32 TaLogic_Tea_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1F, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if (TaLogic_IsUnitReadyMove(list[i]) == 1 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
         }
@@ -264,7 +264,7 @@ s32 TaLogic_Tea_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1F, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if (SzDuel_GetUnitStatus(list[i] >> 8, list[i] & 0xFF, 0) == 0 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
         }
@@ -1808,6 +1808,9 @@ s32 TaLogic_Tea_IsOpenUnit(s32 nSide, s32 nID) {
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic011_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ,
                   s32 gX, s32 gZ) {
+#ifdef DOTR_DREAMCAST
+    return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
+#else
     s32 min_y;
     s32 min_x;
 
@@ -1828,6 +1831,7 @@ s32 TaLogic011_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ,
         return 1;
     }
     return 0;
+#endif
 }
 
 /* Whether side `nSide` should use the binding chain now (a dangerous enemy in reach, none of its own). */

@@ -3,6 +3,7 @@
 #include "campaign_face_draw.h"
 #include "dreamcast/campaign_map_script.h"
 #include "ready_texture_read.h"
+#include "model_digest.h"
 #include <dc/cdrom.h>
 #include <stdlib.h>
 
@@ -14,6 +15,18 @@ typedef struct {
 #include "campaign_map_faces.inc"
 
 enum { FACES=22, TILES=sizeof tiles/sizeof *tiles, COVERAGE=(8462+5)*32 };
+/* Only slot 30 uses the map silhouette. The rival has its own preview.
+ * Keep two adjacent views for the actor writer, which packs both as one.
+ * Give the other silhouette's space to the field before camera trimming.
+ * The presenter still enforces the original combined TA submission cap. */
+enum {
+    MAP_SCRATCH = 1024 * 1024 + 3 * COVERAGE,
+    MAP_UI = 112 * 1024,
+    MAP_SORTED = MAP_SCRATCH - 2 * COVERAGE - MAP_UI - DOTR_MAP_OPAQUE_BYTES
+                 - DOTR_MAP_ORDERED_BYTES - DOTR_MAP_CUTOUT_BYTES,
+    FIRST_COVERAGE = (COVERAGE / 2) & ~31
+};
+_Static_assert(MAP_SORTED >= 72 * 1024 && !(MAP_SORTED & 31), "map actor packet space");
 _Static_assert(sizeof map_faces/sizeof *map_faces == 4*FACES, "four bands per portrait");
 
 typedef struct {
@@ -53,15 +66,6 @@ static uint32_t medium(void) {
 static void changed(const cdrom_media_event_t *event, void *context) {
     route_t *r=context;
     __atomic_store_n(&r->observed,event->current.sequence,__ATOMIC_RELEASE);
-}
-
-static int verify(const void *data, size_t bytes, const uint8_t expected[32]) {
-    ovl_sha256_t sha;
-    uint8_t actual[32];
-    ovl_sha256_init(&sha);
-    ovl_sha256_update(&sha,data,bytes);
-    ovl_sha256_final(&sha,actual);
-    return !memcmp(actual,expected,32);
 }
 
 static int measure(void *user, int id, unsigned *width, unsigned *height) {
@@ -161,11 +165,11 @@ static int picture(void *user, const dotr_campaign_ui_quad_t *q) {
         uint8_t *out=(uint8_t *)ui->packets+ui->bytes;
         for(unsigned j=0;j<4;++j) {
             int dx=(j&1) ? 128 : 0, dy=(j&2) ? t->h : 0;
-            float v=(t->y+dy)/(float)height;
+            float v=((int)t->y+dy)/(float)(int)height;
             const dotr_campaign_ui_corner_t *c=&a[j&1];
             #define CHANNEL(k) gain(c->k+(c[2].k-c->k)*v)
             pvr_vertex_t vertex={.flags=j==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x=x+dx,.y=y+dy+16,.z=(q->depth+1)*0x1p-24f,.u=j&1,.v=j>>1,
+                .x=x+dx,.y=y+dy+16,.z=(int)(q->depth+1)*0x1p-24f,.u=j&1,.v=j>>1,
                 .argb=CHANNEL(a)<<24|CHANNEL(r)<<16|CHANNEL(g)<<8|CHANNEL(b)};
             #undef CHANNEL
             memcpy(out+32*(j+1),&vertex,32);
@@ -221,8 +225,14 @@ static int poll_face(unsigned id) {
     if(!im->surface.vram && pvr_txr_surface_alloc(&im->surface,256,256,
         PVR_TXR_SURFACE_ARGB1555,PVR_TXR_SURFACE_TWIDDLED,false)<0)
         return errno ? -errno : -ENOMEM;
-    int rc=dotr_ready_texture_step(&route->read,"/cd/UI/MAPFACE.PVR",FACES*131072,
-        &map_faces[4*id+im->bands],&im->surface,32768*im->bands);
+    const dotr_model_extent_t *range=&map_faces[4*id+im->bands];
+#ifdef DOTR_SCENE_BANKS
+    int rc=dotr_ready_texture_whole(&route->read,"/cd/UI/MAPFACE.PVR",FACES*131072,
+        range,&im->surface,32768*im->bands);
+#else
+    int rc=dotr_ready_texture_band(&route->read,"/cd/UI/MAPFACE.PVR",FACES*131072,
+        range,&im->surface,32768*im->bands,im->bands<3 ? range+1 : NULL);
+#endif
     if(rc) return rc;
     if(++im->bands<4) return -EAGAIN;
     return dotr_campaign_face_bind(&route->bindings[id],id,&im->surface);
@@ -338,7 +348,7 @@ static int start(void) {
     if(route->listener<0) return errno ? -errno : -EIO;
     workspace_t *w=aligned_alloc(32,sizeof *w);
     route->math=w;
-    route->packets=aligned_alloc(32,1024*1024+3*COVERAGE);
+    route->packets=aligned_alloc(32,MAP_SCRATCH);
     if(!w || !route->packets) return -ENOMEM;
     route->work=(dotr_practice_model_work_t){
         .samples=w->samples,.sample_capacity=DOTR_BOARD_SAMPLES,
@@ -360,14 +370,16 @@ int dotr_map_route_enter(void) {
         if(rc) { close_layers(); return rc; }
     }
     dotr_map_presenter_t host={
-        .medium=medium,.verify=verify,.work=&route->work,
+        .medium=medium,.verify=dotr_model_sha256,.work=&route->work,
         .layers={event,dialogue,opponent,finish,activate,retire,close_layers}};
     dotr_practice_frame_buffers_t *s=&host.scratch;
     dotr_practice_frame_buffer_t *span[]={
         &s->lists[DOTR_WORLD_OPAQUE],&s->lists[DOTR_WORLD_SORTED_WORLD],
         &s->lists[DOTR_WORLD_ORDERED_FIELD],&s->lists[DOTR_WORLD_CUTOUT],
         &s->lists[DOTR_WORLD_ORDERED_UI],&s->actor_coverage[0],&s->actor_coverage[1],&s->tint};
-    const unsigned sizes[]={704*1024,112*1024,64*1024,32*1024,112*1024,COVERAGE,COVERAGE,COVERAGE};
+    const unsigned sizes[]={DOTR_MAP_OPAQUE_BYTES,MAP_SORTED,DOTR_MAP_ORDERED_BYTES,
+        DOTR_MAP_CUTOUT_BYTES,MAP_UI,FIRST_COVERAGE,COVERAGE-FIRST_COVERAGE,COVERAGE};
+    _Static_assert(sizeof sizes/sizeof *sizes == sizeof span/sizeof *span, "map packet spans");
     uint8_t *next=route->packets;
     for(unsigned i=0;i<sizeof sizes/sizeof *sizes;++i) {
         *span[i]=(dotr_practice_frame_buffer_t){next,sizes[i]};

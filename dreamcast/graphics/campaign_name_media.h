@@ -2,12 +2,18 @@
 #define DOTR_CAMPAIGN_NAME_MEDIA_H
 
 #include "campaign_name_font.h"
+#ifdef DOTR_SCENE_BANKS
+#include "scene_bank.h"
+#endif
 #include "campaign_name_tiles.h"
 #include "vram_read.h"
 
 typedef struct {
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
+#ifdef DOTR_SCENE_BANKS
+    dotr_scene_writer_t writer;
+#endif
     pvr_txr_surface_t font, tiles;
     pvr_poly_hdr_t font_header, tile_header;
     uint32_t font_palette[16], tile_palette[256];

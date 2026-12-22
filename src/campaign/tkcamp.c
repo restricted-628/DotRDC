@@ -169,7 +169,10 @@ static int start_map_departure(void) {
     map_departure=1;
     int rc=dotr_map_route_enter();
     if(rc==-EAGAIN) return 0;
-    if(rc) dotr_native_unsupported("campaign departure retirement");
+    if(rc) {
+        errno = rc < 0 ? -rc : EIO;
+        dotr_native_unsupported("campaign departure retirement");
+    }
     campaignWork.leaderCard=SzData_GetLeader(0,SzData_GetCurrentDeck(0));
     book_player(campaignWork.leaderCard);
     return 1;
@@ -179,7 +182,10 @@ static int departure_ready(void) {
     if(!map_departure) return 1;
     int rc=dotr_campaign_map_poll();
     if(rc==-EAGAIN) return 0;
-    if(rc) dotr_native_unsupported("campaign departure readiness");
+    if(rc) {
+        errno = rc < 0 ? -rc : EIO;
+        dotr_native_unsupported("campaign departure readiness");
+    }
     return 1;
 }
 static void load_campaign_map(void) {
@@ -766,7 +772,7 @@ void Taku_Screen_Init(void) {
     campaignWork.cursorY = 0xBE;
 }
 
-#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_TEST_CAMP_REFERENCE)
 static int map_rival_view(MapPanel *p, dotr_map_opponent_t *o) {
     if(o->width <= 0 || o->width > 640 || o->height <= 0 || o->distance <= 0)
         return -ERANGE;
@@ -877,7 +883,7 @@ int dotr_campaign_map_after(const dotr_campaign_map_ui_t *ui) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_CAMP_REFERENCE)
 /* Draws the campaign map's 3D layer: the map, the clouds, the stone. */
 void TkCamp_Draw(void) {
     if (campaignMoveDone == 0) {
@@ -1052,7 +1058,7 @@ void dotr_campaign_opening_windows_finish(void) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_CAMP_REFERENCE)
 /* Draws the campaign map into the packet. */
 s32 TkCamp_Draw_Pipe(s32 packet) {
     extern s16 CutSceneNumber;
@@ -3770,7 +3776,7 @@ typedef struct {
     u8 r, g, b, a;
 } Color_002232F0;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_CAMP_REFERENCE)
 /* Draws a number in the campaign windows' digits. (original: Taku_Camp_Kazu_Disp) */
 s32 Taku_Camp_Number_Disp(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
     CAMP_EE(extern s32 SzMsg_GetInfo();)
@@ -4066,7 +4072,7 @@ int dotr_campaign_name_emit_chrome(const dotr_campaign_ui_sink_t *sink,
 
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_CAMP_REFERENCE)
 /* Draws the campaign event window's title: the place's name, the opponent's name and portrait. (original: Taku_Camp_Ivent_Name) */
 s32 Taku_Camp_Event_Name(s32 packet) {
     extern s32 SzDuel_DrawWindow_Font_Pipe();
@@ -4983,7 +4989,7 @@ int dotr_campaign_starter_stats_emit(const dotr_campaign_starter_stats_sink_t *s
 
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_CAMP_REFERENCE)
 /* Draws the campaign event window: the event's text, the opponent, the rewards and the duel choice. (original: Taku_Camp_Ivent_Window) */
 s32 Taku_Camp_Event_Window(s32 arg0) {
     s16 ny;
@@ -5554,7 +5560,7 @@ void *Taku_Camp_Clouds(void *packetIn) {
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_CAMP_REFERENCE
 void *Taku_Camp_Clouds(void *packetIn) {
     Packet_00226120 packet;
     if (campaign_cloud_quad(&packet))
@@ -5583,6 +5589,12 @@ bool dotr_campaign_opening_cloud_holds(void) {
            campaignWork.eventStep > 0 && campaignWork.eventStep < 6 &&
            campaignWork.cloudCover == 0x1000 &&
            (campaignWork.cloudState == 1 || campaignWork.cloudState == 2);
+}
+
+bool dotr_campaign_stone_revealing(void) {
+    return !campaignMoveDone && CutSceneNumber == 0x2724 && D_00299E10_b.ticks == 0x2724 &&
+           campaignWork.eventStep == 5 && campaignWork.cameraMode == 1 &&
+           campaignWork.zoomMove == 2;
 }
 
 int dotr_campaign_capture_opening(dotr_campaign_stone_draw_t draw, void *context,

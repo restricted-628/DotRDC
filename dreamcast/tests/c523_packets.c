@@ -24,8 +24,8 @@ void func_00195108(void *p,int n) { CHECK(n==0x470); memset(p,0,n); }
 int SzText_LoadRequest(int set,int id) { const int ids[]={1,15,0}; CHECK(set==4 && reads<3 && ids[reads]==id); reads++; return 0; }
 int SzEffect_GetPos(int target,void *pos) { (void)pos; CHECK(!target); return 1; }
 void *ExGetMyOT(void) { return (void *)39; }
-int func_001A23B0(float v) { return (int)v; }
-int func_001A22C0(float v) { return (int)v; }
+int dotr_f2u_sat(float v) { return (int)v; }
+int dotr_f2i_sat(float v) { return (int)v; }
 float RhMath_Cos(float x) { (void)x; ++errors;return 0; }
 float RhMath_Sin(float x) { (void)x; ++errors;return 0; }
 void Ex3d_GetLookVector(int *v) { memset(v,0,16); }

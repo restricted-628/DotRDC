@@ -1,17 +1,24 @@
 /* Sound driver, EE side (SD_*): start-up, BGM and sound-effect calls. */
 
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/sound_work.h"
+#endif
 #ifdef DOTR_DC_SFX_BANKS
 #include "group_queue_dc.h"
 #endif
 #ifdef DOTR_DC_SFX_VOICES
 #include "dreamcast/sfx_device.h"
+#ifdef DOTR_NATIVE_SOUND_STATE
+#define SD_OUTPUT_TYPE (dotr_sound_state(g_SDValue)->output_type)
+#else
+#define SD_OUTPUT_TYPE g_SDValue[0x2a6c/4]
+#endif
 #endif
 #ifdef DOTR_DC_ADX_BGM
 #include "dreamcast/bgm.h"
 #endif
-#if defined(DOTR_DC_ADX_BGM) && defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
-#define DOTR_NATIVE_AMBIENCE_PROBE
+#ifdef DOTR_NATIVE_SOUND_STATE
 static void check_ambience_requests(void);
 #endif
 
@@ -19,7 +26,21 @@ static void check_ambience_requests(void);
 #define DOTR_SOUND_EFFECTS_ONLY
 #endif
 
-/* Starts the sound driver on the IOP. */
+#ifdef DOTR_NATIVE_SOUND_STATE
+void SD_InitializeDevice(void) {
+    dotr_sound_state_t *state = dotr_sound_state(g_SDValue);
+    if (!state || !g_SDBuffer) return;
+    if (!(state->flags & 1)) {
+        if (!dotr_sound_device_init()) return;
+        dotr_bgm_suspend(0);
+        /* Preserve game readiness bits without creating an IOP thread. */
+        state->flags |= 0x71;
+        state->services |= 0xE;
+        state->output_type = 0;
+    }
+    state->flags |= 0x80;
+}
+#else
 void SD_InitializeDevice(void) {
     if (g_SDValue == NULL || g_SDBuffer == 0) {
         return;
@@ -30,16 +51,11 @@ void SD_InitializeDevice(void) {
 #if !defined(DOTR_SOUND_EFFECTS_ONLY) && !defined(DOTR_DC_ADX_BGM)
         if(!SD_vInitializeFileHandler()) return;
 #endif
-        if(!SDRPC_Init()) return;
+        if(!dotr_sound_device_init()) return;
 #else
         SDRPC_Init();
 #endif
 #if defined(DOTR_SOUND_EFFECTS_ONLY)
-        g_SDValue[0] |= 0x20;
-#elif defined(DOTR_DC_ADX_BGM) && defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
-        /* The checked KOS initializer above owns the device. Banks own their
-           own allocations and music owns its stream; no shared IOP address. */
-        dotr_bgm_suspend(0);
         g_SDValue[0] |= 0x20;
 #else
         SDRPC_SendCommand(0xF005);
@@ -83,11 +99,17 @@ void SD_InitializeDevice(void) {
     }
     g_SDValue[0] |= 0x80;
 }
+#endif
 
-/* Starts the sound driver in the work area at `work` (0x2A80 bytes of status, then its buffer): clears the
-   transfer queue and sets up the IOP side. */
+/* Bind the game control block before publishing device readiness. */
 s32 SD_Init(s32 work) {
     g_SDValue = (s32 *)work;
+#ifdef DOTR_NATIVE_SOUND_STATE
+    g_SDBuffer = work + DOTR_SD_CONTROL_BYTES;
+    func_00198948(g_SDValue, 0, DOTR_SD_CONTROL_BYTES);
+    dotr_sound_state_t *state = dotr_sound_state(g_SDValue);
+    state->current = state->next = state->playing_id = -1;
+#else
     g_SDBuffer = work + 0x2A80;
     func_00198948(g_SDValue, 0, 0x2A80);
     *(s32 *)((u8 *)g_SDValue + 0x1DC) = -1;
@@ -98,6 +120,7 @@ s32 SD_Init(s32 work) {
     *(s32 *)((u8 *)g_SDValue + 0x2258) = -1;
     *(s32 *)((u8 *)g_SDValue + 0x2250) = -1;
     *(s32 *)((u8 *)g_SDValue + 0x225C) = -1;
+#endif
     SD_ClearXferQueue();
     SD_InitializeDevice();
 #ifdef DOTR_DREAMCAST
@@ -157,8 +180,8 @@ void SD_CallEveryVSync(void) {
                 g_SDValue[0x18 / 4] = temp_v0;
             }
         }
-#endif
         SD_vDoFsCommandQueue();
+#endif
 #ifdef DOTR_DC_ADX_BGM
         dotr_bgm_watch(g_SDValue);
 #else
@@ -176,7 +199,7 @@ void SD_CallEveryVSync(void) {
         dotr_sfx_cloud_tick();
 #endif
 #endif
-#ifdef DOTR_NATIVE_AMBIENCE_PROBE
+#ifdef DOTR_NATIVE_SOUND_STATE
         check_ambience_requests();
 #elif !defined(DOTR_SOUND_EFFECTS_ONLY)
         SD_vRunAmbienceOnIopProc();
@@ -224,7 +247,11 @@ void SD_SetOutputType(s32 type) {
 #endif
     /* F003 changes the voice pan policy; it does not remix AutoDMA music.
        The native effect admission paths consume this field directly. */
+#ifdef DOTR_NATIVE_SOUND_STATE
+    dotr_sound_state(g_SDValue)->output_type = type;
+#else
     *(s32 *)((u8 *)g_SDValue + 0x2A6C) = type;
+#endif
 }
 
 /* Stops the music and every sound effect. */
@@ -281,7 +308,11 @@ s32 SD_BGMGetVolume(void) {
         return 0;
     }
     if ((u64)flags_0010A0F0() & 0x100) {
+#ifdef DOTR_NATIVE_SOUND_STATE
+        return dotr_sound_state(g_SDValue)->gain;
+#else
         return g_SDValue[0x1EC / sizeof(s32)];
+#endif
     }
     return 0;
 }
@@ -310,7 +341,7 @@ void SD_SEPlay2(s32 slot, s32 se, s32 second_cue) {
     }
     if ((g_SDValue[1] & 4) && (g_SDValue[0] & 1) && ((s64)SD_iGetSDStatus() & 0x80)) {
 #ifdef DOTR_DC_SFX_VOICES
-        dotr_sfx_play(slot,(u8)se,(u8)second_cue,0,0,0,0,g_SDValue[0x2a6c/4]);
+        dotr_sfx_play(slot,(u8)se,(u8)second_cue,0,0,0,0,SD_OUTPUT_TYPE);
 #else
         SDRPC_SendCommand(0x5210, slot, se, second_cue, 0);
 #endif
@@ -330,7 +361,7 @@ void SD_SEPlayWithParam6(s32 slot, s32 se, s32 volume, s32 pan, s32 send, s32 fl
     }
     if ((g_SDValue[1] & 4) && (g_SDValue[0] & 1) && ((s64)SD_iGetSDStatus() & 0x80)) {
 #ifdef DOTR_DC_SFX_VOICES
-        dotr_sfx_play((u8)slot,(u8)se,(u8)se,volume?128u|(volume&127):0,pan&127,(u8)send,(u8)flags,g_SDValue[0x2a6c/4]);
+        dotr_sfx_play((u8)slot,(u8)se,(u8)se,volume?128u|(volume&127):0,pan&127,(u8)send,(u8)flags,SD_OUTPUT_TYPE);
 #else
         bytes = (u8 *)&sp78;
         bytes[0] = slot;
@@ -386,6 +417,7 @@ void SD_SEStopAll(void) {
     }
 }
 
+#ifndef DOTR_NATIVE_SOUND_STATE
 typedef struct State_0010A4D0 {
     u32 flags;
     u32 flags4;
@@ -403,22 +435,23 @@ typedef struct State_0010A4D0 {
     u8 pad2220[0x38];
     s32 results[2];
 } State_0010A4D0;
+#endif
 
-#ifdef DOTR_NATIVE_AMBIENCE_PROBE
+#ifdef DOTR_NATIVE_SOUND_STATE
 /* No ENV streams ship with this data set. Retain the two game requests
  * and the movie-aware file probe, without entering the IOP DMA machine or
  * reporting that an unsupported descriptor started playing. */
 static void check_ambience_requests(void) {
-    State_0010A4D0 *state = (void *)g_SDValue;
-    if (!state || !(state->flags4 & 8)) return;
+    dotr_sound_state_t *state = dotr_sound_state(g_SDValue);
+    if (!state || !(state->services & 8)) return;
     for (unsigned i = 0; i < 2; ++i) {
-        if (state->states[i] != 1) {
-            state->states[i] = 0;
+        if (state->ambience_state[i] != 1) {
+            state->ambience_state[i] = 0;
             continue;
         }
-        if (SD_DoesExistAnyCDReq() || state->busy || state->pending) return;
-        unsigned id = state->values[i];
-        state->states[i] = 0;
+        if (state->ambience_busy || state->ambience_pending) return;
+        unsigned id = state->ambience_id[i];
+        state->ambience_state[i] = 0;
         if (id > 99999) continue;
         char name[] = "env00000.env";
         for (int j = 7; j >= 3; --j, id /= 10) name[j] = '0' + id % 10;

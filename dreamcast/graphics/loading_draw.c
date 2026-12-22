@@ -41,8 +41,9 @@ void dotr_loading_draw_init(dotr_loading_draw_t *d,pvr_ptr_t scanout,pvr_ptr_t a
     pvr_poly_compile(&d->fade,&c);
     d->used = 0;
     if (!scanout) return;
-    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
-                     1024,512,scanout,PVR_FILTER_NONE);
+    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,
+                     PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED|PVR_TXRFMT_X32_STRIDE,
+                     DOTR_LOADING_U_SIZE,DOTR_LOADING_ROWS,scanout,PVR_FILTER_NONE);
     c.txr.env=PVR_TXRENV_MODULATEALPHA;
     c.txr.uv_clamp=PVR_UVCLAMP_UV;
     c.depth.write=PVR_DEPTHWRITE_DISABLE;
@@ -101,19 +102,31 @@ int dotr_loading_draw_base(dotr_loading_draw_t *d,const dotr_loading_frame_t *f,
     if (l->tile_alpha && count) {
         d->atlas.argb=(scale(l->tile_alpha)<<24)|0xffffff;
         rc=submit(&d->atlas,sizeof(d->atlas));
-        /* One page change at most in the entire 35x16 grid. Keep the
-         * original row-major packets and the two-row gap for the label. */
-        crop_uv_t uv=crop_uv(&pages[l->page]);
-        unsigned i=0;
-        float y=top+4;
-        for (unsigned row=0; !rc && i<count; ++row,y+=24) {
-            if (row==8) y+=48;
-            for (float x=5; !rc && x<635 && i<count; x+=18,++i) {
-                if (i==l->prefix_cells) uv=crop_uv(&pages[l->previous_page]);
-                rc=rect(d,x,y,x+18,y+24,uv);
+        /* One complete row per submission. The previous page starts at
+         * most once in each column; subsequent rows change Y only. */
+        const crop_uv_t current=crop_uv(&pages[l->page]);
+        const crop_uv_t previous=l->draw_previous ? crop_uv(&pages[l->previous_page]) : current;
+        const unsigned width=sizeof(d->batch)/sizeof(d->batch[0]);
+        for (unsigned first=0,row=0; !rc && first<count; first+=width,++row) {
+            const unsigned n=count-first < width ? count-first : width;
+            /* Signed screen coordinates keep SH-4 conversion single precision. */
+            const float y=top+4+(int)row*24+(row>=8 ? 48 : 0);
+            for (unsigned col=0;col<n;++col) {
+                pvr_sprite_txr_t *s=&d->batch[col];
+                if (!row) {
+                    const float x=5+18*(int)col;
+                    *s=(pvr_sprite_txr_t){.flags=PVR_CMD_VERTEX_EOL,
+                        .ax=x,.az=1,.bx=x,.bz=1,.cx=x+18,.cz=1,.dx=x+18,
+                        .auv=current.a,.buv=current.b,.cuv=current.c};
+                }
+                if (first+col-l->prefix_cells < width) {
+                    s->auv=previous.a; s->buv=previous.b; s->cuv=previous.c;
+                }
+                s->ay=s->dy=y+24;
+                s->by=s->cy=y;
             }
+            rc=submit(d->batch,n*sizeof(*d->batch));
         }
-        if (!rc) rc=flush(d);
     }
     if (rc || !l->label_rgba[3]) return rc;
     const uint8_t *rgba=l->label_rgba;
@@ -160,7 +173,7 @@ static int screen_span(int x0,int y0,int x1,int y1,int shift) {
     for (unsigned i=0; i<4; ++i) {
         int x=(i&1)?x1:x0, y=(i&2)?y1:y0;
         quad[i]=(pvr_vertex_t){.flags=i==3?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
-            .x=x,.y=y+16+shift,.z=1,.u=x/1024.f,.v=y/512.f,
+            .x=x,.y=y+16+shift,.z=1,.u=x/(float)DOTR_LOADING_U_SIZE,.v=y/(float)DOTR_LOADING_ROWS,
             .argb=shift ? 0x80ffffff : 0xffffffff};
     }
     return submit(quad,sizeof(quad));

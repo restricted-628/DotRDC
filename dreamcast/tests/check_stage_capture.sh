@@ -12,7 +12,7 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out" -ffunction-sections -fdata-sections
 for mode in native legacy; do
-    if [ "$mode" = legacy ]; then set -- "$@" -DDOTR_DC_LEGACY_SCREEN_TEST; fi
+    if [ "$mode" = legacy ]; then set -- "$@" -DDOTR_TEST_STAGE_REFERENCE; fi
     "$cc" "$@" -c src/battle/szbattle.c -o "$out/$mode.o"
     "${cc%gcc}objcopy" --weaken-symbol=_lSzBattle_DrawFakeShadow \
         --weaken-symbol=_lSzBattle_DrawFakeMirror "$out/$mode.o" "$out/$mode-test.o"
@@ -26,7 +26,7 @@ done
 test "$(sed -n 's/^checks=.* draws=//p' "$out/native.log")" = "$(sed -n 's/^checks=.* draws=//p' "$out/legacy.log")"
 # Keep just the original water routine visible beside its native counterpart.
 "${cc%gcc}objcopy" -G _lSzBattle_DrawFakeMirror "$out/legacy.o" "$out/sea.o"
-"$cc" "$@" -UDOTR_DC_LEGACY_SCREEN_TEST -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
+"$cc" "$@" -UDOTR_TEST_STAGE_REFERENCE -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     dreamcast/tests/battle_mirror.c src/render/ex3d_clip.c "$out/native.o" "$out/sea.o" "$out/data.o" \
     -lc -lgcc -o "$out/mirror.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/mirror.elf" -ex 'set endian little' -ex 'target sim' -ex load \

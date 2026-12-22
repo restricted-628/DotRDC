@@ -3,6 +3,13 @@
 #include "dreamcast/loading.h"
 #include <dc/pvr.h>
 
+/* Physical RGB565 row pitch differs from the power-of-two sampling domain. */
+enum {
+    DOTR_LOADING_PITCH = 640, DOTR_LOADING_ROWS = 512,
+    DOTR_LOADING_U_SIZE = 1024,
+    DOTR_LOADING_BYTES = DOTR_LOADING_PITCH * DOTR_LOADING_ROWS * 2
+};
+
 /* Direct frames can present without allocating the feedback target. */
 bool dotr_loading_has_feedback(const dotr_loading_frame_t *frame);
 

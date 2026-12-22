@@ -1401,7 +1401,7 @@ s32 lSzDuel_NumberCmp(u16 *a, u16 *b) {
     return result;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the deck-building screen. */
 void SzDuel_DrawBuildDeck(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawBuildDeck_Pipe(RhBase_GetVifPacketArea()));
@@ -1434,7 +1434,7 @@ unsigned dotr_native_deck_detail_pictures(dotr_native_picture_t pictures[2]) {
 #include "deck_frame_dc.inc"
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the deck-building screen: background, trunk, deck, cursors, card details and the dialogs over them. */
 s32 SzDuel_DrawBuildDeck_Pipe(s32 packet) {
     extern s16 D_00318122;
@@ -2868,7 +2868,7 @@ int dotr_native_profile_detail_picture(int card, int left, unsigned side,
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 s32 lSzDuel_DrawBuildDeck_Detail_Basic_Pipe(s32 out, s32 cardNo, s32 left, s32 top, s32 rightSide) {
     extern s32 lSzDuel_DrawWindow_ExBoard_Pipe();
     extern s32 lSzDuel_DrawWindow_PicItem_Pipe();
@@ -3193,7 +3193,7 @@ static unsigned deck_ability_flags(int player,int card) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the leader-ability page of the card-detail window. */
 s32 lSzDuel_DrawBuildDeck_Detail_Ability_Pipe(s32 packet, s32 card, s32 left, s32 top, s32 rightSide, s32 color) {
     DECK_EE(extern s32 SzMsg_DrawRatioX_Pipe(s32, s32, s32, s32, f32, f32, s32, void (*)(void));)
@@ -3606,7 +3606,7 @@ int dotr_native_reincarnation_pictures(int left, int top, dotr_native_picture_t 
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the three cards reincarnation gave. */
 s32 lSzDuel_DrawBuildDeck_ReincarnationDone_Pipe(s32 packet, s32 left, s32 top) {
     u8 *state;
@@ -4013,7 +4013,7 @@ void SzDuel_Act3DView(void) {
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the 3D card viewer. */
 void SzDuel_Draw3DView(void) {
     RhBase_SetVifPacketArea(SzDuel_Draw3DView_Pipe(RhBase_GetVifPacketArea()));
@@ -4049,31 +4049,11 @@ extern struct DotrView3dVector D_00291480;
 extern struct DotrView3dLight cardViewerLight; /* original: gSzDuel_PointLight */
 extern struct DotrView3dControl D_00317490_b;
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
-static s32 deck_fade_cursor(s32 packet, f32 *position, u8 alpha, f32 width, f32 height);
-#endif
 #define func_001FAF60_b SzView_GetLook
 #define func_001F9D30_b SzView_GetCP
 #define func_001F2920_b SzModel_GetModelNo
 #define func_001F9AD0_b SzView_GetSP
 #define func_001F9940_b(i,p,l) SzView_SetPointLight(i,p,(s32)(l))
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
-/* The original packet caller is an adapter, not the retained scene API. */
-static int viewer_pipe_model(void *context, unsigned slot, const float pos[4], const int rot[4]) {
-    int *packet = context;
-    if (slot == 29)
-        *packet = SzModel_Draw_Pipe(*packet, slot, 0, 0, 0, 0, 0);
-    else
-        *packet = SzModel_DrawWithOutCalc_Pipe(*packet, slot, (s32)pos, (s32)rot, 0, 0, 0);
-    return 0;
-}
-
-static int viewer_pipe_fade(void *context, const float pos[4], unsigned alpha, float width, float depth) {
-    int *packet = context;
-    *packet = deck_fade_cursor(*packet, (float *)pos, alpha, width, depth);
-    return 0;
-}
-#endif
 #else
 extern void *func_001FAF60_b(int index);
 extern void *func_001F9D30_b(int index);
@@ -4131,7 +4111,7 @@ int dotr_viewer_apply_camera(unsigned xax, const float pivot[3], const float *pr
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the 3D card viewer: the monster model fitted to the view, and its name. */
 int SzDuel_Draw3DView_Pipe(int cursor)
 {
@@ -4257,7 +4237,7 @@ int dotr_viewer_visit_scene(const dotr_viewer_scene_sink_t *sink) {
 #undef VIEW3D_MAX
 #undef VIEW3D_MIN
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 typedef struct Vertex_001C1FE0 {
     f32 x, y, z;
     u8 pad0C[0xC];

@@ -1,5 +1,6 @@
 """Run the battle initializer, queue and mounted libAFS against all ten original tracks."""
 from pathlib import Path
+from pvr_sources import overlay_dir
 import argparse
 import subprocess
 import sys
@@ -31,7 +32,7 @@ def check(disc, sdk, cc):
     (out/"samples.S").write_text(
         '.section .rodata\n.balign 32\n.global _archive\n_archive:\n.incbin "files/DATA/STAGECAM.AFS"\n'
         '.global _tracks\n_tracks:\n.incbin "tracks"\n')
-    afs, sha = sdk/"addons/libkosdec/libAFS", sdk/"addons/libkosoverlay"
+    afs, sha = sdk/"addons/libkosdec/libAFS", overlay_dir(sdk)
     flags = [cc, "-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
             "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
             "-Iinclude", "-Isrc", "-I"+str(out), "-I"+str(out/"afs-recipes"),

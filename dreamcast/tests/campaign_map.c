@@ -63,7 +63,7 @@ s32 SzEffect_Entry(s32 group, s32 card, s32 mode, s32 from, s32 target) {
     return 0;
 }
 f32 func_001A6C18(f32 y, f32 x) { return (y - x) * 0.01f; }
-s32 func_001A22C0(f32 v) { return (s32)v; }
+s32 dotr_f2i_sat(f32 v) { return (s32)v; }
 
 static int record(void *ctx, unsigned slot, const float *pos, const int *rot) {
     if (refuse) return -EIO;
@@ -87,7 +87,7 @@ static int record(void *ctx, unsigned slot, const float *pos, const int *rot) {
     }
     return 0;
 }
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
 s32 SzModel_Draw_Pipe(s32 p, s32 slot, s32 pos, s32 rot, s32 scale, s32 header, s32 flags) {
     record(&visits, slot, (const float *)pos, (const int *)rot);
     return p + 32;
@@ -136,7 +136,7 @@ int main(void) {
 #ifdef DOTR_MAP_LEADER_TEST
             campaignWork.leaderAlpha = frame<=32 ? frame*4 : 128;
 #endif
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
             int end = Taku_Camp_3D(0);
             check(end == visits * 32);
 #else
@@ -160,7 +160,7 @@ int main(void) {
     }
     /* Negative tests below deliberately submit a different prefix. */
     digest = trace;
-#if defined(DOTR_MAP_LEADER_TEST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_MAP_LEADER_TEST) && !defined(DOTR_TEST_MAP_REFERENCE)
     save[199]=1; save[200]=2;
     campaignWork.leaderShow=1;
     campaignWork.leaderMoveState=1;
@@ -180,7 +180,7 @@ int main(void) {
     leader_card=60;
     leaders=36;
 #endif
-#ifndef DOTR_DC_LEGACY_SCREEN_TEST
+#ifndef DOTR_TEST_MAP_REFERENCE
     check(dotr_campaign_capture_map(NULL, NULL) == -EINVAL);
     refuse = 1;
     check(dotr_campaign_capture_map(record, &visits) == -EIO && leaders == 36);

@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+from pvr_sources import overlay_dir
 import re
 import shutil
 import subprocess as sp
@@ -42,7 +43,7 @@ def main():
     objs.append(d/"effect_tables.o")
     flags += ["-Os","-fno-keep-static-functions","-D_arch_dreamcast","-DDOTR_DREAMCAST_PRACTICE_SEALS",
               *["-I"+str(path) for path in (sdk/"include",sdk/"kernel/arch/dreamcast/include",
-                sdk/"addons/include",sdk/"addons/libkosoverlay","dreamcast/graphics","dreamcast/storage",
+                sdk/"addons/include",overlay_dir(sdk),"dreamcast/graphics","dreamcast/storage",
                 "dreamcast/math")]]
     for src in ("src/effect_lib/lk.c","dreamcast/graphics/practice_seal.c","dreamcast/tests/overlay_sim_assert.c","dreamcast/tests/seal_members.c"):
         obj=out/(Path(src).stem+".o")

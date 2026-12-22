@@ -3,7 +3,7 @@
 #include "common.h"
 
 #ifdef DOTR_DREAMCAST
-#ifndef DOTR_DC_LEGACY_SCREEN_TEST
+#ifndef DOTR_TEST_REELS_REFERENCE
 #define DOTR_NATIVE_SLOT_CAPTURE
 #include "dreamcast/slot_frame.h"
 #include <errno.h>

@@ -134,7 +134,7 @@ typedef struct Transform_0020F4E0 {
 
 extern s32 require_coordinate_index;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
 /* Draws model `model` through VU1 (fast or normal method, by its view-volume test and the point light). */
 void *RhModel_Draw(void *packet, void *model) {
     extern s32 RhView_GetSampleZ(void *, f32);

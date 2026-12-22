@@ -11,13 +11,16 @@ typedef struct {
     bool use_position, use_rotation;
 } dotr_stage_model_placement_t;
 
-enum { DOTR_STAGE_MODEL_CAPACITY = 7, DOTR_STAGE_WALL_CAPACITY = 4 };
+enum {
+    DOTR_STAGE_MODEL_CAPACITY = 3 + 2 * 2, /* three stage slots, two poses per side */
+    DOTR_STAGE_WALL_FIRST = 3, DOTR_STAGE_WALL_COUNT = 2,
+    DOTR_STAGE_WALL_CAPACITY = DOTR_STAGE_WALL_COUNT * 2,
+};
 
 /* The composer uses the base order after terrain and the sorted wall
  * order at the authored after-stage boundary. The board line has its own
- * producer after the walls. These snapshots retain no asset or PVR state.
- * A full-capacity destination is required. Return -1 for invalid storage. */
-int dotr_duel_capture_stage_models(dotr_stage_model_placement_t *out, size_t capacity);
-int dotr_duel_capture_stage_walls(dotr_stage_model_placement_t *out, size_t capacity);
+ * producer after the walls. Return the number of placements written. */
+int dotr_duel_capture_stage_models(dotr_stage_model_placement_t out[static DOTR_STAGE_MODEL_CAPACITY]);
+int dotr_duel_capture_stage_walls(dotr_stage_model_placement_t out[static DOTR_STAGE_WALL_CAPACITY]);
 
 #endif

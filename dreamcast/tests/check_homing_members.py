@@ -1,6 +1,7 @@
 """Compare whole C509/C547 manager executions on SH-4, including draw events."""
 import argparse
 from pathlib import Path
+from pvr_sources import overlay_dir
 import json, os, re, shutil, subprocess as sp, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -43,7 +44,7 @@ def main():
     flags+=["-Os","-fno-keep-static-functions","-D_arch_dreamcast","-I"+str(sdk/"include"),
             "-I"+str(sdk/"kernel/arch/dreamcast/include"),"-I"+str(sdk/"addons/include"),
             "-DNDEBUG","-DDOTR_DREAMCAST_PRACTICE_C523","-Idreamcast/graphics","-Idreamcast/math",
-            "-Idreamcast/storage","-I"+str(sdk/"addons/libkosoverlay"),
+            "-Idreamcast/storage","-I"+str(overlay_dir(sdk)),
             "-isystem",str(sdk/"addons/libsh4zam/upstream/include")]
     for src in ("src/effect_lib/lk.c","src/effect_lib/shfx.c","src/render/ex3d.c",
                 "src/render/rhgeom.c","src/sdk/dreamcast/vu0_vectors.c","dreamcast/graphics/practice_homing.c",

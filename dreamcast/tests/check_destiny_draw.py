@@ -17,7 +17,7 @@ def check(build, elf, cc):
     src=build/"src"
     objs=[src/p for p in ("rules/ta_effects_3.o","duel/szduel_state.o",
                           "duel/szduel_board.o","duel/szduel_unit.o","battle/szmodel.o",
-                          "duel/szduel_cards.o","sdk/dreamcast/game_runtime.o","sdk/lgcc.o",
+                          "duel/szduel_cards.o","sdk/dreamcast/game_runtime.o","sdk/dreamcast/numeric.o",
                           "rules/ta_util.o","render/ex3d.o","duel/szduel_act.o",
                           "system/szdata.o","game/szgame.o","game/szview.o",
                           "render/rhgeom.o","render/rhmath.o","render/rhmem.o")]

@@ -3164,7 +3164,11 @@ static void func_01E04420_c059(Scene_c059_01E04420 *g) {
                     g->rows[g->idx].speed = func_0019A5C8() % 0x80 + 0x20;
                     g->rows[g->idx].delay = 7;
                     g->rows[g->idx].h2A = func_0019A5C8() % 60 + 0xAA;
+#ifdef DOTR_DREAMCAST
+                    g->rows[g->idx].f30 = (6 + func_0019A5C8() % 8) / 10.0f;
+#else
                     g->rows[g->idx].f30 = 0.6 + 0.1 * (func_0019A5C8() % 8);
+#endif
                 }
             }
         }
@@ -3511,8 +3515,14 @@ static s32 func_01E05710_c059(Scn_c059_01E05710 *g, Obj_c059_01E05710 *o) {
     if (o->ang <= -360) {
         o->ang = o->ang % 360;
     }
+#ifdef DOTR_DREAMCAST
+    /* The signed halfwords fit exactly after multiplying by 13. */
+    o->h4E = (o->top * 13) / 10;
+    o->h50 = (o->bot * 13) / 10;
+#else
     o->h4E = 1.3 * o->top;
     o->h50 = 1.3 * o->bot;
+#endif
     if (o->h4E < 10) {
         o->h4E = 10;
     }

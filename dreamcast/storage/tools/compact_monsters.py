@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from storage.tools.pack_data_afs import align
+from storage.tools import actor_strips
 
 PATH = "DATA/MONSTER.AFS"
 
@@ -17,8 +18,8 @@ PATH = "DATA/MONSTER.AFS"
 def host_codec(sdk, work):
     if sys.byteorder != "little":
         raise ValueError("actor VQ requires a little-endian cooker")
-    vq = sdk / "addons/libvq"
-    lz = sdk / "addons/liblz4/upstream/lib"
+    vq = sdk / "addons/libVQ"
+    lz = sdk / "addons/libLZ4/upstream/lib"
     target = work / "actors.so"
     subprocess.run(["cc", "-O3", "-std=c11", "-shared", "-fPIC", "-I", vq,
                     Path(__file__).with_name("actor_vq.c"), vq/"vq.c",
@@ -93,7 +94,19 @@ def packed_length(item):
     return (0xc0000000 if item.get("lanes") else 0x80000000) | item["size"]
 
 
-def compact(sdk, dest, stream, catalog, pages, pinned, inline):
+def encode_polygon(codec, converter, vertex, raw, cuts):
+    baseline = encode(codec, "body", raw)
+    data, bounds = actor_strips.optimize(converter, vertex, raw, cuts)
+    if len(data) >= len(raw):
+        return baseline
+    candidate = encode(codec, "body", data)
+    # A smaller decoded stream need not compress as well. Never add a GD sector.
+    if not candidate or align(len(candidate[0])) > align(len(baseline[0]) if baseline else len(raw)):
+        return baseline
+    return candidate[0], dict(decoded=len(data), boundaries=bounds)
+
+
+def compact(sdk, dest, stream, catalog, pages, pinned, inline, actors, cuts):
     roles = dict(inline)
     excluded = set(pinned)
     for row in pages:
@@ -110,6 +123,8 @@ def compact(sdk, dest, stream, catalog, pages, pinned, inline):
     directory = bytearray(align(16+8*len(catalog)))
     struct.pack_into("<4sI", directory, 0, b"AFS\0", len(catalog))
     changed = {}
+    polygons = {p:v for v,p in actors.values()}
+    converter = sdk / "utils/pvr-model-convert/pvr-model-convert"
     with tempfile.TemporaryDirectory() as temp, target.open("xb") as out:
         codec = host_codec(sdk, Path(temp))
         out.write(directory)
@@ -123,7 +138,14 @@ def compact(sdk, dest, stream, catalog, pages, pinned, inline):
                     raw = stream.read(n)
                     if len(raw) != n:
                         raise ValueError("truncated source member")
-                    job = pool.submit(encode, codec, roles[key], raw) if key in roles and key not in excluded else None
+                    job = None
+                    if key in roles and key not in excluded:
+                        if key in polygons:
+                            start_v, size_v = catalog[polygons[key]]
+                            stream.seek(start_v)
+                            job = pool.submit(encode_polygon, codec, converter, stream.read(size_v), raw, cuts[key])
+                        else:
+                            job = pool.submit(encode, codec, roles[key], raw)
                     jobs.append((key, raw, job))
                 for key, data, job in jobs:
                     encoded = job.result() if job else None
@@ -146,6 +168,14 @@ def compact(sdk, dest, stream, catalog, pages, pinned, inline):
                 continue
             item = changed[key]
             if i < cut:
+                if "decoded" in item:
+                    if i != 1:
+                        raise ValueError("non-polygon actor alias")
+                    bounds = item["boundaries"]
+                    if bounds[max(bounds)] > row["strips"] or max(bounds) != row["strips"]:
+                        raise ValueError("actor strip count mismatch")
+                    for span in actor_strips.spans(row):
+                        span[:2] = bounds[span[0]], bounds[span[1]]
                 row["lz4"][key] = item
             else:
                 row["books"][i-cut] = 256

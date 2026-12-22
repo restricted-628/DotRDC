@@ -1,5 +1,6 @@
 """Verify the private campaign label pack against the selected opening bundle."""
 from pathlib import Path
+from pvr_sources import overlay_dir
 import re
 import shutil
 import struct
@@ -64,10 +65,10 @@ _labels:
 .incbin "{pack}"
 .global _opening_page
 _opening_page:
-.incbin "{dialogue}",4096,8192
+.incbin "{dialogue}",4096,57344
 ''')
 pvr = sdk / "kernel/arch/dreamcast/hardware/pvr"
-overlay = sdk / "addons/libkosoverlay"
+overlay = overlay_dir(sdk)
 guest = out / "labels.elf"
 flags = [cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os", "-ffunction-sections",
          "-fdata-sections", "-fno-strict-aliasing", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",
@@ -76,7 +77,8 @@ subprocess.run([*flags, "-c", "src/campaign/tkcamp.c", "-o", out / "tkcamp.o"], 
 subprocess.run([*flags, "-Wall", "-Wextra", "-Werror", "-Idreamcast/graphics", "-Idreamcast/storage",
                 "-Idreamcast/math", "-I", sdk/"include", "-I", sdk/"kernel/arch/dreamcast/include",
                 "-I", sdk/"addons/include", "-I", overlay,
-                "-isystem", sdk/"addons/libsh4zam/upstream/include", "dreamcast/tests/campaign_labels.c",
+                "-isystem", sdk/"addons/libsh4zam/upstream/include",
+                "dreamcast/tests/overlay_sim_assert.c", "dreamcast/tests/campaign_labels.c",
                 "dreamcast/graphics/campaign_name_media.c", "dreamcast/graphics/duel_window_assets.c",
                 "dreamcast/graphics/campaign_choice_media.c", "dreamcast/graphics/campaign_dialogue_media.c",
                 "dreamcast/graphics/campaign_opening_effects.c", "dreamcast/graphics/campaign_sparks.c",

@@ -19,14 +19,14 @@ static void jitter_quad(float points[4][4], const dotr_battle_jitter_t *d, uint3
         if (!(w>0) || !isfinite(w)) return;
         float q=1.0f/w, x=points[i][0]*q, y=points[i][1]*q, z=points[i][2]*q;
         if (!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) return;
-        unsigned corner=uv[turned][i];
+        int corner=uv[turned][i];
         vertices[i]=(pvr_vertex_t){
             .flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x=(int)(16*x)*0.0625f-pool.x, .y=(int)(16*y)*0.0625f-pool.y, .z=front ? 1.f : q,
-            .u=smoke ? (d->frame+(corner&1))*0.125f :
-                ((d->frame&3)*32+31*(corner&1))*(1.0f/128.0f),
+            .u=smoke ? ((int)d->frame+(corner&1))*0.125f :
+                (((int)d->frame&3)*32+31*(corner&1))*(1.0f/128.0f),
             .v=smoke ? (float)(corner>>1) :
-                ((d->frame>>2)*32+1+31*(corner>>1))*(1.0f/64.0f),
+                ((int)(d->frame>>2)*32+1+31*(corner>>1))*(1.0f/64.0f),
             .argb=color,
         };
         sum+=w;

@@ -107,14 +107,14 @@ struct dotr_practice_stage_cache {
     dotr_practice_draw_view_t view;
     dotr_field_placement_t cells[DOTR_FIELD_CAPACITY];
     dotr_stage_model_placement_t models[DOTR_STAGE_MODEL_CAPACITY];
-    dotr_field_placement_t selected;
+    /* Boundaries in immutable draw order; model excludes raised sides. */
+    struct { size_t op, pt, model; } edge[DOTR_FIELD_CAPACITY + 1];
     dotr_retained_draw_inputs_t inputs[DOTR_PRACTICE_MAX_OPAQUE_BINDINGS];
     int cell_count, model_count;
     bool observed, selected_active, fog_set;
     unsigned borrowers;
     void *storage;
     dotr_world_base_t packets;
-    size_t selected_offset, selected_bytes, selected_cutout_bytes;
     uint8_t fog[4];
 };
 
@@ -147,15 +147,39 @@ static bool same_placements(const dotr_practice_stage_cache_t *cache,
                             const dotr_practice_draw_view_t *view,
                             const dotr_field_placement_t *cells, int cell_count,
                             const dotr_stage_model_placement_t *models, int model_count,
-                            const dotr_field_selection_t *chosen) {
-    if(!cache->observed || cache->cell_count != cell_count || cache->model_count != model_count ||
-       cache->selected_active != !!chosen->active || memcmp(&cache->view, view, sizeof(*view)))
+                            const dotr_field_selection_t *chosen, unsigned *order) {
+    const int total = cell_count + !!chosen->active;
+    if(!cache->observed || cache->cell_count != total || cache->model_count != model_count ||
+       memcmp(&cache->view, view, sizeof(*view)))
         return false;
-    if(chosen->active && !same_cell(&cache->selected, &chosen->placement))
-        return false;
-    for(int i = 0; i < cell_count; ++i)
-        if(!same_cell(&cache->cells[i], &cells[i]))
-            return false;
+    /* The game emits the selected cell first, then the rest grouped by
+     * terrain. Only those two cursor positions can change order. */
+    int pulled = -1;
+    if(chosen->active) {
+        for(int i=0; i<total; ++i)
+            if(same_cell(&cache->cells[i], &chosen->placement)) {
+                pulled = i;
+                break;
+            }
+        if(pulled < 0) return false;
+        order[0] = pulled;
+    }
+    int next = cache->selected_active;
+    bool insert = cache->selected_active && pulled != 0;
+    for(int i=0; i<cell_count; ++i) {
+        if(next == pulled) ++next;
+        unsigned *index = &order[i + !!chosen->active];
+        if(next < total && same_cell(&cache->cells[next], &cells[i])) {
+            *index = next++;
+        } else if(insert && same_cell(cache->cells, &cells[i])) {
+            *index = 0;
+            insert = false;
+        } else return false;
+    }
+    /* First observation has no packet boundaries yet. */
+    if(!cache->storage)
+        for(int i=0; i<total; ++i)
+            if(order[i] != (unsigned)i) return false;
     for(int i = 0; i < model_count; ++i) {
         const dotr_stage_model_placement_t *a = &cache->models[i], *b = &models[i];
         if(a->slot != b->slot || a->use_position != b->use_position || a->use_rotation != b->use_rotation ||
@@ -192,14 +216,31 @@ static bool capture_cache_inputs(dotr_practice_stage_cache_t *cache,
 
 static void borrow_base(dotr_practice_stage_cache_t *cache, dotr_practice_base_loan_t *loan,
                         const dotr_field_selection_t *chosen, dotr_practice_selected_tile_t *tile,
-                        uint8_t fog[4]) {
+                        uint8_t fog[4], const unsigned *order) {
     ++cache->borrowers;
     *loan = (dotr_practice_base_loan_t){cache, cache->packets};
     *tile = (dotr_practice_selected_tile_t){.source = *chosen};
     if(chosen->active) {
-        tile->model_packets = (const uint8_t *)cache->storage + cache->selected_offset;
-        tile->model_bytes = cache->selected_bytes;
-        tile->cutout_bytes = cache->selected_cutout_bytes;
+        const unsigned i = order[0];
+        tile->model_packets = (const uint8_t *)cache->storage + cache->edge[i].model;
+        tile->model_bytes = cache->edge[i+1].op - cache->edge[i].model;
+        tile->cutout_bytes = cache->edge[i+1].pt - cache->edge[i].pt;
+    }
+    /* Include the static stage prefix as the last range. On an unchanged
+     * selection keep the ordinary one-call path for each list. */
+    dotr_world_base_t *base = &loan->packets;
+    const unsigned count = cache->cell_count;
+    unsigned start = 0;
+    for(unsigned i=1; i<=count+1; ++i) {
+        if(i<=count && order[i] == order[i-1]+1) continue;
+        if(i==count+1 && !start) break;
+        const unsigned lo = order[start], hi = order[i-1]+1;
+        dotr_board_run_t *r = &base->runs[base->run_count++];
+        r->offset[0] = cache->edge[lo].op;
+        r->offset[1] = cache->edge[lo].pt;
+        r->bytes[0] = (hi>count ? base->opaque.bytes : cache->edge[hi].op) - r->offset[0];
+        r->bytes[1] = (hi>count ? base->cutout.bytes : cache->edge[hi].pt) - r->offset[1];
+        start = i;
     }
     if(cache->fog_set)
         memcpy(fog, cache->fog, sizeof(cache->fog));
@@ -234,39 +275,42 @@ static int append_raised_sides(opaque_frame_t *frame, const pvr_poly_hdr_t *head
     const float top = position[1] - 35.0f, bottom = -35.0f;
     static const uint8_t edges[4][2] = {{0, 1}, {3, 2}, {0, 3}, {2, 1}};
     const float x[4] = {x0, x1, x1, x0}, z[4] = {z0, z0, z1, z1};
-    static const uint8_t fan[2][3] = {{0, 1, 2}, {0, 2, 3}};
+    /* Reserve a header but publish it only for a visible fan. The clipper
+     * already stages and bounds each triangle before writing its output. */
     const size_t start = frame->opaque.bytes;
-    size_t cursor = start;
+    const size_t space = frame->opaque.capacity - start;
+    const size_t room = space > sizeof(*header) ? (space - sizeof(*header)) / sizeof(pvr_vertex_t) : 0;
+    uint8_t *base = (uint8_t *)frame->opaque.packets + start;
+    pvr_vertex_t *dst = (void *)(base + (room ? sizeof(*header) : 0));
+    size_t count = 0;
+    _Alignas(32) pvr_vertex_t input[3] = {
+        {.flags = PVR_CMD_VERTEX, .y = top,    .argb = 0xff000000},
+        {.flags = PVR_CMD_VERTEX, .y = bottom, .argb = 0xff000000},
+        {.flags = PVR_CMD_VERTEX,               .argb = 0xff000000},
+    };
     for(unsigned edge = 0; edge < 4; ++edge) {
         const unsigned a = edges[edge][0], b = edges[edge][1];
-        const pvr_vertex_t face[4] = {
-            {.flags = PVR_CMD_VERTEX, .x = x[a], .y = top,    .z = z[a], .argb = 0xff000000},
-            {.flags = PVR_CMD_VERTEX, .x = x[a], .y = bottom, .z = z[a], .argb = 0xff000000},
-            {.flags = PVR_CMD_VERTEX, .x = x[b], .y = bottom, .z = z[b], .argb = 0xff000000},
-            {.flags = PVR_CMD_VERTEX, .x = x[b], .y = top,    .z = z[b], .argb = 0xff000000},
-        };
+        input[0].x = input[1].x = x[a];
+        input[0].z = input[1].z = z[a];
+        input[2].x = x[b];
+        input[2].z = z[b];
+        input[2].y = bottom;
         for(unsigned triangle = 0; triangle < 2; ++triangle) {
-            const uint8_t *corner = fan[triangle];
-            const _Alignas(32) pvr_vertex_t input[3] = {face[corner[0]], face[corner[1]], face[corner[2]]};
-            _Alignas(32) pvr_vertex_t projected[PVR_FRUSTUM_CLIP_MAX_VERTICES];
+            if(triangle) {
+                input[1].x = x[b];
+                input[1].z = z[b];
+                input[2].y = top;
+            }
             pvr_frustum_clip_result_t result;
-            if(pvr_frustum_clip_triangle(projected, PVR_FRUSTUM_CLIP_MAX_VERTICES, input,
+            if(pvr_frustum_clip_triangle(dst + count, room - count, input,
                                          &frame->raised_frustum, 0, &result) < 0)
                 return -errno;
-            if(!result.output_vertices)
-                continue;
-            const size_t bytes = result.output_vertices * sizeof(*projected);
-            const size_t prefix = cursor == start ? sizeof(*header) : 0;
-            if(prefix + bytes > frame->opaque.capacity - cursor)
-                return -ENOSPC;
-            cursor += prefix;
-            memcpy((uint8_t *)frame->opaque.packets + cursor, projected, bytes);
-            cursor += bytes;
+            count += result.output_vertices;
         }
     }
-    if(cursor != start) {
-        memcpy((uint8_t *)frame->opaque.packets + start, header, sizeof(*header));
-        frame->opaque.bytes = cursor;
+    if(count) {
+        memcpy(base, header, sizeof(*header));
+        frame->opaque.bytes = start + sizeof(*header) + count * sizeof(*dst);
     }
     return 0;
 }
@@ -298,12 +342,13 @@ static const dotr_practice_model_draw_t *terrain_binding(const dotr_practice_opa
 
 static int append_tile(opaque_frame_t *frame, const pvr_poly_hdr_t *side_header,
                         const dotr_practice_model_state_t *state,
-                        const dotr_field_placement_t *cell) {
+                        const dotr_field_placement_t *cell, size_t *model_start) {
     if(cell->height > 0) {
         int status = append_raised_sides(frame, side_header, cell->position);
         if(status < 0)
             return status;
     }
+    if(model_start) *model_start = frame->opaque.bytes;
     return append_model(frame, state, cell->position, NULL);
 }
 
@@ -359,9 +404,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     }
 
     dotr_stage_model_placement_t models[DOTR_STAGE_MODEL_CAPACITY];
-    const int model_count = dotr_duel_capture_stage_models(models, DOTR_STAGE_MODEL_CAPACITY);
-    if(model_count < 0)
-        return -ENOTSUP;
+    const int model_count = dotr_duel_capture_stage_models(models);
     /* The board precedes the animated stage (slot 2) and the moving
      * leader bases (5/6). A live suffix must not invalidate the tiles,
      * and no later draw may move ahead of it in either list. */
@@ -384,10 +427,14 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     int status;
     dotr_practice_selected_tile_t selected = {.source = chosen};
     bool publish = false, reuse = false;
+    unsigned order[DOTR_FIELD_CAPACITY+1];
+    const unsigned total = cells_count + !!chosen.active;
+    if(total > DOTR_FIELD_CAPACITY) return -EOVERFLOW;
+    order[total] = total;
     if(cache && loan && tile && cutout && !*written && !cutout->bytes && visible) {
         /* Stage capture above applies the original draw-time color preamble
          * once even on a cache hit. The static asset lease owns all headers. */
-        const bool same = same_placements(cache, view, cells, cells_count, models, prefix, &chosen) &&
+        const bool same = same_placements(cache, view, cells, cells_count, models, prefix, &chosen, order) &&
                           capture_cache_inputs(cache, stage, visible, true);
         if(same && cache->storage && cache->packets.opaque.bytes <= capacity &&
            cache->packets.cutout.bytes <= cutout->capacity) {
@@ -404,13 +451,13 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                 cache->observed = capture_cache_inputs(cache, stage, visible, false);
                 if(cache->observed) {
                     memcpy(&cache->view, view, sizeof(*view));
-                    memcpy(cache->cells, cells, cells_count * sizeof(*cells));
+                    memcpy(cache->cells + !!chosen.active, cells, cells_count * sizeof(*cells));
                     memcpy(cache->models, models, prefix * sizeof(*models));
-                    cache->cell_count = cells_count;
+                    cache->cell_count = total;
                     cache->model_count = prefix;
                     cache->selected_active = !!chosen.active;
                     if(chosen.active)
-                        cache->selected = chosen.placement;
+                        cache->cells[0] = chosen.placement;
                 }
             }
         }
@@ -422,6 +469,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
             return stage_visible < 0 ? -ENOTSUP : 0;
     }
 
+    if(publish && selected_model) cache->edge[0].op = cache->edge[0].pt = 0;
     if(selected_model) {
         dotr_practice_model_state_t state;
         status = dotr_practice_model_capture(&state, selected_model, view, work);
@@ -433,6 +481,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                 return status;
         }
         const size_t op = frame.opaque.bytes, pt = frame.cutout.bytes;
+        if(publish) cache->edge[0].model = op;
         status = append_model(&frame, &state, chosen.placement.position, NULL);
         if(status < 0)
             return status;
@@ -449,11 +498,21 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
         if(status < 0)
             return status;
         do {
-            status = append_tile(&frame, &stage->raised_sides, &state, &cells[i]);
+            const unsigned at = i + !!chosen.active;
+            if(publish) {
+                cache->edge[at].op = frame.opaque.bytes;
+                cache->edge[at].pt = frame.cutout.bytes;
+            }
+            status = append_tile(&frame, &stage->raised_sides, &state, &cells[i],
+                                 publish ? &cache->edge[at].model : NULL);
             if(status < 0)
                 return status;
             ++i;
         } while(i < cells_count && cells[i].model_slot == slot);
+    }
+    if(publish) {
+        cache->edge[total].op = frame.opaque.bytes;
+        cache->edge[total].pt = frame.cutout.bytes;
     }
     status = append_stage_models(&frame, stage, models, prefix);
     if(status < 0)
@@ -471,10 +530,6 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                 .opaque = {storage, frame.opaque.bytes},
                 .cutout = {storage + frame.opaque.bytes, frame.cutout.bytes},
             };
-            cache->selected_offset = selected.model_packets ?
-                (const uint8_t *)selected.model_packets - (const uint8_t *)packets : 0;
-            cache->selected_bytes = selected.model_bytes;
-            cache->selected_cutout_bytes = selected.cutout_bytes;
             cache->fog_set = frame.fog_set;
             memcpy(cache->fog, frame.fog_rgba, sizeof(cache->fog));
             reuse = true;
@@ -495,7 +550,7 @@ live_models:
         return status;
     if(reuse) {
         frame.opaque.bytes -= cache->packets.opaque.bytes;
-        borrow_base(cache, loan, &chosen, tile, fog_rgba);
+        borrow_base(cache, loan, &chosen, tile, fog_rgba, order);
     }
     *written = frame.opaque.bytes;
     if(cutout)

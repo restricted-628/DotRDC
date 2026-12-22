@@ -20,7 +20,7 @@ s32 func_00205440(void *point, void *view, void *xyz, f32 *w) {
     *w=100.5f+id;
     return 1;
 }
-s32 func_001A23B0(f32 arg) { return (s32)arg; }
+s32 dotr_f2u_sat(f32 arg) { return (s32)arg; }
 s32 func_001D9F00(void *card, s32 flag) { (void)card; return flag==1; }
 void dotr_practice_c603_card(const void *source, const void *node, unsigned mode) {
     CHECK(source!=NULL && node!=NULL && mode==erase);

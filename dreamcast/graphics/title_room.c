@@ -2,7 +2,7 @@
 #include "native_pvr.h"
 #include "title_media.h"
 #include "screen_quad.h"
-#include "sha256.h"
+#include "model_digest.h"
 #include <dc/cdrom.h>
 #include <kos/thread.h>
 #include <kos/timer.h>
@@ -31,15 +31,6 @@ static void media_event(const cdrom_media_event_t *event,void *ctx) {
 }
 
 static uint32_t medium(void) { return __atomic_load_n(&room->observed,__ATOMIC_ACQUIRE); }
-
-static int verify(const void *data,size_t size,const uint8_t expected[32]) {
-    ovl_sha256_t state;
-    uint8_t result[32];
-    ovl_sha256_init(&state);
-    ovl_sha256_update(&state,data,size);
-    ovl_sha256_final(&state,result);
-    return !memcmp(result,expected,sizeof(result));
-}
 
 static int open_room(void) {
     if (room) return 0;
@@ -86,7 +77,7 @@ static int prepare_media(bool roses) {
         }
         room->admitted=current;
         room->open=true;
-        int status=dotr_title_media_poll(&room->media,current,0,roses,verify);
+        int status=dotr_title_media_poll(&room->media,current,0,roses,dotr_model_sha256);
         if (status==-EAGAIN) {SzFile_DoRequestS();thd_pass();continue;}
         if (current!=medium()) continue;
         return status;
@@ -109,7 +100,8 @@ static int emit_roses(void *owner,unsigned selected) {
 }
 
 static int emit(const dotr_title_layer_t *layer) {
-    int status=dotr_title_draw_emit(&room->draw,emit_roses,room->rose_pin?&room->media.roses:NULL);
+    int status=dotr_scene_hidden(layer->fades,layer->fade_count) ? 0 :
+        dotr_title_draw_emit(&room->draw,emit_roses,room->rose_pin?&room->media.roses:NULL);
     for (unsigned i=0; i<layer->fade_count && !status; ++i) {
         const dotr_fade_color_t *c=&layer->fades[i];
         if (!c->opacity) continue;
@@ -128,7 +120,9 @@ int dotr_title_room_present(const dotr_title_layer_t *layer,pvr_render_ticket_t 
     int status=open_room();
     if (!status) status=dotr_title_room_retire();
     if (status<0) return status;
-    bool roses=layer->roses.visible && (!layer->title.prompt_only || layer->title.menu_alpha==128);
+    bool roses=layer->roses.visible && layer->title.menu_alpha &&
+        (!layer->title.prompt_only || layer->title.menu_alpha==128) &&
+        !dotr_scene_hidden(layer->fades,layer->fade_count);
     status=prepare_media(roses);
     if (status<0) return status;
     dotr_pvr_prepare_ordered();

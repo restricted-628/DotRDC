@@ -1,6 +1,7 @@
 /* Compare a saved pose to an ordinary draw with the original temporary slot
  * substitutions. Only the view light and scene state are controlled. */
 #include "practice_model_draw.h"
+#include "dreamcast/model_material.h"
 #include "actor_motion_pack.h"
 #include <string.h>
 #include <errno.h>
@@ -8,7 +9,7 @@
 static _Alignas(16) uint8_t live[0x240], original[sizeof(live)];
 void *modelSlots[84];
 float D_00292FD0[4]={3,4,5,0}, D_00292FE0[4]={6,7,8,0};
-int func_001A23B0(float v) { return (int)v; }
+int dotr_f2u_sat(float v) { return (int)v; }
 int dotr_szview_capture_practice_light(dotr_practice_light_state_t *out,int set,float gain,int fog) {
     *out=(dotr_practice_light_state_t){.requested_set=set,.depth_fog=fog!=0,.depth_range={gain,10}};
     return 1;
@@ -31,6 +32,9 @@ static void compare_rotations(const dotr_model_motion_tracks_t *raw,
         int a[3]={0},b[3]={0};
         dotr_model_motion_pulse(raw,i,7,p,a,s,1);
         dotr_model_motion_pulse(packed,i,7,p,b,s,1);
+        CHECK(!memcmp(a,b,sizeof(a)));
+        dotr_model_motion_float(raw,i+0.5f,7,p,a,s,1);
+        dotr_model_motion_float(packed,i+0.5f,7,p,b,s,1);
         CHECK(!memcmp(a,b,sizeof(a)));
         dotr_model_motion_blend(raw,i+0.5f,0.25f,raw,17-i,0.75f,7,p,a,s,1);
         dotr_model_motion_blend(packed,i+0.5f,0.25f,packed,17-i,0.75f,7,p,b,s,1);
@@ -56,6 +60,21 @@ int main(void) {
     const dotr_model_motion_tracks_t before={.rotation={raw+2,5}};
     const dotr_model_motion_tracks_t after={.rotation={packed+2,(uint32_t)packed[1]}};
     compare_rotations(&before,&after);
+    /* Exercise each moving-axis mask with odd-count rows, including the
+     * halfword of padding before the minima for odd row strides. */
+    for(unsigned mask=1;mask<=7;mask++) {
+        int keys[sizeof(raw)/4], rows[sizeof(raw)/4];
+        memcpy(keys,raw,sizeof(raw));
+        for(int k=0;k<5;k++)
+            for(int a=0;a<3;a++)
+                keys[3+4*k+a]=100-30*a+((mask & (1u<<a)) ? (a+1)*k : 0);
+        memcpy(rows,keys,sizeof(keys));
+        CHECK(!dotr_pack_actor_motion(rows,sizeof(rows),2,&used));
+        CHECK((uint32_t)rows[1]==(DOTR_ROTATION_PACKED | (mask<<16) | 5u));
+        const dotr_model_motion_tracks_t source={.rotation={keys+2,5}};
+        const dotr_model_motion_tracks_t compact={.rotation={rows+2,(uint32_t)rows[1]}};
+        compare_rotations(&source,&compact);
+    }
     int wide[sizeof(raw)/4];
     memcpy(wide,raw,sizeof(raw));
     wide[3]--;
@@ -66,9 +85,54 @@ int main(void) {
         .project={.pose=(void *)scratch,.vertices=(void *)scratch,.accepted=(void *)scratch,
                   .joint_storage=(void *)scratch,.pose_capacity=1}};
     asset.slot=7; asset.node_count=1; asset.translation_factor=7;
+    /* The retained path unpacks scale-only materials without changing the
+     * authored record. Diffuse red alone gates both gains. */
+    dotr_model_material_record_t record = {.ambient={9,26,57}, .ambient_w=30,
+        .diffuse={0,80,11}, .alpha=61, .ceiling={110,177,255}, .ceiling_w=33};
+    asset.materials=(dotr_practice_span_t){&record,sizeof record};
+    work.material_capacity=1;
+    for(unsigned lit=0;lit<2;++lit) {
+        record.diffuse[0]=lit ? 92 : 0;
+        const dotr_model_material_record_t before_scale=record;
+        dotr_model_material_record_t reference=record;
+        const dotr_model_material_control_t control={.scale=1,.ambient_gain=1.25f,
+            .diffuse_gain=0.75f,.ceiling_gain=1};
+        dotr_model_adjust_material(&reference,&control);
+        dotr_retained_draw_inputs_t inputs={.motion.kind=DOTR_MODEL_REST,
+            .lighting.material_gain={control.diffuse_gain,control.ambient_gain}};
+        dotr_practice_model_state_t prepared;
+        CHECK(!dotr_practice_model_prepare(&prepared,&model,&view,&work,&inputs));
+        CHECK(!memcmp(&record,&before_scale,sizeof record));
+        CHECK(!memcmp(materials->ambient,reference.ambient,sizeof reference.ambient));
+        CHECK(!memcmp(materials->diffuse,reference.diffuse,sizeof reference.diffuse));
+        CHECK(!memcmp(materials->ceiling,reference.ceiling,sizeof reference.ceiling));
+        CHECK(materials->alpha==reference.alpha);
+    }
     for(unsigned i=0;i<2;i++){
         asset.motion[i].frames=14; asset.motion[i].channels=2;
         asset.motion[i].span.data=raw; asset.motion[i].span.bytes=sizeof(raw);
+    }
+    /* Short and long motions can share a skeleton. Check the caller's
+     * published blend lengths, not just the raw row parser. */
+    {
+        dotr_model_motion_tracks_t rows[4];
+        dotr_practice_model_work_t pair=work;
+        pair.tracks=rows;
+        pair.track_capacity=4;
+        pair.project.pose_capacity=2;
+        dotr_practice_model_asset_t two=asset;
+        two.node_count=2;
+        const uint32_t three_groups[]={0,0,0,0,0,0};
+        two.motion[1].span=(dotr_practice_span_t){three_groups,sizeof(three_groups)};
+        dotr_practice_model_draw_t draw=model;
+        draw.asset=&two;
+        dotr_retained_draw_inputs_t inputs={.motion={.kind=DOTR_MODEL_BLEND,.clip={0,1}}};
+        dotr_practice_model_state_t prepared;
+        CHECK(!dotr_practice_model_prepare(&prepared,&draw,&view,&pair,&inputs));
+        CHECK(prepared.motion.track_count[0]==1 && prepared.motion.track_count[1]==2);
+        CHECK(prepared.motion.tracks[0]==rows && prepared.motion.tracks[1]==rows+2);
+        two.motion[1].span.bytes-=sizeof(uint32_t);
+        CHECK(dotr_practice_model_prepare(&prepared,&draw,&view,&pair,&inputs)==-ENODATA);
     }
     for(unsigned n=0;n<128;n++) {
         modelSlots[7]=live;

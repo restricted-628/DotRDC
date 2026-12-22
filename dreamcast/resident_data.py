@@ -383,6 +383,35 @@ BSS = (
 )
 
 
+def emit_fusions(lines, data):
+    """Index the original first match by larger card, then smaller card."""
+    import struct
+    groups = [{} for _ in range(1024)]
+    for (word,) in struct.iter_unpack("<I", data):
+        large, small = word & 1023, (word >> 10) & 1023
+        if small > large:
+            raise ValueError("unreachable fusion key")
+        groups[large].setdefault(small, (word >> 20) & 1023)
+    starts, entries, high = [], [], bytearray()
+    for group in groups:
+        starts.append(len(entries))
+        for key, result in sorted(group.items()):
+            # Aligned halfwords for the search; fetch the extra nibble only on hit.
+            if len(entries) % 2 == 0:
+                high.append(0)
+            high[-1] |= (result >> 6) << (4 * (len(entries) % 2))
+            entries.append(key | ((result & 63) << 10))
+    starts.append(len(entries))
+    for name, directive, values in (("start", "short", starts), ("entry", "short", entries),
+                                    ("high", "byte", high)):
+        sym = "_dotr_fusion_" + name
+        lines.extend(('.section .rodata.dotr_fusion,"a",@progbits', '.balign 4',
+                      f'.global {sym}', f'.type {sym},@object', f'{sym}:'))
+        for i in range(0, len(values), 16):
+            lines.append(f'.{directive} ' + ','.join(map(str, values[i:i+16])))
+        lines.append(f'.size {sym},.-{sym}')
+
+
 def emit(elf, dest):
     span = image_reader(elf.read_bytes())
     symbols = {}
@@ -397,6 +426,11 @@ def emit(elf, dest):
             if addr < end:
                 raise ValueError(f'overlapping object {sym}')
             end = addr + size
+            if sym == 'fusionTable':
+                if symbols[sym] != addr or aliases:
+                    raise ValueError("unexpected FusionDat layout")
+                emit_fusions(lines, span(addr, size))
+                continue
             if sym in ('duelState','duelUnits','boardSquares','cardRequests','cardControls',
                        'gSh_DlgInfo','slotFlash','slotReels','teki_a_seru','campaignButtonIcons',
                        'campaignSprites','campaignPlaces','campaignRoutes','campaignPlayerWindow',

@@ -63,7 +63,7 @@ void SzDuel_TermMapEdit(void) { CHECK(editor_leaves==2); }
 int dotr_deck_poll(void) {
     if(SzGame_GetMode(1)==15) {
         CHECK(slot_init==1 && !busy);
-        return ++slot_polls<=8 ? -EAGAIN : 0;
+        return ++slot_polls<=24 ? -EAGAIN : 0;
     }
     if(SzGame_GetMode(1)==8) {
         CHECK(trade_init==1 && !busy);
@@ -183,7 +183,7 @@ int dotr_first_practice_leave(void) {
 int dotr_practice_mode_poll(void) {
     CHECK(!busy && setup);
     if(claimed && ++model_polls==1) {
-        if(!ordinary) slice_us += 4000;
+        if(!ordinary) slice_us += 12000;
         return -EAGAIN;
     }
     return 0;
@@ -226,6 +226,7 @@ void SzDuel_Init(s32 stage, s32 side, s32 fresh) {
     CHECK(texture_sets==(claimed ? !cooked_effects : 2));
 }
 static void board_transition(int replace, int request) {
+    slice_us=0;
     texture_sets=bgm_requests=setup=picture_polls=model_polls=0;
     g[0x190]=1; /* request the duel music once phase 3 is ready */
     if(ordinary) {
@@ -317,9 +318,11 @@ static void loading_clock(int mode, int previous) {
     g[0x1f2]=g[0x21f]=mode;
     g[0x21e]=previous;
     g[0x22c]=0x34; /* phase 3, positive pulse step */
+    dotr_game_loading_sync(0);
     CHECK(!dotr_game_cold_loading(&layer)); /* disabled */
     g[0x22e]=0x10;
     for(unsigned i=0;i<=2800;i++) {
+        dotr_game_loading_sync(0xfffffff0u + i*2);
         CHECK(dotr_game_cold_loading(&layer)==1 && layer.draw_atlas);
         CHECK(layer.prefix_cells==i%560 && layer.page==(i/560)%5);
         CHECK(layer.draw_previous==(i>=560) && layer.previous_page==(layer.page+4)%5);
@@ -327,9 +330,13 @@ static void loading_clock(int mode, int previous) {
         CHECK(dotr_game_cold_loading(&again)==1 && !__builtin_memcmp(&layer,&again,sizeof layer));
         dotr_game_loading_advance();
     }
+    dotr_game_loading_sync(0xfffffff0u+2*2820+1);
+    CHECK(dotr_game_cold_loading(&layer)==1 && layer.prefix_cells==20);
+    CHECK(g[0x229]==16);
     g[0x22c]&=~0x30;
     g[0x228]=128;
     for(unsigned fade=128;fade;fade-=4) {
+        dotr_game_loading_sync(6000+(128-fade)*3);
         CHECK(dotr_game_cold_loading(&layer)==1 && layer.draw_atlas && layer.tile_alpha==fade);
         dotr_game_loading_advance();
     }
@@ -346,9 +353,9 @@ static void reels(void) {
     CHECK(!slot_polls);
     busy=0;
     SzGame_ModeAct();
-    CHECK(slot_polls==8 && ((g[0x22c]>>4)&3)==3);
+    CHECK(slot_polls==24 && ((g[0x22c]>>4)&3)==3);
     SzGame_ModeAct();
-    CHECK(slot_polls==9 && ((g[0x22c]>>4)&3)==2 && !texture_sets);
+    CHECK(slot_polls==25 && ((g[0x22c]>>4)&3)==2 && !texture_sets);
 }
 
 static void trade(void) {

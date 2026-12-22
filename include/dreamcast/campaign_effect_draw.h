@@ -321,6 +321,8 @@ static inline unsigned dotr_battle_pool_mask(unsigned selector) {
     return DOTR_POOL_CELLS | ((id == 38 || id == 356) ? DOTR_POOL_SMOKE : 0);
 }
 unsigned dotr_battle_pool_needed(void);
+/* Same recipe, plus whether the active slots need the expanded ordered span. */
+unsigned dotr_battle_packet_needs(int *large);
 #endif
 
 /* Native renderers must select the matching typed fixed-member packages

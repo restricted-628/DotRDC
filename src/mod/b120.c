@@ -312,7 +312,7 @@ static void func_01E00B70_b120(Scene_b120_01E00B70 *g, s16 off) {
         for (i = 0; i < 1; i++) {
             g->ang = func_0019A5C8() % 360;
             g->kind = 0;
-            g->a.x = g->pos.x = p.x + 1.2;
+            g->a.x = g->pos.x = p.x + DOTR_REAL(1.2);
             g->a.y = g->pos.y = 2.0f + p.y;
             g->a.z = g->pos.z = p.z + off;
             b120_01E034D0(g, b120_01E01F60, 0);
@@ -322,7 +322,7 @@ static void func_01E00B70_b120(Scene_b120_01E00B70 *g, s16 off) {
             b120_01E034D0(g, b120_01E02750, 0);
             g->ang = func_0019A5C8() % 360;
             g->kind = 1;
-            g->b.x = g->pos.x = p.x - 1.2;
+            g->b.x = g->pos.x = p.x - DOTR_REAL(1.2);
             g->b.y = g->pos.y = 2.0f + p.y;
             g->b.z = g->pos.z = p.z + off;
             b120_01E034D0(g, b120_01E01F60, 0);
@@ -336,11 +336,11 @@ static void func_01E00B70_b120(Scene_b120_01E00B70 *g, s16 off) {
     if (g->t >= 46) {
         func_001F6160(func_001F53A0(), q);
         dotr_table_angle16(g->tab, q[1] / 180, 1);
-        g->a.x = p.x + 0.9;
-        g->a.y = p.y + 2.3;
+        g->a.x = p.x + DOTR_REAL(0.9);
+        g->a.y = p.y + DOTR_REAL(2.3);
         g->a.z = p.z;
-        g->b.x = p.x - 1.1;
-        g->b.y = p.y + 2.3;
+        g->b.x = p.x - DOTR_REAL(1.1);
+        g->b.y = p.y + DOTR_REAL(2.3);
         g->b.z = p.z;
     }
     if (g->t > 100) {

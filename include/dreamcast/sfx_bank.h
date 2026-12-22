@@ -19,6 +19,9 @@ struct dotr_sfx_cue {
 unsigned dotr_sfx_directory_size(const uint8_t *header,unsigned file_bytes);
 int dotr_sfx_bank_directory(struct dotr_sfx_bank *,const uint8_t *,unsigned,unsigned,
                             const uint8_t *const *waves);
+enum { DOTR_SFX_MONSTERS = 683, DOTR_SFX_SECTOR = 2048 };
+int dotr_sfx_pool_directory(struct dotr_sfx_bank *,const uint8_t *sector,unsigned bytes,
+                            unsigned member,const uint8_t *const *waves);
 int dotr_sfx_bank_open(struct dotr_sfx_bank *out, const void *data, uint32_t bytes);
 int dotr_sfx_bank_cue(const struct dotr_sfx_bank *, unsigned cue, struct dotr_sfx_cue *out);
 int dotr_sfx_sample_span(const struct dotr_sfx_bank *,unsigned sample,unsigned *offset,unsigned *bytes);
@@ -34,6 +37,7 @@ struct dotr_sfx_read {
     unsigned bytes;
     int fd;
     unsigned directory_bytes;
+    unsigned pool_index; /* zero for standalone banks, physical monster + 1 otherwise */
 };
 int dotr_sfx_meta_begin(struct dotr_sfx_read *,unsigned slot,unsigned member);
 int dotr_sfx_meta_poll(struct dotr_sfx_read *,const uint8_t *const *waves);

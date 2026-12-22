@@ -1,6 +1,8 @@
 #include "campaign_map_hud.h"
 #include "ready_texture_read.h"
+#ifndef DOTR_SCENE_BANKS
 #include "campaign_map_font.inc"
+#endif
 
 enum { FIRST_INK = 34 };
 extern const uint8_t textAlphas[], textColors[];
@@ -36,6 +38,16 @@ int dotr_map_hud_poll(dotr_map_hud_t *h,uint32_t medium,dotr_model_verify_t veri
     int rc=0;
     /* Options and quit use the deck font with the existing panel digit CLUT. */
     if(!h->windows.medium) rc=dotr_duel_window_media_begin_deck(&h->windows,medium);
+#ifdef DOTR_SCENE_BANKS
+    if(!rc && !h->atlas.vram)
+        rc=dotr_duel_window_media_poll(&h->windows,medium,verify);
+    if(!rc)
+        rc=dotr_scene_bank_step(&h->writer,&dotr_bank_map_font,&h->atlas,1,NULL,0);
+    if(!rc) {
+        bind_font(h);
+        h->ready=true;
+    }
+#else
     if(!rc && !h->atlas.vram) {
         rc=dotr_duel_window_media_poll(&h->windows,medium,verify);
         if(!rc && pvr_txr_surface_alloc(&h->atlas,512,512,PVR_TXR_SURFACE_PAL4BPP,
@@ -44,13 +56,16 @@ int dotr_map_hud_poll(dotr_map_hud_t *h,uint32_t medium,dotr_model_verify_t veri
     }
     if(!rc) {
         const dotr_model_extent_t *range=&map_font_ranges[h->chunk];
-        rc=dotr_ready_texture_step(&h->read,"/cd/UI/MAPFONT.PVR",131072,range,&h->atlas,range->offset);
+        const size_t count=sizeof(map_font_ranges)/sizeof(*map_font_ranges);
+        rc=dotr_ready_texture_band(&h->read,"/cd/UI/MAPFONT.PVR",131072,range,&h->atlas,
+                                   range->offset,h->chunk+1<count ? range+1 : NULL);
         if(!rc) {
-            if(++h->chunk < sizeof(map_font_ranges)/sizeof(*map_font_ranges)) return -EAGAIN;
+            if(++h->chunk < count) return -EAGAIN;
             bind_font(h);
             h->ready=true;
         }
     }
+#endif
     if(rc && rc!=-EAGAIN) h->fault=rc;
     return rc;
 }
@@ -119,6 +134,9 @@ int dotr_map_hud_close(dotr_map_hud_t *h) {
     if(!h) return -EINVAL;
     h->closing=true;
     int rc=dotr_ready_texture_drain(&h->read);
+#ifdef DOTR_SCENE_BANKS
+    if(!rc) rc=dotr_scene_bank_drain(&h->writer);
+#endif
     if(!rc && h->windows.medium) rc=dotr_duel_window_media_close(&h->windows);
     if(rc) return rc;
     if(h->atlas.vram) pvr_txr_surface_release(&h->atlas);

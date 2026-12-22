@@ -27,7 +27,7 @@ void dotr_vram_read_cancel(dotr_vram_read_t *r) { (void)r;CHECK(0); }
 int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t v) {
     (void)r;(void)v;CHECK(0);return -EINVAL;
 }
-int func_001A22C0(float v) { return (int)v; }
+int dotr_f2i_sat(float v) { return (int)v; }
 float func_001A6A88(float v) { CHECK(0);return v; } /* Default FPSCR selects the LUT. */
 void pvr_poly_cxt_col(pvr_poly_cxt_t *c,pvr_list_t list) {
     CHECK(list==PVR_LIST_TR_POLY);
@@ -96,7 +96,7 @@ int ExAssignTexture(void *p,void *t,int mode) {
     return 0;
 }
 int ExAssignAlpha(void *p,int64_t a) { (void)p;blend=a&255;return 0; }
-int func_001A23B0(float v) { return (int)v; }
+int dotr_f2u_sat(float v) { return (int)v; }
 
 static struct {
     uint16_t xy[8],uv[8];

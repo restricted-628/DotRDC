@@ -151,7 +151,7 @@ void dotr_practice_c611_frame(const dotr_c611_draw_t *d) {
             const uint8_t k=d->phase+i;
             int sample=d->table[i];
             const float a=d->amplitude*(0.1f*(sample<0?-sample:sample));
-            const float x=d->frame*(a*d->table[k]), y=d->frame*(a*d->table[(uint8_t)(k+1)]);
+            const float x=(int)d->frame*(a*d->table[k]), y=(int)d->frame*(a*d->table[(uint8_t)(k+1)]);
             const float l=x-d->size,r=x+d->size,t=y+d->size,b=y-d->size;
             float p[4][4]={{l,t,0,1},{r,t,0,1},{l,b,0,1},{r,b,0,1}};
             quad(s,p,d->wave_view,true,d->wave_gain);

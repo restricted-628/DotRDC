@@ -92,7 +92,7 @@ void ShFace_Close(u8 *req) {
     faceSlots[*req].value = 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FACE_REFERENCE)
 typedef struct {
     u16 count;
     u16 flags;
@@ -220,7 +220,7 @@ typedef struct {
 
 static void face_part(native_face_t *native, Slot_00245BE0 *face,
                       const u16 rect[4], int dx, int dy) {
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_FACE_REFERENCE
     if(!native) {
         ShFace_Prim(face, (void *)rect, dx, dy);
         return;
@@ -261,7 +261,7 @@ void ShFace_DrawOne(void *face) {
 
     randomSmall = (func_0019A5C8() >> 4) & 7;
     if (face != NULL) {
-#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_TEST_FACE_REFERENCE)
         header[0] = native->parts;
 #else
 #ifdef DOTR_DREAMCAST
@@ -330,7 +330,7 @@ void ShFace_DrawOne(void *face) {
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_FACE_REFERENCE
 void ShFace_DrawOne(void *face) {
     draw_face(face, NULL);
 }
@@ -372,7 +372,7 @@ int dotr_campaign_face_capture(dotr_campaign_face_part_t *parts, size_t capacity
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FACE_REFERENCE)
 typedef struct {
     s32 value;
     u8 kind;
@@ -414,7 +414,7 @@ s32 ShFace_Draw_Pipe(s32 packet) {
 
 /* Starts the face system for game mode `mode`. */
 void ShFace_Init(s32 mode) {
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FACE_REFERENCE)
     extern s32 facePacket;
 #endif
     s32 i;
@@ -428,12 +428,12 @@ void ShFace_Init(s32 mode) {
         entry->value = 0;
         entry++;
     } while (i < 8);
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FACE_REFERENCE)
     facePacket = 0;
 #endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FACE_REFERENCE)
 /* Draws every shown face. */
 void ShFace_Draw(void) {
     RhBase_SetVifPacketArea(ShFace_Draw_Pipe(RhBase_GetVifPacketArea()));

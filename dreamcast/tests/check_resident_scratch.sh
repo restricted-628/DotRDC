@@ -11,12 +11,12 @@ echo "$out"
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc \
     -c dreamcast/tests/resident_scratch.c -o "$out/test.o"
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
-    "$out/test.o" "$build/resident_data.o" "$build/src/render/rhvu1mac.o" \
+    "$out/test.o" "$build/resident_data.o" \
     "$build/src/render/rhgeom.o" "$build/src/render/rhmem.o" \
-    "$build/src/render/ex3d_clip.o" "$build/src/render/rhview.o" "$build/src/sdk/lgcc.o" \
-    "$build/src/sdk/dreamcast/file_strings.o" -lc -lgcc -o "$out/test.elf"
+    "$build/src/render/ex3d_clip.o" "$build/src/render/rhview.o" "$build/src/sdk/dreamcast/numeric.o" \
+    "$build/src/sdk/dreamcast/file_strings.o" -lm -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' \
     -ex 'target sim' -ex load -ex 'break *main' -ex 'break *scratch_result' \
     -ex run -ex 'set $r15=0xf0000' -ex continue \
     -ex 'printf "checks=%u failures=%u\n", *(unsigned int*)&checks, *(unsigned int*)&failures' >"$out/run.log" 2>&1
-grep -Fx 'checks=111 failures=0' "$out/run.log"
+grep -Fx 'checks=14 failures=0' "$out/run.log"

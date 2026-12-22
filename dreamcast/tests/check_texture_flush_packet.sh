@@ -8,7 +8,8 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding \
     -fno-strict-aliasing -ffunction-sections -fdata-sections \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
-"$cc" "$@" -c src/render/rhtext.c -o "$out/rhtext.o"
+"$cc" "$@" -DDOTR_TEST_TEXTURE_REFERENCE -include common.h -include ps2/platform.h \
+    -c src/render/rhtext.c -o "$out/rhtext.o"
 "$cc" "$@" -c src/sdk/dreamcast/game_packets.c -o "$out/builder.o"
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/texture_flush_packet.c -o "$out/harness.o"
 for name in _RhText_SetTextureFlush _RhText_BindAddress; do

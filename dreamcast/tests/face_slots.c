@@ -13,7 +13,7 @@ static u16 records[5][4]={{0},{2,0x101,12,34},{0x8000,1,2,3},
 static void *table[]={rects,patterns,records};
 struct Quad_00245980 **faceSetIndex[]={(void *)table};
 s32 func_0019A5C8(void) { ++rng; return 0; }
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_FACE_REFERENCE
 static unsigned issued, requests;
 s32 SzText_LoadRequest(s32 cat,s32 id) { check(cat==7 && !id); ++requests; return 0x12000; }
 s32 RhBase_GetUserGsAddress(void) { return 16; }
@@ -65,7 +65,7 @@ int main(void) {
     req.slot=255; check(!ShFace_Request(&req) && req.slot==255);
     for(u8 i=0;i<7;++i) ShFace_Close(&i);
     req.slot=0; check(!ShFace_Request(&req));
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_FACE_REFERENCE
     for(int i=0;i<3;++i) check(ShFace_Draw_Pipe(100)==104);
     check(rng==9 && requests==3 && issued==6);
     ShFace_Init(0); check(!gSh_FaceMode && ShFace_Draw_Pipe(100)==102);

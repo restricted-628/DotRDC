@@ -33,9 +33,18 @@ dotr_model_draw_plan_t dotr_model_plan_draw(dotr_model_route_t route, int volume
     };
 }
 
+#if SHZ_BACKEND == SHZ_SH4
+static inline void load_joint(shz_mat4x4_t *saved, bool first, const dotr_model_joint_t *joint) {
+    if(first)
+        shz_xmtrx_store_4x4(saved);
+    shz_xmtrx_load_4x4((const void *)joint->position);
+}
+#endif
+
 static int project_model(const retained_model_t *model, const retained_packed_model_t *packed,
                           const retained_instance_t *instance,
                           retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
+    work->surface.ready = false;
     const bool requested_point = instance->point_in_range && !instance->use_height_fog;
     const dotr_model_draw_plan_t plan = dotr_model_plan_draw(instance->route, instance->volume_flags,
                                                             instance->use_height_fog, requested_point);
@@ -104,6 +113,21 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
                                                  .homogeneous = instance->homogeneous, .height_fog = instance->use_height_fog};
         memcpy(method.directional.view_to_screen, view->view_to_screen, sizeof(view->view_to_screen));
         memcpy(method.directional.screen_to_world_y, view->screen_to_world_y, sizeof(view->screen_to_world_y));
+        if(instance->homogeneous && instance->rigid_joint && packed && !packed->run_count &&
+           instance->rigid_joint < model->joint_count) {
+            const dotr_surface_planes_t planes = {
+                view->width, view->height, view->near_depth + .01f, view->far_depth - .01f
+            };
+            if(!dotr_model_rigid_surface(&method.directional, directional + instance->rigid_joint,
+                                     packed->skin, model->sample_count, packed->materials, work->vertices,
+                                     instance->scene_saves_xmtrx, instance->stone_surface ? &planes : NULL,
+                                     (unsigned char *)work->accepted, &work->surface, instance->shade_back))
+                return -EDOM;
+            if(!work->surface.ready)
+                memset(work->accepted, 1, model->sample_count * sizeof(*work->accepted));
+            *selected = plan;
+            return 0;
+        }
     }
 #if SHZ_BACKEND == SHZ_SH4
     shz_mat4x4_t saved_xmtrx;
@@ -116,8 +140,59 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
         const size_t first = run ? run->first : 0;
         const size_t end = run ? first + run->count : model->sample_count;
         const uint8_t *cursor = packed ? packed->skin : NULL;
-        if(run)
+        if(run) {
             cursor += run->byte_offset;
+            const dotr_packed_skin_row_t *row = (const void *)cursor;
+            if(dotr_packed_skin_uses_weights(row)) {
+                /* The scheduler keeps weighted rows together without changing
+                 * influence order. They never consume a rigid joint load. */
+#if SHZ_BACKEND == SHZ_SH4
+                previous_joint = model->joint_count;
+#endif
+                if(point)
+                    method.point.joint_in_xmtrx = false;
+                else
+                    method.directional.joint_in_xmtrx = false;
+                for(size_t i = first; i < end; ++i) {
+                    row = (const void *)cursor;
+                    const dotr_model_material_t *material = &packed->materials[row->material];
+                    work->accepted[i] = point ?
+                        dotr_model_point_vertex(&method.point, point_joints, model->joint_count,
+                                                row->influences, row->count, true, material, work->vertices + i) :
+                        dotr_model_nonpoint_vertex(&method.directional, directional, model->joint_count,
+                                                   row->influences, row->count, true, material, work->vertices + i);
+                    cursor += dotr_packed_skin_row_bytes(row);
+                }
+                continue;
+            }
+            if(run->count > 1 && !instance->homogeneous) {
+                const size_t joint = row->influences[0].joint;
+                /* The scheduler groups only rigid rows with the same joint.
+                 * Load once, retaining the original FIPR for a cold first row. */
+                bool warm = false;
+#if SHZ_BACKEND == SHZ_SH4
+                warm = joint == active_joint || joint == previous_joint;
+                if(joint != active_joint) {
+                    load_joint(&saved_xmtrx, active_joint == model->joint_count,
+                               point ? &point_joints[joint].joint : directional + joint);
+                    active_joint = joint;
+                }
+                previous_joint = joint;
+#endif
+                if(point) {
+                    method.point.joint_in_xmtrx = warm;
+                    dotr_model_point_span(&method.point, point_joints + joint, (const void *)cursor,
+                                          run->count, packed->materials, work->vertices + first,
+                                          work->accepted + first);
+                } else {
+                    method.directional.joint_in_xmtrx = warm;
+                    dotr_model_rigid_span(&method.directional, directional + joint, (const void *)cursor,
+                                          run->count, packed->materials, work->vertices + first,
+                                          work->accepted + first);
+                }
+                continue;
+            }
+        }
         for(size_t i = first; i < end; ++i) {
             retained_sample_t current;
             const retained_sample_t *sample;
@@ -141,11 +216,8 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
                 sample->influences[0].joint < model->joint_count) {
                 const size_t joint = sample->influences[0].joint;
                 if (joint != active_joint && joint == previous_joint) {
-                    if (active_joint == model->joint_count)
-                        shz_xmtrx_store_4x4(&saved_xmtrx);
-                    const float (*matrix)[4] = point ? point_joints[joint].joint.position :
-                                                      directional[joint].position;
-                    shz_xmtrx_load_4x4((const void *)matrix);
+                    load_joint(&saved_xmtrx, active_joint == model->joint_count,
+                               point ? &point_joints[joint].joint : directional + joint);
                     active_joint = joint;
                 }
                 use_xmtrx = joint == active_joint;

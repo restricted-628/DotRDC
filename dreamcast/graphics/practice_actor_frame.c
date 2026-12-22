@@ -3,6 +3,7 @@
 #include "practice_actor_atlas.h"
 #include "battle_room.h"
 #include "dreamcast/practice_actor_game_bridge.h"
+#include "dreamcast/native_math.h"
 
 #include <errno.h>
 #include <string.h>
@@ -12,7 +13,6 @@
 extern int8_t SzModel_GetAnim(int slot);
 extern int SzModel_GetPauseFlag(int slot);
 extern int SzModel_GetStoneFlag(int slot);
-extern int func_001A23B0(float value);
 
 enum { FORCED_DEPTH = 0xfffff6 };
 
@@ -60,7 +60,7 @@ int dotr_practice_actor_reflections(const dotr_battle_frame_t *battle,
             return -ENODATA;
         const float tick = input.motion.kind == DOTR_MODEL_REST ? -1.0f : input.motion.frame[0];
         int alternate = dotr_practice_actor_slot_texture_preview(battle->owners[i],
-            battle->actor_leases[i], (unsigned)SzModel_GetAnim(slot), (uint32_t)func_001A23B0(tick),
+            battle->actor_leases[i], (unsigned)SzModel_GetAnim(slot), (uint32_t)dotr_f2u_sat(tick),
             SzModel_GetPauseFlag(slot) || SzModel_GetStoneFlag(slot));
         if(alternate < 0)
             return alternate;
@@ -226,7 +226,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         const bool paused_or_stoned = SzModel_GetPauseFlag(slot) || SzModel_GetStoneFlag(slot);
         bool animated;
         result = dotr_practice_actor_slot_texture_draw(owner, lease, clip,
-            (uint32_t)func_001A23B0(motion_frame), paused_or_stoned, &animated, views);
+            (uint32_t)dotr_f2u_sat(motion_frame), paused_or_stoned, &animated, views);
         if(result < 0)
             return result;
         if(animated) {
@@ -267,6 +267,18 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     }
     static const uint8_t nominal[] = {128, 128, 128, 128};
     const unsigned alpha = filter.composite_rgba[3];
+#ifdef DOTR_BOARD_SHADOWS
+    /* Only the board walk supplies the live terrain offset. Never use the
+     * model's elevated pivot as ground or cast for an auxiliary slot. */
+    if(position && !frame->map_leader && !frame->battle && !capture->private_fog &&
+       slot >= 20 && slot <= 31 && position[1] >= 0 && alpha &&
+       model.placement.scale[0] && model.placement.scale[2]) {
+        float *p = frame->contacts[frame->contact_count++];
+        p[0] = model.placement.position[0] + position[0];
+        p[1] = position[1];
+        p[2] = model.placement.position[2] + position[2];
+    }
+#endif
     if(frame->map_leader && alpha != 128) {
         if(alpha > 128 || filter.composite_mode || (filter.overlay_mode && filter.overlay_raw_alpha) ||
            memcmp(filter.composite_rgba, nominal, 3))
@@ -326,9 +338,12 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         dotr_field_packet_buffer_t *ordered = !mixed.invert &&
             model.model->cutout_packets > (cutout->capacity - cutout->bytes) / 32u ?
             &frame->ordered : NULL;
+        const dotr_field_counts_t full = {
+            model.model->opaque_packets, model.model->cutout_packets, model.model->blend_packets,
+        };
         return dotr_retained_field_emit_actor(&model.model->mesh, capture->work->project.vertices,
             capture->work->project.accepted, model.model->materials, 16.0f, &mixed, target,
-            cutout, translucent, ordered);
+            cutout, translucent, ordered, &full);
     }
     if(filtered(&filter)) {
         if(frame->count == DOTR_PRACTICE_ACTOR_TINTS)
@@ -384,7 +399,11 @@ static bool buffers_disjoint(const dotr_field_packet_buffer_t *opaque,
     for(unsigned i = 0; i < sizeof(all) / sizeof(*all); ++i) {
         const dotr_field_packet_buffer_t *buffer = all[i];
         const uintptr_t start = (uintptr_t)buffer->packets;
-        if(!start || ((start | buffer->bytes | buffer->capacity) & 31u) || !buffer->capacity ||
+        /* A cached board can charge the entire cutout span. Keep its
+         * aligned boundary for actors that borrow from opaque; the emitter
+         * still has to make space before writing any punch-through packet. */
+        if(!start || ((start | buffer->bytes | buffer->capacity) & 31u) ||
+           (!buffer->capacity && i != 1) ||
            buffer->capacity > UINTPTR_MAX - start || buffer->bytes > buffer->capacity)
             return false;
         for(unsigned j = 0; j < i; ++j) {

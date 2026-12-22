@@ -148,8 +148,8 @@ void ExSortPrim(void *raw,int ot,int key){
 int LkInitTex2(int*out,int id){out[0]=id;return 0;}
 void func_00195108(void*p,int n){memset(p,0,n);}
 int func_0019A5C8(void){rng=rng*1664525u+1013904223u;return rng>>8;}
-int func_001A23B0(float x){return (int)x;}
-float func_001A6C60(float x){return __builtin_sqrtf(x);}
+int dotr_f2u_sat(float x){return (int)x;}
+float dotr_sqrtf(float x){return __builtin_sqrtf(x);}
 float RhMath_Cos(float a){return cosf(a);}
 float RhMath_Sin(float a){return sinf(a);}
 void RhView_GetWorldScreenMatrix(void *m){(void)m;CHECK(0);}

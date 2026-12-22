@@ -7,6 +7,85 @@
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/game_clock.h"
 #define AI_TIME_EXPIRED(retail) dotr_ai_time_expired()
+
+/* Only the controllers with the two-square, origin-terrain rule. */
+s32 dotr_ai_open_move(s32 side, s32 id, s32 x, s32 z, s32 gx, s32 gz) {
+    const s32 dx = x < gx ? gx - x : x - gx;
+    const s32 dz = z < gz ? gz - z : z - gz;
+    return dx + dz == 2 && SzDuel_GetUnit(side, id) &&
+           !SzDuel_GetUnitStatus(side, id, 0) &&
+           CheckLandAgreement2(SzDuel_GetField(x, z), side, id) == 1;
+}
+
+/* These two families differ only in whether equipment updates the score.
+ * Use one bound for the same hand, and keep the last affordable match. */
+s32 dotr_ai_special_combo(s32 side, void *combo, void *info, s32 score) {
+    typedef struct {
+        u8 pad[0x38];
+        s16 attack, defense;
+        u16 id;
+    } ComboCard;
+    ComboCard *card = info;
+    u8 *slots = (u8 *)combo + 6;
+    s32 hand[8];
+    for(s32 i = 0; i < 5; ++i) slots[i] = 0xff;
+    TaHand_GetNextHand(side, hand);
+    if(!card) return -1;
+    const s32 count = TaHand_GetNextHandNum(side);
+    for(s32 i = 0; i < count; ++i)
+        if(hand[i] == card->id && TaHand_CanAffordSummonCost(side, hand[i]) == 1)
+            slots[0] = i;
+    if(slots[0] == 0xff) return -1;
+    const s32 base = hand[slots[0]];
+    if((TaHand_GetCardKind(base) >> 5) != 0) return 1;
+    s32 next = 1;
+    for(s32 i = 0; i < count; ++i) {
+        const s32 equip = hand[i];
+        if(i == slots[0] || Ta_GetHandEnchant(base, equip) < 0 ||
+           (TaHand_GetCardKind(equip) >> 5) != 2 ||
+           equip == 0x31b || equip == 0x31c) continue;
+        slots[next++] = i;
+        if(score) {
+            const s16 amount = (s16)TaEnc_GetEncScore(equip);
+            card->attack += amount;
+            card->defense += amount;
+        }
+    }
+    return 1;
+}
+
+/* Shared by the 18 controllers with this exact priority. Weevil, Tea and
+ * Keith have distinct rules. Keep the first match within each tier. */
+s32 dotr_ai_spell_play(s32 side, u8 *combo, void *info, s32 mode) {
+    s32 hand[8];
+    TaHand_GetNextHand(side, hand);
+    if(!info) return -1;
+    combo[6] = combo[7] = combo[8] = combo[9] = combo[10] = 0xff;
+    const s32 count = TaHand_GetNextHandNum(side);
+    s32 choice = -1;
+    if(mode != 999) {
+        for(s32 i = 0; i < count; ++i) {
+            if(hand[i] == mode) {
+                choice = i;
+                goto selected;
+            }
+        }
+    }
+    for(s32 i = 0; i < count; ++i) {
+        const s32 kind = TaHand_GetCardKind(hand[i]) >> 5;
+        if(!kind) continue;
+        if(kind != 2) {
+            choice = i;
+            break;
+        }
+        if(choice < 0) choice = i;
+    }
+    if(choice < 0) return -1;
+selected:
+    combo[6] = choice;
+    SzDuel_InitCardInfo(info, hand[choice]);
+    return 1;
+}
 #else
 #define AI_TIME_EXPIRED(retail) retail
 #endif
@@ -446,7 +525,7 @@ int TaLogic_GetUnitWarning(int nX, int nZ, int nOwnerID, unsigned char bWarnRang
     pVarInfo = AI_BIND(func_001DF540_b,ai_unit_address)(nOwnerID >> 8, nOwnerID & 0xff);
     TaLogic_GetUnitCtlLst(Ta_IsUnitControl2(pVarInfo) == 0 ? 1 : 0, wUnitLst, 29, fView);
     Danger = 0;
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(wUnitLst); i++) {
+    AI_FOR_UNITS(i, 0, wUnitLst) {
         if (AI_BIND(func_001DF540_b,ai_unit_address)(wUnitLst[i] >> 8, wUnitLst[i] & 0xff) != 0) {
             Loc = SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xff);
             Dist = (HI(nX, Loc & 0xff) - LO(nX, Loc & 0xff)) + (HI(nZ, Loc >> 8) - LO(nZ, Loc >> 8));
@@ -2358,7 +2437,8 @@ s32 TaLogic_GetAtkUnitNow(s32 arg0, u16 *arg1, u16 *arg2) {
     for (i = 0; i < 22; i++) {
         cards[i] = 0xFFFF;
     }
-    for (i = 0, count = 0; i < TaLogic_GetUnitCtlLstLen(arg1); i++) {
+    count = 0;
+    AI_FOR_UNITS(i, 0, arg1) {
         if (SzDuel_GetUnit(arg1[i] >> 8, arg1[i] & 0xFF) == 0) {
             continue;
         }
@@ -2429,7 +2509,7 @@ s32 TaLogic_GetMaxApUnit(u16 *wUnitLst) {
     s32 temp;
 
     temp = curAP = -1;
-    for (i = 1; i < TaLogic_GetUnitCtlLstLen(wUnitLst); i++) {
+    AI_FOR_UNITS(i, 1, wUnitLst) {
         Loc = SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF);
         if (SzDuel_GetUnitStatus(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF, 4) != 0) {
             tempAP = TaUtil_GetUnitAP(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF, Loc & 0xFF, Loc >> 8);
@@ -2455,7 +2535,8 @@ s32 TaLogic_GetMaxApUnit2(void *wUnitLst, s32 nSide) {
     best = -1;
     index = 1;
     selected = -1;
-    if (index < TaLogic_GetUnitCtlLstLen(wUnitLst)) {
+    AI_SNAPSHOT_UNITS(wUnitLst);
+    if (index < AI_UNIT_LIMIT(wUnitLst)) {
         entry = (u16 *)wUnitLst + 1;
         do {
             value = *entry;
@@ -2472,7 +2553,7 @@ s32 TaLogic_GetMaxApUnit2(void *wUnitLst, s32 nSide) {
             }
             entry++;
             index++;
-        } while (index < TaLogic_GetUnitCtlLstLen(wUnitLst));
+        } while (index < AI_UNIT_LIMIT(wUnitLst));
     }
     return selected;
 }
@@ -2491,7 +2572,8 @@ s32 TaLogic_GetMaxApUnit3(u16 *wUnitLst, s32 nSide) {
     best = -1;
     bestPos = best;
     i = 1;
-    if (i < TaLogic_GetUnitCtlLstLen(wUnitLst)) {
+    AI_SNAPSHOT_UNITS(wUnitLst);
+    if (i < AI_UNIT_LIMIT(wUnitLst)) {
         p = &wUnitLst[1];
         do {
             cur = SzDuel_GetUnitLoc(*p >> 8, *p & 0xFF);
@@ -2507,7 +2589,7 @@ s32 TaLogic_GetMaxApUnit3(u16 *wUnitLst, s32 nSide) {
             }
             p++;
             i++;
-        } while (i < TaLogic_GetUnitCtlLstLen(wUnitLst));
+        } while (i < AI_UNIT_LIMIT(wUnitLst));
     }
     return bestPos;
 }
@@ -2590,7 +2672,8 @@ s32 TaLogic_IsAttackedNow(s32 nSide, s32 nID, s32 fView) {
     TaLogic_GetUnitCtlLst(Ta_IsUnitControl(nSide, nID) == 0 ? 1 : 0, values, 31, fView);
     packed = SzDuel_GetUnitLoc(nSide, nID);
     index = 0;
-    if (index < TaLogic_GetUnitCtlLstLen(values)) {
+    AI_SNAPSHOT_UNITS(values);
+    if (index < AI_UNIT_LIMIT(values)) {
         origin = (nSide << 8) | nID;
         targetY = packed >> 8;
         targetX = packed & 0xFF;
@@ -2614,7 +2697,7 @@ s32 TaLogic_IsAttackedNow(s32 nSide, s32 nID, s32 fView) {
             }
             current++;
             index++;
-        } while (index < TaLogic_GetUnitCtlLstLen(values));
+        } while (index < AI_UNIT_LIMIT(values));
     }
     return 0;
 }
@@ -2657,7 +2740,8 @@ s32 TaLogic_IsAttackedNow2(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 fView) {
     TaLogic_GetUnitCtlLst(Ta_IsUnitControl(nSide, nID) == 0 ? 1 : 0, values, 31, fView);
     packed = (nZ << 8) | nX;
     index = 0;
-    if (index < TaLogic_GetUnitCtlLstLen(values)) {
+    AI_SNAPSHOT_UNITS(values);
+    if (index < AI_UNIT_LIMIT(values)) {
         origin = (nSide << 8) | nID;
         targetY = packed >> 8;
         targetX = packed & 0xFF;
@@ -2681,7 +2765,7 @@ s32 TaLogic_IsAttackedNow2(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 fView) {
             }
             current++;
             index++;
-        } while (index < TaLogic_GetUnitCtlLstLen(values));
+        } while (index < AI_UNIT_LIMIT(values));
     }
     return 0;
 }
@@ -3018,7 +3102,7 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
     case 2:
         Unit = -1;
         TaUtil_GetUnitLst(nSide, 1, wUnitLst);
-        for (i = 0; i < TaLogic_GetUnitCtlLstLen(wUnitLst); i++) {
+        AI_FOR_UNITS(i, 0, wUnitLst) {
             if (AI_BIND(func_001E1580_b,SzDuel_GetUnitCurseRest)(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) == 0xFF) {
                 if (TaUtil_GetUnitAP(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF, SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) & 0xFF, SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) >> 8) > -1) {
                     Unit = wUnitLst[i];
@@ -3038,7 +3122,7 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
             wUnitLst[j] = 0xFFFF;
         }
         TaLogic_GetUnitCtlLst2(nSide == 0 ? 1 : 0, wUnitLst, 29, bIsView, bIsView);
-        for (i = 0; i < TaLogic_GetUnitCtlLstLen(wUnitLst); i++) {
+        AI_FOR_UNITS(i, 0, wUnitLst) {
             tempAP = SzDuel_GetUnitAP(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF, 0);
             if (tempAP - SzDuel_GetUnitAP(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF, 1) > -1) {
                 R2 = wUnitLst[i];
@@ -3054,7 +3138,7 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
             wUnitLst[j] = 0xFFFF;
         }
         TaLogic_GetUnitCtlLst2(nSide, wUnitLst, 52, 1, 1);
-        for (i = 0; i < TaLogic_GetUnitCtlLstLen(wUnitLst); i++) {
+        AI_FOR_UNITS(i, 0, wUnitLst) {
             if (AI_BIND(func_001E1580_b,SzDuel_GetUnitCurseRest)(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) > -1) {
                 R2 = wUnitLst[i];
             }

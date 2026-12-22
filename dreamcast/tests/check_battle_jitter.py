@@ -1,6 +1,7 @@
 """Run SH simulator controls against selected (not baseline) rooted objects."""
 import argparse
 from pathlib import Path
+from pvr_sources import overlay_dir
 import shutil
 import subprocess
 import sys
@@ -95,7 +96,7 @@ def main():
              "-DDOTR_DREAMCAST_BATTLE_POOL", "-Iinclude", "-Idreamcast/graphics",
              "-Idreamcast/math", "-Idreamcast/storage", "-I" + str(sdk / "include"),
              "-I" + str(sdk / "kernel/arch/dreamcast/include"), "-I" + str(sdk / "addons/include"),
-             "-I" + str(sdk / "addons/libkosoverlay"), "-isystem", sdk / "addons/libsh4zam/upstream/include",
+             "-I" + str(overlay_dir(sdk)), "-isystem", sdk / "addons/libsh4zam/upstream/include",
              "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections"]
     objects = [] if args.order_only or args.c_scenes_only or args.arc_only or args.weather_only or args.rain_only or args.map_effects_only else [(args.objects / (m + ".o")).resolve(strict=True) for m in JITTER]
     with tempfile.TemporaryDirectory() as out:
@@ -108,6 +109,9 @@ def main():
              ["x/1ud &cases", "x/1ud &first"]),
             ("battle_pool_slots", ["-Idreamcast/effects", "-DDOTR_DCO_STOCK_PILOT",
                                    "-DDOTR_DCO_SHARED_WINDOW", "-DDOTR_DREAMCAST_PRACTICE_CLASH",
+                                   "-DDOTR_DREAMCAST_PRACTICE_C612", "-DDOTR_DREAMCAST_PRACTICE_C500",
+                                   "-DDOTR_DREAMCAST_PRACTICE_C523", "-DDOTR_DREAMCAST_PRACTICE_HOMING",
+                                   "-DDOTR_DREAMCAST_PRACTICE_SEALS",
                                    "src/battle/szeffect.c"], "pool_slots_result", ["x/1ud &cases"]),
             ("battle_cells", [], "cell_result", ["x/1ud &cases"]),
             ("battle_ripple", ["src/sdk/dreamcast/vu0_vectors.c"], "ripple_result", ["x/1ud &cases"]),
@@ -148,7 +152,7 @@ def main():
             selected = [(args.objects / (m + ".o")).resolve(strict=True) for m in BURSTS]
             subprocess.run([prefix + "ld", "-EL", "-r", *originals, "-o", oracle], check=True)
             rename = [s for m in BURSTS for s in ("--redefine-sym", f"_dotr_play_{m}=_baseline_{m}")]
-            rename += ["--redefine-sym", "_sceVu0AddVector=_baseline_sum"]
+            rename += ["--redefine-sym", "_dotr_vec4_add=_baseline_sum"]
             subprocess.run([prefix + "objcopy", *rename, oracle], check=True)
             if args.bursts_only:
                 tests = []

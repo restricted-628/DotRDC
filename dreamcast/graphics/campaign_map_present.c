@@ -260,6 +260,9 @@ static int close_world(void) {
     /* The layer owner provides the media listener and the route's active
      * flag. Retain both across delayed scene and HUD teardown. */
     int rc = dotr_campaign_map_close();
+#ifdef DOTR_SCENE_BANKS
+    if(!rc) dotr_menu_windows_offer(&room->hud.windows,room->host.medium());
+#endif
     if(!rc) rc = dotr_map_hud_close(&room->hud);
     if(!rc) rc = room->host.layers.close();
     if(!rc) {
@@ -274,7 +277,9 @@ static int close_world(void) {
 static const dotr_native_world_renderer_t renderer = {
     .accepts = accepts, .prepare = prepare, .capture = capture,
     .submit = submit, .release = release, .close = close_world,
-    .tile_major = true, .vertex_buffer_bytes = MAP_TA_BYTES
+    /* As in the opening and Practice, DISPLAYED is the last use of
+     * the outgoing packet snapshot and its sampled assets. */
+    .tile_major = true, .retire_on_flip = true, .vertex_buffer_bytes = MAP_TA_BYTES
 };
 
 int dotr_map_present_drain(uint32_t medium) {
@@ -322,6 +327,9 @@ int dotr_map_present_enter(const dotr_map_presenter_t *p) {
     room->host = *p;
     room->medium = medium;
     rc = dotr_campaign_map_arm(3, medium, p->verify);
+#ifdef DOTR_SCENE_BANKS
+    if(!rc) dotr_menu_windows_take(&room->hud.windows,medium);
+#endif
     if(rc) {
         free(room);
         room = NULL;

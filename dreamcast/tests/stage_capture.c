@@ -48,7 +48,7 @@ f32 SzModel_GetAnimFrame(s32 i) { return frames[i]; }
 s32 SzModel_GetAnimFrameMax(s32 i,s32 a) { return length; }
 s32 SzModel_SetAnimFrame(s32 i,f32 f) { mix(i); words(&f,1); frames[i]=f; return 1; }
 s32 SzDuel_GetUnit(s32 side,s32 index) { return (s32)units[side]; }
-s32 func_001A23B0(f32 f) { return (s32)f; }
+s32 dotr_f2u_sat(f32 f) { return (s32)f; }
 s32 func_0019A5C8(void) {
     mix(123);
     if(storm) return storm==1 ? 0x20000000 : 0x60000000;
@@ -86,7 +86,7 @@ static int visit(void *ctx,const dotr_stage_draw_t *d) {
     words(&d->plane,1); words(&d->distance,1); words(frames+d->slot,1);
     return fail && d->slot==13 ? -EIO : 0;
 }
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_STAGE_REFERENCE
 s32 SzModel_DrawWithOutCalc_Pipe(s32 p,s32 i,s32 x,s32 r,s32 s,s32 h,s32 f) {
     check(!h && !f);
     visit(frames,&(dotr_stage_draw_t){.slot=i,.position=(void *)x,.rotation=(void *)r,.scale=(void *)s});
@@ -112,7 +112,7 @@ int main(void) {
         battleStageSoundOn=1; chRate=54+i%11; chFlip=1;
         for(int j=0;j<20;++j) frames[j]=j==9 ? (i&1 ? 220 : 20) : 5;
         unsigned before=total;
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_STAGE_REFERENCE
         int n=SzBattle_DrawStage_Pipe(0);
         check(n==total-before);
 #else
@@ -132,7 +132,7 @@ int main(void) {
             rate=rates[i];
             check(chRate==rate);
             bolt=-1; bolts_drawn=cue=lights=0;
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_STAGE_REFERENCE
             SzBattle_DrawStage_Pipe(0);
 #else
             check(!dotr_battle_capture_stage(visit,frames));
@@ -145,7 +145,7 @@ int main(void) {
     }
     storm=0;
     draws=total; digest=hash;
-#ifndef DOTR_DC_LEGACY_SCREEN_TEST
+#ifndef DOTR_TEST_STAGE_REFERENCE
     battleLoadedStage=10;
     check(dotr_battle_capture_stage(visit,frames)==-ERANGE && total==draws);
     battleLoadedStage=4;

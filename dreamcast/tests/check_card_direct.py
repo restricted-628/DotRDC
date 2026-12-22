@@ -1,5 +1,6 @@
 """SH-4 card text admission with verified private packages and controlled I/O."""
 from pathlib import Path
+from pvr_sources import overlay_dir
 import hashlib
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ if f"card_text_package_bytes = {pack.stat().st_size} " not in (headers / "card_a
 data = out / "data.S"
 data.write_text(f'.section .rodata\n.balign 32\n.global _package\n_package:\n.incbin "{pack}"\n')
 guest = out / "test.elf"
-overlay = sdk/"addons/libkosoverlay"
+overlay = overlay_dir(sdk)
 subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-fdata-sections", "-ffunction-sections", "-fno-strict-aliasing",
                 "-Wall", "-Wextra", "-Werror", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",

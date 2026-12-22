@@ -5,13 +5,13 @@
 #include <string.h>
 
 int dotr_adx_input_init(struct dotr_adx_input *in, uint32_t generation, uint32_t extent,
-                        uint8_t *window, size_t capacity, kosdec_adx_read_at fetch, void *context) {
-    if(!in || !generation || !extent || !window || !capacity || !fetch) {
+                        dotr_adx_window_fn fetch, void *context) {
+    if(!in || !generation || !extent || !fetch) {
         errno = EINVAL;
         return -1;
     }
     *in = (struct dotr_adx_input){
-        .fetch=fetch,.context=context,.window=window,.capacity=capacity,
+        .fetch=fetch,.context=context,
         .extent=extent,.generation=generation,.terminal=KOSDEC_ADX_INPUT_WAIT
     };
     return 0;
@@ -48,17 +48,16 @@ int dotr_adx_input_refill(struct dotr_adx_input *in, uint32_t generation) {
     if(!in->pending)
         return 0;
 
-    size_t bytes = in->extent - in->requested;
-    if(bytes > in->capacity)
-        bytes = in->capacity;
     in->first = in->requested;
+    in->window = NULL;
     in->ready = 0;
     in->terminal = KOSDEC_ADX_INPUT_WAIT;
-    struct kosdec_adx_input_result got = in->fetch(in->context,in->first,in->window,bytes);
+    struct kosdec_adx_input_result got = in->fetch(in->context,in->first,&in->window);
     if(got.status == KOSDEC_ADX_INPUT_WAIT && !got.bytes)
         return 0;
     in->pending = false;
-    if(got.status == KOSDEC_ADX_INPUT_DATA && got.bytes && got.bytes <= bytes) {
+    if(got.status == KOSDEC_ADX_INPUT_DATA && in->window && got.bytes &&
+       got.bytes <= in->extent - in->first) {
         in->ready = got.bytes;
     } else {
         in->terminal = got.status == KOSDEC_ADX_INPUT_END && !got.bytes ?

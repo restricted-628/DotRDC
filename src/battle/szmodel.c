@@ -28,8 +28,12 @@
     dotr_file_queue_model((const char *)(path),owner,(void *)(addr),size,offset,length,cb,(s32)(arg))
 #define MODEL_READ(owner,path,addr,size,cb,arg) MODEL_RANGE(owner,path,addr,size,0,-1,cb,arg)
 #define MODEL_FREE_PTR(p) SzMem_Free((s32)(p))
+#define MODEL_LOG func_00199B50
+#define MODEL_COMPARE strcmp
 #define MODEL_EE_DECL(...)
 #else
+#define MODEL_LOG scePrintf
+#define MODEL_COMPARE func_0019BC90
 #define MODEL_READ SzFile_ReadRequest
 #define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
     SzFile_ReadRequestParam(owner,0,(s32)path,addr,size,offset,length,(s32)cb,arg)
@@ -2150,6 +2154,15 @@ extern char D_002CFB4B[];
 extern char D_002CFB4D[];
 extern char *texAnimModeNames[]; /* original: apchMode */
 
+/* All four animation formats use only %d and %[^:]. Use Newlib's
+ * integer scanner on SH-4 so loose scripts don't pull in strtod. */
+#if defined(DOTR_DREAMCAST) && defined(__sh__)
+extern int siscanf(const char *, const char *, ...);
+#define TEXANIM_SCAN siscanf
+#else
+#define TEXANIM_SCAN sscanf
+#endif
+
 /* Converts a texture animation text file into the game's table (its key words: mode, frames, loops...). */
 #ifdef DOTR_DREAMCAST
 /* Split CR/LF records in the actual request span. Ignore padding past NUL.
@@ -2275,8 +2288,8 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
         switch (kind) {
         case 0:
         case 1:
-            if (sscanf(line, D_002CFA75, name, flags, place, size, &a4, &x8, &xA, &xC, &xE, &x10, &x12) < 11) {
-                scePrintf(D_002CFAA2, name);
+            if (TEXANIM_SCAN(line, D_002CFA75, name, flags, place, size, &a4, &x8, &xA, &xC, &xE, &x10, &x12) < 11) {
+                MODEL_LOG(D_002CFAA2, name);
                 goto next;
             }
             e->b3.raw = 0;
@@ -2284,8 +2297,8 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
             break;
         case 2:
         case 3:
-            if (sscanf(line, D_002CFAC2, name, flags, place, size, &b4, &b6, &x8, &xA, &xC, &xE, &x10, &x12) < 12) {
-                scePrintf(D_002CFAA2, name);
+            if (TEXANIM_SCAN(line, D_002CFAC2, name, flags, place, size, &b4, &b6, &x8, &xA, &xC, &xE, &x10, &x12) < 12) {
+                MODEL_LOG(D_002CFAA2, name);
                 goto next;
             }
             e->b3.s.a = 1;
@@ -2294,8 +2307,8 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
             e->v6.w = CLAMP_001E9340(b6, 1, 0xFFFF);
             break;
         case 6:
-            if (sscanf(line, D_002CFAF2, name, flags, &c4, &c6, &x8, &xA, &xC, &xE, &x10, &x12) < 10) {
-                scePrintf(D_002CFAA2, name);
+            if (TEXANIM_SCAN(line, D_002CFAF2, name, flags, &c4, &c6, &x8, &xA, &xC, &xE, &x10, &x12) < 10) {
+                MODEL_LOG(D_002CFAA2, name);
                 goto next;
             }
             func_0019BDD8(place, D_002CFB16);
@@ -2305,8 +2318,8 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
             e->v6.b.hi = 0;
             break;
         case 5:
-            if (sscanf(line, D_002CFAF2, name, flags, &d4, &d6, &x8, &xA, &xC, &xE, &x10, &x12) < 10) {
-                scePrintf(D_002CFAA2, name);
+            if (TEXANIM_SCAN(line, D_002CFAF2, name, flags, &d4, &d6, &x8, &xA, &xC, &xE, &x10, &x12) < 10) {
+                MODEL_LOG(D_002CFAA2, name);
                 goto next;
             }
             func_0019BDD8(place, D_002CFB16);
@@ -2316,8 +2329,8 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
             e->v6.b.hi = 0;
             break;
         case 4:
-            if (sscanf(line, D_002CFAF2, name, flags, &e4, &e6, &x8, &xA, &xC, &xE, &x10, &x12) < 10) {
-                scePrintf(D_002CFAA2, name);
+            if (TEXANIM_SCAN(line, D_002CFAF2, name, flags, &e4, &e6, &x8, &xA, &xC, &xE, &x10, &x12) < 10) {
+                MODEL_LOG(D_002CFAA2, name);
                 goto next;
             }
             func_0019BDD8(place, D_002CFB16);
@@ -2325,7 +2338,7 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
             e->v6.w = CLAMP_001E9340(e6, 1, 0xFFFF);
             break;
         default:
-            scePrintf(D_002CFB18);
+            MODEL_LOG(D_002CFB18);
             goto next;
         }
         e->kind = kind;
@@ -2363,17 +2376,17 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
         case 4:
             sizeX = 1;
             sizeY = 1;
-            sscanf(size, D_002CFB45, &sizeX, &sizeY);
+            TEXANIM_SCAN(size, D_002CFB45, &sizeX, &sizeY);
             e->lo = CLAMP_001E9340(sizeX, 1, 0xF);
             e->hi = CLAMP_001E9340(sizeY, 1, 0xF);
             break;
         }
         e->mask = 0;
         e->plain = 1;
-        if (func_0019BC90(flags, D_002CFB4B) == 0) {
+        if (MODEL_COMPARE(flags, D_002CFB4B) == 0) {
             e->mask = 0xFF;
             e->plain = 0;
-        } else if (func_0019BC90(flags, D_002CFB4D) == 0) {
+        } else if (MODEL_COMPARE(flags, D_002CFB4D) == 0) {
             e->mask = 0xFF;
         } else {
             kind = 0;
@@ -2416,6 +2429,7 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
 #endif
     return (u8 *)entries;
 }
+#undef TEXANIM_SCAN
 
 /* Loads model slot `index`'s two effect texture files. */
 s32 SzModel_LoadEffectTextureFile(s32 index) {
@@ -2500,7 +2514,7 @@ void lSzModel_LoadEffectTextureFileCB(void *request, s32 ok) {
 #endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
 typedef struct {
     s32 id;
     s32 unused;
@@ -2901,7 +2915,7 @@ s32 SzModel_Act(s32 index) {
         if (index == 0) lvp = &obj->lv[0]; /* second definition: keeps lvp in its own register (s5) */
         cur = &obj->lv[2];
         page = func_00205150();
-        last = (f32)obj->vals[*lvp] - 1.0f;
+        last = dotr_u32_float(obj->vals[*lvp]) - 1.0f;
         if (page == 1) {
             if (obj->slots[*lvp] != NULL) {
                 if (!(PAD_001EAA60(1, 3) & 0xFFFF)) {
@@ -3842,7 +3856,7 @@ s32 SzModel_Motion(s32 index)
 #else
     if (*previous_slot >= 0 && obj->slots[*previous_slot] != NULL) {
 #endif
-        f32 end = (f32)(u32)obj->vals[*previous_slot] - 1.0f;
+        f32 end = dotr_u32_float(obj->vals[*previous_slot]) - 1.0f;
         f32 advance = previous->speed * ticks;
         s32 direction = fields->control.direction;
         if (direction == 1) {
@@ -3883,7 +3897,7 @@ s32 SzModel_Motion(s32 index)
 #else
     if (obj->slots[*current_slot] != NULL) {
 #endif
-        f32 end = (f32)(u32)obj->vals[*current_slot] - 1.0f;
+        f32 end = dotr_u32_float(obj->vals[*current_slot]) - 1.0f;
         f32 advance = animation->speed * ticks;
         if (fields->control.direction != 0) {
             switch (*current_slot) {
@@ -3925,7 +3939,7 @@ s32 SzModel_Motion(s32 index)
                     *previous = *animation;
                     *previous_slot = -1;
                     *current_slot = *next_slot;
-                    animation->frame = (f32)(u32)obj->vals[*current_slot] - 1.0f;
+                    animation->frame = dotr_u32_float(obj->vals[*current_slot]) - 1.0f;
                     fields->pause = 0;
                 }
             } else {
@@ -4343,7 +4357,7 @@ int dotr_game_title_rose(unsigned side, dotr_title_rose_input_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
 /* Draws the motion blur trails of model `index` (-1: all). */
 void SzModel_DrawMotionBlur(s32 index) {
     RhBase_SetVifPacketArea(SzModel_DrawMotionBlur_Pipe(RhBase_GetVifPacketArea(), index));
@@ -4763,7 +4777,7 @@ int dotr_szmodel_capture_reflection(int slot, dotr_retained_draw_inputs_t *out,
         return 1;
     const u8 *state = (const u8 *)modelSlots[slot];
     const float *values = intensity ? intensity : (const float *)(state + 0x120);
-    const float gain = intensity ? intensity[2] : alpha / 128.0f;
+    const float gain = intensity ? intensity[2] : (int)alpha / 128.0f;
     out->lighting.material_gain[0] = values[0] * gain;
     out->lighting.material_gain[1] = values[1] * gain;
     return dotr_szview_capture_practice_light(&out->lighting.light,
@@ -4859,7 +4873,7 @@ int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
  * needs shared field: modelSlots +0x20C ObjectFlags_001EE6C0
  */
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
 /* Absolute value. */
 static inline f32 abs_001EE6C0(f32 x) {
     return (x >= 0.0f) ? x : -x;
@@ -5449,7 +5463,7 @@ s32 lSzModel_TraceGNode(s32 target, s32 base, s32 node, s32 *index,
     return 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
 /* Renders model `index` into a texture (SzModel_ShotTextureWithFunc_Pipe). */
 void SzModel_ShotTextureWithFunc(s32 index, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5) {
     RhBase_SetVifPacketArea(SzModel_ShotTextureWithFunc_Pipe(RhBase_GetVifPacketArea(), index, arg1, arg2, arg3, arg4, arg5));
@@ -6530,7 +6544,7 @@ s32 SzModel_SetAnimIntrParam(s32 index, s32 anim, s32 frames) {
 #else
     if (obj->slots[anim] != NULL) {
 #endif
-        last_frame = (f32)(u32)obj->vals[anim] - 1.0f;
+        last_frame = dotr_u32_float(obj->vals[anim]) - 1.0f;
         *previous = *current;
         *previous_slot = *current_slot;
         *current_slot = anim;
@@ -6629,7 +6643,7 @@ s32 SzModel_SetAnimDirect(s32 index, s32 anim) {
 #else
     if (obj->slots[anim] != NULL) {
 #endif
-        value = (f32)(u32)obj->vals[anim];
+        value = dotr_u32_float(obj->vals[anim]);
         start = value - 1.0f;
         *next = -1;
         *selected = anim;
@@ -6822,7 +6836,7 @@ s32 SzModel_SetAnimFrameParam(s32 index, s32 which, f32 value) {
 #endif
         return 0;
     }
-    maximum = (f32) (u32) obj->vals[slot] - 1.0f;
+    maximum = dotr_u32_float(obj->vals[slot]) - 1.0f;
     if (value < 1.0f) {
         value = 1.0f;
     }

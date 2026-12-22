@@ -10,6 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "dreamcast"))
+from effects.overlay_sdk import addon as overlay_dir
 from storage.tools.bind_afs_recipes import EXTENT, PLANS, generate
 
 
@@ -46,14 +47,15 @@ def check(sdk, files, headers, cc):
         lines.append("static const struct overlay { const char *path; unsigned bytes, count; "
                      "const struct kosdec_afs_range *rows; } overlays[] = {" + ",".join(desc) + "};")
         (out/"afs_vectors.inc").write_text("\n".join(lines))
-        afs, sha = sdk/"addons/libkosdec/libAFS", sdk/"addons/libkosoverlay"
-        subprocess.run([cc, "-std=c17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
-                        "-Iinclude", "-I"+str(out), "-I"+str(out/"afs-recipes"),
-                        "-I"+str(afs/"include"), "-I"+str(sha),
-                        "dreamcast/storage/tests/data_afs_runtime_test.c", "dreamcast/storage/data_afs.c",
-                        "dreamcast/storage/archive_directory.c", afs/"src/afs.c", sha/"sha256.c",
-                        "-o", out/"check"], check=True, cwd=ROOT)
-        subprocess.run([out/"check"], check=True, cwd=files)
+        afs, sha = sdk/"addons/libkosdec/libAFS", overlay_dir(sdk)
+        for test in ("data_afs_runtime_test", "data_afs_index_test"):
+            subprocess.run([cc, "-std=c17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-Iinclude", "-I"+str(out), "-I"+str(out/"afs-recipes"),
+                            "-I"+str(afs/"include"), "-I"+str(sha),
+                            f"dreamcast/storage/tests/{test}.c", "dreamcast/storage/data_afs.c",
+                            "dreamcast/storage/archive_directory.c", afs/"src/afs.c", sha/"sha256.c",
+                            "-o", out/test], check=True, cwd=ROOT)
+            subprocess.run([out/test], check=True, cwd=files)
 
 
 if __name__ == "__main__":

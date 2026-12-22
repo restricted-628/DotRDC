@@ -23,6 +23,55 @@ void pvr_poly_compile(pvr_poly_hdr_t *h, const pvr_poly_cxt_t *ctx) {
     h->m1.depth_cmp = ctx->depth.comparison;
     h->m1.depth_write_dis = ctx->depth.write == PVR_DEPTHWRITE_DISABLE;
 }
+static void compare_color(void) {
+    const pvr_vertex_t base = {.oargb=0x123456};
+    const pvr_chunk_model_cache_t cache = {.vertices=&base};
+    const dotr_retained_field_mesh_t mesh = {&cache,1,NULL};
+    for(unsigned i=0; i<256; ++i) {
+        const unsigned a = (i+71)&255;
+        const dotr_model_vertex_t p = {.rgba={i,i^0x56,255-i,a},.fog=i};
+        pvr_vertex_t out;
+        write_vertex(&out,&mesh,0,0,&p,16,PVR_CMD_VERTEX);
+        CHECK(out.argb == (a<<24 | i<<16 | (i^0x56)<<8 | (255-i)));
+        CHECK(out.oargb == ((255-i)<<24 | 0x123456));
+        for(unsigned j=0; j<256; ++j) {
+            const uint32_t add = j | (255-j)<<8 | (j^85)<<16;
+            uint32_t expected = out.argb & 0xff000000u;
+            for(unsigned shift=0; shift<24; shift+=8) {
+                unsigned sum = ((out.argb>>shift)&255) + ((add>>shift)&255);
+                expected |= (sum>255 ? 255 : sum)<<shift;
+            }
+            CHECK(add_rgb(out.argb,add)==expected);
+        }
+    }
+}
+/* One already drawn record must survive both refusal and a clipped exact fit. */
+static void compare_pressure(void) {
+    const pvr_chunk_cached_strip_t strip = {.vertex_count=4};
+    const uint16_t indices[] = {0,1,2,3};
+    const pvr_vertex_t base[4] = {0};
+    const pvr_chunk_model_cache_t cache = {.strips=&strip,.strip_count=1,.vertex_count=4,
+                                           .source_indices=indices,.vertices=base};
+    const dotr_retained_field_mesh_t mesh = {&cache,4,NULL};
+    pvr_poly_hdr_t header = {0};
+    header.m0.list_type = PVR_LIST_TR_POLY;
+    const pvr_poly_hdr_t *materials[] = {&header};
+    const dotr_model_vertex_t projected[4] = {0};
+    bool visible[] = {true,true,true,true};
+    const dotr_field_mixed_t mixed = {.borrow_opaque=true};
+    const dotr_field_counts_t full = {.blend=5};
+    _Alignas(32) uint8_t bytes[192] = {0};
+    dotr_field_packet_buffer_t op={bytes,64,0}, tr={bytes+64,96,32}, pt={bytes+160,32,0};
+    memset(tr.packets,0x56,32);
+    CHECK(dotr_retained_field_emit_actor(&mesh,projected,visible,materials,16,&mixed,
+                                          &op,&pt,&tr,NULL,&full)==-ENOSPC);
+    CHECK(op.capacity==64 && tr.packets==bytes+64 && tr.bytes==32 && bytes[64]==0x56);
+    visible[3]=false;
+    CHECK(!dotr_retained_field_emit_actor(&mesh,projected,visible,materials,16,&mixed,
+                                           &op,&pt,&tr,NULL,&full));
+    CHECK(!op.capacity && tr.packets==bytes && tr.bytes==160 && tr.capacity==160);
+    CHECK(bytes[0]==0x56 && bytes[31]==0x56 && !pt.bytes);
+}
 static void compare_actor(void) {
     pvr_chunk_cached_strip_t strips[2] = {
         {.first_vertex=0,.vertex_count=5}, {.first_vertex=5,.vertex_count=3}
@@ -64,6 +113,8 @@ static void compare_actor(void) {
 }
 __attribute__((noinline)) void layers_done(void) { __asm__ volatile(""); }
 int main(void) {
+    compare_color();
+    compare_pressure();
     compare_actor();
     for(unsigned i = 0; i < 256; ++i) {
         unsigned c = i >= 128 ? 255 : 2 * i;
@@ -103,6 +154,37 @@ int main(void) {
     CHECK(!dotr_duel_card_append(&card,&b,&packets,sizeof(packets),&used));
     CHECK(used==160 && packets.h.m1.depth_cmp==PVR_DEPTHCMP_ALWAYS && packets.h.m1.depth_write_dis);
     CHECK(packets.v[0].z==0.125f && packets.v[1].z==0.25f && packets.v[2].z==0.5f);
+    /* A pulse reuses a single face without carrying the offset into the
+     * next card that reuses this same compiled header. */
+    card.mode=DOTR_CARD_HAND_FOREGROUND;
+    card.material=(dotr_duel_card_material_t){.face=DOTR_CARD_FACE,.tint_mode=1,.tint={96,32,64,0}};
+    for(int i=0;i<4;++i) card.corners[i].argb=0x80ffffff;
+    dotr_duel_card_material_t base;
+    for(int step=16;step>=0;--step) {
+        card.material.tint[3]=step*8;
+        const dotr_duel_card_material_t *texture=dotr_hand_texture(&card,&base,&b.offset_rgb);
+        CHECK(!texture->tint_mode || !texture->tint[3]);
+        CHECK(card.material.tint_mode==1 && card.material.tint[3]==step*8);
+        unsigned expected=0;
+        for(int i=0;i<3;++i) {
+            const unsigned d=(card.material.tint[i]*step*8/128)/8;
+            expected=(expected<<8) | ((d<<3) | (d>>2));
+        }
+        used=0;
+        CHECK(!dotr_duel_card_append(&card,&b,&packets,sizeof(packets),&used));
+        CHECK(used==160 && packets.h.m0.oargb_en==!!expected && !b.header.m0.oargb_en);
+        for(int i=0;i<4;++i)
+            CHECK(packets.v[i].argb==0x80ffffff && packets.v[i].oargb==expected);
+    }
+    card.material.tint[3]=128;
+    card.corners[0].argb=0xff00ffff;
+    CHECK(dotr_hand_texture(&card,&base,&b.offset_rgb)==&card.material && !b.offset_rgb);
+    card.corners[0].argb=0xffffffff;
+    card.material.tint_mode=2;
+    CHECK(dotr_hand_texture(&card,&base,&b.offset_rgb)==&card.material && !b.offset_rgb);
+    card.material.tint_mode=1;
+    card.mode=DOTR_CARD_BOARD_DRAW;
+    CHECK(dotr_hand_texture(&card,&base,&b.offset_rgb)==&card.material && !b.offset_rgb);
     layers_done();
     return errors != 0;
 }

@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select the KOS SDK}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 cc=$(command -v "${1:-sh-elf-gcc}")
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/battle-room-XXXXXXXX)
@@ -21,7 +23,7 @@ done
     -Wall -Wextra -Werror -D_arch_dreamcast -DDOTR_DREAMCAST \
     -Iinclude -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" \
-    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/libkosoverlay" \
+    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$ovl" \
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     dreamcast/tests/battle_room.c dreamcast/graphics/battle_room.c "$out/duel.rel" -Wl,@"$out/unvisited" \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections -lc -lgcc -o "$out/test.elf"

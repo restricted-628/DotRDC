@@ -22,6 +22,11 @@ int dotr_disc_size(int fd);
  * byte ranges use VFS reads. No fallback after a direct-read error. */
 int dotr_disc_read_prefix(const char *name, unsigned file_bytes, void *dst, unsigned bytes);
 void dotr_disc_close(int fd);
+/* Game-thread asset reads only. An exclusive descriptor is positioned by
+ * the caller on every submission, including reads at offset zero. */
+int dotr_asset_open(const char *relative);
+void dotr_asset_release(int fd, int success);
+void dotr_asset_shutdown(void);
 /* Cold startup only, no other sound/G2 or latency-sensitive service.
  * Direct whole-sector wave allocation. Only exact success transfers ownership. */
 int dotr_disc_load_wave(int fd,unsigned file_bytes,unsigned offset,unsigned bytes,unsigned *sound_offset);
@@ -33,7 +38,7 @@ int dotr_disc_cancel(void *request);
 /* One exact named-sector request in the ordinary game file queue. Offset,
  * length and the exact expected file size are file-relative, not LBAs.
  * Caller owns the aligned destination through the completion callback.
- * Completion runs after request destruction, fd close and queue retirement.
+ * Completion runs after request destruction, fd release and queue retirement.
  * Its result is exact bytes on success or a negative errno. */
 typedef void (*dotr_file_exact_complete_t)(void *context, uint32_t ticket, int result);
 int dotr_file_read_exact_sectors(const char *path, unsigned file_bytes,

@@ -43,6 +43,8 @@ s8 *RhMem_FillMemory(s8 *p,s8 v,s32 n) { return __builtin_memset(p,v,n); }
 int dotr_disc_open(const char *n) { CHECK(!__builtin_strcmp(n,"DATA/STAGECAM.AFS")); return 7; }
 int dotr_disc_size(int fd) { return sizeof archive - bad_size; }
 void dotr_disc_close(int fd) { CHECK(fd == 7 && !busy); }
+int dotr_asset_open(const char *n) { return dotr_disc_open(n); }
+void dotr_asset_release(int fd, int success) { (void)success; dotr_disc_close(fd); }
 void *dotr_disc_submit(int fd,unsigned off,void *dst,unsigned n) {
     CHECK(fd==7 && dst==data && !busy && live && !(off%2048));
     if (n > sizeof data || off > sizeof archive - n) return NULL;

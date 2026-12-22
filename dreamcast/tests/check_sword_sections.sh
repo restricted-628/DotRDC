@@ -14,7 +14,7 @@ set -- -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-s
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include"
 "$cc" "$@" -DEx3d_RotTransPers=sword_real_project -c src/render/ex3d.c -o "$out/ex3d.o"
 for src in dreamcast/tests/sword_sections_sim.c src/effect_lib/shfx.c src/effect_lib/lk.c \
-           src/render/rhgeom.c src/sdk/lgcc.c src/sdk/dreamcast/vu0_vectors.c; do
+           src/render/rhgeom.c src/sdk/dreamcast/numeric.c src/sdk/dreamcast/vu0_vectors.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -DDOTR_COMPARE_ORIGINAL_SWORD -c dreamcast/tests/sword_sections_member.c -o "$out/original.o"

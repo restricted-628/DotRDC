@@ -16,9 +16,17 @@ replay lifetimes, texture budgets and test coverage.
 
 Use an SH-4 GCC toolchain and a matching build of the
 [experimental KallistiOS fork](https://github.com/restricted-628/KallistiOS).
-The current SDK base is `97a997f67e49d92a1d8e9a81ea5cdc2061a588bb`
-(SH4ZAM `f3c3c017`, SH4DER `7ec21f87`, KOSMOS Maths `c5f875af`).
-Practice checks the exact SH4DER archive. With the fork's GCC 16.2
+The release renderer SDK base is `91f36c616788debf08b4de3eb8c5925729c11cfe`
+(SH4ZAM `cd3a6f2d`, SH4DER `a2059d3c`, KOSMOS Maths `e119f736`).
+Re-source the environment and rebuild the kernel and addons together.
+The driver owns submission, tickets and VRAM. High-level graphics, including
+Chunk, now link from `libPVR.a`. The native scene records its hash alongside
+the other graphics archives. Existing Chunk assets do not need conversion.
+Keep the game ADX adapter and native TM2X stride extension. This SDK already
+handles odd strip restarts in KOSMOS; do not apply the old Compact workaround.
+Rebuild libsh4zam with both the C and assembly memory routines. The previous
+`f37e5146`, `f10518f5` and `97a997f6` archive pairs are still accepted.
+Practice checks the exact SH4DER archive for each SDK. With the fork's GCC 16.2
 Dreamcast environment (`-O2 -m4-single`), normalize paths and use a
 deterministic archive (some toolchains embed timestamps by default):
 
@@ -37,8 +45,22 @@ with `--sh4zam-headers`), model placement and shared effect coordinates use
 fused transforms. Joint animation and asset formats are unchanged. With the
 SDK environment loaded, run `sh dreamcast/tests/check_fused_trs.sh` for
 placement and pose comparisons and `sh dreamcast/tests/check_fused_effects.sh`
-for SH-4 effect checks. Relink fixed overlays against the new resident before
-building a disc.
+for SH-4 effect checks. Add `--ftrv` to the latter to check the in-place
+matrix array path, non-axis rotations and XMTRX preservation.
+This requires a `sh-elf-run` that executes FTRV; stock GNU GDB 17.1 prints
+the instruction without applying it. For the combined regression run
+`python3 dreamcast/tests/check_ps2_surface.py BUILD MEMBERS --ci` with
+the corrected simulator on PATH. This checks both effects cases and
+rejects double conversions across the resident, adapters and overlays.
+Relink fixed overlays against the new
+resident before building a disc.
+
+The optimized shared-window disc build defines `NDEBUG` for renderer
+translation units because SH4ZAM checks FPU mode in its inline functions.
+Use `--renderer-asserts` for a checked comparison with the same optimization
+settings. Development services, standalone diagnostics, tests and the
+Practice replay cache's borrower assertions remain checked. The compile
+report records the selection as `release_renderer`.
 
 The opening and endings use TrueMotion 2X video and Duck DK4 stereo audio
 in AVI. Build the SDK player with
@@ -49,6 +71,22 @@ SDK's `tm2xenc` and `dk4enc` tools available, prepare a fresh private directory:
 python3 -B dreamcast/prepare_movies.py "$ORIGINAL_ISO" "$MOVIES" \
     --tools "$KOS_BASE/addons/libkosdec/tools/.build"
 ```
+
+For the 80-minute CD-R profile, add `--target-bytes 20500` to the movie
+cooker. This lowers the video encoder's per-picture target (default 33100),
+not a hard limit. Resolution, frame rate and interleaved DK4 stay unchanged.
+Check the final track end LBA, not the raw CDI file size, for disc fit.
+Pass `--mkdcdisc-cdi --cd-r-sectors 359850` to
+`dreamcast/storage/tools/verify_disc_layout.py` for a conservative
+80-minute check, or substitute the blank's actual writable sector count.
+
+For an experimental native-resolution disc, add `--native-movies` to
+**both** `prepare_movies.py` and `compile_c.py`. Use the matched KOSdec
+tools with `--detail` support and a port with `kosdec_tm2x_create_strided`.
+The cooker keeps the original 640×448 pictures at 30 fps and the same DK4
+audio. The player uses 640-pixel PVR stride during movie ownership. This
+increases upload size from 352 to 560 KiB per picture. Verify disc fit
+and playback separately; 512×352 remains the default.
 
 Pass `--tm2x-port "$PORT" --movie-assets "$MOVIES"` with the checked ADX/ACX
 music options. Stage the three files under `$MOVIES/files/MOVIE/` using
@@ -66,6 +104,16 @@ and [actor storage](dreamcast/storage/AFS.md) for the buffer lifetimes.
 `python3 -B dreamcast/compile_c.py --help` lists the compiler, SDK, original
 disc and cooked-input options. A per-unit compile or the split-overlay pilot
 does not establish a playable, stock-memory link.
+
+With `--kos-base`, the default **disc** profile keeps IRQs, the console,
+controllers, VMUs and the GD-ROM filesystem. It omits dcload (including
+`/pc`), networking, extra Maple drivers, RAM/ROM disks and random devices.
+Use `--development-services` at compile time for the previous KOS defaults
+without the MMU. Recompile and relink the resident and all overlays together
+when switching profiles. `startup_link.py` checks the boot object hash and
+audits the disc ELF for missing or unwanted providers. Run
+`python3 -B dreamcast/tests/check_disc_services.py` in the SDK environment
+to cross-link both boot profiles without game assets.
 
 With `--first-practice-assets`, also stage the generated
 `<compile-dir>/files/UI/PRACPAL.PVR` at `/cd/UI/PRACPAL.PVR`. Keep the
@@ -107,12 +155,19 @@ hashes alongside the card schedules. Stage only the payloads on disc.
 Use `--partial-audio` only for a focused test with reduced assets; keep
 SYSTEM0 and CARD00. A partial build is not a full audio check.
 
+For CD-R, add `--shared-monster-sfx` to `compile_c.py`. Supply all 685
+original cooked banks as above. Stage only `SYSTEM0.SFB`, `CARD00.SFB`
+and the compile output `files/SFX/MONSTER.SFA` under `SFX/`. Use the
+matching executable and disc hashes. This changes disc access patterns;
+compare cold battle load times on hardware before making it the default.
+
 With `KOS_BASE` set to the game SDK, check the selected catalogue and banks:
 
 ```sh
 sh dreamcast/tests/check_bgm_routes.sh <compile-dir> <sh-elf-gcc>
 python3 -B dreamcast/tests/check_sfx_banks.py <original-iso> <absolute-SFX-dir>
 sh dreamcast/tests/check_sfx_wave_dma.sh <absolute-SFX-dir> <sh-elf-gcc> --full
+sh dreamcast/tests/check_sfx_wave_dma.sh <absolute-SFX-dir> <sh-elf-gcc> --full --shared
 python3 -B dreamcast/storage/tests/check_sectl_archive.py "$KOS_BASE" <SECTL.AFS>
 ```
 

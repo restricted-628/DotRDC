@@ -5,7 +5,8 @@
 #include "duel_window_media.h"
 
 /* One zero-initialized cache per gallery owner. Each live, distinct page
- * uses 512 x (64,128,256,512) RGB565 according to the unique visible rows.
+ * uses 320 x (64,128,256,512) RGB565 according to the unique visible rows.
+ * Mode 6 owns the X32 sampling pitch for its letterboxed UI submission.
  * No VRAM is reserved up front; a miss never evicts a live page. */
 typedef struct {
     pvr_txr_surface_t target;

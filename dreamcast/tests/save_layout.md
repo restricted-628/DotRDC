@@ -28,8 +28,11 @@ player name. No conclusion that all unnamed fields may be discarded.
 
 Each Dreamcast save is one VMS package (DOTR-SAVE, DOTR-SAVE-02 or DOTR-SAVE-03).
 DRS1 encodes runs matching the initialization pattern or stores a raw record.
-DRS2 packs the trunk when smaller. Both remain readable. The VMU service wraps
-either in DRL1 (magic, little-endian 32-bit inner length, one LZ4 block) only
+DRS3 groups the 854 seven-byte trunk descriptors before the owner/serial
+stream, keeping random serials out of compressible runs. It replaces DRS2
+for new packed records. Readers still accept DRS2's interleaved rows and DRS1.
+Older executables cannot read DRS3. The VMU service wraps the chosen payload
+in DRL1 (magic, little-endian 32-bit inner length, one LZ4 block) only
 when the complete file saves at least one 512-byte block. One-block records
 skip compression. If compression cannot fit or allocate, keep the inner format.
 Older builds without DRL1 support cannot load compressed files.
@@ -37,8 +40,10 @@ Older builds without DRL1 support cannot load compressed files.
 With the shared media executor, one encoder and one decoder join ADX before
 startup. The two 8 KiB stacks, 16,416-byte encoder state and 65,781-byte
 decoder scratch cost 98,581 bytes plus metadata and alignment. Monster
-motion borrows the same scratch. Save packaging still needs up to 65,781
-bytes of DRS and 65,408 bytes of candidate output including the wrapper.
+motion borrows the same scratch. The picker reuses the spent capture for
+LZ4 output and the spare record for DRS. On overwrite the spare holds the
+original; that case and payloads larger than a record allocate DRS separately
+(at most 65,781 bytes). Only the VMS package survives into the write.
 The menu yields the game thread until each job retires. Load checks the VMS
 CRC and exact inner length, then validates or restores inside the decoder
 before the next job can reuse the scratch. No VMU I/O runs on the carrier.
@@ -49,6 +54,10 @@ profile, which allocates temporary codec state when no executor is selected.
 
 One to 129 VMU blocks including the 128-byte header (no icons).
 Replacement requires free space for the new chain as well as the old file.
+The simulated single-owner collections (853 obtainable cards, one, three
+or nine copies each) used 8, 21 and 61 blocks. These are examples, not
+limits for traded collections. Three 61-block files leave only 17 of 200
+blocks, insufficient to safely replace another 61-block file.
 Read/lookup are synchronous; writes retain the packet until VMUFS retires
 the request. A corrupt package or game checksum cannot publish game state.
 Custom duel and trade read separate packages from A1 and B1. Each valid

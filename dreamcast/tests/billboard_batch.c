@@ -37,7 +37,7 @@ void ExSortPrim(void *raw,int ot,int key) {
 float RhMath_Cos(float a) { return 0.96f-0.071f*a*a; }
 float RhMath_Sin(float a) { return a*(0.92f-0.027f*a*a); }
 int func_0019A5C8(void) { rng=rng*1664525+1013904223;return rng>>8; }
-int func_001A23B0(float x) { return (int)x; }
+int dotr_f2u_sat(float x) { return (int)x; }
 void RhView_GetWorldScreenMatrix(void *m) { (void)m; CHECK(0); }
 
 typedef union { _Alignas(16) uint8_t b[0x160]; float f[0x58]; uint32_t u[0x58]; int16_t h[0xb0]; } work_t;

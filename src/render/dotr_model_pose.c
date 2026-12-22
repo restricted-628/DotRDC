@@ -5,9 +5,9 @@
 #include "dreamcast/matrix_math.h"
 #include "dreamcast/model_normal.h"
 #include "dreamcast/model_pose.h"
+#include "dreamcast/native_math.h"
 
 extern void RhGeom_GetRotXYZMatrix(void *out, void *angles);
-extern int func_001A22C0(float value);
 
 _Static_assert(sizeof(dotr_model_pose_node_t) == 44, "Compact skeleton node");
 
@@ -65,7 +65,7 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
     for (int c = 0; c < 3; ++c)
         __builtin_memcpy(root.normal_basis[c], &root_normal[4*c], sizeof(root.normal_basis[c]));
 
-    const uint32_t pulse = motion->kind == DOTR_MODEL_PULSE ? func_001A22C0(motion->time[0]) : 0;
+    const uint32_t pulse = motion->kind == DOTR_MODEL_PULSE ? dotr_f2i_sat(motion->time[0]) : 0;
     for (size_t i = 0; i < count; ++i) {
         const dotr_model_pose_node_t *node = &nodes[i];
         const dotr_model_pose_t *parent = node->parent < 0 ? &root : &out[node->parent];
@@ -75,12 +75,14 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
         const int flags = sample_node(node, i, motion, pulse, translation, rotation, scale);
         if (i == 0 && root_translation)
             __builtin_memcpy(root_translation, translation, sizeof(node->translation));
-        *pose = *parent;
+        /* Inherit only the columns this node does not replace. */
         if (!(flags & 1)) {
             for (int lane = 0; lane < 3; ++lane)
                 translation[lane] *= parent->cumulative_scale[lane];
             translation[3] = 1.0f;
             dotr_transform(parent->position_basis, translation, &pose->position_basis[12]);
+        } else {
+            __builtin_memcpy(&pose->position_basis[12], &parent->position_basis[12], 4 * sizeof(float));
         }
         if (!(flags & 2)) {
             float matrix[16];
@@ -93,10 +95,14 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
                                                 parent->normal_basis[1][r] * col[1]) +
                                                 parent->normal_basis[2][r] * col[2] + 0.0f;
             }
+        } else {
+            __builtin_memcpy(pose->position_basis, parent->position_basis, 12 * sizeof(float));
+            __builtin_memcpy(pose->normal_basis, parent->normal_basis, sizeof(pose->normal_basis));
         }
-        if (!(flags & 4))
-            for (int lane = 0; lane < 3; ++lane)
-                pose->cumulative_scale[lane] *= scale[lane];
+        for (int lane = 0; lane < 3; ++lane) {
+            const float inherited = parent->cumulative_scale[lane];
+            pose->cumulative_scale[lane] = flags & 4 ? inherited : inherited * scale[lane];
+        }
     }
     return 1;
 }
@@ -156,8 +162,8 @@ int dotr_model_pose_volume(const dotr_model_pose_t *pose, const dotr_model_pose_
     for (size_t i = 0; i < count; ++i) {
         if (nodes[i].flags & 0x8000)
             continue;
-        float transform[16], view_center[4];
-        __builtin_memcpy(transform, pose[i].position_basis, sizeof(transform));
+        const float *m = pose[i].position_basis;
+        float view_center[3];
         const float *s = pose[i].cumulative_scale;
         float largest = s[0];
         if (largest < s[1])
@@ -165,12 +171,15 @@ int dotr_model_pose_volume(const dotr_model_pose_t *pose, const dotr_model_pose_
         if (largest < s[2])
             largest = s[2];
         const float radius = bounds[i].radius * (translation_factor * largest);
-        const float local[] = {bounds[i].center[0], bounds[i].center[1], bounds[i].center[2], 1.0f};
-        for (int c = 0; c < 3; ++c)
-            for (int r = 0; r < 4; ++r)
-                transform[4*c+r] *= s[c];
-        dotr_transform(transform, local, view_center);
+        /* Only XYZ enter the sphere test. Keep scale on the basis, not
+         * the center: reassociating can move a node across a tangent. */
+        const float *local = bounds[i].center;
+        for (int r = 0; r < 3; ++r)
+            view_center[r] = (((m[r] * s[0]) * local[0] + (m[4+r] * s[1]) * local[1]) +
+                              (m[8+r] * s[2]) * local[2]) + m[12+r];
         flags |= dotr_model_volume_sphere(volume, view_center, radius);
+        if (flags == (DOTR_MODEL_VOLUME_VISIBLE | DOTR_MODEL_VOLUME_VIEWPORT | DOTR_MODEL_VOLUME_GUARD))
+            break;
     }
     return flags;
 }

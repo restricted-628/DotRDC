@@ -224,7 +224,7 @@ s32 TaLogic_Mako_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1E, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if ((SzDuel_GetUnitKind(list[i] >> 8, list[i] & 0xFF) >> 5) == 3 &&
             TaLogic_IsUnitReadyMove(list[i]) == 1 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
@@ -251,7 +251,7 @@ s32 TaLogic_Mako_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1F, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if (TaLogic_IsUnitReadyMove(list[i]) == 1 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
         }
@@ -260,7 +260,7 @@ s32 TaLogic_Mako_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1F, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if (SzDuel_GetUnitStatus(list[i] >> 8, list[i] & 0xFF, 0) == 0 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
         }
@@ -721,6 +721,9 @@ s32 TaLogic014_GetSpecCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 nCa
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic014_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
+#ifdef DOTR_DREAMCAST
+    return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
+#else
     s32 buf[8];
     s32 i;
 
@@ -753,6 +756,7 @@ s32 TaLogic014_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
         }
     }
     return -1;
+#endif
 }
 
 typedef struct Info_0014D3E0 {
@@ -894,6 +898,9 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic014_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
+#ifdef DOTR_DREAMCAST
+    return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 1);
+#else
     Obj1_0014D800 *o1 = bCombo;
     Obj2_0014D800 *o2 = pCardInfo;
     s32 list[8];
@@ -930,6 +937,7 @@ s32 TaLogic014_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
         }
     }
     return 1;
+#endif
 }
 
 /* Ta_GetSommonPiecePreference for this duelist. */
@@ -1751,6 +1759,9 @@ int TaLogic_Mako_IsOpenUnit(int nSide, int nID)
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic014_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
+#ifdef DOTR_DREAMCAST
+    return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
+#else
     s32 min_y;
     s32 min_x;
 
@@ -1771,6 +1782,7 @@ s32 TaLogic014_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ
         return 1;
     }
     return 0;
+#endif
 }
 
 /* Whether side `nSide` can play ritual card `nCardNo` now (it has the units to give up). */

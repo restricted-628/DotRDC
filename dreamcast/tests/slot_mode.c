@@ -36,7 +36,7 @@ void SzDuel_OpenMsgPopup(s32 kind,s32 x,s32 y,s32 id) {
     ++opened;
 }
 void SzDuel_CloseMsgPopup(void) { ++closed; }
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_REELS_REFERENCE
 s32 RhBase_GetVifPacketArea(void) { ++frames; cursor=0x20000; return cursor; }
 void RhBase_SetVifPacketArea(s32 p) { expect(p==cursor); }
 s32 RhBase_GetUserGsAddress(void) { return 16; }
@@ -78,7 +78,7 @@ s32 __wrap_ExSortPrim_Pipe(s32 p,s32 primitive,s32 ot,s32 z) {
 
 static void mix(unsigned v) { trace=(trace^v)*16777619u; }
 static void draw(void) {
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_REELS_REFERENCE
     ShSlot_Draw();
 #else
     dotr_slot_frame_t f;
@@ -150,7 +150,7 @@ static void play(void) {
     expect(opened==3 && result_kind[0]==2 && result_card[0]==60);
     expect(result_kind[1]==3 && result_card[1]==87 && result_kind[2]==3 && result_card[2]==400);
     expect(slotReels[0]==4 && closed==1 && nextSlotDropNumber==8 && nextSlotDrop==0xffff);
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_REELS_REFERENCE
     expect(packets>0 && assigned>0 && ready==12*frames && pictures==ready);
 #else
     expect(!packets && !assigned && !ready && !pictures);
@@ -182,7 +182,7 @@ int main(void) {
     buttons=0x4000; ShSlot_Act(); expect(starts==2 && slotReels[0]==1);
     buttons=0x100; ShSlot_Act(); expect(pops==2);
     fever_awards();
-#ifndef DOTR_DC_LEGACY_SCREEN_TEST
+#ifndef DOTR_TEST_REELS_REFERENCE
     dotr_slot_frame_t f={.tick=65535};
     expect(dotr_slot_capture(NULL)==-EINVAL);
     /* Distinct IDs across the wrap; every scroll position, including the

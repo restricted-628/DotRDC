@@ -42,10 +42,10 @@ assert sum(retail(n)!=bits(n) for n in cases)==33
 PY
 set -- -ml -m4-single -std=gnu17 -O0 -ffunction-sections -fdata-sections -fno-strict-aliasing \
     -ffreestanding -DDOTR_DREAMCAST -Iinclude -Isrc -I"$out"
-"$cc" "$@" -c src/sdk/lgcc.c -o "$out/lgcc.o"
+"$cc" "$@" -c src/sdk/dreamcast/numeric.c -o "$out/numeric.o"
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/effect_lib/lk.c -o "$out/lk.o"
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_MODULE -c dreamcast/tests/projection_numbers.c -o "$out/test.o"
-"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out/test.o" "$out/lk.o" "$out/lgcc.o" -lc -lgcc -o "$out/test.elf"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out/test.o" "$out/lk.o" "$out/numeric.o" -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \
   -ex 'break *main' -ex 'break *dotr_numbers_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
   -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' \
@@ -54,6 +54,6 @@ n=$(wc -l < "$out/depth-cases.inc")
 grep -Fx "cases=$((n+9)) failures=0" "$out/sim.log"
 if [ -n "$mkdc" ]; then
     "$cc" "$@" -DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_MODULE -DDOTR_NUMBERS_DISC -c dreamcast/tests/projection_numbers.c -o "$out/disc.o"
-    kos-cc -Wl,--gc-sections "$out/disc.o" "$out/lk.o" "$out/lgcc.o" -o "$out/guest.elf"
+    kos-cc -Wl,--gc-sections "$out/disc.o" "$out/lk.o" "$out/numeric.o" -o "$out/guest.elf"
     "$mkdc" -N -n "DotRDC projection numbers" -e "$out/guest.elf" -o "$out/guest.cdi"
 fi

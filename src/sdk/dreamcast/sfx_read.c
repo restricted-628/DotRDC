@@ -12,7 +12,7 @@ static int open_bank(unsigned slot,unsigned member) {
         if(member) return -1;
         name=slot ? "SFX/CARD00.SFB" : "SFX/SYSTEM0.SFB";
     } else {
-        if(member>=683) return -1;
+        if(member>=DOTR_SFX_MONSTERS) return -1;
         monster[5]+=(char)(member/100);
         monster[6]+=(char)(member/10%10);
         monster[7]+=(char)(member%10);
@@ -53,10 +53,26 @@ int dotr_sfx_read_drop(struct dotr_sfx_read *r) {
     return 1;
 }
 
-/* Live bank owner: read the 32-byte header and the exact directory from
- * one open descriptor. Neither operation reads a waveform into this buffer. */
+/* Live bank owner: one fixed sector for a pooled monster, or a header
+ * followed by a directory for a standalone bank. Retain the same fd
+ * for this side's wave reads, including same-monster battles. */
 int dotr_sfx_meta_begin(struct dotr_sfx_read *r,unsigned slot,unsigned member) {
     if(!r || r->storage || r->request) return 0;
+#ifdef DOTR_DC_SHARED_MONSTER_SFX
+    if(slot>=2) {
+        if(slot>3 || member>=DOTR_SFX_MONSTERS) return 0;
+        int fd=dotr_disc_open("SFX/MONSTER.SFA");
+        if(fd<0) return 0;
+        int n=dotr_disc_size(fd);
+        uint8_t *p=n>DOTR_SFX_MONSTERS*DOTR_SFX_SECTOR && !(n%DOTR_SFX_SECTOR)
+                    ? aligned_alloc(32,DOTR_SFX_SECTOR) : NULL;
+        void *request=p ? dotr_disc_submit(fd,member*DOTR_SFX_SECTOR,p,DOTR_SFX_SECTOR) : NULL;
+        if(!request) { free(p); dotr_disc_close(fd); return 0; }
+        *r=(struct dotr_sfx_read){.storage=p,.request=request,.fd=fd,.bytes=n,
+                                 .directory_bytes=DOTR_SFX_SECTOR,.pool_index=member+1};
+        return 1;
+    }
+#endif
     int fd=open_bank(slot,member);
     if(fd<0) return 0;
     int n=dotr_disc_size(fd);
@@ -74,6 +90,10 @@ int dotr_sfx_meta_poll(struct dotr_sfx_read *r,const uint8_t *const *waves) {
     if(!done) return 0;
     r->request=NULL;
     if(done<0) return -1;
+#ifdef DOTR_DC_SHARED_MONSTER_SFX
+    if(r->pool_index)
+        return dotr_sfx_pool_directory(&r->bank,r->storage,r->bytes,r->pool_index-1,waves) ? 1 : -1;
+#endif
     if(!r->directory_bytes) {
         unsigned n=dotr_sfx_directory_size(r->storage,r->bytes);
         if(!n) return -1;

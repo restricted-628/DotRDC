@@ -140,9 +140,7 @@ s32 SzFade_Disp(s32 fade) {
     u8 amount;
 #endif
 
-    if ((fade < 0) || (fade >= 2)) {
-        return 0;
-    }
+    /* SzFade_DispAll visits exactly the two fade slots. */
     entry = &fadeSlots[fade];
     if (entry->flag != 0) {
         return 0;
@@ -181,7 +179,9 @@ s32 SzFade_Disp(s32 fade) {
 void SzFade_Draw(s32 alpha, s32 color, s32 z) {
 #ifdef DOTR_DREAMCAST
     const u8 *source=(const u8 *)color;
-    if(!source || alpha!=0 || z!=0xffffff) dotr_native_unsupported("fade mode or depth");
+    /* SzFade_Disp supplies its local RGBA and the fixed full-screen mode. */
+    (void)alpha;
+    (void)z;
     dotr_fade_color_t fade={.red=source[2],.green=source[1],.blue=source[0],.opacity=source[3]};
     if(dotr_native_fade(&fade)<0)
         dotr_native_unsupported("fade material or layer order");
@@ -190,7 +190,7 @@ void SzFade_Draw(s32 alpha, s32 color, s32 z) {
 #endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FADE_REFERENCE)
 typedef struct {
     u64 x : 16;
     u64 y : 16;

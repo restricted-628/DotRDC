@@ -48,8 +48,8 @@ for unit in src/sound/szsound.c src/sound/sd.c src/sound/sdrpc.c \
     dreamcast/audio_budget/movie_barrier.c
 do
     case "$unit" in
-        src/sound/*) extra_flags=$sound_flags ;;
-        dreamcast/audio_budget/*) extra_flags=$test_flags ;;
+        src/sound/*|src/sdk/dreamcast/sound_work.c) extra_flags=$sound_flags ;;
+        dreamcast/audio_budget/*) extra_flags="$test_flags $sound_flags" ;;
         dreamcast/platform/kos_sfx.c|dreamcast/platform/kos_voice.c) extra_flags=$reuse_flags ;;
         *) extra_flags= ;;
     esac

@@ -1272,7 +1272,7 @@ s32 SzText_Free(s32 category, s32 id) {
     return result;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXT_REFERENCE)
 /* Sends the requested texture items of `category` to GS memory. */
 s32 SzText_DoRequest(s32 category, s32 address) {
     s32 sp3C;
@@ -1299,7 +1299,7 @@ typedef struct Record_00202B00 {
     s16 padding;
 } Record_00202B00;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXT_REFERENCE)
 /* Sends the requested texture items of `category` (-1 for all) to GS memory from `address`; the space used through
    `outSize`. */
 s32 SzText_DoRequest_Pipe(s32 packet, s32 category, s32 address, s32 *outSize) {
@@ -1472,7 +1472,7 @@ void dotr_text_finish_effect_requests(void) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_TEXT_REFERENCE)
 /* Starts handing out palette space at GS address `address`, `pages` pages of it. */
 u16 SzText_InitClutManage(s16 address, s32 pages) {
     clutState = address;

@@ -9,6 +9,7 @@
 
 static uint64_t frame_start;
 static unsigned frame_vblank;
+static unsigned queued;
 static int pal;
 
 uint32_t dotr_game_refresh_count(void) {
@@ -21,16 +22,22 @@ void dotr_wait_vblank(void) {
 
 void dotr_game_clock_start(void) {
     pal = 0;
+    queued = 0;
     frame_vblank = (unsigned)pvr_get_vbl_count();
     frame_start = timer_us_gettime64();
 }
 
-/* Native banks wait for DISPLAYED, which consumes the final refresh.
+void dotr_game_present_queued(void) {
+    queued = 1;
+}
+
+/* A normal DISPLAYED wait consumes the final refresh. A scene submitted
+ * before capture can already be on screen, so count both refreshes then.
  * Count refreshes spent updating the game too. Never charge another
  * two fields to a late frame, or block forever on a stalled counter. */
 void dotr_game_wait_before_present(unsigned periods) {
     if(!periods) return;
-    const unsigned prior_fields = 2u * periods - 1u;
+    const unsigned prior_fields = 2u * periods - 1u + queued;
     while((unsigned)pvr_get_vbl_count() - frame_vblank < prior_fields &&
           !dotr_game_wait_expired(periods))
         thd_pass();

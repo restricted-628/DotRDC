@@ -1118,7 +1118,7 @@ The narrower `Main_Init` path (`startup-_lgt00kv/closure.json`) selects
 521 objects with 1,743 referenced unresolved names before libraries. Two
 directly actionable startup dependencies are the sound workspace reached
 by `Main_Init -> SzSound_Init` and the PS2 RPC bind reached through
-`SD_Init -> SD_InitializeDevice -> SDRPC_Init`. Use the existing audio
+`SD_Init -> SD_InitializeDevice -> dotr_sound_device_init`. Use the existing audio
 driver closeout to implement the native command and bank-loading path;
 do not substitute a dummy bind or the test-only small buffer. Battle stage
 data and other overlay dependencies remain independently unresolved.

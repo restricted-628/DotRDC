@@ -36,7 +36,7 @@ The SFX cooker writes SFB2. To upgrade previously cooked files without re-encodi
 
 The compact check, save, load, trade and custom-duel jobs poll VMUFS on A1 or B1. The service owns the volume record until request destruction. Restarting a job invalidates its pending result; a changed port cannot consume it. The game checks the encoded VMS size in blocks, never a PS2 KiB quota. The numbered Save/Continue picker keeps its own attachment and overwrite checks.
 
-Native frames use the game snapshots for title, loading and dialogs and the native fade layer. The legacy mode, event, title and fade packet writers are available only to the original build and explicit `DOTR_DC_LEGACY_SCREEN_TEST` comparisons. Event setup and teardown remain game-owned. The castle packet comparison is not a native mode-12 renderer.
+Native frames use game snapshots for title, loading and dialogs and the native fade layer. Original packet writers are isolated behind per-fixture `DOTR_TEST_*_REFERENCE` switches; the resident audit rejects those switches. The original platform declarations live in `include/ps2/platform.h`. Event setup and teardown remain game-owned. The castle packet comparison is not a native mode-12 renderer.
 
 The native opening captures stone transforms and animated face parts without issuing GS commands. The original face writer, `TkCamp_Draw` dispatcher and model GS texture uploads are comparison-only on Dreamcast. Loose and packed RH0 reads bound relocation entries, texture rows and motion channels before binding. A merged model ends at the next member offset, not the allocation end. Embedded RH2 textures use the same CPU relocation as the texture registry. These checks cover the original game catalogue, not arbitrary model formats.
 

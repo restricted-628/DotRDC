@@ -149,10 +149,18 @@ static int prepare_view(unsigned k) {
         return errno ? -errno : -ENOMEM;
     while(scene.progress<s->byte_size) {
         const dotr_model_extent_t *part=(k<24 ? c_ranges : b_ranges)+desc->first+scene.progress/32768;
-        int rc=dotr_ready_texture_step(&scene.read,k<24 ? "/cd/UI/CEFFECT.PVR" : "/cd/UI/BATMESH.PVR",
-                                       k<24 ? C_SCENE_BYTES : B_MESH_BYTES,part,s,scene.progress);
+        const char *path=k<24 ? "/cd/UI/CEFFECT.PVR" : "/cd/UI/BATMESH.PVR";
+        const size_t bytes=k<24 ? C_SCENE_BYTES : B_MESH_BYTES;
+#ifdef DOTR_SCENE_BANKS
+        int rc=dotr_ready_texture_whole(&scene.read,path,bytes,part,s,scene.progress);
+#else
+        int rc=dotr_ready_texture_step(&scene.read,path,bytes,part,s,scene.progress);
+#endif
         if(rc) return rc;
         scene.progress+=part->logical_bytes;
+#ifdef DOTR_SCENE_BANKS
+        if(scene.progress<s->byte_size) return -EAGAIN;
+#endif
     }
     scene.progress=0;
     *ready|=bit;
@@ -534,7 +542,7 @@ void dotr_b_mesh_wave(void *p,const void *rect,unsigned mask,unsigned span,const
     dotr_b_mesh_wrap(p,2);
     for(unsigned i=0;i<4;++i) {
         float q=1.f/depth[i];
-        float uvq[3]={q,(i&1 ? span*(1.f/16) : 0.f)*q,
+        float uvq[3]={q,(i&1 ? (int)span*(1.f/16) : 0.f)*q,
                       (i<2 ? sides[2]+.5f : sides[3]-.5f)*(1.f/128)*q};
         memcpy((uint8_t *)p+20+i*24,uvq,sizeof uvq);
     }
@@ -829,8 +837,8 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
             pool.error=-ENOTSUP;
             return;
         }
-        unsigned code=(a[i].u<0) | ((a[i].u>actor_crop.width)<<1) |
-                      ((a[i].v<0)<<2) | ((a[i].v>actor_crop.height)<<3);
+        unsigned code=(a[i].u<0) | ((a[i].u>(int)actor_crop.width)<<1) |
+                      ((a[i].v<0)<<2) | ((a[i].v>(int)actor_crop.height)<<3);
         any|=code;
         common&=code;
     }
@@ -838,12 +846,12 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
     unsigned n=3;
     if(any) {
         n=shot_clip(a,n,b,false,0,1);
-        n=shot_clip(b,n,a,false,actor_crop.width,-1);
+        n=shot_clip(b,n,a,false,(int)actor_crop.width,-1);
         n=shot_clip(a,n,b,true,0,1);
-        n=shot_clip(b,n,a,true,actor_crop.height,-1);
+        n=shot_clip(b,n,a,true,(int)actor_crop.height,-1);
         if(n<3) return;
     }
-    const float du=1.f/actor_crop.image->width,dv=1.f/actor_crop.image->height;
+    const float du=1.f/(int)actor_crop.image->width,dv=1.f/(int)actor_crop.image->height;
     for(unsigned j=2;j<n;++j) {
         if(!sh4der_tri_area_px_ok(a[0].x,a[0].y,a[j-1].x,a[j-1].y,a[j].x,a[j].y,1.f/256)) continue;
         if(pool.count>=(pool.out->capacity-pool.out->bytes)/DOTR_EFFECT_QUAD_BYTES) {
@@ -854,8 +862,8 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
         for(unsigned i=0;i<3;++i) {
             const shot_corner_t *p=&a[i ? j-2+i : 0];
             out[i]=(pvr_vertex_t){.flags=PVR_CMD_VERTEX,.x=p->x,.y=p->y,.z=z,
-                .u=mesh_limit(p->u,.5f,actor_crop.width-.5f)*du,
-                .v=mesh_limit(p->v,.5f,actor_crop.height-.5f)*dv,.argb=p->color};
+                .u=mesh_limit(p->u,.5f,(int)actor_crop.width-.5f)*du,
+                .v=mesh_limit(p->v,.5f,(int)actor_crop.height-.5f)*dv,.argb=p->color};
         }
         out[3]=out[2];
         out[3].flags=PVR_CMD_VERTEX_EOL;
@@ -887,9 +895,9 @@ static bool shot_sprite(pvr_vertex_t *v) {
     v[0].u*=1024; v[1].u*=1024;
     v[0].v*=512; v[1].v*=512;
     return shot_interval(&v[0].x,&v[1].x,&v[0].u,&v[1].u,
-                         c->x,c->width,1.f/c->image->width) &&
+                         c->x,(int)c->width,1.f/(int)c->image->width) &&
            shot_interval(&v[0].y,&v[1].y,&v[0].v,&v[1].v,
-                         c->y-16,c->height,1.f/c->image->height);
+                         c->y-16,(int)c->height,1.f/(int)c->image->height);
 }
 
 static void shot_composite(const dotr_mesh_t *mesh, unsigned first) {
@@ -1006,7 +1014,7 @@ void dotr_c_scene_emit(const void *vertices,unsigned key) {
     }
     if(m->layout==DOTR_MESH_LINE || m->layout==DOTR_MESH_SEGMENT) {
         /* Expand a one-pixel segment along its minor axis. */
-        bool horizontal=fabsf(dst[1].x-dst[0].x)>fabsf(dst[1].y-dst[0].y);
+        bool horizontal=shz_fabsf(dst[1].x-dst[0].x)>shz_fabsf(dst[1].y-dst[0].y);
         for(unsigned i=0;i<2;++i) {
             dst[i+2]=dst[i];
             if(horizontal) { dst[i].y-=.5f; dst[i+2].y+=.5f; }

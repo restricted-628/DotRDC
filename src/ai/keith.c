@@ -227,7 +227,7 @@ s32 TaLogic_Keith_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1E, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if ((SzDuel_GetUnitKind(list[i] >> 8, list[i] & 0xFF) >> 5) == 3 &&
             TaLogic_IsUnitReadyMove(list[i]) == 1 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
@@ -254,7 +254,7 @@ s32 TaLogic_Keith_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1F, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if (TaLogic_IsUnitReadyMove(list[i]) == 1 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
         }
@@ -263,7 +263,7 @@ s32 TaLogic_Keith_GetNextActiveUnit(DuelPlayer *pCtl, s32 nSide, s32 pInput) {
         list[i] = 0xFFFF;
     }
     TaLogic_GetUnitCtlLst(nSide, list, 0x1F, 1);
-    for (i = 0; i < TaLogic_GetUnitCtlLstLen(list); i++) {
+    AI_FOR_UNITS(i, 0, list) {
         if (SzDuel_GetUnitStatus(list[i] >> 8, list[i] & 0xFF, 0) == 0 && TaLogic_IsPickUp(list[i]) == 1) {
             return list[i];
         }
@@ -945,7 +945,7 @@ s32 TaLogic004_GetSummonPiece(s32 nSide, u8 sKind, void *pInput) {
                     (SzDuel_GetField(x, y) != 9 || Ta_IsVirus_Chk3(pInput, x, y) != 1) &&
                     SzDuel_GetMapUnitID(x, y) < 0) {
                     TaLogic004_GetNearAtkLineEdge((s32)pInput, x, y, (s32 *)result);
-                    if ((s32)result[4] < limit && (s32)result[4] >= 0) {
+                    if ((s32)result[4] < limit) {
                         fallback = candidate;
                         limit = (s32)result[4];
                     }

@@ -48,7 +48,7 @@ typedef int dk_int128 __attribute__((mode(TI)));
  * slot machine. */
 #ifdef DOTR_DREAMCAST
 extern u8 dotr_campaign_work[0x10000];
-extern u8 dotr_slot_work[24 * 0x8000];
+extern u8 dotr_slot_work[];
 #define CAMPAIGN_WORK_ADDR ((u32)dotr_campaign_work)
 #define SLOT_WORK_ADDR ((u32)dotr_slot_work)
 #else
@@ -69,7 +69,9 @@ extern u8 dotr_custom_duel[0xa0];
 #endif
 
 /* Where the duel effects' code overlays are copied and linked (mwOverlayInit); +0x1C holds the overlay's end. */
+#ifndef DOTR_DREAMCAST
 #define OVERLAY_ADDR 0x01E00000
+#endif
 
 /* A copy of the game data (SzData_GetData(0)): the save file is read into it (game/szgame), and the campaign's
  * help screen keeps the data there while it runs (campaign/taku_camp_act, campaign/tkcamp). */
@@ -80,10 +82,44 @@ extern u8 dotr_custom_duel[0xa0];
 #define GAME_DATA_COPY_ADDR 0x01E301E0
 #endif
 
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_work.h"
+#include "dreamcast/fp32.h"
+/* Preserve literal types and packed depth locals in the reference build. */
+#define DOTR_REAL(value) value##f
+#define DOTR_MESH_DEPTH u32
+#else
 #include "ee_regs.h"
+#define DOTR_REAL(value) value
+#define DOTR_MESH_DEPTH f32
+#define dotr_u32_float(value) ((f32)(u32)(value))
+#endif
 #include "dk_asm.h"
 #include "structs.h"
 #include "game.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/native_math.h"
+/* These anonymous calls also occur in resident files without module imports. */
+#define func_001A22C0 dotr_f2i_sat
+#define func_001A23B0 dotr_f2u_sat
+#define func_001A6970 dotr_fabsf
+#define func_001A6C60 dotr_sqrtf
+#define func_001A0660 dotr_s64_div
+#define func_001A6C00 dotr_asinf
+#define func_001A6C18 dotr_atan2f
+#define func_001A6C30 dotr_fmodf
+#define func_001A6C48 dotr_powf
+#define func_001A6B70 dotr_tanf
+/* Fixed effects retain their own ABI. Both use FSCA for bounded angles
+ * in the native build, with full argument reduction outside one turn. */
+#ifdef DOTR_DREAMCAST_MODULE
+#define func_001A6A88 dotr_fx_sin
+#define func_001A6898 dotr_fx_cos
+#else
+#define func_001A6A88 dotr_sinf
+#define func_001A6898 dotr_cosf
+#endif
+#endif
 #include "functions.h"
 #include "inlines.h"
 #ifdef DOTR_DREAMCAST_MODULE

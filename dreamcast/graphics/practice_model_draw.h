@@ -28,6 +28,8 @@ typedef struct {
     const dotr_field_mixed_t *sheet_phase;
     /* Non-NULL only for the viewer's mixed-list, four-cell atlas models. */
     const pvr_poly_hdr_t *animated_cells;
+    /* Nonzero only for an admitted single-joint Compact surface. */
+    uint16_t rigid_joint;
 } dotr_practice_model_draw_t;
 
 typedef struct {
@@ -46,6 +48,9 @@ typedef struct {
     float directional[3][3];
     bool point_ready;
     bool homogeneous;
+    bool scene_saves_xmtrx;
+    bool stone_surface;
+    const uint8_t *shade_back;
     int (*publish_coordinates)(int, const dotr_model_pose_t *, size_t, const float *, const float *);
 } dotr_practice_model_state_t;
 
@@ -59,6 +64,12 @@ typedef struct {
     dotr_model_motion_tracks_t *tracks;
     size_t track_capacity;
     retained_model_work_t project;
+    /* No borrowed scene pointers: multiple actors can share this exact
+     * directional transform. Translation doesn't affect a direction. */
+    struct {
+        float basis[3][4], world[3][3], rgb[3][3], result[3][3];
+        bool valid;
+    } sun;
 } dotr_practice_model_work_t;
 
 /* Prepare opaque strips once per leased asset and chosen pass. The caller

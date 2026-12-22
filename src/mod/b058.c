@@ -535,13 +535,7 @@ static s32 func_01E012B0_b058(Ctx_b058_01E012B0 *g, Obj_b058_01E012B0 *o) {
         func_001F6160(func_001F53A0(), v);
         o->rot[1] = func_001A22C0((f32)v[1]);
         o->rot[1] -= 0x4000;
-        if (o->h30 == 0) {
-            o->rot[1] += 0;
-        } else if (o->h30 == 0) {
-            o->rot[1] += 0x1000;
-        } else if (o->h30 == 0) {
-            o->rot[1] -= 0x1000;
-        } else {
+        if (o->h30 != 0) {
             o->rot[1] += func_0019A5C8() % 0xC000 - 0x6000;
         }
         o->h34 = 0;

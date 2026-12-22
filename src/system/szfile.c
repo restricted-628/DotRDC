@@ -527,8 +527,25 @@ void lSzFile_StrNormalize(s8 *p) {
     }
 }
 
+typedef struct Record_001FF360 {
+    s32 status;
+    s16 id;
+    u8 padding[0x1E];
+} Record_001FF360;
+
+FILE_ARRAY(Record_001FF360, D_00320370_2, 0x4080);
+
 /* Whether any file read is still queued or running. */
 s32 SzFile_InqRequestEx(void) {
+#ifdef DOTR_DREAMCAST
+    /* This barrier needs a yes/no answer, not the first owner in priority
+     * order. Negative IDs and groups above four do not hold up ModeAct. */
+    const Record_001FF360 *record = FILE_BASE(D_00320370_2);
+    for (unsigned i = 0; i < 256; ++i)
+        if (record[i].status >= 0 && (u16)record[i].id < (5u << 10))
+            return 1;
+    return 0;
+#else
     s32 var_s0;
 
     var_s0 = 0;
@@ -541,20 +558,13 @@ loop_1:
         return 0;
     }
     goto loop_1;
+#endif
 }
 
 /* The first queued read of owner `owner` (-1 for any), or 0. */
 s32 SzFile_InqRequest(s32 owner) {
     return SzFile_InqRequestX(owner, 0);
 }
-
-typedef struct Record_001FF360 {
-    s32 status;
-    s16 id;
-    u8 padding[0x1E];
-} Record_001FF360;
-
-FILE_ARRAY(Record_001FF360, D_00320370_2, 0x4080);
 
 /* The first queued read of owner `owner` (-1 for any; `byGroup` compares owner >> 10), or 0. */
 s32 SzFile_InqRequestX(s32 owner, s32 byGroup) {

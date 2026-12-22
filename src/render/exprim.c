@@ -676,6 +676,7 @@ typedef struct {
     Regs_00208280 regs;             /* 0x40: TEX0/TEX1/CLAMP, the tail ExSortPrim_Pipe reads (flags 0x226) */
 } Packet_00208280;
 
+#ifndef DOTR_DREAMCAST
 /* Draws a copy of the frame buffer `frame` moved by (dx, dy) over the screen in `color` (soft focus). */
 s32 ExSortSoftFocus_Pipe(s32 cursor, s32 ot, s32 z, s32 frame, s32 dx, s32 dy, u8 *color) {
     extern Color_00208280 D_00293ED8;
@@ -725,6 +726,7 @@ void ExFlushTexture(void) {
 void ExZBufferMode(s32 on) {
     RhBase_SetVifPacketArea(RhBase_SetZBufferMode(RhBase_GetVifPacketArea(), on));
 }
+#endif
 
 /* Sets the GS texture clamp register to `clamp`. */
 s32 ExClampMode_Pipe(s32 cursor, s64 clamp) {

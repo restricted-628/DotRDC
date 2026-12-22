@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
+#include "dreamcast/practice_mode.h"
 #include "dreamcast/afterimage_draw.h"
 #include "dreamcast/campaign_starter.h"
 #include "dreamcast/c605_card.h"
@@ -989,7 +990,7 @@ void SzDuel_StartCardSession(void) {
 #endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Starts drawing cards with palette 2. */
 s32 SzDuel_StartCardSession_Pipe(s32 packet) {
     return SzDuel_StartCardSessionWithPalette_Pipe(packet, 2);
@@ -1143,7 +1144,7 @@ void SzDuel_FinishCardSession(void) {
 #endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Ends drawing cards and frees their render frame and fonts. */
 s32 SzDuel_FinishCardSession_Pipe(s32 packet) {
     extern s32 ExClampMode_Pipe();
@@ -1749,7 +1750,7 @@ typedef struct {
     CardFlags_001DA7F0 flags;
 } Card_001DA7F0;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 extern Entry_001DA7F0 D_0028FF30[2][10];
 extern Entry_001DA7F0 duelAttrIcons[]; /* original: gSzDuel_Attr */
 extern Entry_001DA7F0 duelIcons[]; /* original: gSzDuel_Icon */
@@ -1809,7 +1810,7 @@ static enum dotr_duel_card_face card_face_route(const Card_001DA7F0 *card, s32 m
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Renders card `arg1` into its texture: frame, picture, name, attribute, level, attack and defence (or its back). */
 s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
 #ifndef DOTR_DREAMCAST
@@ -2269,7 +2270,7 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
 
     s32 center_x, center_y;
     RhBase_GetScreenCenter(&center_x, &center_y);
-    const float priority = depth * 0x1p-24f;
+    const float priority = dotr_u32_float(depth) * 0x1p-24f;
     for (int i = 0; i < count; ++i) {
         const DotrCardProjectedNode *v = &vertices[i];
         if (!(v->clip[3] > 0.0f) || !__builtin_isfinite(v->clip[3]) ||
@@ -2321,8 +2322,6 @@ int dotr_duel_capture_join_card(const void *source, float x, unsigned alpha, dot
     node->alpha = alpha;
     object->vertices = projected;
     dotr_duel_card_screen(draw, 0, x, 0.0f);
-    if (node->count != 4)
-        return -EBADMSG;
     const int status = dotr_duel_capture_card_draw(source, draw, out);
     if (status > 0) {
         out->mode = DOTR_CARD_EFFECT_DRAW;
@@ -2374,14 +2373,52 @@ int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_car
     node->vertices = projected;
     node->field82.count = SzDuel_GetCardNodeUnitOnScreen(node->field80.bytes.flags.flag4,
                                                        x, y, projected, scale);
-    if (node->field82.count != 4)
-        return -EBADMSG;
     const int status = dotr_duel_capture_card_draw(input, draw, out);
     if(status > 0) {
         for(unsigned i = 0; i < out->count; ++i)
             out->corners[i].reciprocal_w = (0xfffff8u + 1u) * 0x1p-24f;
     }
     return status;
+}
+
+/* Mode init has already packed the lesson deck. Mirror InitHandUp's ordinary
+ * draws without advancing the deck, allocating nodes or rolling destiny. */
+int dotr_duel_opening_hand(dotr_duel_hand_draw_t *out) {
+    out->count = 0;
+    if (!dotr_lesson_pair(DUEL_PLAYER(0)->duelistId, DUEL_PLAYER(1)->duelistId))
+        return 0;
+    const unsigned side = SzDuel_GetTurnOwner();
+    if (side > 1)
+        return -ERANGE;
+    const DuelPlayer *player = DUEL_PLAYER(side);
+    const int have = SzDuel_GetHandCount(side);
+    const int deck = SzDuel_GetDeckCount(side);
+    int count = have + deck < 5 ? have + deck : 5;
+    if (deck && player->destinyDraw && !(player->destinyDraw & 0x80) && count == 5)
+        --count;
+    for (int i = 0; i < count; ++i) {
+        const int raw = i < have ? SzDuel_InqHand(side, i) : SzDuel_InqDeck(side, i - have);
+        const unsigned id = raw & 0xfff;
+        if (id >= 0x356 || id == 0x29f)
+            continue;
+        _Alignas(16) u8 input[96] = {0};
+        Entry_001D89F0 *entry = (void *)input;
+        SzDuel_InitCardInfo(input, id);
+        entry->player = side;
+        entry->slot = i + 1;
+        entry->field40 = player->cursorX;
+        entry->field41 = player->cursorZ;
+        entry->field48 = Ta_GetSummonRev(side, id);
+        entry->flags57.enabled = entry->flags58.bit0 = entry->flags58.bit2 = -1;
+        const Draw_001DA7F0 draw = {0};
+        dotr_duel_card_material_t *m = &out->cards[out->count].material;
+        int status = capture_card_material((const void *)input, &draw, m);
+        if (status < 0)
+            return status;
+        if (m->face == DOTR_CARD_FACE)
+            ++out->count;
+    }
+    return 0;
 }
 
 int dotr_duel_capture_starter_material(unsigned row, dotr_duel_card_material_t *out) {
@@ -2434,7 +2471,7 @@ int dotr_duel_capture_popup_cards(dotr_duel_card_draw_t cards[5]) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Renders card `card` as described by `draw` (SzDuel_SetupCard_Pipe). */
 s32 SzDuel_SetupCard2_Pipe(s32 packet, s32 card, void *draw) {
     s32 i;
@@ -2471,7 +2508,7 @@ void SzDuel_DrawCard(s32 node) {
 #endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 typedef struct {
     u8 pad_00[0x48];
     u8 data[0x30];
@@ -2490,7 +2527,7 @@ s32 SzDuel_DrawCard_Pipe(s32 packet, s32 node) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 typedef struct Vertex_001DBD50 {
     f32 x, y, z;
     u8 pad0C[0xC];
@@ -2746,7 +2783,7 @@ typedef union {
     f32 v[4][4];
 } Points_001DC790;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 typedef struct {
     f32 x, y, z;
     u8 padC[0xC];
@@ -2813,7 +2850,7 @@ int dotr_duel_capture_leader_base(unsigned side, const float position[3], uint8_
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the base under side `side`'s leader at `position`, with alpha `alpha` and an outline if `outline`. */
 s32 SzDuel_DrawLeaderBase_Pipe(s32 out, s32 side, f32 *position, s32 baseAlpha, s32 outline) {
     s16 *type;

@@ -13,7 +13,7 @@
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_effect_draw.h"
 #include "dreamcast/campaign_opening_after.h"
-#include "sha256.h"
+#include "model_digest.h"
 
 #include <dc/cdrom.h>
 #include <errno.h>
@@ -76,7 +76,6 @@ typedef struct {
     dotr_practice_model_work_t work;
     void *model_scratch;
     uint8_t *packet_scratch;
-    size_t packet_capacity;
     opening_frame_t frames[OPENING_BANKS];
     opening_frame_t *pending, *scratch_frame;
     unsigned preparation;
@@ -104,15 +103,6 @@ void dotr_campaign_opening_request_narration(void) {
     world.narration_requested = true;
 }
 
-static int verify(const void *data, size_t bytes, const uint8_t expected[32]) {
-    ovl_sha256_t state;
-    uint8_t result[32];
-    ovl_sha256_init(&state);
-    ovl_sha256_update(&state, data, bytes);
-    ovl_sha256_final(&state, result);
-    return !memcmp(result, expected, sizeof(result));
-}
-
 static void media_changed(const cdrom_media_event_t *event, void *context) {
     opening_world_t *owner = context;
     __atomic_store_n(&owner->observed, event->current.sequence, __ATOMIC_RELEASE);
@@ -124,6 +114,8 @@ static uint32_t current_medium(void *context) {
     return __atomic_load_n(&owner->observed, __ATOMIC_ACQUIRE) + 1;
 }
 
+static int prepare_geometry(opening_world_t *owner, uint32_t medium);
+
 /* The original phase-3 gate pumps these asset owners in series. Stone
  * staging has already retired before name media or dialogue borrows it. */
 static int prepare_ui(void *context, uint32_t medium) {
@@ -132,18 +124,19 @@ static int prepare_ui(void *context, uint32_t medium) {
     for(;;) {
         switch(owner->preparation) {
         case 0: status = dotr_duel_window_media_begin(&owner->windows, medium, FIRST_WINDOW_BANK); break;
-        case 1: status = dotr_duel_window_media_poll(&owner->windows, medium, verify); break;
+        case 1: status = dotr_duel_window_media_poll(&owner->windows, medium, dotr_model_sha256); break;
         case 2: status = dotr_campaign_name_media_begin(&owner->name, medium, NAME_BANK,
                                                        RIBBON_BANK, owner->staging); break;
-        case 3: status = dotr_campaign_name_media_poll(&owner->name, medium, verify); break;
+        case 3: status = dotr_campaign_name_media_poll(&owner->name, medium, dotr_model_sha256); break;
         case 4: status = dotr_campaign_choice_media_begin(&owner->choice, 0x2742, medium,
                     DIALOGUE_BANK, START_BANK); break;
         case 5: status = dotr_campaign_choice_media_poll(&owner->choice, medium); break;
         case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, &owner->choice.font,
-                    owner->staging, sizeof(owner->staging), verify); break;
+                    owner->staging, sizeof(owner->staging), dotr_model_sha256); break;
         case 7: status = owner->narration_requested ?
                     dotr_campaign_narration_poll(&owner->narration, medium) : 0;
                 break;
+        case 8: status = prepare_geometry(owner, medium); break;
         default: return 0;
         }
         if(status)
@@ -153,9 +146,7 @@ static int prepare_ui(void *context, uint32_t medium) {
 }
 
 static int model_work(opening_world_t *owner, const dotr_campaign_stone_scene_view_t *view) {
-    if(owner->model_scratch)
-        return 0;
-    size_t vertices = 0, nodes = 0, joints = 0, materials = 0, samples = 0;
+    size_t vertices = 0, nodes = 0, joints = 0, materials = 0;
     for(unsigned i = 0; i < DOTR_CAMPAIGN_STONE_COUNT; ++i) {
         const dotr_practice_model_draw_t *model = view->models[i];
         if(!model || !model->asset)
@@ -163,13 +154,12 @@ static int model_work(opening_world_t *owner, const dotr_campaign_stone_scene_vi
         const size_t count = model->mesh.projected_count;
         const size_t material_count = model->asset->materials.bytes / sizeof(dotr_model_material_record_t);
         if(count > vertices) vertices = count;
-        if(!model->packed && count > samples) samples = count;
         if(model->asset->node_count > nodes) nodes = model->asset->node_count;
         if(model->joint_count > joints) joints = model->joint_count;
         if(material_count > materials) materials = material_count;
     }
     size_t counts[] = {
-        samples * sizeof(retained_sample_t), materials * sizeof(dotr_model_material_t),
+        materials * sizeof(dotr_model_material_t),
         2 * nodes * sizeof(dotr_model_motion_tracks_t), nodes * sizeof(dotr_model_pose_t),
         joints * sizeof(dotr_model_point_joint_t), vertices * sizeof(dotr_model_vertex_t),
         vertices * sizeof(bool),
@@ -183,17 +173,40 @@ static int model_work(opening_world_t *owner, const dotr_campaign_stone_scene_vi
     if(!scratch)
         return -ENOMEM;
     owner->work = (dotr_practice_model_work_t){
-        .samples = (void *)(scratch + offsets[0]), .sample_capacity = samples,
-        .materials = (void *)(scratch + offsets[1]), .material_capacity = materials,
-        .tracks = (void *)(scratch + offsets[2]), .track_capacity = 2 * nodes,
+        .materials = (void *)(scratch + offsets[0]), .material_capacity = materials,
+        .tracks = (void *)(scratch + offsets[1]), .track_capacity = 2 * nodes,
         .project = {
-            .pose = (void *)(scratch + offsets[3]), .pose_capacity = nodes,
-            .joint_storage = scratch + offsets[4], .joint_bytes = counts[4],
-            .vertices = (void *)(scratch + offsets[5]), .accepted = (void *)(scratch + offsets[6]),
+            .pose = (void *)(scratch + offsets[2]), .pose_capacity = nodes,
+            .joint_storage = scratch + offsets[3], .joint_bytes = counts[3],
+            .vertices = (void *)(scratch + offsets[4]), .accepted = (void *)(scratch + offsets[5]),
             .vertex_capacity = vertices,
         },
     };
     owner->model_scratch = scratch;
+    return 0;
+}
+
+/* Reserve the full draw workspace before narration starts. Take a short
+ * scene lease for sizing only; frame leases still belong to the display. */
+static int prepare_geometry(opening_world_t *owner, uint32_t medium) {
+    dotr_campaign_opening_view_t assets;
+    int status = dotr_campaign_stone_entry_acquire(&owner->stone, medium, &assets);
+    if(status)
+        return status;
+    uint8_t *packets = memalign(32, PACKET_BYTES);
+    status = packets ? model_work(owner, &assets.stone) : -ENOMEM;
+    const int released = dotr_campaign_stone_entry_release(&owner->stone, assets.stone.lease);
+    if(status || released) {
+        free(packets);
+        free(owner->model_scratch);
+        owner->model_scratch = NULL;
+        owner->work = (dotr_practice_model_work_t){0};
+        return status ? status : released;
+    }
+    owner->packet_scratch = packets;
+#ifdef DOTR_OPENING_PACKET_TRACE
+    trace_packets("preloaded", PACKET_BYTES);
+#endif
     return 0;
 }
 
@@ -220,8 +233,8 @@ static int preserve_scratch_frame(void) {
         if(!span->bytes)
             continue;
         const uintptr_t offset = (uintptr_t)span->packets - (uintptr_t)world.packet_scratch;
-        if(((offset | span->bytes) & 31u) || offset > world.packet_capacity ||
-           span->bytes > world.packet_capacity - offset || span->bytes > world.packet_capacity - bytes)
+        if(((offset | span->bytes) & 31u) || offset > PACKET_BYTES ||
+           span->bytes > PACKET_BYTES - offset || span->bytes > PACKET_BYTES - bytes)
             return -EPROTO;
         bytes += span->bytes;
     }
@@ -266,28 +279,25 @@ static int first_capture(opening_frame_t *frame) {
     if(status < 0)
         return status;
     opening_frame_t *previous = world.scratch_frame;
-    status = preserve_scratch_frame();
-    if(status < 0)
-        return status;
     /* The held narration curtain covers the game viewport before
      * the effect and UI passes. The final pass masks the borders and
      * draws any screen fade. Capture the 2D layers to keep their clocks. */
     const bool draw_models = !dotr_fade_covers_screen() && !dotr_campaign_opening_cloud_holds();
+    /* The same synchronous span consumption applies to dialogue, name and
+     * narration. The display verifies bank identity and holds all texture
+     * and palette loans until the committed flip, even across media retries. */
+    int queued = previous ? dotr_native_world_submit_ahead(previous) : 0;
+    if(queued < 0)
+        return queued;
+    if(!queued) {
+        status = preserve_scratch_frame();
+        if(status < 0)
+            return status;
+    }
     const size_t opaque_bytes = draw_models ? OPAQUE_BYTES : 0;
     const size_t cutout_bytes = draw_models ? CUTOUT_BYTES : 0;
-    const size_t packet_bytes = opaque_bytes + cutout_bytes + FIELD_BYTES + UI_BYTES;
-    if(packet_bytes > world.packet_capacity) {
-        previous = NULL;
-        free(world.packet_scratch);
-        world.packet_capacity = 0;
-        world.packet_scratch = memalign(32, packet_bytes);
-#ifdef DOTR_OPENING_PACKET_TRACE
-        trace_packets(world.packet_scratch ? "scratch" : "scratch refused", packet_bytes);
-#endif
-        if(!world.packet_scratch)
-            return -ENOMEM;
-        world.packet_capacity = packet_bytes;
-    }
+    if(!world.packet_scratch)
+        return -EPROTO;
     uint8_t *packets = world.packet_scratch;
     *frame = (opening_frame_t){
         .medium = current_medium(&world), .held = true,
@@ -302,7 +312,6 @@ static int first_capture(opening_frame_t *frame) {
     if(status || !previous || !draw_models || previous->medium != frame->medium ||
        previous->assets.stone.models != frame->assets.stone.models)
         world.geometry.valid = 0;
-    if(status == 0 && draw_models) status = model_work(&world, &frame->assets.stone);
     if(status == 0) status = dotr_campaign_opening_capture(&frame->base, frame->assets.stone.models,
                                                            &world.work, draw_models, &world.geometry);
     if(status == 0) status = dotr_campaign_opening_effects(&frame->assets,
@@ -421,6 +430,11 @@ static int finish_capture(opening_frame_t *frame) {
         status = dotr_campaign_cinema_append_captured(after->bars, &ui);
     if(status == 0 && frame->dialogue)
         status = dotr_campaign_dialogue_append(&world.dialogue, frame->dialogue, &after->dialogue, &ui);
+    /* Face animation is captured last, but the ordered UI has no depth
+     * writes. Paint both portraits below their transparent frame interiors,
+     * gold edges and emblems, without advancing ShFace a second time. */
+    if(status == 0 && frame->face_count)
+        status = dotr_campaign_face_append(frame->faces, frame->face_count, frame->assets.faces, &ui);
     if(status == 0 && (after->speakers[0].visible || after->speakers[1].visible))
         status = dotr_campaign_speaker_append(&world.window_materials, world.choice.speakers, after->speakers, &ui);
     if(status == 0 && after->continue_icon.width)
@@ -429,8 +443,6 @@ static int finish_capture(opening_frame_t *frame) {
     if(status == 0 && frame->starter.count)
         status = dotr_campaign_starter_append(&frame->starter, world.starter.bindings, &ui);
 #endif
-    if(status == 0 && frame->face_count)
-        status = dotr_campaign_face_append(frame->faces, frame->face_count, frame->assets.faces, &ui);
     if(status < 0)
         return status;
     frame->spans[DOTR_WORLD_OPAQUE] = (dotr_world_span_t){frame->base.opaque.packets, frame->base.opaque.bytes};
@@ -472,7 +484,7 @@ static int prepare(int mode) {
         status = dotr_campaign_starter_offer(&offer);
         if(status == 0)
             status = dotr_campaign_starter_media_prepare(&world.starter, &offer, current_medium(&world),
-                                                         world.staging, sizeof(world.staging), DIALOGUE_BANK, verify);
+                                                         world.staging, sizeof(world.staging), DIALOGUE_BANK, dotr_model_sha256);
         else if(status == -ENOTSUP)
             status = 0;
         if(status < 0)
@@ -597,7 +609,7 @@ static int install(bool returning) {
         .entry = &world.stone, .medium = current_medium, .context = &world,
         .scratch = world.staging, .capacity = sizeof(world.staging),
         .palette = STONE_BANK, .spark_palette = STONE_BANK, .ribbon_palette = RIBBON_BANK,
-        .verify = verify, .prepare_ui = prepare_ui,
+        .verify = dotr_model_sha256, .prepare_ui = prepare_ui,
     };
     if(!world.listener_live) {
         const int status = dotr_campaign_opening_mode_install(&opening);

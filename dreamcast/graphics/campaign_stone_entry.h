@@ -2,6 +2,9 @@
 #define DOTR_CAMPAIGN_STONE_ENTRY_H
 
 #include "campaign_stone_scene.h"
+#ifdef DOTR_SCENE_BANKS
+#include "scene_bank.h"
+#endif
 #include "campaign_sparks.h"
 #include "campaign_ribbon.h"
 #include "campaign_face_draw.h"
@@ -11,6 +14,9 @@
 typedef struct {
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
+#ifdef DOTR_SCENE_BANKS
+    dotr_scene_writer_t writer;
+#endif
     dotr_campaign_sparks_t sparks;
     dotr_campaign_ribbon_t ribbon;
     pvr_txr_surface_t faces[2];

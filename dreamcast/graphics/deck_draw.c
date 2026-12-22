@@ -48,7 +48,7 @@ static int gradient(const dotr_deck_materials_t *m, dotr_field_packet_buffer_t *
             .flags = i==5 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = x + (base ? edge*320 : corner*ROW_WIDTH),
             .y = y + 16 + (base ? corner*448 : edge*(ROW_HEIGHT/2)),
-            .z = (depth+1)*0x1p-24f,
+            .z = (int)(depth+1)*0x1p-24f,
             .argb = 0xff000000u | (p[2]<<16) | (p[1]<<8) | p[0],
         };
     }
@@ -200,7 +200,7 @@ int dotr_deck_row_end(const dotr_deck_materials_t *m, const dotr_deck_frame_t *f
         q[0].v[i] = (pvr_vertex_t){
             .flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x=col->x+((i&1) ? ROW_WIDTH : 0),
-            .y=FIRST_Y+16+(row+(i>>1))*ROW_HEIGHT, .z=(f->depth+1)*0x1p-24f,
+            .y=FIRST_Y+16+(int)(row+(i>>1))*ROW_HEIGHT, .z=(int)(f->depth+1)*0x1p-24f,
             .argb=0xffffffffu,
         };
     q[2] = q[0];

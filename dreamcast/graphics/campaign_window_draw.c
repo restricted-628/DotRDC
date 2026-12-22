@@ -67,7 +67,7 @@ static int emit_offset(void *user, const dotr_campaign_ui_quad_t *quad, float of
             map ? modulation(c.r) << 16 | modulation(c.g) << 8 | modulation(c.b) : 0xffffffu;
         vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = c.x + offset_x, .y = c.y + 16, .z = (quad->depth + 1) * 0x1p-24f,
+            .x = c.x + offset_x, .y = c.y + 16, .z = (int)(quad->depth + 1) * 0x1p-24f,
             .u = c.u * uv_scale, .v = c.v * uv_scale,
             .argb = modulation(c.a) << 24 | rgb,
         };
@@ -240,8 +240,8 @@ static int window_tile(window_writer_t *writer, const pvr_poly_hdr_t *header,
             .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = far_x ? right : x, .y = (far_y ? bottom : y) + 16,
             .z = 0xfffff9 * 0x1p-24f,
-            .u = (float)(u + (far_x ? shape->text_width : 0)) / shape->width,
-            .v = (float)(v + (far_y ? shape->text_height : 0)) / shape->height,
+            .u = (float)(int)(u + (far_x ? shape->text_width : 0)) / (int)shape->width,
+            .v = (float)(int)(v + (far_y ? shape->text_height : 0)) / (int)shape->height,
             .argb = argb,
         };
     }

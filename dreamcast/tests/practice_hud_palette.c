@@ -81,6 +81,25 @@ int main(void) {
     }
     release(world.scratch_frame);
     CHECK(!world.live && !world.scratch_frame && !world.failure && freed == 11);
+    static _Alignas(32) uint8_t layers[256];
+    dotr_practice_world_frame_t *covered=&world.frames[0];
+    covered->ui=(dotr_field_packet_buffer_t){layers,sizeof layers,sizeof layers};
+    covered->spans[0]=(dotr_world_span_t){scratch,32};
+    covered->dialog.capture.fade=128;
+    CHECK(!dotr_practice_trim_reveal(covered,32));
+    covered->dialog.capture.turn_reveal=true;
+    covered->dialog.capture.fade=124;
+    CHECK(!dotr_practice_trim_reveal(covered,32));
+    covered->dialog.capture.fade=128;
+    covered->blur_level=1;
+    CHECK(!dotr_practice_trim_reveal(covered,32));
+    covered->blur_level=0;
+    CHECK(!dotr_practice_trim_reveal(covered,sizeof layers) && covered->spans[0].bytes==32);
+    CHECK(dotr_practice_trim_reveal(covered,32));
+    CHECK(covered->spans[DOTR_WORLD_ORDERED_UI].packets==layers+32 &&
+          covered->spans[DOTR_WORLD_ORDERED_UI].bytes==224);
+    for(unsigned i=0;i<DOTR_WORLD_LIST_COUNT;++i)
+        if(i!=DOTR_WORLD_ORDERED_UI) CHECK(!covered->spans[i].bytes);
     memset(&world,0,sizeof(world));
     world.sources.windows = &media;
     media.assets.frames[0] = frame.media.windows.generation = 7;

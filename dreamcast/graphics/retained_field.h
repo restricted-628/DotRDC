@@ -39,6 +39,15 @@ static inline size_t dotr_mesh_packets(const dotr_retained_field_mesh_t *mesh) {
            (mesh->actor ? mesh->actor->vertex_count : mesh->cache->vertex_count);
 }
 
+/* Aligned CPU spans hold interleaved polygon headers and vertices. Inspect
+ * the command before using the matching view, without a stack copy. */
+typedef union __attribute__((may_alias)) {
+    uint32_t command;
+    pvr_poly_hdr_t header;
+    pvr_vertex_t vertex;
+} dotr_field_packet_t;
+_Static_assert(sizeof(dotr_field_packet_t) == 32, "one field TA record");
+
 typedef struct {
     void *packets;
     size_t capacity, bytes;
@@ -77,6 +86,12 @@ int dotr_retained_field_emit_split(const dotr_retained_field_mesh_t *mesh,
                                    const pvr_poly_hdr_t *const *materials, float viewport_y,
                                    dotr_field_packet_buffer_t *opaque,
                                    dotr_field_packet_buffer_t *cutout);
+
+/* Opaque animated atlas: map only the selected UV spans during emission. */
+int dotr_actor_atlas_emit(const dotr_actor_atlas_t *atlas, const uint8_t views[2],
+    const dotr_actor_surface_extent_t *source, const dotr_retained_field_mesh_t *mesh,
+    const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
+    float viewport_y, dotr_field_packet_buffer_t *opaque);
 
 /* Board and rotating terrain preview share the authored half-range
  * texture modulation. Other Compact consumers supply native RGB. */
@@ -119,14 +134,20 @@ int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted);
 
+/* Bound strip vertices and list-local headers in 32-byte records. */
+typedef struct {
+    uint16_t opaque, cutout, blend;
+} dotr_field_counts_t;
+
 /* Under cutout pressure the board may move live prefixes within the
  * single [opaque][sorted][ordered][cutout] allocation. Keep all four
- * returned spans. Non-adjacent layouts retain the normal list limits. */
+ * returned spans. Non-adjacent layouts retain the normal list limits.
+ * Pass the active material binding's full counts or NULL to measure. */
 int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
     dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted,
-    dotr_field_packet_buffer_t *ordered);
+    dotr_field_packet_buffer_t *ordered, const dotr_field_counts_t *full);
 
 /* Project each source vertex once per placed instance. The owner resolves
  * the live view, pose, light/fog and matching texture generation. */

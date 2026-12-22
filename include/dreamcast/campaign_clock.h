@@ -14,15 +14,28 @@ static inline unsigned dotr_campaign_sample(dotr_campaign_clock_t *clock,
                                             uint32_t now, int event) {
     uint32_t delta = now - clock->refresh;
     clock->refresh = now;
-    if(clock->event != event || delta > 8 || delta < 2 ||
+    if(clock->event != event || delta > 60 || delta < 2 ||
        (event != 0x2724 && event != 0x2738 && event != 0x2739 && event != 0x2742)) {
         clock->event = event;
         clock->half = 0;
         return 1;
     }
+    /* A slow frame should not drop back to a single tick. Permit bounded
+     * catch-up but never advance an entire animation after a loading gap. */
+    if(delta > 8) delta = 8;
     delta += clock->half;
     clock->half = delta & 1;
     return delta / 2;
+}
+
+/* Only the opening pair consume these negative draw codes. Keep the
+ * scheduler's ordinary -1, no-load -2 and reload -3 semantics intact. */
+static inline int dotr_opening_draw_code(int code, unsigned ticks) {
+    return code == -1 && ticks >= 2 && ticks <= 4 ? -2 - (int)ticks : code;
+}
+
+static inline unsigned dotr_opening_draw_ticks(int code) {
+    return code >= -6 && code <= -4 ? (unsigned)(-2 - code) : 1;
 }
 
 #ifdef DOTR_DREAMCAST_GAME

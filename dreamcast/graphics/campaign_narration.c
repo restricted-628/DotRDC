@@ -56,25 +56,107 @@ static void bind(dotr_campaign_narration_t *owner, const media_plan_t *plan) {
     }
 }
 
+#ifdef DOTR_NARRATION_BANK
+#include "narration_bank.h"
+_Static_assert(COUNT(narration_bank_assets) == COUNT(surfaces), "bank layout");
+
+/* Bind the existing stable surfaces directly. A compiled header may be
+   replayed until the world drops the last frame referencing these plates. */
+static int reserve_plate(void *context, const ovl_bank_catalog_t *catalog,
+                         const ovl_bank_asset_t *asset, void **cookie,
+                         void **destination, size_t *capacity) {
+    dotr_campaign_narration_t *owner = context;
+    const unsigned i = asset->id - 1;
+    if(catalog != &narration_bank || i >= COUNT(surfaces) ||
+       asset->layout != surfaces[i].width || asset->span != asset->bytes ||
+       asset->bytes != surfaces[i].width * HEIGHT * 2u || asset->compressed) {
+        errno = EINVAL;
+        return -1;
+    }
+    pvr_txr_surface_t *surface = &owner->surfaces[i];
+    if(pvr_txr_surface_alloc(surface, surfaces[i].width, HEIGHT, PVR_TXR_SURFACE_ARGB1555,
+                             PVR_TXR_SURFACE_TWIDDLED, false) < 0)
+        return -1;
+    *cookie = surface;
+    *destination = surface->vram;
+    *capacity = surface->byte_size;
+    return 0;
+}
+
+static int reject_staging(void *context, void *cookie, size_t offset,
+                          const void *src, size_t bytes) {
+    (void)context; (void)cookie; (void)offset; (void)src; (void)bytes;
+    errno = ENOTSUP;
+    return -1;
+}
+
+static int verify_plate(void *context, void *cookie) {
+    (void)context; (void)cookie;
+    return 0; /* All headers are published together after bank verification. */
+}
+
+static int release_plate(void *context, void *cookie) {
+    (void)context;
+    pvr_txr_surface_release(cookie);
+    return 0;
+}
+
+static int retire_plates(dotr_campaign_narration_t *owner) {
+    if(owner->token.bank && ovl_bank_release(&owner->token) < 0)
+        return device_error();
+    if(owner->group.active && ovl_bank_deactivate(&owner->group) < 0)
+        return device_error();
+    if(owner->bank && ovl_bank_retire(&owner->bank) < 0)
+        return errno == EBUSY ? -EAGAIN : device_error();
+    return 0;
+}
+
+static int poll_plates(dotr_campaign_narration_t *owner) {
+    if(!owner->bank) {
+        const ovl_bank_options_t options = {
+            .ram_limit = 1024, .verify_bytes = 32768, .timeout_ms = 3000,
+            .textures = {owner, reserve_plate, reject_staging, verify_plate, release_plate},
+        };
+        if(ovl_bank_prepare_async(&owner->bank, narration.path, &narration_bank, &options) < 0)
+            return device_error();
+    }
+    const int result = ovl_bank_poll(owner->bank);
+    if(result <= 0)
+        return result < 0 ? device_error() : 0;
+    if(ovl_bank_activate(&owner->group, owner->bank) < 0 ||
+       ovl_bank_acquire(&owner->group, &owner->token) < 0)
+        return device_error();
+    bind(owner, &narration);
+    owner->next_read = narration.read_count;
+    return 1;
+}
+#endif
+
+#if !defined(DOTR_NARRATION_BANK) || defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
 static int read_band(dotr_campaign_narration_t *owner, const media_plan_t *plan,
                      const narration_read_plan_t *read) {
-    if(!owner->reader.request) {
-        pvr_txr_surface_t *surface=&owner->surfaces[read->surface];
-        if(!surface->vram) {
-            if(read->offset) return -ENODATA;
-            const unsigned width=plan->surfaces[read->surface].width;
-            if(pvr_txr_surface_alloc(surface,width,HEIGHT,PVR_TXR_SURFACE_ARGB1555,
-                                     PVR_TXR_SURFACE_TWIDDLED,false)<0)
-                return device_error();
-        }
-        if(read->offset>=surface->capacity)
-            return -ERANGE;
-        const int status=dotr_ready_texture_begin(&owner->reader,plan->path,plan->bytes,&read->extent,
-            (uint8_t *)surface->vram+read->offset,surface->capacity-read->offset);
-        return !status || status==-EBUSY ? -EAGAIN : status;
+    pvr_txr_surface_t *surface=&owner->surfaces[read->surface];
+    if(!surface->vram) {
+        if(read->offset) return -ENODATA;
+        const unsigned width=plan->surfaces[read->surface].width;
+        if(pvr_txr_surface_alloc(surface,width,HEIGHT,PVR_TXR_SURFACE_ARGB1555,
+                                 PVR_TXR_SURFACE_TWIDDLED,false)<0)
+            return device_error();
     }
-    return dotr_ready_texture_poll(&owner->reader,&read->extent);
+#ifdef DOTR_SCENE_BANKS
+    return dotr_ready_texture_whole(&owner->reader,plan->path,plan->bytes,
+                                    &read->extent,surface,read->offset);
+#else
+    const dotr_model_extent_t *next = NULL;
+    if(owner->next_read+1 < plan->read_count && read[1].surface == read->surface &&
+       read[1].offset == read->offset + read->extent.stored_bytes)
+        next = &read[1].extent;
+    return dotr_ready_texture_band(&owner->reader,plan->path,plan->bytes,
+                                   &read->extent,surface,read->offset,next);
+#endif
 }
+
+#endif
 
 static int cancel_read(dotr_campaign_narration_t *owner) {
     if(!owner->reader.request)
@@ -83,6 +165,7 @@ static int cancel_read(dotr_campaign_narration_t *owner) {
     return dotr_vram_read_poll(&owner->reader,NULL)==-EAGAIN ? -EAGAIN : 0;
 }
 
+#if !defined(DOTR_NARRATION_BANK) || defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
 static int poll(dotr_campaign_narration_t *owner, const media_plan_t *plan, uint32_t medium) {
     if(!owner || !medium)
         return -EINVAL;
@@ -102,9 +185,30 @@ static int poll(dotr_campaign_narration_t *owner, const media_plan_t *plan, uint
     bind(owner,plan);
     return 0;
 }
+#endif
 
 int dotr_campaign_narration_poll(dotr_campaign_narration_t *owner, uint32_t medium) {
+#ifdef DOTR_NARRATION_BANK
+    if(!owner || !medium)
+        return -EINVAL;
+    if(owner->medium && owner->medium != medium) {
+        /* The world still owns a published token through frame retirement. */
+        if(owner->token.bank)
+            return -ESTALE;
+        owner->failure = -ESTALE;
+        const int status = retire_plates(owner);
+        return status < 0 ? status : -ESTALE;
+    }
+    owner->medium = medium;
+    if(owner->failure || owner->token.bank)
+        return owner->failure;
+    const int status = poll_plates(owner);
+    if(status < 0)
+        return owner->failure = status == -EAGAIN ? -EBUSY : status;
+    return status ? 0 : -EAGAIN;
+#else
     return poll(owner,&narration,medium);
+#endif
 }
 
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
@@ -124,6 +228,15 @@ int dotr_campaign_departure_panels_poll(dotr_campaign_narration_t *owner, uint32
 #endif
 
 int dotr_campaign_narration_close(dotr_campaign_narration_t *owner) {
+#ifdef DOTR_NARRATION_BANK
+    if(owner->bank) {
+        const int status = retire_plates(owner);
+        if(status < 0)
+            return status;
+        *owner = (dotr_campaign_narration_t){0};
+        return 0;
+    }
+#endif
     const int status=cancel_read(owner);
     if(status<0)
         return status;

@@ -15,7 +15,11 @@ static struct {
     snd_ordinary_pcm16_t *stream;
     enum { CLOUD_IDLE, CLOUD_PLAYING, CLOUD_STOPPING } state;
     int ready, error;
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    const uint8_t *encoded[2];
+#else
     uint8_t encoded[2][CLOUD_BYTES];
+#endif
     uint8_t volume[2];
     uint32_t cursor;
     int predictor[2], step[2];
@@ -38,8 +42,21 @@ static void cloud_publish(const struct dotr_sfx_bank *bank,int group) {
         if(level>16383) level=16383;
         cloud.volume[i]=(level*255+8191)/16383;
     }
+    /* In the pooled build SYSTEM0 already owns both immutable waves.
+     * Slot 0 cannot be replaced or shut down until cloud_quiesce succeeds.
+     * Never borrow the transfer buffers: poll frees them after publication. */
+#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+    const struct long_source_side *system=&long_sources[LONG_SOURCE_SYSTEM_SIDE];
+    if(!system->accepting || system->bank.count<2) return;
+    for(unsigned i=0;i<2;i++) {
+        const struct long_source_entry *wave=&system->bank.entry[i];
+        if(wave->sample!=cues[i].sample || wave->frames!=CLOUD_FRAMES) return;
+        cloud.encoded[i]=wave->adpcm;
+    }
+#else
     for(unsigned i=0;i<2;i++)
         memcpy(cloud.encoded[i],cues[i].adpcm,CLOUD_BYTES);
+#endif
     cloud.ready=1;
 }
 

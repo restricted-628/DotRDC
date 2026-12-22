@@ -108,7 +108,7 @@ int dotr_trade_append(const dotr_gallery_bank_t *b,dotr_field_packet_buffer_t *u
     const dotr_trade_frame_t *trade=&b->view.trade;
     const dotr_duel_panel_materials_t *m=b->media.materials;
     deck_writer_t w={.writer={m,NULL,ui->packets,ui->capacity,ui->bytes,0,
-                     (trade->prompts.depth+1u)*0x1p-24f},.windows=&m->icons};
+                     (int)(trade->prompts.depth+1u)*0x1p-24f},.windows=&m->icons};
     setup_background(&w,3);
     setup_panel(&w,224,32,192,32,3,4);
     deck_caption(&w,D_002BF00B,320,39,2,true,0xffffffff);

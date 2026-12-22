@@ -2628,7 +2628,7 @@ s32 Ta_Eff_037(void *eInfo, void *Temp, s32 ID) {
                 break;
             }
             if (SzEffect_GetStatus((s32) state->handle) == 2) {
-                if (*(u8 *)&state->done != 0xFFFF) {
+                if (state->done != 0xFFFF) {
                     temp_v0_17 = request->source;
                     if ((SzDuel_GetUnitKind((s32) (temp_v0_17 >> 8), temp_v0_17 & 0xFF) >> 5) == 0) {
                         data = request->data;
@@ -5418,7 +5418,13 @@ void TaHand_GetNextHand(s32 nSide, s32 *arNextHand) {
     } while (index < 5);
     index = SzDuel_GetHandCount(nSide);
     count = 0;
+#ifdef DOTR_DREAMCAST
+    /* InqDeck only reads the deck. Don't recount the hand per draw. */
+    const s32 total = index + SzDuel_GetDeckCount(nSide);
+    while (index < total && index < 5) {
+#else
     while (index < TaHand_GetNextHandNum(nSide)) {
+#endif
         arNextHand[index] = SzDuel_InqDeck(nSide, count);
         index++;
         count++;
@@ -6012,7 +6018,7 @@ int Ta_Eff_Hand_Force(void *eInfo_v, void *Temp_v, int ID)
 {
     struct jp_8b329 * eInfo = eInfo_v;
     struct jp_8b3ce * Temp = Temp_v;
-    int stored;
+    s32 stored;
     struct jp_8b329 eCall;
     struct jp_8b329 *pCall = &eCall;
     int Unit2;
@@ -6117,7 +6123,9 @@ int Ta_Eff_Hand_Force(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwPar = 0;
                 
 
-                if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) >= 0) {
+                stored = Ta_Do_Effect(pCall, Temp);
+                if (stored >= 0) {
+                    Temp->eID[Temp->oNum] = stored;
                     Temp->ePos[Temp->oNum] = 0;
                     Temp->oNum++;
                     Temp->wLvl++;
@@ -6166,7 +6174,9 @@ int Ta_Eff_Hand_Force(void *eInfo_v, void *Temp_v, int ID)
             pCall->dwFrom = eInfo->dwFrom >> 16;
             pCall->dwTo = eInfo->dwFrom & 0xffff;
             pCall->dwPar = Temp->wCount_1 << 16 | (Temp->wCount_2 << 8 | (SzDuel_GetUnitKind(eInfo->dwFrom >> 24, (eInfo->dwFrom >> 16) & 0xff) >> 5 ? 3 : 0));
-            if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) >= 0) {
+            stored = Ta_Do_Effect(pCall, Temp);
+            if (stored >= 0) {
+                Temp->eID[Temp->oNum] = stored;
                 Temp->ePos[Temp->oNum] = 0;
                 Temp->oNum++;
                 Temp->wLvl++;
@@ -6211,7 +6221,9 @@ int Ta_Eff_Hand_Force(void *eInfo_v, void *Temp_v, int ID)
             pCall->dwFrom = (eInfo->dwTo == 0 ? 1 : 0) << 8;
             pCall->dwTo = eInfo->dwTo << 8;
             pCall->dwPar = Temp->wCount_1;
-            if ((stored = (Temp->eID[Temp->oNum] = Ta_Do_Effect(pCall, Temp))) >= 0) {
+            stored = Ta_Do_Effect(pCall, Temp);
+            if (stored >= 0) {
+                Temp->eID[Temp->oNum] = stored;
                 Temp->oNum++;
                 Temp->wLvl++;
             } else {

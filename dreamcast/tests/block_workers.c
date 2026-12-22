@@ -115,10 +115,23 @@ int main(void) {
     memset(record,0x42,4096);
     size_t n=dotr_save_encode(record,body,sizeof(body));
     check(n>512);
-    uint8_t *payload=compress_vms_payload(body,&n);
+    uint8_t *payload=compress_vms_payload(body,&n,NULL);
     check(payload && !memcmp(payload,"DRL1",4) && n<sizeof(packed));
     memcpy(packed,payload,n);
     free(payload);
+    /* Fresh picker save: only the final VMS allocates. Scratch is dead
+     * as soon as the package builder returns, even before submission. */
+    unsigned start=allocations;
+    memcpy(restored,record,sizeof(record));
+    int bytes=0;
+    uint8_t *file=build_save_package(restored,&bytes,body,restored);
+    check(file && allocations==start+1);
+    memset(restored,0,sizeof(restored));
+    memset(body,0,sizeof(body));
+    vmu_pkg_t pkg;
+    check(file && !vmu_pkg_parse(file,bytes,&pkg) && pkg.data_len==(int)n &&
+          !memcmp(packed,pkg.data,n) && decode_vms_payload(pkg.data,n,NULL,record));
+    free(file);
     unsigned baseline=allocations;
     memcpy(clip,motion,4);
     lz4_block_job_t encode={.source=motion+1,.source_bytes=20,

@@ -234,6 +234,7 @@ def write(dest, rows, index):
                 if slot >= 12 or packed["original"] != size or packed["size"] >= size:
                     raise ValueError("invalid compressed body or clip")
                 from storage.tools.compact_monsters import packed_length
+                size = packed.get("decoded", size)
                 stored = packed_length(packed)
                 digest = packed["sha256"]
             struct.pack_into("<III32s", page, 156+44*slot, key, size, stored, bytes.fromhex(digest))

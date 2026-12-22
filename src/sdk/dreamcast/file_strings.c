@@ -7,14 +7,6 @@
 #include <errno.h>
 #include <limits.h>
 
-int scePrintf(const char *fmt, ...) {
-    va_list ap;
-    va_start(ap,fmt);
-    int n = vprintf(fmt,ap);
-    va_end(ap);
-    return n;
-}
-
 /* 0x199b50 selects the current stdout, calls vfprintf, and keeps its result.
  * The movie library's alternate linker spelling denotes this same address. */
 int func_00199B50(const char *fmt, ...) {

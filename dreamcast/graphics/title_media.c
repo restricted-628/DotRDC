@@ -25,6 +25,21 @@ static int release_cpu(dotr_title_media_t *o,int status) {
 }
 
 static int poll_tiles(dotr_title_media_t *o,dotr_model_verify_t verify) {
+#ifdef DOTR_SCENE_BANKS
+    (void)verify;
+    int status = dotr_scene_bank_step(&o->writer, &dotr_bank_title, o->assets.surfaces,
+        DOTR_TITLE_SURFACES, o->assets.palette, sizeof(o->assets.palette));
+    if(status) return status;
+    /* Keep the title generation and slice checks, but only publish once
+       every surface and both palette banks have been authenticated. */
+    for(; o->next_chunk < sizeof(title_chunks)/sizeof(*title_chunks); ++o->next_chunk) {
+        const dotr_title_chunk_t *part = &title_chunks[o->next_chunk];
+        status = dotr_title_assets_received(&o->assets, o->generation, o->medium,
+            part->member, part->destination_offset, part->extent.logical_bytes);
+        if(status) return status;
+    }
+    return 0;
+#else
     const dotr_title_chunk_t *chunk=&title_chunks[o->next_chunk];
     const size_t bytes=chunk->extent.logical_bytes;
     int status;
@@ -53,6 +68,7 @@ static int poll_tiles(dotr_title_media_t *o,dotr_model_verify_t verify) {
                                            chunk->destination_offset,bytes);
     if(status<0) return status;
     return ++o->next_chunk < sizeof(title_chunks)/sizeof(*title_chunks) ? -EAGAIN : 0;
+#endif
 }
 
 static int poll_rose_texture(dotr_title_media_t *o) {
@@ -125,6 +141,10 @@ int dotr_title_media_close(dotr_title_media_t *o) {
     if (o->phase==CLOSED) return 0;
     o->closing=true;
     int status;
+#ifdef DOTR_SCENE_BANKS
+    status = dotr_scene_bank_drain(&o->writer);
+    if(status) return status;
+#endif
     if(o->direct.request) {
         dotr_vram_read_cancel(&o->direct);
         if(dotr_vram_read_poll(&o->direct,NULL)==-EAGAIN) return -EAGAIN;

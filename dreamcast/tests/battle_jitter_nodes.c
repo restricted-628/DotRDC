@@ -13,7 +13,7 @@ uint32_t D_01E01E00_b350, D_01E01E08_b350;
 void SzEffect_ReqMotionBlur(void) { ++failures; }
 void SzEffect_SetBlackOutForBattle(void) { ++failures; }
 void SzEffect_SetPointLightForMonster(void) { ++failures; }
-int func_001A22C0(float x) { return (int)x; }
+int dotr_f2i_sat(float x) { return (int)x; }
 static float camera[4];
 void func_00195108(void *p,int n) { memset(p,0,n); }
 int func_0019A5C8(void) { seed=seed*1664525u+1013904223u; return seed>>17; }

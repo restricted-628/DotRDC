@@ -609,7 +609,20 @@ static s32 func_01E00080_b846(s32 arg0, s32 code) {
             continue;
         }
         a = 48.0f * func_00101020((f32)g->seg[j].t, 8.0f);
+#ifdef DOTR_DREAMCAST
+        /* The odd-frame weight 0.3 + 0.7f is just below one. Its
+         * truncation drops one only for positive integral samples. */
+        f32 level = a * func_00100FF0((f32)g->seg[j].t, 198.0f, 190.0f);
+        if (g->seg[j].t & 1) {
+            alpha = (u32)level;
+            if (alpha && level == (f32)(s32)alpha)
+                --alpha;
+        } else {
+            alpha = (u32)(level * 0.3f);
+        }
+#else
         alpha = (u32)((a * func_00100FF0((f32)g->seg[j].t, 198.0f, 190.0f)) * (0.3 + 0.7f * (g->seg[j].t % 2)));
+#endif
         pk.v[0].c.r = 0xFF;
         pk.v[0].c.g = 0x58;
         pk.v[0].c.b = 0x30;

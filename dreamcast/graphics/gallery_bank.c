@@ -4,7 +4,7 @@
 #include <errno.h>
 #include <string.h>
 
-enum { ROW_W=304, ROW_H=54, STRIDE=512 };
+enum { ROW_W=304, ROW_H=54, STRIDE=(ROW_W+31)&~31, U_SIZE=512 };
 enum { FREE, UNCERTAIN, WRITING, COMPLETE };
 
 static int device_error(void) { return errno ? -errno : -EIO; }
@@ -60,10 +60,11 @@ static int render_rows(dotr_gallery_bank_t *b, dotr_gallery_page_t *p, void *scr
     int rc=dotr_gallery_bank_activate(b);
     if(rc) return rc;
     if(pvr_txr_surface_alloc(&p->target,STRIDE,rows,PVR_TXR_SURFACE_RGB565,
-                             PVR_TXR_SURFACE_LINEAR,false)<0) return device_error();
+                             PVR_TXR_SURFACE_STRIDE,false)<0) return device_error();
     pvr_poly_cxt_t c;
-    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
-                     STRIDE,rows,p->target.vram,PVR_FILTER_NONE);
+    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,
+                     PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED|PVR_TXRFMT_X32_STRIDE,
+                     U_SIZE,rows,p->target.vram,PVR_FILTER_NONE);
     c.gen.culling=PVR_CULLING_NONE;
     c.gen.fog_type=PVR_FOG_DISABLE;
     c.depth.write=PVR_DEPTHWRITE_DISABLE;
@@ -86,7 +87,7 @@ static int render_rows(dotr_gallery_bank_t *b, dotr_gallery_page_t *p, void *scr
     b->page=p;
     /* An entry without card data draws just its frame over clear black. */
     const pvr_background_plane_t bg={.depth=0.00001f,
-        .vertices={{0,0,0.00001f,0},{2*ROW_W,0,0.00001f,0},{0,2*height,0.00001f,0}}};
+        .vertices={{0,0,0.00001f,0},{2*ROW_W,0,0.00001f,0},{0,2*(int)height,0.00001f,0}}};
     if(pvr_scene_set_background_plane(&bg)<0) rc=device_error();
     if(dotr_pvr_enter_ordered_pass()<0) return device_error();
     if(!rc && pvr_list_begin(PVR_LIST_TR_POLY)<0) rc=device_error();
@@ -175,8 +176,8 @@ int dotr_gallery_bank_ghosts(const dotr_gallery_bank_t *b, dotr_field_packet_buf
             y=y<0 ? 0 : y>448 ? 448 : y;
             v[j]=(pvr_vertex_t){
                 .flags=j==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x=x,.y=y+16,.z=(f->depth+1u)*0x1p-24f,
-                .u=(x-g->x)*(1.0f/STRIDE),.v=(b->tile[i]*ROW_H+y-g->y)/(float)p->target.height,
+                .x=x,.y=y+16,.z=(int)(f->depth+1u)*0x1p-24f,
+                .u=(x-g->x)*(1.0f/U_SIZE),.v=(b->tile[i]*ROW_H+y-g->y)/(float)(int)p->target.height,
                 .argb=tint,
             };
         }
@@ -355,10 +356,16 @@ int dotr_gallery_bank_map(const dotr_gallery_bank_t *b,dotr_field_packet_buffer_
 
 int dotr_gallery_bank_activate(const dotr_gallery_bank_t *bank) {
     if(!bank || !bank->mode || !bank->owner) return -EINVAL;
+    if(bank->page && (bank->mode!=6 || bank->page->state!=COMPLETE || bank->page->failure ||
+                      bank->page->owner!=bank->owner || !bank->page->refs))
+        return -ESTALE;
     int status=dotr_duel_window_media_activate_panels(bank->owner,&bank->media);
     if(status) return status;
     for(unsigned i=0;i<DOTR_DECK_INKS;++i)
         if(pvr_set_pal_entries((bank->text.first_bank+i)*16,bank->text.palettes[i],16)<0)
             return errno ? -errno : -EIO;
+    /* Rebind for every valid replay. The row producer itself has no page
+     * attached yet and does not sample the strided target. */
+    if(bank->page) pvr_txr_set_stride(STRIDE);
     return 0;
 }

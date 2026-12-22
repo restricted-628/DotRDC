@@ -7,6 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "dreamcast"))
+from effects.overlay_sdk import addon as overlay_dir
 from effects.sectl_afs import emit
 
 if __name__ == "__main__":
@@ -16,7 +17,7 @@ if __name__ == "__main__":
     parser.add_argument("--cc", default="cc")
     args = parser.parse_args()
     afs = args.sdk.resolve() / "addons/libkosdec/libAFS"
-    sha = args.sdk.resolve() / "addons/libkosoverlay"
+    sha = overlay_dir(args.sdk.resolve())
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         emit(args.archive, out / "sectl_afs.generated.h")

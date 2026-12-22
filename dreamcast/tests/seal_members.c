@@ -21,8 +21,8 @@ int LkInitTex2(int*out,int id){*out=id;return 0;}
 void func_00195108(void*p,int bytes){memset(p,0,bytes);}
 void func_0019A5B0(unsigned v){seed=v+7;}
 int func_0019A5C8(void){seed=seed*1664525u+1013904223u;return seed>>8;}
-int func_001A22C0(float v){return (int)v;}
-int func_001A23B0(float v){return (int)v;}
+int dotr_f2i_sat(float v){return (int)v;}
+int dotr_f2u_sat(float v){return (int)v;}
 void SzEffect_SetBlackOutForDuel(int x){black=x;}
 int LkChange2D(void *p,float x,float y){(void)p;(void)x;(void)y;return 0;}
 float RhMath_Sin(float a){return sinf(a);}

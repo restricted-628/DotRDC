@@ -13,7 +13,7 @@ static unsigned id,seed,frame;
 static int finished;
 void func_00195108(void *p,int n) { memset(p,0,n); }
 int func_0019A5C8(void) { seed=seed*1664525u+1013904223u; return seed>>1; }
-int func_001A23B0(float x) { return (int)x; }
+int dotr_f2u_sat(float x) { return (int)x; }
 float RhMath_SinI(int a) { return sinf((a&65535)*(6.283185307f/65536)); }
 float RhMath_CosI(int a) { return RhMath_SinI(a+16384); }
 float GCalc_Increase(float x,float n) { return x<n ? x/n : 1; }

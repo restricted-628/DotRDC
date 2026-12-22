@@ -13,7 +13,14 @@ from hashlib import sha256
 from check_starter_mesh import run_mesh
 
 
-def check(base, practice):
+def check(base, practice, sdk):
+    # Keep the original bodies for conservative packet ceilings, but run
+    # the SH-4 probe on the same decoded strips as the new material pages.
+    changes = {}
+    polygons = {}
+    if (base/"compact-monsters.json").exists():
+        from check_compact_monsters import verify_members
+        changes, *_ = verify_members(practice/"files/DATA/MONSTER.AFS", base, sdk, polygons)
     descriptions = json.loads((base/"field_actors.json").read_text())
     pack = (base/"files/DATA/ACTORS.BIN").read_bytes()
     source = (base/"afs-recipes/practice_actor_plan.inc").read_text().split("field_pages[] = {")[1]
@@ -39,7 +46,7 @@ def check(base, practice):
             assert struct.unpack_from("<4H",page) == (xax,physical,len(row["spheres"]),len(row["surfaces"]))
             assert stored in (2048,4096,6144)
             assert page[126:141] == bytes(row["identifiers"]).ljust(15,b"\0")
-            assert page[141:156] == bytes(b//4 for b in row["books"]).ljust(15,b"\0")
+            books = list(row["books"])
             count = len(row["surfaces"])
             assert page[156+44*(12+count):] == struct.pack("<f",row["translation"]) + b"".join(
                 struct.pack("<4f", *sphere) for sphere in row["spheres"])
@@ -56,12 +63,26 @@ def check(base, practice):
             for j,(off,(digest,n)) in enumerate(zip(row["offsets"],refs,strict=True)):
                 slot = slots[j]
                 key, logical, storage, seal = struct.unpack_from("<III32s",page,156+44*slot)
-                assert key & 0x8000ffff == 0x80000000 and logical == n and storage == (n+2047)&~2047
-                f.seek(8+8*ids[(key>>16)&32767])
+                assert key & 0x8000ffff == 0x80000000
+                ordinal = ids[(key>>16)&32767]
+                item = changes.get(ordinal)
+                if item:
+                    assert item["original"] == n and seal.hex() == item["sha256"]
+                    if slot >= 12:
+                        assert item["role"] == "texture" and not books[slot-12]
+                        books[slot-12] = 256
+                        assert logical == item["size"] and storage == (logical+2047)&~2047
+                    else:
+                        assert item["role"] == ("body" if slot < 5 else "motion")
+                        tag = 0xc0000000 if item.get("lanes") else 0x80000000
+                        assert logical == item.get("decoded",n) and storage == tag | item["size"]
+                else:
+                    assert logical == n and storage == (n+2047)&~2047 and seal.hex() == digest
+                f.seek(8+8*ordinal)
                 assert struct.unpack("<II",f.read(8)) == (off,n)
                 f.seek(off)
                 raw = f.read(n)
-                assert sha256(raw).digest() == seal == bytes.fromhex(digest)
+                assert sha256(raw).hexdigest() == digest
                 if slot >= 12:
                     i = slot - 12
                     w,h,_ = row["surfaces"][i]
@@ -74,6 +95,9 @@ def check(base, practice):
                         row["sources"][i] = raw
                 if j == 1:
                     poly = raw
+                    if ordinal in polygons:
+                        row["packed_polygon"] = polygons[ordinal]
+            assert page[141:156] == bytes(b//4 for b in books).ljust(15,b"\0")
             # Count separate opaque and translucent list headers. A change
             # of list does not invalidate the other list's last material.
             at = corners = 0
@@ -156,7 +180,7 @@ def check(base, practice):
 
 
 def main(sdk, practice, base, cc, wanted):
-    descriptions = check(base,practice)
+    descriptions = check(base,practice,sdk)
     selected = [i for i,r in enumerate(descriptions) if r["physical"] in wanted]
     assert 0 < len(selected) == len(wanted)
     out = Path(tempfile.mkdtemp(prefix="field-mesh-",dir=base/"afs-recipes"))
@@ -172,7 +196,14 @@ def main(sdk, practice, base, cc, wanted):
         row = descriptions[i]
         for j,(_,n) in enumerate(row["body"]):
             size = (n+2047)&~2047
-            asm.append(f'.incbin "DATA/MONSTER.AFS", {row["offsets"][j]}, {size}')
+            if j == 1 and "packed_polygon" in row:
+                data = row["packed_polygon"]
+                size = (len(data)+2047)&~2047
+                path = out / f"polygon-{i}.bin"
+                path.write_bytes(data.ljust(size,b"\0"))
+                asm.append(f'.incbin "{path.resolve()}"')
+            else:
+                asm.append(f'.incbin "DATA/MONSTER.AFS", {row["offsets"][j]}, {size}')
             offsets.append(pos)
             pos += size
         parts.append("    {" + ",".join(map(str,offsets)) + "},")

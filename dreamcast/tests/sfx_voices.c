@@ -7,9 +7,9 @@
 extern unsigned char dotr_sd_work[],soundState[];
 int *g_SDValue;
 int g_SDBuffer;
-extern int SDRPC_Init(void),SzSound_TransferSEGrp(int,int,int),SzSound_PlaySE(int,int);
+extern int dotr_sound_device_init(void),SzSound_TransferSEGrp(int,int,int),SzSound_PlaySE(int,int);
 extern int SzSound_StereoPlaySE(int,int,int),SzSound_StopSE(int,int);
-extern void SD_vTransferSEGrpToIopProc(void),SD_SEStopAll(void);
+extern void dotr_sfx_service_groups(void),SD_SEStopAll(void);
 static int n,bad;
 static void check(int b) { n++; if(!b) printf("DOTR voice check %d failed\n",n),bad++; }
 static int playing(unsigned frames,snd_channel_status_ex_t *result) {
@@ -24,13 +24,13 @@ static int playing(unsigned frames,snd_channel_status_ex_t *result) {
 }
 int main(void) {
     g_SDValue=(void *)dotr_sd_work; g_SDBuffer=(int)(dotr_sd_work+0x2a80);
-    check(SDRPC_Init());
+    check(dotr_sound_device_init());
     g_SDValue[0]=0x81;g_SDValue[1]=4;
     memset(soundState,255,8);soundState[8]=1;
-    check(SzSound_TransferSEGrp(0,0,0)); SD_vTransferSEGrpToIopProc();
+    check(SzSound_TransferSEGrp(0,0,0)); dotr_sfx_service_groups();
     uint64_t until=timer_ms_gettime64()+5000;
     while((g_SDValue[0]&0x4000) && timer_ms_gettime64()<until) {
-        thd_sleep(1);SD_vTransferSEGrpToIopProc();
+        thd_sleep(1);dotr_sfx_service_groups();
     }
     check(dotr_sfx_device_ready(0,0));
     snd_channel_status_ex_t s={0};

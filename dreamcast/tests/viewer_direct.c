@@ -10,6 +10,7 @@
 #include "dreamcast/data_afs.h"
 #include "dreamcast/file_disc.h"
 #include "sha256.h"
+#include "model_digest.h"
 #include "samples.inc"
 #include <errno.h>
 #include <string.h>
@@ -29,6 +30,21 @@ static dotr_viewer_room_t room_owner;
 static dotr_practice_assets_t board;
 static unsigned leader_reads;
 static unsigned room_bytes, room_reads, room_cpu;
+static unsigned stage_end, stage_reads, stage_bytes, stage_backwards, stage_adjacent;
+
+/* The selected stage has 72 members plus eight separate CPU tails. Exclude
+ * the subsequent leader traffic, which depends on the chosen pair. */
+static void stage_read(unsigned off, unsigned bytes) {
+    if(!board.state || stage_reads >= 80) return;
+    if(stage_reads < 2) CHECK(bytes == (stage_reads ? 217088u : 339968u));
+    if(stage_reads) {
+        stage_backwards += off < stage_end;
+        stage_adjacent += off == stage_end;
+    }
+    stage_end = off + bytes;
+    stage_bytes += bytes;
+    ++stage_reads;
+}
 static const uint8_t *room_data(unsigned off, unsigned bytes) {
     for(unsigned i = 0; i < sizeof(room_slices)/sizeof(*room_slices); ++i) {
         const struct slice *s = &room_slices[i];
@@ -110,7 +126,8 @@ int dotr_file_read_exact_sectors(const char *path, unsigned size, unsigned off, 
         unsigned bytes, dotr_file_exact_complete_t cb, void *ctx, uint32_t *ticket) {
 #ifdef TEST_VIEWER_ROOM
     if(!strcmp(path, "DATA/MODEL.AFS")) {
-        CHECK(!callback && size == 21313536 && bytes <= 32768);
+        CHECK(!callback && size == 21313536 && bytes && !(bytes & 2047) && bytes <= size-off);
+        stage_read(off, bytes);
         memcpy(dst, room_data(off, bytes), bytes);
         ++room_cpu;
     } else
@@ -140,6 +157,7 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path, size_t siz
 #ifdef TEST_VIEWER_ROOM
     if(!strcmp(path, "/cd/DATA/MODEL.AFS")) {
         CHECK(size == 21313536 && capacity == bytes && (uintptr_t)dst >= 0xa4100000u);
+        stage_read(off, bytes);
         if(board.state) {
             const unsigned end = sizeof(room_slices)/sizeof(*room_slices);
             if(off == room_slices[end-2].off || off == room_slices[end-1].off) {
@@ -513,7 +531,7 @@ static void room_test(void) {
     CHECK(!dotr_viewer_poll() && published == 1 && display->accepts(7));
     CHECK(room_reads == 7 && room_bytes == 507904);
     /* CPU reads split full sectors from the final authenticated tail. */
-    CHECK(room_cpu == 42);
+    CHECK(room_cpu == 41);
     CHECK(!dotr_viewer_room_acquire(&room_owner, 7, &v));
     const unsigned motion_frames[] = {0,601,151,4001,601};
     unsigned strips = 0;
@@ -666,10 +684,12 @@ static void board_test(void) {
         CHECK(dotr_practice_assets_begin_selected(&board,7,verify,invalid[i]) == -ENOENT && !board.state);
     const int pair[] = {20,120};
     room_bytes = 0;
-    CHECK(!dotr_practice_assets_begin_selected(&board,7,verify,pair));
+    CHECK(!dotr_practice_assets_begin_selected(&board,7,dotr_model_sha256,pair));
     int status = -EAGAIN;
+    unsigned first_cache_polls = 0;
     for(int i=0; i<512 && status==-EAGAIN; ++i) {
         status = dotr_practice_assets_poll(&board,7);
+        if(stage_reads == 1 && !callback) ++first_cache_polls;
         if(callback) {
             dotr_file_exact_complete_t cb = callback;
             callback = NULL;
@@ -677,7 +697,10 @@ static void board_test(void) {
         }
     }
     CHECK(!status && leader_reads==2);
-    CHECK(!dotr_practice_assets_begin_selected(&board,7,verify,pair));
+    CHECK(first_cache_polls == 11); /* 339840 logical bytes, 32 KiB per turn */
+    CHECK(stage_reads == 80 && stage_bytes == 1388544);
+    CHECK(stage_backwards == 3 && stage_adjacent == 47);
+    CHECK(!dotr_practice_assets_begin_selected(&board,7,dotr_model_sha256,pair));
     CHECK(dotr_practice_assets_begin_selected(&board,7,verify,(int[]){1,100})==-EBUSY);
     uint32_t lease = 0;
     CHECK(!dotr_practice_assets_acquire(&board,7,&lease));

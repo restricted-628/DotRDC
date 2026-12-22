@@ -69,7 +69,9 @@ int pvr_render_ticket_get_stage(const pvr_render_ticket_t *t,pvr_render_stage_t 
 }
 int pvr_check_ready(void) { return 0; }
 int pvr_wait_ready(void) { return 0; }
+static int shadow_pass;
 int __wrap_pvr_txr_surface_begin_render(const pvr_txr_surface_t *s,uint32_t w,uint32_t h) {
+    shadow_pass=0;
     CHECK(s->width==512 && s->height==128 && w==512 && h==128);
     masks=0;
     return 0;
@@ -89,8 +91,14 @@ int pvr_prim(const void *data,size_t n) {
     ++masks;
     return 0;
 }
-int pvr_list_finish(void) { return 0; }
+int pvr_list_finish(void) { CHECK(!shadow_pass && masks); shadow_pass=1; return 0; }
+int dotr_pvr_enter_ordered_pass(void) {
+    CHECK(shadow_pass==1);
+    shadow_pass=4;
+    return 0;
+}
 int pvr_scene_finish_tracked(pvr_render_ticket_t *t) {
+    CHECK(shadow_pass==4);
     *t=(pvr_render_ticket_t){.id=20,.target=(pvr_ptr_t)0xa4100000u,.to_texture=true,
         .width=512,.height=128,.stride=512};
     pending=20;
@@ -149,11 +157,11 @@ int SzView_GetStraightLightVector(int v,int set,int i,void *out) {
     memcpy(out,(float[]){0,.8f,.6f,0},16);
     return 1;
 }
-void RhGeom_CreateCameraMatrix2(float *out,float *eye,float *dir,int roll) {
+void dotr_camera_pair(float *out,float *pose,float *eye,float *dir,int roll) {
     CHECK(dir[1]==-.8f && eye[1]==(stage==3?640:320));
     memcpy(out,(float[]){1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1},64);
+    memcpy(pose,out,64);
 }
-void RhGeom_InvertMatrix(void *out,void *in) { memcpy(out,in,64); }
 void RhGeom_MulMatrixVector(void *dst,void *matrix,void *vec) {
     float *m=matrix,*v=vec,*p=dst;
     for(int i=0;i<4;++i) p[i]=v[0]*m[i]+v[1]*m[4+i]+v[2]*m[8+i]+v[3]*m[12+i];
@@ -289,7 +297,7 @@ int dotr_practice_actor_slot_texture_preview(const dotr_practice_actor_slot_t *o
     return stopped ? 0 : 2;
 }
 int SzModel_GetStoneFlag(int slot) { return slot==21; }
-int func_001A23B0(float x) { return (int)x; }
+int dotr_f2u_sat(float x) { return (int)x; }
 bool dotr_szmodel_capture_unit_filter(int slot,dotr_duel_unit_filter_t *filter) {
     *filter=(dotr_duel_unit_filter_t){.composite_rgba={128,128,128,128}};
     if(map_alpha>=0) filter->composite_rgba[3]=map_alpha;
@@ -342,6 +350,26 @@ static void check_units(void) {
     for(unsigned i=0;i<5;++i) ranges[i]=(dotr_field_packet_buffer_t){spans[i],8192};
     dotr_practice_draw_view_t v={0};
     uint8_t fog[4]={0};
+    /* A cached terrain prefix can consume the entire cutout reservation.
+     * The two opaque actors still have space, but no cutout byte is free. */
+    dotr_field_packet_buffer_t empty = {spans[1], 0, 32};
+    CHECK(dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,&empty,
+          ranges+2,ranges+3)==-EINVAL && !frame.captured);
+    empty.bytes=0;
+    CHECK(dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,&empty,&empty,
+          ranges+2,ranges+3)==-EINVAL && !frame.captured);
+    empty.packets=spans[1]+1;
+    CHECK(dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,&empty,
+          ranges+2,ranges+3)==-EINVAL && !frame.captured);
+    empty.packets=spans[1];
+    spans[1][0]=0x52;
+    CHECK(!dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,&empty,
+          ranges+2,ranges+3));
+    CHECK(samples==2 && draws==2 && ranges[0].bytes==64 && !empty.bytes && spans[1][0]==0x52);
+    CHECK(!dotr_practice_actor_frame_retire(&frame));
+    samples=draws=0;
+    ranges[0].bytes=0;
+    frame.battle=&b;
     for(unsigned i=0;i<2;++i)
         CHECK(dotr_practice_actor_frame_capture(&frame,now,12,&v,&work,fog,ranges,ranges+1,
               ranges+2,ranges+3)==(i?-EBUSY:0));

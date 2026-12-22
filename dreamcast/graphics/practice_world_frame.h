@@ -84,8 +84,23 @@ typedef struct {
     uint32_t generation, medium;
     unsigned blur_level;
     int failure;
-    bool captured, ready, retiring;
+    bool captured, ready, retiring, reveal_only;
 } dotr_practice_world_frame_t;
+
+/* scene_after starts with a full-screen, always-pass black quad only for
+ * the lesson camera reveal. Keep its entire tail (including any dialogs).
+ * Trim the replay view, not the captured scene or its retirement owners. */
+static inline bool dotr_practice_trim_reveal(dotr_practice_world_frame_t *frame, size_t start) {
+    if(frame->battle || frame->blur_level || !frame->dialog.capture.turn_reveal ||
+       frame->dialog.capture.fade != 128 || start >= frame->ui.bytes)
+        return false;
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i)
+        frame->spans[i] = (dotr_world_span_t){0};
+    frame->spans[DOTR_WORLD_ORDERED_UI] = (dotr_world_span_t){
+        (const uint8_t *)frame->ui.packets + start, frame->ui.bytes - start
+    };
+    return true;
+}
 
 /* Begin one game-frame snapshot after the current RhView has been applied.
  * A partially captured failure can still hold resources. Call retire

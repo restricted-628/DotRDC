@@ -4,7 +4,7 @@
 #include "practice_lesson.h"
 #include "dreamcast/practice_entry.h"
 #include "dreamcast/practice_mode.h"
-#include "sha256.h"
+#include "model_digest.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "practice_c604_numeral.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
@@ -89,8 +89,8 @@ static struct {
     void *packets, *math;
     int listener, failure;
     uint32_t observed, medium;
-    bool listener_live, started;
-    pvr_poly_hdr_t invert, fade;
+    bool listener_live, started, stage_ready, actors_ready, cards_ready;
+    pvr_poly_hdr_t invert, fade, turn_reveal;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     uint32_t clash_generation;
     pvr_poly_hdr_t numeral, glow[DOTR_C604_QUAD_COUNT];
@@ -123,15 +123,6 @@ static struct {
 } room;
 
 extern int SzEffect_IsUse2(int group, int card);
-
-static int verify(const void *data, size_t bytes, const uint8_t expected[32]) {
-    ovl_sha256_t hash;
-    uint8_t actual[32];
-    ovl_sha256_init(&hash);
-    ovl_sha256_update(&hash, data, bytes);
-    ovl_sha256_final(&hash, actual);
-    return !memcmp(actual, expected, sizeof(actual));
-}
 
 static void media_changed(const cdrom_media_event_t *event, void *context) {
     (void)context;
@@ -670,30 +661,33 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
 #endif
 }
 
-static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade) {
+static int append_fade(dotr_field_packet_buffer_t *ui, unsigned fade, bool turn_reveal) {
     if(!fade)
         return 0;
     /* GS ALPHA 0x42 subtracts the scaled white source. PowerVR
      * implements the same saturated order as the board marks. */
     const size_t stride = sizeof(pvr_poly_hdr_t) + 4 * sizeof(pvr_vertex_t);
-    if(ui->capacity - ui->bytes < 3 * stride)
+    const unsigned passes = turn_reveal ? 1 : 3;
+    if(ui->capacity - ui->bytes < passes * stride)
         return -ENOSPC;
     uint8_t *next = (uint8_t *)ui->packets + ui->bytes;
     const unsigned gain = (fade * 255 + 64) >> 7;
     const pvr_poly_hdr_t *headers[] = {&room.invert, &room.fade, &room.invert};
-    for(unsigned draw = 0; draw < 3; ++draw) {
-        memcpy(next, headers[draw], sizeof(*headers[draw]));
+    for(unsigned draw = 0; draw < passes; ++draw) {
+        memcpy(next, turn_reveal ? &room.turn_reveal : headers[draw], sizeof(*headers[draw]));
         pvr_vertex_t *vertices = (void *)(next + sizeof(*headers[draw]));
-        const uint32_t color = draw == 1 ? 0xff000000 | gain * 0x010101 : 0xffffffff;
+        const uint32_t color = turn_reveal ? ((fade * 255u / 128u) << 24) :
+            draw == 1 ? 0xff000000 | gain * 0x010101 : 0xffffffff;
         for(unsigned i = 0; i < 4; ++i)
             vertices[i] = (pvr_vertex_t){
                 .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
                 .x = i & 1 ? 640.0f : 0.0f,
-                .y = i & 2 ? 464.0f : 16.0f, .z = 0xfffffd * 0x1p-24f, .argb = color,
+                .y = turn_reveal ? (i & 2 ? 480.0f : 0.0f) : (i & 2 ? 464.0f : 16.0f),
+                .z = 0xfffffd * 0x1p-24f, .argb = color,
             };
         next += stride;
     }
-    ui->bytes += 3 * stride;
+    ui->bytes += passes * stride;
     return 0;
 }
 
@@ -701,7 +695,7 @@ static int scene_after(const dotr_practice_dialog_bank_t *dialog,
                        dotr_field_packet_buffer_t *ui, const dotr_field_packet_buffer_t *join,
                        const dotr_duel_panel_materials_t *materials) {
     const dotr_practice_after_t *frame=&dialog->capture;
-    int status = append_fade(ui, frame->fade);
+    int status = append_fade(ui, frame->fade, frame->turn_reveal);
     if(status == 0 && join->capacity) {
         /* The authored after layer is fade, joining cards, then dialog.
          * The join stays in its original tail until the fade is written,
@@ -758,7 +752,7 @@ static int begin(const int leaders[2]) {
         return errno ? -errno : -EIO;
     room.listener_live = true;
     room.medium = medium();
-    int status = dotr_practice_scene_begin(&room.scene, room.medium, verify, leaders);
+    int status = dotr_practice_scene_begin(&room.scene, room.medium, dotr_model_sha256, leaders);
     if(status < 0)
         return status;
     pvr_poly_cxt_t base;
@@ -767,24 +761,13 @@ static int begin(const int leaders[2]) {
     base.gen.fog_type = PVR_FOG_VERTEX;
     base.gen.specular = true;
     base.txr.env = PVR_TXRENV_MODULATE;
-    status = dotr_practice_actor_game_begin(room.medium, verify, &base);
+    status = dotr_practice_actor_game_begin(room.medium, dotr_model_sha256, &base);
     if(status == 0)
         room.started = true;
     return status;
 }
 
-static int prepare_windows_and_cards(void) {
-    if(!room.gallery) {
-        room.gallery = aligned_alloc(32, sizeof(*room.gallery));
-        if(!room.gallery)
-            return -ENOMEM;
-        memset(room.gallery, 0, sizeof(*room.gallery));
-        room.pictures.cache = room.gallery;
-        const int status = dotr_gallery_init_native_queued(room.gallery, DOTR_GALLERY_FILE_BYTES,
-                                                          gallery_native_crc32, DOTR_GALLERY_ROWS);
-        if(status < 0)
-            return status;
-    }
+static int configure_windows(void) {
     if(!room.windows.medium) {
         int16_t portrait_rows[2];
         dotr_duel_player_panel_portraits(portrait_rows);
@@ -823,11 +806,28 @@ static int prepare_windows_and_cards(void) {
         if(status < 0)
             return status;
     }
-    int status = dotr_duel_window_media_poll(&room.windows, room.medium, verify);
+    return 0;
+}
+
+static int prepare_windows_and_cards(void) {
+    if(!room.gallery) {
+        room.gallery = aligned_alloc(32, sizeof(*room.gallery));
+        if(!room.gallery)
+            return -ENOMEM;
+        /* The two 144 KiB picture windows are filled before publication. */
+        room.gallery->issued = 0;
+        room.gallery->initialized = 0;
+        room.pictures.cache = room.gallery;
+        const int status = dotr_gallery_init_native_queued(room.gallery, DOTR_GALLERY_FILE_BYTES,
+                                                          gallery_native_crc32, DOTR_GALLERY_ROWS);
+        if(status < 0)
+            return status;
+    }
+    int status = dotr_duel_window_media_poll(&room.windows, room.medium, dotr_model_sha256);
     if(status < 0)
         return status;
     if(!room.cards.medium) {
-        status = dotr_duel_hand_media_open(&room.cards, DOTR_PRACTICE_HAND_SLOTS, room.medium, &room.pictures, verify);
+        status = dotr_duel_hand_media_open(&room.cards, DOTR_PRACTICE_HAND_SLOTS, room.medium, &room.pictures, dotr_model_sha256);
         if(status == 0)
             status = dotr_duel_hand_media_enable_campaign_backs(&room.cards);
         if(status == 0)
@@ -904,6 +904,9 @@ static int arm(void) {
     base.blend.src = PVR_BLEND_INVDESTCOLOR;
     base.blend.dst = PVR_BLEND_ZERO;
     pvr_poly_compile(&room.invert, &base);
+    base.blend.src = PVR_BLEND_SRCALPHA;
+    base.blend.dst = PVR_BLEND_INVSRCALPHA;
+    pvr_poly_compile(&room.turn_reveal, &base);
 
     const dotr_practice_frame_sources_t sources = {
         .scene = &room.scene, .windows = &room.windows, .cards = &room.cards,
@@ -921,11 +924,28 @@ static int poll(void) {
         return medium() == room.medium ? 0 : -ESTALE;
     if(!room.started || medium() != room.medium)
         return -ESTALE;
-    int status = dotr_practice_scene_poll(&room.scene, room.medium);
-    if(status == 0)
+    int status = 0;
+    if(!room.stage_ready) {
+        status = dotr_practice_scene_poll(&room.scene, room.medium);
+        room.stage_ready = status == 0;
+    }
+    if(!status && !room.actors_ready) {
         status = dotr_practice_actor_game_poll(room.medium);
-    if(status == 0)
+        room.actors_ready = status == 0;
+        /* Once both bookings have selected their palette, the panel layout
+         * depends only on the decks. Keep HUD I/O behind leader reads. */
+        if((!status || status == -EAGAIN) && !room.windows.medium &&
+           dotr_practice_actor_game_palette()) {
+            int configured = configure_windows();
+            if(configured < 0) status = configured;
+        }
+    }
+    if(!status && !room.cards_ready) {
         status = prepare_windows_and_cards();
+        room.cards_ready = status == 0;
+    }
+    if(status == 0)
+        status = dotr_duel_hand_media_warm(&room.cards, dotr_duel_opening_hand);
     if(status == 0)
         status = arm();
     return status < 0 && status != -EAGAIN ? (room.failure = status) : status;
@@ -937,7 +957,7 @@ static int close_mode(void) {
 
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 static int enter_arena(unsigned stage) {
-    return dotr_practice_world_battle_enter(stage, medium(), verify);
+    return dotr_practice_world_battle_enter(stage, medium(), dotr_model_sha256);
 }
 #endif
 

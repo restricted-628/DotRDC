@@ -1,5 +1,6 @@
 """SH-4 title admission with verified private packages and controlled I/O."""
 from pathlib import Path
+from pvr_sources import overlay_dir
 import hashlib
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ data = out / "data.S"
 data.write_text(f'.section .rodata\n.balign 32\n.global _title\n_title:\n.incbin "{title}"\n'
                 f'.global _roses\n_roses:\n.incbin "{roses}"\n')
 guest = out / "test.elf"
-overlay = sdk/"addons/libkosoverlay"
+overlay = overlay_dir(sdk)
 subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-fdata-sections", "-ffunction-sections", "-fno-strict-aliasing",
                 "-Wall", "-Wextra", "-Werror", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",

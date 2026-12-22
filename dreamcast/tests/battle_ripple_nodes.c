@@ -45,13 +45,13 @@ float GCalc_Trans(int a,int b,int c) { (void)c; return (float)a/b; }
 float RhMath_SinI(int t) { return ((t&65535)-32768)/32768.f; }
 float RhMath_CosI(int t) { return RhMath_SinI(t+16384); }
 float func_001A6C48(float a,float b) { (void)b;return a*a; }
-float func_001A6C60(float a) { return __builtin_sqrtf(a); }
+float dotr_sqrtf(float a) { return __builtin_sqrtf(a); }
 float func_001A6C18(float a,float b) { (void)b;return a; }
-void sceVu0AddVector(float *p,float *a,float *b) { for(int i=0;i<4;i++) p[i]=a[i]+b[i]; }
-void sceVu0SubVector(float *p,float *a,float *b) { for(int i=0;i<4;i++) p[i]=a[i]-b[i]; }
-void sceVu0ScaleVector(float *p,float *a,float b) { for(int i=0;i<4;i++) p[i]=a[i]*b; }
-void sceVu0ApplyMatrix(void *p,void *m,void *a) { (void)m; if(p!=a) memcpy(p,a,16); }
-void sceVu0TransMatrix(float *p,void *m,void *v) { memcpy(p,m,64); memcpy(p+12,v,16); }
+void dotr_vec4_add(float *p,float *a,float *b) { for(int i=0;i<4;i++) p[i]=a[i]+b[i]; }
+void dotr_vec4_sub(float *p,float *a,float *b) { for(int i=0;i<4;i++) p[i]=a[i]-b[i]; }
+void dotr_vec4_scale(float *p,float *a,float b) { for(int i=0;i<4;i++) p[i]=a[i]*b; }
+void dotr_mat4_apply(void *p,void *m,void *a) { (void)m; if(p!=a) memcpy(p,a,16); }
+void dotr_mat4_translate_copy(float *p,void *m,void *v) { memcpy(p,m,64); memcpy(p+12,v,16); }
 void RhGeom_MulMatrix(void *p,void *m) { memcpy(p,m,64); }
 
 /* Controlled original services; slot zero means mesh, not "no binding". */

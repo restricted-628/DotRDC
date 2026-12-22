@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include "dreamcast/sfx_bank.h"
 
@@ -20,7 +21,6 @@ enum {
     LONG_SOURCE_SIDES = 4,
     LONG_SOURCE_SYSTEM_SIDE = 2,
     LONG_SOURCE_CARD_SIDE = 3,
-    LONG_SOURCE_STORAGE_SIDES = LONG_SOURCE_SYSTEM_SIDE,
     LONG_SOURCE_SYSTEM_BYTES = 175616,
     LONG_SOURCE_CARD_BYTES = DOTR_CARD_LONG_FRAMES/2,
     LONG_SOURCE_CARD_ARAM = 2*2*8192,
@@ -31,7 +31,6 @@ enum {
     LONG_SOURCE_ARAM_PER_SIDE = 212992,
 #else
     LONG_SOURCE_SIDES = 2,
-    LONG_SOURCE_STORAGE_SIDES = LONG_SOURCE_SIDES,
     LONG_SOURCE_RINGS = 6,
 #endif
     LONG_SOURCE_LAST_NATIVE_FRAME = 65534
@@ -72,7 +71,6 @@ struct long_source_lease {
 #endif
 
 static struct long_source_side long_sources[LONG_SOURCE_SIDES];
-static uint8_t long_source_storage[LONG_SOURCE_STORAGE_SIDES][LONG_SOURCE_BYTES];
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
 static uint8_t long_source_card_storage[LONG_SOURCE_CARD_BYTES];
 static uint8_t long_source_system_storage[LONG_SOURCE_SYSTEM_BYTES];
@@ -114,8 +112,9 @@ static uint8_t *long_source_buffer(unsigned side,unsigned *capacity) {
         return long_source_card_storage;
     }
 #endif
+    (void)side;
     *capacity=LONG_SOURCE_BYTES;
-    return long_source_storage[side];
+    return NULL; /* Monster sides take ownership of the individual reads. */
 }
 
 /* The SFB must already have passed dotr_sfx_bank_open. Keep its read
@@ -222,12 +221,20 @@ static int long_source_freeze(unsigned side) {
     return idle ? 0 : EBUSY;
 }
 
+/* Only the game thread retires a frozen, idle monster side. No pin can
+ * be admitted while accepting is false. Never reset the generation. */
+static void long_source_drop_waves(unsigned side) {
+    struct long_source_plan *old=&long_sources[side].bank;
+    for(unsigned i=0;i<old->count;i++) free((void *)old->entry[i].adpcm);
+    *old=(struct long_source_plan){0};
+}
+
 /* The game thread alone installs and resumes sides. Before install,
  * close admission and join all leases. The worker cannot enter while
  * accepting is false, so copying the payload needs no IRQ exclusion.
  * Use an empty plan to retire a side after joining its leases. */
 static int long_source_install(unsigned side,const struct long_source_plan *plan,
-                               uint32_t *generation) {
+                               uint32_t *generation,const uint8_t **waves,unsigned samples) {
     if(side>=LONG_SOURCE_SIDES || !plan || !generation ||
        plan->count>LONG_SOURCE_SAMPLES) return EINVAL;
     unsigned capacity;
@@ -240,6 +247,8 @@ static int long_source_install(unsigned side,const struct long_source_plan *plan
         if(!source->adpcm || source->frames<=LONG_SOURCE_LAST_NATIVE_FRAME ||
            (source->frames&1u) || bytes>capacity-size)
             return EINVAL;
+        if(!storage && (!waves || source->sample>=samples ||
+                        waves[source->sample]!=source->adpcm)) return EINVAL;
         size+=bytes;
     }
     if(size!=plan->bytes) return EINVAL;
@@ -250,8 +259,15 @@ static int long_source_install(unsigned side,const struct long_source_plan *plan
     if(!idle) return EBUSY;
     if(bank->generation==UINT32_MAX) return EOVERFLOW;
     struct long_source_plan copy=*plan;
+    if(!storage) long_source_drop_waves(side);
     unsigned offset=0;
     for(unsigned i=0;i<copy.count;i++) {
+        if(!storage) {
+            /* One unique entry per sample; all disc requests have retired.
+             * The final transfer cleanup frees only unclaimed allocations. */
+            waves[copy.entry[i].sample]=NULL;
+            continue;
+        }
         size_t bytes=copy.entry[i].frames/2u;
         memcpy(storage+offset,plan->entry[i].adpcm,bytes);
         copy.entry[i].adpcm=storage+offset;

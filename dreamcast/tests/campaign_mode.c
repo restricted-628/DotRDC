@@ -3,6 +3,9 @@
 #include "common.h"
 #include "campaign.h"
 
+/* The comparison advances exactly one authored tick per call. */
+int dotr_campaign_visual_ticks = 1;
+
 extern s8 campaignHelpFlag;
 extern u8 campaignCoord;
 extern s16 CutSceneNumber;

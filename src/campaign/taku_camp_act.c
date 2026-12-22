@@ -127,11 +127,11 @@ extern struct DotrTekiWindowCard *func_001DD0E0_b(int id);
     } \
     SzMsg_Free(1);
 
-#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
 #define DOTR_MAP_PANELS
 #include "map_panel_begin.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST) || defined(DOTR_MAP_PANELS)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_MAP_PANELS)
 /* Draws the opponent (teki) window: name, face, leader, deck cost; sets up the opponent's deck. (original: Taku_Camp_TEKI_WINDOW) */
 int Taku_Camp_ENEMY_WINDOW(int cursor)
 {
@@ -2722,7 +2722,7 @@ extern DotrHelpWord func_0021C450_b(DotrHelpWord cursor, int index, int no, int 
 #ifdef DOTR_MAP_PANELS
 #include "map_panel_begin.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST) || defined(DOTR_MAP_PANELS)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_MAP_PANELS)
 /* Draws the campaign's help window. */
 int Taku_Camp_Help_Window(int cursor)
 {
@@ -2793,7 +2793,7 @@ int Taku_Camp_Help_Window(int cursor)
 #ifdef DOTR_MAP_PANELS
 #include "map_panel_end.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 typedef struct Flags_0023BFF0 {
     s8 unused : 4;
     s8 horizontal : 1;

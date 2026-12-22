@@ -165,7 +165,7 @@ void dotr_map_c403_wake(const float matrix[4][4],const void *ring,const float s[
     /* Transform each shared edge just once. Preserve the four-corner
      * sum order for depth ties and keep UVs unweighted for the PVR. */
     float p[34][4];
-    dotr_geom_transform_batch(p,matrix,ring,34);
+    dotr_geom_draw_vectors(p,matrix,ring,34);
     pvr_vertex_t edge[2][2]={0};
     bool valid[2]={false,false};
     for(unsigned i=0;i<=16;++i) {

@@ -7,8 +7,7 @@ typedef struct {
 } EquipResult;
 _Static_assert(sizeof(EquipResult) == 32, "equip witness layout");
 static EquipResult equip_results[0x2ab];
-static u32 fusion_results[5][4];
-static const u16 rows[4] = {0, 1, 0x33d6, 0x67ab};
+static u16 fusion_results[1024][1024];
 static s32 effects[49][4];
 typedef struct { u8 *rect,*pattern,*records; u32 count; } Face;
 extern Face *faceSetIndex[];
@@ -56,13 +55,9 @@ int main(void) {
         for (int j=0; j<12; ++j) r->ids[j] = 0xffff;
         r->count = TaEnc_GetEnchantLst(i,r->ids);
     }
-    for (int i=0; i<5; ++i) {
-        u32 key = i<4 ? fusionTable[rows[i]] : 0xfffff; /* missing pair */
-        int a = key & 1023, b = (key >> 10) & 1023;
-        fusion_results[i][0] = a;
-        fusion_results[i][1] = b;
-        fusion_results[i][2] = Fusion(a,b);
-        fusion_results[i][3] = Fusion(b,a);
-    }
+    if (Fusion(-1, 15) != 999 || Fusion(1024, 7) != 999) return 1;
+    for (int a=0; a<1024; ++a)
+        for (int b=0; b<1024; ++b)
+            fusion_results[a][b] = Fusion(a,b);
     return card_rules_result();
 }

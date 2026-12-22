@@ -28,7 +28,8 @@ def payload(f, row):
     return data[:n]
 
 
-def check(base, source, dest, sdk, fixture):
+def verify_members(source, dest, sdk, polygons=None):
+    """Verify stored payloads and their decoded or VQ relation to source."""
     changes = {int(k):v for k,v in json.loads((dest/"compact-monsters.json").read_text()).items()}
     totals = {}
     digest = {}
@@ -36,13 +37,14 @@ def check(base, source, dest, sdk, fixture):
         lib = Path(tmp)/"checks.so"
         subprocess.run(["cc", "-O2", "-std=c11", "-shared", "-fPIC", "-Idreamcast/storage",
                         "-Idreamcast/graphics", "-I", sdk/"addons/include",
-                        "dreamcast/tests/actor_block.c", sdk/"addons/liblz4/upstream/lib/lz4.c",
+                        "dreamcast/tests/actor_block.c", sdk/"addons/libLZ4/upstream/lib/lz4.c",
                         "-o", lib], check=True)
         host = c.CDLL(str(lib))
     arena = c.create_string_buffer(1100000)
     buf = c.c_void_p((c.addressof(arena)+31)&~31)
     peak_margin = peak = pixels = sse = 0
     probes = {}
+    streams = original_strips = saved = decoded_saving = 0
     with source.open("rb") as a, (dest/"files/DATA/MONSTER.AFS").open("rb") as b:
         _, old = directory(a)
         header, new = directory(b)
@@ -71,6 +73,25 @@ def check(base, source, dest, sdk, fixture):
             else:
                 lanes = bool(item.get("lanes"))
                 assert not lanes or kind == "motion"
+                if "boundaries" in item:
+                    from check_battle_fields import geometry
+                    assert not lanes
+                    buf_raw = c.create_string_buffer(item["decoded"])
+                    assert host.LZ4_decompress_safe(data, buf_raw, len(data), len(buf_raw)) == len(buf_raw)
+                    cuts = sorted((int(i), j) for i,j in item["boundaries"].items())
+                    before = geometry(orig, [i for i,_ in cuts])
+                    after = geometry(buf_raw.raw, [j for _,j in cuts])
+                    assert cuts[0] == (0,0) and cuts[-1] == (before[2],after[2])
+                    assert all(0 < v-y <= u-x for (x,y),(u,v) in zip(cuts,cuts[1:]))
+                    assert before[:2] == after[:2], key
+                    assert before[3]-after[3] == 2*(before[2]-after[2])
+                    streams += 1
+                    original_strips += before[2]
+                    saved += before[2]-after[2]
+                    decoded_saving += len(orig)-len(buf_raw)
+                    orig = buf_raw.raw
+                    if polygons is not None:
+                        polygons[key] = orig
                 margin = host.check_block(buf,1099900,orig,len(orig),data,len(data),lanes)
                 assert margin >= 0, (key,margin)
                 peak_margin = max(peak_margin,margin)
@@ -86,6 +107,28 @@ def check(base, source, dest, sdk, fixture):
     match = re.search(r'"DATA/MONSTER.AFS".*?, ids(\d+),', archive)
     ids = list(map(int,archive.split(f"ids{match[1]}[] = {{")[1].split("};")[0].split(",")))
     assert ids == sorted(set(ids)) and len(ids) == 9069
+    print(totals, "MONSTER bytes", size, "peak extra bytes/member", peak_margin)
+    print("repacked streams", streams, "strips", original_strips, "removed", saved,
+          "corners saved", 2*saved, "decoded bytes saved", decoded_saving)
+    print("verified",len(new),"members;",pixels,"VQ texels, peak",peak,
+          "PSNR",10*math.log10(31**2*3*pixels/sse) if sse else "lossless")
+    return changes, old, new, digest, ids, size, probes
+
+
+def animation_ranges(text):
+    """Read all three strip-indexed tables that the renderer consumes."""
+    spans = {}
+    for name,body in re.findall(r"dotr_actor_uv_span_t (\w+)\[\] = \{([^;]+)\};",text):
+        spans[name] = body
+    for name,body in re.findall(r"dotr_actor_cycle_t (\w+) = \{[^;]*?\.spans=\{([^;]+)\}\};",text):
+        if body != "{0}":
+            spans[name] = body
+    return {name:[tuple(map(int,row.split(","))) for row in re.findall(r"\{([^{}]+)\}",body)]
+            for name,body in spans.items()}
+
+
+def check(base, source, dest, sdk, fixture):
+    changes, old, new, digest, ids, size, probes = verify_members(source, dest, sdk)
     original = (base/"files/DATA/ACTORS.BIN").read_bytes()
     pack = (dest/"files/DATA/ACTORS.BIN").read_bytes()
     plan = (dest/"afs-recipes/practice_actor_plan.inc").read_text()
@@ -102,6 +145,9 @@ def check(base, source, dest, sdk, fixture):
             yield key, logical, stored, bytes(sha)
 
     reference = (base/"afs-recipes/practice_actor_plan.inc").read_text()
+    keys = [ids[(k>>16)&32767] for k,*_ in inline(reference)]
+    bodies = {int(p):keys[int(i)] for p,i in re.findall(
+        r"\.physical_id = (\d+),\s*\.node_count = \d+,\s*\.body = \{\d+, (\d+),",reference)}
     for entry,actual in zip(inline(reference),inline(plan),strict=True):
         key,n,stored,_ = entry
         ordinal = ids[(key>>16)&32767]
@@ -111,7 +157,7 @@ def check(base, source, dest, sdk, fixture):
         item = changes[ordinal]
         assert not key&65535 and n==item["original"] and item["role"]!="texture"
         tag = 0xc0000000 if item.get("lanes") else 0x80000000
-        assert actual==(key,n,tag|new[ordinal][1],digest[ordinal])
+        assert actual==(key,item.get("decoded",n),tag|new[ordinal][1],digest[ordinal])
         checked.add(ordinal)
     print("verified inline CPU replacements",len(checked))
     viewer = "afs-recipes/monster_viewer_ranges.inc"
@@ -134,6 +180,8 @@ def check(base, source, dest, sdk, fixture):
                 continue
             assert key & 0x80000000 and not key&65535
             ordinal = ids[(key>>16)&32767]
+            if i == 1:
+                bodies[physical] = ordinal
             assert logical == old[ordinal][1]
             if ordinal in changes:
                 checked.add(ordinal)
@@ -144,6 +192,7 @@ def check(base, source, dest, sdk, fixture):
                     logical,stored = actual,(actual+2047)&~2047
                 else:
                     assert changes[ordinal]["role"]!="texture"
+                    logical = changes[ordinal].get("decoded", logical)
                     stored = actual | (0xc0000000 if changes[ordinal].get("lanes") else 0x80000000)
                 struct.pack_into("<III32s",ref,pos,key,logical,stored,digest[ordinal])
             if i >= 12:
@@ -155,6 +204,16 @@ def check(base, source, dest, sdk, fixture):
         if "NULL,NULL" in line:
             static.append((physical, textures))
     assert checked == set(changes) and pack[end:] == original[end:]
+    assert set(bodies) == set(range(683))
+    before,after = animation_ranges(reference),animation_ranges(plan)
+    assert before.keys() == after.keys() and len(before) >= 7
+    for name,spans in before.items():
+        physical = int(re.search(r"\d+",name)[0])
+        cuts = changes.get(bodies[physical],{}).get("boundaries")
+        assert spans
+        expected = [(cuts[str(a)],cuts[str(b)],*tail) for a,b,*tail in spans] if cuts else spans
+        assert after[name] == expected, name
+    print("verified animation tables",len(before),"ranges",sum(map(len,before.values())))
     # A reproducible texture stress sample, not a legal deck or route peak.
     # Do not include animated actors: their extra frames live outside the page.
     static.sort(key=lambda pair: (-sum(pair[1].values()), pair[0]))
@@ -163,9 +222,6 @@ def check(base, source, dest, sdk, fixture):
     unique = {key:n for _,textures in sample for key,n in textures.items()}
     print("static pages", len(static), "ten largest by texture bytes",
           [physical for physical,_ in sample], "shared VRAM bytes", sum(unique.values()))
-    print(totals, "MONSTER bytes", size, "peak extra bytes/member", peak_margin)
-    print("verified",len(new),"members,",len(lines),"pages;",pixels,"VQ texels, peak",peak,
-          "PSNR",10*math.log10(31**2*3*pixels/sse) if sse else "lossless")
     with fixture.open("xb") as out:
         assert ("motion",True) in probes
         for orig,data,lanes in dict.fromkeys(probes.values()):

@@ -5,7 +5,7 @@
 #include "../vif_packet_builder.inc"
 #include "../../render/rhzsort.inc"
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 /* Renderer-owned logical tag (16 bytes) and adjacent builder descriptor;
  * unlike the PS2 BSS addresses, these are native relocatable objects. */
 _Alignas(16) Q128_0020F290 D_00325EF0;

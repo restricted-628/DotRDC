@@ -67,6 +67,17 @@ static const dotr_model_extent_t opening_effect_texels[] = {
     { 0, RIBBON_TEXELS, RIBBON_TEXELS, OPENING_RIBBON_TEX_SHA },
 };
 
+#ifdef DOTR_SCENE_BANKS
+enum { OPENING_FILES = OPENING_EFFECTS + 2 };
+
+static int read_face(dotr_campaign_opening_media_t *media) {
+    const unsigned index = media->member - OPENING_EFFECTS;
+    const int status = dotr_scene_bank_step(&media->writer, index ? &dotr_bank_kaiba : &dotr_bank_simon,
+                                            &media->faces[index], 1, NULL, 0);
+    return status ? status : dotr_campaign_face_bind(&media->face_bindings[index],
+                                                     index + 1, &media->faces[index]);
+}
+#else
 static const opening_file_t opening_faces[] = {
     { "/cd/UI/CAMSELIM.PVR", FACE_TEXTURE_BYTES,
         { .offset = 0, .logical_bytes = DOTR_MODEL_READ_BYTES,
@@ -144,7 +155,8 @@ static const opening_file_t opening_faces[] = {
 
 enum { OPENING_FILES = OPENING_EFFECTS + sizeof(opening_faces) / sizeof(opening_faces[0]) };
 
-static int read_face(dotr_campaign_opening_media_t *media, const opening_file_t *file) {
+static int read_face(dotr_campaign_opening_media_t *media) {
+    const opening_file_t *file = &opening_faces[media->member - OPENING_EFFECTS];
     const unsigned index = (media->member - OPENING_EFFECTS) / (FACE_TEXTURE_BYTES / DOTR_MODEL_READ_BYTES);
     const dotr_model_extent_t *extent = &file->data;
     pvr_txr_surface_t *surface = &media->faces[index];
@@ -155,12 +167,16 @@ static int read_face(dotr_campaign_opening_media_t *media, const opening_file_t 
                 PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return errno ? -errno : -EIO;
     }
-    const int status = dotr_ready_texture_step(&media->direct, file->path, file->file_bytes,
-                                               extent, surface, extent->offset);
+    const dotr_model_extent_t *next = extent->offset + extent->stored_bytes < FACE_TEXTURE_BYTES
+        ? &file[1].data : NULL;
+    const int status = dotr_ready_texture_band(&media->direct, file->path, file->file_bytes,
+                                               extent, surface, extent->offset, next);
     if(status == 0 && extent->offset + extent->logical_bytes == FACE_TEXTURE_BYTES)
         return dotr_campaign_face_bind(&media->face_bindings[index], index + 1, surface);
     return status;
 }
+
+#endif
 
 static int advance_opening_media(dotr_campaign_opening_media_t *media) {
     if(++media->member != OPENING_FILES)
@@ -186,7 +202,7 @@ static int poll_opening_media(dotr_campaign_opening_media_t *media) {
     if(!media->enabled || media->member == OPENING_FILES)
         return 0;
     if(media->member >= OPENING_EFFECTS) {
-        const int status = read_face(media, &opening_faces[media->member - OPENING_EFFECTS]);
+        const int status = read_face(media);
         return status < 0 ? status : advance_opening_media(media);
     }
     const opening_file_t *file = &opening_effects[media->member];
@@ -317,6 +333,9 @@ int dotr_campaign_stone_entry_close(dotr_campaign_stone_entry_t *entry) {
     }
     dotr_campaign_opening_media_t *media = &entry->media;
     int status = dotr_ready_texture_drain(&media->direct);
+#ifdef DOTR_SCENE_BANKS
+    if(!status) status = dotr_scene_bank_drain(&media->writer);
+#endif
     if(status == 0)
         status = drain_opening_media(media);
     if(status < 0)

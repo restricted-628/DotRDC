@@ -17,8 +17,8 @@ static pvr_render_stage_t stage;
 
 int pvr_txr_surface_alloc(pvr_txr_surface_t *s,uint32_t w,uint32_t h,pvr_txr_surface_format_t f,
                           pvr_txr_surface_layout_t l,bool mip) {
-    if(w!=512 || h<64 || h>512 || f!=PVR_TXR_SURFACE_RGB565 ||
-       l!=PVR_TXR_SURFACE_LINEAR || mip) ++bad;
+    if(w!=320 || h<64 || h>512 || f!=PVR_TXR_SURFACE_RGB565 ||
+       l!=PVR_TXR_SURFACE_STRIDE || mip) ++bad;
     *s=(pvr_txr_surface_t){.vram=(pvr_ptr_t)(0xa4200000+starts*0x80000),.width=w,.height=h};
     high=h;
     return 0;
@@ -30,9 +30,14 @@ void pvr_txr_surface_release(pvr_txr_surface_t *s) {
 }
 int pvr_check_ready(void) { return busy ? -1 : 0; }
 int pvr_wait_ready(void) { if(busy) ++bad; return 0; }
+static unsigned binds;
+void pvr_txr_set_stride(size_t pitch) {
+    if(pitch!=320 || stage<PVR_RENDER_STAGE_COMPLETE) ++bad;
+    ++binds;
+}
 void dotr_pvr_prepare_ordered(void) {}
 int pvr_scene_begin_rtt(pvr_ptr_t v,uint32_t w,uint32_t h,uint32_t stride) {
-    if(w!=304 || h>high || h%54 || stride!=512) ++bad;
+    if(w!=304 || h>high || h%54 || stride!=320) ++bad;
     ++starts;
     pending=(pvr_render_ticket_t){.target=v,.width=w,.height=h,.stride=stride,.id=starts,.to_texture=1};
     stage=PVR_RENDER_STAGE_RENDERING;
@@ -89,9 +94,10 @@ void check_gallery_ghosts(dotr_duel_window_media_t *owner,void (*check)(int)) {
     busy=0;
     check(prepare(&a)==-EAGAIN && starts==1 && rows==8 && calls==8 && high==512);
     check(prepare(&a)==-EAGAIN && dotr_gallery_bank_retire(&a)==-EAGAIN && !frees);
-    check(dotr_gallery_bank_ghosts(&a,&ui)==-EAGAIN && !ui.bytes && flight_time()==112);
+    check(dotr_gallery_bank_ghosts(&a,&ui)==-EAGAIN && !ui.bytes && flight_time()==112 &&
+          dotr_gallery_bank_activate(&a)==-ESTALE && !binds);
     stage=PVR_RENDER_STAGE_COMPLETE;
-    check(!prepare(&a) && !bad);
+    check(!prepare(&a) && !bad && !binds && !dotr_gallery_bank_activate(&a) && binds==1);
     ui.capacity--;
     check(dotr_gallery_bank_ghosts(&a,&ui)==-ENOSPC && !ui.bytes);
     ui.capacity++;
@@ -107,7 +113,8 @@ void check_gallery_ghosts(dotr_duel_window_media_t *owner,void (*check)(int)) {
     check(!capture(&b,owner) && flight_time()==96);
     check(!dotr_gallery_bank_prepare_ghosts(&b,&cache,NULL,0) && b.page==a.page && starts==1);
     ui.bytes=0;
-    check(!dotr_gallery_bank_ghosts(&b,&ui) && v[0].x==288 && v[0].argb==0xdfffffff);
+    check(!dotr_gallery_bank_activate(&b) && binds==2 &&
+          !dotr_gallery_bank_ghosts(&b,&ui) && v[0].x==288 && v[0].argb==0xdfffffff);
     ui.bytes=0;
     check(!dotr_gallery_bank_ghosts(&a,&ui) && !memcmp(saved,out,sizeof(out)) && flight_time()==96);
     check(!dotr_gallery_bank_retire(&a) && !frees && b.page->refs==1);

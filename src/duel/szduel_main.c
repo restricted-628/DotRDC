@@ -431,7 +431,7 @@ void SzDuel_Term(void) {
     } while (unit < 0xB);
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the duel board into `packet` if the stage model is shown. */
 s32 SzDuel_DrawStage_Pipe(s32 packet) {
     if (SzModel_GetDrawFlag(0) != 0) {
@@ -746,7 +746,7 @@ int dotr_duel_capture_practice_stage(dotr_field_placement_t *out, size_t capacit
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the duel board: its squares and their colours, the movable-square highlights and the box cursor. */
 s32 lSzDuel_DrawStage_Pipe(s32 packet) {
     extern s32 SzDuel_DrawBoxCursor_Pipe();
@@ -1022,7 +1022,7 @@ typedef struct {
 } Vec4_001AEEB0;
 
 extern Vec4_001AEEB0 D_00291120;
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 #pragma opt_lifetimes off
 
 /* Draws the two side models mirrored left and right, then the board line. */
@@ -1052,9 +1052,7 @@ s32 SzDuel_DrawStageAfter_Pipe(s32 packet) {
 #endif
 
 #ifdef DOTR_DREAMCAST
-int dotr_duel_capture_stage_models(dotr_stage_model_placement_t *out, size_t capacity) {
-    if (!out || capacity < DOTR_STAGE_MODEL_CAPACITY)
-        return -1;
+int dotr_duel_capture_stage_models(dotr_stage_model_placement_t out[static DOTR_STAGE_MODEL_CAPACITY]) {
     if (SzModel_GetDrawFlag(0) == 0)
         return 0;
 
@@ -1079,14 +1077,13 @@ int dotr_duel_capture_stage_models(dotr_stage_model_placement_t *out, size_t cap
     return count;
 }
 
-int dotr_duel_capture_stage_walls(dotr_stage_model_placement_t *out, size_t capacity) {
-    if (!out || capacity < DOTR_STAGE_WALL_CAPACITY)
-        return -1;
+int dotr_duel_capture_stage_walls(dotr_stage_model_placement_t out[static DOTR_STAGE_WALL_CAPACITY]) {
     if (SzModel_GetDrawFlag(0) == 0)
         return 0;
 
     int count = 0;
-    for (int slot = 3; slot < 5; ++slot) {
+    for (int i = 0; i < DOTR_STAGE_WALL_COUNT; ++i) {
+        const int slot = DOTR_STAGE_WALL_FIRST + i;
         if (!SzModel_IsModelDisp(slot))
             continue;
         const Vec4_001AEEB0 position = D_00291120;

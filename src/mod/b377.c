@@ -941,7 +941,7 @@ static s32 func_01E01CA0_b377(Scene_b377_01E01CA0 *g, Fx_b377_01E01CA0 *o) {
     if (o->tick != 0) {
         o->f48 += 2.0f;
     }
-    if (o->tick != 0 && o->tick != 0) {
+    if (o->tick != 0) {
         o->f50 += o->speed;
     }
     o->tick++;

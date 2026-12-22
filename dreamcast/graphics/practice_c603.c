@@ -34,7 +34,9 @@ void dotr_practice_c603_card(const void *source, const void *node, unsigned eras
     }
 }
 
-static void emit(const dotr_c603_quad_t *quad, unsigned width, unsigned height, bool ordered) {
+static void emit(const dotr_c603_quad_t *quad, unsigned width, unsigned height,
+                 const float *projected_q) {
+    const bool ordered = projected_q != NULL;
     dotr_practice_c603_t *capture = active;
     if(!capture || capture->error)
         return;
@@ -71,7 +73,7 @@ static void emit(const dotr_c603_quad_t *quad, unsigned width, unsigned height, 
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = quad->x[i] * 0x1p-4f - capture->x,
             .y = quad->y[i] * 0x1p-4f - capture->y,
-            .z = 1.0f / quad->view_w[i],
+            .z = ordered ? projected_q[i] : 1.0f / quad->view_w[i],
             .u = (quad->u + (i & 1 ? width - 0.5f : 0.5f)) * u_scale,
             .v = (quad->v + (i & 2 ? height - 0.5f : 0.5f)) * v_scale,
             .argb = alpha << 24 | 0xffffffu,
@@ -80,7 +82,7 @@ static void emit(const dotr_c603_quad_t *quad, unsigned width, unsigned height, 
 }
 
 void dotr_practice_c603_quad(const dotr_c603_quad_t *quad) {
-    emit(quad, 16, 16, false);
+    emit(quad, 16, 16, NULL);
 }
 
 void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) {
@@ -98,6 +100,7 @@ void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) 
         points[i][2] = tile->z;
     }
     dotr_geom_transform_points(points, view, points, 4);
+    float projected_q[4];
     dotr_c603_quad_t quad = {.u = tile->u, .v = tile->v, .gain = tile->gain};
     for(unsigned i = 0; i < 4; ++i) {
         float w = points[i][3];
@@ -109,8 +112,9 @@ void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) 
         quad.x[i] = (uint16_t)(int)(x * 16.0f);
         quad.y[i] = (uint16_t)(int)(y * 16.0f);
         quad.view_w[i] = w;
+        projected_q[i] = q;
     }
-    emit(&quad, 32, 46, true);
+    emit(&quad, 32, 46, projected_q);
 }
 
 int dotr_practice_c603_finish(dotr_practice_c603_t *capture, int invocation) {

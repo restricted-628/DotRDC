@@ -174,11 +174,11 @@ int dotr_card_frame_saving(const dotr_card_frame_t *frame, const dotr_card_windo
     enum { step_ms = 16, growth_ms = save_spiral_intro_frames * step_ms };
     const unsigned stage = elapsed_ms < growth_ms ? elapsed_ms / step_ms : save_spiral_intro_frames;
     const float scale = 12.0f / 14.0f;
-    const float width = save_spiral_stages[stage].width;
-    const float height = save_spiral_stages[stage].height;
-    const float left = (save_spiral_stages[stage].left - 16.0f) * scale;
-    const float top = (save_spiral_stages[stage].top - 16.0f) * scale;
-    const float u = save_spiral_stages[stage].x, v = save_spiral_stages[stage].y;
+    const float width = (int)save_spiral_stages[stage].width;
+    const float height = (int)save_spiral_stages[stage].height;
+    const float left = ((int)save_spiral_stages[stage].left - 16.0f) * scale;
+    const float top = ((int)save_spiral_stages[stage].top - 16.0f) * scale;
+    const float u = (int)save_spiral_stages[stage].x, v = (int)save_spiral_stages[stage].y;
     const float tex_width = save_spiral_width, tex_height = save_spiral_height;
     const pvr_poly_hdr_t *header = &frame->spiral_header;
 #else

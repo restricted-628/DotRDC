@@ -1,6 +1,7 @@
 /* Exercise the actual slot visitor with controlled projection output. */
 #include "campaign_opening.h"
 #include "campaign_cloud.h"
+#include <sh4zam/shz_xmtrx.h>
 #include <errno.h>
 #include <string.h>
 
@@ -62,18 +63,37 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     dotr_practice_model_work_t *scratch) {
     (void)view; (void)position; (void)rotation; (void)scratch;
     CHECK(state->homogeneous);
+#ifdef DOTR_DATA_AFS
+    CHECK(state->shade_back == (rotation ? stone_shade_35 : NULL));
+#endif
+#if SHZ_BACKEND == SHZ_SH4
+    CHECK(state->scene_saves_xmtrx);
+    static const float changed[16] __attribute__((aligned(32))) = {3,2,1,8};
+    shz_xmtrx_load_4x4((const void *)changed);
+#endif
     ++projections;
     return 1;
 }
 static void step(bool visible, unsigned expected) {
     static const dotr_practice_model_asset_t asset[] = {{.slot=34},{.slot=35}};
-    static const dotr_practice_model_draw_t models[] = {{.asset=asset},{.asset=asset+1}};
+    static const dotr_practice_model_draw_t models[] = {
+        {.asset=asset,.rigid_joint=1},{.asset=asset+1,.rigid_joint=2}
+    };
     const dotr_practice_model_draw_t *slots[8] = {models,models+1};
     dotr_campaign_opening_frame_t frame = {
         .opaque={packets,128,0}, .cutout={packets+128,32,0}, .ordered={packets+160,96,0}
     };
     unsigned before = projections, reads = inputs, ticks = clouds;
+#if SHZ_BACKEND == SHZ_SH4
+    static const float entry[16] __attribute__((aligned(32))) = {7,5,3,2,1,2,3,4};
+    shz_mat4x4_t after;
+    shz_xmtrx_load_4x4((const void *)entry);
+#endif
     int rc = dotr_campaign_opening_capture(&frame,slots,&work,visible,&cache);
+#if SHZ_BACKEND == SHZ_SH4
+    shz_xmtrx_store_4x4(&after);
+    CHECK(!memcmp(entry,&after,sizeof(entry)));
+#endif
     CHECK(projections == before+expected);
     if(fail) {
         CHECK(rc == -ENOSPC && !cache.valid && !frame.opaque.bytes);

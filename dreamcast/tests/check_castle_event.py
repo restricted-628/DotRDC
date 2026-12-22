@@ -20,7 +20,7 @@ def check(build, elf, cc):
     out = Path(tempfile.mkdtemp(prefix="castle-", dir=build.parent))
     src = build/"src/battle"
     subprocess.run([cc,"-ml","-m4-single","-std=gnu17","-O0","-ffreestanding","-DDOTR_DREAMCAST",
-        "-DDOTR_DREAMCAST_GAME","-DDOTR_DC_LEGACY_SCREEN_TEST","-ffunction-sections",
+        "-DDOTR_DREAMCAST_GAME","-DDOTR_TEST_EVENT_REFERENCE","-ffunction-sections",
         "-I"+str(ROOT/"include"),"-I"+str(ROOT/"src"),ROOT/"dreamcast/tests/castle_event.c",
         ROOT/"src/battle/szevent.c",src/"szmodel.o",build/"resident_data.o","-nostdlib",
         "-Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=SzModel_DrawWithOutCalc_Pipe",

@@ -2147,7 +2147,9 @@ int Ta_Eff_002(void *eInfo_v, void *Temp_v, int ID)
             }
             
 
-            if ((stored = (Temp->eID[i] = Ta_Do_Effect(pCall, Temp))) >= 0) {
+            stored = Ta_Do_Effect(pCall, Temp);
+            if (stored >= 0) {
+                Temp->eID[Temp->oNum] = stored;
                 Temp->ePos[Temp->oNum] = ((Buf[i] >> 8) << 8) | (Buf[i] & 0xFF);
                 Temp->oNum++;
             }
@@ -2239,7 +2241,7 @@ s32 Ta_Eff_003B(void *eInfo, void *Temp, s32 ID) {
         case 0: {
             if (state->timer++ > 30) {
               if (TaEffect_IsLoadModule(Temp) == 1) {
-                u8 id;
+                s32 id;
                 p->id = 503;
                 p->flags = 1;
                 p->value = input->second;
@@ -2321,10 +2323,7 @@ typedef struct State_00256D80 {
     u16 step;
     u8 slot;
     u8 unused7[0x19];
-    union {
-        u32 word;
-        u8 byte;
-    } pending;
+    u32 pending;
     u8 unused24[0xA8];
     u32 position;
     u8 unusedD0[4];
@@ -2433,7 +2432,9 @@ s32 Ta_Eff_001_Revive(void *eInfo, void *Temp, s32 ID) {
         p[1] = 0;
         p[2] = command->position;
         p[3] = 0;
-        if ((s32)(state->slot = Ta_Do_Effect(p, state)) >= 0) {
+        const s32 slot = Ta_Do_Effect(p, state);
+        state->slot = slot;
+        if (slot >= 0) {
             state->count++;
         }
         state->step++;
@@ -2442,7 +2443,7 @@ s32 Ta_Eff_001_Revive(void *eInfo, void *Temp, s32 ID) {
         SzDuel_SetWindowDraw(0);
         if (SzEffect_IsUse(state->slot) != 0) {
             if (SzEffect_GetStatus(state->slot) == 2) {
-                if (state->pending.byte != 0xFFFF) {
+                if (state->pending != 0xFFFF) {
                     if (command->card == 999) {
                         u32 position = command->position;
                         Card_00256D80 *result;
@@ -2488,7 +2489,7 @@ s32 Ta_Eff_001_Revive(void *eInfo, void *Temp, s32 ID) {
                             SzDuel_PackGrave(command->card >> 16);
                         }
                     }
-                    state->pending.word = 0xFFFF;
+                    state->pending = 0xFFFF;
                 }
             }
             return 1;
@@ -2917,7 +2918,7 @@ s32 Ta_Eff_005(void *eInfo, void *Temp, s32 ID) {
                         event->position = 0;
                         event->mask = position;
                         event->flags = 0;
-                        slot = (u8)Ta_Do_Effect(event, Temp);
+                        slot = Ta_Do_Effect(event, Temp);
                         *(u8 *)(state->slotCount + (s32)state + 6) = slot;
                         if (slot >= 0) {
                             *(s32 *)(((s32)state->slotCount << 2) + (s32)state + 0x20) = position;
@@ -2935,7 +2936,7 @@ s32 Ta_Eff_005(void *eInfo, void *Temp, s32 ID) {
                                 event->position = 0;
                                 event->mask = position;
                                 event->flags = 0;
-                                slot = (u8)Ta_Do_Effect(event, Temp);
+                                slot = Ta_Do_Effect(event, Temp);
                                 *((u8 *)state + state->slotCount + 6) = slot;
                                 if (slot >= 0) {
                                     state->positions[state->slotCount] = position;
@@ -3232,7 +3233,7 @@ s32 Ta_Eff_007(void *eInfo, void *Temp, s32 ID) {
     State_00258760 *walk;
     s32 object;
     s32 coord;
-    u8 handle;
+    s32 handle;
     Input_00258760 *input = eInfo;
     State_00258760 *state = Temp;
 
@@ -3287,9 +3288,9 @@ s32 Ta_Eff_007(void *eInfo, void *Temp, s32 ID) {
                     request->coord = walk->coords[0];
                     request->fieldC = 1;
                     handle = Ta_Do_Effect((s32 *)request, state);
-                    state->handles[state->count + i] = handle;
                     if (handle >= 0) {
-                        state->coords[state->count + i] = walk->coords[0];
+                        state->handles[state->count + state->next] = handle;
+                        state->coords[state->count + state->next] = walk->coords[0];
                         state->next++;
                         walk->coords[0] = -1;
                     }
@@ -3959,7 +3960,7 @@ s32 Ta_Eff_013_FlipCards(void *eInfo, void *Temp, s32 ID) {
     s32 finished;
     s32 total;
     s32 card;
-    u8 handle;
+    s32 handle;
     u8 *cursor;
     Request_0025A060 *next = &task;
 
@@ -4294,7 +4295,7 @@ s32 Ta_Eff_015(void *eInfo, void *Temp, s32 ID) {
     State_0025AA80 *state = Temp;
     Mask_0025AA80 *source = eInfo;
     s32 mode = ID;
-    u8 handle;
+    s32 handle;
     u8 phase;
 
     descriptor[0] = 999;
@@ -4399,7 +4400,7 @@ s32 Ta_Eff_016(void *eInfo, void *Temp, s32 ID) {
     s32 packetData[4];
     s32 *packet = packetData;
     State_0025AD60 *state = Temp;
-    u8 slot;
+    s32 slot;
     extern s32 Ta_IsFinishDestEfc();
 
     packetData[0] = 999;
@@ -4495,7 +4496,7 @@ s32 Ta_Eff_017_A(void *eInfo, void *Temp, s32 ID) {
     Params_0025B050 params;
     Params_0025B050 *p = &params;
     State_0025B050 *state = Temp;
-    u8 slot;
+    s32 slot;
 
     p->id = 999;
     p->value1 = 0;
@@ -4583,7 +4584,7 @@ s32 Ta_Eff_018(void *eInfo, void *Temp, s32 ID) {
     s32 data[4];
     s32 *params = data;
     State_0025B330 *state = Temp;
-    u8 result;
+    s32 result;
     u16 stage;
 
     data[0] = 999;
@@ -4678,7 +4679,7 @@ s32 Ta_Eff_019(void *eInfo, void *Temp, s32 ID) {
     s32 *command = event;
     State_0025B610 *state = Temp;
     s32 i;
-    u8 id;
+    s32 id;
 
     event[0] = 0x3E7;
     event[1] = 0;

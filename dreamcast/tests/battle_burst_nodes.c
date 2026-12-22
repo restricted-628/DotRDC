@@ -24,7 +24,7 @@ void RhView_GetWorldScreenMatrix(void *m) { memcpy(m,camera,64); }
 void RhGeom_MulMatrix(void *m,void *b) { memcpy(m,b,64); }
 float RhMath_SinI(int a) { return ((a&65535)-32768)/32768.f; }
 float RhMath_CosI(int a) { return RhMath_SinI(a+16384); }
-float func_001A6970(float f) { return __builtin_fabsf(f); }
+float dotr_fabsf(float f) { return __builtin_fabsf(f); }
 void GRot_Matrix(void *m,int a,int b) { (void)a;(void)b;memcpy(m,camera,64); }
 void GSet_RandVector(float *p,float scale) {
     for(unsigned i=0;i<3;++i) p[i]=(func_0019A5C8()%11)*scale;
@@ -50,11 +50,11 @@ static struct { dotr_burst_t style; float a[3],b[3]; int front; } original[2048]
 static unsigned used,indexed;
 /* B261's baseline passes &p0 for two separate automatic variables.
  * Observe the last two AddVector destinations, not compiler stack order. */
-extern void sceVu0AddVector(void *,void *,void *);
+extern void dotr_vec4_add(void *,void *,void *);
 static float *previous_sum,*last_sum;
 volatile unsigned split_pairs;
 void baseline_sum(float *out,void *a,void *b) {
-    sceVu0AddVector(out,a,b);
+    dotr_vec4_add(out,a,b);
     previous_sum=last_sum;
     last_sum=out;
 }

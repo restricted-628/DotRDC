@@ -1,6 +1,8 @@
 #include "stock_scheduler.h"
 #ifdef DOTR_DCO_SHARED_WINDOW
 #include "shared_effect_window.h"
+#include "dreamcast/effect_dco_call.h"
+#include <string.h>
 #else
 #include "stock_effect_source.h"
 #include "pilot_call.h"
@@ -24,7 +26,7 @@ static struct instance {
     void (*trim)(unsigned, unsigned);
     unsigned group, card;
     int arg;
-    unsigned owned : 1, closing : 1, notify : 1;
+    unsigned owned : 1, closing : 1, notify : 1, allocated : 1;
 } instances[24];
 
 #ifndef DOTR_DCO_SHARED_WINDOW
@@ -89,6 +91,15 @@ int dotr_pilot_begin(unsigned slot, unsigned card, void *work) {
     if (!dotr_pilot_has_member(group, card)) return -ENOTSUP;
     struct instance *i = &instances[slot];
     if (i->owned) return -EBUSY;
+#ifdef DOTR_DCO_SHARED_WINDOW
+    i->allocated = !work;
+    if (!work) {
+        if (slot < DOTR_FIXED_EFFECT_SLOTS || group == 1) return -EINVAL;
+        work = aligned_alloc(32, DOTR_EFFECT_DCO_WORK_BYTES);
+        if (!work) return -ENOMEM;
+        memset(work, 0, DOTR_EFFECT_DCO_WORK_BYTES);
+    }
+#endif
     i->owned = 1;
     i->closing = 0;
     i->notify = 0;
@@ -102,7 +113,10 @@ int dotr_pilot_begin(unsigned slot, unsigned card, void *work) {
     int status = dotr_effect_owner_begin(&i->owner, &i->source.provider,
                                          card, work, &i->ticket);
 #endif
-    if (status) i->owned = 0;
+    if (status) {
+        if (i->allocated) free(work);
+        i->owned = 0;
+    }
     return status;
 }
 
@@ -144,8 +158,12 @@ int dotr_pilot_close(unsigned slot, int deliver_completion) {
         i->closing = 1;
         i->notify = !!deliver_completion;
     }
+    /* Completion can reenter and release can defer. Successful close
+     * clears owner.work, so retain its value until that final return. */
+    void *allocation = i->allocated ? i->owner.work : NULL;
     int status = dotr_effect_owner_close(i->ticket);
     if (!status) {
+        if (allocation) free(allocation);
         i->closing = 0;
         i->owned = 0;
     }

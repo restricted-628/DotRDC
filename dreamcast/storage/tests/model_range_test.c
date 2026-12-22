@@ -85,7 +85,8 @@ static void every_member(void) {
         }
         const void *data;
         size_t bytes;
-        CHECK(test_submits() > previous);
+        CHECK(test_submits() - previous == (unsigned)(extent->logical_bytes >= 2048) +
+                                           (unsigned)((extent->logical_bytes & 2047) != 0));
         CHECK(dotr_model_acquire(&reader, generation, &data, &bytes) == 0);
         CHECK(data == destination && bytes == extent->logical_bytes);
         compare(extent, data);
@@ -191,8 +192,8 @@ int model_range_test(void) {
                            47, verify, &sentinel) == -ENOSPC);
     CHECK(dotr_model_begin(&reader, manifest_path, model_package_bytes, small, destination + 1,
                            sizeof(destination) - 1, verify, &sentinel) == -EINVAL);
-    CHECK(dotr_model_begin(&reader, manifest_path, model_package_bytes, small, reader.tail,
-                           sizeof(reader.tail), verify, &sentinel) == -EINVAL);
+    CHECK(dotr_model_begin(&reader, manifest_path, model_package_bytes, small, &reader,
+                           sizeof(reader), verify, &sentinel) == -EINVAL);
     CHECK(sentinel == 917 && !test_submits());
     failure_and_retry(small);
     direct_cancel(&model_members[0].extent);

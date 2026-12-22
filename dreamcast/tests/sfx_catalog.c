@@ -15,7 +15,17 @@ int main(void) {
         unsigned size=*(const uint32_t *)(p+4);
         unsigned n=dotr_sfx_directory_size(p,size);
         struct dotr_sfx_bank *bank=&transfer.read.bank;
-        if(!n || !dotr_sfx_bank_directory(bank,p,n,size,transfer.waves) || !plan_samples()) {
+        int valid;
+#ifdef DOTR_DC_SHARED_MONSTER_SFX
+        if(banks>=2) {
+            n=DOTR_SFX_SECTOR;
+            valid=dotr_sfx_pool_directory(bank,p,size,banks-2,transfer.waves);
+            if(dotr_sfx_pool_directory(bank,p,size,banks-1,transfer.waves) ||
+               dotr_sfx_pool_directory(bank,p,size-2048,banks-2,transfer.waves)) ++failures;
+        } else
+#endif
+            valid=n && dotr_sfx_bank_directory(bank,p,n,size,transfer.waves);
+        if(!valid || !plan_samples()) {
             ++failures;
             break;
         }

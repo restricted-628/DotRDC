@@ -1,11 +1,12 @@
 /* SH-4 control: real mode selector, game mailbox and compiled ACX admission.
  * No disk playback; model the KOSdec owner reaching BUFFERING or HELD. */
 #include "dreamcast/bgm.h"
+#include "dreamcast/sound_state.h"
 extern void SzGame_ReqBGM(int, int);
 extern int SzSound_PlayBGM(int, int);
 int gameState[84], soundOutRelated=1, g_SDBuffer=1;
-static int work[0x2a80/4];
-int *g_SDValue=work;
+static dotr_sound_state_t mailbox;
+int *g_SDValue=(int *)&mailbox;
 volatile unsigned checks, failures;
 static unsigned fades;
 void __wrap_dotr_bgm_fade(int step, int up) {
@@ -15,17 +16,18 @@ void __wrap_dotr_bgm_fade(int step, int up) {
 int __wrap_dotr_bgm_stop(void) { ++failures; return 0; }
 static void check(int ok) { ++checks; failures+=!ok; }
 static void request(int mode,int cue) {
-    work[0]=1; work[1]=2; work[0x77]=-1; work[0x892]=-1;
+    dotr_sound_state_t *state=&mailbox;
+    state->flags=1; state->services=2; state->current=-1; state->next=-1;
     fades=0;
     SzGame_ReqBGM(mode,0);
-    check(work[0x892]==cue && work[0x7f]==1 && work[0x79]==100 && fades==1);
-    work[0x77]=cue;
-    work[0x79]=2;
+    check(state->next==cue && state->action==1 && state->phase==100 && fades==1);
+    state->current=cue;
+    state->phase=2;
     SzGame_ReqBGM(mode,1);
-    check(work[0x7f]==2 && work[0x79]==2 && fades==1);
-    work[0x79]=0; work[0x7f]=4; work[0]=1;
+    check(state->action==2 && state->phase==2 && fades==1);
+    state->phase=0; state->action=4; state->flags=1;
     SzGame_ReqBGM(mode,1);
-    check(work[0x7f]==2 && work[0x79]==0 && fades==1 && work[0]==1);
+    check(state->action==2 && state->phase==0 && fades==1 && state->flags==1);
 }
 __attribute__((noinline)) int route_result(void) { return failures!=0; }
 int main(void) {

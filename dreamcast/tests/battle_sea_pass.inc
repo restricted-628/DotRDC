@@ -5,13 +5,13 @@ static pvr_ptr_t target;
 static int refuse;
 static const unsigned expected_slots[] = {21,20,7,16};
 
-void RhGeom_CreateCameraMatrix2(float *out,float *eye,float *dir,int roll) {
+void dotr_camera_pair(float *out,float *pose,float *eye,float *dir,int roll) {
     CHECK(eye[1]==-10 && dir[2]==1 && roll==123);
     memset(out,0,64);
     out[0]=out[5]=out[10]=out[15]=1;
+    memcpy(pose,out,64);
     ++camera_count;
 }
-void RhGeom_InvertMatrix(void *out,void *in) { memcpy(out,in,64); }
 
 int dotr_szmodel_capture_reflection(int slot,dotr_retained_draw_inputs_t *out,
         const dotr_retained_draw_source_t *source,unsigned alpha,const float light[3]) {

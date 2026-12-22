@@ -1,6 +1,7 @@
 /* Production game, bank, voice and movie entry points with controlled
  * SD/ARM/G2 and presentation boundaries. Target SH-4 instruction test. */
 #include "common.h"
+#include "dreamcast/sound_state.h"
 #include <stdbool.h>
 #include "dreamcast/bgm.h"
 #include "dreamcast/movie.h"
@@ -34,6 +35,14 @@ static int init_failure, file_unavailable, file_attempts;
 static volatile unsigned checks, failures;
 static int target_errno;
 s32 *g_SDValue, g_SDBuffer;
+static int sound_queue_waiting(void) {
+#ifdef DOTR_NATIVE_SOUND_STATE
+    struct dotr_group_queue *q=&dotr_sound_state(g_SDValue)->banks;
+    return q->write!=q->read;
+#else
+    return ((u8 *)g_SDValue)[0x20c4]!=((u8 *)g_SDValue)[0x20c5];
+#endif
+}
 u8 soundState[12], D_002D0930[]="SDDIR", D_002B9090[]="env%05d.env";
 char s_szReadPCMListAtFirst[]="PCM.LST";
 static unsigned read_slot, read_member;
@@ -425,7 +434,7 @@ int main(void) {
     SzSound_Init();
     check(inits==2 && !file_attempts && SzSound_IsStandby() && g_SDValue[1]==4);
     SzSound_PlayBGM(7,1);
-    check(!g_SDValue[0x79] && !g_SDValue[0x7f]);
+    check(!g_SDValue[0x79] && !g_SDValue[0x7f]); /* SFX-only guest uses the legacy layout. */
     SD_SuspendSoundSystem(1);
     SD_SuspendSoundSystem(0);
 
@@ -450,7 +459,7 @@ int main(void) {
     check(SzSound_TransferSEGrp(1,0,0) && !dotr_sfx_device_busy());
     movie_error=1;
     check(SzGame_PlayMovie(path,1,1)==-1 && errno==EIO && films==2 && !playing &&
-          !dotr_sfx_device_busy() && ((u8 *)g_SDValue)[0x20c4]!=((u8 *)g_SDValue)[0x20c5]);
+          !dotr_sfx_device_busy() && sound_queue_waiting());
     check(SzSound_IsStandby() && SzSound_PlaySE(0,4) && playing);
     check(reserved==1 && starts==3 && stop_posts==2 && !file_attempts &&
           !bgm_stops && !releases && !operation && inits==2 && graphics==0);
@@ -501,7 +510,7 @@ int main(void) {
     check(SzSound_TransferSEGrp(1,0,0) && !dotr_sfx_device_busy());
     movie_error=1;
     check(SzGame_PlayMovie(path,1,1)==-1 && errno==EIO && films==2 && !suspended &&
-          !dotr_sfx_device_busy() && ((u8 *)g_SDValue)[0x20c4]!=((u8 *)g_SDValue)[0x20c5]);
+          !dotr_sfx_device_busy() && sound_queue_waiting());
     check(SzSound_IsStandby() && SzSound_PlaySE(0,4) && playing && starts==3);
     check(graphics==0 && uploads==1 && reserved==1 && drops==1 && !releases &&
           inits==1 && consumed==commands && polls==commands+1 && !operation);

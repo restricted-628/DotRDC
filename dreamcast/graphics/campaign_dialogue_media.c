@@ -58,7 +58,7 @@ typedef struct dotr_campaign_dialogue_state {
     page_t pages[BANKS];
     frame_t frames[BANKS];
     uint32_t medium;
-    unsigned request, target;
+    unsigned request, target, missed_hint;
     int failure;
     bool closing;
 } dialogue_state_t;
@@ -376,6 +376,18 @@ static bool same_page(const page_t *page, const dotr_campaign_dialogue_frame_t *
 
 static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t *frame, unsigned *index) {
     int status;
+    /* The visible page can be replayed while a different slot is loading.
+     * A transfer clears its slot's message before starting the writer. */
+    const live_dialogue_plan_t *live = find_live(frame->message);
+    unsigned replace = BANKS;
+    for(unsigned i = 0; i < BANKS; ++i) {
+        if(same_page(&state->pages[i], frame, live != NULL)) {
+            *index = i;
+            return 0;
+        }
+        if(!in_use(state, i) && (replace == BANKS || !state->pages[i].message))
+            replace = i;
+    }
     if(state->request) {
         if(state->request == frame->message) {
             status = transfer_page(state, frame->message, state->target);
@@ -387,16 +399,6 @@ static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t
         if(status < 0)
             return status;
         state->request = 0;
-    }
-    const live_dialogue_plan_t *live = find_live(frame->message);
-    unsigned replace = BANKS;
-    for(unsigned i = 0; i < BANKS; ++i) {
-        if(same_page(&state->pages[i], frame, live != NULL)) {
-            *index = i;
-            return 0;
-        }
-        if(!in_use(state, i) && (replace == BANKS || !state->pages[i].message))
-            replace = i;
     }
     if(replace == BANKS)
         return -ENOSPC;
@@ -419,6 +421,36 @@ static int prepare(dialogue_state_t *state, const dotr_campaign_dialogue_frame_t
     return status;
 }
 
+/* At most one direct read. Never hold up a hit, rasterize live text early
+ * or evict a replayable page. Only demanded pages can fail the scene. */
+static void prefetch(dialogue_state_t *state, unsigned message) {
+    bool postname;
+    unsigned slot = state->target;
+    if(state->request) {
+        /* Even a blank frame must reap a submitted writer. A cold demand
+         * for a different page takes priority in prepare() above. */
+        message = state->request;
+    } else {
+        if(!message || message == state->missed_hint || !find(message, &postname))
+            return;
+        slot = BANKS;
+        for(unsigned i = 0; i < BANKS; ++i) {
+            if(state->pages[i].message == message)
+                return;
+            if(!in_use(state, i) && (slot == BANKS || !state->pages[i].message))
+                slot = i;
+        }
+        if(slot == BANKS)
+            return;
+    }
+    int status = transfer_page(state, message, slot);
+    if(status < 0 && status != -EAGAIN && !state->direct.request) {
+        state->missed_hint = message;
+        state->request = 0;
+        dotr_ready_texture_release(&state->pages[slot].surface, &state->pages[slot].backing);
+    }
+}
+
 int dotr_campaign_dialogue_acquire(dotr_campaign_dialogue_media_t *owner, uint32_t medium,
     const dotr_campaign_dialogue_frame_t *frame, uint32_t *lease) {
     if(!owner || !frame || !lease || frame->count > COUNT(frame->quads))
@@ -432,6 +464,7 @@ int dotr_campaign_dialogue_acquire(dotr_campaign_dialogue_media_t *owner, uint32
         return state->failure;
     if(!frame->count) {
         *lease = 0;
+        prefetch(state, frame->message);
         return 0;
     }
     bool postname;
@@ -453,6 +486,7 @@ int dotr_campaign_dialogue_acquire(dotr_campaign_dialogue_media_t *owner, uint32
     }
     *lease = ++owner->last_lease;
     state->frames[bank] = (frame_t){*lease, index};
+    prefetch(state, frame->next_message);
     return 0;
 }
 

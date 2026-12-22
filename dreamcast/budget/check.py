@@ -181,7 +181,7 @@ def main():
     import project
 
     try:
-        config = {"slots": []}
+        config = {"slots": [], "imports": {}}
         project_bytes = None
         if args.overlay_project:
             project_bytes = args.overlay_project.read_bytes()

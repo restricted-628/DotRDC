@@ -3,6 +3,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select the KOS SDK}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 headers=$1
 cc=$(command -v "${2:-sh-elf-gcc}")
 test -f "$headers/loading.generated.h"
@@ -12,7 +14,7 @@ echo "$out"
     -Wall -Wextra -Werror -D_arch_dreamcast -DDOTR_DREAMCAST \
     -Iinclude -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$headers" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" \
-    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/libkosoverlay" \
+    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$ovl" \
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     dreamcast/tests/loading_packets.c \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections -lc -lgcc -o "$out/test.elf"

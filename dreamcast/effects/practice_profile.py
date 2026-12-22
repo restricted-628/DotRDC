@@ -271,8 +271,31 @@ HUD_TEXTURES = {
     "UI/MAPLEPAD.PVR": "9c75fa9252afc4954bd9f4a21cd7062b9d542ca68a45dfee69c0123a78f03081",
     "UI/LESSON.PVR": "9c5569c7ec9f40c2bd30866e843354d6627f8559c7dcd098e40cf31bf7f6dd0c",
 }
-# KOS-Exp 97a997f6, SH4DER 7ec21f87. See DREAMCAST.md for deterministic build.
-SH4DER_SHA256 = "701140e8ab3111e3aefabfb7293730822a05a580022f125643e5284f4e78e4a9"
+# Match the archive to the SDK, not just to a list of known hashes.
+SH4DER_BY_SDK = {
+    "97a997f67e49d92a1d8e9a81ea5cdc2061a588bb":
+        "701140e8ab3111e3aefabfb7293730822a05a580022f125643e5284f4e78e4a9",
+    "f10518f5c36b2fd1a0bc12ec337c3b2d252c86e9":
+        "acbaf82856fb8a3216add0240888ebf8fa742b7ae41dd767d7728e04572f7eb6",
+    "f37e5146a2c68a8dd44525d844bcf21839c0b7f5":
+        "2480c00a539ad636e3b5f34dfb75ec9339ce43319d3c6ac2d7979a1223166b52",
+    "91f36c616788debf08b4de3eb8c5925729c11cfe":
+        "da0aafcd7cac5fffdd9126554ab0a45d7f776ab2ccd8a0e882e9eb2f20d1105b",
+    "d1d8ceab765763acd1811b15ac7ab27baa98c522":
+        "3038c89532d2ed1bb5d045fa9e6c7d0339073a1f13126c3ad4abedc88e63704d",
+    "77c9258afb4ea8c9d823e6878037dc61dfaf7947":
+        "3038c89532d2ed1bb5d045fa9e6c7d0339073a1f13126c3ad4abedc88e63704d",
+    "072e8b3d462b1c5bcd713a2b8801b5218d685714":
+        "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
+    "32a10fb90f7f79e411da2591a4cfa477e6a92e1e":
+        "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
+    "c17aa679a0434a17a1308321fdc90dfac41465fc":
+        "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
+    "1bff7670762e7074bcfb5ca61ada0dfa82692a5d":
+        "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
+    "f4dac08fa54f25d497fc66e5c9a465a644ce4219":
+        "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
+}
 
 
 def digest(path):
@@ -286,9 +309,11 @@ def select(bundle, sdk):
         if not path.is_file() or digest(path) != expected:
             raise ValueError(f"Practice effect asset missing or changed: {name}")
     sh4der = (sdk / "addons/lib/dreamcast/libsh4der.a").resolve(strict=True)
-    if digest(sh4der) != SH4DER_SHA256:
+    revision = subprocess.check_output(["git", "-C", sdk, "rev-parse", "HEAD"], text=True).strip()
+    expected = SH4DER_BY_SDK.get(revision)
+    if not expected or digest(sh4der) != expected:
         raise ValueError("Practice effects need the checked SH4DER archive")
-    return sh4der
+    return sh4der, expected
 
 
 def hud_inputs(dest, disc):

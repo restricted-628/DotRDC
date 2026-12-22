@@ -55,7 +55,7 @@ int dotr_game_gallery_popup(dotr_card_popups_t *result) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Starts drawing duel windows (palette 0). */
 s32 SzDuel_StartWindowSession_Pipe(s32 packet) {
     return SzDuel_StartWindowSessionWithPalette_Pipe(packet, 0);
@@ -230,21 +230,30 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                         func_001D9ED0(0xFFFFFA);
                     }
 #endif
-                    if (actor->flags9F.bit2) {
 #ifdef DOTR_DREAMCAST
+                    int result = 1;
+                    if (actor->flags9F.bit2)
                         dotr_duel_card_screen(object, 1, object->x, object->y);
+                    else
+                        result = dotr_duel_card_world(object, 1);
+                    /* Capture before changing the card size for the next tick:
+                     * these UVs still belong to the current face. */
+                    dotr_duel_card_draw_t *draw = &capture->cards[capture->count];
+                    const int status = dotr_duel_capture_card_draw(result ? (const void *)resource : NULL,
+                                                                   object, draw);
+                    if (status < 0)
+                        return status;
+                    if (status && !actor->flags9F.bit6)
+                        draw->mode = DOTR_CARD_HAND_FOREGROUND;
+                    capture->count += status;
+                    if (!actor->flags9F.bit2) {
 #else
+                    if (actor->flags9F.bit2) {
                         func_001DA2B0(object, 1, object->x, object->y);
                         packet = func_001DBC40(packet, resource, object);
-#endif
                     } else {
-#ifdef DOTR_DREAMCAST
-                        s32 result = dotr_duel_card_world(object, 1);
-#else
                         s32 result = func_001D9F00(object, 1);
-#endif
                         resource = result ? resource : 0;
-#ifndef DOTR_DREAMCAST
                         packet = func_001DBC40(packet, resource, object);
 #endif
                         if (0 != id) {
@@ -263,19 +272,7 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                             }
                         }
                     }
-#ifdef DOTR_DREAMCAST
-                    {
-                        const int status = dotr_duel_capture_card_draw((const void *)resource, object,
-                                                                       &capture->cards[capture->count]);
-                        if (status < 0)
-                            return status;
-                        /* 0xFFFFFA is the ordinary hand's front layer.
-                         * Keep the travelling cards on the world-depth path. */
-                        if (status && !actor->flags9F.bit6)
-                            capture->cards[capture->count].mode = DOTR_CARD_HAND_FOREGROUND;
-                        capture->count += status;
-                    }
-#else
+#ifndef DOTR_DREAMCAST
                     packet = func_0020A0B0(func_001DBD30(func_0020A0B0(packet, 1), (s32)object), 0);
 #endif
                 }
@@ -298,7 +295,7 @@ int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the cursor over the hand card being picked, with its pick-order number. */
 s32 SzDuel_DrawHandCursor_Pipe(s32 packet) {
     WINDOW_EE(extern s32 SzGame_GetMode(s32);)
@@ -388,7 +385,7 @@ static void capture_duel_hand_marks(dotr_duel_player_panels_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the duel's dialog layer. */
 void SzDuel_DrawDialog(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawDialog_Pipe(RhBase_GetVifPacketArea()));
@@ -426,7 +423,7 @@ extern u8 D_00290AB2[];
 extern u8 D_00290AF8[];
 extern u8 D_00290B02[];
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the duel's dialogs: card pick windows, messages and their cards. */
 s32 SzDuel_DrawDialog_Pipe(s32 packetStart) {
     extern s32 lSzDuel_DrawDialog_Window_Pipe();
@@ -837,7 +834,7 @@ s32 SzDuel_DrawDialog_Pipe(s32 packetStart) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws a dialog window at (x, y), at least width x height (a negative width keeps it fixed), with an optional
    title font and text. */
 s32 lSzDuel_DrawDialog_Window_Pipe(s32 packet, s32 side, s32 image, s32 font, s32 x, s32 y, s32 width, s32 height,
@@ -947,7 +944,7 @@ s32 lSzDuel_DrawDialog_Window_Pipe(s32 packet, s32 side, s32 image, s32 font, s3
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the duel's info windows. */
 void SzDuel_DrawWindow(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawWindow_Pipe(RhBase_GetVifPacketArea()));
@@ -1198,7 +1195,7 @@ extern DotrDrawWord func_001B4780_b(DotrDrawWord cursor, int a1, int a2, int a3,
 extern DotrDrawWord func_001B6EA0_b(DotrDrawWord cursor, int x, int y, int a, int flags, int width, int value);
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the duel's info windows for the square under the cursor: player info, level, summon cost, card info, field. */
 int SzDuel_DrawWindow_Pipe(int cursor)
 {
@@ -1743,7 +1740,7 @@ static void capture_window_detail(struct DotrWindowControl *g, dotr_duel_window_
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 #define MAX_001B22F0(a, b) ((a) > (b) ? (a) : (b))
 #define MIN_001B22F0(a, b) ((a) < (b) ? (a) : (b))
 #pragma opt_propagation off
@@ -2093,7 +2090,7 @@ static int duel_command_guide_choice(void) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the button guide for side `side` at (left, top): which commands the square under the cursor allows. */
 s32 lSzDuel_DrawWindow_CommandGuide_Pipe(s32 packet, s32 side, s64 left, s64 top) {
     extern s32 lSzDuel_DrawWindow_Icon_Pipe();
@@ -2326,7 +2323,7 @@ int dotr_duel_capture_field_preview(const dotr_duel_player_panels_t *hud,
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws a small 3D board piece of `card` in a window, rendered into a texture. */
 s32 lSzDuel_DrawWindow_FieldPiece_Pipe(s32 start, s32 colorIndex, s32 card, s32 x, s32 y, f32 scale) {
 #ifdef DOTR_DREAMCAST
@@ -2441,7 +2438,7 @@ s32 lSzDuel_DrawWindow_FieldPiece_Pipe(s32 start, s32 colorIndex, s32 card, s32 
 #endif
 
 #include "window_icon.inc"
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 extern u16 D_00290864[];
 #pragma opt_propagation off
 
@@ -3410,7 +3407,7 @@ typedef struct {
     u64 extra[4];
 } Sprite_001B6F70;
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 static s32 lSzDuel_GetFontIndex(s8 character);
 
 /* Draws `count` characters of `text` in window font `font` at (x, y), in `color` (or white). */
@@ -3675,7 +3672,7 @@ void lSzDuel_GetFontSize(s32 font, s32 flags, s32 count, s8 *text, s32 *outWidth
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 typedef struct {
     u16 count;
     u16 flags;
@@ -4006,7 +4003,7 @@ s32 lSzDuel_DrawWindow_PicMini_Pipe(s32 cursor, s32 picture, s32 left, s32 top, 
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the fade over the screen while two cards join. */
 void SzDuel_DrawJoinFade(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawJoinFade_Pipe(RhBase_GetVifPacketArea()));
@@ -4023,7 +4020,7 @@ s32 SzDuel_DrawJoinFade_Pipe(s32 packet) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 typedef struct {
     u16 count;
     u16 flags;
@@ -4081,7 +4078,7 @@ s32 lSzDuel_Draw_Fade_Pipe(s32 cursor, s32 left, s32 top, s32 w, s32 h, s32 alph
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_WINDOW_REFERENCE)
 /* Draws the two cards being joined (fusion or equip). */
 void SzDuel_DrawJoinCard(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawJoinCard_Pipe(RhBase_GetVifPacketArea()));
@@ -4134,6 +4131,7 @@ s32 SzDuel_DrawJoinCard_Pipe(s32 packet) {
 
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #include "dreamcast/practice_entry.h"
+#include "dreamcast/practice_mode.h"
 #include "dreamcast/c605_card.h"
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/duel_player_panels.h"
@@ -4257,7 +4255,12 @@ int dotr_first_practice_after(dotr_practice_after_t *frame) {
     const unsigned fade = dotr_duel_player_panels_mode_draw() ? state[0xD3A] : 0;
     if(fade > 128)
         return -EBADMSG;
-    *frame=(dotr_practice_after_t){.fade=fade};
+    /* The opening cover belongs to the camera, not the two-card join.
+     * States 1/2 can wait for the effect and sound readiness barriers. */
+    const unsigned phase = state[0xD57];
+    *frame=(dotr_practice_after_t){.fade=fade,
+        .turn_reveal=fade && (phase == 1 || phase == 2 || phase == 0x15) &&
+            dotr_lesson_pair(DUEL_PLAYER(0)->duelistId, DUEL_PLAYER(1)->duelistId)};
     int rc=duel_modal(&frame->modal);
     if(rc) return rc;
     for(unsigned slot = 1; slot < 4; ++slot) {
@@ -4272,7 +4275,6 @@ int dotr_first_practice_after(dotr_practice_after_t *frame) {
         if(slot==2 && type==18) continue; /* card-media batch */
         if(slot == 2 && type == 0x17) {
             frame->hand_visible = 1;
-            frame->hand_angle = duelState.s.popupValue[slot];
             frame->hand_x = duelState.s.popupPos[slot][0];
             frame->hand_y = duelState.s.popupPos[slot][1];
             continue;

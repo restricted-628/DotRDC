@@ -3,7 +3,7 @@
 #include <kos.h>
 #include <dc/sound/sfxmgr.h>
 #include "dreamcast/sfx_bank.h"
-extern int SDRPC_Init(void);
+extern int dotr_sound_device_init(void);
 static unsigned cases, failures;
 static void check(int v) { ++cases; if(!v) {++failures; printf("DOTR bank check %u failed\n",cases);} }
 
@@ -30,7 +30,7 @@ int main(void) {
     check(dotr_sfx_bank_cue(&card.bank,87,&c) && c.frames==75320 && c.loop_start==UINT32_MAX);
     check(dotr_sfx_bank_cue(&monster.bank,6,&c) && c.frames==(73728-64224+16)/16*28);
     check(!dotr_sfx_bank_cue(&system.bank,41,&c) && !dotr_sfx_read_begin(&system,0,0));
-    if(dotr_sfx_bank_cue(&system.bank,0,&c) && c.frames==1232 && SDRPC_Init()) {
+    if(dotr_sfx_bank_cue(&system.bank,0,&c) && c.frames==1232 && dotr_sound_device_init()) {
         sfxhnd_t h=snd_sfx_load_raw_buf((char *)c.adpcm,c.bytes,44100,4,1);
         check(h!=SFXHND_INVALID && snd_sfx_play(h,200,128)>=0);
         /* Fixed test pitch. Don't unload played ARAM on an assumed end. */

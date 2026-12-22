@@ -753,7 +753,7 @@ static s32 func_01E00080_b565(s32 arg0, s32 code) {
         cn[1].w = 1.0f;
         func_001878E0(&cn[0], m3, &cn[0]);
         func_001878E0(&cn[1], m3, &cn[1]);
-        alpha = (u32)(255.0f * func_0020B550((g->spark[i].t << 14) >> 5) * (0.7 + 0.3f * (g->spark[i].t % 2)));
+        alpha = (u32)(255.0f * func_0020B550((g->spark[i].t << 14) >> 5) * (DOTR_REAL(0.7) + 0.3f * (g->spark[i].t % 2)));
         spr.c.r = 0x44;
         spr.c.g = 0x62;
         spr.c.b = 0xFF;

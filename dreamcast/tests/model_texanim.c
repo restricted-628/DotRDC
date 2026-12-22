@@ -37,6 +37,11 @@ static void render(void) {
     check(SzModel_LoadTexAnim_Pipe((s32)packet,0,0x42,slot)==(s32)packet);
 }
 static void boundaries(void) {
+    /* XY uses a second conversion of the grid field, unlike X and Y. */
+    static u8 grid[]="LOOP:*:XY:8x3:1:8x9:1,2:14,13";
+    u8 *xy=lSzModel_TexAnimConv(slot[0],grid);
+    check(xy && (xy[0]>>5)==4 && xy[2]==0x38);
+    if(xy) SzMem_Free((s32)xy);
     static u8 rows[]="# ignore\r\nLOOP2:a:X:4:1:8x9:2,3:4,5\r\n"
         "loop:A:Y:2:2:0x999:999,-1:0,1\nREVERSE2:!:RX:3:2/4:8x9:2,3:4,5\n"
         "REVERSE:*:RY:4:2/4:8x9:2,3:4,5\nSHOT3:a:2:4:8x9:2,3:4,5\n"

@@ -2,10 +2,47 @@
 #include "common.h"
 #include "dreamcast/game_clock.h"
 #include "dreamcast/campaign_clock.h"
+#include "dreamcast/practice_mode.h"
 extern f32 identityMatrix[4];
 extern u16 gSzView_wFrame;
 static unsigned cases, failures;
 static void check(int test) { ++cases; failures += !test; }
+u8 SzGame_GetFrameSpeed(void) { return 1; }
+s32 TaLogic_AdjustLogicData(void *p) { (void)p; return 0; }
+s32 TaTuto_IsTuto(s32 side) { (void)side; return 1; }
+/* Track and model-relative cameras are not part of this move. */
+s32 SzModel_GetCenter(s32 i, void *p) { (void)i; (void)p; check(0); return 0; }
+s32 SzModel_GetRot(s32 i, void *p) { (void)i; (void)p; check(0); return 0; }
+s32 SzModel_GetPos(s32 i, void *p) { (void)i; (void)p; check(0); return 0; }
+
+/* First-port practice_entry_fade_test, using the resident vectors and
+ * actual turn request queue rather than its stand-alone interpolation. */
+static void lesson_camera(int side, float *polar) {
+    extern f32 D_002910C0[4], D_002910D0[4];
+    DuelPlayer *player = DUEL_PLAYER(side);
+    player->cursorX = 3;
+    player->cursorZ = side ? 0 : 6;
+    player->cursorHeight = 40;
+    player->cameraOrbit[0] = 200;
+    player->cameraOrbit[1] = side ? 0xc000 : 0x4000;
+    player->cameraOrbit[2] = 0x2000;
+    float look[4] = {D_002910D0[0], player->cameraOrbit[1]*(3.1415927f/32768),
+                     D_002910D0[2], 0};
+    SzView_FreeRequest(-1,-1);
+    check(SzView_SetCP(0,D_002910C0) && SzView_SetLookSP(0,look));
+    check(polar[0]==50 && polar[2]==1.5706217288970947f);
+    SzDuel_InitTurn(1,side);
+    for(int i=1; i<=32; ++i) {
+        check(SzView_InqRequest(-1,-1)!=NULL);
+        SzView_DoRequest(-1,-1);
+        const float *target = (const float *)SzView_GetCP(0);
+        const float t = i/32.0f;
+        check(target[0]==0 && target[1]==40*t && target[2]==(side?-150:150)*t);
+        check(polar[0]==50+150*t && __builtin_fabsf(polar[1]-look[1])<.00001f);
+        check(__builtin_fabsf(polar[2]-(look[2]+t*(3.1415927f/4-look[2])))<.00001f);
+    }
+    check(!SzView_InqRequest(-1,-1));
+}
 #ifdef DOTR_CAMERA_DISC
 extern int printf(const char *,...);
 #else
@@ -27,6 +64,18 @@ int main(void) {
     check(dotr_campaign_sample(&clock,8,0x2724)==2);
     check(dotr_campaign_sample(&clock,16,0x2738)==1);
     check(dotr_campaign_sample(&clock,24,0x2738)==4);
+    check(dotr_campaign_sample(&clock,33,0x2738)==4);
+    check(dotr_campaign_sample(&clock,45,0x2738)==4);
+    for (unsigned ticks=1; ticks<=4; ++ticks) {
+        check(dotr_opening_draw_ticks(dotr_opening_draw_code(-1,ticks))==ticks);
+        check(dotr_opening_draw_code(-2,ticks)==-2);
+        check(dotr_opening_draw_code(-3,ticks)==-3);
+        check(dotr_opening_draw_code(0,ticks)==0);
+    }
+    for(unsigned left=0; left<102; ++left)
+        for(unsigned right=0; right<102; ++right)
+            check(dotr_lesson_pair(left,right)==
+                  (left==right && (left==32 || left==33 || left==34)));
     check(dotr_campaign_sample(&clock,240,0x2738)==1);
     check(dotr_campaign_sample(&clock,244,0x2742)==1);
     check(dotr_campaign_sample(&clock,248,0x2742)==2);
@@ -63,6 +112,8 @@ int main(void) {
         for(int i=0;i<12;++i) check(saved[i]==(i==7 ? 1 : light[i]));
         check(SzView_SetPointLight(0,7,0) && !SzView_InqPointLight(0,7) && saved[10]==.75f);
         check(SzView_SetPointLight(0,7,1) && SzView_InqPointLight(0,7) && saved[9]==500);
+        lesson_camera(0,v);
+        lesson_camera(1,v);
         check(SzView_Destroy(0) && !views[0] && !SzView_Destroy(0));
 #ifndef DOTR_CAMERA_DISC
         check(releases==1);

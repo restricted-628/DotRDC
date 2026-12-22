@@ -42,7 +42,8 @@ static bool sheet_busy;
 static bool page_busy;
 static const dotr_model_extent_t *expected_book;
 static bool field_pair;
-static _Alignas(32) uint8_t sector_data[32768];
+/* Largest field VQ transfer: 32 KiB of indices plus one codebook sector. */
+static _Alignas(32) uint8_t sector_data[32768 + 2048];
 static dotr_file_exact_complete_t completion;
 static void *context;
 static int cancelled;
@@ -52,7 +53,12 @@ int dotr_file_read_exact_sectors(const char *path, unsigned file_bytes,
         unsigned offset, void *dst, unsigned bytes, dotr_file_exact_complete_t cb,
         void *ctx, uint32_t *ticket) {
     CHECK(!strcmp(path, "DATA/ACTORS.BIN") && file_bytes == FIELD_PAGE_BYTES);
-    CHECK(page_busy && !completion && (bytes == 2048 || bytes == 4096) && offset+bytes <= file_bytes);
+    /* One request covers the selected record, including three-sector pages. */
+    const field_actor_t *field = (const void *)page_owner;
+    CHECK(page_busy && !completion && dst == field->bytes && field->ref &&
+          offset == field->ref->range.offset && bytes == field->ref->range.stored_bytes &&
+          bytes && !(bytes % 2048) && bytes <= sizeof(page_owner)-sizeof(*field) &&
+          offset <= file_bytes && bytes <= file_bytes-offset);
     requested = bytes;
     memcpy(dst,page_pack+offset,bytes);
     completion = cb;
@@ -431,7 +437,11 @@ static void test_packets(const dotr_actor_surface_extent_t *surface, const uint8
                 v = (96.0f+67+18*((k-3)/3))/128;
             }
         }
-        if(!packets[packet].flags) ++packet;
+        /* One material throughout, even across adjacent animated ranges. */
+        if(packet == 1) {
+            CHECK(!packets[packet].flags);
+            ++packet;
+        }
         for(unsigned n = 0; n < 5; ++n, ++packet) {
             CHECK(packets[packet].flags == (n == 4 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX));
             CHECK(packets[packet].u == u && packets[packet].v == v && packets[packet].y == 16);
@@ -531,6 +541,8 @@ static void book_test(const dotr_actor_page_ref_t *r, unsigned i, unsigned trial
     dotr_model_extent_t range = page->extent[DOTR_PAGE_IMAGES+i];
     expected_book = &range;
     CHECK(range.stored_bytes <= sizeof(sector_data));
+    if(range.stored_bytes > sizeof(sector_data))
+        return;
     memset(sector_data,0,sizeof(sector_data));
     ovl_sha256_t sha;
     ovl_sha256_init(&sha);
@@ -713,6 +725,19 @@ static void page_test(void) {
     }
     CHECK(vq >= 8);
     CHECK(animated==55);
+    for(unsigned i=0; i<count; ++i) {
+        const dotr_actor_page_ref_t *r = field_pages+i;
+        if(r->range.stored_bytes != 6144) continue;
+        next_state = 0;
+        dotr_practice_actor_slot_t slot = {0};
+        CHECK(!dotr_practice_actor_slot_begin(&slot,20,4,r->xax,r->physical,1,verify_page));
+        actor_state_t *a = slot.state;
+        CHECK(poll_page(a)==-EAGAIN && completion && requested==6144);
+        finish_read(requested);
+        CHECK(poll_page(a)==-EAGAIN && !completion && !a->read_generation &&
+              a->view.body[DOTR_ACTOR_BOUNDS].data == a->view.plan->inline_bounds);
+        CHECK(!dotr_practice_actor_slot_close(&slot) && !page_busy);
+    }
     for(unsigned trial=0; trial<5; ++trial) {
         const dotr_actor_page_ref_t *r = trial<3 ? field_pages :
             field_ref(20,4,field_pages[count-1].xax,field_pages[count-1].physical);

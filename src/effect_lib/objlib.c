@@ -707,7 +707,12 @@ s32 MODEL_SCL_OFF_1(s32 id, f32 step) {
 /* Grows a scale value by `amount`, up to its limit. */
 static inline void add_limited_00107510(f32 *value, f32 amount) {
     *value += amount;
+#ifdef DOTR_DREAMCAST
+    /* 0.1f is the first binary32 value above the binary64 threshold. */
+    if (*value >= 0.1f) {
+#else
     if (*value > 0.1) {
+#endif
         *value = 0.1f;
     }
 }

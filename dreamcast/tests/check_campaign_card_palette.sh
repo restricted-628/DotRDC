@@ -1,18 +1,25 @@
 #!/bin/sh
-# Usage: KOS_BASE=... sh dreamcast/tests/check_campaign_card_palette.sh <compile-dir> [sh-elf-gcc]
+# Usage: KOS_BASE=... sh dreamcast/tests/check_campaign_card_palette.sh <compile-dir> [sh-elf-gcc] [trace]
 set -eu
 cd "$(dirname "$0")/../.."
 : "${KOS_BASE:?select the KOS SDK}"
+ovl="$KOS_BASE/addons/libOVL"
+[ -d "$ovl" ] || ovl="$KOS_BASE/addons/libkosoverlay"
 headers=$1
 cc=$(command -v "${2:-sh-elf-gcc}")
 test -f "$headers/campaign_stone_textures.inc"
 out=$(mktemp -d build/dreamcast/campaign-card-palette-XXXXXX)
 echo "$out"
-"$cc" -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-sections \
+case "${3:-}" in
+    trace) set -- -DDOTR_DC_PVR_TRACE -DNDEBUG ;;
+    "") set -- ;;
+    *) exit 2 ;;
+esac
+"$cc" "$@" -ml -m4-single -std=gnu17 -Os -ffreestanding -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -D_arch_dreamcast -DDOTR_DREAMCAST -DDOTR_DC_VMU_FILE_PICKER \
     -Iinclude -Idreamcast/graphics -Idreamcast/storage -Idreamcast/math -I"$headers" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" \
-    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/libkosoverlay" \
+    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$ovl" \
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     dreamcast/tests/campaign_card_palette.c dreamcast/graphics/card_text.c \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections -lc -lgcc -o "$out/test.elf"

@@ -3,8 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "dreamcast/native_math.h"
 extern int func_0019A5C8(void);
-extern int func_001A23B0(float value);
 extern int Ex3d_RotTransPers(void *point, void *matrix, void *out, float *w);
 
 typedef struct {
@@ -112,7 +112,7 @@ void dotr_practice_flame_emit(void *emitter, void *view, const float velocity[3]
             }
         }
         if(visible == 15) {
-            q.order = over ? 0 : func_001A23B0((q.w[0]+q.w[1]+q.w[2]+q.w[3]) / 4.0f);
+            q.order = over ? 0 : dotr_f2u_sat((q.w[0]+q.w[1]+q.w[2]+q.w[3]) / 4.0f);
             const unsigned kind = trail ? DOTR_C523_TRAIL0+cell : mote ? DOTR_C523_MOTE0+cell :
                 sub ? DOTR_C557_FLAME_SUB : over ? DOTR_C557_FLAME_OVER : DOTR_C557_FLAME_ADD;
             dotr_practice_c557_draw(kind, &q);

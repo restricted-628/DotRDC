@@ -8,6 +8,14 @@ typedef struct {
     unsigned char red, green, blue, opacity;
 } dotr_fade_color_t;
 
+/* Only for the final, ordered screen layers. Loading draws its atlas
+ * AFTER its fades, so those sprites must never be suppressed here. */
+static inline int dotr_scene_hidden(const dotr_fade_color_t *fades, unsigned count) {
+    for(unsigned i=0;i<count;++i)
+        if(fades[i].opacity==128) return 1;
+    return 0;
+}
+
 /* The scene copies the color before returning. */
 int dotr_native_display_open(void);
 int dotr_native_game_open(void);

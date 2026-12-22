@@ -27,7 +27,7 @@ void SzEvent_Init(s32 scene) {
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_EVENT_REFERENCE)
 /* Draws the event scene. */
 void SzEvent_Draw(void) {
     RhBase_SetVifPacketArea(SzEvent_Draw_Pipe(RhBase_GetVifPacketArea()));

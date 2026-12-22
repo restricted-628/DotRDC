@@ -400,9 +400,16 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         list[i] = 0xFFFF;
     }
     func_0024C910(rSide, sSide, (s16 *)list);
+#ifdef DOTR_DREAMCAST
+    /* The range cases only advance p; none rewrites the candidate list. */
+    const s32 rangeCount = func_0027C670(list);
+#define RANGE_COUNT rangeCount
+#else
+#define RANGE_COUNT func_0027C670(list)
+#endif
     switch (sRange) {
     case 22:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             if ((*p & 0xFF) > 0) {
                 id = func_001E1090(*p >> 8, *p & 0xFF);
                 if (func_001E22B0(id & 0xFF, id >> 8) == 2) {
@@ -424,7 +431,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     case 24:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             if ((*p & 0xFF) > 0) {
                 id = func_001E1090(*p >> 8, *p & 0xFF);
                 if (func_001E22B0(id & 0xFF, id >> 8) == 4) {
@@ -446,7 +453,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     case 23:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             if ((*p & 0xFF) > 0) {
                 id = func_001E1090(*p >> 8, *p & 0xFF);
                 if (func_001E22B0(id & 0xFF, id >> 8) == 3) {
@@ -468,7 +475,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     case 20:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             if ((*p & 0xFF) > 0) {
                 id = func_001E1090(*p >> 8, *p & 0xFF);
                 if (func_001E22B0(id & 0xFF, id >> 8) == 0) {
@@ -490,7 +497,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     case 29:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             if ((*p & 0xFF) > 0) {
                 id = func_001E1090(*p >> 8, *p & 0xFF);
                 if (func_001E22B0(id & 0xFF, id >> 8) == 9) {
@@ -512,7 +519,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     case 18:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             if ((*p & 0xFF) > 0) {
                 id = func_001E1090(*p >> 8, *p & 0xFF);
                 if ((id & 0xFF) == nX || (id >> 8) == nZ) {
@@ -538,7 +545,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     default:
-        for (i = 0; i < func_0027C670(list); i++) {
+        for (i = 0; i < RANGE_COUNT; i++) {
             id = func_001E1090(*p >> 8, *p & 0xFF);
             if (((((id & 0xFF) < nX) ? nX : (id & 0xFF)) - ((nX < (id & 0xFF)) ? nX : (id & 0xFF)) + ((((id >> 8) < nZ) ? nZ : (id >> 8)) - ((nZ < (id >> 8)) ? nZ : (id >> 8))) <= sRange)) {
                 y = id >> 8;
@@ -886,6 +893,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         }
         break;
     }
+#undef RANGE_COUNT
     return res;
 }
 

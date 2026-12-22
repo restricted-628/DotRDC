@@ -10,7 +10,7 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding \
     -fno-strict-aliasing -ffunction-sections -fdata-sections \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
-for src in src/effect_lib/shfx.c src/render/exprim.c src/sdk/lgcc.c; do
+for src in src/effect_lib/shfx.c src/render/exprim.c src/sdk/dreamcast/numeric.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 for item in b173:01E01B20 b439:01E026E0; do
@@ -21,7 +21,7 @@ for item in b173:01E01B20 b439:01E026E0; do
     "$cc" "$@" -DDOTR_DREAMCAST_MODULE -DExSortPrim=dotr_capture_sort -I"$out" "$source" \
         "-DDOTR_FADE_ENTRY=func_${addr}_$mod" -c dreamcast/tests/module_fade.c -o "$out/$mod.o"
     "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
-        "$out/$mod.o" "$out/shfx.o" "$out/exprim.o" "$out/lgcc.o" -lc -lgcc -o "$out/$mod.elf"
+        "$out/$mod.o" "$out/shfx.o" "$out/exprim.o" "$out/numeric.o" -lc -lgcc -o "$out/$mod.elf"
     "${cc%gcc}gdb" -nx -q -batch "$out/$mod.elf" -ex 'set endian little' \
         -ex 'target sim' -ex load -ex 'break *main' -ex 'break *dotr_fade_result' \
         -ex run -ex 'set $r15=0xf0000' -ex continue \

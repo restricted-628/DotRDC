@@ -21,6 +21,12 @@ typedef struct {
     int16_t xyz[3];
 } dotr_model_influence_t;
 
+/* Fixed-stride Compact skin, admitted with count=1 and weight=4096. */
+typedef struct {
+    uint16_t material, count;
+    dotr_model_influence_t influence;
+} dotr_model_rigid_row_t;
+
 typedef struct {
     float ambient[3];
     float diffuse[3];
@@ -89,6 +95,56 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
                                 const dotr_model_influence_t *influences, size_t count,
                                 bool weighted, const dotr_model_material_t *material,
                                 dotr_model_vertex_t *vertex);
+
+/* Scheduled, non-homogeneous rigid span. On SH-4 the caller has already
+ * loaded this joint's position into XMTRX and retains ownership of it.
+ * joint_in_xmtrx selects FTRV for the first row; later rows always use it. */
+void dotr_model_rigid_span(const dotr_model_nonpoint_t *method,
+                           const dotr_model_joint_t *joint,
+                           const dotr_model_rigid_row_t *rows, size_t count,
+                           const dotr_model_material_t *materials,
+                           dotr_model_vertex_t *vertices, bool *accepted);
+
+typedef struct {
+    float right, bottom, near_w, far_w;
+} dotr_surface_planes_t;
+
+typedef struct {
+    uint8_t any, common;
+    bool ready;
+} dotr_surface_summary_t;
+
+/* Side guard is only for the full-width stone scene. Preserve exact plane
+ * bits for trivial rejection and the large-overhang bit for clipping. */
+static inline unsigned dotr_surface_code(const float p[3], const dotr_surface_planes_t *f,
+                                         bool guard) {
+    const float right = p[2] * f->right;
+    unsigned code = (p[0]<0) | (p[0]>right)<<1 |
+                    (p[1]<0)<<2 | (p[1]>p[2]*f->bottom)<<3 |
+                    (p[2]<f->near_w)<<4 | (p[2]>f->far_w)<<5;
+    if(guard && (code & 3u) && (p[0] < -right || p[0] > 2*f->right*p[2]))
+        code |= 64u;
+    return code;
+}
+
+/* Admitted homogeneous surface with one common joint. The first sample
+ * uses the register-local transform, the remaining samples share XMTRX.
+ * Only a caller restoring XMTRX on every scene exit may opt out of local save.
+ * shade_back is NULL or a cooked distance per row (0 = shade directly,
+ * otherwise an earlier identical normal/material in this same draw). */
+bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
+                              const dotr_model_joint_t *joint,
+                              const dotr_model_rigid_row_t *rows, size_t count,
+                              const dotr_model_material_t *materials,
+                              dotr_model_vertex_t *vertices, bool scene_saves_xmtrx,
+                              const dotr_surface_planes_t *planes, unsigned char *codes,
+                              dotr_surface_summary_t *summary, const uint8_t *shade_back);
+
+void dotr_model_point_span(const dotr_model_point_t *method,
+                           const dotr_model_point_joint_t *joint,
+                           const dotr_model_rigid_row_t *rows, size_t count,
+                           const dotr_model_material_t *materials,
+                           dotr_model_vertex_t *vertices, bool *accepted);
 
 /* Use the world homogeneous position and the selected SzView point set.
  * Capture transforms first and preserves output for invalid coefficients. */

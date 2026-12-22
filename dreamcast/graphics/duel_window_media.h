@@ -2,6 +2,9 @@
 #define DOTR_DUEL_WINDOW_MEDIA_H
 
 #include "duel_window_assets.h"
+#ifdef DOTR_SCENE_BANKS
+#include "scene_bank.h"
+#endif
 #include "duel_player_panel_draw.h"
 #include "duel_leader_base_draw.h"
 #include "duel_hud_io.h"
@@ -48,6 +51,9 @@ typedef struct {
     dotr_duel_window_assets_t assets;
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
+#ifdef DOTR_SCENE_BANKS
+    dotr_scene_writer_t writer;
+#endif
     void *staging;
     uint32_t transfer, generation, medium;
     unsigned chunk, glow_member;
@@ -108,6 +114,11 @@ int dotr_duel_window_media_enable_bases(dotr_duel_window_media_t *owner,
  * and stays with the same render-retired window generation. */
 int dotr_duel_window_media_enable_banner_font(dotr_duel_window_media_t *owner);
 int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *owner, uint32_t medium);
+#ifdef DOTR_SCENE_BANKS
+/* Only the identical map/deck profile, between retirement and the first poll. */
+void dotr_menu_windows_offer(dotr_duel_window_media_t *owner, uint32_t medium);
+void dotr_menu_windows_take(dotr_duel_window_media_t *owner, uint32_t medium);
+#endif
 /* Window pair and Maple guide, no deck or lesson font. */
 int dotr_duel_window_media_begin_map(dotr_duel_window_media_t *owner, uint32_t medium);
 /* Select staged DUELFX before the first poll. Its two surfaces and palette

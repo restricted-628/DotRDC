@@ -6,6 +6,7 @@
 
 enum {
     DOTR_MODEL_SECTOR_BYTES = 2048,
+    /* Cooked texture band / staging capacity, not the GD command limit. */
     DOTR_MODEL_READ_BYTES = 16 * DOTR_MODEL_SECTOR_BYTES,
     DOTR_MODEL_DIGEST_BYTES = 32
 };
@@ -21,8 +22,7 @@ typedef int (*dotr_model_verify_t)(const void *data, size_t bytes,
                                    const uint8_t expected[DOTR_MODEL_DIGEST_BYTES]);
 
 typedef struct {
-    _Alignas(32) uint8_t tail[DOTR_MODEL_SECTOR_BYTES];
-    dotr_model_extent_t extent;
+    _Alignas(32) dotr_model_extent_t extent;
     const char *path;
     uint8_t *destination;
     dotr_model_verify_t verify;
@@ -30,6 +30,7 @@ typedef struct {
     uint32_t generation;
     uint32_t file_ticket;
     uint32_t committed;
+    uint32_t direct_bytes;
     uint32_t read_bytes;
     int result;
     unsigned leased;
@@ -38,7 +39,9 @@ typedef struct {
 /* Zero-initialize the reader. Operate on it exclusively on the SzFile owner
  * thread. Keep the path and destination alive through release/discard. Each
  * successful begin returns a fresh generation. The destination is private
- * until acquire succeeds, and immutable while the holder can sample it. */
+ * until acquire succeeds, and immutable while the holder can sample it.
+ * Capacity grants writable space including sector padding when it fits.
+ * Acquire and the digest always cover only logical_bytes. */
 int dotr_model_begin(dotr_model_reader_t *reader, const char *path, uint32_t package_bytes,
                      const dotr_model_extent_t *extent, void *destination, size_t capacity,
                      dotr_model_verify_t verify, uint32_t *generation);

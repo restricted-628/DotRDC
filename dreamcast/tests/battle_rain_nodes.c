@@ -41,7 +41,7 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,pvr_list_t list,int fmt,int w,int h,pvr_
     memset(c,0,sizeof(*c));
 }
 extern int dotr_play_c022(void *,int),dotr_play_c026(void *,int),dotr_play_c027(void *,int);
-int func_001A22C0(float v) { return (int)v; }
+int dotr_f2i_sat(float v) { return (int)v; }
 float Ex3d_GetLookVector(void *p) { memset(p,0,16);return 0; }
 int SzView_GetCP(int view) { static float cp[4];CHECK(view==0);return (int)cp; }
 int SzDuel_GetTurnOwner(void) { return 0; }
@@ -63,7 +63,7 @@ int SzEffect_GetModelRotC2(int id,int v) { CHECK(id==0);memset((void *)v,0,16);r
 int SzEffect_SetModelRotC2(int id,int v) { CHECK(id==0 && v);return 0; }
 extern int dotr_play_c030(void *,int),dotr_play_c031(void *,int),dotr_play_c051(void *,int);
 extern int dotr_play_c006(void *,int),dotr_play_c015(void *,int);
-float func_001A6C60(float x) { return __builtin_sqrtf(x); }
+float dotr_sqrtf(float x) { return __builtin_sqrtf(x); }
 void SzEffect_GetPos(int index,void *p) { CHECK(!index);memset(p,0,16); }
 int SzEffect_GetCardRot2(int unit,void *p) { (void)unit;memset(p,0,16);return 0; }
 int SzEffect_SetCardRot2(int unit,int p) { CHECK(!unit && p);return 0; }

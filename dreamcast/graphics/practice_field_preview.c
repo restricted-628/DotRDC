@@ -20,18 +20,13 @@ typedef struct {
 static void remap_preview(const dotr_field_packet_buffer_t *span) {
     /* The source blits the entire 640×448 scene to this sprite. Keep the
      * same projection, clipping, depth and fog before the viewport remap. */
-    _Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "uniform TA records");
-    for(size_t at = 0; at < span->bytes; at += sizeof(pvr_vertex_t)) {
-        uint8_t *packet = (uint8_t *)span->packets + at;
-        uint32_t command;
-        memcpy(&command, packet, sizeof(command));
+    dotr_field_packet_t *packets = span->packets;
+    for(size_t i = 0; i < span->bytes / sizeof(*packets); ++i) {
+        const uint32_t command = packets[i].command;
         if(command != PVR_CMD_VERTEX && command != PVR_CMD_VERTEX_EOL)
             continue;
-        pvr_vertex_t vertex;
-        memcpy(&vertex, packet, sizeof(vertex));
-        vertex.x *= PREVIEW_WIDTH / 640.0f;
-        vertex.y *= PREVIEW_HEIGHT / 448.0f;
-        memcpy(packet, &vertex, sizeof(vertex));
+        packets[i].vertex.x *= PREVIEW_WIDTH / 640.0f;
+        packets[i].vertex.y *= PREVIEW_HEIGHT / 448.0f;
     }
 }
 
@@ -264,25 +259,25 @@ enum { PANEL_QUAD = sizeof(pvr_poly_hdr_t) + 4 * sizeof(pvr_vertex_t) };
 static bool fits_panel(const dotr_practice_preview_capture_t *c, const uint8_t fog[4]) {
     if(!c->bytes || c->cutout_bytes || 338.5f + c->slide + PREVIEW_HEIGHT > 448)
         return false;
-    bool have_header = false, open = false, vertex_fog = false;
-    for(size_t i = 0; i < c->bytes; i += sizeof(pvr_vertex_t)) {
-        const uint8_t *p = (const uint8_t *)c->packets + i;
-        pvr_vertex_t v;
-        memcpy(&v, p, sizeof(v));
-        if(v.flags == PVR_CMD_VERTEX || v.flags == PVR_CMD_VERTEX_EOL) {
-            if(!have_header || !(v.x >= 0 && v.x <= PREVIEW_WIDTH &&
-               v.y >= 0 && v.y <= PREVIEW_HEIGHT && v.z > 0 && v.z < 0.5f))
+    const bool different_fog = memcmp(c->fog_rgba, fog, 3) != 0;
+    const dotr_field_packet_t *packets = c->packets;
+    bool have_header = false, open = false, check_fog = false;
+    for(size_t i = 0; i < c->bytes / sizeof(*packets); ++i) {
+        const uint32_t command = packets[i].command;
+        if(command == PVR_CMD_VERTEX || command == PVR_CMD_VERTEX_EOL) {
+            const pvr_vertex_t *v = &packets[i].vertex;
+            if(!have_header || !(v->x >= 0 && v->x <= PREVIEW_WIDTH &&
+               v->y >= 0 && v->y <= PREVIEW_HEIGHT && v->z > 0 && v->z < 0.5f))
                 return false;
-            if(vertex_fog && (v.oargb >> 24) && memcmp(c->fog_rgba, fog, 3))
+            if(check_fog && (v->oargb >> 24))
                 return false;
-            open = v.flags != PVR_CMD_VERTEX_EOL;
+            open = command != PVR_CMD_VERTEX_EOL;
         } else {
-            pvr_poly_hdr_t h;
-            memcpy(&h, p, sizeof(h));
-            if(open || h.m0.hdr_type != PVR_HDR_POLY || h.m0.list_type != PVR_LIST_OP_POLY ||
-               (h.m2.fog_type != PVR_FOG_DISABLE && h.m2.fog_type != PVR_FOG_VERTEX))
+            const pvr_poly_hdr_t *h = &packets[i].header;
+            if(open || h->m0.hdr_type != PVR_HDR_POLY || h->m0.list_type != PVR_LIST_OP_POLY ||
+               (h->m2.fog_type != PVR_FOG_DISABLE && h->m2.fog_type != PVR_FOG_VERTEX))
                 return false;
-            vertex_fog = h.m2.fog_type == PVR_FOG_VERTEX;
+            check_fog = different_fog && h->m2.fog_type == PVR_FOG_VERTEX;
             have_header = true;
             open = true;
         }
@@ -309,33 +304,33 @@ static void write_panel(uint8_t *dst, const dotr_practice_preview_capture_t *c,
         memcpy(dst, &v, sizeof(v));
         dst += sizeof(v);
     }
-    for(size_t i = 0; i < c->bytes; i += sizeof(pvr_vertex_t)) {
-        const uint8_t *p = (const uint8_t *)c->packets + i;
-        pvr_vertex_t v;
-        memcpy(&v, p, sizeof(v));
-        if(v.flags == PVR_CMD_VERTEX || v.flags == PVR_CMD_VERTEX_EOL) {
-            v.x += x;
-            v.y += y;
-            memcpy(dst + i, &v, sizeof(v));
+    dotr_field_packet_t *out = (void *)dst;
+    dotr_packet_move(out, c->packets, c->bytes);
+    for(size_t i = 0; i < c->bytes / sizeof(*out); ++i) {
+        if(out[i].command == PVR_CMD_VERTEX || out[i].command == PVR_CMD_VERTEX_EOL) {
+            out[i].vertex.x += x;
+            out[i].vertex.y += y;
         } else {
-            memcpy(&h, p, sizeof(h));
-            h.m0.list_type = PVR_LIST_TR_POLY;
-            h.m1.depth_cmp = PVR_DEPTHCMP_GEQUAL;
-            h.m1.depth_write_dis = false;
-            h.m2.blend_src = PVR_BLEND_ONE;
-            h.m2.blend_dst = PVR_BLEND_ZERO;
-            memcpy(dst + i, &h, sizeof(h));
+            pvr_poly_hdr_t *header = &out[i].header;
+            header->m0.list_type = PVR_LIST_TR_POLY;
+#ifdef DOTR_BOARD_SHADOWS
+            header->cmd &= ~PVR_TA_CMD_MODIFIER;
+#endif
+            header->m1.depth_cmp = PVR_DEPTHCMP_GEQUAL;
+            header->m1.depth_write_dis = false;
+            header->m2.blend_src = PVR_BLEND_ONE;
+            header->m2.blend_dst = PVR_BLEND_ZERO;
         }
     }
 }
 
-int dotr_practice_preview_insert(dotr_practice_preview_t *preview,
+int dotr_practice_preview_finish(dotr_practice_preview_t *preview,
                                  const dotr_practice_preview_capture_t *c,
                                  const uint8_t fog[4], const pvr_poly_hdr_t *solid,
                                  const pvr_render_ticket_t *preceding,
-                                 dotr_field_packet_buffer_t *ui, size_t at) {
-    if(!preview || !c || !fog || !solid || !ui || !ui->packets || at > ui->bytes ||
-       ui->bytes > ui->capacity || (at & 31u) || !span_valid(ui->packets, ui->bytes) ||
+                                 dotr_field_packet_buffer_t *ui) {
+    if(!preview || !c || !fog || !solid || !ui || !ui->packets ||
+       ui->bytes > ui->capacity || !span_valid(ui->packets, ui->bytes) ||
        !span_valid(c->packets, c->bytes) || !span_valid(c->cutout, c->cutout_bytes))
         return -EINVAL;
     if(!c->bytes && !c->cutout_bytes)
@@ -345,28 +340,17 @@ int dotr_practice_preview_insert(dotr_practice_preview_t *preview,
     const size_t space = ui->capacity - ui->bytes;
     if(space < PANEL_QUAD)
         return -ENOSPC;
-    uint8_t *p = (uint8_t *)ui->packets + at;
     if(preview->state == PREVIEW_CAPTURED && c->bytes <= space - PANEL_QUAD && fits_panel(c, fog)) {
-        const size_t bytes = PANEL_QUAD + c->bytes;
-        dotr_packet_move(p + bytes, p, ui->bytes - at);
-        write_panel(p, c, solid);
-        ui->bytes += bytes;
+        write_panel((uint8_t *)ui->packets + ui->bytes, c, solid);
+        ui->bytes += PANEL_QUAD + c->bytes;
         return 0;
     }
     /* The RTT may be pending. Leave all recorded layers untouched until
-     * its ticket completes, then insert the original composite. */
+     * its ticket completes, then append the original composite. */
     int status = dotr_practice_preview_render(preview, c, preceding);
     if(status < 0)
         return status;
-    _Alignas(32) uint8_t sprite[PANEL_QUAD];
-    size_t bytes = 0;
-    status = dotr_practice_preview_append(preview, c, sprite, sizeof(sprite), &bytes);
-    if(status < 0)
-        return status;
-    dotr_packet_move(p + bytes, p, ui->bytes - at);
-    memcpy(p, sprite, bytes);
-    ui->bytes += bytes;
-    return 0;
+    return dotr_practice_preview_append(preview, c, ui->packets, ui->capacity, &ui->bytes);
 }
 
 int dotr_practice_preview_retire(dotr_practice_preview_t *preview, bool close) {

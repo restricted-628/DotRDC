@@ -158,6 +158,7 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
     }
     if(p->physical_id==365) CHECK(pt==26 && corners==138);
     if(p->physical_id==612) CHECK(corners==406);
+    const dotr_field_counts_t full={draw->opaque_packets,draw->cutout_packets,draw->blend_packets};
     dotr_field_packet_buffer_t op={opaque,768*1024,0}, cut={punch,sizeof(punch),0};
     dotr_field_packet_buffer_t tr={opaque+op.capacity,112*1024,0};
     if(draw->has_cutout || draw->blend_packets || view.sheet) {
@@ -196,8 +197,8 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
             tr.packets=opaque+op.capacity;
             tr.capacity=112*1024;
         }
-        rc=dotr_retained_field_emit_mixed(&draw->mesh,vertices,visible,draw->materials,
-            16,&mixed,&op,&cut,&tr);
+        rc=dotr_retained_field_emit_actor(&draw->mesh,vertices,visible,draw->materials,
+            16,&mixed,&op,&cut,&tr,NULL,&full);
         CHECK(tr.packets==opaque+op.capacity && op.capacity+tr.capacity==sizeof(opaque));
         CHECK(op.bytes<=op.capacity && tr.bytes<=tr.capacity);
         CHECK(tr.bytes==32u*draw->blend_packets);
@@ -323,12 +324,12 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
             pair.borrow_opaque=false;
             op.bytes=op.capacity-first_op;
             CHECK(dotr_retained_field_emit_actor(&draw->mesh,vertices,visible,draw->materials,
-                16,&pair,&op,&cut,&tr,&field)==-ENOSPC);
+                16,&pair,&op,&cut,&tr,&field,&full)==-ENOSPC);
             CHECK(op.capacity==656*k && tr.packets==opaque+656*k && cut.bytes==32);
             op.bytes=0;
             for(unsigned i=1;i<=2;++i) {
                 CHECK(!dotr_retained_field_emit_actor(&draw->mesh,vertices,visible,draw->materials,
-                    16,&pair,&op,&cut,&tr,&field));
+                    16,&pair,&op,&cut,&tr,&field,&full));
                 CHECK(op.bytes==i*first_op && cut.bytes==32+i*first_cut && cut.capacity==cut.bytes);
                 CHECK(tr.packets==opaque+op.capacity && field.packets==opaque+op.capacity+tr.capacity);
                 CHECK(cut.packets==(uint8_t *)field.packets+field.capacity &&
@@ -364,14 +365,21 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
                     if(((phase&1) && id==p->animation->surface) || ((phase&2) && id==cycle->second))
                         expected=draw->materials[j];
                 } else if(p->physical_id==8) {
-                    if(j<174) dv=(phase%3)*85/256.0f;
-                    else if(j<371) dv=(phase%3)*41/128.0f;
-                    else if(j>=390 && j<830) {
+                    /* check_compact_monsters verifies the remapped spans
+                     * against the original tables. Check the authored UV
+                     * math here, independent of the runtime phase code. */
+                    CHECK(cycle->count==3);
+                    if(j<cycle->spans[0].end) dv=(phase%3)*85/256.0f;
+                    else if(j<cycle->spans[1].end) dv=(phase%3)*41/128.0f;
+                    else if(j>=cycle->spans[2].first && j<cycle->spans[2].end) {
                         du=(phase%2)*0.5f;
                         dv=(phase/2)*85/256.0f;
                     }
-                } else if(j>=969 && j<1164)
-                    dv=j<1147 ? phase*42/128.0f : phase*85/256.0f;
+                } else {
+                    CHECK(p->physical_id==548 && cycle->count==4);
+                    if(j>=cycle->spans[0].first && j<cycle->spans[3].end)
+                        dv=j<cycle->spans[2].end ? phase*42/128.0f : phase*85/256.0f;
+                }
                 /* The fully alternate table has a separate header pool.
                  * Even unchanged materials have different addresses. */
                 CHECK(!memcmp(d->materials[j],expected,sizeof(*expected)));

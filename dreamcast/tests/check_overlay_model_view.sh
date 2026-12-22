@@ -9,7 +9,7 @@ python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcas
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding \
     -ffunction-sections -fdata-sections -fno-strict-aliasing \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
-units="src/game/szview.c src/render/ex3d.c src/sdk/lgcc.c"
+units="src/game/szview.c src/render/ex3d.c src/sdk/dreamcast/numeric.c"
 case "$scope" in
     entry) flags=-DDOTR_OBSERVE_MATRIX; count=97; roll= ;;
     geometry) flags=; count=665; roll="_Ex3d_GetLookMatrixWithRoll _Ex3d_GetSampleZ _LkVec2Mat _SIN_COS_INRAD"; units="$units src/render/rhgeom.c src/render/rhmath.c src/effect_lib/lk.c src/effect_lib/objlib.c" ;;

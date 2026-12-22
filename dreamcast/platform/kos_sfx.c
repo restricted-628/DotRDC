@@ -156,6 +156,9 @@ int dotr_sfx_device_clear(void) {
         return 0;
     }
 #endif
+#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+    for(unsigned side=0;side<2;side++) long_source_drop_waves(side);
+#endif
     for(unsigned i=0;i<4;i++) discard(&slots[i]);
     return 1;
 }
@@ -281,6 +284,16 @@ int dotr_sfx_device_begin(unsigned slot,int group,unsigned member) {
 
 enum { BANK_CHUNK=32768 };
 
+/* Pooled waves occupy complete GD sectors. Read the padded tail into
+ * owned scratch, but charge and submit only the 32-byte AICA span. */
+static unsigned disc_span(unsigned bytes) {
+    return transfer.read.pool_index ? (bytes+DOTR_SFX_SECTOR-1)&~(DOTR_SFX_SECTOR-1u) : bytes;
+}
+
+static unsigned scratch_bytes(void) {
+    return transfer.bytes<BANK_CHUNK ? disc_span(transfer.bytes) : BANK_CHUNK;
+}
+
 int dotr_sfx_device_begin_boot(void) {
     if(transfer.active) return 0;
     for(unsigned i=0;i<4;i++) if(slots[i].base) return 0;
@@ -354,7 +367,7 @@ static int read_software(void) {
     while(transfer.sample<transfer.read.bank.samples) {
         unsigned i=transfer.sample;
         if(transfer.software[i]) {
-            unsigned n=transfer.spans[i].bytes;
+            unsigned n=disc_span(transfer.spans[i].bytes);
             if(!transfer.io) {
                 uint8_t *p=aligned_alloc(32,n);
                 if(!p) return -1;
@@ -414,7 +427,7 @@ static int reserve_bank(void) {
             }
         }
         if(!b->base) return 0;
-        transfer.scratch=aligned_alloc(32,transfer.bytes<BANK_CHUNK ? transfer.bytes : BANK_CHUNK);
+        transfer.scratch=aligned_alloc(32,scratch_bytes());
         if(!transfer.scratch) return 0;
     }
     for(unsigned i=0;i<b->count;i++) {
@@ -432,9 +445,9 @@ static int reserve_bank(void) {
     transfer.phase=BANK_WAVES;
 #ifdef DOTR_DC_AUDIO_PHASE_TRACE
     unsigned staging=(transfer.read.directory_bytes+31)&~31u;
-    if(transfer.scratch) staging+=transfer.bytes<BANK_CHUNK ? transfer.bytes : BANK_CHUNK;
+    if(transfer.scratch) staging+=scratch_bytes();
     for(unsigned i=0;i<bank->samples;i++)
-        if(transfer.waves[i]) staging+=transfer.spans[i].bytes;
+        if(transfer.waves[i]) staging+=disc_span(transfer.spans[i].bytes);
     dotr_audio_phase_sample(DOTR_AUDIO_BANK_DMA,transfer.slot,staging);
 #endif
     return 1;
@@ -471,10 +484,10 @@ static int pump_waves(void) {
         }
         if(!n || n>transfer.bytes-transfer.completed) return -1;
         transfer.chunk=n;
-        transfer.io=dotr_disc_submit(transfer.read.fd,first,transfer.scratch,n);
+        transfer.io=dotr_disc_submit(transfer.read.fd,first,transfer.scratch,disc_span(n));
         if(!transfer.io) return -1;
     }
-    int done=dotr_disc_retire(transfer.io,transfer.chunk);
+    int done=dotr_disc_retire(transfer.io,disc_span(transfer.chunk));
     if(!done) return 0;
     transfer.io=NULL;
     if(done<0 || spu_memload_async(transfer.bank.base+transfer.completed,transfer.scratch,
@@ -546,7 +559,8 @@ int dotr_sfx_device_poll(void) {
         uint32_t pcm_base=side<LONG_SOURCE_SYSTEM_SIDE ?
             transfer.bank.base+MONSTER_ARENA_BYTES-transfer.source_plan.ring_bytes : 0;
 #endif
-        if(long_source_install(side,&transfer.source_plan,&transfer.bank.source_generation))
+        if(long_source_install(side,&transfer.source_plan,&transfer.bank.source_generation,
+                               transfer.waves,transfer.read.bank.samples))
             ok=0;
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
         else if(stage_pool_configure(side,&transfer.source_plan,transfer.bank.source_generation,
@@ -579,7 +593,13 @@ int dotr_sfx_device_poll(void) {
         discard(&slots[transfer.slot]);
         transfer.bank.published=1;
         slots[transfer.slot]=transfer.bank;
-    } else discard(&transfer.bank);
+    } else {
+#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+        if(transfer.slot>=2 && transfer.bank.source_generation && !long_source_freeze(side))
+            long_source_drop_waves(side);
+#endif
+        discard(&transfer.bank);
+    }
     free(transfer.scratch);
     for(unsigned i=0;i<transfer.read.bank.samples;i++) free((void *)transfer.waves[i]);
     dotr_sfx_meta_close(&transfer.read);

@@ -37,6 +37,10 @@ typedef struct {
 
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
+#ifdef DOTR_DATA_AFS
+_Static_assert(COUNT(practice_stage_order) == PRACTICE_STAGE_MEMBER_COUNT, "stage read order");
+#endif
+
 #ifdef DOTR_AFS_DUEL_LEADERS
 #include "duel_leaders.inc"
 enum { LEADER_CLASSES = 21 };
@@ -66,7 +70,7 @@ typedef struct dotr_practice_asset_state {
     dotr_model_verify_t verify;
     void *staging;
     uint32_t medium, read_generation, leases[FRAME_LEASES];
-    unsigned member, member_limit, model_limit, phase;
+    unsigned cursor, member_limit, model_limit, phase;
     uint8_t leaders[2];
     int failure;
     bool reader_leased, cancel_requested, with_leaders;
@@ -136,8 +140,8 @@ int dotr_practice_assets_begin_selected(dotr_practice_assets_t *owner, uint32_t 
     return begin_assets(owner, medium, verify, model_numbers);
 }
 
-static int read_surface(practice_state_t *state, const practice_member_plan_t *plan) {
-    practice_member_t *asset = &state->members[state->member];
+static int read_surface(practice_state_t *state, unsigned member, const practice_member_plan_t *plan) {
+    practice_member_t *asset = &state->members[member];
     pvr_txr_surface_t *surface = &asset->surface;
     if(!surface->vram) {
         int status;
@@ -168,19 +172,16 @@ static int read_surface(practice_state_t *state, const practice_member_plan_t *p
 #ifdef DOTR_AFS_DUEL_LEADERS
     /* The two leader images are private to slots 5 and 6. The generator
      * verified the same layout, mesh and bounds for every class. */
-    if(state->member >= PRACTICE_STAGE_MEMBER_COUNT) {
+    if(member >= PRACTICE_STAGE_MEMBER_COUNT) {
         for(unsigned side = 0; side < 2; ++side) {
             const practice_model_plan_t *leader = &practice_models[PRACTICE_STAGE_MODEL_COUNT + side];
-            if(state->member == leader->surfaces[0].member)
+            if(member == leader->surfaces[0].member)
                 extent = &duel_leader_images[side * LEADER_CLASSES + state->leaders[side] - 100u * side];
         }
     }
 #endif
-    const int status = dotr_ready_texture_step(&state->direct, "/cd/DATA/MODEL.AFS",
+    return dotr_ready_texture_step(&state->direct, "/cd/DATA/MODEL.AFS",
         practice_package_bytes, extent, surface, 0);
-    if(status == 0)
-        ++state->member;
-    return status;
 }
 
 static int load_cache(practice_member_t *asset, const void *data, size_t bytes) {
@@ -204,18 +205,42 @@ static int release_reader(practice_state_t *state) {
     return result;
 }
 
+static unsigned member_at(unsigned cursor) {
+#ifdef DOTR_DATA_AFS
+    if(cursor < PRACTICE_STAGE_MEMBER_COUNT)
+        return practice_stage_order[cursor];
+#endif
+    return cursor;
+}
+
 static int load_member(practice_state_t *state) {
-    const practice_member_plan_t *plan = &practice_members[state->member];
+    unsigned member = member_at(state->cursor);
+    const practice_member_plan_t *plan = &practice_members[member];
     if(plan->kind == PRACTICE_SURFACE)
-        return read_surface(state, plan);
+        return read_surface(state, member, plan);
     if(!state->read_generation) {
-        state->staging = allocate_input(plan->extent.logical_bytes);
+        /* The wire cache is discarded after conversion. Only CPU members
+         * survive the transfer and need tightly sized allocations. */
+        size_t capacity = plan->kind == PRACTICE_CACHE ? plan->extent.stored_bytes
+                                                       : plan->extent.logical_bytes;
+        state->staging = allocate_input(capacity);
         if(!state->staging)
             return -ENOMEM;
         const int result = dotr_model_begin(&state->reader, "DATA/MODEL.AFS", practice_package_bytes,
-            &plan->extent, state->staging, plan->extent.logical_bytes, state->verify, &state->read_generation);
+            &plan->extent, state->staging, capacity, state->verify, &state->read_generation);
         if(result < 0)
             return result == -EAGAIN ? -EIO : result;
+    }
+    /* The last CPU ticket has retired. Start the very next texture in its
+     * final allocation while we verify these bytes. The next cursor owns
+     * polling and publication; close drains the writer even on hash failure. */
+    if(!state->direct.request && state->reader.committed == plan->extent.logical_bytes &&
+       state->cursor + 1 < state->member_limit) {
+        unsigned next = member_at(state->cursor + 1);
+        if(practice_members[next].kind == PRACTICE_SURFACE) {
+            int rc = read_surface(state, next, &practice_members[next]);
+            if(rc < 0 && rc != -EAGAIN) return rc;
+        }
     }
     const int status = dotr_model_poll(&state->reader, state->read_generation);
     if(status < 0)
@@ -227,7 +252,7 @@ static int load_member(practice_state_t *state) {
     if(result < 0)
         return result == -EAGAIN ? -EIO : result;
     state->reader_leased = true;
-    practice_member_t *asset = &state->members[state->member];
+    practice_member_t *asset = &state->members[member];
     if(plan->kind == PRACTICE_CACHE)
         result = load_cache(asset, data, bytes);
 
@@ -241,7 +266,6 @@ static int load_member(practice_state_t *state) {
     else
         free(state->staging);
     state->staging = NULL;
-    ++state->member;
     return 0;
 }
 
@@ -366,7 +390,8 @@ int dotr_practice_assets_poll(dotr_practice_assets_t *owner, uint32_t medium) {
     const int result = load_member(state);
     if(result < 0)
         return result == -EAGAIN ? result : fail(state, result);
-    if(state->member < state->member_limit)
+    ++state->cursor;
+    if(state->cursor < state->member_limit)
         return -EAGAIN;
     const int binding = bind_models(state);
     if(binding < 0)

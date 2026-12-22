@@ -2,6 +2,7 @@
  * transport, slot cleanup, mesh bind and practice owner are controlled. */
 #include "common.h"
 #include "dreamcast/file_disc.h"
+#include "dreamcast/model_frame.h"
 #include "dreamcast/practice_actor_game_bridge.h"
 #include "dreamcast/practice_model_groups.h"
 #include <errno.h>
@@ -27,13 +28,27 @@ void SzMem_Free(s32 p) { (void)p; CHECK(0); }
 int dotr_practice_mode_active(void) { return practice; }
 static bool campaign;
 bool dotr_campaign_leader_active(void) { return campaign; }
-bool dotr_practice_actor_game_owns(int slot) { CHECK(slot==30 || (campaign && slot==31)); return owned; }
+static int ordinary=-1;
+bool dotr_practice_actor_game_owns(int slot) {
+    CHECK(slot==30 || (campaign && slot==31) || slot==ordinary);
+    return owned;
+}
 static int actor_status=-EAGAIN;
 int dotr_practice_actor_game_status(int slot) { CHECK(slot==30 || slot==22); return actor_status; }
 int dotr_practice_actor_game_claim(int slot,int kind,int xax,int physical) {
-    ++claims; CHECK((slot==30 || (campaign && slot==31)) && kind==5 && xax==737 && physical==671); return claim;
+    ++claims;
+    if (ordinary>=0)
+        CHECK(slot==ordinary && kind==4 && xax==156 && physical==AlternateCardIds[156]);
+    else
+        CHECK((slot==30 || (campaign && slot==31)) && kind==5 && xax==737 && physical==671);
+    return claim;
 }
-s32 test_free_model(s32 slot) { CHECK(slot==30); return 1; }
+s32 test_free_model(s32 slot) {
+    if (ordinary<0) { CHECK(slot==30); return 1; }
+    CHECK(slot==ordinary && owned);
+    owned=0;
+    return 1;
+}
 void test_no_bind(void) { CHECK(0); }
 
 static void expect(const char *path,int off,int bytes) {
@@ -124,5 +139,23 @@ int main(void) {
     expect(loose[7],0,-1); CHECK(!SzModel_Load(30,7,7,0) && requests==1 && !(storage[0x20c]&8));
     expect(pck[7],0,-1); CHECK(!SzModel_Load(30,7,7,1) && requests==1 && !(storage[0x20c]&8));
     expect(NULL,0,0); CHECK(!SzModel_Load(30,9,1,1) && !requests);
+    /* Non-leader additions (including C059) book a free slot, then the
+     * main loop consumes its pending flag. A refused Compact claim must
+     * neither retry every frame nor enqueue a legacy pack. */
+    practice=1; refuse=0;
+    modelSlots[30]=modelSlots[31]=NULL;
+    for (ordinary=20;ordinary<30;++ordinary) {
+        modelSlots[ordinary]=(void *)storage;
+        storage[0x1f3]=4;
+        for (int rejected=0;rejected<2;++rejected) {
+            owned=1; claims=0; claim=rejected ? -ENOENT : 0;
+            CHECK(SzModel_Preset(ordinary,-1,156) && !owned);
+            CHECK(dotr_szmodel_next_pending(20)==ordinary);
+            CHECK(SzModel_Load(ordinary,-1,-1,1)==!rejected);
+            CHECK(claims==1 && !requests && !(storage[0x20c]&8));
+            CHECK(dotr_szmodel_next_pending(20)==-1);
+        }
+        modelSlots[ordinary]=NULL;
+    }
     routes_result(); return !!failures;
 }

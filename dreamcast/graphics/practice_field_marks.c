@@ -2,15 +2,9 @@
 #include "field_marks.h"
 #include "practice_projection.h"
 
-#include <dc/pvr_geometry.h>
+#include "board_quad.h"
 #include <errno.h>
 #include <string.h>
-
-enum {
-    MARK_CLIPPED_FAN = 2 * PVR_FRUSTUM_CLIP_MAX_VERTICES,
-    MARK_EXPANDED_BORDER = 3 * 4 * PVR_GEOMETRY_LINE_VERTICES,
-};
-_Static_assert(MARK_EXPANDED_BORDER >= MARK_CLIPPED_FAN, "mark geometry workspace");
 
 void dotr_practice_mark_materials(dotr_practice_mark_materials_t *out) {
     pvr_poly_cxt_t context;
@@ -39,42 +33,25 @@ static void square(pvr_vertex_t corners[4], const float position[3], float size)
     corners[3] = (pvr_vertex_t){.flags = PVR_CMD_VERTEX, .x = x - size, .y = y, .z = z + size};
 }
 
-static int project_mark(pvr_vertex_t *out, const dotr_duel_mark_t *mark,
+static int project_mark(pvr_vertex_t *out, size_t room, const dotr_duel_mark_t *mark,
                         const pvr_frustum_t *frustum) {
     _Alignas(32) pvr_vertex_t corners[4];
-    size_t count = 0;
     if(mark->kind == DOTR_DUEL_MARK_HIGHLIGHT) {
         square(corners, mark->position, 24.0f);
-        for(unsigned tri = 0; tri < 2; ++tri) {
-            _Alignas(32) const pvr_vertex_t input[3] = {corners[0], corners[tri + 1], corners[tri + 2]};
-            pvr_frustum_clip_result_t result;
-            if(pvr_frustum_clip_triangle(out + count, MARK_CLIPPED_FAN - count, input,
-                                         frustum, 0, &result) < 0)
-                return -errno;
-            count += result.output_vertices;
-        }
-        return (int)count;
+        return dotr_board_fill(out, room, corners, frustum, 0);
     }
     if(mark->kind != DOTR_DUEL_MARK_BORDER)
         return -EINVAL;
+    int count = 0;
     float size = 24.0f;
     for(unsigned inset = 0; inset < 3; ++inset, size -= 0.2f) {
         square(corners, mark->position, size);
-        for(unsigned edge = 0; edge < 4; ++edge) {
-            _Alignas(32) const pvr_vertex_t input[2] = {corners[edge], corners[(edge + 1) & 3u]};
-            _Alignas(32) pvr_vertex_t endpoints[2];
-            pvr_frustum_segment_result_t clip;
-            if(pvr_frustum_clip_segment(endpoints, input, frustum, 0, &clip) < 0)
-                return -errno;
-            if(!clip.visible)
-                continue;
-            pvr_geometry_result_t result;
-            if(pvr_geometry_expand_line(out + count, endpoints, 1.0f, &result) < 0)
-                return -errno;
-            count += result.produced_vertices;
-        }
+        const int n = dotr_board_outline(out + count, room - count, corners, frustum);
+        if(n < 0)
+            return n;
+        count += n;
     }
-    return (int)count;
+    return count;
 }
 
 static uint32_t rgb(const uint8_t rgba[4], unsigned gain) {
@@ -112,7 +89,6 @@ int dotr_practice_append_field_marks(const dotr_practice_mark_materials_t *mater
     uint8_t *dst = (uint8_t *)packets + *written;
     size_t free_bytes = capacity - *written;
     const pvr_poly_hdr_t *last_header = NULL;
-    _Alignas(32) pvr_vertex_t vertices[MARK_EXPANDED_BORDER];
     for(int i = 0; i < found; ++i) {
         const dotr_duel_mark_t *mark = &marks[i];
         const unsigned alpha = mark->rgba[3];
@@ -120,13 +96,6 @@ int dotr_practice_append_field_marks(const dotr_practice_mark_materials_t *mater
         const bool opaque = alpha == 255u;
         if(!opaque && (mode > 3u || (mode == 0 && alpha > 128u)))
             return -ENOTSUP;
-
-        const int count = project_mark(vertices, mark, &frustum);
-        if(count <= 0) {
-            if(count < 0)
-                return count;
-            continue;
-        }
 
         const pvr_poly_hdr_t *headers[3];
         uint32_t colors[3];
@@ -153,6 +122,14 @@ int dotr_practice_append_field_marks(const dotr_practice_mark_materials_t *mater
             }
         }
 
+        const size_t prefix = headers[0] == last_header ? 0 : sizeof(*headers[0]);
+        size_t room;
+        pvr_vertex_t *vertices = dotr_board_reserve(dst, free_bytes, prefix, &room);
+        const int count = project_mark(vertices, room, mark, &frustum);
+        if(count < 0)
+            return count;
+        if(!count)
+            continue;
         const size_t vertex_bytes = count * sizeof(*vertices);
         for(unsigned layer = 0; layer < layers; ++layer) {
             const pvr_poly_hdr_t *header = headers[layer];
@@ -164,9 +141,12 @@ int dotr_practice_append_field_marks(const dotr_practice_mark_materials_t *mater
                 dst += header_bytes;
                 last_header = header;
             }
-            for(int vertex = 0; vertex < count; ++vertex)
-                vertices[vertex].argb = colors[layer];
-            memcpy(dst, vertices, vertex_bytes);
+            if(layer)
+                memcpy(dst, vertices, vertex_bytes);
+            pvr_vertex_t *output = (void *)dst;
+            if(!layer || colors[layer] != colors[0])
+                for(int vertex = 0; vertex < count; ++vertex)
+                    output[vertex].argb = colors[layer];
             dst += vertex_bytes;
             free_bytes -= header_bytes + vertex_bytes;
         }

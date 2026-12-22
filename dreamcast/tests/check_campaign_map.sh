@@ -11,7 +11,7 @@ python3 -B dreamcast/resident_data.py "$elf" "$out/resident.S"
 set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -ffunction-sections -fdata-sections
 for mode in native legacy; do
-    if [ "$mode" = legacy ]; then set -- "$@" -DDOTR_DC_LEGACY_SCREEN_TEST; fi
+    if [ "$mode" = legacy ]; then set -- "$@" -DDOTR_TEST_MAP_REFERENCE; fi
     "$cc" "$@" -c src/campaign/taku_camp.c -o "$out/$mode.o"
     "$cc" "$@" -DDOTR_MAP_LEADER_TEST -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
         dreamcast/tests/campaign_map.c "$out/$mode.o" "$out/resident.o" -lc -lgcc -o "$out/$mode.elf"

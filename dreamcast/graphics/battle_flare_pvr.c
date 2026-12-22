@@ -55,7 +55,7 @@ static uint32_t color(const dotr_flare_fan_t *fan, float weight) {
 
 static corner_t corner(dotr_flare_point_t p, const dotr_practice_tint_t *image) {
     return (corner_t){p.x * 0x1p-4f, p.y * 0x1p-4f + 16,
-                      {p.u * 0x1p-4f - image->x, p.v * 0x1p-4f + 16 - image->y}, 0};
+                      {p.u * 0x1p-4f - (int)image->x, p.v * 0x1p-4f + 16 - (int)image->y}, 0};
 }
 
 static int wedge(const dotr_flare_fan_t *fan, corner_t a, corner_t b, corner_t center,
@@ -66,9 +66,9 @@ static int wedge(const dotr_flare_fan_t *fan, corner_t a, corner_t b, corner_t c
         return 0;
     corner_t p[7] = {a,b,center}, q[7];
     unsigned n = clip(p, 3, q, 0, 0, 1);
-    if(n >= 3) n = clip(q, n, p, 0, image->width, -1);
+    if(n >= 3) n = clip(q, n, p, 0, (int)image->width, -1);
     if(n >= 3) n = clip(p, n, q, 1, 0, 1);
-    if(n >= 3) n = clip(q, n, p, 1, image->height, -1);
+    if(n >= 3) n = clip(q, n, p, 1, (int)image->height, -1);
     if(n < 3)
         return 0;
     if(n * sizeof(pvr_vertex_t) > out->capacity - out->bytes)
@@ -79,7 +79,7 @@ static int wedge(const dotr_flare_fan_t *fan, corner_t a, corner_t b, corner_t c
         const corner_t c = p[i == 0 ? 0 : i & 1 ? (i+1)/2 : n-i/2];
         dst[i] = (pvr_vertex_t){
             .flags = i+1 == n ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = c.x, .y = c.y, .z = fan->depth * 0x1p-24f,
+            .x = c.x, .y = c.y, .z = (int)fan->depth * 0x1p-24f,
             .u = c.uv[0] * u, .v = c.uv[1] * v, .argb = color(fan, c.weight),
         };
     }
@@ -118,7 +118,7 @@ static int append(const dotr_flare_capture_t *frame, bool deferred,
     if(sizeof(pvr_poly_hdr_t) > next.capacity - next.bytes)
         return -ENOSPC;
     next.bytes += sizeof(pvr_poly_hdr_t);
-    const float u = 1.0f / image->target.width, v = 1.0f / image->target.height;
+    const float u = 1.0f / (int)image->target.width, v = 1.0f / (int)image->target.height;
     for(size_t i = 0; i < frame->count; ++i) {
         /* The authored additive product is color * alpha. Scale both
          * endpoints by the same reciprocal factors before interpolation. */

@@ -68,14 +68,14 @@ set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out"
 "$cc" "$@" -Dmain=dotr_game_main -c src/core/main.c -o "$out/boot.o"
 "$cc" -ml -m4-single -std=gnu17 -O0 -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc \
-    -c src/sdk/lgcc.c -o "$out/lgcc.o"
+    -c src/sdk/dreamcast/numeric.c -o "$out/numeric.o"
 for src in "$out/resident.S" "$out/screen.S" "$out/ids.S" "$out/disc_map.c" src/battle/szbattle.c \
     src/battle/szeffect.c src/battle/szmodel.c src/game/szview.c src/render/rhgeom.c \
     src/render/rhmem.c src/render/rhmath.c src/render/rhtext.c src/system/szfile.c src/system/szmem.c \
     src/duel/szduel_state.c src/duel/szduel_ui.c src/sdk/dreamcast/game_runtime.c \
     src/sdk/dreamcast/file_strings.c "dreamcast/tests/$guest.c"; do
     extra=
-    if [ "$src" = src/battle/szmodel.c ]; then extra=-DDOTR_DC_LEGACY_SCREEN_TEST; fi
+    if [ "$src" = src/battle/szmodel.c ]; then extra=-DDOTR_TEST_MODEL_REFERENCE; fi
     "$cc" "$@" $extra -c "$src" -o "$out/$(basename "$src").o"
 done
 kos-cc -O2 -std=gnu17 -ffunction-sections -Iinclude -c dreamcast/platform/kos_disc.c -o "$out/kos_disc.o"

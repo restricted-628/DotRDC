@@ -7,8 +7,8 @@ import re
 import subprocess
 import sys
 
-from .shared_window_layout import WINDOW, emit, validate
-from . import practice_profile
+from .shared_window_layout import WINDOW, emit, resident_config, validate
+from . import overlay_sdk, practice_profile
 from . import render_sites
 
 
@@ -18,18 +18,36 @@ OPENING_DRAW_IMPORTS = {
 }
 C400_FTRV = "_dotr_c400_transform_quad"
 C400_DIRECT_XY = "_dotr_c400_pack_xy"
-LEGACY_DRAW_IMPORTS = {
-    "_ExSortPrim", "_ExSortPrim_Pipe", "_ExAssignTexture", "_ExAssignAlpha",
+# A shared helper can pull the packet writer into the resident without
+# exposing it in any fixed member's direct imports (the old B117 path).
+RETIRED_PACKET_ABI = render_sites.SUBMIT | render_sites.AUTO | {
+    "_RhBase_GetVifPacketArea", "_RhBase_SetVifPacketArea",
+    "_dotr_overlay_projection_work", "_dotr_effect_scratchpad",
+}
+LEGACY_DRAW_IMPORTS = render_sites.SUBMIT | {
+    "_ExAssignTexture", "_ExAssignAlpha",
     "_ExAssignClamp", "_ExGetAlphaVal", "_ExGetMyOT", "_ExSetAnchor",
     "_ExSortAnchor", "_ExSortDispBlur", "_ExAssignFrameBuffer", "_ExFlushTexture",
     "_ExFrameBuffer2Texture", "_ExFrameBuffer2Texture_Pipe", "_RhBase_GetUserGsAddress",
 }
 
 
+def check_native_symbols(names, *, resident=False):
+    """Check actual SH-ELF spellings after all generated aliases expand."""
+    stale = sorted(n for n in names if
+                   n in RETIRED_PACKET_ABI or
+                   re.match(r"^_(?:i?_?sce|SCE)[A-Z_]", n) or
+                   n == "__f_ulltof" or
+                   re.fullmatch(r"_func_001A[0-6][0-9A-F]{3}", n) or
+                   (not resident and n in {"_dotr_sinf", "_dotr_cosf"}))
+    if stale:
+        raise ValueError("non-native bindings; rebuild resident and members: " + ", ".join(stale))
+
+
 def render_contracts(rows):
     """Direct imports of fixed members, not runtime coverage or a transitive call graph."""
     families = {
-        "submit": {"_ExSortPrim", "_ExSortPrim_Pipe"},
+        "submit": render_sites.SUBMIT,
         "framebuffer": {"_ExAssignFrameBuffer", "_ExFrameBuffer2Texture",
                         "_ExFrameBuffer2Texture_Pipe", "_RhBase_GetUserGsAddress"},
         "ordering": {"_ExSortAnchor", "_ExSortDispBlur", "_ExGetMyOT", "_ExSetAnchor"},
@@ -70,8 +88,8 @@ def render_contracts(rows):
         "texture_registry": render_sites.SAMPLER,
         "packet_setup": render_sites.PACKET,
         "packet_projection": render_sites.AUTO,
-        "native_vu0_named_math": {"_sceVu0AddVector", "_sceVu0ApplyMatrix",
-                                  "_sceVu0ScaleVector", "_sceVu0SubVector", "_sceVu0TransMatrix"},
+        "native_vector_math": {"_dotr_vec4_add", "_dotr_mat4_apply",
+                                  "_dotr_vec4_scale", "_dotr_vec4_sub", "_dotr_mat4_translate_copy"},
     }
     counts = dict.fromkeys(families, 0)
     members = {}
@@ -108,9 +126,7 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     run = lambda cmd: subprocess.check_output(cmd, cwd=root, text=True)
     if run(["git", "-C", sdk, "rev-parse", "HEAD"]).strip() != report["kos_head"]:
         raise ValueError("shared window loader must use the resident's SDK pin")
-    sdk_overlay = sdk / "addons/libkosoverlay"
-    if digest(sdk_overlay / "package.c") != "d108e14139fcddc475f8b4c67b7daf6b88a4cea47a4cd400e813f473bbdfb870":
-        raise ValueError("unreviewed SDK package admission source")
+    sdk_overlay = overlay_sdk.checked_addon(sdk)
 
     package, afs = shared / "package", shared / "afs"
     project_file = package / "project.json"
@@ -146,10 +162,9 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
     if report["native_scene"].get("campaign_map_models"):
         practice_profile.validate_map_imports(import_rows)
     roots = sorted({item["name"] for row in import_rows for item in row["imports"]})
+    check_native_symbols(roots)
     if not roots or any(not re.fullmatch(r"_[A-Za-z0-9_]+", name) for name in roots):
         raise ValueError("unsupported native overlay import spelling")
-    if "_dotr_effect_scratchpad" in roots:
-        raise ValueError("fixed overlay still imports the EE model scratch area; rebuild its rooted object")
 
     if bindings_file:
         binding = json.loads(bindings_file.read_bytes())
@@ -217,6 +232,9 @@ def finish(plan, image, out, nm, sdk, bindings_file):
                                         text=True).splitlines():
         name, kind, address, *_ = line.split()
         values.setdefault(name, []).append((kind, int(address, 16)))
+    # The resident still owns full argument reduction for the camera and
+    # out-of-range inputs. Fixed members must use the selected FX entries.
+    check_native_symbols(values, resident=True)
 
     def defined(name):
         rows = values.get(name, [])
@@ -229,8 +247,8 @@ def finish(plan, image, out, nm, sdk, bindings_file):
     if (base & 0xfff or defined("_dotr_shared_exec_end")["address"] != base + WINDOW or
             defined("_dotr_shared_effect_call")["kind"] != "T"):
         raise ValueError("wrong shared execution boundary")
-    slots = [dict(plan["project"]["slots"][0], base=base)]
-    resident_check(dict(slots=slots), image.read_bytes(), 0x8d000000, 0x20000, "_end")
+    config = resident_config(plan["project"], base)
+    resident_check(config, image.read_bytes(), 0x8d000000, 0x20000, "_end")
     roots = {name: defined(name) for name in plan["roots"]}
     if any(row["kind"].upper() not in {"T", "B", "D", "R", "S", "G", "V", "W"} or
            not 0x8c010000 <= row["address"] < base for row in roots.values()):

@@ -26,6 +26,7 @@ bool dotr_campaign_map_cloud(dotr_campaign_cloud_t *cloud);
 
 /* The first event holds the opaque cloud curtain during narration. */
 bool dotr_campaign_opening_cloud_holds(void);
+bool dotr_campaign_stone_revealing(void);
 
 /* Capture the base layer of the two opening events after the game view
  * is applied. Call once per authored draw. A renderer must hold the

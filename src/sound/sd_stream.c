@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DC_ADX_BGM
 #include "dreamcast/bgm.h"
+#include "dreamcast/sound_state.h"
 #endif
 
 /* Decodes the music block in buffer `buf` (LPCM) for the IOP. */
@@ -256,51 +257,49 @@ void _vDecodeLPCMThenSendToIOP(s32 buf) {
 /* This small mailbox is shared with kos_bgm.c. These are game-visible
  * status words, not pointers to PCM halves or addresses on another CPU. */
 enum {
-    CUE_CURRENT = 0x77, CUE_PHASE = 0x79, CUE_GAIN = 0x7b, CUE_ACTION = 0x7f,
-    CUE_NEXT = 0x892, CUE_PLAYING_ID = 0x895,
     CUE_LOADING = 0x2000, CUE_ACTIVE = 0x100,
     CUE_REBIND = 100, CUE_BUFFER = 1, CUE_START = 2, CUE_HELD = 4,
     CUE_SILENCE = 0x23a7
 };
 
 int dotr_bgm_request_cue(int cue, enum dotr_bgm_action action) {
-    s32 *w = g_SDValue;
-    if (!w || !(w[0] & 1) || !(w[1] & 2)) return 0;
+    dotr_cue_state_t *state = dotr_cue_state(g_SDValue);
+    if (!state || !(state->flags & 1) || !(state->services & 2)) return 0;
     if (action != DOTR_BGM_PLAY && action != DOTR_BGM_PREPARE) return 0;
     if (cue != CUE_SILENCE && !dotr_bgm_has_cue(cue)) return 0;
 
-    w[CUE_NEXT] = cue;
-    if (action == DOTR_BGM_PLAY && cue == w[CUE_CURRENT] && cue != CUE_SILENCE) {
-        if (w[0] & CUE_ACTIVE) {
-            if (w[CUE_GAIN] < 0x7fff || w[CUE_PHASE] == CUE_REBIND)
+    state->next = cue;
+    if (action == DOTR_BGM_PLAY && cue == state->current && cue != CUE_SILENCE) {
+        if (state->flags & CUE_ACTIVE) {
+            if (state->gain < 0x7fff || state->phase == CUE_REBIND)
                 dotr_bgm_fade(0x100, 1);
             /* A renewed request for the current song cancels a pending
              * crossfade. Do not leave a rebind armed behind the fade. */
-            w[CUE_PHASE] = w[CUE_ACTION] = 0;
-            w[0] &= ~CUE_LOADING;
+            state->phase = state->action = 0;
+            state->flags &= ~CUE_LOADING;
             return 1;
         }
         /* A slow first read may still be filling the requested cue when
          * the event releases it. Don't stop and rebind that producer. */
-        if (w[CUE_ACTION] == CUE_HELD ||
-            (w[CUE_PHASE] == 2 && (w[CUE_ACTION] & CUE_BUFFER))) {
-            w[CUE_ACTION] = CUE_START;
+        if (state->action == CUE_HELD ||
+            (state->phase == 2 && (state->action & CUE_BUFFER))) {
+            state->action = CUE_START;
             return 1;
         }
     }
     dotr_bgm_fade(0x100, 0);
-    w[CUE_ACTION] = CUE_BUFFER | (action == DOTR_BGM_PLAY ? CUE_START : 0);
-    w[CUE_PHASE] = CUE_REBIND;
-    w[0] |= CUE_LOADING;
+    state->action = CUE_BUFFER | (action == DOTR_BGM_PLAY ? CUE_START : 0);
+    state->phase = CUE_REBIND;
+    state->flags |= CUE_LOADING;
     return 1;
 }
 
 int dotr_bgm_stop_cue(void) {
-    s32 *w = g_SDValue;
-    if (!w || !(w[1] & 2) || dotr_bgm_stop() < 0) return 0;
-    w[0] &= ~(CUE_LOADING | CUE_ACTIVE | 0x200);
-    w[CUE_PHASE] = w[CUE_ACTION] = 0;
-    w[CUE_PLAYING_ID] = -1;
+    dotr_cue_state_t *state = dotr_cue_state(g_SDValue);
+    if (!state || !(state->services & 2) || dotr_bgm_stop() < 0) return 0;
+    state->flags &= ~(CUE_LOADING | CUE_ACTIVE | 0x200);
+    state->phase = state->action = 0;
+    state->playing_id = -1;
     return 1;
 }
 #else
@@ -445,6 +444,7 @@ s32 SD_iStopAutoDMA(void) {
 }
 #endif
 
+#ifndef DOTR_NATIVE_SOUND_STATE
 /* Sets up the sound driver's thread state. */
 void SD_vInitSDThread(void) {
     s32 temp_a0;
@@ -454,6 +454,7 @@ void SD_vInitSDThread(void) {
         *g_SDValue = temp_a0 | 0x10;
     }
 }
+#endif
 
 #ifndef DOTR_DC_ADX_BGM
 /* Sets up the music stream's automatic DMA on the IOP. */

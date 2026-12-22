@@ -269,6 +269,9 @@ void Main_Term(void) {
 #endif
     SzPad_Term();
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DATA_AFS
+    dotr_asset_shutdown();
+#endif
     phase = TERM_COMPLETE;
     return 1;
 #endif
@@ -313,13 +316,17 @@ void Main_LoopProc(void) {
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
     /* These interludes do not change modes. Keep servicing sound and
      * files once per pass while the previous scanout remains visible. */
-    const int campaign_status = dotr_campaign_map_step();
+    const int campaign_status = dotr_game_campaign_step();
     if(campaign_status == -EAGAIN) {
         campaign_draw_pending = true;
         dotr_native_loading_idle_wait();
         return;
     }
-    if(campaign_status) dotr_native_unsupported("campaign field replacement");
+    if(campaign_status) {
+        errno = campaign_status < 0 ? -campaign_status : EIO;
+        dotr_native_unsupported(dotr_map_departing() ? "first campaign map readiness" :
+                                                        "campaign field replacement");
+    }
     campaign_draw_pending = false;
 #endif
     dotr_loading_layer_t loading;
@@ -450,6 +457,7 @@ void Main_Draw(void) {
     int mode = SzGame_GetMode(1);
     int title_mode = mode == 10;
     dotr_loading_layer_t loading;
+    dotr_game_loading_sync(dotr_game_refresh_count());
     int loading_mode = dotr_game_cold_loading(&loading);
 #ifdef DOTR_DC_VMU_FILE_PICKER
     dotr_vmu_layer_t vmu;

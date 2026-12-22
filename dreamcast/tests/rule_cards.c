@@ -29,7 +29,13 @@ int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_
 int64_t SzGame_GetMode(int which) { return 1; }
 int SzModel_GetDrawFlag(int slot) { return 1; }
 int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) { return 0; }
-int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out) { return 0; }
+int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out) {
+    out->count=2;
+    for(unsigned i=0;i<2;++i)
+        out->cards[i]=(dotr_duel_card_draw_t){.count=4,.material.picture=34+i,
+            .material.large=i,.mode=DOTR_CARD_HAND_FOREGROUND};
+    return 0;
+}
 int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capacity, unsigned *count) {
     CHECK(capacity == DOTR_CARD_REQUEST_COUNT);
     for(unsigned i = 0; i < capacity; ++i)
@@ -49,7 +55,9 @@ int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *m, const dotr_duel_hand_d
     ++begins;
     for(unsigned i = 0; i < draw->count; ++i, ++ordinal) {
         CHECK(rows[i] == ordinal && draw->cards[i].material.picture == ordinal);
-        CHECK(draw->cards[i].mode == (ordinal < 2 ? DOTR_CARD_EFFECT_DRAW : DOTR_CARD_BOARD_DRAW));
+        CHECK(draw->cards[i].mode == (ordinal < 2 ? DOTR_CARD_EFFECT_DRAW :
+              ordinal < 34 ? DOTR_CARD_BOARD_DRAW : DOTR_CARD_HAND_FOREGROUND));
+        CHECK(draw->cards[i].material.large == (ordinal==35));
     }
     return 0;
 }
@@ -72,6 +80,7 @@ int main(void) {
     size_t used = 0;
     media.pictures = &pictures;
     media.medium = 1;
+    media.field.open = true;
     dotr_rule_cards_begin_tick();
     CHECK(dotr_rule_cards_snapshot(NULL) == -EINVAL);
     projected = 0;
@@ -95,8 +104,8 @@ int main(void) {
     CHECK(dotr_rule_cards_snapshot(frame.requests) == -ENOSPC);
     dotr_rule_cards_begin_tick();
     CHECK(!dotr_practice_cards_prepare(&frame, 1, NULL, &used));
-    CHECK(begins == 6 && polls == 7 && ordinal == 34 && used == 192 && !releases);
-    CHECK(!dotr_practice_card_bank_retire(&bank) && releases == 6);
+    CHECK(begins == 7 && polls == 8 && ordinal == 36 && used == 224 && !releases);
+    CHECK(!dotr_practice_card_bank_retire(&bank) && releases == 7);
     projected = -EBADMSG;
     CHECK(Ta_LkPrim_DrawCard(node, 0, NULL) == -EBADMSG);
     CHECK(dotr_rule_cards_snapshot(frame.requests) == -EBADMSG);

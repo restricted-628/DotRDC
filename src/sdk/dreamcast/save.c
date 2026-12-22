@@ -14,6 +14,7 @@ enum {
     PACKED_PREFIX = 4 + SAVE_HEADER_BYTES + DOTR_SAVE_BYTES - TRUNK_END,
     PACKED_OWNER = 4 + SAVE_HEADER_BYTES + PROFILE_OWNER - TRUNK_END,
     PACKED_ROW = 3 + CARD_DATA_BYTES,
+    PACKED_ENTRIES = PACKED_PREFIX + TRUNK_CARDS * PACKED_ROW,
     OWNER_CACHE_SIZE = 32,
     OWNER_LITERAL = 255,
 };
@@ -82,23 +83,22 @@ static void remember_owner(struct owner_cache *cache,unsigned index,uint32_t wor
     cache->present|=UINT32_C(1)<<index;
 }
 
-/* DRS2 keeps every record byte. Its two-bit slot codes describe exact
- * defaults, this profile's owner ID (with or without its high flag), or
- * another owner. Serial/category words and per-card fields stay literal. */
+/* DRS3 groups the DRS2 row descriptors before the variable entries.
+ * LZ4 can match repeated metadata without random serials breaking every
+ * run. Two-bit slot codes and all literal bytes are unchanged. */
 static size_t packed_trunk(const uint8_t *record,uint8_t *out) {
     uint32_t self=load_word(record+PROFILE_OWNER) & ~OWNER_FLAG;
     struct owner_cache cache={0};
-    size_t n=PACKED_PREFIX;
+    size_t n=PACKED_ENTRIES;
     if(out) {
-        memcpy(out,"DRS2",4);
+        memcpy(out,"DRS3",4);
         memcpy(out+4,record,SAVE_HEADER_BYTES);
         memcpy(out+4+SAVE_HEADER_BYTES,record+TRUNK_END,DOTR_SAVE_BYTES-TRUNK_END);
     }
     const uint8_t *card=record+SAVE_HEADER_BYTES;
     for(unsigned row=0;row<TRUNK_CARDS;row++,card+=CARD_BYTES) {
-        size_t row_start=n;
+        size_t row_start=PACKED_PREFIX+row*PACKED_ROW;
         unsigned codes=0;
-        n+=PACKED_ROW;
         for(unsigned i=0;i<COPIES_PER_CARD;i++) {
             const uint8_t *copy=card+i*COPY_BYTES;
             uint32_t owner=load_word(copy);
@@ -138,7 +138,7 @@ size_t dotr_save_encode(const uint8_t *record,uint8_t *out,size_t cap) {
     size_t n=runs(record,NULL);
     int raw=n>=DOTR_SAVE_BYTES;
     size_t need=5+(raw?DOTR_SAVE_BYTES:n);
-    if(need>PACKED_PREFIX+TRUNK_CARDS*PACKED_ROW) {
+    if(need>PACKED_ENTRIES) {
         size_t packed=packed_trunk(record,NULL);
         if(packed<need) {
             if(!out) return packed;
@@ -161,21 +161,30 @@ static int record_bytes(const uint8_t *p,unsigned pos,size_t size,
 }
 
 static int read_trunk(const uint8_t *p,size_t n,uint8_t *dst,const uint8_t *expected) {
-    if(n<PACKED_PREFIX ||
+    if(n<PACKED_ENTRIES ||
        !record_bytes(p+4,0,SAVE_HEADER_BYTES,dst,expected) ||
        !record_bytes(p+4+SAVE_HEADER_BYTES,TRUNK_END,DOTR_SAVE_BYTES-TRUNK_END,dst,expected))
         return 0;
     uint32_t self=load_word(p+PACKED_OWNER) & ~OWNER_FLAG;
     struct owner_cache cache={0};
+    int split=p[3]=='3';
     p+=PACKED_PREFIX; n-=PACKED_PREFIX;
+    const uint8_t *rows=p;
+    if(split) {
+        p+=TRUNK_CARDS*PACKED_ROW;
+        n-=TRUNK_CARDS*PACKED_ROW;
+    }
     for(unsigned row=0;row<TRUNK_CARDS;row++) {
-        if(n<PACKED_ROW) return 0;
-        unsigned codes=p[0]|(unsigned)p[1]<<8|(unsigned)p[2]<<16;
+        const uint8_t *meta=split ? rows+row*PACKED_ROW : p;
+        if(!split) {
+            if(n<PACKED_ROW) return 0;
+            p+=PACKED_ROW; n-=PACKED_ROW;
+        }
+        unsigned codes=meta[0]|(unsigned)meta[1]<<8|(unsigned)meta[2]<<16;
         if(codes>>(2*COPIES_PER_CARD)) return 0;
         unsigned card=SAVE_HEADER_BYTES+row*CARD_BYTES;
-        if(!record_bytes(p+3,card+COPIES_PER_CARD*COPY_BYTES,CARD_DATA_BYTES,dst,expected))
+        if(!record_bytes(meta+3,card+COPIES_PER_CARD*COPY_BYTES,CARD_DATA_BYTES,dst,expected))
             return 0;
-        p+=PACKED_ROW; n-=PACKED_ROW;
         for(unsigned i=0;i<COPIES_PER_CARD;i++,codes>>=2) {
             unsigned code=codes&3;
             uint32_t owner=0, serial=EMPTY_SERIAL;
@@ -212,7 +221,7 @@ static int read_trunk(const uint8_t *p,size_t n,uint8_t *dst,const uint8_t *expe
 
 static int read_payload(const uint8_t *p,size_t n,uint8_t *dst,const uint8_t *expected) {
     if(!p || n<4 || n>DOTR_SAVE_MAX) return 0;
-    if(!memcmp(p,"DRS2",4)) return read_trunk(p,n,dst,expected);
+    if(!memcmp(p,"DRS2",4) || !memcmp(p,"DRS3",4)) return read_trunk(p,n,dst,expected);
     if(n<5 || memcmp(p,"DRS1",4)) return 0;
     unsigned raw=p[4]; p+=5; n-=5;
     if(raw) {

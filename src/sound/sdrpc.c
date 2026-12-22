@@ -16,17 +16,10 @@ int dotr_sound_stream_init(void) {
 }
 #endif
 
-/* Match the queue consumer: the native ADX/banked-voice profile has no
- * SIF channel, even in an object built without section collection. */
-#if !defined(DOTR_DREAMCAST) || !defined(DOTR_DC_ADX_BGM) || !defined(DOTR_DC_SFX_BANKS) || !defined(DOTR_DC_SFX_VOICES)
+#ifndef DOTR_DREAMCAST
 /* Starts a DMA of `size` bytes from `src` to IOP address `dst`. */
 s32 SDRPC_StartTransferToIop(s32 src, s32 dst, s32 size) {
-#ifdef DOTR_DREAMCAST
-    extern void arch_dcache_wback_all_indexed(void);
-    arch_dcache_wback_all_indexed();
-#else
     FlushCache(0);
-#endif
     g_SDValue[0x11] = src;
     g_SDValue[0x12] = dst;
     g_SDValue[0x13] = size;
@@ -41,9 +34,8 @@ s32 SDRPC_TranserToIopStatus(void) {
 }
 #endif
 
-/* Binds the IOP sound driver's remote call server. */
-s32 SDRPC_Init(void) {
 #ifdef DOTR_DREAMCAST
+s32 dotr_sound_device_init(void) {
     /* Acquire the KOS sound runtime, shared with the music stream. Do not
      * bind an IOP service or reset an already initialized ARM program. */
 #if defined(DOTR_DC_ADX_BGM) || defined(DOTR_DC_WIDE_SOUND_STREAM)
@@ -52,7 +44,9 @@ s32 SDRPC_Init(void) {
     extern int snd_init(void);
     return snd_init()==0;
 #endif
+}
 #else
+s32 SDRPC_Init(void) {
     s32 count;
 
     do {
@@ -66,5 +60,5 @@ s32 SDRPC_Init(void) {
     } while (g_SDValue[0x10] == 0);
     FlushCache(0);
     return 1;
-#endif
 }
+#endif

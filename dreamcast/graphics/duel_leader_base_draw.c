@@ -1,12 +1,9 @@
 #include "duel_leader_base_draw.h"
 #include "practice_projection.h"
 
-#include <dc/pvr_geometry.h>
+#include "board_quad.h"
 #include <errno.h>
 #include <string.h>
-
-enum { QUAD_VERTICES = 2 * PVR_FRUSTUM_CLIP_MAX_VERTICES,
-       OUTLINE_VERTICES = 4 * PVR_GEOMETRY_LINE_VERTICES };
 
 int dotr_duel_leader_bind(dotr_duel_leader_material_t *out, pvr_ptr_t atlas,
                           unsigned bank, pvr_filter_mode_t filter, pvr_uv_clamp_t clamp) {
@@ -34,21 +31,6 @@ int dotr_duel_leader_bind(dotr_duel_leader_material_t *out, pvr_ptr_t atlas,
     return 0;
 }
 
-static int append(void *packets, size_t capacity, size_t *used,
-                  const pvr_poly_hdr_t *header, const pvr_vertex_t *vertices, size_t count) {
-    if(!count)
-        return 0;
-    const size_t vertex_bytes = count * sizeof(*vertices);
-    const size_t bytes = sizeof(*header) + vertex_bytes;
-    if(bytes > capacity - *used)
-        return -ENOSPC;
-    uint8_t *out = (uint8_t *)packets + *used;
-    memcpy(out, header, sizeof(*header));
-    memcpy(out + sizeof(*header), vertices, vertex_bytes);
-    *used += bytes;
-    return 0;
-}
-
 static int emit_base(const dotr_duel_leader_material_t *material, const dotr_duel_leader_base_t *base,
                      const pvr_frustum_t *frustum, void *packets, size_t capacity, size_t *used) {
     if(base->side > 1 || base->opacity > 128 || base->intensity > 128)
@@ -65,40 +47,35 @@ static int emit_base(const dotr_duel_leader_material_t *material, const dotr_due
             .v = i == 0 || i == 3 ? 0.0f : 1.0f, .argb = alpha | rgb,
         };
     }
-    _Alignas(32) pvr_vertex_t fill[QUAD_VERTICES];
-    size_t fill_count = 0;
-    for(unsigned i = 0; i < 2; ++i) {
-        _Alignas(32) const pvr_vertex_t triangle[] = {corners[0], corners[i+1], corners[i+2]};
-        pvr_frustum_clip_result_t result;
-        if(pvr_frustum_clip_triangle(fill + fill_count, QUAD_VERTICES - fill_count,
-                                     triangle, frustum, 0, &result) < 0)
-            return -errno;
-        fill_count += result.output_vertices;
+    uint8_t *dst = (uint8_t *)packets + *used;
+    size_t room;
+    pvr_vertex_t *out = dotr_board_reserve(dst, capacity - *used, sizeof(material->fill), &room);
+    /* The fill samples one half of the atlas. Intersections need actual
+     * texture coordinates, not the coordinates of the surviving corner. */
+    int count = dotr_board_fill(out, room, corners, frustum, PVR_FRUSTUM_CLIP_UV);
+    if(count < 0)
+        return count;
+    if(count) {
+        memcpy(dst, &material->fill, sizeof(material->fill));
+        *used += sizeof(material->fill) + count * sizeof(*out);
     }
-    const int status = append(packets, capacity, used, &material->fill, fill, fill_count);
-    if(status < 0 || !base->outline)
-        return status;
+    if(!base->outline)
+        return 0;
 
     const uint32_t outline_argb = alpha | (uint32_t)base->outline_rgb[0] << 16 |
                                   (uint32_t)base->outline_rgb[1] << 8 | base->outline_rgb[2];
     for(unsigned i = 0; i < 4; ++i)
         corners[i].argb = outline_argb;
-    _Alignas(32) pvr_vertex_t lines[OUTLINE_VERTICES];
-    size_t line_count = 0;
-    for(unsigned i = 0; i < 4; ++i) {
-        _Alignas(32) const pvr_vertex_t edge[] = {corners[i], corners[(i+1)&3]};
-        _Alignas(32) pvr_vertex_t endpoints[2];
-        pvr_frustum_segment_result_t clip;
-        if(pvr_frustum_clip_segment(endpoints, edge, frustum, 0, &clip) < 0)
-            return -errno;
-        if(clip.visible) {
-            pvr_geometry_result_t result;
-            if(pvr_geometry_expand_line(lines + line_count, endpoints, 1.0f, &result) < 0)
-                return -errno;
-            line_count += result.produced_vertices;
-        }
+    dst = (uint8_t *)packets + *used;
+    out = dotr_board_reserve(dst, capacity - *used, sizeof(material->outline), &room);
+    count = dotr_board_outline(out, room, corners, frustum);
+    if(count < 0)
+        return count;
+    if(count) {
+        memcpy(dst, &material->outline, sizeof(material->outline));
+        *used += sizeof(material->outline) + count * sizeof(*out);
     }
-    return append(packets, capacity, used, &material->outline, lines, line_count);
+    return 0;
 }
 
 int dotr_duel_leader_append(const dotr_duel_leader_material_t *material,

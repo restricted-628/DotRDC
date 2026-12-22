@@ -13,11 +13,11 @@ case "${DOTR_LENGTH_SCOPE:-entry}" in
     resident) "$cc" "$@" -c src/render/rhgeom.c -o "$out/geom.o" ;;
     *) exit 2 ;;
 esac
-"$cc" "$@" -c src/sdk/lgcc.c -o "$out/lgcc.o"
+"$cc" "$@" -c src/sdk/dreamcast/numeric.c -o "$out/numeric.o"
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/vector_length.c -o "$out/test.o"
 "${cc%gcc}nm" -u "$out/test.o" | grep -w _RhGeom_GetVectorScalor
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
-    "$out/test.o" "$out/geom.o" "$out/lgcc.o" -lc -lgcc -o "$out/check.elf"
+    "$out/test.o" "$out/geom.o" "$out/numeric.o" -lc -lgcc -o "$out/check.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/check.elf" -ex 'set endian little' \
     -ex 'target sim' -ex load -ex 'break *main' -ex 'break *dotr_length_result' \
     -ex run -ex 'set $r15=0xf0000' -ex continue \

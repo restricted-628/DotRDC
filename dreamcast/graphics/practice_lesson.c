@@ -211,8 +211,6 @@ static int chrome(const dotr_practice_lesson_t *owner, dotr_field_packet_buffer_
 
 static int hand(const dotr_practice_lesson_t *owner, const dotr_practice_after_t *frame,
                 dotr_field_packet_buffer_t *ui) {
-    if(frame->hand_angle != HAND_ANGLE)
-        return -ENOTSUP;
     const pvr_poly_hdr_t *header = &owner->windows.images[lesson_hand[0].slot - 6];
     const size_t bytes = sizeof(*header) + 8 * sizeof(pvr_vertex_t);
     if(ui->capacity - ui->bytes < bytes)
@@ -281,7 +279,7 @@ int dotr_practice_lesson_append(const dotr_practice_lesson_t *owner,
     int cursor = x - (title_width >> 1);
     for(unsigned i = 0; status == 0 && i < sizeof(lesson_title) / sizeof(*lesson_title); ++i) {
         const practice_border_t *letter = &lesson_title[i];
-        const unsigned w = letter->u1 - letter->u0, h = letter->v1 - letter->v0;
+        const int w = letter->u1 - letter->u0, h = letter->v1 - letter->v0;
         status = quad(ui, &owner->windows.images[letter->slot - 6], (rect_t){cursor,y+20,w,h},
                       (letter->u0 + 0.5f)/256, (letter->v0 + 0.5f)/256,
                       (letter->u1 + 0.5f)/256, (letter->v1 + 0.5f)/256, 0xffffffff, 0xffffffff);

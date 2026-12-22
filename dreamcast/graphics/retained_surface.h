@@ -6,14 +6,6 @@
 #include <errno.h>
 #include <string.h>
 
-/* Sky and ground cells span the eye plane. Reject by triangle, not by
- * corner: even three offscreen corners can surround the entire viewport. */
-static unsigned surface_outside(const float p[3], const pvr_frustum_t *f) {
-    return (p[0]<0) | (p[0]>p[2]*f->right)<<1 |
-           (p[1]<0)<<2 | (p[1]>p[2]*f->bottom)<<3 |
-           (p[2]<f->w_near)<<4 | (p[2]>f->w_far)<<5;
-}
-
 typedef struct {
     pvr_vertex_t *dst;
     size_t used, limit;
@@ -22,6 +14,33 @@ typedef struct {
 
 typedef void (*dotr_surface_distort_t)(pvr_vertex_t *, const pvr_vertex_t *,
                                        const dotr_model_view_t *, float);
+
+/* A visible Stonehenge run already passed the strip and buffer checks.
+ * Write its TA records in place. Keep homogeneous coordinates for adjoining
+ * clipped faces, divisor per shared index, and UVs per corner (sky seam). */
+static inline void surface_write_run(pvr_vertex_t *dst, const pvr_vertex_t *base,
+                                    const uint16_t *indices, dotr_model_vertex_t *vertices,
+                                    size_t count, size_t pad) {
+    pvr_vertex_t *first = dst + pad;
+    pvr_vertex_t *out = first;
+    for(size_t i = 0; i < count; ++i, ++out) {
+        dotr_model_vertex_t *p = vertices + indices[i];
+        if(!p->q)
+            p->q = 1.0f / p->screen[2];
+        out->flags = PVR_CMD_VERTEX;
+        out->x = p->screen[0] * p->q;
+        out->y = p->screen[1] * p->q + 16.0f;
+        out->z = p->q;
+        out->u = base[i].u;
+        out->v = base[i].v;
+        const uint8_t *rgb = p->rgba;
+        out->argb = ((uint32_t)rgb[3]<<24) | (rgb[0]<<16) | (rgb[1]<<8) | rgb[2];
+        out->oargb = (base[i].oargb & 0xffffffu) | ((255u-p->fog)<<24);
+    }
+    if(pad)
+        *dst = *first;
+    out[-1].flags = PVR_CMD_VERTEX_EOL;
+}
 
 /* Reuse the projection acceptance storage as byte outcodes. The caller
  * must project again before reading accepted[] as bools. */
@@ -40,20 +59,24 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
     if(!(f.w_near>0 && f.w_far>f.w_near && f.right>0 && f.bottom>0)) return -EINVAL;
     unsigned char *codes=(unsigned char *)project->accepted;
     if(mesh->projected_count > project->vertex_capacity) return -ERANGE;
-    for(size_t i=0;i<mesh->projected_count;++i) {
-        if(!project->accepted[i]) return -EBADMSG;
-        const float *p=project->vertices[i].screen;
-        if(!__builtin_isfinite(p[0]) || !__builtin_isfinite(p[1]) ||
-           !__builtin_isfinite(p[2])) return -EDOM;
-        unsigned code=surface_outside(p,&f);
-        /* Stonehenge fills the horizontal viewport. Let the tile bins
-         * trim modest side overhangs, but preserve exact trivial rejects,
-         * the vertical letterbox, depth planes and large-coordinate guard.
-         * The reflection mask still needs exact clipped screen UVs. */
-        if(guard && (code & 3u) && (p[0] < -f.right*p[2] || p[0] > 2*f.right*p[2]))
-            code |= 64u;
-        codes[i]=code;
-        project->vertices[i].q=0.0f;
+    unsigned any=0, common=63;
+    if(project->surface.ready) {
+        if(!guard) return -EINVAL;
+        any = project->surface.any;
+        common = project->surface.common;
+    } else {
+        const dotr_surface_planes_t planes = {f.right, f.bottom, f.w_near, f.w_far};
+        for(size_t i=0;i<mesh->projected_count;++i) {
+            if(!project->accepted[i]) return -EBADMSG;
+            const float *p=project->vertices[i].screen;
+            if(!__builtin_isfinite(p[0]) || !__builtin_isfinite(p[1]) ||
+               !__builtin_isfinite(p[2])) return -EDOM;
+            unsigned code=dotr_surface_code(p,&planes,guard);
+            codes[i]=code;
+            common &= code;
+            any |= code;
+            project->vertices[i].q=0.0f;
+        }
     }
     dotr_field_packet_buffer_t *spans[]={&frame->opaque,&frame->cutout,&frame->ordered};
     surface_list_t lists[3]={0};
@@ -69,12 +92,28 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
         ++lists[2].dst;
         lists[2].limit=(lists[2].limit-1)/mask_layers;
     }
+    /* A moving camera invalidates the prior packet offsets. Classify
+     * the whole projected mesh once, not each strip of an interior mesh.
+     * A shared outside plane is required for a whole-mesh rejection. */
+    if(common) return 0;
     for(size_t i=0;i<cache->strip_count;++i) {
         const pvr_chunk_cached_strip_t *strip=&cache->strips[i];
         const uint16_t *idx=cache->source_indices+strip->first_vertex;
         const pvr_poly_hdr_t *header=mask?NULL:model->materials[i];
         unsigned list=mask?PVR_LIST_TR_POLY:header->m0.list_type;
         surface_list_t *out=&lists[list==PVR_LIST_TR_POLY?2:list==PVR_LIST_PT_POLY?1:0];
+        if(!any && !mask && list!=PVR_LIST_TR_POLY && strip->vertex_count>=3) {
+            const size_t n=strip->vertex_count, add=header!=out->active;
+            if(n+add>out->limit-out->used) return -ENOSPC;
+            if(add) {
+                memcpy(out->dst+out->used++,header,sizeof(*header));
+                out->active=header;
+            }
+            surface_write_run(out->dst+out->used,cache->vertices+strip->first_vertex,
+                              idx,project->vertices,n,0);
+            out->used+=n;
+            continue;
+        }
         for(size_t j=2;j<strip->vertex_count;) {
             unsigned a=codes[idx[j-2]], b=codes[idx[j-1]], c=codes[idx[j]];
             if(a&b&c&63u) { ++j; continue; }
@@ -100,7 +139,10 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
             size_t room=out->limit-out->used-new_header;
             if(!clip && count>room) return -ENOSPC;
             pvr_vertex_t *dst=out->dst+out->used+new_header;
-            for(size_t n=0;n<count;++n) {
+            if(!mask && !clip && list != PVR_LIST_TR_POLY) {
+                surface_write_run(dst,cache->vertices+strip->first_vertex+start,
+                                  idx+start,project->vertices,end-start,pad);
+            } else for(size_t n=0;n<count;++n) {
                 size_t corner=start+(n<pad?0:n-pad);
                 if(clip && (start&1) && n<2) corner=start+1-n;
                 const pvr_vertex_t *base=cache->vertices+strip->first_vertex+corner;
@@ -128,7 +170,16 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
             }
             if(clip) {
                 pvr_frustum_clip_result_t result;
-                if(pvr_frustum_clip_triangle(dst,room,tri,&f,PVR_FRUSTUM_CLIP_ALL,&result)<0)
+                /* The clipper copies unselected attributes from an endpoint.
+                 * Flat color and fog need no per-channel edge interpolation. */
+                unsigned attributes = PVR_FRUSTUM_CLIP_ALL;
+                if(guard) {
+                    if(tri[0].argb == tri[1].argb && tri[0].argb == tri[2].argb)
+                        attributes &= ~PVR_FRUSTUM_CLIP_ARGB;
+                    if(tri[0].oargb == tri[1].oargb && tri[0].oargb == tri[2].oargb)
+                        attributes &= ~PVR_FRUSTUM_CLIP_OARGB;
+                }
+                if(pvr_frustum_clip_triangle(dst,room,tri,&f,attributes,&result)<0)
                     return -errno;
                 count=result.output_vertices;
                 /* Only interpolate the slope. Reflection lookup uses the

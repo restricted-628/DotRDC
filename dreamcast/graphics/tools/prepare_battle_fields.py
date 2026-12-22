@@ -15,7 +15,7 @@ def array(values):
     return "{ " + ", ".join(map(str, values)) + " }"
 
 
-def generate(disc, package, output, campaign_map=False):
+def generate(disc, package, output, campaign_map=False, strip_converter=None):
     with disc.open("rb") as stream:
         iso = Iso(stream)
         elf = iso.read(*iso.find("SLUS_205.15"))
@@ -49,6 +49,11 @@ def generate(disc, package, output, campaign_map=False):
                 map_numbers != (*range(200, 232), *((999,)*8))):
             raise ValueError("unexpected campaign map bookings")
     indexed = {}
+    if strip_converter:
+        from arena_strips import optimize
+        strips = output.parent / "arena-strips"
+        strips.mkdir()
+        joined = 0
 
     def bind(desc, start=0, length=None):
         base, total = members[desc["sha256"]]
@@ -119,6 +124,19 @@ def generate(disc, package, output, campaign_map=False):
             if len(bounds) != m["nodes"] or not bounds[0][3] > 0:
                 raise ValueError("invalid battle bounds")
             ids = [body_id(m["streams"][k]) for k in ("vertex","polygon","skin","material","skeleton")]
+            if strip_converter and not is_map:
+                # Keep the original extent as the key until the AFS binder
+                # has checked every consumer for aliases.
+                vertex, polygon = [(pool.path / m["streams"][k]["sha256"]).read_bytes()
+                                   for k in ("vertex", "polygon")]
+                packed, saved = optimize(strip_converter, m, vertex, polygon)
+                if packed != polygon:
+                    target = strips / digest(polygon)
+                    if target.exists() and target.read_bytes() != packed:
+                        raise ValueError("shared arena polygon has conflicting layouts")
+                    target.write_bytes(packed)
+                    m["strips"] -= saved
+                    joined += saved
             channels = frames = 0
             if m["motions"]:
                 clip, = m["motions"]
@@ -215,6 +233,8 @@ def generate(disc, package, output, campaign_map=False):
         records[second][3] = append(remapped[:32768])
         append(remapped[32768:])
         records[second][5] = records[first][5]
+    if strip_converter:
+        print("Arena strips removed:", joined, "packed members:", len(list(strips.iterdir())))
     target = output.parent / "files/UI/BATPAL.PVR"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(pack)
@@ -246,5 +266,6 @@ if __name__ == "__main__":
     for arg in ("disc", "package", "output"):
         p.add_argument(arg, type=Path)
     p.add_argument("--campaign-map", action="store_true")
+    p.add_argument("--strip-converter", type=Path, help="SDK pvr-model-convert; bind with arena_strips enabled")
     a = p.parse_args()
-    generate(a.disc, a.package, a.output, a.campaign_map)
+    generate(a.disc, a.package, a.output, a.campaign_map, a.strip_converter)

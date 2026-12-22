@@ -122,7 +122,7 @@ def cook(sdk, recipes, headers, dest):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         selected, budgets = select(sources(work, recipes, headers))
-        vq = sdk/"addons/libvq"
+        vq = sdk/"addons/libVQ"
         subprocess.run(["cc", "-O3", "-std=c11", "-shared", "-fPIC", "-I", vq,
                         TOOLS/"board_vq.c", vq/"vq.c", "-lm", "-o", work/"vq.so"], check=True)
         lib = c.CDLL(str(work/"vq.so"))

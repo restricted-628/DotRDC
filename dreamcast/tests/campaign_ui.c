@@ -4,6 +4,8 @@
 #include "campaign.h"
 #include "ui_refs.h"
 
+int dotr_campaign_visual_ticks = 1;
+
 extern void *campaignTextures[];
 static volatile unsigned cases, failures, first_line;
 #define CHECK(e) do { ++cases; if (!(e)) { if (!failures) first_line=__LINE__; ++failures; } } while (0)

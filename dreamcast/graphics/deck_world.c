@@ -7,6 +7,7 @@
 #include "gallery_window.h"
 #include "native_world.h"
 #include "ready_texture_read.h"
+#include "model_digest.h"
 #include "viewer_world.h"
 #include "card_frame_io.h"
 #include "card_text_io.h"
@@ -71,15 +72,6 @@ static void changed(const cdrom_media_event_t *e,void *context) {
     __atomic_store_n(&observed,e->current.sequence,__ATOMIC_RELEASE);
 }
 
-static int verify(const void *data,size_t bytes,const uint8_t expected[32]) {
-    ovl_sha256_t s;
-    uint8_t hash[32];
-    ovl_sha256_init(&s);
-    ovl_sha256_update(&s,data,bytes);
-    ovl_sha256_final(&s,hash);
-    return !memcmp(hash,expected,32);
-}
-
 static bool accepts(int mode) {
     return scene && scene->ready && !scene->closing && mode==scene->mode;
 }
@@ -95,7 +87,7 @@ int dotr_deck_poll(void) {
         int rc=dotr_duel_window_media_begin_deck(&scene->windows,scene->epoch);
         if(rc) return rc;
     }
-    int rc=dotr_duel_window_media_poll(&scene->windows,scene->epoch,verify);
+    int rc=dotr_duel_window_media_poll(&scene->windows,scene->epoch,dotr_model_sha256);
     if(!rc && scene->editor) rc=dotr_editor_board_poll(scene->editor,scene->epoch);
     if(!rc && scene->mode==15) rc=dotr_slot_poll(&scene->slot);
     if(!rc) scene->ready=true;
@@ -337,6 +329,9 @@ static int close_scene(void) {
         free(scene->dialog);
         scene->dialog=NULL;
     }
+#ifdef DOTR_SCENE_BANKS
+    dotr_menu_windows_offer(&scene->windows,medium());
+#endif
     if(scene->windows.medium && (rc=dotr_duel_window_media_close(&scene->windows))) return rc;
     if(listener>=0 && cdrom_media_event_handler_remove(listener)<0) return failed();
     listener=-1;
@@ -370,8 +365,11 @@ static int enter(int mode) {
         return rc;
     }
     next->epoch=medium();
+#ifdef DOTR_SCENE_BANKS
+    dotr_menu_windows_take(&next->windows,next->epoch);
+#endif
     scene=next;
-    return mode==13 ? dotr_editor_board_open(&next->editor,next->epoch,verify) : 0;
+    return mode==13 ? dotr_editor_board_open(&next->editor,next->epoch,dotr_model_sha256) : 0;
 }
 
 int dotr_deck_enter(void) { return enter(6); }
@@ -430,7 +428,7 @@ int dotr_deck_open_viewer(dotr_viewer_host_t *parent,unsigned xax) {
         };
         projection=p;
         viewer=(dotr_viewer_host_t){
-            .resume=dotr_deck_enter,.medium=medium,.verify=verify,.retired=return_work,
+            .resume=dotr_deck_enter,.medium=medium,.verify=dotr_model_sha256,.retired=return_work,
             .mode=&p->mode,.slot=&p->slot,.room=&p->room,.work=&p->work,
             .lists={{p->packets,768*1024,0},{p->packets+768*1024,128*1024,0},
                     {p->packets+896*1024,128*1024,0}},

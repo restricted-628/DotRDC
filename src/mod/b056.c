@@ -1028,7 +1028,7 @@ static s32 func_01E021A0_b056(Ctx_b056_01E021A0 *g, Fx_b056_01E021A0 *o) {
         }
         g->lt.f20 = 0.0f;
         g->lt.f24 = 110.0f;
-        if (g->lt.level < 1.0) {
+        if (g->lt.level < DOTR_REAL(1.0)) {
             g->lt.level += 0.1f;
         } else {
             o->kind = 1;
@@ -1040,7 +1040,11 @@ static s32 func_01E021A0_b056(Ctx_b056_01E021A0 *g, Fx_b056_01E021A0 *o) {
         if (g->lt.c[1] > 9.0f) {
             g->lt.c[1] -= 3.0f;
         }
+#ifdef DOTR_DREAMCAST
+        if (g->lt.level >= 0.1f) {
+#else
         if (g->lt.level > 0.1) {
+#endif
             g->lt.level -= 0.1f;
         } else {
             o->kind = 0;
@@ -1100,7 +1104,7 @@ static s32 func_01E023E0_b056(Ctx_b056_01E023E0 *g, Fx_b056_01E023E0 *o) {
     if (o->kind == 0) {
         g->lt.f20 = 0.0f;
         g->lt.f24 = 150.0f;
-        if (g->lt.level < 1.0) {
+        if (g->lt.level < DOTR_REAL(1.0)) {
             g->lt.level = 1.0f;
         } else {
             o->kind = 1;
@@ -1121,7 +1125,11 @@ static s32 func_01E023E0_b056(Ctx_b056_01E023E0 *g, Fx_b056_01E023E0 *o) {
         } else {
             g->lt.c[2] = 0.0f;
         }
+#ifdef DOTR_DREAMCAST
+        if (g->lt.level >= 0.05f) {
+#else
         if (g->lt.level > 0.05) {
+#endif
             g->lt.level -= 0.05f;
         } else {
             g->lt.level = 0.0f;

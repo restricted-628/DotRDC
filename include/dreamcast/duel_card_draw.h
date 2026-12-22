@@ -86,6 +86,8 @@ int dotr_duel_capture_card_material(const void *source, const void *node, dotr_d
 /* Call once at the original hand draw point after applying the game view.
  * The capture owns its values and borrows no game object or picture. */
 int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out);
+/* Lesson loading only: materials for the predictable opening cards, no draw. */
+int dotr_duel_opening_hand(dotr_duel_hand_draw_t *out);
 
 /* Hand rules project their pair during ModeAct, before the effect manager.
  * Per-tick values only: no borrowed source pointers or cache loans. */

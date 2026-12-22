@@ -14,8 +14,13 @@ static inline unsigned dotr_rotation_stride(uint32_t tag) {
     return 1 + ((tag >> 16) & 1) + ((tag >> 17) & 1) + ((tag >> 18) & 1);
 }
 
+/* Offset of the three signed minima, in uint16_t row elements. */
+static inline unsigned dotr_rotation_base_offset(unsigned count, unsigned stride) {
+    return (count * stride + 1u) & ~1u;
+}
+
 static inline unsigned dotr_rotation_bytes(uint32_t tag) {
-    return ((2u * dotr_rotation_stride(tag) * (uint16_t)tag + 3u) & ~3u) + 12u;
+    return 2u * dotr_rotation_base_offset((uint16_t)tag, dotr_rotation_stride(tag)) + 12u;
 }
 
 static inline uint32_t dotr_rotation_tick(const void *data, uint32_t tag, unsigned index) {

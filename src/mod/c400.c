@@ -1,6 +1,7 @@
 #include "common.h"
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C400_NATIVE_DRAW)
 #include "dreamcast/c400_draw.h"
+#include "dreamcast/campaign_clock.h"
 #define C400_NATIVE_DRAW 1
 #endif
 #if defined(C400_NATIVE_DRAW) && defined(DOTR_C400_DIRECT_XY)
@@ -160,6 +161,10 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
 #endif
         g->flag = 1;
     }
+#ifdef C400_NATIVE_DRAW
+    unsigned ticks = dotr_opening_draw_ticks(code);
+advance_cloud:
+#endif
     a = g->next++;
     if (g->next >= 6) {
         g->next = 0;
@@ -184,6 +189,20 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
     func_002086D0(&pk, func_00208D00(0));
     func_00208CB0(&pk, 0);
 #endif
+#ifdef C400_NATIVE_DRAW
+    /* Preserve the spawn sequence and RNG on late frames. Only project
+     * the final visible population; intermediate states never hit the TA. */
+    if (ticks > 1) {
+        for (i = 0; i < 6; i++)
+            if (g->slot[i].used && ++g->slot[i].t > 6)
+                g->slot[i].used = 0;
+        g->t++;
+        if (g->flag && ++g->flag > 160)
+            return 8;
+        --ticks;
+        goto advance_cloud;
+    }
+#endif
     f = func_00100FF0((f32)g->flag, 160.0f, 64.0f);
     func_0020BBB0(m);
     func_00100E00(m, (g->t * 3) << 8, 2);
@@ -193,6 +212,9 @@ static s32 func_01E00080_c400(s32 arg0, s32 code) {
             r = 0.4f + 0.7f * (f32)g->slot[i].t / 6.0f;
             for (k = 0; k < 128; k++) {
                 a = (u32)((f32)g->slot[i].col[k].a * al);
+#ifdef C400_NATIVE_DRAW
+                if (!a) continue;
+#endif
 #ifndef C400_NATIVE_DRAW
                 pk.c.r = g->slot[i].col[k].c;
                 pk.c.g = g->slot[i].col[k].c;

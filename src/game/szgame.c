@@ -196,7 +196,7 @@ void SzGame_Init(void) {
     *(s32 *)(data + 0x218) = 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
 struct DotrDigitEntry {
@@ -869,7 +869,7 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 typedef union {
     u32 words[4];
     u64 halves[2];
@@ -1244,6 +1244,9 @@ struct DotrMovieOperationsStatePrefix {
     } field_22f;
 };
 extern struct DotrMovieOperationsStatePrefix D_00317250_b;
+#ifdef DOTR_DREAMCAST
+static bool loading_clock_active;
+#endif
 
 /* Makes `mode` the current game mode, moving `depthChange` levels on the mode stack: ends the old mode, starts the
    new one. */
@@ -1255,6 +1258,9 @@ void SzGame_SetMode(int mode, int depthChange)
 #ifdef DOTR_DREAMCAST
     const int practice_from = SzGame_GetMode(1);
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+#if defined(DOTR_DREAMCAST_DECK_EDIT) && defined(DOTR_SCENE_BANKS)
+    dotr_menu_windows_begin_switch(practice_from,mode);
+#endif
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
     if(practice_from==11 && dotr_map_route_active())
         viewer_wait(dotr_map_route_leave,"campaign map retirement");
@@ -1373,6 +1379,9 @@ void SzGame_SetMode(int mode, int depthChange)
         SzGame_ModeInit(state->field_21f);
     else
         flag = 0;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_DECK_EDIT) && defined(DOTR_SCENE_BANKS)
+    dotr_menu_windows_end_switch();
+#endif
 #ifdef DOTR_DREAMCAST
     native_board_init = 0;
 #endif
@@ -1393,6 +1402,9 @@ void SzGame_SetMode(int mode, int depthChange)
     state->field_22c.field_4 = 3;
     state->field_22e.field_4 = (signed char)flag;
     state->field_00c = 0;
+#ifdef DOTR_DREAMCAST
+    loading_clock_active = false;
+#endif
     state->field_229 = 0;
     state->field_228 = 0;
     state->field_22c.field_2 = 1;
@@ -1782,7 +1794,7 @@ extern Flags_001A9800 CurrentMode;
 
 
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 typedef struct Xyzf_001A9590 {
     u64 x:16;
     u64 y:16;
@@ -1813,7 +1825,7 @@ bool dotr_duel_player_panels_mode_draw(void) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* Draws the current game mode. */
 void SzGame_ModeDraw(void) {
     u8 *data = (u8 *)&gameState;
@@ -1959,7 +1971,7 @@ int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 typedef int DotrDrawWord;
 #ifdef DOTR_DREAMCAST
 /* EE long is a GS doubleword; SH-4 long is not. */
@@ -2016,7 +2028,7 @@ struct DotrModeLastView {
     signed char unknown_22e_bits : 4;
     signed char enabled : 1;
 };
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 struct DotrModeLastPacket {
     DotrGsWord header[2];
     unsigned char colour[4];
@@ -2065,7 +2077,7 @@ int dotr_game_boot_dialogs(dotr_card_popups_t *popups) {
 }
 #endif
 extern struct DotrModeLastColour D_0028FF20;
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 extern char D_002BE815[];
 #ifdef DOTR_DREAMCAST
 #define func_001AAF60_b SzGame_GetMode
@@ -2143,16 +2155,32 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     return status;
 }
 
+/* Only presentation follows elapsed fields. A delayed read may skip cells
+ * and pulse steps, never mode updates or a frame of the outgoing cover. */
+void dotr_game_loading_sync(uint32_t refresh) {
+    static uint32_t start;
+    struct DotrModeLastView *view=&D_00317250_1a98b0;
+    if(!view->enabled || (view->mode<3 && !view->busy)) {
+        loading_clock_active=false;
+        return;
+    }
+    if(!loading_clock_active) {
+        start=refresh;
+        loading_clock_active=true;
+    }
+    view->counter=(refresh-start)/2u;
+    unsigned pulse=view->counter & 63u;
+    view->alpha=(pulse<=32 ? pulse : 64-pulse)*4;
+    view->step=pulse<32 ? 1 : -1;
+}
+
 void dotr_game_loading_advance(void) {
     struct DotrModeLastView *view=&D_00317250_1a98b0;
-    view->alpha+=view->step*4;
-    if(!view->alpha || view->alpha>=128) view->step=-view->step;
-    if(view->busy) view->busy-=4;
-    ++view->counter;
+    if(view->mode<3 && view->busy) view->busy-=4;
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* Adds the packet words first..end to the draw packet (a helper of SzGame_ModeDrawLast). */
 static inline DotrDrawWord Cells(DotrDrawWord cursor, struct DotrModeLastPacket *packet, int *first, int end)
 {
@@ -2413,13 +2441,19 @@ void func_00237730(void);
 static int poll_scene_assets(int (*poll)(void)) {
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
     const uint64_t start = dotr_game_elapsed_us();
-    for (unsigned i = 0; i < 8; ++i) {
+    /* Spend part of the first field's unused wait on the visible loading
+     * screen. Leave time for capture and submission, and do not grant
+     * another full slice to each owner when several finish in one tick. */
+    const int loading = CurrentMode.state == 3 && D_00317250_1a98b0.enabled;
+    const uint64_t deadline = loading ? 12000u : start + 4000u;
+    const unsigned attempts = loading ? 24 : 8;
+    for (unsigned i = 0; i < attempts; ++i) {
         if (i) {
-            if (dotr_game_elapsed_us() - start >= 4000)
+            if (dotr_game_elapsed_us() >= deadline)
                 break;
             SzFile_DoRequestS();
             thd_pass();
-            if (dotr_game_elapsed_us() - start >= 4000)
+            if (dotr_game_elapsed_us() >= deadline)
                 break;
             if (SzFile_InqRequestEx() != 0)
                 continue;
@@ -2433,6 +2467,16 @@ static int poll_scene_assets(int (*poll)(void)) {
     return poll();
 #endif
 }
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+int dotr_game_campaign_step(void) {
+    /* Keep the last scanout while the map streams. Only the asset poll
+     * is repeatable; the departure script and slot 30 booking are not.
+     * Before entry completes the script itself must retry world switch. */
+    if (dotr_map_departing() && dotr_map_route_active())
+        return poll_scene_assets(dotr_campaign_map_poll);
+    return dotr_campaign_map_step();
+}
+#endif
 #endif
 
 /* Runs one frame of the current game mode, then the models, camera, effects and fades they share. */
@@ -4126,7 +4170,7 @@ void lSzGame_ActTitle(void)
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* Draws the title screen. */
 void lSzGame_DrawTitle(void) {
     RhBase_SetVifPacketArea(lSzGame_DrawTitle_Pipe(RhBase_GetVifPacketArea()));
@@ -4210,7 +4254,7 @@ int dotr_game_title_snapshot(dotr_title_state_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 typedef union {
     s64 value;
     u8 edge[8];

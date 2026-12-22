@@ -8,7 +8,7 @@ import subprocess
 from audio_inputs import FAMILIES, music_catalogue, verify_member
 
 
-def emit(source, volumes, dest, *, full=False):
+def emit(source, volumes, dest, *, full=False, profiles=None):
     build = dest.resolve() / "acx-index"
     subprocess.run(["make", "-C", source, "host", f"BUILD={build}"], check=True)
     rows, digests = [], {}
@@ -35,7 +35,13 @@ def emit(source, volumes, dest, *, full=False):
             if ordinal != i or size <= 0 or offset <= 0 or offset + size > len(data):
                 raise ValueError(f"invalid member {i} in {path.name}")
             if full:
-                verify_member(catalog, base, i, memoryview(data)[offset:offset+size])
+                member = memoryview(data)[offset:offset+size]
+                verify_member(catalog, base, i, member)
+                if profiles is not None:
+                    if len(member) < 20 or member[:2] != b"\x80\x00":
+                        raise ValueError(f"missing ADX header in {path.name} member {i}")
+                    profiles.add((int.from_bytes(member[8:12], "big"),
+                                  int.from_bytes(member[16:18], "big")))
         if not 0 < len(lines) <= 65535:
             raise ValueError(f"invalid cue count in {path.name}")
         rows.append(f"    {{{base}, {len(lines)}}},")

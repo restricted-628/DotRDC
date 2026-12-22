@@ -3,6 +3,11 @@
 
 enum { DOTR_SETUP_FIRST_PRACTICE = 1, DOTR_SETUP_DUEL };
 
+/* Only the three matching scripted controllers enter via the lesson reveal. */
+static inline int dotr_lesson_pair(unsigned left, unsigned right) {
+    return left >= 0x20 && left <= 0x22 && left == right;
+}
+
 typedef struct {
     /* Zero claims this leader pair. -ENOENT declines before taking custody.
      * The owner starts its reads in the readiness tick after slot booking. */

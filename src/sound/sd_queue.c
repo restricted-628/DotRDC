@@ -26,39 +26,36 @@ static void finish_native_group(unsigned slot, int ok) {
         while (i != q->write && q->entries[i].slot != slot) i = (i + 1) & 7;
         if (i == q->write) dotr_sfx_group_failed(slot);
     }
-    g_SDValue[0x82c] = 0;
+    BANK_ACTIVE = 0;
     g_SDValue[0] &= ~0x4000;
 }
 
 void dotr_sfx_service_groups(void) {
     if (!g_SDValue || !(g_SDValue[1] & 4)) return;
-    if (g_SDValue[0x82c]) {
+    if (BANK_ACTIVE) {
         int result = dotr_sfx_device_poll();
-        if (result) finish_native_group(g_SDValue[0x82d], result > 0);
+        if (result) finish_native_group(BANK_SLOT, result > 0);
         return;
     }
     struct dotr_group_queue *q = group_queue();
     if (q->read == q->write) return;
     struct dotr_group_request r = q->entries[q->read];
     q->read = (q->read + 1) & 7;
-    g_SDValue[0x82d] = r.slot;
+    BANK_SLOT = r.slot;
     g_SDValue[0] |= 0x4000;
-    g_SDValue[0x82c] = 1;
+    BANK_ACTIVE = 1;
     if (!dotr_sfx_device_begin(r.slot, r.group, r.member)) finish_native_group(r.slot, 0);
 }
 #endif
 
-#ifdef DOTR_DREAMCAST
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_NATIVE_SOUND_STATE)
 s32 s_iHowManyTimesCDAreUsed; /* original zero-initialized disc queue counter */
 #define SD_QUEUE_COPY_NAME strncpy
 #else
 #define SD_QUEUE_COPY_NAME func_0019C2B8
 #endif
 
-#ifdef DOTR_DC_SFX_BANKS
-/* Compatibility entry for existing component probes. */
-void SD_vTransferSEGrpToIopProc(void) { dotr_sfx_service_groups(); }
-#else
+#ifndef DOTR_DC_SFX_BANKS
 /* Moves loaded sound-effect groups from main memory to the IOP, one step per call. */
 void SD_vTransferSEGrpToIopProc(void) {
     u8 request[0x1C];
@@ -251,6 +248,7 @@ void SD_ClearXferQueue(void) {
 #endif
 }
 
+#ifndef DOTR_NATIVE_SOUND_STATE
 /* Whether any disc read is waiting. */
 s32 SD_DoesExistAnyCDReq(void) {
     s32 temp_v0;
@@ -457,3 +455,4 @@ s32 SD_IsAnyJobOnCD(void) {
     }
     return var_v0;
 }
+#endif

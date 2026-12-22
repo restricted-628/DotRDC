@@ -14,4 +14,6 @@ int dotr_map_route_leave(void);
 int dotr_map_route_active(void);
 int dotr_map_entry_selected(int menu);
 int dotr_map_departing(void);
+/* The first map replaces the opening in mode 11, without a ModeInit. */
+int dotr_game_campaign_step(void);
 #endif

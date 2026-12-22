@@ -886,7 +886,7 @@ static s32 func_01E00080_b727(s32 arg0, s32 code) {
         func_0020BBB0(m2);
         func_00187B60(m2, m2, &g->pos1);
         func_0020BC00(m, m2);
-        s = 0.1f + 0.9 * func_00100D50(g->t2, 32, 1);
+        s = 0.1f + DOTR_REAL(0.9) * func_00100D50(g->t2, 32, 1);
         for (a = 0; a < 64; a++) {
             x = g->c3[a] % 4 * 32;
             y = (g->c3[a] >> 2) * 32;

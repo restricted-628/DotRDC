@@ -4,12 +4,15 @@
 #include <errno.h>
 #include <string.h>
 
+#ifndef DOTR_SCENE_BANKS
 enum { NAME_SCRATCH = 16384, TILE_FILE_BYTES = 18432 };
 
 static const dotr_model_extent_t tile_ranges[] = {
     { 0, 2048, 2048, { 0x5a, 0x43, 0xab, 0x7f, 0xf6, 0x41, 0xd4, 0xbd, 0x3c, 0x50, 0x54, 0x22, 0x27, 0xe8, 0x78, 0x70, 0x01, 0xfd, 0xdf, 0x64, 0xec, 0xd0, 0xce, 0xab, 0x3d, 0x8c, 0x0a, 0x65, 0xae, 0xd0, 0x32, 0x6d } },
     { 2048, 16384, 16384, { 0x6e, 0x3f, 0xd0, 0x1a, 0x1e, 0xf6, 0x4d, 0xad, 0x6d, 0x89, 0xae, 0xec, 0xaf, 0x93, 0xc5, 0x55, 0x23, 0x91, 0x96, 0x8a, 0x80, 0x0f, 0x88, 0x44, 0x72, 0x8c, 0x72, 0x36, 0xc3, 0x21, 0x89, 0x3c } },
 };
+
+#endif
 
 int dotr_campaign_name_media_begin(dotr_campaign_name_media_t *owner, uint32_t medium,
                                    unsigned font_bank, unsigned tile_bank, void *scratch) {
@@ -37,6 +40,7 @@ int dotr_campaign_name_media_begin(dotr_campaign_name_media_t *owner, uint32_t m
     return 0;
 }
 
+#ifndef DOTR_SCENE_BANKS
 static int read_palette(dotr_campaign_name_media_t *owner, bool font, dotr_model_verify_t verify) {
     if(!owner->request) {
         const int status = font ?
@@ -67,7 +71,18 @@ static int read_palette(dotr_campaign_name_media_t *owner, bool font, dotr_model
     return bytes == DOTR_MODEL_SECTOR_BYTES ? 0 : -EBADMSG;
 }
 
+#endif
+
 static int prepare(dotr_campaign_name_media_t *owner, dotr_model_verify_t verify) {
+#ifdef DOTR_SCENE_BANKS
+    (void)verify;
+    const bool font = !owner->step;
+    int status = dotr_scene_bank_step(&owner->writer, font ? &dotr_bank_name : &dotr_bank_tiles,
+        font ? &owner->font : &owner->tiles, 1, font ? owner->font_palette : owner->tile_palette,
+        font ? sizeof(owner->font_palette) : sizeof(owner->tile_palette));
+    if(status) return status;
+    if(++owner->step < 2) return -EAGAIN;
+#else
     const unsigned font_count = dotr_name_font_members();
     int status;
     if(owner->step == 0 || owner->step == font_count) {
@@ -85,6 +100,7 @@ static int prepare(dotr_campaign_name_media_t *owner, dotr_model_verify_t verify
         return status;
     if (++owner->step != font_count + 2)
         return -EAGAIN;
+#endif
 
     status = dotr_name_font_bind(&owner->font_header, &owner->font, owner->font_bank);
     if (status == 0)
@@ -169,6 +185,10 @@ int dotr_campaign_name_media_close(dotr_campaign_name_media_t *owner) {
     if (owner->leases[0] || owner->leases[1] || owner->leases[2])
         return -EBUSY;
     const int drained = dotr_ready_texture_drain(&owner->direct);
+#ifdef DOTR_SCENE_BANKS
+    const int bank_status = dotr_scene_bank_drain(&owner->writer);
+    if(bank_status) return bank_status;
+#endif
     if(drained < 0)
         return drained;
     if (owner->request) {

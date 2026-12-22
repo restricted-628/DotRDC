@@ -842,7 +842,7 @@ int lSzDuel_ActCustomDuelProc(int side)
 #undef MIN
 #undef CLAMP
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST)
 /* Draws the custom duel setup screen. */
 void SzDuel_DrawCustomDuel(void) {
     RhBase_SetVifPacketArea(SzDuel_DrawCustomDuel_Pipe(RhBase_GetVifPacketArea()));

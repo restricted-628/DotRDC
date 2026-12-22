@@ -177,6 +177,17 @@ def verify(track, manifest):
     return verified
 
 
+def cd_r_budget(first_lba, recorded_sectors, capacity):
+    # Include session spacing and recorded padding, not just the ISO volume.
+    end = first_lba + recorded_sectors
+    if capacity <= 0:
+        raise ValueError("CD-R sector capacity must be positive")
+    if end > capacity:
+        raise ValueError(f"CD-R exceeds {capacity} sectors by {end-capacity}")
+    return {"end_lba_exclusive": end, "capacity_sectors": capacity,
+            "free_sectors": capacity-end}
+
+
 def mkdcdisc_data_track(stream, dump):
     from mkdcdisc_track import audio_data_geometry
 
@@ -213,6 +224,8 @@ def main():
                         help="recorded size of the supplied data track in sectors")
     parser.add_argument("--mkdcdisc-cdi", action="store_true",
                         help="read track geometry from mkdcdisc's Audio/Data CDI footer")
+    parser.add_argument("--cd-r-sectors", type=int,
+                        help="reject CDI if the final track ends beyond this sector budget")
     parser.add_argument("--iso-dump", type=Path,
                         help="compare every user-data sector with this mkdcdisc -I ISO dump")
     parser.add_argument("--overlay-project", type=Path,
@@ -223,6 +236,12 @@ def main():
     try:
         manifest = json.loads(args.manifest.read_text())
         with args.image.open("rb") as stream:
+            if args.cd_r_sectors is not None:
+                if not args.mkdcdisc_cdi:
+                    raise ValueError("--cd-r-sectors requires --mkdcdisc-cdi")
+                from mkdcdisc_track import audio_data_geometry
+                _, _, first, recorded = audio_data_geometry(stream)
+                budget = cd_r_budget(first, recorded, args.cd_r_sectors)
             if args.mkdcdisc_cdi:
                 if (args.track_offset or args.sector_stride != SECTOR or
                         args.first_lba or args.track_sectors is not None):
@@ -235,6 +254,8 @@ def main():
                                   args.first_lba, args.track_sectors)
             result = verify(track, manifest)
             report = {"files": result, "verified_bytes": sum(r["bytes"] for r in result)}
+            if args.cd_r_sectors is not None:
+                report["cd_r"] = budget
             if args.mkdcdisc_cdi:
                 report["track"] = {"first_lba": track.first_lba, "user_data_offset": track.offset,
                                    "sector_stride": track.stride, "sectors": track.sectors,

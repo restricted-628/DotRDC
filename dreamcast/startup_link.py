@@ -10,9 +10,73 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from core_sources import verify_core_providers
+from core_sources import pvr_archive, verify_core_providers
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Use the SH-4 backend's documented executable-wide aliases. The original
+# import names remain valid in all fixed members and in compiler libcalls.
+MEMORY_OPS = ("memcpy", "memmove", "memset")
+
+
+def memory_link_flags():
+    return [f"-Wl,-u,_shz_{op},--defsym=_{op}=_shz_{op}" for op in MEMORY_OPS]
+
+
+def check_memory_bindings(listing):
+    addresses = {name: addr for addr, kind, name in
+                 (line.split() for line in listing.splitlines() if len(line.split()) == 3)
+                 if kind == "T"}
+    for op in MEMORY_OPS:
+        if "_" + op not in addresses or addresses["_" + op] != addresses.get("_shz_" + op):
+            raise ValueError(f"{op} not bound to the SH-4 SH4ZAM provider")
+
+# KOS-Exp init.o probes for these providers using weak references. Even
+# discarded archive members can satisfy those probes before section GC.
+# SH ld's --wrap takes the C spelling (without the ABI underscore). Supply
+# NO wrapper: weak probes see absence and any strong call fails to link.
+OFFLINE_PROBES = ('net_shutdown', 'eth_shutdown', 'net_quiesce_checked',
+                  'bba_shutdown_preflight')
+
+
+def boot_link_flags(build, report):
+    if not report.get('kos_boot_services'):
+        return []
+    profile = report.get('kos_boot_profile')
+    obj = build / report['kos_boot_services']
+    if profile not in ('disc', 'development') or (
+            hashlib.sha256(obj.read_bytes()).hexdigest() != report.get('kos_boot_sha256')):
+        raise ValueError('recompile: missing boot profile or stale KOS boot object')
+    return [f'-Wl,--wrap={name}' for name in OFFLINE_PROBES] if profile == 'disc' else []
+
+
+def defined_names(listing):
+    return {row.split()[-1] for row in listing.splitlines() if row.strip()}
+
+
+def check_disc_services(names):
+    """Audit live definitions, not discarded inputs or null init slots."""
+    required = {'_irq_init', '_thd_init', '_fs_init', '_fs_pty_init', '_fs_null_init',
+                '_cdrom_init', '_fs_iso9660_init', '_maple_init', '_maple_wait_scan',
+                '_cont_init', '_vmu_init', '_vmufs_init', '_fs_vmu_init',
+                '_arch_net_shutdown_preflight', '_spu_transfer_system_shutdown', '_kos_shutdown'}
+    forbidden = {'_socket', '_arch_init_mmu', '_sd_init', '_export_init', '_library_init',
+                 '_kernel_symtab', '_arch_symtab', '_subarch_symtab'}
+    # KOS retains null *_weak slots, VMU CRC and platform shutdown bookkeeping.
+    # The controller and Maple IRQ paths also call two helpers unconditionally;
+    # neither registers the optional driver.
+    allowed = {'_net_crc16ccitt', '_net_shutdown_runtime_live', '_dcload_type',
+               '_dcload_syscall_native', '_dcload_syscall_set', '_dcload_syscall_net_shutdown',
+               '_lightgun_capture_complete', '_lightgun_controller_sample'}
+    prefixes = ('_net_', '_eth_', '_bba_', '_w5500_', '_la_', '_modem_', '_arch_init_net',
+                '_dcload_', '_fs_dcload_', '_fs_socket_', '_g1_ata_', '_fs_ramdisk_',
+                '_fs_romdisk_', '_fs_rnd_', '_kbd_', '_mouse_', '_lightgun_', '_purupuru_',
+                '_sip_', '_dreameye_', '_mie_')
+    forbidden.update(n for n in names - allowed if n.startswith(prefixes) and not n.endswith('_weak'))
+    forbidden.update('___wrap_' + name for name in OFFLINE_PROBES)
+    if required - names or forbidden & names:
+        raise ValueError(f'disc services: missing {sorted(required-names)}, '
+                         f'unexpected {sorted(forbidden & names)}')
 
 
 def relocations(listing):
@@ -116,19 +180,15 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             raise ValueError("pilot packages, import gates, or matching build changed")
         if run(["git","-C",overlay_sdk,"rev-parse","HEAD"]).strip() != report["kos_head"]:
             raise ValueError("overlay range loader must be based on the same SDK pin")
-        for rel, expected in (
-                ("addons/include/kos/overlay.h", "26c10fb222cc5c40760c40f083148dc6ac84506a3844d62493a76c211faabe6b"),
-                ("addons/libkosoverlay/overlay.c", "b2cd3f94fadf7774b85e961d60fad26d5b34efd9d1a0075c892a51ba86c795d2"),
-                ("addons/libkosoverlay/package.c", "d108e14139fcddc475f8b4c67b7daf6b88a4cea47a4cd400e813f473bbdfb870")):
-            if sha(overlay_sdk/rel) != expected:
-                raise ValueError("unreviewed range-loader input: " + rel)
+        from effects.overlay_sdk import checked_addon
+        addon = checked_addon(overlay_sdk, pilot=True)
         sources = [
             "dreamcast/effects/resident_effect_owner.c",
             "dreamcast/effects/stock_effect_source.c", "dreamcast/effects/stock_scheduler.c",
             "dreamcast/math/stock_math_thunks.c", pilot/"pilot_services.S",
             pilot/"package/dco_project.c", pilot/"afs/dotr_overlay_afs.generated.c",
-            overlay_sdk/"addons/libkosoverlay/overlay.c",
-            overlay_sdk/"addons/libkosoverlay/package.c",
+            addon/"overlay.c",
+            addon/"package.c",
         ]
         flags = ["-ml","-m4-single","-Wa,--isa=sh4","-std=gnu17","-O2","-ffunction-sections","-fdata-sections",
                  "-D_arch_dreamcast","-DDOTR_DCO_STOCK_PILOT",
@@ -214,6 +274,7 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
     (out/'closure.json').write_text(json.dumps(result, indent=2)+'\n')
     print(f'{len(selected)} objects; {len(missing)} referenced unresolved imports before libraries')
     if kos_cc:
+        boot_flags = boot_link_flags(b, report)
         # Link original sections (not the diagnostic relocatable) with KOS crt
         # and the genuine game main.
         kos = Path(os.environ['KOS_BASE'])
@@ -225,11 +286,29 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         music = (report.get('adx_bgm') or {}).get('archives',{})
         movie = report.get('tm2x_movie') or {}
         native_libraries = (report.get('native_scene') or {}).get('archives', {})
+        graphics = pvr_archive(kos) if scene else None
+        if graphics and str(graphics) not in native_libraries:
+            raise ValueError('missing libPVR build identity; recompile the native scene')
         for f,h in (music | movie.get('archives',{}) | movie.get('headers',{}) | native_libraries).items():
             if hashlib.sha256(Path(f).read_bytes()).hexdigest()!=h:
-                raise ValueError(f'audio archive changed: {f}')
+                raise ValueError(f'link input changed: {f}')
         rest = sorted((set(rows) | set(extras)) - set(selected))
         platform = []
+        if shared:
+            boot_flags.extend(memory_link_flags())
+            # The SDK archive may retain debug assertions. Build only its
+            # pinned C memory backend for release; the assembly stays in
+            # the matching archive. Never interpose on host-side tools.
+            if report.get("release_renderer"):
+                src = "addons/libsh4zam/upstream/source/sh4/shz_mem_sh4.c"
+                if src not in scene["sdk_sha256"]:
+                    raise ValueError("recompile with the pinned SH4ZAM memory sources")
+                obj = out / "shz_mem_release.o"
+                run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-DNDEBUG",
+                     "-ffreestanding", "-ffunction-sections", "-fdata-sections",
+                     "-isystem", kos/"addons/libsh4zam/upstream/include",
+                     "-c", kos/src, "-o", obj])
+                platform.append(obj)
         if flycast_restart:
             if not (report.get('adx_bgm') or {}).get('checked_restart'):
                 raise ValueError('Flycast stream object requires checked ADX restart')
@@ -267,24 +346,29 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         run([tool('ar'),'rcs',fallback,*rest])
         image = out/("overlay-link-probe.elf" if shared and not shared_bindings else "game.elf")
         with (out/'game-link.log').open('w') as log:
-            status = subprocess.run([kos_cc,'-Wl,--gc-sections',
+            status = subprocess.run([kos_cc,'-Wl,--gc-sections',*boot_flags,
                 '-Wl,-Map,'+str(out/'game.map'),'-o',image,
                 *(f"-Wl,-u,{name}" for name in shared_roots),
                 *selected.values(),*platform,'-Wl,--start-group',fallback,*music,*movie.get('archives',{}),
                 *native_libraries,'-lm','-Wl,--end-group'],
                 cwd=ROOT,env=link_env,stdout=log,stderr=subprocess.STDOUT).returncode
+        if status == 0:
+            listing = run([tool('nm'), '--defined-only', image])
+            names = defined_names(listing)
+            if shared:
+                check_memory_bindings(listing)
+            if report.get('kos_boot_profile') == 'disc':
+                check_disc_services(names)
         if report.get('sectl_afs') and status == 0:
-            symbols = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
-            if not {'_dotr_sectl_mount', '_dotr_sectl_member', '_kosdec_afs_open', '_kosdec_afs_get'} <= symbols:
+            if not {'_dotr_sectl_mount', '_dotr_sectl_member', '_kosdec_afs_open', '_kosdec_afs_get'} <= names:
                 raise ValueError('SECTL selection requires live libAFS directory and ordinal lookup')
-            if shared and not {'_dotr_shared_effect_mount', '_kosdec_afs_partition_load'} <= symbols:
+            if shared and not {'_dotr_shared_effect_mount', '_kosdec_afs_partition_load'} <= names:
                 raise ValueError('shared overlay selection requires live sparse AFS directories')
             if report['native_scene'].get('data_afs') and not {
                 '_dotr_data_afs_mount', '_dotr_data_afs_resolve', '_dotr_archive_directory'
-            } <= symbols:
+            } <= names:
                 raise ValueError('selected scene requires live AFS recipe resolution')
         if music and status == 0:
-            names = {s.split()[-1] for s in run([tool('nm'), '--defined-only', image]).splitlines() if s.strip()}
             required = {'_dotr_bgm_has_cue', '_kosdec_acx_open', '_kosdec_acx_get', '_kosdec_acx_read',
                         '_kosdec_adx_stream_init', '_kosdec_adx_decode'}
             if media_workers:
@@ -301,18 +385,24 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
                     '_dotr_sfx_stop', '_dotr_sfx_watch', '_dotr_stage_submit_pool',
                     '_dotr_sfx_cloud_start', '_dotr_sectl_member', '_dotr_sectl_verify',
                 })
-            forbidden = {'_SD_vInitializeFileHandler', '__iDecodeLPCM', '__vLoadBGMFileToEE',
+            required.add('_dotr_sound_device_init')
+            forbidden = {'_SDRPC_Init', '_SDRPC_StartTransferToIop', '_SDRPC_TranserToIopStatus',
+                         '_SD_vDoFsCommandQueue', '_SDFS_ReadToEE', '_SDFS_ReadToEEBlock',
+                         '_SD_vInitializeFileHandler', '__iDecodeLPCM', '__vLoadBGMFileToEE',
                          '__vDecodeLPCMThenSendToIOP'}
+            if 'SFX/MONSTER.SFA' in scene.get('disc_asset_sha256', {}):
+                required.add('_dotr_sfx_pool_directory')
+            else:
+                forbidden.add('_dotr_sfx_pool_directory')
             if required - names or forbidden & names:
                 raise ValueError(f'native audio: missing {sorted(required-names)}, legacy {sorted(forbidden & names)}')
         if movie and status == 0:
-            names = {line.split()[-1] for line in run([tool('nm'), '--defined-only', image]).splitlines()
-                     if line.strip()}
             forbidden = {'___wrap_kosdec_sfd_audio_stream_start', '___wrap_sfd_audio_stream_has_prefill',
                          '_movieFileNames', '_movie_play', '_readMpeg', '_viBufAddDMA',
                          '_audioDecSendToIOP', '_sceMpegGetPicture', '_sceMpegInit'}
             forbidden.update(n for n in names if n.startswith(('_kosdec_sfd_', '___wrap_kosdec_sfd_')))
-            required = {'_dotr_movie_play_id', '_kosdec_tm2x_open_disc_async', '_kosdec_tm2x_create',
+            constructor = '_kosdec_tm2x_create_strided' if movie.get('native') else '_kosdec_tm2x_create'
+            required = {'_dotr_movie_play_id', '_kosdec_tm2x_open_disc_async', constructor,
                         '_kosdec_tm2x_poll', '_kosdec_tm2x_close', '_kosdec_tm2x_disc_close',
                         '_kosdec_dk4_decode', '_dotr_media_take'}
             if required - names or names & forbidden:

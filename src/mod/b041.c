@@ -948,9 +948,11 @@ typedef struct {
 
 static s32 func_01E01940_b041(s32 arg0, Fx_b041_01E01940 *o) {
     DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+#ifndef DOTR_DREAMCAST
     extern double func_001A2EB0(s32);
     extern double func_001A2918(double, double);
     extern s32 func_001A2F68(double);
+#endif
 
     if (o->mode == 1) {
         o->f8 = 30;
@@ -971,7 +973,12 @@ static s32 func_01E01940_b041(s32 arg0, Fx_b041_01E01940 *o) {
     }
     if (o->tick != 0) {
         o->f8 += 15;
+#ifdef DOTR_DREAMCAST
+        /* Exact truncated 1.2x for every signed halfword. */
+        o->fA = (o->f8 * 6) / 5;
+#else
         o->fA = func_001A2F68(func_001A2918(1.2, func_001A2EB0(o->f8)));
+#endif
     }
     o->tick++;
     return 0;

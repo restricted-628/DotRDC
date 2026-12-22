@@ -38,7 +38,7 @@ void ExSortPrim(void *p,s32 list,s32 depth) {
     CHECK(q->v[0].x==102+draws && q->v[0].y==105 && q->v[0].z==123);
     ++draws;
 }
-s32 func_001A23B0(f32 x) { return (s32)x; }
+s32 dotr_f2u_sat(f32 x) { return (s32)x; }
 f32 RhMath_Cos(f32 a) { (void)a; return 1; }
 f32 RhMath_Sin(f32 a) { (void)a; return 0; }
 s32 func_0019A5C8(void) { ++random_calls; return 7; }

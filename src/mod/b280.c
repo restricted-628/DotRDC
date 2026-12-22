@@ -550,7 +550,7 @@ static void func_01E012D0_b280(Scene_b280_01E012D0 *g, s32 unused) {
             } else {
                 func_001F5620(func_001F53A0(), g->j4C, &g->pos);
             }
-            if (g->flag != 0 && g->flag != 0) {
+            if (g->flag != 0) {
                 g->pos.z -= 0.8f;
             }
             b280_01E02530(g, (s32)b280_01E01AA0, 0);

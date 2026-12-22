@@ -1,5 +1,4 @@
-/* SH simulator: exercise the exact-axis paths on real effect callers.
- * General FTRV transforms are covered by the software comparison separately. */
+/* SH simulator: exact-axis effect callers plus optional FTRV conformance. */
 #include <stdint.h>
 #include <string.h>
 #include "dreamcast/matrix_math.h"
@@ -30,7 +29,56 @@ void Ex3d_GetPointOnScreen(void *out,float x,float y) {
 static void check(int ok) { ++cases; failures+=!ok; }
 __attribute__((noinline)) int effect_result(void) { return failures!=0; }
 
+#ifdef DOTR_TEST_FTRV
+#include <sh4zam/shz_xmtrx.h>
+extern void RhGeom_SetMatrix(void *);
+extern void RhGeom_MulMatrixVectorArray(void *, void *, void *, int);
+
+/* GNU sh-elf-run has no CRT here. Give the test a stack, then report
+ * failures via the simulator's exit syscall, not the Dreamcast ABI. */
+__asm__(".text\n.global ftrv_start\nftrv_start:\n"
+        "mov.l 1f,r15\nmov.l 2f,r0\njsr @r0\nnop\n"
+        "mov r0,r5\nmov #1,r4\ntrapa #34\n"
+        ".align 2\n1: .long 0xf0000\n2: .long _main\n");
+
+static void check_ftrv(void) {
+    /* Exact operands, non-identity translation, directions and general W.
+     * A simulator that only prints FTRV cannot pass this test. */
+    float translation[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 5,-3,7,1};
+    const float vectors[16]={1,2,3,1, 2,-2,4,0, 4,3,2,-1, 0,1,-1,2};
+    float expected[16], actual[16];
+    shz_mat4x4_t saved, after;
+    memcpy(&saved,parent,sizeof saved);
+    shz_xmtrx_load_4x4(&saved);
+    RhGeom_SetMatrix(translation);
+    dotr_multiply(expected,translation,vectors);
+    memcpy(actual,vectors,sizeof actual);
+    RhGeom_MulMatrixVectorArray(actual,NULL,actual,4);
+    shz_xmtrx_store_4x4(&after);
+    for(int i=0;i<16;i++) check(actual[i]==expected[i]);
+    check(!memcmp(&saved,&after,sizeof saved));
+
+    /* Quarter turns alone never take the fused XMTRX rotation branch. */
+    float scale[4]={2,-.5f,1.5f}, offset[4]={5,3,8};
+    for(int k=0;k<256;k++) {
+        int rotation[4]={k*251+1, -k*117-21, k*63+145};
+        float local[16];
+        RhGeom_GetScaleRotXYZTransMatrix(local,scale,rotation,offset);
+        dotr_multiply(expected,parent,local);
+        memcpy(actual,parent,sizeof actual);
+        dotr_apply_trs(actual,actual,scale,rotation,offset);
+        shz_xmtrx_store_4x4(&after);
+        check(!memcmp(&saved,&after,sizeof saved));
+        for(int i=0;i<16;i++)
+            check(__builtin_fabsf(actual[i]-expected[i]) < 0.00004f);
+    }
+}
+#endif
+
 int main(void) {
+#ifdef DOTR_TEST_FTRV
+    check_ftrv();
+#endif
     struct { float s[4]; int r[4]; float t[4], matrix[16]; } obj={
         .s={2,-.5f,1.5f}, .t={5,3,8}
     };
@@ -52,5 +100,8 @@ int main(void) {
     dotr_multiply(ref,parent,local);
     check(!memcmp(obj.matrix,ref,64));
     check(LkRotSF(&obj)==-81920 && reads==2 && !memcmp(obj.matrix,ref,64));
+#ifdef DOTR_TEST_FTRV
+    if(cases!=150+256*17) return 2;
+#endif
     return effect_result();
 }

@@ -31,19 +31,16 @@ int dotr_practice_capture_stage_walls(const dotr_practice_wall_binding_t *walls,
     if(!walls || !walls->bound || !view || !work || !packets || !written || !fog_rgba)
         return -EINVAL;
     dotr_stage_model_placement_t draws[DOTR_STAGE_WALL_CAPACITY];
-    const int count = dotr_duel_capture_stage_walls(draws, DOTR_STAGE_WALL_CAPACITY);
-    if(count < 0)
-        return -ENOTSUP;
+    _Static_assert(DOTR_STAGE_WALL_COUNT == (int)DOTR_PRACTICE_WALL_MODELS, "wall slot count");
+    const int count = dotr_duel_capture_stage_walls(draws);
 
     bool has_fog = false;
     uint8_t color[4];
     size_t used = *written;
     for(int i = 0; i < count;) {
         const unsigned slot = draws[i].slot;
-        if(slot < 3 || slot >= 3 + DOTR_PRACTICE_WALL_MODELS)
-            return -ENOTSUP;
         dotr_practice_model_state_t state;
-        int status = dotr_practice_model_capture(&state, &walls->model[slot - 3], view, work);
+        int status = dotr_practice_model_capture(&state, &walls->model[slot - DOTR_STAGE_WALL_FIRST], view, work);
         if(status < 0)
             return status;
         do {

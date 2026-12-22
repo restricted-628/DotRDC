@@ -17,10 +17,7 @@ int dotr_meadow_begin(dotr_model_reader_t *reader, enum dotr_meadow_member membe
 
 /* The enrolled asset has one influence per source index. These records come
  * from the verified CPU skin member. Materials are prepared once on admission. */
-typedef struct {
-    uint16_t material, count;
-    dotr_model_influence_t influence;
-} dotr_meadow_vertex_t;
+typedef dotr_model_rigid_row_t dotr_meadow_vertex_t;
 
 typedef struct {
     dotr_meadow_vertex_t skin[89];

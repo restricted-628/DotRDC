@@ -36,7 +36,7 @@ s32 func_00205440(void *point, void *view, void *out, f32 *w) {
     return (mask >> (n & 31)) & 1;
 }
 
-s32 func_001A23B0(f32 w) { return (s32)w; }
+s32 dotr_f2u_sat(f32 w) { return (s32)w; }
 void func_0020C630(void *matrix, void *rot) { (void)matrix; (void)rot; ++matrices; }
 void func_0020CDD0(void *out, void *matrix, void *point) {
     (void)matrix; ++transforms; *(Vec4f *)out = *(Vec4f *)point;

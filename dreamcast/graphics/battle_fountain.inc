@@ -317,7 +317,7 @@ void dotr_fountain_beam(void *beam,const void *view) {
             row[j][1]=width*i;
             row[j][2]=xy[0]*radius;
         }
-        dotr_geom_transform_points(row,view,row,32);
+        dotr_geom_draw_points(row,view,row,32);
         for(int j=0;j<32;++j)
             rim[cur][j]=(struct rim){ripple_project(row[j]),row[j][3]};
         if(!i || !((color[cur]|color[prev])>>24)) continue;
@@ -382,15 +382,15 @@ static void fountain_line(const void *view,const emitter_point_t *p,bool vertica
     _Alignas(16) float ends[2][4]={{p->x,p->y,p->z,1},{p->x,p->y,p->z,1}};
     if(vertical) ends[1][1]-=length;
     else {
-        float norm=__builtin_sqrtf(p->x*p->x+p->y*p->y+p->z*p->z);
+        float norm=shz_sqrtf(p->x*p->x+p->y*p->y+p->z*p->z);
         if(!(norm>0)) return;
         for(unsigned j=0;j<3;++j) ends[1][j]+=(ends[0][j]/norm)*-length;
     }
     dotr_geom_transform_points(ends,view,ends,2);
     ripple_point_t a=ripple_project(ends[0]), b=ripple_project(ends[1]);
     if(!fountain_visible(a) || !fountain_visible(b)) return;
-    float dx=__builtin_fabsf((float)a.x-b.x),dy=__builtin_fabsf((float)a.y-b.y);
-    float half=__builtin_sqrtf(dx*dx+dy*dy)*width/length;
+    float dx=shz_fabsf((float)a.x-b.x),dy=shz_fabsf((float)a.y-b.y);
+    float half=shz_sqrtf(dx*dx+dy*dy)*width/length;
     ripple_point_t pos[4]={a,b,a,b};
     for(unsigned j=0;j<4;++j) {
         float delta=j<2 ? -half : half;

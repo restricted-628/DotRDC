@@ -1,6 +1,7 @@
 """Supply SDK, generated includes, retail ELF, CC and optional deck cooker output root."""
 import hashlib
 from pathlib import Path
+from pvr_sources import overlay_dir
 import shutil
 import subprocess
 import sys
@@ -53,7 +54,7 @@ if len(sys.argv) > 5:
         asm.write(".balign 32\n.global _faces\n_faces:\n")
         for row in (683, 698):
             asm.write(f'.incbin "{pack}",{row*4096},4096\n')
-overlay = sdk / "addons/libkosoverlay"
+overlay = overlay_dir(sdk)
 subprocess.run([cc, *flags, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-fdata-sections", "-ffunction-sections", "-fno-strict-aliasing",
                 "-Wall", "-Wextra", "-Werror", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",

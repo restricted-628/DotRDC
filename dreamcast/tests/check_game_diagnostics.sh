@@ -8,7 +8,7 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding \
     -fno-strict-aliasing -ffunction-sections -fdata-sections -DDOTR_DREAMCAST \
     -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
 for src in src/sdk/dreamcast/file_strings.c src/sdk/dreamcast/game_runtime.c \
-    src/sdk/lgcc.c src/effect_lib/objlib.c dreamcast/tests/game_diagnostics.c; do
+    src/sdk/dreamcast/numeric.c src/effect_lib/objlib.c dreamcast/tests/game_diagnostics.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 "$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap,vprintf \

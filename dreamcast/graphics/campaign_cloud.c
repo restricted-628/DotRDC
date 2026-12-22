@@ -36,7 +36,7 @@ int dotr_campaign_cloud_append(const dotr_campaign_cloud_t *cloud,
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = i & 1 ? 640.0f : 0,
             .y = i & 2 ? 464.0f : 16.0f,
-            .z = cloud->depth * 0x1p-24f,
+            .z = (int)cloud->depth * 0x1p-24f,
             .argb = alpha << 24 | (uint32_t)rgba[0] << 16 | (uint32_t)rgba[1] << 8 | rgba[2],
         };
     }

@@ -8,7 +8,7 @@ out=$(mktemp -d build/dreamcast/iw-scattered-XXXXXX)
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out"
-for src in src/render/ex3d.c src/render/exprim.c src/render/rhgeom.c src/render/rhmath.c src/effect_lib/objlib.c src/sdk/lgcc.c; do
+for src in src/render/ex3d.c src/render/exprim.c src/render/rhgeom.c src/render/rhmath.c src/effect_lib/objlib.c src/sdk/dreamcast/numeric.c; do
     "$cc" "$@" -c "$src" -o "$out/$(basename "$src" .c).o"
 done
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -c dreamcast/tests/iw_scattered_circle.c -o "$out/check.o"

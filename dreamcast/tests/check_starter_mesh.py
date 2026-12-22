@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from pvr_sources import overlay_dir, pvr_source
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "dreamcast"))
 sys.path.insert(0, str(ROOT / "dreamcast/graphics/tools"))
@@ -81,7 +83,7 @@ def run_mesh(sdk, practice, cc, out, parts, asm, start, count):
     dc = sdk/"kernel/arch/dreamcast"
     includes = [out, out.parent, "include", "dreamcast/storage", "dreamcast/graphics",
                 practice/"headers", "dreamcast/math", sdk/"addons/libsh4zam/upstream/include",
-                sdk/"include", sdk/"addons/include", dc/"include", sdk/"addons/libkosoverlay"]
+                sdk/"include", sdk/"addons/include", dc/"include", overlay_dir(sdk)]
     elf = out/"test.elf"
     cmd = [cc, "-ml", "-m4-single", "-Os", "-std=gnu17", "-ffreestanding", "-ffp-contract=off",
            "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-D_arch_dreamcast",
@@ -91,7 +93,7 @@ def run_mesh(sdk, practice, cc, out, parts, asm, start, count):
            out/"bodies.S", "dreamcast/tests/starter_mesh.c",
            *[f"dreamcast/graphics/{x}.c" for x in ("practice_actor_mesh", "practice_actor_binding",
                "practice_assets", "retained_field", "practice_model_draw", "model_texture_motion")],
-           *[dc/f"hardware/pvr/pvr_{x}.c" for x in ("texture", "texture_layout", "chunk_model",
+           *[pvr_source(sdk, x) for x in ("texture", "texture_layout", "chunk_model",
                "chunk_cache", "chunk_render", "chunk_binding", "chunk_texture_binding", "chunk_route",
                "material", "prim")],
            "-lm", "-lc", "-lgcc", "-o", elf]

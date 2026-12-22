@@ -28,9 +28,30 @@ does not prove the absence of an old draw path.
 
 ### Source completion across the overlay catalog
 
-**30/759 drawing overlays complete (3.95%); 729 open.** B: 0/682, C: 30/76,
-M: 0/1. The catalog has 762 entries. B737 and C000 just return; C572 moves
-the camera. These three do not need draw conversions and are not earned ports.
+The reviewed source inventory covers **762/762** members: 759 drawing
+members (682 B, 76 C, 1 M) and three non-drawing entries. B737 and C000
+just return; C572 moves the camera. Run
+`python3 -B dreamcast/effects/render_source_progress.py --members`
+for the individual dispositions. These counts are not gameplay results.
+
+Rebuild the resident and fixed members together after changing the import
+header or alias generator. Vector calls bind to the native SH4ZAM providers;
+signed and unsigned float conversions use range-checked SH-4 truncation.
+The shared-window link rejects old Sony SDK names and stale conversion
+imports. Check the boundary with `dreamcast/tests/check_core_providers.py`
+and the conversion cases with `sh dreamcast/tests/check_runtime_division.sh`.
+
+Use `dotr_geom_draw_vectors` and `dotr_geom_draw_points` for long visual
+batches (map wakes, weather, ripples and fountain rows). They save XMTRX,
+load one matrix for the batch and restore the caller's matrix before returning.
+Keep the ordered transforms for state, exact clipping decisions and short
+calls. The fixed effects use FSCA with a fractional phase correction within
+one turn; larger angles and resident camera/game logic keep full reduction.
+
+Run `sh dreamcast/tests/check_draw_math.sh` with an FTRV-capable simulator.
+Run `python3 -B dreamcast/tests/check_ps2_surface.py BUILD MEMBERS` on the
+shared-window build and the directory containing the matching rooted
+objects and `source-imports.json`. This checks compiled imports, not gameplay.
 
 “Complete” here means every reachable draw has a native submission path and
 the opening or practice source profile selects it. It does not mean every

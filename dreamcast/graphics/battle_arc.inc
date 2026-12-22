@@ -764,7 +764,7 @@ void dotr_arc_core(void *work,int count,const void *table) {
         for(int j=0;j<2;++j) {
             float angle=3.1415927f*(o->angle+180.f*j)/180.f;
             float x=len*RhMath_Cos(angle),y=len*RhMath_Sin(angle);
-            bool wide=fabsf(x)>fabsf(y);
+            bool wide=shz_fabsf(x)>shz_fabsf(y);
             for(int sign=-1;sign<=1;sign+=2) {
                 float dx=wide ? 0 : sign*w, dy=wide ? sign*w : 0;
                 /* Add width after screen translation, before quantizing.
@@ -900,7 +900,7 @@ void dotr_arc_spiral(void *work,int count,const void *table) {
 /* The original 0x40-byte controller owns the motion and RNG stream.
  * Project each joint once, then reuse its endpoints for every halo. */
 extern void ShFx_Vib2P(void *);
-extern float func_001A6C60(float);
+#include "dreamcast/native_math.h"
 typedef struct {
     uint8_t life,pad1,total,pad3,flags,mode,selector,pad7;
     uint8_t segments,first,last,slot,cell,divisor,pad[2];
@@ -962,7 +962,7 @@ void dotr_arc_bolt(void *work,int count,const void *table) {
             visible=arc_project(m,points[j+1],&b,&h);
             if(!prev || !visible) continue;
             float dx=abs(a.x-b.x),dy=abs(a.y-b.y);
-            float w=func_001A6C60(dx*dx+dy*dy)/e->divisor;
+            float w=dotr_sqrtf(dx*dx+dy*dy)/e->divisor;
             float key=d<h ? d : h;
             if(e->flags&128) { key=0; a.q=b.q=1; }
             for(int k=0;k<=(e->life&3);++k) {

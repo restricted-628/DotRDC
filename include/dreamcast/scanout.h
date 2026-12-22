@@ -29,7 +29,7 @@ int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel);
 int dotr_card_service_ready(void);
 int dotr_stop_screen(void);
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_BOOT_REFERENCE
 int dotr_start_screen(int mode,int color,int depth,int size,int flags);
 /* Initialize the logical screen record only, without starting a device. */
 int dotr_init_screen_layout(int mode, int color_format, int depth_format);

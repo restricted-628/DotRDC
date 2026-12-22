@@ -1,6 +1,7 @@
 /* Native SH-4 implementation of full-vector operations. The EE routines
  * load every input quadword before storing, including on in-place calls. */
 #include "dreamcast/geom_transform.h"
+#include "dreamcast/native_math.h"
 #include "dreamcast/matrix_math.h"
 #include "dreamcast/model_normal.h"
 
@@ -11,7 +12,7 @@
 #pragma GCC optimize ("Os")
 #endif
 #include <sh4zam/shz_vector.h>
-#include <sh4zam/shz_trig.h>
+#include "dreamcast/phase_math.h"
 #include "dreamcast/geom_state.h"
 #include <sh4zam/shz_xmtrx.h>
 
@@ -55,27 +56,27 @@ static inline __attribute__((always_inline)) void store_shz_vector(void *dst, sh
 
 _Static_assert(sizeof(shz_vec4_t) == 4 * sizeof(float), "VU0 XYZW storage");
 
-void sceVu0AddVector(void *out, void *lhs, void *rhs) {
+void dotr_vec4_add(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_add(load_shz_vector(lhs), load_shz_vector(rhs));
     store_shz_vector(out, result);
 }
 
-void sceVu0SubVector(void *out, void *lhs, void *rhs) {
+void dotr_vec4_sub(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_sub(load_shz_vector(lhs), load_shz_vector(rhs));
     store_shz_vector(out, result);
 }
 
-void sceVu0MulVector(void *out, void *lhs, void *rhs) {
+void dotr_vec4_mul(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_mul(load_shz_vector(lhs), load_shz_vector(rhs));
     store_shz_vector(out, result);
 }
 
-void sceVu0ScaleVector(void *out, void *src, float scale) {
+void dotr_vec4_scale(void *out, void *src, float scale) {
     shz_vec4_t result = shz_vec4_scale(load_shz_vector(src), scale);
     store_shz_vector(out, result);
 }
 
-void sceVu0TransMatrix(void *out, void *src, void *translation) {
+void dotr_mat4_translate_copy(void *out, void *src, void *translation) {
     const unsigned char *column = (const unsigned char *)src + 48;
     const shz_vec4_t position = load_shz_vector(column);
     const shz_vec4_t delta = load_shz_vector(translation);
@@ -117,7 +118,7 @@ void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3])
 
 void dotr_model_root_normal_basis(float *out, const float *position)
 {
-    extern float func_001A6C60(float);
+    extern float dotr_sqrtf(float);
     for (int col = 0; col < 3; ++col, out += 4, position += 4) {
         const shz_vec3_t axis = shz_vec3_init(position[0], position[1], position[2]);
         const shz_vec3_t squares = shz_vec3_mul(axis, axis);
@@ -125,7 +126,7 @@ void dotr_model_root_normal_basis(float *out, const float *position)
         /* The authored VU reciprocal square root saturates at zero. */
         const float inverse = squared == 0.0f
             ? 0x1.fffffep127f
-            : (1.0f / 32760.0f) / func_001A6C60(squared);
+            : (1.0f / 32760.0f) / dotr_sqrtf(squared);
         const shz_vec3_t normal = shz_vec3_scale(axis, inverse);
         out[0] = normal.x;
         out[1] = normal.y;
@@ -137,6 +138,18 @@ void dotr_model_root_normal_basis(float *out, const float *position)
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
+
+/* Fixed members keep their existing import ABI. */
+static inline __attribute__((always_inline))
+float effect_trig(float radians, bool cosine) {
+    if (!(__builtin_fabsf(radians) <= 0x1.921fb6p+2f))
+        return cosine ? dotr_cosf(radians) : dotr_sinf(radians);
+    const shz_sincos_t pair = dotr_phase_pair(radians);
+    return cosine ? pair.cos : pair.sin;
+}
+
+float dotr_fx_sin(float radians) { return effect_trig(radians, false); }
+float dotr_fx_cos(float radians) { return effect_trig(radians, true); }
 
 static inline __attribute__((always_inline))
 void transform_batch(void *out, const void *matrix, const void *src, int count, bool word_aligned, bool points)
@@ -207,6 +220,16 @@ void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, i
         transform_batch_bytes(out, matrix, src, count);
 }
 
+void dotr_camera_pair(float *view, float *pose, float *eye, float *direction, int roll) {
+    dotr_camera_pose(pose, eye, direction, roll);
+    shz_mat4x4_t saved;
+    shz_xmtrx_store_4x4(&saved);
+    shz_xmtrx_load_unaligned_4x4(pose);
+    shz_xmtrx_invert_rigid();
+    shz_xmtrx_store_unaligned_4x4(view);
+    shz_xmtrx_load_4x4(&saved);
+}
+
 void dotr_geom_transform_current_ftrv(void *out, const void *src, int count) {
     shz_mat4x4_t saved;
     const shz_mat4x4_t *current = (const void *)dotr_geom_current;
@@ -223,6 +246,33 @@ void dotr_geom_transform_current_ftrv(void *out, const void *src, int count) {
     shz_xmtrx_load_4x4(&saved);
 }
 
+static inline __attribute__((always_inline))
+void draw_batch(void *out, const void *matrix, const void *src, int count, bool points) {
+    if (count <= 0) return;
+    if (((uintptr_t)out | (uintptr_t)matrix | (uintptr_t)src) & 3u) {
+        if (points) dotr_geom_transform_points(out, matrix, src, count);
+        else dotr_geom_transform_batch(out, matrix, src, count);
+        return;
+    }
+    shz_mat4x4_t saved;
+    shz_xmtrx_store_4x4(&saved);
+    shz_xmtrx_load_unaligned_4x4(matrix);
+    for (int i = 0; i < count; ++i) {
+        const dotr_float_word_t *v = (const void *)((const unsigned char *)src + 16u*i);
+        const shz_vec4_t p = shz_vec4_init(v[0], v[1], v[2], points ? 1.0f : v[3]);
+        store_float_words((unsigned char *)out + 16u*i, shz_xmtrx_transform_vec4(p));
+    }
+    shz_xmtrx_load_4x4(&saved);
+}
+
+void dotr_geom_draw_vectors(void *out, const void *matrix, const void *src, int count) {
+    draw_batch(out, matrix, src, count, false);
+}
+
+void dotr_geom_draw_points(void *out, const void *matrix, const void *src, int count) {
+    draw_batch(out, matrix, src, count, true);
+}
+
 /* Keep the authored midpoint and displacement rounding for all four
  * lanes. The caller's output may overlap any of the input vectors. */
 void GGet_TriangleCenter(void *out, void *a, void *b, void *c) {
@@ -233,7 +283,7 @@ void GGet_TriangleCenter(void *out, void *a, void *b, void *c) {
     store_shz_vector(out, shz_vec4_add(third, midpoint));
 }
 
-void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {
+void dotr_mat4_apply(void *out, void *matrix, void *src) {
     dotr_geom_transform_batch(out, matrix, src, 1);
 }
 
@@ -241,14 +291,14 @@ void sceVu0ApplyMatrix(void *out, void *matrix, void *src) {
 #pragma GCC pop_options
 #endif
 
-void sceVu0CopyVector(void *out, void *src) {
+void dotr_vec4_copy(void *out, void *src) {
     __builtin_memmove(out,src,16);
 }
 
-void sceVu0CopyMatrix(void *out, void *src) {
+void dotr_mat4_copy(void *out, void *src) {
     __builtin_memmove(out,src,64);
 }
 
-void sceVu0MulMatrix(void *out, void *left, void *right) {
+void dotr_mat4_multiply(void *out, void *left, void *right) {
     dotr_multiply(out,left,right);
 }

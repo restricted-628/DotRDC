@@ -1,4 +1,8 @@
 #include "duel_window_media.h"
+#ifdef DOTR_SCENE_BANKS
+#include "dreamcast/deck_entry.h"
+#include "dreamcast/loading.h"
+#endif
 #include "practice_palette.h"
 #include "ready_texture_read.h"
 #include "duel_banner_font_asset.h"
@@ -308,6 +312,60 @@ static unsigned media_chunks(const dotr_duel_window_media_t *owner) {
     return hit_chunk(owner) + owner->with_hit;
 }
 
+#ifdef DOTR_SCENE_BANKS
+/* Only SzGame_SetMode can bridge these disjoint renderer lifetimes. Never
+ * retain the bank into a loading loop if no compatible owner took it. */
+static dotr_duel_window_media_t *handoff;
+static uint32_t switch_epoch;
+static bool switching;
+
+static bool menu_mode(int mode) {
+    return mode==6 || mode==8 || mode==9 || mode==11 || mode==13 || mode==15;
+}
+
+void dotr_menu_windows_begin_switch(int from, int to) {
+    switching=menu_mode(from) && menu_mode(to) && dotr_loading_media_epoch(&switch_epoch);
+}
+
+void dotr_menu_windows_offer(dotr_duel_window_media_t *owner, uint32_t medium) {
+    if(!switching || !owner->deck_font || owner->closing || owner->failure ||
+       owner->chunk!=media_chunks(owner) || dotr_duel_windows_ready(&owner->assets,medium))
+        return;
+    for(unsigned i=0;i<DOTR_DUEL_WINDOWS_FRAMES;++i)
+        if(owner->assets.frames[i]) return;
+
+    /* The final chunk already retired the writer and freed staging. Move
+     * the idle owner, not texture bytes. Failure just takes the cold path. */
+    handoff=aligned_alloc(32,(sizeof *handoff+31u)&~31u);
+    if(!handoff) return;
+    *handoff=*owner;
+    memset(owner,0,sizeof *owner);
+    switching=false;
+}
+
+void dotr_menu_windows_take(dotr_duel_window_media_t *owner, uint32_t medium) {
+    uint32_t epoch;
+    if(!handoff || !dotr_loading_media_epoch(&epoch) || epoch!=switch_epoch) return;
+    *owner=*handoff;
+    free(handoff);
+    handoff=NULL;
+    /* Rebind the destination listener and rebuild headers against this
+     * owner's surfaces. Palette RAM may have changed during the switch. */
+    owner->medium=owner->assets.medium=medium;
+    owner->assets.active=owner->panel_palettes_active=owner->panel_materials_ready=false;
+}
+
+void dotr_menu_windows_end_switch(void) {
+    switching=false;
+    if(handoff) {
+        /* No request or replay ticket can accompany an offered owner. */
+        dotr_duel_window_media_close(handoff);
+        free(handoff);
+        handoff=NULL;
+    }
+}
+#endif
+
 static int release_chunk(dotr_duel_window_media_t *owner) {
     const int status = dotr_model_release(&owner->reader, owner->transfer);
     if(!status) {
@@ -530,6 +588,21 @@ static direct_chunk_t direct_chunk(dotr_duel_window_media_t *owner) {
 }
 
 static int load_direct(dotr_duel_window_media_t *owner,const direct_chunk_t *chunk) {
+#ifdef DOTR_SCENE_BANKS
+    if(chunk->hud && owner->assets.practice) {
+        /* The VQ book and both halves are contiguous in PRACPAL. Keep the
+           lesson palette and the original two-step receipt per surface. */
+        pvr_txr_surface_t *surface;
+        int rc = dotr_duel_windows_target(&owner->assets,owner->generation,owner->medium,
+            chunk->hud->member,chunk->offset,chunk->extent->logical_bytes,&surface);
+        if(rc) return rc;
+        rc = dotr_ready_texture_whole(&owner->direct,chunk->path,chunk->file_bytes,
+                                       chunk->extent,surface,chunk->offset);
+        if(rc) return rc;
+        return dotr_duel_windows_received(&owner->assets,owner->generation,owner->medium,
+            chunk->hud->member,chunk->offset,chunk->extent->logical_bytes);
+    }
+#endif
     if(!owner->direct.request) {
         pvr_txr_surface_t *surface=chunk->surface;
         if(chunk->hud) {
@@ -571,6 +644,43 @@ static int advance_chunk(dotr_duel_window_media_t *owner) {
 
 
 static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verify) {
+#ifdef DOTR_DUEL_BANKS
+    if(owner->with_curse && owner->chunk == curse_first_chunk(owner)) {
+        int rc = dotr_scene_bank_step(&owner->writer, &dotr_bank_curse,
+            owner->curse, DOTR_DUEL_CURSE_FRAMES, owner->curse_palette, sizeof(owner->curse_palette));
+        if(rc) return rc;
+        owner->chunk += DOTR_DUEL_CURSE_RANGE_COUNT - 1;
+        return advance_chunk(owner);
+    }
+    if(owner->with_numerals && owner->chunk == numeral_first_chunk(owner)) {
+        int rc = dotr_scene_bank_step(&owner->writer, &dotr_bank_numerals,
+            &owner->numerals, 1, owner->numeral_palette, sizeof(owner->numeral_palette));
+        if(rc) return rc;
+        owner->chunk += DOTR_DUEL_NUMERAL_RANGE_COUNT - 1;
+        return advance_chunk(owner);
+    }
+#endif
+#ifdef DOTR_SCENE_BANKS
+    /* Practice uses a different VQ layout inside PRACPAL, and needs
+       the lesson's palette. Only the ordinary windows own all of DUELHUD. */
+    if(!owner->chunk && !owner->assets.practice) {
+        int rc = dotr_scene_bank_step(&owner->writer, &dotr_bank_windows,
+            owner->assets.surfaces, DOTR_DUEL_WINDOWS_SURFACES,
+            owner->staging, sizeof(owner->assets.palette));
+        if(rc) return rc;
+        rc = dotr_duel_windows_palette(&owner->assets, owner->generation, owner->medium,
+                                       owner->staging, sizeof(owner->assets.palette));
+        if(rc) return rc;
+        for(unsigned i = 1; i < DOTR_DUEL_HUD_CHUNKS; ++i) {
+            const dotr_duel_hud_chunk_t *part = dotr_duel_hud_chunk(i);
+            rc = dotr_duel_windows_received(&owner->assets, owner->generation, owner->medium,
+                part->member, part->destination_offset, part->extent.logical_bytes);
+            if(rc) return rc;
+        }
+        owner->chunk = DOTR_DUEL_HUD_CHUNKS - 1;
+        return advance_chunk(owner);
+    }
+#endif
 #ifdef DOTR_DUEL_PORTRAIT_ROWS
     if(owner->portrait_part && owner->chunk == DOTR_DUEL_HUD_CHUNKS + DOTR_DUEL_PANEL_PORTRAITS) {
         /* Panel rows come from the live HUD, not the physical actor palette.
@@ -592,7 +702,24 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
 #endif
     const direct_chunk_t chunk=direct_chunk(owner);
     if(chunk.extent) {
-        const int status = load_direct(owner, &chunk);
+        int status;
+#ifdef DOTR_DUEL_BANKS
+        const dotr_scene_recipe_t *pair = NULL;
+        if(owner->with_glow && owner->chunk == glow_chunk(owner)) {
+#ifdef DOTR_DREAMCAST_PRACTICE_BOARDS
+            if(owner->glow_member == DOTR_DUEL_GLOW_BOARD0) pair = &dotr_bank_fan;
+#endif
+#ifdef DOTR_DREAMCAST_PRACTICE_SEALS
+            if(owner->glow_member == DOTR_DUEL_GLOW_SEAL_BOARDS) pair = &dotr_bank_seals;
+#endif
+        }
+        if(pair) {
+            status = dotr_scene_bank_step(&owner->writer, pair, owner->glow + owner->glow_member,
+                                          2, NULL, 0);
+            if(!status) ++owner->glow_member;
+        } else
+#endif
+            status = load_direct(owner, &chunk);
         if(status < 0)
             return status;
         if(owner->with_glow && owner->chunk == glow_chunk(owner)) {
@@ -904,6 +1031,10 @@ int dotr_duel_window_media_close(dotr_duel_window_media_t *owner) {
     if(!owner)
         return -EINVAL;
     owner->closing = true;
+#ifdef DOTR_SCENE_BANKS
+    const int bank_status = dotr_scene_bank_drain(&owner->writer);
+    if(bank_status) return bank_status;
+#endif
     const int drained = dotr_ready_texture_drain(&owner->direct);
     if(drained < 0)
         return drained;

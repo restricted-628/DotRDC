@@ -265,7 +265,7 @@ s32 SzView_SetInterpCameraMotion(s32 index, void *motion, s32 duration, s32 fram
     targetData = (u8 *)motion + ((Motion_001FB940 *)motion)->targetOffset * 8 + 0x20;
     angleData = (u8 *)motion + ((Motion_001FB940 *)motion)->angleOffset * 8 + 0x20;
     fovData = (u8 *)motion + ((Motion_001FB940 *)motion)->fovOffset * 8 + 0x20;
-    time = ((f32)(((Motion_001FB940 *)motion)->frames - 1) * (f32)frame) / (f32)duration;
+    time = (dotr_u32_float(((Motion_001FB940 *)motion)->frames - 1) * (f32)frame) / (f32)duration;
     lSzView_CalcInterpCameraMotion(&camera->eye, (u8 *)motion + ((Motion_001FB940 *)motion)->eyeOffset * 8 + 0x20, ((Motion_001FB940 *)motion)->eyeCount, time);
     lSzView_CalcInterpCameraMotion(&camera->target, targetData, ((Motion_001FB940 *)motion)->targetCount, time);
     angle = lSzView_CalcInterpCameraMotion1(angleData, ((Motion_001FB940 *)motion)->angleCount, time);
@@ -345,13 +345,13 @@ loop_2:
     }
     temp_t1 = (u8 *)motion + (var_a3 * 16);
     temp_v0 = *(u32 *)((u8 *)temp_t1 + 16);
-    var_f0_3 = (f32)temp_v0;
+    var_f0_3 = dotr_u32_float(temp_v0);
     if (!(t < var_f0_3)) {
         var_a2 = var_a3;
         goto loop_2;
     }
     temp_v0_2 = *(u32 *)temp_t1;
-    var_f0_4 = (f32)temp_v0_2;
+    var_f0_4 = dotr_u32_float(temp_v0_2);
     if (t < var_f0_4) {
         var_t0 = var_a3;
         goto loop_2;
@@ -370,9 +370,9 @@ block_15:
     time = temp_a2->time;
     time2 = next->time;
     temp_v0_3 = time2 - time;
-    var_f3 = (f32)temp_v0_3;
-    var_f0 = (f32)time2;
-    var_f0_2 = (f32)time;
+    var_f3 = dotr_u32_float(temp_v0_3);
+    var_f0 = dotr_u32_float(time2);
+    var_f0_2 = dotr_u32_float(time);
     weight = (var_f0 - t) / var_f3;
     weight2 = (t - var_f0_2) / var_f3;
     ((f32 *)out)[0] = weight * temp_a2->value[0] + weight2 * next->value[0];
@@ -419,13 +419,13 @@ loop_2:
     }
     temp_t1 = channel + (var_a3 * 8);
     temp_v0 = *(u32 *)((u8 *)temp_t1 + 8);
-    var_f0_3 = (f32)temp_v0;
+    var_f0_3 = dotr_u32_float(temp_v0);
     if (!(t < var_f0_3)) {
         var_a2 = var_a3;
         goto loop_2;
     }
     temp_v0_2 = *(u32 *)temp_t1;
-    var_f0_4 = (f32)temp_v0_2;
+    var_f0_4 = dotr_u32_float(temp_v0_2);
     if (t < var_f0_4) {
         var_t0 = var_a3;
         goto loop_2;
@@ -442,9 +442,9 @@ block_15:
     time = temp_a2->time;
     temp_a3 = *(u32 *)channel;
     temp_v0_3 = temp_a3 - time;
-    var_f3 = (f32)temp_v0_3;
-    var_f0 = (f32)temp_a3;
-    var_f0_2 = (f32)time;
+    var_f3 = dotr_u32_float(temp_v0_3);
+    var_f0 = dotr_u32_float(temp_a3);
+    var_f0_2 = dotr_u32_float(time);
     weight = (var_f0 - t) / var_f3;
     result = weight * temp_a2->value;
     weight = (t - var_f0_2) / var_f3;

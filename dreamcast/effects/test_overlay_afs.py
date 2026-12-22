@@ -79,14 +79,14 @@ def main():
     assert all_members["b001"] == (1, 35) and all_members["c400"] == (0, 400)
     assert all_members["c401"] == (0, 401) and all_members["m000"] == (2, 0)
 
-    def package_project(name, selected):
+    def package_project(name, selected, *, compact=False):
         path = root / name
         path.mkdir()
         config = sdk_project.project(dict(
             version=1, slots=[dict(name="control", profile="p1", base=base, bytes=size)],
             members=[dict(name=n, slot="control", elf="fixture.elf") for n in selected],
         ))
-        for leaf, data in sdk_project.packages(config, root).items():
+        for leaf, data in sdk_project.packages(config, root, compact=compact).items():
             (path / leaf).write_bytes(data)
         return path / "project.json"
 
@@ -107,13 +107,32 @@ def main():
     full = build(full_project, root / "full", False, dco.verify)
     assert full["complete"] is True and not full["missing_members"]
     check_archives(root / "afs", root / "full", full, all_members)
+    compact = package_project("compact", pair, compact=True)
+    fixed = root / "fixed"
+    fixed.mkdir()
+    fixture = (root / "fixture.elf").read_bytes()
+    for name in pair:
+        (fixed / f"{name}.elf").write_bytes(fixture)
+    rejected(lambda: build(compact, root / "no-original", True, dco.verify))
+    short = build(compact, root / "short", True, dco.verify, fixed_elfs=fixed)
+    check_archives(root / "afs", root / "short", short, pair)
+    # Even a non-loaded change must break the original ELF identity.
+    (fixed / "c401.elf").write_bytes(fixture + bytes(1))
+    rejected(lambda: build(compact, root / "wrong-elf", True, dco.verify, fixed_elfs=fixed))
+    assert not (root / "wrong-elf").exists()
+    (fixed / "c401.elf").write_bytes(fixture)
+    body = compact.with_name("member_c400.dco")
+    raw = body.read_bytes()
+    body.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    rejected(lambda: build(compact, root / "bad-compact", True, dco.verify, fixed_elfs=fixed))
     run(args.cross + "gcc", "-ml", "-m4-single", "-std=c11", "-Wall", "-Wextra", "-Werror",
         "-D_arch_dreamcast", "-I" + str(sdk / "include"),
         "-I" + str(sdk / "kernel/arch/dreamcast/include"),
         "-I" + str(sdk / "addons/include"), "-I" + str(full_project.parent),
         "-c", root / "full/dotr_overlay_afs.generated.c", "-o", root / "catalog.o")
     print(json.dumps(dict(fixture="SDK SH-4 control, not game members",
-                          verified_full=762, verified_partial=2, rejected=["incomplete", "bad digest"])))
+                          verified_full=762, verified_partial=2, verified_compact=2,
+                          rejected=["incomplete", "bad digest", "no original", "wrong ELF", "bad compact"])))
 
 
 if __name__ == "__main__":

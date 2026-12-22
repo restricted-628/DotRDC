@@ -105,11 +105,14 @@ int dotr_duel_card_append(const dotr_duel_card_draw_t *card,
             .u = clamp_card_uv(v->u, binding->content_width) * binding->inv_width,
             .v = clamp_card_uv(v->v, binding->content_height) * binding->inv_height,
             .argb = v->argb,
+            .oargb = binding->offset_rgb,
         };
     }
 
     uint8_t *out = (uint8_t *)packets + *written;
     memcpy(out, &binding->header, sizeof(binding->header));
+    if(binding->offset_rgb)
+        ((pvr_poly_hdr_t *)out)->m0.oargb_en = true;
     memcpy(out + sizeof(binding->header), strip, card->count * sizeof(*strip));
     *written += used;
     return 0;

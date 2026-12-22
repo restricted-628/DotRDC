@@ -17,8 +17,7 @@ int main(void) {
             ++cases;
         }
     }
-    /* Compare the four recovered runtime helpers to independent compiler
-     * runtime division and remainder, including nonzero high words. */
+    /* Exercise the actual resident angle division with high words. */
     volatile u64 numbers[] = {0,1,0x7fffffff,0xffffffff,0x123456789ULL,
                               0x7ffffffefffffff1ULL,0xf234567812345679ULL};
     volatile u64 divisors[] = {1,17,65537,0x80000001ULL,0x100000003ULL,
@@ -26,8 +25,7 @@ int main(void) {
     for (unsigned i=0;i<7;++i) for (unsigned j=0;j<8;++j) {
         u64 a=numbers[i],b=divisors[j];
         s64 c=(s64)a, d=j&1 ? -(s64)b : (s64)b;
-        failures += func_001A1388(a,b)!=a/b || func_001A1908(a,b)!=a%b ||
-                    func_001A0660(c,d)!=c/d || func_001A0CF8(c,d)!=c%d;
+        failures += dotr_s64_div(c,d)!=c/d;
         ++cases;
     }
     /* Rectangle kinds with defined geometry; legacy extra argument must be

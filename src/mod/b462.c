@@ -1669,7 +1669,7 @@ static s32 func_01E04230_b462(Lbb_b462_01E04230 *arg0, s32 ot MW_ALIGN(8), s32 n
     f32 v0;
     f32 pdep;
     f32 cross;
-    f32 z;
+    DOTR_MESH_DEPTH z;
     u8 al;
 
     e = arg0;

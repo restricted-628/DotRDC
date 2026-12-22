@@ -35,7 +35,7 @@ PYCODE
 resident) geom=src/render/rhgeom.c ;;
 *) exit 2 ;;
 esac
-for unit in src/effect_lib/g.c src/render/ex3d_clip.c "$geom" src/sdk/lgcc.c; do
+for unit in src/effect_lib/g.c src/render/ex3d_clip.c "$geom" src/sdk/dreamcast/numeric.c; do
     "$cc" "$@" -c "$unit" -o "$out/$(basename "$unit" .c).o"
 done
 if [ -n "$sh4zam_headers" ]; then

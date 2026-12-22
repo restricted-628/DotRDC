@@ -41,6 +41,20 @@ def validate(project):
     return base
 
 
+def resident_config(project, base):
+    """Recover libOVL declarations from the generated package identities.
+
+    DotRDC's fixed --defsym bindings are checked separately. The SDK's
+    generated project.json stores named imports on each member, not the root.
+    """
+    imports = dict(project.get("imports", {}))
+    for member in project["members"]:
+        for name, address in member["identity"].get("imports", {}).items():
+            if imports.setdefault(name, address) != address:
+                raise ValueError(f"conflicting resident import: {name}")
+    return dict(slots=[dict(project["slots"][0], base=base)], imports=imports)
+
+
 def emit(base):
     return (f".dco_effect_exec 0x{base:08x} (NOLOAD) :\n"
             "{\n"
@@ -61,7 +75,7 @@ def check(project, base, args):
     if not project["resident_link_checked"] or (
             project["resident_link"]["resident_sha256"] != bindings["resident_sha256"]):
         raise ValueError("package project and fixed-link binding receipt disagree")
-    resident_check(project, resident, 0x8d000000, args.stack_bytes, "_end")
+    resident_check(resident_config(project, base), resident, 0x8d000000, args.stack_bytes, "_end")
     if subprocess.check_output([args.nm, "-u", args.resident], text=True).strip():
         raise ValueError("resident contains undefined symbols")
     values = {}

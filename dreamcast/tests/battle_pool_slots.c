@@ -16,6 +16,29 @@ int main(void) {
                             75,76,171,42,155,160,473,24,50,239,251,368,480,109,240,95,213,534,
                             110,459,460,469,164,586,609,210,536,559,410,497,190};
     CHECK(!dotr_battle_pool_needed());
+    int large = -1;
+    CHECK(!dotr_battle_packet_needs(&large) && !large);
+    /* Compare capture against the former independent group-0 slot queries.
+     * Include ending entries and colliding group-1 IDs. */
+    const unsigned expanded[] = {20,34,612,500,523,509,547,518,533};
+    for(unsigned id=0;id<1024;++id) {
+        u32 *slot=dotrEffectState.slots[id%24];
+        for(unsigned group=0;group<3;group++) {
+            for(unsigned state=1;state<=2;state++) {
+                *slot=(id<<19)|(group<<16)|state;
+                unsigned expected=dotr_battle_pool_needed();
+                int borrow=!!expected;
+                for(unsigned k=0;k<sizeof(expanded)/sizeof(*expanded);k++)
+                    borrow |= SzEffect_IsUse2(0, expanded[k]) & 1;
+                CHECK(dotr_battle_packet_needs(&large)==expected && large==borrow);
+            }
+        }
+        *slot=0;
+    }
+    dotrEffectState.slots[0][0]=(20u<<19)|1;
+    dotrEffectState.slots[23][0]=(351u<<19)|(1u<<16)|1;
+    CHECK(dotr_battle_packet_needs(&large)==DOTR_POOL_RECIPE(351u) && large);
+    dotrEffectState.slots[0][0]=dotrEffectState.slots[23][0]=0;
     for(unsigned i=0;i<sizeof(ids)/sizeof(ids[0]);++i) {
         const unsigned card=ids[i]<<19;
         /* Seven IDs in this B sample also select a native C scene.

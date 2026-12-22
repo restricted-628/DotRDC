@@ -68,7 +68,7 @@ s32 Ta_Eff_020(s32 eInfo, void *Temp, s32 ID) {
                 command[1] = 0;
                 command[2] = 0;
                 command[3] = 0;
-                result = (u8)Ta_Do_Effect(command, Temp);
+                result = Ta_Do_Effect(command, Temp);
                 state->events[state->count] = result;
                 if (result >= 0) {
                     state->count++;
@@ -101,7 +101,7 @@ s32 Ta_Eff_020(s32 eInfo, void *Temp, s32 ID) {
         command[1] = 0;
         command[2] = state->target;
         command[3] = 0;
-        result = (u8)Ta_Do_Effect(command, Temp);
+        result = Ta_Do_Effect(command, Temp);
         state->events[0] = result;
         if (result >= 0) {
             state->count++;
@@ -132,7 +132,7 @@ s32 Ta_Eff_020(s32 eInfo, void *Temp, s32 ID) {
             command[1] = 0;
             command[2] = state->target;
             command[3] = 0;
-            result = (u8)Ta_Do_Effect(command, Temp);
+            result = Ta_Do_Effect(command, Temp);
             state->events[state->count] = result;
             if (result >= 0) {
                 state->count++;
@@ -373,7 +373,7 @@ typedef struct State_0025C330 {
     s32 positions[10];
     s32 targets[10];
     u8 pad70[0x64];
-    u8 allocated;
+    u8 padD4;
     u8 padD5[0x2B];
     u8 stage;
     u8 pad101;
@@ -389,7 +389,7 @@ s32 Ta_Eff_025(void *eInfo, void *Temp, s32 ID) {
     s32 entity;
     s32 index;
     s32 cleanupIndex;
-    u8 handle;
+    s32 handle;
     u16 oldTimer;
     u8 *entry;
     u8 *cleanupEntry;
@@ -486,10 +486,8 @@ s32 Ta_Eff_025(void *eInfo, void *Temp, s32 ID) {
                 cmd->position = state->positions[state->count];
                 cmd->flags = 0;
                 handle = Ta_Do_Effect((s32 *)cmd, state);
-                state->primary[state->allocated] = handle;
-                if ((s32)handle >= 0) {
-                    state->allocated++;
-                }
+                /* Each primary is polled by position, even on a refused start. */
+                state->primary[state->count] = handle;
                 scanIndex = 0;
                 scanEntry = (u8 *)state;
                 while (scanIndex < state->count) {
@@ -546,8 +544,8 @@ s32 Ta_Eff_025(void *eInfo, void *Temp, s32 ID) {
         cleanupEntry = (u8 *)state;
         do {
             s32 position;
-            primary = &state->primary[cleanupIndex];
-            if (SzEffect_IsUse(state->primary[cleanupIndex]) == 0 &&
+            const s32 primary_idle = SzEffect_IsUse(state->primary[cleanupIndex]) == 0;
+            if (primary_idle &&
                 SzEffect_IsUse(state->secondary[cleanupIndex]) == 0) {
                 position = *(s32 *)(cleanupEntry + 0x48);
                 if (position > 0) {
@@ -555,7 +553,7 @@ s32 Ta_Eff_025(void *eInfo, void *Temp, s32 ID) {
                     *(s32 *)(cleanupEntry + 0x48) = 0;
                 }
             }
-            if (state->count > 0 && SzEffect_IsUse(*primary) == 0 && SzEffect_IsUse(*primary) == 0) {
+            if (state->count > 0 && primary_idle) {
                 complete++;
             }
             cleanupIndex++;
@@ -1087,7 +1085,7 @@ s32 Ta_Eff_028(void *eInfo, void *Temp, s32 ID) {
     Packet_0025D9D0 *packet = &data;
     s32 i;
     s32 j;
-    u8 effect;
+    s32 effect;
     Input_0025D9D0 *input = eInfo;
     State_0025D9D0 *state = Temp;
 
@@ -2024,7 +2022,7 @@ s32 Ta_ManageDestroyEffect(void *eInfo, void *Temp, void *pCall) {
         state->timer = timer + 1;
         if (timer > 0x10) {
             s32 position;
-            u8 id;
+            s32 id;
             s32 final_y;
             s32 final_x;
             s32 j;
@@ -2115,166 +2113,38 @@ typedef struct Result_0025F720 {
     u8 count;
 } Result_0025F720;
 
-/* Starts effect animation `eNO` on every unit of an effect's target list. */
-void Ta_SetEffectDependOnFlagLst(void *eInfo, void *Temp, void *pCall, s32 eNO) {
-    s32 index;
-    s32 count;
-    s32 value;
-    s64 flag;
-    u8 result;
-    Source_0025F720 *src = eInfo;
-    Result_0025F720 *dst = Temp;
-    Request_0025F720 *req = pCall;
-
-    count = Ta_GetUnitNumFrom22bitFlagList(src->handle);
-    for (index = 0; index < count; index++) {
-        value = Ta_GetUnitOwnerIDFromLstCount(src->handle, index);
-        req->type = eNO;
-        req->zero = 0;
-        req->value = value;
-        if (eNO == 0x25B) {
-            flag = 1;
-        } else {
-            flag = 0;
-        }
-        req->flag = flag;
-        result = Ta_Do_Effect(req, dst);
-        dst->status[dst->count] = result;
-        if ((s32)result >= 0) {
-            dst->values[dst->count] = value;
+/* All three scripts use the same request/result layout. Only the source
+ * mask offset differs. Keep the signed return until admission succeeds:
+ * 0 is a live slot, while a refused start must not consume an output. */
+static void start_target_effects(u32 mask, Result_0025F720 *dst,
+                                 Request_0025F720 *req, s32 eNO) {
+    for (s32 i = 0; i < 22; ++i) {
+        if (!(mask & (1u << (21 - i))))
+            continue;
+        const s32 unit = i < 11 ? i : (i - 11) | 0x100;
+        *req = (Request_0025F720){eNO, 0, unit, eNO == 0x25B};
+        const s32 slot = Ta_Do_Effect(req, dst);
+        if (slot >= 0) {
+            dst->status[dst->count] = (u8)slot;
+            dst->values[dst->count] = unit;
             dst->count++;
         }
     }
 }
 
-typedef struct Source_0025F820 {
-    u8 pad[0xC];
-    u32 flags;
-} Source_0025F820;
-
-typedef struct Results_0025F820 {
-    u8 pad[6];
-    u8 results[0x1A];
-    s32 slots[45];
-    u8 count;
-} Results_0025F820;
-
-typedef struct Request_0025F820 {
-    s32 id;
-    s32 mode;
-    s32 slot;
-    u32 special;
-} Request_0025F820;
-
-/* Starts effect animation `eNO` on the effect's targets (second layout). */
-void Ta_SetEffectDependOnFlagLst2(void *eInfo, void *Temp, void *pCall, s32 eNO) {
-    Source_0025F820 *source = eInfo;
-    Results_0025F820 *results = Temp;
-    Request_0025F820 *request = pCall;
-    s32 special;
-    s32 i;
-
-    i = 0;
-    do {
-        special = 1;
-        if (((source->flags >> (0x15 - i)) & 1) == 1) {
-            if (i < 0xB) {
-                request->id = eNO;
-                request->mode = 0;
-                request->slot = i;
-                if (eNO == 0x25B) {
-                    special = 1;
-                } else {
-                    special = 0;
-                }
-                request->special = special;
-                if ((results->results[results->count] = Ta_Do_Effect(request, results)) >= 0) {
-                    results->slots[results->count] = i;
-                    results->count++;
-                }
-            } else {
-                request->id = eNO;
-                request->mode = 0;
-                request->slot = (i - 0xB) | 0x100;
-                if (eNO == 0x25B) {
-                    special = 1;
-                } else {
-                    special = 0;
-                }
-                request->special = special;
-                if ((results->results[results->count] = Ta_Do_Effect(request, results)) >= 0) {
-                    results->slots[results->count] = ((u32)i - 0xB) | 0x100;
-                    results->count++;
-                }
-            }
-        }
-        i++;
-    } while (i < 0x16);
+void Ta_SetEffectDependOnFlagLst(void *eInfo, void *Temp, void *pCall, s32 eNO) {
+    const Source_0025F720 *src = eInfo;
+    start_target_effects(src->handle, Temp, pCall, eNO);
 }
 
-typedef struct {
-    u32 unused;
-    u32 flags;
-} Source_0025F990;
+void Ta_SetEffectDependOnFlagLst2(void *eInfo, void *Temp, void *pCall, s32 eNO) {
+    const u32 *words = eInfo;
+    start_target_effects(words[3], Temp, pCall, eNO);
+}
 
-typedef struct {
-    u8 unused[6];
-    u8 results[26];
-    s32 slots[45];
-    u8 count;
-} Output_0025F990;
-
-typedef struct {
-    s32 id;
-    s32 unused;
-    s32 slot;
-    u32 enabled;
-} Request_0025F990;
-
-/* Starts effect animation `eNO` on the effect's targets (third layout). */
 void Ta_SetEffectDependOnFlagLst3(void *eInfo, void *Temp, void *pCall, s32 eNO) {
-    Source_0025F990 *source = eInfo;
-    Output_0025F990 *output = Temp;
-    Request_0025F990 *request = pCall;
-    s32 enabled;
-    s32 i;
-
-    i = 0;
-    do {
-        enabled = 1;
-        if (((source->flags >> (21 - i)) & 1) == 1) {
-            if (i < 11) {
-                request->id = eNO;
-                request->unused = 0;
-                request->slot = i;
-                if (eNO == 0x25B) {
-                    enabled = 1;
-                } else {
-                    enabled = 0;
-                }
-                request->enabled = enabled;
-                if ((output->results[output->count] = Ta_Do_Effect(request, output)) >= 0) {
-                    output->slots[output->count] = i;
-                    output->count++;
-                }
-            } else {
-                request->id = eNO;
-                request->unused = 0;
-                request->slot = (i - 11) | 0x100;
-                if (eNO == 0x25B) {
-                    enabled = 1;
-                } else {
-                    enabled = 0;
-                }
-                request->enabled = enabled;
-                if ((output->results[output->count] = Ta_Do_Effect(request, output)) >= 0) {
-                    output->slots[output->count] = ((u32)i - 11) | 0x100;
-                    output->count++;
-                }
-            }
-        }
-        i++;
-    } while (i < 22);
+    const u32 *words = eInfo;
+    start_target_effects(words[1], Temp, pCall, eNO);
 }
 
 /* Changes side `nSide`'s life points by effect `Efc` in `Mode` during an effect script. */
@@ -3044,7 +2914,7 @@ s32 Ta_Eff_017_BLESSING(void *eInfo, void *Temp, s32 ID) {
             state->fade = 0x30;
             if (TaEffect_IsLoadModule(Temp) == 1) {
                 if (state->timer++ > 16) {
-                    u8 handle;
+                    s32 handle;
 
                     SzDuel_OpenMsgPopup(0, -120, 80, 0x106);
                     command->kind = 20;

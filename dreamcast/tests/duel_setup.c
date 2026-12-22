@@ -90,7 +90,7 @@ s32 SzModel_GetIntensityOnly(s32 slot, f32 *gain) {
     *gain=1;
     return 1;
 }
-s32 func_001A23B0(f32 value) { expect(game_mode==1); return (s32)value; }
+s32 dotr_f2u_sat(f32 value) { expect(game_mode==1); return (s32)value; }
 void SzEffect_SetIntensityOnly(s32 slot, f32 gain) {
     expect((slot==0 || slot==1 || slot==8 || slot==4 || slot==5) && gain==1.0f);
 }
@@ -202,9 +202,9 @@ static void editor_stage(void) {
     dotr_field_selection_t tile;
     dotr_editor_frame_t view;
     dotr_duel_mark_t marks[DOTR_DUEL_MARK_CAPACITY];
-    expect(dotr_duel_capture_stage_models(models,7)==3);
+    expect(dotr_duel_capture_stage_models(models)==3);
     expect(models[0].slot==0 && models[1].slot==1 && models[2].slot==2);
-    expect(dotr_duel_capture_stage_walls(models,4)==4);
+    expect(dotr_duel_capture_stage_walls(models)==4);
     expect(models[0].slot==3 && models[1].slot==3 && models[2].slot==4 && models[3].slot==4);
     for(unsigned i=0;i<49;++i) {
         MapInfo *cell=&boardSquares[i/7][i%7];

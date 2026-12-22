@@ -76,7 +76,8 @@ int dotr_duel_window_icon_bind(dotr_duel_icon_materials_t *o,const dotr_duel_win
 int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t size,size_t at,
                                void *p,size_t n,size_t cap) {
     REQUIRE(live && !strcmp(path,"/cd/UI/MAPFONT.PVR") && size==sizeof atlas &&
-            at==active->chunk*32768 && n==32768 && cap==sizeof atlas-at && p==atlas+at);
+            (at==active->chunk*32768 || at==(active->chunk+1)*32768) &&
+            !r->request && n==32768 && cap==sizeof atlas-at && p==atlas+at);
     *r=(dotr_vram_read_t){.request=r,.destination=p,.bytes=n};
     memcpy(p,source_map_font+at,n);
     if(corrupt) atlas[at+734]^=1;
@@ -133,7 +134,7 @@ int map_hud_test(void) {
     REQUIRE(dotr_map_hud_poll(&hud,7,verify)==-EBADMSG && !hud.ready);
     REQUIRE(!dotr_map_hud_close(&hud));
     corrupt=reads=0;
-    for(int i=0; i<7; ++i) REQUIRE(dotr_map_hud_poll(&hud,7,verify)==-EAGAIN && !hud.ready);
+    for(int i=0; i<4; ++i) REQUIRE(dotr_map_hud_poll(&hud,7,verify)==-EAGAIN && !hud.ready);
     REQUIRE(!dotr_map_hud_poll(&hud,7,verify) && hud.ready && reads==4);
     REQUIRE(!memcmp(source_map_font,atlas,sizeof atlas));
     dotr_field_packet_buffer_t s={output,sizeof output,0};

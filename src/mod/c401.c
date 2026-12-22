@@ -1,6 +1,7 @@
 #include "common.h"
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C401_NATIVE_DRAW)
 #include "dreamcast/c401_draw.h"
+#include "dreamcast/campaign_clock.h"
 #define DOTR_C401_NATIVE 1
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
@@ -207,13 +208,18 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
         g->light = 0;
         return 0;
     }
+#ifdef DOTR_C401_NATIVE
+    unsigned ticks = dotr_opening_draw_ticks(code);
+advance_lightning:
+#endif
     if (g->t == 0x20) {
         g->flash = 1;
         g->flash_t = 0;
     }
     if (g->flash == 1) {
 #ifdef DOTR_C401_NATIVE
-        dotr_campaign_c401_flash((u32)(128.0f * ((f32)(0x30 - g->flash_t) / 48.0f)));
+        if (ticks == 1)
+            dotr_campaign_c401_flash((u32)(128.0f * ((f32)(0x30 - g->flash_t) / 48.0f)));
 #else
         ((Spr_c401_01E00080 *)(s32)&sp)->flags = 6;
         ((Spr_c401_01E00080 *)(s32)&sp)->size = 3;
@@ -289,6 +295,19 @@ static s32 func_01E00080_c401(s32 arg0, s32 code) {
             g->next = 0;
         }
     }
+#ifdef DOTR_C401_NATIVE
+    /* Cross flash/light and random spawn boundaries on the same clock as
+     * the camera. Do not build discarded ribbons or submit extra flashes. */
+    if (ticks > 1) {
+        if (g->slot[0].used && ++g->slot[0].t > 0x40)
+            g->slot[0].used = 0;
+        g->t2++;
+        if (++g->t > 0x70)
+            return 8;
+        --ticks;
+        goto advance_lightning;
+    }
+#endif
     ((Tex_c401_01E00080 *)(s32)&pk)->flags = 0x34;
     ((Tex_c401_01E00080 *)(s32)&pk)->size = 0xC;
     ((Tex_c401_01E00080 *)(s32)&pk)->regs = ((u64)0x4214 << 32) | 0x21421421;

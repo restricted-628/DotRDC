@@ -6,6 +6,9 @@
 #include "retained_field.h"
 
 #include <dc/pvr/pvr_txr.h>
+#ifdef DOTR_NARRATION_BANK
+#include <kos/ovl_bank.h>
+#endif
 
 enum { DOTR_NARRATION_SURFACES = 6 };
 
@@ -16,6 +19,11 @@ typedef struct {
     uint32_t medium;
     unsigned next_read;
     int failure;
+#ifdef DOTR_NARRATION_BANK
+    ovl_bank_t *bank;
+    ovl_bank_group_t group;
+    ovl_bank_token_t token;
+#endif
 } dotr_campaign_narration_t;
 
 /* Serial direct reads into final surfaces, published after verification. */

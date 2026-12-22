@@ -1041,7 +1041,7 @@ static s32 func_01E01EE0_b125(Obj_b125_01E01EE0 *obj, s32 ot MW_ALIGN(8), s32 n)
             pkt.v[0].xyz.x = pkt.v[2].xyz.x = xy[a].x;
             pkt.v[1].xyz.x = pkt.v[3].xyz.x = xy[b].x;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&pkt, (u32)((f32)(u32)(dep[a] + dep[b]) / 2.0f));
+            dotr_b_mesh_emit(&pkt, (u32)((dep[a] + dep[b]) / 2.0f));
 #else
             func_002075F0(&pkt, ot, (u32)((f32)(u32)(dep[a] + dep[b]) / 2.0f));
 #endif
@@ -1052,7 +1052,7 @@ static s32 func_01E01EE0_b125(Obj_b125_01E01EE0 *obj, s32 ot MW_ALIGN(8), s32 n)
             pkt.v[0].xyz.y = pkt.v[2].xyz.y = xy[a].y;
             pkt.v[1].xyz.y = pkt.v[3].xyz.y = xy[b].y;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&pkt, (u32)((f32)(u32)(dep[a] + dep[b]) / 2.0f));
+            dotr_b_mesh_emit(&pkt, (u32)((dep[a] + dep[b]) / 2.0f));
 #else
             func_002075F0(&pkt, ot, (u32)((f32)(u32)(dep[a] + dep[b]) / 2.0f));
 #endif
@@ -1976,7 +1976,7 @@ static s32 func_01E048E0_b125(Afx_b125_01E048E0 *arg0, s32 ot MW_ALIGN(8), s32 n
         pkt.v[2].xyz.y = xy[0].y;
         pkt.v[3].xyz.y = xy[1].y;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&pkt, (u32)((u32)(depth[0] + depth[1]) / 2.0f));
+        dotr_b_mesh_emit(&pkt, (u32)((depth[0] + depth[1]) / 2.0f));
 #else
         func_002075F0(&pkt, ot, (u32)((u32)(depth[0] + depth[1]) / 2.0f));
 #endif

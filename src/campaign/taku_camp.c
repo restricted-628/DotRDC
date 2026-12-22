@@ -5,11 +5,12 @@
 
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
+#include "dreamcast/campaign_clock.h"
 #ifdef DOTR_DC_BGM_CHECKPOINT
 #include "dreamcast/bgm.h"
 #endif
 #include "dreamcast/campaign_dialogue.h"
-#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_TEST_MAP_REFERENCE)
 #define NATIVE_MAP_SCRIPT
 #include "dreamcast/campaign_map_script.h"
 #include "dreamcast/campaign_speaker.h"
@@ -1130,7 +1131,7 @@ s32 Taku_Focus_move_winlose(s32 won, s16 place) {
     return 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
 /* Draws the campaign map's 2D parts: place marks, routes, the cursor, the ship and the windows. */
 void *Taku_Camp_2D(s32 packet) {
     extern u8 te_data[];
@@ -1356,7 +1357,7 @@ int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) 
     return 0;
 }
 
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
 static int legacy_stone_model(void *context, unsigned slot, const int rotation[3]) {
     s32 *packet = context;
     *packet = SzModel_Draw_Pipe(*packet, slot, 0, (s32)rotation, 0, 0, 0);
@@ -1447,13 +1448,13 @@ static s32 campaign_starter_draw(s32 packetIn, dotr_campaign_starter_frame_t *na
 #else
 s32 Taku_DECK_CARD_DISP(s32 packetIn) {
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
     s32 texture[24];
     s32 draw[36];
 #endif
     CampaignWork *progress; /* walks 2 bytes per card, so progress->deckCardSlide[0] is deckCardSlide[i] */
     s32 index;
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
     s32 packet;
 #endif
     CampaignWork *state = &campaignWork;
@@ -1469,7 +1470,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
     if (CutSceneNumber >= 0x2756 &&
         *(s16 *)(context + 0xC2) < 0x2761 &&
         state->deckShowPhase < 4) {
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
 #ifdef DOTR_DREAMCAST
         packet = packetIn;
         if (!native) {
@@ -1552,7 +1553,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                 native->decks[index] = offer->decks[slot];
             }
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
 #ifdef DOTR_DREAMCAST
             else {
 #endif
@@ -1623,7 +1624,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
             return 0;
         }
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
         packetIn = SzDuel_FinishCardSessionX_Pipe(packet);
 #endif
     }
@@ -1631,7 +1632,7 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
 s32 Taku_DECK_CARD_DISP(s32 packetIn) {
     return campaign_starter_draw(packetIn, NULL, NULL);
 }
@@ -1699,7 +1700,7 @@ extern s16 D_00298DEE;
 extern Item_0022A710 D_00298E10;
 
 /* Draws the campaign map in 3D: the ground, the castles, the leaders' models. */
-#if defined(DOTR_DREAMCAST) && !defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if defined(DOTR_DREAMCAST) && !defined(DOTR_TEST_MAP_REFERENCE)
 #define NATIVE_MAP_CAPTURE
 static int capture_markers(dotr_campaign_map_draw_t draw, void *context);
 static int capture_ship(dotr_campaign_map_draw_t draw, void *context, s16 side, s16 route, s16 model);
@@ -3723,7 +3724,7 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
                     .width = 16, .height = 16,
                 };
         }
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
         else
             packet = Taku_Obj_Set(packet, &local, arg2, arg3);
 #endif
@@ -3736,7 +3737,7 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
 s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
     return campaign_button_wait(packet, arg1, arg2, arg3, NULL);
 }
@@ -3832,7 +3833,7 @@ static s32 map_picture(s32 cursor, const TakuObj_0022F3C0 *src, int x, int y, in
 #define Taku_GT4_Set_b(p,s,x,y,dx,dy) map_picture(p,s,x,y,2)
 #define Taku_Camp_Event_Picture map_run_pictures
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST) || defined(NATIVE_MAP_SCRIPT)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE) || defined(NATIVE_MAP_SCRIPT)
 /* Draws one campaign sprite. */
 static inline s32 obj_0022F3C0(s32 cursor, void *src, s32 x, s32 y) {
     return Taku_Obj_Set_b(cursor, src, x, y);
@@ -4567,7 +4568,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
     w->opponentLook = 0;
     if (w->talkStep != 0) {
         if (w->talkSpeaker == 0) {
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST) || defined(NATIVE_MAP_SCRIPT)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE) || defined(NATIVE_MAP_SCRIPT)
             BunInfo *info;
             s32 x;
             s16 n;
@@ -5044,7 +5045,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 opening_text_quad(native, 0x59, 0x150, 0, height, col);
             } else {
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
             p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
             p = RhText_SetTextureFlush(p);
             p = func_001FE7D0_b(p, 1, 0x59, 0x150, col, SzMsg_DrawRectG_Pipe);
@@ -5067,7 +5068,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 info = NULL;
             } else {
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
             p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
             p = RhText_SetTextureFlush(p);
             info = SzMsg_GetInfo(1);
@@ -5081,6 +5082,12 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
             if (count > 3) {
                 count = 3;
             }
+#ifdef DOTR_DREAMCAST
+            /* Catch up the current visual phase only. Never process a new
+             * message, input wait, speaker request or face close twice. */
+            const int phase = w->talkStep;
+            for (int left = dotr_campaign_visual_ticks; left && phase == w->talkStep; --left)
+#endif
             switch (w->talkStep) {
             case 1:
                 w->unk53A0 = 0;
@@ -5334,7 +5341,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                                       i * 22, 22, col);
                 } else {
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
                 info->box.y = box2.y + i * 0x16;
                 info->box.h = 0x16;
                 if (w->unk5483 == 0) {
@@ -5346,7 +5353,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
 #endif
                 y = (s16)(y + 0x16);
             }
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
 #ifdef DOTR_DREAMCAST
             if (!native)
 #endif
@@ -5358,7 +5365,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
     if (native)
         return 0;
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_DC_LEGACY_SCREEN_TEST)
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
     if (w->unk006E != 0 && w->windowOpen == 0 && w->unk5374 == 0 && w->unk0004 == 0 &&
         w->unk0072 == 0 && w->cursorOnIcon == 0 && w->unk5481 != 0 && SzEffect_IsUse2(-1, -1) == 0 &&
         w->routesIdle != 0 && w->placesReached == 0) {
@@ -5417,7 +5424,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
 }
 
 #ifdef DOTR_DREAMCAST
-#ifdef DOTR_DC_LEGACY_SCREEN_TEST
+#ifdef DOTR_TEST_MAP_REFERENCE
 s32 Taku_Camp_TEXT_SHOW(s32 p) {
     return campaign_text_show(p, NULL, 0, 0, NULL);
 }
@@ -5508,6 +5515,15 @@ int dotr_campaign_dialogue_capture(dotr_campaign_dialogue_frame_t *out) {
             return status;
     }
     const int status = campaign_text_show(0, &frame, width, height, NULL);
+    /* TEXT_SHOW can itself advance TEXT_PICK. Use the newly selected ID
+     * in that case, otherwise stay inside the current linear conversation.
+     * The narration picker skips page ten; never guess across events. */
+    if (!status && w->talkStep && frame.message) {
+        if (frame.message != w->talkMessage)
+            frame.next_message = w->talkMessage;
+        else if (w->talkPage < w->talkMessageCount)
+            frame.next_message = frame.message + (event == 0x2724 && w->talkPage == 9 ? 2 : 1);
+    }
     if (status == 0)
         *out = frame;
     return status;

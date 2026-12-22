@@ -56,7 +56,7 @@ def unique(rows):
     return index
 
 
-def collect(project_file, members, allow_partial, verify):
+def collect(project_file, members, allow_partial, verify, *, fixed_elfs=None):
     project_bytes = project_file.read_bytes()
     project = json.loads(project_bytes)
     if type(project["version"]) is not int or project["version"] != 1:
@@ -76,7 +76,14 @@ def collect(project_file, members, allow_partial, verify):
                 or identity["slot_bytes"] != slot["bytes"]):
             raise ValueError(f"bad canonical package name or P1 placement: {name}")
         package = project_file.with_name(leaf).read_bytes()
-        verify(package, identity)
+        if identity["version"] == 3:
+            # Compact DCo keeps only loadable bytes. Rebuild from the linked
+            # ELF named by the game inventory, never a path from the manifest.
+            if fixed_elfs is None:
+                raise ValueError(f"compact member {name} requires --fixed-elfs")
+            verify(package, identity, (fixed_elfs / f"{name}.elf").read_bytes())
+        else:
+            verify(package, identity)
         group, ordinal = members[name]
         checked.append((group, ordinal, dict(name=name, package=leaf, slot=row["slot"],
                                             elf_sha256=identity["elf_sha256"],
@@ -159,10 +166,11 @@ const dotr_overlay_afs_member_t *dotr_overlay_afs_find(unsigned group, unsigned 
     return header, "\n".join(lines) + "\n"
 
 
-def build(project, output, allow_partial, verify, original=INVENTORY):
+def build(project, output, allow_partial, verify, original=INVENTORY, *, fixed_elfs=None):
     raw = original.read_bytes()
     members = inventory(raw)
-    project_sha, packages = collect(project, members, allow_partial, verify)
+    project_sha, packages = collect(project, members, allow_partial, verify,
+                                    fixed_elfs=fixed_elfs)
     output.mkdir(exist_ok=False)
     data = output / "DATA"
     data.mkdir()
@@ -191,13 +199,16 @@ def main():
     parser.add_argument("project", type=Path, help="canonical SDK package output project.json")
     parser.add_argument("output", type=Path, help="fresh directory for archives and receipt")
     parser.add_argument("--sdk", type=Path, required=True)
+    parser.add_argument("--fixed-elfs", type=Path,
+                        help="directory of original <member>.elf files for compact packages")
     parser.add_argument("--allow-partial", action="store_true",
                         help="private bounded prototype only; unlinked original members stay holes")
     args = parser.parse_args()
     try:
         sys.path.insert(0, str(args.sdk.resolve(strict=True) / "utils/kos-overlay"))
         verify = importlib.import_module("dco_pack").verify
-        receipt = build(args.project, args.output, args.allow_partial, verify)
+        receipt = build(args.project, args.output, args.allow_partial, verify,
+                        fixed_elfs=args.fixed_elfs)
     except (ImportError, OSError, ValueError, KeyError, TypeError, struct.error) as error:
         parser.exit(1, f"overlay-afs: {error}\n")
     print(f"{sum(len(a['members']) for a in receipt['archives'])}/762 members; "

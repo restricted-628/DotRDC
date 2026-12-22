@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <malloc.h>
 #include "dreamcast/scanout.h"
+#include "dreamcast/game_clock.h"
 
 #include "dreamcast/card_popup.h"
 #include "dreamcast/native_scene.h"
@@ -54,6 +55,12 @@ typedef struct {
     const void *frame;
     dotr_fade_color_t fades[2];
     size_t fade_count;
+    bool submitted;
+#ifdef DOTR_DC_PVR_TRACE
+    int mode;
+    unsigned prepare_us, capture_us, retries, submit_us;
+    unsigned replay_bytes, replay_us;
+#endif
 } world_frame_t;
 static const dotr_native_world_renderer_t *world_renderer;
 static world_frame_t pending_world, world_banks[2];
@@ -72,11 +79,20 @@ static unsigned depth24;
 
 static int reject(int e) { errno=e; return -1; }
 
+#ifdef DOTR_DC_PVR_TRACE
+#include "../graphics/replay_copy.h"
+#include "pvr_trace.h"
+#endif
+
 enum { WORLD_PASSES = 4 };
 
 static int open_tile_major(int vertex_buffer_bytes) {
     static const pvr_pass_config_t passes[WORLD_PASSES] = {
+#ifdef DOTR_BOARD_SHADOWS
+        {.opb_sizes = {PVR_BINSIZE_16, PVR_BINSIZE_8, 0, 0, PVR_BINSIZE_16}},
+#else
         {.opb_sizes = {PVR_BINSIZE_16, 0, 0, 0, PVR_BINSIZE_16}},
+#endif
         {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}, .autosort_disabled = true},
         {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}},
         {.opb_sizes = {0, 0, PVR_BINSIZE_16, 0, 0}, .autosort_disabled = true},
@@ -90,6 +106,10 @@ static int open_tile_major(int vertex_buffer_bytes) {
     if(vertex_buffer_bytes > params.vertex_buf_size)
         params.vertex_buf_size = vertex_buffer_bytes;
     const int status = pvr_init_multipass_ex(&params, passes, WORLD_PASSES, &options);
+#ifdef DOTR_BOARD_SHADOWS
+    if(status == 0)
+        pvr_set_shadow_scale(true, .65f);
+#endif
     if(status == 0)
         world_vertex_buffer_bytes = params.vertex_buf_size;
     return status;
@@ -174,6 +194,9 @@ int dotr_native_display_open(void) {
 int dotr_native_display_active(void) { return native_active || close_phase!=OPEN; }
 
 void dotr_native_unsupported(const char *operation) {
+#ifdef DOTR_DC_PVR_TRACE
+    trace_dump();
+#endif
     printf("DotR native scene stopped at %s (errno=%d)\n",operation,errno);
     arch_panic("DotR: unsupported native scene");
     __builtin_unreachable();
@@ -315,9 +338,17 @@ int dotr_native_world_record(int mode) {
         return reject(EBUSY);
     if(!dotr_native_world_accepts(mode))
         return reject(ENOTSUP);
+#ifdef DOTR_DC_PVR_TRACE
+    const uint64_t start = timer_us_gettime64();
+    unsigned retries = 0;
+    replay_bytes = replay_us = 0;
+#endif
     if(world_renderer->prepare) {
         int status;
         while((status = world_renderer->prepare(mode)) == -EAGAIN) {
+#ifdef DOTR_DC_PVR_TRACE
+            ++retries;
+#endif
             SzFile_DoRequestS();
 #ifdef DOTR_DC_BGM_CHECKPOINT
             dotr_bgm_refill_due(g_SDValue);
@@ -327,6 +358,9 @@ int dotr_native_world_record(int mode) {
         if(status != 0)
             return reject(status < 0 ? -status : EIO);
     }
+#ifdef DOTR_DC_PVR_TRACE
+    const uint64_t prepared = timer_us_gettime64();
+#endif
     const void *frame = NULL;
     int status = world_renderer->capture(mode, &frame);
     if(status < 0)
@@ -334,6 +368,14 @@ int dotr_native_world_record(int mode) {
     if(status != 0 || !frame)
         return reject(EIO);
     pending_world = (world_frame_t){.frame = frame};
+#ifdef DOTR_DC_PVR_TRACE
+    pending_world.mode = mode;
+    pending_world.prepare_us = (unsigned)(prepared - start);
+    pending_world.capture_us = (unsigned)(timer_us_gettime64() - prepared);
+    pending_world.retries = retries;
+    pending_world.replay_bytes = replay_bytes;
+    pending_world.replay_us = replay_us;
+#endif
     recording = FRAME_WORLD;
     return 0;
 }
@@ -995,12 +1037,31 @@ static int submit_world(const dotr_world_base_t *base,
         return -ENOTSUP;
     if(!spans || !ticket || fade_count > 2 || (fade_count && !fades) || blur_level > 6)
         return -EINVAL;
+    /* Capture and advance the original scene, but do not send obscured
+     * geometry to the TA. Keep the normal tracked display and retirement. */
+    static const dotr_world_span_t empty[DOTR_WORLD_LIST_COUNT] = {0};
+    if(dotr_scene_hidden(fades, fade_count)) {
+        spans = empty;
+        base = NULL;
+        blur_level = 0;
+    }
     const dotr_world_span_t prefix[DOTR_WORLD_LIST_COUNT] = {
         [DOTR_WORLD_OPAQUE] = base ? base->opaque : (dotr_world_span_t){0},
         [DOTR_WORLD_CUTOUT] = base ? base->cutout : (dotr_world_span_t){0},
     };
     pvr_ptr_t history = NULL;
     const dotr_field_history_t field = base ? base->history : (dotr_field_history_t){0};
+    const size_t inset = base ? base->ui_insert_bytes : 0;
+    size_t modifiers = 0;
+#ifdef DOTR_BOARD_SHADOWS
+    modifiers = base ? base->modifier_bytes : 0;
+    if(modifiers > spans[DOTR_WORLD_OPAQUE].bytes || modifiers % 96)
+        return -EINVAL;
+#endif
+    const size_t ui_bytes = spans[DOTR_WORLD_ORDERED_UI].bytes;
+    if(inset && (((base->ui_insert_at | inset | ui_bytes) & 31u) ||
+                 inset > ui_bytes || base->ui_insert_at > ui_bytes - inset))
+        return -EINVAL;
     if(field.level && (field.level > 6 ||
                        (field.argb && !(field.rect[2] > field.rect[0] && field.rect[3] > field.rect[1])) ||
                        (field.offset & 31u) ||
@@ -1035,6 +1096,9 @@ static int submit_world(const dotr_world_base_t *base,
         pvr_txr_set_stride(W);
     }
 
+#ifdef DOTR_DC_PVR_TRACE
+    const uint64_t submission_start = timer_us_gettime64();
+#endif
     pvr_scene_begin();
     for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
         if(i >= DOTR_WORLD_ORDERED_FIELD && pvr_scene_next_pass() < 0)
@@ -1047,10 +1111,28 @@ static int submit_world(const dotr_world_base_t *base,
             continue;
         if(pvr_list_begin(lists[i]) < 0)
             return world_device_error();
-        if(prefix[i].bytes && pvr_prim(prefix[i].packets, prefix[i].bytes) < 0)
-            return world_device_error();
-        const size_t before = field_history ? field.offset : spans[i].bytes;
-        if(before && pvr_prim(spans[i].packets, before) < 0)
+        if(prefix[i].bytes) {
+            if(base->run_count) {
+                for(unsigned j=0;j<base->run_count;++j) {
+                    const dotr_board_run_t *run=&base->runs[j];
+                    if(run->bytes[i] && pvr_prim((const uint8_t *)prefix[i].packets +
+                            run->offset[i], run->bytes[i]) < 0)
+                        return world_device_error();
+                }
+            } else if(pvr_prim(prefix[i].packets, prefix[i].bytes) < 0)
+                return world_device_error();
+        }
+        const size_t before = field_history ? field.offset :
+            spans[i].bytes - (i == DOTR_WORLD_OPAQUE ? modifiers : 0);
+        if(i == DOTR_WORLD_ORDERED_UI && inset) {
+            /* Keep the late preview and both original UI ranges in this list. */
+            const uint8_t *ui = spans[i].packets;
+            const size_t at = base->ui_insert_at, end = ui_bytes - inset;
+            if((at && pvr_prim(ui, at) < 0) ||
+               pvr_prim(ui + end, inset) < 0 ||
+               (at < end && pvr_prim(ui + at, end - at) < 0))
+                return world_device_error();
+        } else if(before && pvr_prim(spans[i].packets, before) < 0)
             return world_device_error();
         if(draw_history) {
             /* B545 maps 640x448 texel centers 1:1. Sample the same word
@@ -1082,8 +1164,25 @@ static int submit_world(const dotr_world_base_t *base,
         }
         if(pvr_list_finish() < 0)
             return world_device_error();
+#ifdef DOTR_BOARD_SHADOWS
+        if(i == DOTR_WORLD_OPAQUE && modifiers &&
+           (pvr_list_begin(PVR_LIST_OP_MOD) < 0 ||
+            pvr_prim((const uint8_t *)spans[i].packets + before, modifiers) < 0 ||
+            pvr_list_finish() < 0))
+            return world_device_error();
+#endif
     }
-    return pvr_scene_finish_tracked(ticket) < 0 ? world_device_error() : 0;
+    if(pvr_scene_finish_tracked(ticket) < 0) return world_device_error();
+#ifdef DOTR_DC_PVR_TRACE
+    trace_packets.id = ticket->id;
+    trace_packets.scene_us = (unsigned)(timer_us_gettime64() - submission_start);
+    trace_packets.prefix = trace_packets.dynamic = 0;
+    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
+        trace_packets.prefix += prefix[i].bytes;
+        trace_packets.dynamic += spans[i].bytes;
+    }
+#endif
+    return 0;
 }
 
 int dotr_native_world_submit_base(const dotr_world_base_t *base,
@@ -1111,7 +1210,7 @@ int dotr_native_world_submit_spans(const dotr_world_span_t spans[DOTR_WORLD_LIST
     return dotr_native_world_submit_history(spans, fades, fade_count, 0, ticket);
 }
 
-int dotr_native_present(unsigned bank) {
+static int present_bank(unsigned bank, bool ahead) {
     if(!native_active || faulted || close_phase!=OPEN || bank>1) return reject(EINVAL);
     if(bank_kind[bank] == FRAME_RETIRED) return reject(ESTALE);
     if(waiting_bank >= 0) {
@@ -1170,7 +1269,12 @@ int dotr_native_present(unsigned bank) {
     if (bank_kind[bank] == FRAME_LOADING) {
         int status = dotr_boot_card_close();
         if (status < 0) return reject(-status);
-        if(!texture && dotr_loading_has_feedback(&loading_banks[bank]) && ensure_scanout_texture()<0) return -1;
+        /* The legacy scanout writes 1024 pixels per row. Native loading
+         * owns this allocation exclusively until its final reader retires. */
+        if(!texture && dotr_loading_has_feedback(&loading_banks[bank])) {
+            texture = pvr_mem_malloc(DOTR_LOADING_BYTES);
+            if(!texture) return reject(ENOMEM);
+        }
         pvr_render_ticket_t ticket = {0};
         status = dotr_loading_room_present(&loading_banks[bank], texture, &ticket);
         if (ticket.id) last = ticket;
@@ -1186,7 +1290,13 @@ int dotr_native_present(unsigned bank) {
             return reject(-status);
         const world_frame_t *frame = &world_banks[bank];
         pvr_render_ticket_t ticket = {0};
+#ifdef DOTR_DC_PVR_TRACE
+        const uint64_t submit_start = timer_us_gettime64();
+#endif
         status = world_renderer->submit(frame->frame, frame->fades, frame->fade_count, &ticket);
+#ifdef DOTR_DC_PVR_TRACE
+        world_banks[bank].submit_us = (unsigned)(timer_us_gettime64() - submit_start);
+#endif
         if(ticket.id)
             last = ticket;
         if(status < 0 || !ticket.id) {
@@ -1196,6 +1306,11 @@ int dotr_native_present(unsigned bank) {
         }
         world_history_id = ticket.id;
         world_palette_live = true;
+        if(ahead) {
+            world_banks[bank].submitted = true;
+            waiting_bank = (int)bank;
+            return 0;
+        }
         if(pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_DISPLAYED, 5000) < 0) {
             waiting_bank = (int)bank;
             return -1;
@@ -1223,14 +1338,53 @@ int dotr_native_present(unsigned bank) {
     return draw_scanout(&solid_header,native_color[bank]);
 }
 
+/* Only the committed flip may consume the outstanding receipt. A direct
+ * replay must not resubmit packets now being filled for the next frame. */
+static bool ahead_pending(void) {
+    return waiting_bank >= 0 && world_banks[waiting_bank].submitted;
+}
+
+int dotr_native_present(unsigned bank) {
+    if(ahead_pending()) return reject(EBUSY);
+    return present_bank(bank, false);
+}
+
+int dotr_native_world_submit_ahead(const void *frame) {
+    if(!frame || !native_active || faulted || close_phase != OPEN)
+        return -EINVAL;
+    if(recording || pending_color || pending_world.frame || waiting_bank >= 0 || world_switching)
+        return -EBUSY;
+    if(!world_renderer || !world_renderer->retire_on_flip)
+        return 0;
+    /* After a normal world flip this is the only replayable bank. Never
+     * infer parity from a game counter or cross a presentation owner. */
+    for(unsigned bank = 0; bank < 2; ++bank) {
+        if(bank_kind[bank] != FRAME_WORLD || world_banks[bank].frame != frame ||
+           bank_kind[bank ^ 1] != FRAME_RETIRED)
+            continue;
+        if(present_bank(bank, true) < 0)
+            return errno ? -errno : -EIO;
+        dotr_game_present_queued();
+        return 1;
+    }
+    return 0;
+}
+
 int dotr_native_flip(unsigned visible_bank) {
     if((!pending_color && !recording) || visible_bank>1) return reject(EINVAL);
-    if(dotr_native_present(visible_bank)<0) {
+    if(ahead_pending() && (int)visible_bank != waiting_bank) return reject(ESTALE);
+#ifdef DOTR_DC_PVR_TRACE
+    const uint64_t start = timer_us_gettime64();
+#endif
+    if(present_bank(visible_bank, false)<0) {
         /* Allow one late DISPLAYED receipt for this submitted bank. A second
          * timeout returns to the game owner with its ticket still pending. */
         if(waiting_bank != (int)visible_bank || errno != ETIMEDOUT) return -1;
-        if(dotr_native_present(visible_bank)<0) return -1;
+        if(present_bank(visible_bank, false)<0) return -1;
     }
+#ifdef DOTR_DC_PVR_TRACE
+    trace_flip(visible_bank, (unsigned)(timer_us_gettime64() - start));
+#endif
     unsigned next=visible_bank^1;
     /* Only a committed game flip ends replay. The successful present (or
      * its late wait) has already observed DISPLAYED for this exact frame.
@@ -1357,6 +1511,9 @@ int dotr_display_close(void) {
         }
         close_phase=CLOSE_PVR;
     }
+#ifdef DOTR_DC_PVR_TRACE
+    trace_dump();
+#endif
     /* The accepted SDK rejects a flush borrow before changing PVR state.
      * Successful shutdown invalidates the VRAM pool, including scanout. */
     if(pvr_shutdown()<0) {

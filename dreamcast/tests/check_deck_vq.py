@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+from pvr_sources import pvr_source
 import zlib
 
 sdk, headers, pack = map(Path, sys.argv[1:4])
@@ -31,7 +33,7 @@ subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-I", sdk/"include", "-I", sdk/"kernel/arch/dreamcast/include", "-I", sdk/"addons/include",
                 "dreamcast/tests/deck_vq.c", "dreamcast/storage/gallery_window.c",
                 "dreamcast/graphics/gallery_texture.c", pvr/"pvr_texture_layout.c",
-                pvr/"pvr_mem_reservation.c", pvr/"pvr_texture_reservation.c", pvr/"pvr_texture_residency.c",
+                pvr/"pvr_mem_reservation.c", pvr/"pvr_texture_reservation.c", pvr_source(sdk, "texture_residency"),
                 data, "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections", "-lc", "-lgcc", "-o", guest],
                check=True)
 log = subprocess.check_output([cc[:-3]+"gdb", "-nx", "-q", "-batch", guest,

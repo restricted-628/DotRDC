@@ -2089,7 +2089,7 @@ static s32 func_01E04F00_b408(Cyl_b062_01E020A0 *arg0, s32 ot MW_ALIGN(8), s32 n
     f32 ustep;
     f32 v0;
     f32 u0;
-    f32 z;
+    DOTR_MESH_DEPTH z;
     u8 al;
 
     e = arg0;

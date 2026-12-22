@@ -10,6 +10,11 @@ int dotr_custom_enter(void);
 int dotr_trade_enter(void);
 int dotr_slot_enter(void);
 int dotr_deck_leave(void);
+#ifdef DOTR_SCENE_BANKS
+/* Scope the optional ready-window handoff to a single black mode switch. */
+void dotr_menu_windows_begin_switch(int from, int to);
+void dotr_menu_windows_end_switch(void);
+#endif
 int dotr_deck_poll(void);
 int dotr_deck_open_viewer(struct dotr_viewer_host *parent,unsigned xax);
 

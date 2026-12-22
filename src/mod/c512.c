@@ -861,8 +861,8 @@ static s32 func_01E015C0_c512(s32 arg0, s32 code) {
             g->obj[i].vy = 5.0f;
             func_001F53B0(0, &g->b[i].pos);
             h = 0.0f;
-            g->b[i].pos.x += dx + 60.0 * g->obj[i].vx;
-            g->b[i].pos.z += dz + 60.0 * g->obj[i].vz;
+            g->b[i].pos.x += dx + DOTR_REAL(60.0) * g->obj[i].vx;
+            g->b[i].pos.z += dz + DOTR_REAL(60.0) * g->obj[i].vz;
             g->b[i].pos.y += h + 60.0f * g->obj[i].vy;
         }
 #ifdef DOTR_C512_NATIVE

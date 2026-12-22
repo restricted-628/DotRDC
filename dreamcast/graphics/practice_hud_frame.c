@@ -57,8 +57,8 @@ int dotr_practice_hud_frame_prepare(dotr_practice_hud_frame_t *frame,
         return -EINVAL;
     if(frame->ready)
         return 0;
-    const int status = dotr_practice_preview_insert(&frame->preview, &frame->view, fog,
-                         &frame->media.materials->solid, preceding, ordered_ui, frame->preview_at);
+    const int status = dotr_practice_preview_finish(&frame->preview, &frame->view, fog,
+                         &frame->media.materials->solid, preceding, ordered_ui);
     if(status == 0)
         frame->ready = true;
     return status;

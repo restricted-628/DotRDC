@@ -192,7 +192,7 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
                 ((Uv_c404_01E00080 *)(s32)&pk.uv1)->v = (y + 32) << 4;
 #endif
 #ifdef DOTR_DREAMCAST_MODULE
-                sceVu0ScaleVector(&c, &g->slot[i].pos[l], f);
+                dotr_vec4_scale(&c, &g->slot[i].pos[l], f);
 #else
                 func_00187B48(f, &c, &g->slot[i].pos[l]);
 #endif

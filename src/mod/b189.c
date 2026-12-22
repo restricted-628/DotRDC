@@ -983,9 +983,17 @@ static void func_01E01D40_b189(Ctx_b189_01E01D40 *g) {
             g->pos.x -= g->back.x * g->t;
             g->pos.y -= g->back.y * g->t;
             if (g->side != 0) {
+#ifdef DOTR_DREAMCAST
+                g->pos.z -= g->t / 10.0f;
+#else
                 g->pos.z -= (f32)(0.1 * g->t);
+#endif
             } else {
+#ifdef DOTR_DREAMCAST
+                g->pos.z += g->t / 10.0f;
+#else
                 g->pos.z += (f32)(0.1 * g->t);
+#endif
             }
             g->t += 1.0f;
         }
