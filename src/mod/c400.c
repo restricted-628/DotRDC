@@ -279,8 +279,8 @@ advance_cloud:
                 quad.brightness = g->slot[i].col[k].c;
                 quad.opacity = a;
                 for (unsigned corner = 0; corner < 4; ++corner) {
-                    quad.x[corner] = (s16)((s32)(((u32)(s32)q[corner].x + 0x800u) & 0xfffu) - 0x800);
-                    quad.y[corner] = (s16)((s32)(((u32)(s32)q[corner].y + 0x800u) & 0xfffu) - 0x800);
+                    quad.x[corner] = q[corner].x;
+                    quad.y[corner] = q[corner].y;
                 }
                 dotr_campaign_c400_append_quad(&quad);
 #else

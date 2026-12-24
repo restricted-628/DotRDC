@@ -67,8 +67,8 @@ void dotr_practice_c500_tail_vertices(pvr_vertex_t out[4], const dotr_c500_tail_
         const unsigned a = (face->gain[i] * 255 + 64) >> 7;
         out[i] = (pvr_vertex_t){
             .flags = i + 1 == face->vertices ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = pos->x * 0x1p-4f - origin_x,
-            .y = pos->y * 0x1p-4f - origin_y,
+            .x = pos->x - origin_x,
+            .y = pos->y - origin_y,
             .z = 1.0f / pos->raw_w,
             .argb = a << 24 | color,
         };

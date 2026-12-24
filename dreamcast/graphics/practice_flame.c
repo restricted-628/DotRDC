@@ -5,7 +5,7 @@
 
 #include "dreamcast/native_math.h"
 extern int func_0019A5C8(void);
-extern int Ex3d_RotTransPers(void *point, void *matrix, void *out, float *w);
+#include "dreamcast/effect_screen.h"
 
 typedef struct {
     float x, y, z;
@@ -104,10 +104,7 @@ void dotr_practice_flame_emit(void *emitter, void *view, const float velocity[3]
         for(unsigned j = 0; j < 4; ++j) {
             _Alignas(16) float point[4] = {j & 1 ? p->x+half_x : p->x-half_x,
                                            j & 2 ? p->y-s->size : p->y+s->size, p->z, 1.0f};
-            uint64_t xyz;
-            if(Ex3d_RotTransPers(point, view, &xyz, &q.w[j])) {
-                q.x[j] = (uint16_t)xyz;
-                q.y[j] = (uint16_t)(xyz >> 16);
+            if(dotr_effect_project_xy(point, view, &q.x[j], &q.y[j], &q.w[j])) {
                 visible |= 1u << j;
             }
         }

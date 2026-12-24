@@ -55,8 +55,8 @@ void dotr_practice_marker_model(const void *points, const float view[16], unsign
             float q=1.0f/v->w;
             float x=v->x*q, y=v->y*q, z=v->z*q;
             if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) break;
-            v->x=(int)(x*16)*0x1p-4f - out->origin_x;
-            v->y=(int)(y*16)*0x1p-4f - out->origin_y;
+            v->x=x - out->origin_x;
+            v->y=y - out->origin_y;
             v->z=q;
         }
         if(k!=3) continue;

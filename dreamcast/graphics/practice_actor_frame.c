@@ -313,7 +313,14 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     }
     dotr_field_packet_buffer_t *target = &capture->opaque;
     dotr_field_packet_buffer_t *cutout = &capture->cutout;
-    if(draw->blend_packets || draw->has_cutout) {
+    /* An ordinary selected opaque unit can use the same fragment offset
+     * as the mixed meshes. Keep post-fog tint, atlas remapping and real
+     * opacity composites on their existing silhouette paths. */
+    const bool direct_gain = !frame->battle && !frame->map_leader &&
+        filter.overlay_mode == 1 && filter.overlay_raw_alpha && !filter.composite_mode &&
+        !memcmp(filter.composite_rgba, nominal, sizeof(nominal)) &&
+        !light->depth_fog && !light->height_fog && !(texture && texture->atlas);
+    if(draw->blend_packets || draw->has_cutout || direct_gain) {
         /* An opaque RTT would fill punched holes and flatten translucent
          * layers. Apply the selected-unit gain on surviving fragments. */
         dotr_field_mixed_t mixed = {0};

@@ -141,8 +141,8 @@ static bool project(pvr_vertex_t *v,const float p[4]) {
     if(!(p[3]>0)) return false;
     float q=1.f/p[3],x=p[0]*q,y=p[1]*q,z=p[2]*q;
     if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) return false;
-    v->x=(int)(x*16)*.0625f-active->x;
-    v->y=(int)(y*16)*.0625f-active->y;
+    v->x=x-active->x;
+    v->y=y-active->y;
     v->z=q;
     return true;
 }

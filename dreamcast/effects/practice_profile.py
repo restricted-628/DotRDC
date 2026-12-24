@@ -431,6 +431,10 @@ def validate_imports(rows):
         # Screen-only effects author their own corners. Only the corresponding
         # scene owner may submit; world-space members still require their
         # exact projection bindings below.
+        if "_dotr_effect_project_xy" in names:
+            if member not in {"c500", "c513", "c557", "c601", "c603", "c604", "c605", "c612", "c613"}:
+                raise ValueError(f"unexpected effect projection: {member}")
+            names.remove("_dotr_effect_project_xy")
         if "_dotr_mesh_span_project" in names:
             if not names & {"_dotr_b_mesh_submit", "_dotr_c_scene_submit"}:
                 raise ValueError(f"span projection without submission: {member}")

@@ -3,6 +3,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/geom_transform.h"
+#include "dreamcast/effect_screen.h"
 #include "effect_billboard.inc"
 #include "dreamcast/projected_xyz.h"
 #include "dreamcast/overlay_projection_work.h"
@@ -30,6 +31,21 @@ typedef union {
 #pragma GCC push_options
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
+#ifdef DOTR_DREAMCAST
+int dotr_effect_project_xy(const void *point, const void *view, float *x, float *y, float *w) {
+    _Alignas(16) float v[4];
+    dotr_geom_transform_points(v, view, point, 1);
+    const float q = 1.0f / v[3];
+    const float sx = v[0] * q, sy = v[1] * q, z = v[2] * q;
+    if (!(sx >= 0 && sx <= 4095 && sy >= 0 && sy <= 4095 && z >= 1 && z <= 16777215))
+        return 0;
+    *x = sx;
+    *y = sy;
+    if (w) *w = v[3];
+    return 1;
+}
+#endif
+
 /* Projects point `point` to the screen with `matrix` (or the world-screen one); its screen x, y and z through
    `out` and its pre-divide W through optional `outW`. Returns 0 off screen. */
 s32 Ex3d_RotTransPers(void *point, void *matrix, void *out, f32 *outW) {

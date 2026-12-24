@@ -1,18 +1,15 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_screen.h"
+#endif
+#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C612_NATIVE)
 #include "dreamcast/c612_draw.h"
 
 static unsigned project_crush(dotr_c612_sprite_t *draw, unsigned corner, void *p, void *view) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    u64 xyz;
-    if (!func_00205440(p, view, &xyz, &draw->w[corner]))
-        return 0;
-    draw->x[corner] = (u16)xyz;
-    draw->y[corner] = (u16)(xyz >> 16);
-    return 1;
+    return dotr_effect_project_xy(p, view, &draw->x[corner], &draw->y[corner], &draw->w[corner]);
 }
 #endif
 

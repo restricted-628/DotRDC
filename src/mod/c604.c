@@ -1,5 +1,8 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_screen.h"
+#endif
+#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
 #endif
 #ifdef DOTR_DREAMCAST_MODULE
@@ -11,15 +14,8 @@
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C604_NATIVE_GLOW)
 #include "dreamcast/c604_glow.h"
 
-static unsigned project_glow(void *point, void *view, u16 *x, u16 *y) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    u64 xyz;
-    f32 w;
-    if (!func_00205440(point, view, &xyz, &w))
-        return 0;
-    *x = (u16) xyz;
-    *y = (u16) (xyz >> 16);
-    return 1;
+static unsigned project_glow(void *point, void *view, f32 *x, f32 *y) {
+    return dotr_effect_project_xy(point, view, x, y, NULL);
 }
 
 static unsigned clash_tint(u8 r, u8 g, u8 b) {
@@ -246,7 +242,7 @@ static s32 func_01E00460_c604(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *
         return 0;
     }
     const enum dotr_c604_glow_kind kind = m->y == 32 ? DOTR_C604_QUAD_RADIAL0 : DOTR_C604_QUAD_RADIAL1;
-    struct { u16 x, y; unsigned valid; } corners[9] = {0};
+    struct { f32 x, y; unsigned valid; } corners[9] = {0};
     /* Only these eight outline vertices and the center are used. */
     for (unsigned i = 0; i < 8; ++i) {
         Vec4f point = {o->c.x + o->v[i].x, o->c.y + o->v[i].y, o->c.z + o->v[i].z, 0};
@@ -588,7 +584,7 @@ static s32 func_01E01300_c604(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
         dotr_practice_c604_glow(DOTR_C604_QUAD_RING, NULL);
         return 0;
     }
-    struct { u16 x[2], y[2]; unsigned valid; } pair[30] = {0};
+    struct { f32 x[2], y[2]; unsigned valid; } pair[30] = {0};
     for (unsigned i = 0; i < 30; ++i) {
         Vec_b001_01E03860 *inner = i ? &ring->in[i - 1] : &ring->p0;
         Vec_b001_01E03860 *outer = i ? &ring->out[i - 1] : &ring->p1;
@@ -1155,11 +1151,7 @@ static s32 func_01E024B0_c604(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
                 corner & 2 ? point->y - sp->r : point->y + sp->r,
                 point->z, 0.0f,
             };
-            u64 xyz;
-            f32 depth;
-            if (func_00205440(&v, cam->view, &xyz, &depth) != 0) {
-                spark.x[corner] = (u16)xyz;
-                spark.y[corner] = (u16)(xyz >> 16);
+            if (dotr_effect_project_xy(&v, cam->view, &spark.x[corner], &spark.y[corner], NULL)) {
                 visible |= 1u << corner;
             }
         }

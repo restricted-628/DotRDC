@@ -2385,7 +2385,7 @@ static s32 func_01E05200_b508(void *arg0, s32 ot, s32 n) {
                 view_pkt.v[1][1] = (spl.pts[k].y - hw) * 0.0625f;
                 view_pkt.v[3][1] = (spl.pts[k].y + hw) * 0.0625f;
                 view_pkt.v[0][0] = view_pkt.v[2][0] = (scr.x) * 0.0625f;
-                view_pkt.v[1][0] = view_pkt.v[3][0] = ((u32)spl.pts[k].x) * 0.0625f;
+                view_pkt.v[1][0] = view_pkt.v[3][0] = (s32)spl.pts[k].x * 0.0625f;
 #else
                 pkt.v[0].xyz.y = (u32)(scr.y - hw);
                 pkt.v[2].xyz.y = (u32)(scr.y + hw);
@@ -2405,7 +2405,7 @@ static s32 func_01E05200_b508(void *arg0, s32 ot, s32 n) {
                 view_pkt.v[1][0] = (spl.pts[k].x - hw) * 0.0625f;
                 view_pkt.v[3][0] = (spl.pts[k].x + hw) * 0.0625f;
                 view_pkt.v[0][1] = view_pkt.v[2][1] = (scr.y) * 0.0625f;
-                view_pkt.v[1][1] = view_pkt.v[3][1] = ((u32)spl.pts[k].y) * 0.0625f;
+                view_pkt.v[1][1] = view_pkt.v[3][1] = (s32)spl.pts[k].y * 0.0625f;
 #else
                 pkt.v[0].xyz.x = (u32)(scr.x - hw);
                 pkt.v[2].xyz.x = (u32)(scr.x + hw);

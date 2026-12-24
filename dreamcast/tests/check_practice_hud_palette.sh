@@ -40,6 +40,7 @@ run screen_fade fade_done
 run practice_preview preview_done
 run practice_layers layers_done
 run stage_cache stage_cache_done
+build -c src/sdk/dreamcast/vu0_vectors.c -o "$out/board-transform.o"
 run board_quad board_quad_done "$KOS_BASE/addons/lib/dreamcast/libPVR.a"
 run practice_hud_palette hud_palette_done
 run c611_palette c611_palette_result

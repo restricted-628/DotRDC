@@ -1,18 +1,15 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_screen.h"
+#endif
+#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C557_NATIVE)
 #include "dreamcast/c557_draw.h"
 
 static unsigned project_leader_hit(dotr_c557_draw_t *draw, unsigned at, void *source, void *view) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    u64 xyz;
-    if (!func_00205440(source, view, &xyz, &draw->w[at]))
-        return 0;
-    draw->x[at] = (u16)xyz;
-    draw->y[at] = (u16)(xyz >> 16);
-    return 1;
+    return dotr_effect_project_xy(source, view, &draw->x[at], &draw->y[at], &draw->w[at]);
 }
 
 static void submit_leader_hit_quad(enum dotr_c557_kind kind, dotr_c557_draw_t *draw) {

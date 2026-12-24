@@ -1,6 +1,7 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
+#include "dreamcast/effect_screen.h"
 #endif
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_ring_edges.h"
@@ -18,13 +19,7 @@
 
 #if defined(DOTR_DREAMCAST) && (defined(DOTR_C500_NATIVE_TAIL) || defined(DOTR_C500_NATIVE_PARTICLES))
 static unsigned c500_project(void *point, void *view, dotr_c500_strip_corner_t *corner) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    u64 xyz;
-    f32 w;
-    if (!func_00205440(point, view, &xyz, &w))
-        return 0;
-    *corner = (dotr_c500_strip_corner_t){(u16)xyz, (u16)(xyz >> 16), (u32)(xyz >> 32) & 0xffffff, w};
-    return 1;
+    return dotr_effect_project_xy(point, view, &corner->x, &corner->y, &corner->raw_w);
 }
 #endif
 
@@ -346,8 +341,8 @@ static s32 func_01E00630_c500(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
     unsigned visible = 0;
     for (unsigned i = 0; i < 6; ++i) {
         Vec4f position = {s->pos.x + s->pts[i].x, s->pos.y + s->pts[i].y, s->pos.z, 1.0f};
-        projected[i].gs_z = 0;
-        if (func_00205440(&position, cam->view, &projected[i], &projected[i].raw_w))
+        if (dotr_effect_project_xy(&position, cam->view, &projected[i].x,
+                                   &projected[i].y, &projected[i].raw_w))
             visible |= 1u << i;
     }
     for (unsigned i = 0; i < 2; ++i) {

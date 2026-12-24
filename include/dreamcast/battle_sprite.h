@@ -13,7 +13,8 @@ typedef struct {
 } dotr_battle_sprite_t;
 
 typedef struct {
-    uint16_t x, y, u, v;             /* pixel / texel sixteenths */
+    float x, y;
+    uint16_t u, v;                   /* texels */
     float reciprocal_w;
 } dotr_battle_sprite_vertex_t;
 

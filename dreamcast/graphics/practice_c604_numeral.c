@@ -224,8 +224,8 @@ void dotr_practice_glow_vertices(pvr_vertex_t vertices[4], enum dotr_c604_glow_k
         const bool bottom = view->flip_v ? !(j & 1) : !!(j & 2);
         vertices[j] = (pvr_vertex_t){
             .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = quad->x[j] * 0x1p-4f - origin_x,
-            .y = quad->y[j] * 0x1p-4f - origin_y,
+            .x = quad->x[j] - origin_x,
+            .y = quad->y[j] - origin_y,
             .z = view_w ? 1.0f / view_w[j] : 0xffffff * 0x1p-24f,
             .u = (right ? view->u1 : view->u0) / view->width,
             .v = (bottom ? view->v1 : view->v0) / view->height,

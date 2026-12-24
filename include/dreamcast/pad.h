@@ -8,5 +8,6 @@ struct dotr_pad_sample {
     unsigned short buttons;
     unsigned char axes[4], analog;
 };
+int dotr_pad_take_debug(void);
 int dotr_pad_sample(int port, struct dotr_pad_sample *out);
 #endif

@@ -7,7 +7,7 @@
 enum { RIBBON_WIDTH = 128 };
 
 _Static_assert(sizeof(pvr_poly_hdr_t) == 32 && sizeof(pvr_vertex_t) == 32, "TA packet ABI");
-_Static_assert(sizeof(dotr_c401_ribbon_quad_t) == 36, "fixed member quad ABI");
+_Static_assert(sizeof(dotr_c401_ribbon_quad_t) == 52, "fixed member quad ABI");
 
 static dotr_campaign_ribbon_capture_t *active;
 
@@ -135,8 +135,8 @@ void dotr_campaign_c401_ribbon(const dotr_c401_ribbon_quad_t *quad) {
         const unsigned alpha = i & 2u ? quad->alpha_end : quad->alpha_start;
         vertices[i - first] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = quad->x[i] * (1.0f / 16.0f) - capture->origin_x,
-            .y = quad->y[i] * (1.0f / 16.0f) - capture->origin_y,
+            .x = quad->x[i] - capture->origin_x,
+            .y = quad->y[i] - capture->origin_y,
             .z = quad->reciprocal_w[i],
             .u = (column + (i & 1u)) * 0.25f,
             .v = (row + (i >> 1)) * 0.125f,

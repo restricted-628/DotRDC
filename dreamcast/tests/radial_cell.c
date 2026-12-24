@@ -24,14 +24,14 @@ static enum dotr_c513_material material;
 static dotr_c513_quad_t captured[4];
 #define CHECK(e) do { ++checks; if(!(e)) ++errors; } while(0)
 
-s32 func_00205440(void *point, void *view, void *out, f32 *w) {
+int dotr_effect_project_xy(const void *point, const void *view, float *x, float *y, float *w) {
     (void)view;
     unsigned n = projected++;
-    Vec4f *v = point;
+    const Vec4f *v = point;
     /* The center is the ninth projection. Include the actual input XY so
      * permuting the caller's points cannot pass by returning the same mask. */
-    *(u64 *)out = (u16)(32768 + (int)v->x) |
-                  ((u64)(u16)(32768 + (int)v->y) << 16);
+    *x = 2048.f + v->x/16.f;
+    *y = 2048.f + v->y/16.f;
     *w = 1.0f + v->z;
     return (mask >> (n & 31)) & 1;
 }
@@ -78,7 +78,7 @@ int main(void) {
                 CHECK(q->gain==96 && q->order_key==0);
                 for(unsigned j=0;j<4;j++) {
                     unsigned k=idx[j]; const Vec4f *v=k==8?&fx.c:&fx.v[k];
-                    CHECK(q->x[j]==32768+(int)v->x && q->y[j]==32768+(int)v->y &&
+                    CHECK(q->x[j]==2048.f+v->x/16.f && q->y[j]==2048.f+v->y/16.f &&
                           q->view_w[j]==1.0f+v->z);
                 }
             }

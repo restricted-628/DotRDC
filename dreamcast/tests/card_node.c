@@ -81,14 +81,15 @@ int main(void) {
         CHECK(dotr_duel_capture_card_draw(NULL,card,&draw)==(n!=0));
         for(int i=0x48;i<0x78;++i) CHECK(card[i]==0x65);
         if(n) CHECK(draw.count==n && draw.material.large==wide);
-        /* Check every visible vertex against the packed compatibility ABI. */
+        /* Both module and ordinary captures now project from view space. */
         CHECK(SzDuel_GetCardNodeOnScreen(card,clip,0,0)==1);
+        dotr_duel_card_draw_t module;
+        CHECK(dotr_duel_capture_effect_card_draw(NULL,card,&module)==(n>=3));
         const dotr_card_vertex_t *v = *(dotr_card_vertex_t **)(card+0x78);
         for(int i=0;i<n;++i) {
             const dotr_duel_card_corner_t c = draw.corners[i];
-            const u32 xy=v[i].reserved[0];
-            CHECK(__builtin_fabsf(c.x-((xy&65535)/16.0f-1728)) < 0.063f);
-            CHECK(__builtin_fabsf(c.y-((xy>>16)/16.0f-1808)) < 0.063f);
+            CHECK(__builtin_fabsf(c.x-module.corners[i].x) < 0.001f);
+            CHECK(__builtin_fabsf(c.y-module.corners[i].y) < 0.001f);
             CHECK(c.reciprocal_w==1.0f/200 && c.argb==0xffffffff);
             CHECK(c.u==v[i].u*512 && c.v==v[i].v*512);
         }
@@ -135,7 +136,7 @@ int main(void) {
     CHECK(dotr_card_clip(11,a,b)<0 && dotr_card_clip(4,a,a)<0);
     /* Projected overlay nodes: live W versus fixed afterimage priority. */
     static _Alignas(16) float vertices[3][12];
-    for(unsigned i=0;i<3;++i) vertices[i][3]=2.f+i;
+    for(unsigned i=0;i<3;++i) vertices[i][2]=2.f+i;
     *(void **)(card+0x78)=vertices;
     *(u16 *)(card+0x82)=3;
     dotr_duel_card_material_t material={0};
@@ -146,7 +147,7 @@ int main(void) {
         for(unsigned i=0;i<3;++i) CHECK(draw.corners[i].reciprocal_w==depth*0x1p-24f);
     }
     before=draw;
-    vertices[2][3]=0;
+    vertices[2][2]=0;
     CHECK(dotr_duel_capture_bound_card_draw(&material,card,0xffffff,&draw)<0);
     CHECK(!__builtin_memcmp(&draw,&before,sizeof(draw)));
     return dotr_card_node_result();

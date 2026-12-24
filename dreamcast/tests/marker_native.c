@@ -67,7 +67,7 @@ static void run(int (*step)(dotr_marker_state *,int), Tri_c606_01E00080 *tri, un
         const pvr_vertex_t *v=(void *)(buffer+64);
         for(unsigned i=0;i<n;++i) for(unsigned j=0;j<3;++j,++v) {
             unsigned k=order[i]*3+j;
-            CHECK(v->x==37+id+k+0.0625f && v->y==75+k+(j==1) && v->z==1.0f/depths[order[i]]);
+            CHECK(v->x==37+id+k+0.09375f && v->y==75+k+(j==1) && v->z==1.0f/depths[order[i]]);
             CHECK(v->flags==(j==2?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX));
             CHECK(v->argb==(j==0?0xff802020u:j==1?0xff208020u:0xff202080u));
         }

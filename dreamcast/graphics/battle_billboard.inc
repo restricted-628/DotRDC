@@ -134,8 +134,8 @@ static int finish_billboards(dotr_field_packet_buffer_t *out,int invocation) {
         for(unsigned j=0;j<4;++j) {
             const dotr_battle_sprite_vertex_t *p=&q.vertex[j];
             v[j]=(pvr_vertex_t){.flags=j==3?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
-                .x=p->x*0.0625f-pool.x,.y=p->y*0.0625f-pool.y,.z=p->reciprocal_w,
-                .u=p->u*(1.0f/2048),.v=p->v*(q.model_texture?1.0f/1024:1.0f/2048),.argb=color};
+                .x=p->x-pool.x,.y=p->y-pool.y,.z=p->reciprocal_w,
+                .u=p->u*(1.0f/128),.v=p->v*(q.model_texture?1.0f/64:1.0f/128),.argb=color};
         }
     }
     const pvr_poly_hdr_t *headers[]={&billboards.headers[0],&billboards.headers[1]};

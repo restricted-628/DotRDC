@@ -30,13 +30,8 @@ void dotr_c400_transform_quad(void *corners, const void *matrix, const void *del
     shz_xmtrx_load_4x4(&saved);
 }
 
-static inline int16_t gs_signed_xy(float v)
-{
-    return (int16_t)((int32_t)(((uint32_t)(int32_t)v + 0x800u) & 0xfffu) - 0x800);
-}
-
 /* C400 builds an identity matrix followed by a rotation about the Z axis.
- * Only packed XY crosses the campaign draw seam. Keep the source offset-add
+ * Only pixel XY crosses the campaign draw seam. Keep the source offset-add
  * before its multiply. Each pair of corners shares one rounded product.
  */
 void dotr_c400_pack_xy(dotr_c400_quad_t *quad, const float matrix[4][4],
@@ -53,7 +48,7 @@ void dotr_c400_pack_xy(dotr_c400_quad_t *quad, const float matrix[4][4],
         shz_vec2_add(left, bottom), shz_vec2_add(right, bottom),
     };
     for (unsigned i = 0; i < 4; ++i) {
-        quad->x[i] = gs_signed_xy(xy[i].x);
-        quad->y[i] = gs_signed_xy(xy[i].y);
+        quad->x[i] = xy[i].x;
+        quad->y[i] = xy[i].y;
     }
 }

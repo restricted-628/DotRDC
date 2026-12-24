@@ -3,6 +3,7 @@
  * including pages outside both color buffers; nothing clears unowned PVR RAM. */
 #include <dc/pvr.h>
 #include <dc/video.h>
+#include <dc/biosfont.h>
 #include <arch/arch.h>
 #include <arch/timer.h>
 #include <string.h>
@@ -1372,6 +1373,74 @@ int dotr_native_world_submit_ahead(const void *frame) {
         return 1;
     }
     return 0;
+}
+
+/* On a committed flip the displayed RGB565 page is stable until the next
+ * submission. Use the linear scanout aperture, not a twiddled texture
+ * pointer or the old emulated 64x64 pages. */
+static uint16_t *shown_page(void) {
+    pvr_render_stage_t stage;
+    if(!native_active || movie.opened || faulted || !last.id || last.to_texture ||
+       waiting_bank >= 0 || pvr_render_ticket_get_stage(&last, &stage) < 0 ||
+       stage != PVR_RENDER_STAGE_DISPLAYED) return NULL;
+    return (uint16_t *)(uintptr_t)(PVR_RAM_BASE + (PVR_GET(PVR_FB_ADDR) & (PVR_RAM_SIZE - 1)));
+}
+
+int dotr_native_copy_shown_frame(unsigned short *dst) {
+    const uint16_t *src = shown_page();
+    if(!src || !dst) return 0;
+    src += HISTORY_TOP * W;
+    /* The host BMP writer expects red in the low five bits. */
+    for(unsigned i = 0; i < W * H; ++i) {
+        unsigned c = src[i];
+        dst[i] = (c >> 11) | ((c >> 1) & 0x3e0) | ((c & 31) << 10);
+    }
+    return 1;
+}
+
+enum { DEBUG_COLS = 30, DEBUG_WIDTH = DEBUG_COLS * BFONT_THIN_WIDTH,
+       DEBUG_HEIGHT = 4 * BFONT_HEIGHT };
+static uint16_t *debug_pixels, *debug_backup;
+
+int dotr_debug_panel(int mode, int frame, int step, int row, int value) {
+    if(!debug_backup) {
+        uint16_t *front = shown_page();
+        if(!front) return 0;
+        debug_backup = malloc(DEBUG_WIDTH * DEBUG_HEIGHT * sizeof(uint16_t));
+        if(!debug_backup) return 0;
+        debug_pixels = front + 48 * W + 48;
+        for(int y = 0; y < DEBUG_HEIGHT; ++y)
+            memcpy(debug_backup + y * DEBUG_WIDTH, debug_pixels + y * W, DEBUG_WIDTH * 2);
+    }
+    char lines[4][DEBUG_COLS + 1];
+    snprintf(lines[0], sizeof(lines[0]), " DEBUG  mode:%d  frame:%d", mode, frame);
+    snprintf(lines[1], sizeof(lines[1]), " Step:%d   VRAM free:%uK", step, (unsigned)pvr_mem_available()/1024);
+    static const char *const labels[] = {"BGM", "System SE", "Leader powers", "Hand rules", "Conceal cards"};
+    static const char *const sides[] = {"off", "P1", "P2", "both"};
+    if(row < 2)
+        snprintf(lines[2], sizeof(lines[2]), " %d/5 %s  < %04d >", row+1, labels[row], value);
+    else
+        snprintf(lines[2], sizeof(lines[2]), " %d/5 %s < %s >", row+1, labels[row],
+                 row == 4 ? (value ? "on" : "off") : sides[value & 3]);
+    snprintf(lines[3], sizeof(lines[3]), "%s", row < 2 ?
+             " A:play Y:stop X:step B:back" : " <>:edit  X:step  B:back");
+    for(int i = 0; i < 4; ++i) {
+        const size_t n = strlen(lines[i]);
+        memset(lines[i] + n, ' ', DEBUG_COLS - n);
+        lines[i][DEBUG_COLS] = 0;
+        bfont_draw_str_ex(debug_pixels + i * BFONT_HEIGHT * W, W,
+                          i == 2 ? 0xffe0 : 0xffff, 0x100a, 16, true, lines[i]);
+    }
+    return 1;
+}
+
+void dotr_debug_panel_close(void) {
+    if(!debug_backup) return;
+    /* History can sample the previous display after resume. */
+    for(int y = 0; y < DEBUG_HEIGHT; ++y)
+        memcpy(debug_pixels + y * W, debug_backup + y * DEBUG_WIDTH, DEBUG_WIDTH * 2);
+    free(debug_backup);
+    debug_backup = debug_pixels = NULL;
 }
 
 int dotr_native_flip(unsigned visible_bank) {

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 typedef struct {
-    uint16_t x[4], y[4];
+    float x[4], y[4];
     uint16_t rows;
     uint8_t gain;
 } dotr_c605_erase_t;

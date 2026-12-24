@@ -3,6 +3,25 @@
 The KOS pad snapshot and the native guide use the same button names. The
 game still owns legality, dialog confirmation, repeat and tutorial scripting.
 
+### Native debug menu
+
+On controller 1, press **L + R + D-pad Up** together on a game screen and
+release. D-pad Up/Down selects a row. Left/Right changes its value.
+Leader powers and Hand rules use the original side masks (off, P1, P2,
+both); Conceal cards toggles the duel's hidden-card display check. Edits
+take effect when the game next reads that setting. For BGM and system
+SE, A plays the selected ID and Y stops music. These use the live sound system:
+a preview replaces the current music, it does not restore it automatically.
+X advances one game tick and reopens the panel. B resumes. Disconnecting
+the controller also resumes. The panel shows mode, frame, duel step (-1
+outside duels) and free PVR allocation space in KiB.
+
+The shared-window / shared-media game build enables this panel. It uses
+the original sound menu values, not the PS2 mode launcher, memory pokes or
+save-editing commands. It is unavailable during movie playback.
+
+### Gameplay
+
 | Context | Input | Action |
 | --- | --- | --- |
 | Human field cursor | Release L / R | Options / graveyard |

@@ -24,9 +24,9 @@ int dotr_pad_sample(int port, struct dotr_pad_sample *out) {
     if(b&CONT_Y) p.buttons|=DOTR_KEY_Y;
     if(b&CONT_START) p.buttons|=DOTR_KEY_START;
     if(b&CONT_DPAD_UP) p.buttons|=DOTR_KEY_UP;
-    if(b&CONT_DPAD_RIGHT) p.buttons|=0x2000;
+    if(b&CONT_DPAD_RIGHT) p.buttons|=DOTR_KEY_RIGHT;
     if(b&CONT_DPAD_DOWN) p.buttons|=DOTR_KEY_DOWN;
-    if(b&CONT_DPAD_LEFT) p.buttons|=0x8000;
+    if(b&CONT_DPAD_LEFT) p.buttons|=DOTR_KEY_LEFT;
     if(b&CONT_LTRIG_DIGITAL) p.buttons|=DOTR_KEY_L;
     if(b&CONT_RTRIG_DIGITAL) p.buttons|=DOTR_KEY_R;
     if((caps&CONT_CAPABILITY_Z) && (b&CONT_Z)) p.buttons|=1;

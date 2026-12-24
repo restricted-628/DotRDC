@@ -855,6 +855,7 @@ void *RhBase_SetFogColor(void *packet, void *color) {
 #ifdef DOTR_DREAMCAST
 int dotr_copy_shown_frame(u16 *dst) {
     if (!dst) return 0;
+    if (dotr_native_display_active()) return dotr_native_copy_shown_frame(dst);
     unsigned offs=(frameBufferIndex&1)?0x60:0x150;
     unsigned first=*(u16 *)(screenState+offs)&511;
     if (first!=0 && first!=70) return 0;

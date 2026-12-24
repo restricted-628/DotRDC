@@ -142,10 +142,10 @@ static uint32_t vertex_gain(unsigned gain) {
 
 static void rain_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
                           const dotr_c557_draw_t *draw) {
-    const int dx = (int)draw->x[1] - draw->x[0], dy = (int)draw->y[1] - draw->y[0];
+    const float dx = draw->x[1] - draw->x[0], dy = draw->y[1] - draw->y[0];
     /* A GS line covers one minor-axis pixel. Expand it to a screen
      * strip without changing the captured endpoint depth or gradient. */
-    const bool horizontal = abs(dx) >= abs(dy);
+    const bool horizontal = __builtin_fabsf(dx) >= __builtin_fabsf(dy);
     const uint32_t alpha = vertex_gain(draw->gain) << 24;
     const uint32_t rgb = (uint32_t)draw->r << 16 | (uint32_t)draw->g << 8 | draw->b;
     for(unsigned i = 0; i < 4; ++i) {
@@ -153,8 +153,8 @@ static void rain_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
         const float offset = i & 1 ? 0.5f : -0.5f;
         v[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = draw->x[at] * 0x1p-4f - out->x + (horizontal ? 0.0f : offset),
-            .y = draw->y[at] * 0x1p-4f - out->y + (horizontal ? offset : 0.0f),
+            .x = draw->x[at] - out->x + (horizontal ? 0.0f : offset),
+            .y = draw->y[at] - out->y + (horizontal ? offset : 0.0f),
             .z = 1.0f / draw->w[at], .argb = alpha | (at ? rgb : 0),
         };
     }
@@ -173,7 +173,7 @@ static void texture_vertices(pvr_vertex_t *v, const dotr_practice_c557_t *out,
     for(unsigned i = 0; i < 4; ++i) {
         v[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = draw->x[i] * 0x1p-4f - out->x, .y = draw->y[i] * 0x1p-4f - out->y,
+            .x = draw->x[i] - out->x, .y = draw->y[i] - out->y,
             .z = over ? 0xffffff * 0x1p-24f : 1.0f / draw->w[i],
             .u = motes ? (i & 1 ? (kind < DOTR_C523_MOTE0 ? 23 : 31) * 0x1p-5f : 0) :
                 (u0 + (i & 1 ? edge : 0)) * (1.0f / DOTR_DUEL_HIT_SIZE),

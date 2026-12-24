@@ -62,7 +62,7 @@ static bool screen(dotr_practice_c611_t *s,const corner_t *c,uint32_t color,pvr_
         s->error=-ERANGE;
         return false;
     }
-    *out=vertex((int)(16*x)*0x1p-4f-s->x,(int)(16*y)*0x1p-4f-s->y,c->uw*q,c->vw*q,color);
+    *out=vertex(x-s->x,y-s->y,c->uw*q,c->vw*q,color);
     return true;
 }
 

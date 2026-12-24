@@ -51,8 +51,11 @@ int main(void) {
         for(unsigned i=0;i<draws && i<s.used;++i) {
             CHECK(mode[i]==s.mode[i] && key[i]==s.keys[i]);
             for(unsigned j=0;j<4;++j) {
-                CHECK(s.v[i][j].x==(uint16_t)xy[i][j]*0x1p-4f-3);
-                CHECK(s.v[i][j].y==(xy[i][j]>>16)*0x1p-4f-5);
+                /* The reference truncated each positive coordinate to 12.4. */
+                float dx=s.v[i][j].x-((uint16_t)xy[i][j]*0x1p-4f-3);
+                float dy=s.v[i][j].y-((xy[i][j]>>16)*0x1p-4f-5);
+                CHECK(dx>=0 && dx<0x1p-4f);
+                CHECK(dy>=0 && dy<0x1p-4f);
                 CHECK(s.v[i][j].color==expected[i][j]);
             }
         }

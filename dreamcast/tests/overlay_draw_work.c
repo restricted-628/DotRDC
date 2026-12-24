@@ -22,6 +22,13 @@ s32 func_00205440(void *point, void *view, void *xyz, f32 *w) {
 }
 s32 dotr_f2u_sat(f32 arg) { return (s32)arg; }
 s32 func_001D9F00(void *card, s32 flag) { (void)card; return flag==1; }
+int dotr_effect_project_xy(const void *point, const void *view, float *x, float *y, float *w) {
+    u64 xyz;
+    if(!func_00205440((void *)point, (void *)view, &xyz, w)) return 0;
+    *x = (u16)xyz / 16.f;
+    *y = (u16)(xyz >> 16) / 16.f;
+    return 1;
+}
 void dotr_practice_c603_card(const void *source, const void *node, unsigned mode) {
     CHECK(source!=NULL && node!=NULL && mode==erase);
     ++cards;
@@ -31,7 +38,7 @@ void dotr_practice_c603_quad(const dotr_c603_quad_t *q) {
     if (!q) return;
     unsigned id=q->v/16*16+q->u/16;
     CHECK(q->gain==(id%3 ? 0 : 128) && (erase || q->gain));
-    for (unsigned j=0;j<4;++j) CHECK(q->x[j]==200+id && q->view_w[j]==100.5f+id);
+    for (unsigned j=0;j<4;++j) CHECK(q->x[j]*16==200+id && q->view_w[j]==100.5f+id);
     ++emitted;
 }
 

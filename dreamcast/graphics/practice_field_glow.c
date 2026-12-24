@@ -69,7 +69,7 @@ void dotr_practice_field_glow_frame(int *flags,const uint8_t bgra[4],float h,
         float w=p[i][3], q=1.0f/w, x=p[i][0]*q, y=p[i][1]*q, z=p[i][2]*q;
         if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) continue;
         if(!(w>0) || !isfinite(q)) { s->error=-ERANGE; return; }
-        xy[i]=(dotr_glow_vertex_t){(int)(x*16)*0x1p-4f-s->x,(int)(y*16)*0x1p-4f-s->y,q,0};
+        xy[i]=(dotr_glow_vertex_t){x-s->x,y-s->y,q,0};
         visible|=1u<<i;
     }
     for(unsigned ring=4;ring<n;ring+=4) for(int k=3;k>=0;--k) {

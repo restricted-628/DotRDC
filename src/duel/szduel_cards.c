@@ -1470,30 +1470,28 @@ s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 fparg0, f32 fparg1) {
 }
 
 #ifdef DOTR_DREAMCAST
-/* Only the existing module ABI consumes packed XYZ and a priority override.
- * Core card rendering uses the clipped pose directly. */
-static void project_module_card(Object_001DA2B0 *node) {
+/* Keep the controller's vertex stride and priority field. Native effect
+ * capture consumes the clipped view positions just like ordinary cards. */
+static void prepare_module_card(Object_001DA2B0 *node) {
     const int count = node->field82.count;
     if (count < 0) {
         node->field82.count = 0;
         return;
     }
-    Ex3d_NodeV2S(NULL, count, node->vertices);
     const u32 priority = *(u32 *)(duelState.b + 0xC54);
-    if (priority)
-        for (int i = 0; i < count; ++i)
-            ((Vertex_001DA2B0 *)node->vertices)[i].color = priority;
+    for (int i = 0; i < count; ++i)
+        ((Vertex_001DA2B0 *)node->vertices)[i].color = priority;
 }
 
 s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
     const int facing = dotr_duel_card_world(card, withShadow);
-    project_module_card(card);
+    prepare_module_card(card);
     return facing;
 }
 
 s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 x, f32 y) {
     const int status = dotr_duel_card_screen(card, large, x, y);
-    project_module_card(card);
+    prepare_module_card(card);
     return status;
 }
 #endif
@@ -2150,8 +2148,8 @@ typedef struct Data_001DBC40 {
 
 #ifdef DOTR_DREAMCAST
 typedef struct {
-    f32 clip[4];
-    u64 xyz;
+    f32 position[4];
+    u32 reserved, priority;
     u8 rgba[4];
     f32 weight, u, v;
     u8 unused[8];
@@ -2281,23 +2279,25 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
             return status;
     }
 
-    s32 center_x, center_y;
-    RhBase_GetScreenCenter(&center_x, &center_y);
+    dotr_card_lens_t lens;
+    if (!dotr_rhview_card_lens(&lens)) return -ERANGE;
     const float priority = dotr_u32_float(depth) * 0x1p-24f;
     for (int i = 0; i < count; ++i) {
         const DotrCardProjectedNode *v = &vertices[i];
-        if (!(v->clip[3] > 0.0f) || !__builtin_isfinite(v->clip[3]) ||
+        const float z = v->position[2];
+        if (!(z > 0.0f) || !__builtin_isfinite(z) ||
             !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
             return -ERANGE;
         const unsigned r = card_rgba8(v->rgba[0]);
         const unsigned g = card_rgba8(v->rgba[1]);
         const unsigned b = card_rgba8(v->rgba[2]);
         const unsigned a = card_rgba8(v->rgba[3]);
-        /* GS screen X/Y are unsigned 12.4 fields. */
+        const float q = 1.0f / z;
+        const float x = lens.x + v->position[0] * lens.fx * q;
+        const float y = lens.y + v->position[1] * lens.fy * q;
+        if (!__builtin_isfinite(x) || !__builtin_isfinite(y)) return -ERANGE;
         next.corners[i] = (dotr_duel_card_corner_t){
-            .x = (u16)v->xyz * (1.0f / 16.0f) - center_x + 320.0f,
-            .y = (u16)(v->xyz >> 16) * (1.0f / 16.0f) - center_y + 240.0f,
-            .reciprocal_w = depth ? priority : 1.0f / v->clip[3],
+            .x = x, .y = y, .reciprocal_w = depth ? priority : q,
             .u = v->u * 512.0f, .v = v->v * 512.0f,
             .argb = a << 24 | r << 16 | g << 8 | b,
         };
@@ -2527,9 +2527,9 @@ void SzDuel_DrawCard(s32 node) {
     unsigned depth = 0xffffff;
     if(data && data->packets && data->count >= 3 && data->count <= DOTR_CARD_CORNERS) {
         const DotrCardProjectedNode *vertices = (const void *)data->packets;
-        depth = (vertices[0].xyz >> 32) & 0xffffff;
+        depth = vertices[0].priority & 0xffffff;
         for(int i = 1; i < data->count; ++i)
-            if(((vertices[i].xyz >> 32) & 0xffffff) != depth)
+            if((vertices[i].priority & 0xffffff) != depth)
                 depth = 0; /* Reject mixed depths at the uniform-depth anchor. */
     }
     dotr_overlay_card_draw(data, depth);

@@ -12,7 +12,7 @@ enum dotr_c513_material {
 };
 
 typedef struct {
-    uint16_t x[4], y[4];
+    float x[4], y[4];
     float view_w[4];
     uint32_t order_key;
     uint8_t gain;

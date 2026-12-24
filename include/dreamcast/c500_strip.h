@@ -4,8 +4,7 @@
 #include <stdint.h>
 
 typedef struct {
-    uint16_t x, y;
-    uint32_t gs_z;
+    float x, y;
     float raw_w;
 } dotr_c500_strip_corner_t;
 

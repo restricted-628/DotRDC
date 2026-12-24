@@ -305,6 +305,81 @@ void Main_Loop(void) {
     }
 }
 
+#if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DC_SHARED_MEDIA_EXECUTOR)
+#include "dreamcast/sfx_device.h"
+#include "dreamcast/pad.h"
+
+/* Run only at a committed frame boundary. Never dispatch a PS2 debug
+ * mode over a live scene. Use the original menu value slots and sound
+ * commands (22/24), but only the already-owned SYSTEM bank. */
+static void debug_menu(int mode) {
+    static int step, row;
+    if(!dotr_pad_take_debug() && !step) return;
+    step = 0;
+    int bgm = SzGame_GetMenuNum(22), sound = SzGame_GetMenuNum(24);
+    if(!dotr_bgm_has_cue(bgm)) bgm = 2;
+    int count = dotr_debug_system_cues();
+    if((unsigned)sound >= (unsigned)count) sound = 0;
+    unsigned previous = 0;
+    int armed = 0, dirty = 1, exiting = 0;
+    for(;;) {
+        if(dirty) {
+            int value = row >= 2 ? SzGame_GetMenuNum(26 + row) : row ? sound : bgm;
+            if(!dotr_debug_panel(mode, SzGame_GetFrameCount(),
+                    mode == 1 ? duelState.s.step : -1, row, value)) break;
+        }
+        dirty = 0;
+        dotr_native_loading_idle_wait();
+        SzSound_VSync();
+        SzFile_DoRequest();
+        struct dotr_pad_sample pad;
+        if(!dotr_pad_sample(0, &pad)) { step = 0; break; }
+        const unsigned keys = pad.buttons;
+        if(exiting) {
+            if(!keys) break;
+            continue;
+        }
+        if(!keys) armed = 1;
+        unsigned pressed = armed ? keys & ~previous : 0;
+        previous = keys;
+        if(!pressed) continue;
+        if(pressed & (DOTR_KEY_B | DOTR_KEY_X)) {
+            step = !!(pressed & DOTR_KEY_X);
+            exiting = 1;
+            continue;
+        }
+        if(pressed & DOTR_KEY_UP) row = (row + 4) % 5;
+        else if(pressed & DOTR_KEY_DOWN) row = (row + 1) % 5;
+        if(pressed & (DOTR_KEY_LEFT | DOTR_KEY_RIGHT)) {
+            int delta = pressed & DOTR_KEY_RIGHT ? 1 : -1;
+            if(row >= 2) {
+                /* Original menu items 28,29: side masks. 30: concealment. */
+                const int item = 26 + row;
+                const int mask = row == 4 ? 1 : 3;
+                SzGame_SetMenuNum(item, (SzGame_GetMenuNum(item) + delta) & mask);
+            } else if(row == 1) {
+                if(count) sound = (sound + delta + count) % count;
+                SzGame_SetMenuNum(24, sound);
+            } else {
+                /* Track IDs are sparse; skip absent ACX rows. */
+                int next = bgm;
+                do next = (next + delta + 10000) % 10000;
+                while(next != bgm && !dotr_bgm_has_cue(next));
+                bgm = next;
+                SzGame_SetMenuNum(22, bgm);
+            }
+        }
+        if(pressed & DOTR_KEY_Y) SzSound_StopBGM(0x100);
+        else if(pressed & DOTR_KEY_A) {
+            if(row == 1) { if(count) SzSound_PlaySE(0, sound); }
+            else if(!row && dotr_bgm_has_cue(bgm)) SzSound_PlayBGM(bgm, 1);
+        }
+        dirty = 1;
+    }
+    dotr_debug_panel_close();
+}
+#endif
+
 /* One game frame: pads, the current game mode, drawing, and waiting for the frame's vertical blanks. */
 void Main_LoopProc(void) {
 #ifdef DOTR_DREAMCAST
@@ -401,6 +476,9 @@ after_draw:
 #endif
     Main_VSync();
     SzGame_AddFrameCount();
+#if defined(DOTR_DCO_SHARED_WINDOW) && defined(DOTR_DC_SHARED_MEDIA_EXECUTOR)
+    debug_menu(pad_mode);
+#endif
     SzPad_Act();
 }
 

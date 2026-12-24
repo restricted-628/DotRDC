@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_screen.h"
+#endif
 #ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
 #endif
@@ -10,18 +13,11 @@
 #include "dreamcast/effect_radial_cell.h"
 
 typedef struct {
-    u16 x, y;
-    f32 w;
+    f32 x, y, w;
 } c513_corner_t;
 
 static unsigned project_c513(void *point, void *view, c513_corner_t *corner) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    u64 xyz;
-    f32 w;
-    if (!func_00205440(point, view, &xyz, &w))
-        return 0;
-    *corner = (c513_corner_t){(u16)xyz, (u16)(xyz >> 16), w};
-    return 1;
+    return dotr_effect_project_xy(point, view, &corner->x, &corner->y, &corner->w);
 }
 
 static unsigned c513_tint(u8 r, u8 g, u8 b, u8 gain) {

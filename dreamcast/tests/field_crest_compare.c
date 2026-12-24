@@ -64,7 +64,7 @@ int main(void) {
             const pvr_vertex_t *v=(const void *)(buffer+32+i*DOTR_EFFECT_QUAD_BYTES);
             CHECK(sink.keys[i]==keys[i] && sink.kinds[i]==kind);
             for(unsigned j=0;j<4;++j) {
-                CHECK(v[j].x==expected[i][j][0]*0x1p-4f-1 && v[j].y==expected[i][j][1]*0x1p-4f-2);
+                CHECK(__builtin_fabsf(v[j].x-(expected[i][j][0]*0x1p-4f-1))<0.063f && __builtin_fabsf(v[j].y-(expected[i][j][1]*0x1p-4f-2))<0.063f);
                 CHECK(v[j].u==((j&1)?(BOARD?1:59.0f/64):0) && v[j].v==((j&2)?1:0));
                 CHECK(v[j].argb==(0xffffff|(((alpha*255+64)>>7)<<24)));
                 if(BOARD) {
@@ -94,8 +94,8 @@ int main(void) {
         for(unsigned i=0;i<sink.count;++i) {
             const pvr_vertex_t *v=(const void *)(buffer+32+sizeof(*hdr)+i*DOTR_EFFECT_QUAD_BYTES);
             for(unsigned j=0;j<4;++j) {
-                CHECK(v[j].x==expected[order[i]][j][0]*0x1p-4f-1);
-                CHECK(v[j].y==expected[order[i]][j][1]*0x1p-4f-2);
+                CHECK(__builtin_fabsf(v[j].x-(expected[order[i]][j][0]*0x1p-4f-1))<0.063f);
+                CHECK(__builtin_fabsf(v[j].y-(expected[order[i]][j][1]*0x1p-4f-2))<0.063f);
             }
         }
     }

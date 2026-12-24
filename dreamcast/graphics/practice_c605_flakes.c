@@ -120,10 +120,10 @@ void dotr_practice_c605_flake(const dotr_c605_flake_t *flake) {
     capture->next -= sizeof(pvr_sprite_txr_t);
     capture->remaining -= sizeof(pvr_sprite_txr_t);
     ++capture->count;
-    const float left = flake->left * 0x1p-4f - capture->origin_x;
-    const float right = flake->right * 0x1p-4f - capture->origin_x;
-    const float top = flake->top * 0x1p-4f - capture->origin_y;
-    const float bottom = flake->bottom * 0x1p-4f - capture->origin_y;
+    const float left = flake->left - capture->origin_x;
+    const float right = flake->right - capture->origin_x;
+    const float top = flake->top - capture->origin_y;
+    const float bottom = flake->bottom - capture->origin_y;
     const float depth = 0xffffff * 0x1p-24f;
     pvr_sprite_txr_t *sprite = (void *)capture->next;
     *sprite = (pvr_sprite_txr_t){
@@ -163,8 +163,8 @@ void dotr_practice_c605_flame(const dotr_c605_flame_t *flame) {
     for(unsigned i = 0; i < 4; ++i) {
         vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = flame->x[i] * 0x1p-4f - capture->origin_x,
-            .y = flame->y[i] * 0x1p-4f - capture->origin_y,
+            .x = flame->x[i] - capture->origin_x,
+            .y = flame->y[i] - capture->origin_y,
             .z = 0xffffff * 0x1p-24f,
             .u = (flame->u + (i & 1 ? 23.5f : 0.5f)) / 128.0f,
             .v = (flame->v + (i & 2 ? 31.5f : 0.5f)) / 64.0f,
@@ -221,8 +221,8 @@ void dotr_practice_c605_card(const void *source, const void *node, const dotr_c6
     for(unsigned i = 0; i < 4; ++i) {
         const unsigned j = order[i];
         draw->corners[i] = (dotr_duel_card_corner_t){
-            .x = erase->x[j] * 0x1p-4f - capture->origin_x,
-            .y = erase->y[j] * 0x1p-4f - capture->origin_y,
+            .x = erase->x[j] - capture->origin_x,
+            .y = erase->y[j] - capture->origin_y,
             .reciprocal_w = 0xffffff * 0x1p-24f,
             .u = j & 1 ? 255.0f : 0.0f, .v = j & 2 ? bottom_v : 0.0f,
             .argb = additive_white(erase->gain),

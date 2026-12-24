@@ -6,7 +6,7 @@
 enum { DOTR_C603_COLUMNS = 16, DOTR_C603_ROWS = 23 };
 
 typedef struct {
-    uint16_t x[4], y[4];
+    float x[4], y[4];
     float view_w[4];
     uint32_t order;
     uint16_t u, v;

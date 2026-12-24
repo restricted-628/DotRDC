@@ -22,7 +22,7 @@ static void jitter_quad(float points[4][4], const dotr_battle_jitter_t *d, uint3
         int corner=uv[turned][i];
         vertices[i]=(pvr_vertex_t){
             .flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x=(int)(16*x)*0.0625f-pool.x, .y=(int)(16*y)*0.0625f-pool.y, .z=front ? 1.f : q,
+            .x=x-pool.x, .y=y-pool.y, .z=front ? 1.f : q,
             .u=smoke ? ((int)d->frame+(corner&1))*0.125f :
                 (((int)d->frame&3)*32+31*(corner&1))*(1.0f/128.0f),
             .v=smoke ? (float)(corner>>1) :

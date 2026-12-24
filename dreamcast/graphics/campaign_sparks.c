@@ -6,7 +6,7 @@
 enum { SPARK_WIDTH = 128, SPARK_HEIGHT = 64 };
 
 _Static_assert(sizeof(pvr_vertex_t) == 32 && sizeof(pvr_poly_hdr_t) == 32, "TA packet size");
-_Static_assert(sizeof(dotr_c400_quad_t) == 20, "fixed member quad ABI");
+_Static_assert(sizeof(dotr_c400_quad_t) == 36, "fixed member quad ABI");
 
 static dotr_campaign_spark_capture_t *active;
 
@@ -78,7 +78,7 @@ void dotr_campaign_c400_append_quad(const dotr_c400_quad_t *quad) {
      * The authored timer, RNG and order of visible quads are unchanged. */
     unsigned outside = 15;
     for(unsigned i = 0; i < 4 && outside; ++i) {
-        const int x = quad->x[i], y = quad->y[i];
+        const float x = quad->x[i], y = quad->y[i];
         outside &= (x < -320) | ((x > 320) << 1) | ((y < -240) << 2) | ((y > 240) << 3);
     }
     if(outside)

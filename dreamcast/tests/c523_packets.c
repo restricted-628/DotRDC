@@ -37,6 +37,13 @@ int Ex3d_RotTransPers(void *point,void *view,void *dst,float *depth) {
     uint64_t xyz=(uint16_t)(32000+(int)(p[0]*16)) | ((uint64_t)(uint16_t)(30100+(int)(p[1]*16))<<16);
     memcpy(dst,&xyz,8); w[attempts++%4]=*depth=70+p[2]; return attempts%79!=0;
 }
+int dotr_effect_project_xy(const void *point,const void *view,float *x,float *y,float *depth) {
+    uint64_t xyz;
+    if(!Ex3d_RotTransPers((void *)point,(void *)view,&xyz,depth)) return 0;
+    *x=(uint16_t)xyz/16.f;
+    *y=(uint16_t)(xyz>>16)/16.f;
+    return 1;
+}
 int ExAssignAlpha(void *p,int64_t val) { (void)p;alpha=(uint32_t)val;return 0; }
 int ExAssignTexture(void *p,void *tex,int mode) { (void)p;CHECK(!tex && mode==1);return 0; }
 int ExAssignClamp(void *p,int64_t val) { (void)p;nu=(val>>4)&1023;nv=(val>>24)&1023;return 0; }
@@ -113,7 +120,7 @@ static void mixed(unsigned at, unsigned n, size_t cap) {
             dotr_practice_c603_card(NULL,&mat,1);
             dotr_c603_quad_t cell={.view_w={1,1,1,1},.gain=128};
             for(unsigned k=0;k<368;k++) {
-                cell.u=(k%16)*16; cell.v=(k/16)*16; cell.x[0]=k*16;
+                cell.u=(k%16)*16; cell.v=(k/16)*16; cell.x[0]=k;
                 dotr_practice_c603_quad(&cell);
             }
             CHECK(!dotr_practice_c603_finish(&breakup,0));
@@ -121,7 +128,7 @@ static void mixed(unsigned at, unsigned n, size_t cap) {
             CHECK(!dotr_practice_c523_anchor_end(&capture));
         }
         if(i<n) {
-            q.x[0]=i*16; q.order=i&1;
+            q.x[0]=i; q.order=i&1;
             dotr_practice_c557_draw(DOTR_C557_FLAME_SUB,&q);
         }
     }

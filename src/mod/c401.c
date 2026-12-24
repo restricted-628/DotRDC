@@ -102,8 +102,8 @@ typedef struct {
 static void c401_emit_ribbon(const Tex_c401_01E00080 *packet, unsigned ribbon, unsigned edge) {
     dotr_c401_ribbon_quad_t quad;
     for (unsigned i = 0; i < 4; ++i) {
-        quad.x[i] = packet->v[i].p.x;
-        quad.y[i] = packet->v[i].p.y;
+        quad.x[i] = packet->v[i].p.x * 0x1p-4f;
+        quad.y[i] = packet->v[i].p.y * 0x1p-4f;
         quad.reciprocal_w[i] = packet->v[i].c.q;
     }
     quad.ribbon = ribbon;
@@ -362,8 +362,8 @@ advance_lightning:
                     do {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C401_FTRV)
                     const dotr_c401_ribbon_vertex_t *vertices = &ribbon[2 * k];
-                    if (!vertices[0].screen.z || !vertices[1].screen.z ||
-                        !vertices[2].screen.z || !vertices[3].screen.z)
+                    if (!vertices[0].screen.q || !vertices[1].screen.q ||
+                        !vertices[2].screen.q || !vertices[3].screen.q)
                         continue;
 #elif defined(DOTR_DREAMCAST)
                     y0 = height[k];
@@ -423,10 +423,10 @@ advance_lightning:
                         pk.v[v].c.q = vertices[v].screen.q;
                         pk.v[v].s *= vertices[v].screen.q;
                         pk.v[v].t *= vertices[v].screen.q;
-                        pk.v[v].p.x = vertices[v].screen.x;
-                        pk.v[v].p.y = vertices[v].screen.y;
+                        pk.v[v].p.x = (s32)(vertices[v].screen.x * 16.f);
+                        pk.v[v].p.y = (s32)(vertices[v].screen.y * 16.f);
                         pk.v[v].p.z = vertices[v].screen.z;
-                        depth += vertices[v].screen.w;
+                        depth += 1.f / vertices[v].screen.q;
                     }
                     func_002075F0(&pk, (s32)(ot), (u32)(depth / 4.0f));
 #endif

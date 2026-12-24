@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 typedef struct {
-    int16_t x[4], y[4];
+    float x[4], y[4];
     uint8_t cell, brightness, opacity;
 } dotr_c400_quad_t;
 

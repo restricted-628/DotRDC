@@ -176,6 +176,17 @@ s32 SzPad_VSync(void) {
     return 1;
 }
 
+/* Read one complete sample, not the OR of unrelated VBlanks. Main
+ * calls this after sampling and before publishing any game buttons. */
+int dotr_pad_take_debug(void) {
+    MapleGamePad *p = &pads[0];
+    if(p->raw != (DOTR_KEY_L | DOTR_KEY_R | DOTR_KEY_UP)) return 0;
+    p->raw = p->suppressed = p->held = p->previous = p->pending = 0;
+    p->board_triggers = p->start_ticks = p->claimed = 0;
+    __builtin_memset(p->axes, 128, sizeof(p->axes));
+    return 1;
+}
+
 void SzPad_Act(void) {
     for (int i = 0; i < 2; ++i) {
         MapleGamePad *p = &pads[i];

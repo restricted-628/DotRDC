@@ -63,11 +63,19 @@ int main(void) {
     dotr_practice_mark_materials_t materials={0};
     for(unsigned kind=0; kind<2; ++kind) {
         mark=(dotr_duel_mark_t){.position={120,0,80},.rgba={76,82,98,64},.kind=kind,.alpha_mode=2};
-        const unsigned vertices=kind==DOTR_DUEL_MARK_HIGHLIGHT ? 6 : 12*PVR_GEOMETRY_LINE_VERTICES;
+        const unsigned vertices=kind==DOTR_DUEL_MARK_HIGHLIGHT ? 4 : 12*PVR_GEOMETRY_LINE_VERTICES;
         size_t n=32;
         CHECK(!dotr_practice_append_field_marks(&materials,&view,bank,sizeof(bank),&n));
         /* Two invert/add/invert runs share their adjoining invert header. */
         CHECK(n==32*(1+5+6*vertices));
+        if(kind == DOTR_DUEL_MARK_HIGHLIGHT) {
+            static const float x[] = {144,144,96,96};
+            static const float y[] = {56,104,56,104};
+            for(unsigned i=0;i<4;i++) {
+                CHECK(bank[2+i].x==x[i] && bank[2+i].y==y[i] && bank[2+i].z==1);
+                CHECK(bank[2+i].flags==(i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX));
+            }
+        }
         CHECK(bank[2].argb==0xffffffff && bank[3+vertices].argb==0xff262931);
         CHECK(!memcmp(bank+2,bank+4+2*vertices,vertices*32));
         const size_t exact=n;

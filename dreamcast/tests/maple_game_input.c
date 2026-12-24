@@ -41,7 +41,15 @@ static void board(void) {
     sample(l|r,0);
     CHECK(SzPad_GetAnalogInfo(0,1)==input[0].axes[3] &&
           SzPad_GetAnalogInfo(0,2)==128 && SzPad_GetAnalogInfo(0,3)==128);
+    input[0].buttons=l|r|DOTR_KEY_UP;
+    SzPad_VSync();
+    CHECK(dotr_pad_take_debug() && !dotr_pad_take_debug());
+    SzPad_Act();
+    CHECK(!SzPad_Check(0,1,0xffff) && !SzPad_Check(0,0,0xffff));
+    sample(0,0);
+    sample(l|r,0);
     sample(l|r|DOTR_KEY_X,0x600);
+    CHECK(!dotr_pad_take_debug());
     sample(l|r|DOTR_KEY_X,0);
     sample(DOTR_KEY_X,0);
     sample(0,0);

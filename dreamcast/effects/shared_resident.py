@@ -77,7 +77,7 @@ def render_contracts(rows):
                            "_dotr_c_scene_spot", "_dotr_c_scene_annulus", "_dotr_c_scene_outline",
                            "_dotr_b_mesh_draw", "_dotr_c_scene_draw", "_dotr_b_mesh_draw_corners",
                            "_dotr_mesh_half", "_dotr_mesh_cell", "_dotr_mesh_particle",
-                           "_dotr_c_scene_bind", "_dotr_c_scene_pose", "_dotr_mesh_span_project",
+                           "_dotr_c_scene_bind", "_dotr_c_scene_pose", "_dotr_mesh_span_project", "_dotr_effect_project_xy",
                            "_dotr_c_scene_card", "_dotr_practice_c602_scatter", "_dotr_practice_c610_frame",
                            "_dotr_practice_c610_raster"},
         "native_weather": {"_dotr_practice_c020_drop", "_dotr_practice_c020_wave",

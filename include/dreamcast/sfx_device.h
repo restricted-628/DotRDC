@@ -19,6 +19,7 @@ int dotr_sfx_device_begin_boot(void);
 int dotr_sfx_device_reselect(unsigned slot,int group,unsigned member);
 /* 0: still owned (including unconfirmed retirement), 1: published, -1: failed. */
 int dotr_sfx_device_poll(void);
+int dotr_debug_system_cues(void);
 int dotr_sfx_device_ready(unsigned slot,int group);
 #ifdef DOTR_DC_FLYCAST_MONSTER_SFX
 /* Physical member of the captured source, or zero if unavailable. */

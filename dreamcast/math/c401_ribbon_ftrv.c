@@ -27,13 +27,12 @@ void dotr_c401_project_ribbon(dotr_c401_ribbon_vertex_t *vertices, unsigned coun
         const float z = mapped.z * q;
         if (z >= 1.0f && z <= 16777215.0f &&
                 x >= 0.0f && x <= 4095.0f && y >= 0.0f && y <= 4095.0f) {
-            vertex->screen.w = w;
+            vertex->screen.z = (int32_t)z;
             vertex->screen.q = q;
-            vertex->screen.x = (int)(16.0f * x);
-            vertex->screen.y = (int)(16.0f * y);
-            vertex->screen.z = (int)z;
+            vertex->screen.x = x;
+            vertex->screen.y = y;
         } else {
-            vertex->screen.z = 0;
+            vertex->screen.q = 0;
         }
     }
     shz_xmtrx_load_4x4(&saved);

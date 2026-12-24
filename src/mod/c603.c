@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_screen.h"
+#endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
 #include "dreamcast/c603_draw.h"
 #include "dreamcast/c605_card.h"
@@ -126,7 +129,6 @@ typedef struct {
 
 static s32 func_01E00120_c603(Obj_c602_01E01620 *o, Cam_c602_01E01620 *cam, Grid_c602_01E01620 *g) {
 #if defined(DOTR_DREAMCAST) && defined(DOTR_C603_NATIVE)
-    extern s32 func_00205440(void *, void *, void *, f32 *);
     extern s32 func_001D9F00(void *, s32);
 
     if ((g->flags != 0x40000801 && g->flags != 0x40000001) ||
@@ -155,10 +157,7 @@ static s32 func_01E00120_c603(Obj_c602_01E01620 *o, Cam_c602_01E01620 *cam, Grid
                     center->y + (i & 2 ? -g->half : g->half),
                     center->z, 0.0f,
                 };
-                u64 xy;
-                if (func_00205440(&point, cam->view, &xy, &quad.view_w[i])) {
-                    quad.x[i] = (u16)xy;
-                    quad.y[i] = (u16)(xy >> 16);
+                if (dotr_effect_project_xy(&point, cam->view, &quad.x[i], &quad.y[i], &quad.view_w[i])) {
                     accepted |= 1u << i;
                 }
             }

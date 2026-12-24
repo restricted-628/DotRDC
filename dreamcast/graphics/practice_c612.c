@@ -74,9 +74,9 @@ int dotr_practice_c612_begin(dotr_practice_c612_t *out, const dotr_practice_c612
 }
 
 static bool area(const dotr_c612_sprite_t *draw, unsigned a, unsigned b, unsigned c) {
-    const int x = (int)draw->x[b] - draw->x[a], y = (int)draw->y[b] - draw->y[a];
-    const int s = (int)draw->x[c] - draw->x[a], t = (int)draw->y[c] - draw->y[a];
-    return (int64_t)x * t != (int64_t)y * s;
+    const float x = draw->x[b] - draw->x[a], y = draw->y[b] - draw->y[a];
+    const float s = draw->x[c] - draw->x[a], t = draw->y[c] - draw->y[a];
+    return x * t != y * s;
 }
 
 static void pack_sprite(pvr_sprite_txr_t *out, const dotr_practice_c612_t *capture,
@@ -92,31 +92,31 @@ static void pack_sprite(pvr_sprite_txr_t *out, const dotr_practice_c612_t *captu
     const unsigned u_mask = wave ? 2 : 1, v_mask = wave ? 1 : 2;
     *out = (pvr_sprite_txr_t){
         .flags = PVR_CMD_VERTEX_EOL,
-        .ax = draw->x[a] * 0x1p-4f - capture->x, .ay = draw->y[a] * 0x1p-4f - capture->y,
+        .ax = draw->x[a] - capture->x, .ay = draw->y[a] - capture->y,
         .az = wave ? 1.0f / draw->w[a] : near,
         .auv = PVR_PACK_16BIT_UV(u + (a & u_mask ? edge : 0), v + (a & v_mask ? edge : 0)),
-        .bx = draw->x[b] * 0x1p-4f - capture->x, .by = draw->y[b] * 0x1p-4f - capture->y,
+        .bx = draw->x[b] - capture->x, .by = draw->y[b] - capture->y,
         .bz = wave ? 1.0f / draw->w[b] : near,
         .buv = PVR_PACK_16BIT_UV(u + (b & u_mask ? edge : 0), v + (b & v_mask ? edge : 0)),
-        .cx = draw->x[c] * 0x1p-4f - capture->x, .cy = draw->y[c] * 0x1p-4f - capture->y,
+        .cx = draw->x[c] - capture->x, .cy = draw->y[c] - capture->y,
         .cz = wave ? 1.0f / draw->w[c] : near,
         .cuv = PVR_PACK_16BIT_UV(u + (c & u_mask ? edge : 0), v + (c & v_mask ? edge : 0)),
-        .dx = draw->x[d] * 0x1p-4f - capture->x, .dy = draw->y[d] * 0x1p-4f - capture->y,
+        .dx = draw->x[d] - capture->x, .dy = draw->y[d] - capture->y,
     };
 }
 
 /* A sprite split on the original diagonal cannot affect a framebuffer
  * if its four corners all lie strictly beyond one screen edge. */
 static bool offscreen(const dotr_practice_c612_t *out, const dotr_c612_sprite_t *draw) {
-    unsigned min_x = draw->x[0], max_x = min_x, min_y = draw->y[0], max_y = min_y;
+    float min_x = draw->x[0], max_x = min_x, min_y = draw->y[0], max_y = min_y;
     for(unsigned i = 1; i < 4; ++i) {
         if(draw->x[i] < min_x) min_x = draw->x[i];
         if(draw->x[i] > max_x) max_x = draw->x[i];
         if(draw->y[i] < min_y) min_y = draw->y[i];
         if(draw->y[i] > max_y) max_y = draw->y[i];
     }
-    return max_x * 0x1p-4f < out->x || min_x * 0x1p-4f > out->x + 640.0f ||
-           max_y * 0x1p-4f < out->y || min_y * 0x1p-4f > out->y + 480.0f;
+    return max_x < out->x || min_x > out->x + 640.0f ||
+           max_y < out->y || min_y > out->y + 480.0f;
 }
 
 void dotr_practice_c612_sprite(enum dotr_c612_kind kind, const dotr_c612_sprite_t *draw) {

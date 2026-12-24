@@ -28,7 +28,11 @@ int main(void) {
         ++shown; CHECK(out.order==original.order && out.model_texture==original.model_texture);
         CHECK(!memcmp(out.rgba,original.rgba,4));
         for(unsigned j=0;j<4;++j) {
-            CHECK(!memcmp(&out.vertex[j],&original.vertex[j],8));
+            /* The reference truncates to unsigned 12.4 screen coordinates. */
+            CHECK(__builtin_fabsf(out.vertex[j].x-original.vertex[j].x/16.f)<0.063f &&
+                  __builtin_fabsf(out.vertex[j].y-original.vertex[j].y/16.f)<0.063f &&
+                  out.vertex[j].u*16==original.vertex[j].u &&
+                  out.vertex[j].v*16==original.vertex[j].v);
             CHECK(out.vertex[j].reciprocal_w>0);
         }
     }

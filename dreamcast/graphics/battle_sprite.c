@@ -26,8 +26,8 @@ int dotr_battle_sprite_project(const dotr_battle_sprite_t *s, const float matrix
         const unsigned n=corners[s->orientation][j];
         const unsigned u=s->rect[0]+((n&1)?s->rect[2]:0);
         const unsigned v=s->rect[1]+((n&2)?s->rect[3]:0);
-        q.vertex[j]=(dotr_battle_sprite_vertex_t){(uint16_t)(sx*16),(uint16_t)(sy*16),
-            (u&1023)*16,(v&1023)*16,inv};
+        q.vertex[j]=(dotr_battle_sprite_vertex_t){sx,sy,
+            u&1023,v&1023,inv};
         sum+=w;
     }
     float key=sum*0.25f;

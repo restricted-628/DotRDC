@@ -132,7 +132,7 @@ void dotr_practice_c500_particle(enum dotr_c500_particle_kind kind, const dotr_c
         const unsigned alpha = (draw->gain[j] * 255 + 64) >> 7;
         vertices[j] = (pvr_vertex_t){
             .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = p->x * 0x1p-4f - out->x, .y = p->y * 0x1p-4f - out->y, .z = 1.0f / p->raw_w,
+            .x = p->x - out->x, .y = p->y - out->y, .z = 1.0f / p->raw_w,
             .u = (crop->u + right * crop->w) * (1.0f / DOTR_DUEL_BOLT_SIZE),
             .v = (crop->v + bottom * crop->h) * (1.0f / DOTR_DUEL_BOLT_SIZE),
             .argb = alpha << 24 | rgb,

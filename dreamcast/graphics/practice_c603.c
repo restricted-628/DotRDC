@@ -71,8 +71,8 @@ static void emit(const dotr_c603_quad_t *quad, unsigned width, unsigned height,
     for(unsigned i = 0; i < 4; ++i) {
         corners[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = quad->x[i] * 0x1p-4f - capture->x,
-            .y = quad->y[i] * 0x1p-4f - capture->y,
+            .x = quad->x[i] - capture->x,
+            .y = quad->y[i] - capture->y,
             .z = ordered ? projected_q[i] : 1.0f / quad->view_w[i],
             .u = (quad->u + (i & 1 ? width - 0.5f : 0.5f)) * u_scale,
             .v = (quad->v + (i & 2 ? height - 0.5f : 0.5f)) * v_scale,
@@ -109,8 +109,8 @@ void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) 
         float x = points[i][0] * q, y = points[i][1] * q, z = points[i][2] * q;
         if(!(x >= 0 && x <= 4095 && y >= 0 && y <= 4095 && z >= 1 && z <= 16777215))
             return;
-        quad.x[i] = (uint16_t)(int)(x * 16.0f);
-        quad.y[i] = (uint16_t)(int)(y * 16.0f);
+        quad.x[i] = x;
+        quad.y[i] = y;
         quad.view_w[i] = w;
         projected_q[i] = q;
     }

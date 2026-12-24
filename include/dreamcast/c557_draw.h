@@ -16,7 +16,7 @@ enum dotr_c557_kind {
 };
 
 typedef struct {
-    uint16_t x[4], y[4];
+    float x[4], y[4];
     float w[4];
     uint32_t order;
     uint8_t r, g, b, gain, cell;

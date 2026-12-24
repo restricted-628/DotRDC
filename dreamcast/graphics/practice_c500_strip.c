@@ -85,8 +85,8 @@ void dotr_practice_c500_strip_vertices(pvr_vertex_t out[4], const dotr_c500_stri
         const dotr_c500_strip_corner_t *corner = &quad->corners[j];
         out[j] = (pvr_vertex_t){
             .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = corner->x * 0x1p-4f - origin_x,
-            .y = corner->y * 0x1p-4f - origin_y,
+            .x = corner->x - origin_x,
+            .y = corner->y - origin_y,
             .z = 1.0f / corner->raw_w,
             .u = (float)(j & 1u), .v = (float)(j >> 1), .argb = 0xffffffff,
         };

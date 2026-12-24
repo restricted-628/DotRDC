@@ -163,6 +163,10 @@ int dotr_sfx_device_clear(void) {
     return 1;
 }
 
+int dotr_debug_system_cues(void) {
+    return slots[0].published ? slots[0].count : 0;
+}
+
 int dotr_sfx_device_ready(unsigned slot,int group) {
     return !transfer.active && slot<4 && slots[slot].published && slots[slot].group==group;
 }

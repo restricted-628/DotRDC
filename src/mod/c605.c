@@ -1,5 +1,8 @@
 #include "common.h"
 #ifdef DOTR_DREAMCAST
+#include "dreamcast/effect_screen.h"
+#endif
+#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
 #endif
 
@@ -268,11 +271,7 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         dotr_c605_flame_t flame = {.u = e->u, .v = e->v, .gain = e->color.a};
         for (unsigned corner = 0; corner < 4; ++corner) {
             Vec_b001_01E00A30 p = {point->x + dx[corner], point->y + dy[corner], point->z, 0};
-            f32 depth;
-            struct { u16 x, y; u32 z; } projected;
-            if (func_00205440(&p, cam->view, &projected, &depth) != 0) {
-                flame.x[corner] = projected.x;
-                flame.y[corner] = projected.y;
+            if (dotr_effect_project_xy(&p, cam->view, &flame.x[corner], &flame.y[corner], NULL)) {
                 visible |= 1u << corner;
             }
         }
@@ -586,13 +585,13 @@ static s32 func_01E00FD0_c605(s32 obj, Emit_b000_01E01140 *e, Cam_b000_01E01140 
         e->r.i.u = 32 * (cell % 4);
         e->r.i.v = 32 * (cell / 4);
         Vec4f position = {e->pts[i].x, e->pts[i].y, e->pts[i].z, 1.0f};
-        struct { u16 x, y; u32 z; } center;
-        f32 w;
-        if (e->pts[i].t >= 0 && func_00205440(&position, cam->view, &center, &w) && func_00101600(&center)) {
-            const f32 half = 20.0f * func_001018E0(e->size, w);
+        f32 x, y, w;
+        if (e->pts[i].t >= 0 && dotr_effect_project_xy(&position, cam->view, &x, &y, &w) &&
+            dotr_effect_visible(x, y)) {
+            const f32 half = 1.25f * func_001018E0(e->size, w);
             const dotr_c605_flake_t flake = {
-                .left = (u16)(s32)(center.x - half), .top = (u16)(s32)(center.y - half),
-                .right = (u16)(s32)(center.x + half), .bottom = (u16)(s32)(center.y + half),
+                .left = x - half, .top = y - half,
+                .right = x + half, .bottom = y + half,
                 .cell = cell,
                 .gain = e->pts[i].a < e->color.a ? e->pts[i].a : e->color.a,
             };
@@ -1027,11 +1026,7 @@ static s32 func_01E028C0_c605(Obj_c605_01E028C0 *o, Cam_c605_01E028C0 *cam, Spr_
     dotr_c605_erase_t erase = {.rows = (s32)(spr->hh * (spr->h / 368.0f)), .gain = spr->color.a};
     unsigned visible = 0;
     for (unsigned i = 0; i < 4; ++i) {
-        u64 xyz;
-        f32 depth;
-        if (func_00205440(&pts.v[i], cam->view, &xyz, &depth) != 0) {
-            erase.x[i] = (u16) xyz;
-            erase.y[i] = (u16) (xyz >> 16);
+        if (dotr_effect_project_xy(&pts.v[i], cam->view, &erase.x[i], &erase.y[i], NULL)) {
             visible |= 1u << i;
         }
     }

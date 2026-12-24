@@ -97,12 +97,12 @@ static void emit_fan(const void *center, const void *outline, const void *view,
     for(unsigned i=0;i<8;++i)
         for(unsigned j=0;j<3;++j) p[i][j] += p[8][j];
     dotr_geom_transform_points(p,view,p,9);
-    uint16_t x[9], y[9];
+    float x[9], y[9];
     unsigned mask=0;
     for(unsigned i=0;i<9;++i) {
         float q=1.0f/p[i][3], px=p[i][0]*q, py=p[i][1]*q, z=p[i][2]*q;
         if(!(px>=0 && px<=4095 && py>=0 && py<=4095 && z>=1 && z<=16777215)) continue;
-        x[i]=(int)(16*px); y[i]=(int)(16*py); mask|=1u<<i;
+        x[i]=px; y[i]=py; mask|=1u<<i;
     }
     for(unsigned i=0;i<4;++i) {
         const unsigned at[]={2*i+1,i<2?2:6,(i==1||i==2)?4:0,8};

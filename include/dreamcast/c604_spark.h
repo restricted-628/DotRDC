@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 typedef struct {
-    uint16_t x[4], y[4];
+    float x[4], y[4];
     uint8_t gain;
 } dotr_c604_spark_t;
 

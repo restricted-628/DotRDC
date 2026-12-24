@@ -35,6 +35,13 @@ int Ex3d_RotTransPers(void *point, void *view, void *dest, float *w) {
     return projections % 19 != 0;
 }
 
+int dotr_effect_project_xy(const void *point, const void *view, float *x, float *y, float *w) {
+    u64 xyz;
+    if(!Ex3d_RotTransPers((void *)point, (void *)view, &xyz, w)) return 0;
+    *x = (u16)xyz / 16.f;
+    *y = (u16)(xyz >> 16) / 16.f;
+    return 1;
+}
 void ExSortPrim(void *raw, int ot, int order) {
     Pkt_b001_01E00A30 *p = raw;
     CHECK(ot == 39 && submitted < 16);
@@ -46,7 +53,7 @@ void ExSortPrim(void *raw, int ot, int order) {
     d->cell = TEST_FLAGS == 0x81083 ? (u-128)/32+4*((v-192)/32) :
         TEST_FLAGS==3 ? u/24+5*(v/32) : TEST_FLAGS==0x87 ? u/32+4*(v/32) : v/16;
     for(unsigned j=0; j<4; ++j) {
-        d->x[j]=p->v[j].x; d->y[j]=p->v[j].y; d->w[j]=observed_w[j];
+        d->x[j]=p->v[j].x/16.f; d->y[j]=p->v[j].y/16.f; d->w[j]=observed_w[j];
     }
 }
 void dotr_practice_c557_draw(enum dotr_c557_kind kind, const dotr_c557_draw_t *d) {
