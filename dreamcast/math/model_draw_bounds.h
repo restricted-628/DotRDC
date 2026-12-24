@@ -13,6 +13,11 @@ typedef struct {
     const dotr_model_point_light_t *point;
     const float *previous_world_center;
     bool has_alpha;
+    /* Nonzero only for a cooked board idle. On rejection only the prefix
+     * needed by the coordinate publisher is valid. */
+    unsigned slot;
+    uint16_t idle_reach; /* Matches the cooked board radius and its owner. */
+    size_t (*coordinate_nodes)(int, size_t);
 } dotr_model_bound_inputs_t;
 
 typedef struct {

@@ -946,7 +946,7 @@ static void func_01E01B20_b130(Mgr_b058_01E01F00 *m, Obj_b058_01E01F00 *o, void 
     s = o->scale;
     func_00108CE0(m3, s, s);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(m3, p, m2, 0);
+    dotr_b_mesh_draw(m3, m2, p, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(m3, p, m2, t);
 #endif
@@ -1012,7 +1012,7 @@ static void func_01E01CC0_b130(u8 *ctx, Obj_b053_01E022F0 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -1107,17 +1107,13 @@ static void func_01E01E60_b130(Game_b130_01E01E60 *g, Fx_b130_01E01E60 *o) {
             q[3].x += (t + w) * dotr_table_angle16(g->sintab, a + 20, 0);
             q[3].z += (t + w) * dotr_table_angle16(g->sintab, a + 20, 1);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(q, 0, p, depth)) {
+            dotr_b_mesh_draw(q, 0, p, depth, DOTR_ORDER_FRONT);
 #else
             if (func_00205630(q, (void *)SCRATCHPAD_ADDR, 0, p, depth)) {
-#endif
                 func_00109380(p, 1);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(p, 0);
-#else
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
             a += 20;
         }
         t += 0.5f;
@@ -1278,13 +1274,12 @@ static void func_01E022D0_b130(Game_b130_01E022D0 *g, Fx_b130_01E022D0 *o, Pkt_b
             quad[1].x = c * (o->size - 10);
             quad[1].z = s * (o->size - 10);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, m, p, &g->depth)) {
-                dotr_b_mesh_emit(p, func_001A23B0(g->depth));
+            dotr_b_mesh_draw(quad, m, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &g->depth)) {
                 func_002075F0(p, g->ot, func_001A23B0(g->depth));
-#endif
             }
+#endif
             i += 20;
         }
     }
@@ -1357,7 +1352,7 @@ static void func_01E02730_b130(Scene_b130_01E02730 *g, Fx_b130_01E02730 *o, void
         func_00108EF0(m, &scale, rot, &pos);
         func_00108CE0(quad, o->size, o->size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_paint(quad, p, m, 0);
+        dotr_b_mesh_draw(quad, m, p, NULL, DOTR_ORDER_DEPTH);
 #else
         func_00108F90(quad, p, m, v);
 #endif
@@ -1439,25 +1434,23 @@ static void func_01E028E0_b130(u8 *ctx, Obj_b130_01E028E0 *o, void *pkt, s32 mod
         dotr_rect2_extra_ptr(td, 0x97, o->page, td);
         func_00108500(pkt, td, 1);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(DOTR_EFFECT_PTR(q), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B34)) != 0) {
-            dotr_b_mesh_emit((void *)pkt, func_001A23B0(*(f32 *)(ctx + 0x3B34)));
+        dotr_b_mesh_draw(DOTR_EFFECT_PTR(q), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B34), DOTR_ORDER_DEPTH);
 #else
         if (func_00205630(DOTR_EFFECT_PTR(q), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B34)) != 0) {
             func_002075F0((void *)pkt, *(s32 *)(ctx + 0x3B0C), func_001A23B0(*(f32 *)(ctx + 0x3B34)));
-#endif
         }
+#endif
         c2_w.v[3] = o->col[3];
         func_00107790(pkt, c2_w.v, 0);
         dotr_rect2_extra_ptr(td, 0x96, o->page, td);
         func_00108500(pkt, td, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(DOTR_EFFECT_PTR(q), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B34)) != 0) {
-            dotr_b_mesh_emit((void *)pkt, func_001A23B0(*(f32 *)(ctx + 0x3B34)));
+        dotr_b_mesh_draw(DOTR_EFFECT_PTR(q), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B34), DOTR_ORDER_DEPTH);
 #else
         if (func_00205630(DOTR_EFFECT_PTR(q), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B34)) != 0) {
             func_002075F0((void *)pkt, *(s32 *)(ctx + 0x3B0C), func_001A23B0(*(f32 *)(ctx + 0x3B34)));
-#endif
         }
+#endif
         a += 60;
     }
 }

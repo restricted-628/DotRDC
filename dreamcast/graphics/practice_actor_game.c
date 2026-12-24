@@ -20,6 +20,7 @@ const int dotr_practice_actor_slots[DOTR_PRACTICE_ACTOR_COUNT] = {
 typedef struct actor_admission {
     dotr_practice_actor_slot_t assets;
     struct actor_admission *next;
+    unsigned bit;
 } actor_admission_t;
 
 static struct {
@@ -81,7 +82,7 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     actor_admission_t *entry = malloc(sizeof(*entry));
     if(!entry)
         return board.failure = -ENOMEM;
-    *entry = (actor_admission_t){.assets.board = !dotr_campaign_leader_active()};
+    *entry = (actor_admission_t){.assets.board = !dotr_campaign_leader_active(), .bit = bit};
     const int result = dotr_practice_actor_slot_begin(&entry->assets, slot, kind, xax, physical,
                                                      board.medium, board.verify);
     if(result < 0) {
@@ -144,10 +145,15 @@ static int advance(uint32_t medium, unsigned first, unsigned end, bool required)
     if(medium != board.medium)
         return board.failure = -ESTALE;
 
+    /* A previous generation can still own a render lease. Block its
+     * replacement, not unrelated slots already loading on this board. */
+    unsigned blocked = 0;
+    for(actor_admission_t *entry = board.retiring; entry; entry = entry->next)
+        blocked |= entry->bit;
     /* Only one named request may be active. An unfinished read keeps its turn. */
     for(unsigned i = first; i < end; ++i) {
         const unsigned bit = 1u << i;
-        if(board.ready & bit)
+        if((board.ready | blocked) & bit)
             continue;
         if(!board.active[i]) {
             if(required)
@@ -159,7 +165,7 @@ static int advance(uint32_t medium, unsigned first, unsigned end, bool required)
             return result == -EAGAIN ? result : (board.failure = result);
         board.ready |= bit;
     }
-    return 0;
+    return blocked ? -EAGAIN : 0;
 }
 
 static int collect_retiring(void);
@@ -204,7 +210,7 @@ int dotr_practice_actor_game_service(uint32_t medium) {
     const int result = collect_retiring();
     /* The new booking owns a small descriptor. Wait for old texture and
      * mesh loans before staging it so the replacement fits the same pool. */
-    if(result < 0)
+    if(result < 0 && (result != -EAGAIN || dotr_campaign_leader_active()))
         return result;
     /* The rival is booked by the challenge window after map readiness.
      * It must not gate initial entry or be mistaken for a board unit. */
@@ -221,6 +227,10 @@ int dotr_practice_actor_game_motion(uint32_t medium, bool trails) {
     for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i) {
         if(!(board.ready & (1u << i))) continue;
         masks[i] = dotr_szmodel_actor_clips(dotr_practice_actor_slots[i], trails);
+        if(masks[i] == DOTR_ACTOR_SKIP_SAMPLE) {
+            masks[i] = 0;
+            continue;
+        }
         if(!masks[i]) return board.failure = -ESTALE;
     }
     /* Avoid paying for the previous lineup's blends while the first

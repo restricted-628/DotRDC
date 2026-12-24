@@ -8,7 +8,7 @@ echo "$out"
 extra=
 cases=133
 case "${1:-}" in
-    --ftrv) extra=src/sdk/dreamcast/vu0_vectors; cases=4502 ;;
+    --ftrv) extra="src/sdk/dreamcast/vu0_vectors src/sdk/dreamcast/numeric"; cases=4502 ;;
     "") ;;
     *) echo "usage: $0 [--ftrv]" >&2; exit 2 ;;
 esac
@@ -19,7 +19,16 @@ set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -Os -ffp-contract=off -fwrapv \
 if [ -n "$extra" ]; then set -- "$@" -DDOTR_TEST_FTRV; fi
 for f in $extra src/render/dotr_model_placement src/effect_lib/objlib src/effect_lib/lk \
          src/render/rhgeom src/render/rhmath dreamcast/tests/fused_effects; do
-    sh-elf-gcc "$@" -fstack-usage -c "$f.c" -o "$out/${f##*/}.o"
+    # Keep the reference multiplication in the test scalar. Select the
+    # shipping geometry and phase providers in the real callers only.
+    math=
+    if [ -n "$extra" ]; then
+        case "$f" in
+            src/render/*|src/sdk/dreamcast/vu0_vectors) math=-DDOTR_DC_SHZ_GEOMETRY ;;
+            src/sdk/dreamcast/numeric) math=-DDOTR_DC_SHZ_TRIG ;;
+        esac
+    fi
+    sh-elf-gcc "$@" $math -fstack-usage -c "$f.c" -o "$out/${f##*/}.o"
 done
 sh-elf-objdump -d "$out/dotr_model_placement.o" >"$out/disasm"
 grep -q 'fsca' "$out/disasm"

@@ -1,4 +1,4 @@
-/* Convert native Compact streams to the selected KOS SDK's ordinary PCC1
+/* Convert native Compact streams to the selected KOS SDK's ordinary CACH
    cache section. All pointers and temporary plan storage stay on the PC. */
 #include <dc/pvr_chunk_cache_asset.h>
 #include <errno.h>
@@ -63,7 +63,7 @@ static int write_section(const char *path, const void *data, size_t bytes) {
 
 int main(int argc, char **argv) {
     if(argc != 4) {
-        fprintf(stderr, "usage: %s vertex-stream polygon-stream new-pcc1\n", argv[0]);
+        fprintf(stderr, "usage: %s vertex-stream polygon-stream new-cache\n", argv[0]);
         return 2;
     }
     int rc = 1;
@@ -88,8 +88,16 @@ int main(int argc, char **argv) {
     storage = aligned_alloc(PVR_CHUNK_CACHE_ALIGNMENT, need.bytes);
     if(!storage || pvr_chunk_model_cache_build(&plan, storage, need.bytes, NULL, NULL, &cache) ||
        pvr_chunk_model_cache_section_query(&cache, &length)) goto done;
-    wire = malloc(length);
+    /* Exercise the same decoder used by the game, with host asset checks
+       enabled, before the cache becomes a trusted disc member. */
+    pvr_chunk_cache_section_requirements_t work;
+    pvr_chunk_cache_draw_t draw;
+    wire = aligned_alloc(PVR_CHUNK_CACHE_ALIGNMENT, length);
     if(!wire || pvr_chunk_model_cache_section_serialize(&cache, wire, length) ||
+       pvr_chunk_cache_section_ordinary_query(wire, length, &work)) goto done;
+    free(storage);
+    storage = aligned_alloc(work.alignment, work.bytes);
+    if(!storage || pvr_chunk_cache_section_load_ordinary(wire, length, storage, work.bytes, &draw) ||
        write_section(argv[3], wire, length)) goto done;
     rc = 0;
 done:

@@ -30,6 +30,7 @@ typedef struct {
     dotr_duel_card_material_t material;
     dotr_duel_card_corner_t corners[DOTR_CARD_CORNERS];
     uint8_t count, mode;
+    bool settled; /* Only the unit's own stationary board request. */
 } dotr_duel_card_draw_t;
 
 /* One source order-table anchor, positioned within its retained field span. */
@@ -88,6 +89,8 @@ int dotr_duel_capture_card_material(const void *source, const void *node, dotr_d
 int dotr_duel_capture_hand_draw(dotr_duel_hand_draw_t *out);
 /* Lesson loading only: materials for the predictable opening cards, no draw. */
 int dotr_duel_opening_hand(dotr_duel_hand_draw_t *out);
+/* Already dealt, local cards only. Never draw or inspect the next deck card. */
+unsigned dotr_duel_dealt_rows(uint16_t rows[5]);
 
 /* Hand rules project their pair during ModeAct, before the effect manager.
  * Per-tick values only: no borrowed source pointers or cache loans. */

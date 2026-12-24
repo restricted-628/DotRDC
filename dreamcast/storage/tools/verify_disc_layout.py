@@ -152,6 +152,25 @@ def read_manifest(document):
     return expected
 
 
+def verify_scene(manifest, report):
+    """Check the actual input list against the selected resident, before ISO verification."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from disc_map import TEXTURE_MERGES
+    finally:
+        sys.path.pop(0)
+    scene = report["native_scene"]
+    actual = {path[4:]: digest for path, (_, digest) in read_manifest(manifest).items()}
+    if scene.get("native_textures"):
+        stale = sorted(name for name in actual if name.upper() in TEXTURE_MERGES)
+        if stale:
+            raise ValueError(f"legacy texture merges in native image: {stale}")
+    for name, digest in scene["disc_asset_sha256"].items():
+        if actual.get(name) != digest:
+            raise ValueError(f"missing or mismatched scene asset: {name}")
+
+
 def verify(track, manifest):
     expected = read_manifest(manifest)
     files = iso_files(track)
@@ -215,6 +234,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--compile-report", type=Path,
+                        help="check resident scene assets and native texture exclusions")
     parser.add_argument("--track-offset", type=int, default=0,
                         help="byte offset of first sector user data in the image")
     parser.add_argument("--sector-stride", type=int, choices=(2048, 2336, 2352), default=2048)
@@ -235,6 +256,8 @@ def main():
     args = parser.parse_args()
     try:
         manifest = json.loads(args.manifest.read_text())
+        if args.compile_report:
+            verify_scene(manifest, json.loads(args.compile_report.read_bytes()))
         with args.image.open("rb") as stream:
             if args.cd_r_sectors is not None:
                 if not args.mkdcdisc_cdi:

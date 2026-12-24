@@ -258,11 +258,8 @@ int dotr_native_title_record(const dotr_title_state_t *state) {
     if(!state || recording || pending_color) return reject(EINVAL);
     dotr_title_layer_t next={.title=*state};
     if(!state->prompt_only || state->menu_alpha==128) {
-        int status;
-        while((status=dotr_title_state_status())==-EAGAIN) {
-            SzFile_DoRequestS();
-            thd_pass();
-        }
+        int status=dotr_title_state_status();
+        if(status==-EAGAIN) return 1;
         if(status<0) return reject(-status);
         status=dotr_rose_frame_capture(&next.roses);
         if(status<0) return reject(-status);
@@ -339,21 +336,27 @@ int dotr_native_world_record(int mode) {
     if(!dotr_native_world_accepts(mode))
         return reject(ENOTSUP);
 #ifdef DOTR_DC_PVR_TRACE
-    const uint64_t start = timer_us_gettime64();
-    unsigned retries = 0;
-    replay_bytes = replay_us = 0;
+    static uint64_t start;
+    static unsigned retries;
+    if(!retries) {
+        start = timer_us_gettime64();
+        replay_bytes = replay_us = 0;
+    }
 #endif
     if(world_renderer->prepare) {
-        int status;
-        while((status = world_renderer->prepare(mode)) == -EAGAIN) {
+        int status = world_renderer->prepare(mode);
+        if(status == -EAGAIN) {
 #ifdef DOTR_DC_PVR_TRACE
             ++retries;
 #endif
-            SzFile_DoRequestS();
+            /* Don't wait a whole field per texture band. Give the file
+             * queue one turn and yield to workers when it can't advance. */
+            int progress = SzFile_DoRequestS();
 #ifdef DOTR_DC_BGM_CHECKPOINT
             dotr_bgm_refill_due(g_SDValue);
 #endif
-            thd_pass();
+            if(!progress) thd_pass();
+            return 1;
         }
         if(status != 0)
             return reject(status < 0 ? -status : EIO);
@@ -373,6 +376,7 @@ int dotr_native_world_record(int mode) {
     pending_world.prepare_us = (unsigned)(prepared - start);
     pending_world.capture_us = (unsigned)(timer_us_gettime64() - prepared);
     pending_world.retries = retries;
+    retries = 0;
     pending_world.replay_bytes = replay_bytes;
     pending_world.replay_us = replay_us;
 #endif

@@ -117,7 +117,15 @@ b405 b437 b461 b462 b468 b510 b558 b561 b568 b579
 b596 b603 b605 b608 b645 b710 b762 b844
 """.split())
 B_TRACK_WRITERS = {
-    "_dotr_mesh_project": frozenset("b848 b169 b186 b435 b542 b557 b591 b736 b025 b067 b187 b298 b001 b000 b087 b037 b540 b648 b135 b289 b385 b556 b581 b644 b742 b129 b138 b168 b184 b185 b211 b231 b263 b273 b275 b423 b427 b436 b452 b486 b576 b607 b621 b628 b753 b487 b039 b043 b055 b079 b105 b113 b117 b145 b166 b174 b220 b277 b366 b409 b523 b551 b613 b740 b741 b851".split()),
+    "_dotr_mesh_prepare": frozenset((
+        "b000 b001 b007 b013 b015 b021 b025 b026 b028 b036 b037 b039 b043 b049 b055 b067 "
+        "b074 b079 b087 b101 b105 b107 b113 b117 b118 b127 b129 b135 b138 b140 b142 b143 b145 "
+        "b146 b147 b154 b157 b166 b168 b169 b174 b184 b185 b186 b187 b211 b220 b221 b223 b231 "
+        "b262 b263 b273 b275 b277 b289 b298 b360 b364 b366 b385 b391 b395 b401 b409 b421 "
+        "b423 b427 b435 b436 b438 b452 b464 b467 b486 b487 b523 b540 b542 b551 b556 b557 "
+        "b576 b581 b591 b607 b610 b613 b621 b628 b634 b635 b637 b638 b642 b644 b648 b719 "
+        "b728 b736 b740 b741 b742 b752 b753 b773 b848 b851"
+    ).split()),
     "_dotr_mesh_particle": frozenset("b848 b169 b435 b752 b001 b026 b036 b037 b360 b464 b635 b648 b364 b742 b127 b143 b146 b157 b223 b436 b486 b638 b140 b154 b007 b013 b021 b028 b039 b079 b107 b118 b142 b166 b642 b728".split()),
     "_dotr_mesh_cell": frozenset("b848 b752 b000 b026 b036 b360 b464 b635 b289 b364 b127 b129 b223 b638 b049 b140 b013 b021 b028 b079 b107 b113 b118 b142 b421 b728 b773".split()),
     "_dotr_mesh_rect": frozenset("b015 b848 b101 b186 b435 b542 b557 b752 b391 b719 b001 b000 b036 b037 b074 b360 b464 b467 b635 b364 b556 b581 b644 b742 b127 b129 b138 b146 b157 b184 b211 b223 b231 b427 b436 b452 b486 b634 b049 b140 b147 b637 b487 b007 b013 b021 b028 b043 b107 b113 b118 b142 b145 b166 b174 b221 b395 b401 b421 b523 b642 b728 b773 b851".split()),
@@ -183,11 +191,11 @@ c534 c536 c537 c541 c542 c543 c544 c546 c548 c555 c560 c600 c602 c610 c620 c621 
 # independent, and C610 must not silently lose its intact second card.
 C_TRAILS = frozenset("c536 c537 c541 c542 c543 c600".split())
 C_SCENE_WRITERS = {
-    "_dotr_c_scene_emit": C_SCENES - {"c610"},
+    "_dotr_c_scene_submit": C_SCENES - {"c610"},
     "_dotr_c_scene_bind": C_TRAILS,
     "_dotr_c_scene_pose": C_TRAILS,
     "_dotr_c_scene_card": {"c610"},
-    "_dotr_mesh_project": frozenset("c017 c021 c024 c056 c059 c061 c062 c063 c508 c560 c620 c621 c625".split()),
+    "_dotr_mesh_prepare": frozenset("c017 c021 c024 c056 c059 c061 c062 c063 c505 c507 c508 c512 c516 c525 c529 c534 c536 c537 c541 c542 c543 c544 c546 c548 c555 c560 c600 c602 c620 c621 c625".split()),
     "_dotr_mesh_paint": frozenset("c035 c059 c062".split()),
     "_dotr_mesh_cell": frozenset("c505 c507 c508 c512 c516 c534 c536 c537 c541 c542 c543 c544 c560 c600".split()),
     "_dotr_mesh_half": frozenset("c505 c529".split()),
@@ -295,6 +303,8 @@ SH4DER_BY_SDK = {
         "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
     "f4dac08fa54f25d497fc66e5c9a465a644ce4219":
         "396a88ad9f70d8f5bcc8a53234b1a182acda32e22e64590d31dce8451da37a3e",
+    "54250fce54a7535fb904008d314857ec03422f54":
+        "0d1fa3c0dc33391cbe11d953da3173fc4df79d9fab1ed86ba2b11076993eff21",
 }
 
 
@@ -413,6 +423,72 @@ def validate_map_imports(rows):
 
 def validate_imports(rows):
     selected = {row["member"]: {item["name"] for item in row["imports"]} for row in rows}
+    # A fused call provides both capabilities, but never across scene owners.
+    b_draw_owners = B_MESH | B_CONTROLLERS
+    for member, names in selected.items():
+        if names & {"_dotr_b_mesh_emit", "_dotr_c_scene_emit"}:
+            raise ValueError(f"retired packed-coordinate draw: {member}")
+        # Screen-only effects author their own corners. Only the corresponding
+        # scene owner may submit; world-space members still require their
+        # exact projection bindings below.
+        if "_dotr_mesh_span_project" in names:
+            if not names & {"_dotr_b_mesh_submit", "_dotr_c_scene_submit"}:
+                raise ValueError(f"span projection without submission: {member}")
+            names.remove("_dotr_mesh_span_project")
+            if member in b_draw_owners:
+                names.add("_dotr_b_mesh_samples")
+        for prefix, owners in (("_dotr_b_mesh_", b_draw_owners), ("_dotr_c_scene_", C_SCENES)):
+            if prefix+"submit" in names and member not in owners:
+                raise ValueError(f"incorrect screen span owner: {member}")
+            batches = {prefix+"spot", prefix+"annulus", prefix+"outline"}
+            if prefix == "_dotr_b_mesh_":
+                if ("_dotr_b_mesh_endpoint" in names) != ("_dotr_b_mesh_laser" in names):
+                    raise ValueError(f"incomplete laser binding: {member}")
+                names.discard("_dotr_b_mesh_endpoint")
+                batches.update((prefix+"sword", prefix+"laser"))
+            if names & batches:
+                if member not in owners:
+                    raise ValueError(f"incorrect effect batch owner: {member}")
+                names.difference_update(batches)
+                names.add(prefix+"submit")
+                if prefix == "_dotr_b_mesh_":
+                    names.add(prefix+"samples")
+        screen = {"_dotr_b_mesh_cover", "_dotr_b_mesh_fade", "_dotr_b_mesh_gradient",
+                  "_dotr_b_mesh_feedback", "_dotr_b_previous_frame"}
+        for direct in (*screen, "_dotr_b_mesh_halo",
+                       "_dotr_b_mesh_ray", "_dotr_b_mesh_billboard", "_dotr_b_mesh_square",
+                       "_dotr_b_mesh_trail", "_dotr_b_mesh_beam", "_dotr_b_mesh_ribbon",
+                       "_dotr_b_mesh_cross", "_dotr_b_mesh_bolt", "_dotr_b_mesh_star"):
+            if direct in names:
+                if direct not in screen and "_dotr_b_mesh_center" not in names:
+                    raise ValueError(f"missing projected center: {member}")
+                if member not in b_draw_owners:
+                    raise ValueError(f"incorrect screen draw owner: {member}")
+                names.remove(direct)
+                names.add("_dotr_b_mesh_submit")
+        if names & {"_dotr_mesh_project", "_dotr_b_mesh_corners", "_dotr_b_mesh_point",
+                    "_dotr_b_mesh_points"}:
+            raise ValueError(f"obsolete projection binding: {member}")
+        if names & {"_dotr_b_mesh_window", "_dotr_b_mesh_facing"}:
+            if "_dotr_b_mesh_prepare_corners" not in names:
+                raise ValueError(f"screen edit without corners: {member}")
+            names.difference_update(("_dotr_b_mesh_window", "_dotr_b_mesh_facing"))
+        if "_dotr_b_mesh_draw_corners" in names:
+            names.remove("_dotr_b_mesh_draw_corners")
+            names.update(("_dotr_b_mesh_prepare_corners", "_dotr_b_mesh_submit"))
+        samples = {"_dotr_b_mesh_visible", "_dotr_b_mesh_strip", "_dotr_b_mesh_anchor", "_dotr_b_mesh_center"}
+        if names & samples:
+            names.difference_update(samples)
+            names.add("_dotr_b_mesh_samples")
+        for call, emit, owners in (
+            ("_dotr_b_mesh_draw", "_dotr_b_mesh_submit", b_draw_owners),
+            ("_dotr_c_scene_draw", "_dotr_c_scene_submit", C_SCENES),
+        ):
+            if call in names:
+                if member not in owners:
+                    raise ValueError(f"incorrect fused draw owner: {member}")
+                names.remove(call)
+                names.update(("_dotr_mesh_prepare", emit))
     validate_no_draw(selected)
     for m in selected.keys() | ARC.keys():
         expected = {"_dotr_arc_" + name for name in ARC.get(m, ())}
@@ -504,9 +580,9 @@ def validate_imports(rows):
     for member in meshes | selected.keys():
         names = selected.get(member, set())
         bindings = {n for n in names if n.startswith("_dotr_b_mesh_")}
-        expected = {"_dotr_b_mesh_emit"} if member in meshes else set()
+        expected = {"_dotr_b_mesh_submit"} if member in meshes else set()
         if member in B_SPRITES:
-            expected.update(("_dotr_b_mesh_point", "_dotr_b_mesh_frame", "_dotr_b_mesh_tile"))
+            expected.update(("_dotr_b_mesh_samples", "_dotr_b_mesh_frame", "_dotr_b_mesh_tile"))
         if member in B_MODEL_SHOTS:
             expected.add("_dotr_b_mesh_shot")
         if member in B_SHOT_POST:
@@ -516,9 +592,9 @@ def validate_imports(rows):
         if member in B_SHOT_TILES:
             expected.add("_dotr_b_mesh_tile")
         if member in B_SCREEN_POINT:
-            expected.add("_dotr_b_mesh_point")
+            expected.add("_dotr_b_mesh_samples")
         if member in B_SCREEN_CORNERS:
-            expected.add("_dotr_b_mesh_corners")
+            expected.add("_dotr_b_mesh_prepare_corners")
         if member in B_SCREEN_BACK:
             expected.update(("_dotr_b_mesh_group_begin", "_dotr_b_mesh_group_back"))
         if member in B_SCREEN_AT:
@@ -526,21 +602,21 @@ def validate_imports(rows):
         if member in B_SCREEN_BOTH or (member not in B_SCREEN_AT and member in B_ORDERED_TRAILS | B_SCREEN_ORDERED):
             expected.update(("_dotr_b_mesh_group_begin", "_dotr_b_mesh_group_end"))
         if member in B_TRACKS:
-            expected.add("_dotr_b_mesh_point")
+            expected.add("_dotr_b_mesh_samples")
             required = {n for n, group in B_TRACK_WRITERS.items() if member in group}
             if {n for n in names if n.startswith("_dotr_mesh_")} != required:
                 raise ValueError(f"incorrect track projection/animation: {member}")
         if member=="b630":
-            expected.update(("_dotr_b_mesh_point","_dotr_b_mesh_corners"))
+            expected.update(("_dotr_b_mesh_samples","_dotr_b_mesh_prepare_corners"))
         if member in B_WAVES:
             expected.add("_dotr_b_mesh_wave")
         if member in B_DEPTH:
             expected.add("_dotr_b_mesh_depth")
         if member in B_CORNERS:
-            expected.add("_dotr_b_mesh_corners")
+            expected.add("_dotr_b_mesh_prepare_corners")
         if bindings != expected:
             raise ValueError(f"incorrect B mesh binding: {member}")
-        if member in meshes and ((member not in B_SPRITES | B_TRACKS and "_dotr_mesh_project" not in names) or names & (LEGACY | {
+        if member in meshes and ((member not in B_SPRITES | B_TRACKS and "_dotr_mesh_prepare" not in names) or names & (LEGACY | {
                 "_GRotTransPers_3", "_GRotTransPers_4", "_dotr_overlay_projection_work",
                 "_Ex3d_RotTransPersAuto", "_Ex3d_RotTransPers"})):
             raise ValueError(f"B mesh needs native projection and draw: {member}")

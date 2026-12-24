@@ -3,6 +3,16 @@
 extern f32 dotr_geom_current[16];
 static volatile unsigned failures,cases;
 __attribute__((noinline)) int dotr_matrix_product_result(void) { return failures!=0; }
+/* Only transformed lanes may round differently. Require the rest of the
+ * storage to remain untouched, including the implicit matrix. */
+static int mismatched(const float *got, const float *want, int n, int start) {
+    for (int i=0;i<n;i++) {
+        if (i>=start && i<start+16) {
+            if (!(__builtin_fabsf(got[i]-want[i])<0.00004f)) return 1;
+        } else if (__builtin_memcmp(got+i,want+i,sizeof(float))) return 1;
+    }
+    return 0;
+}
 int main(void) {
     for(int reverse=0;reverse<2;++reverse) for(int placement=0;placement<5;++placement)
     for(int seed=0;seed<4;++seed) {
@@ -25,8 +35,8 @@ int main(void) {
         if(implicit) __builtin_memcpy(current,result,sizeof(current));
         if(reverse) func_0020BCF0(implicit?0:(s32)(data+d),data+s);
         else func_0020BC00(implicit?NULL:data+d,data+s);
-        failures+=__builtin_memcmp(data,want,sizeof(want))!=0;
-        failures+=__builtin_memcmp(current,dotr_geom_current,sizeof(current))!=0;
+        failures+=mismatched(data,want,48,implicit?48:d);
+        failures+=mismatched(dotr_geom_current,current,16,implicit?0:16);
         ++cases;
     }
     return dotr_matrix_product_result();

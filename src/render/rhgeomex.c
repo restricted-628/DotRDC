@@ -6,10 +6,10 @@
 #include "dreamcast/geom_state.h"
 #include "dreamcast/geom_transform.h"
 #include "dreamcast/model_normal.h"
-/* vf24..27: the first three columns are the normal basis. The fourth is
- * saved by the extended stack but is not in the seven-column GetMatrix. */
+/* Only the extended calls need a saved normal basis. Keep its three
+ * columns separate so ordinary pushes only stride over a 4x4 matrix. */
 static _Alignas(16) f32 light_basis[16];
-static f32 last_stack_tail[4];
+static _Alignas(16) f32 normal_stack[DOTR_MATRIX_LEVELS][12];
 void RhGeomEx_SetMatrixForPointLight(void) {
     dotr_model_root_normal_basis(light_basis, dotr_geom_current);
 }
@@ -21,23 +21,13 @@ void RhGeomEx_GetMatrix(void *out) {
     RhGeom_GetMatrix(out);
     __builtin_memcpy((u8 *)out+64, light_basis,48);
 }
-/* Original stride is 0x70, but extended push saves 0x80, so nested
- * pushes share the fourth normal column with the next slot's first.
- * Keep the last slot's tail inside native storage. */
-static void *dotr_light_tail(int index) {
-    return index==127 ? (void *)last_stack_tail : matrixStack+0x70*(index+1);
-}
 void RhGeomEx_PushMatrix(void) {
-    int i=RhGeom_Related;
-    RhGeomEx_GetMatrix(matrixStack+0x70*i);
-    __builtin_memcpy(dotr_light_tail(i),light_basis+12,16);
-    ++RhGeom_Related;
+    __builtin_memcpy(normal_stack[RhGeom_Related], light_basis, sizeof(normal_stack[0]));
+    RhGeom_PushMatrix(0);
 }
 void RhGeomEx_PopMatrix(void) {
-    int i=--RhGeom_Related;
-    RhGeom_SetMatrix(matrixStack+0x70*i);
-    __builtin_memcpy(light_basis,matrixStack+0x70*i+64,48);
-    __builtin_memcpy(light_basis+12,dotr_light_tail(i),16);
+    RhGeom_PopMatrix();
+    __builtin_memcpy(light_basis, normal_stack[RhGeom_Related], sizeof(normal_stack[0]));
 }
 void RhGeomEx_ScaleRotXYZTransMatrix(void *scale, void *rot, void *trans) {
     RhGeom_ScaleRotXYZTransMatrix(NULL,NULL,rot,trans);

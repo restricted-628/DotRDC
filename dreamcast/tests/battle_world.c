@@ -170,6 +170,10 @@ int dotr_szmodel_capture_retained_shot(int slot,dotr_retained_draw_inputs_t *in,
                                       const dotr_retained_draw_source_t *s) { return 1; }
 /* The controlled projector below has no live game skeleton. Never let a
  * reflection, shadow or map pass publish game-owned effect anchors. */
+size_t dotr_szmodel_actor_coordinate_nodes(int slot, size_t nodes) {
+    CHECK(0);
+    return nodes;
+}
 int dotr_szmodel_actor_coordinates(int slot, const dotr_model_pose_t *pose,
         size_t nodes, const float root_view[4], const float inverse[16]) {
     CHECK(0);
@@ -250,8 +254,9 @@ static dotr_practice_actor_slot_t held[2];
 static dotr_practice_model_draw_t animated[2];
 static int samples, draws;
 static size_t filtered_bytes;
+static bool hidden_board;
 int dotr_duel_capture_units(dotr_duel_unit_draw_t draw,void *ctx) {
-    if(map_alpha>=0) return draw(ctx,30,NULL,NULL,0x80fffff6);
+    if(!hidden_board && map_alpha>=0) return draw(ctx,30,NULL,NULL,0x80fffff6);
     int rc=draw(ctx,21,NULL,NULL,0x80fffff6);
     return rc ? rc : draw(ctx,20,NULL,NULL,0x80fffff6);
 }
@@ -487,6 +492,18 @@ static void check_map_actor(void) {
     dotr_practice_actor_slot_t *slots[DOTR_PRACTICE_ACTOR_COUNT]={held};
     dotr_practice_draw_view_t v={0};
     uint8_t fog[4]={0};
+    /* Two invisible board draws must not require a live mesh or lease.
+     * The map's alpha-zero frame below still runs its normal fade path. */
+    hidden_board=true;
+    map_alpha=0;
+    dotr_practice_actor_frame_t hidden={0};
+    dotr_field_packet_buffer_t buffers[5];
+    for(unsigned i=0;i<5;++i) buffers[i]=(dotr_field_packet_buffer_t){spans[i],8192};
+    CHECK(!dotr_practice_actor_frame_capture(&hidden,slots,12,&v,&work,fog,buffers,
+                                             buffers+1,buffers+2,buffers+3));
+    CHECK(hidden.visited && !hidden.count && !buffers[0].bytes && !buffers[1].bytes && !buffers[2].bytes);
+    CHECK(!dotr_practice_actor_frame_retire(&hidden));
+    hidden_board=false;
     for(unsigned blend=0;blend<2;++blend) {
         models[1].has_cutout=!blend;
         models[1].blend_packets=blend ? 4 : 0;

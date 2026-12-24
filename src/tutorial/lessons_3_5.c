@@ -1,6 +1,7 @@
 /* The tutorial's scripted opponent: lessons 3 to 5. */
 
 #include "common.h"
+#include "model_wait.h"
 
 /* Moves the camera to a tutorial unit's model (second lesson). */
 void TaTuto_FocusUnit_00175BA0(s32 arg0) {
@@ -799,7 +800,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         break;
     case 0x117:
         SzDuel_SetPlayerCur(0, 3, 2);
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (arg1->wait++ > 0x1E) {
                 func_0027FAB0(arg1->text);
                 arg1->wait = 0;
@@ -817,7 +818,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         break;
     case 0xED:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if (SzEffect_IsModelStandby2(0x101) != 0) {
+        if (tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 func_0027FAB0(arg1->text);
                 arg1->wait = 0;
@@ -836,7 +837,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
     case 0xAE:
     case 0xDE:
     case 0xE3:
-        if (SzEffect_IsModelStandby2(1) != 0 && SzEffect_IsModelStandby2(0x101) != 0) {
+        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 func_0027FAB0(arg1->text);
                 arg1->wait = 0;
@@ -845,7 +846,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         }
         break;
     case 0x4:
-        if (SzEffect_IsModelStandby2(1) != 0 && SzEffect_IsModelStandby2(2) != 0 && SzEffect_IsModelStandby2(3) != 0 && SzEffect_IsModelStandby2(4) != 0 && SzEffect_IsModelStandby2(5) != 0) {
+        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(2) != 0 && tutorial_model_ready(3) != 0 && tutorial_model_ready(4) != 0 && tutorial_model_ready(5) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -871,7 +872,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         }
         break;
     case 0x44:
-        if (SzEffect_IsModelStandby2(0x101) != 0 && SzEffect_IsModelStandby2(0x102) != 0 && SzEffect_IsModelStandby2(0x103) != 0) {
+        if (tutorial_model_ready(0x101) != 0 && tutorial_model_ready(0x102) != 0 && tutorial_model_ready(0x103) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -891,7 +892,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
     case 0x77:
     case 0x90:
     case 0xA3:
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -899,7 +900,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         }
         break;
     case 0x6D:
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -908,7 +909,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         break;
     case 0xBB:
         SzDuel_SetPlayerCur(0, 3, 5);
-        if (SzEffect_IsModelStandby2(1) != 0 && SzEffect_IsModelStandby2(2) != 0) {
+        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(2) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2555,7 +2556,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0xAD:
         SzDuel_SetPlayerCur(0, 4, 4);
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(2) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(2) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2564,7 +2565,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0xB5:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2573,7 +2574,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0xC9:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if ((SzEffect_IsModelStandby2(2) != 0) && (SzEffect_IsModelStandby2(3) != 0) && (SzEffect_IsModelStandby2(4) != 0) && (SzEffect_IsModelStandby2(5) != 0)) {
+        if ((tutorial_model_ready(2) != 0) && (tutorial_model_ready(3) != 0) && (tutorial_model_ready(4) != 0) && (tutorial_model_ready(5) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2582,7 +2583,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0xD1:
         SzDuel_SetPlayerCur(0, 3, 3);
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2598,7 +2599,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0x101:
         SzDuel_SetPlayerCur(0, 3, 3);
-        if (SzEffect_IsModelStandby2(0x101) != 0) {
+        if (tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2607,7 +2608,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0x112:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if (SzEffect_IsModelStandby2(0x101) != 0) {
+        if (tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2616,7 +2617,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0x11D:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if ((SzEffect_IsModelStandby2(0x101) != 0) && (SzEffect_IsModelStandby2(0x102) != 0) && (SzEffect_IsModelStandby2(0x103) != 0)) {
+        if ((tutorial_model_ready(0x101) != 0) && (tutorial_model_ready(0x102) != 0) && (tutorial_model_ready(0x103) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2632,7 +2633,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0x134:
         SzDuel_SetPlayerCur(0, 3, 4);
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(2) != 0) && (SzEffect_IsModelStandby2(3) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(2) != 0) && (tutorial_model_ready(3) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;

@@ -9,8 +9,10 @@ void dotr_set_scanout(int width, int height, int buffer_base, int format, int bl
 /* Consumes the bounded game packet synchronously; no pointer into the caller's
  * stack may survive return. Real render submission is a separate provider. */
 void dotr_submit_clear_packet(const void *packet, unsigned bytes);
+#ifdef DOTR_TEST_BOOT_REFERENCE
 int dotr_hsync_count(void);
 void dotr_hsync_reset(int crt_mode);
+#endif
 void dotr_wait_vblank(void);
 
 /* The packet-driven open is for the legacy screen fixture. The game

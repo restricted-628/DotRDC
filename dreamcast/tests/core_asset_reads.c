@@ -135,14 +135,25 @@ int main(void){
     CHECK(!dotr_file_movie_enter() && !SzView_InitCamera(7) && opens==before);
     dotr_file_movie_leave();
     expect("CAM0007/CAM0007.CAM",97,0,97,buf);
-    CHECK(SzView_InitCamera(7) && gSzView_pCamera==(s32)buf && gSzView_wFrame==0x0d0c);
+    CHECK(SzView_InitCamera(7) && !gSzView_pCamera && opens==before);
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(gSzView_pCamera==(s32)buf && gSzView_wFrame==0x0d0c);
     CHECK(!camera_frees && !SzFile_InqRequest(-1));
     expect("CAM9999/CAM9999.CAM",13,0,13,buf);
-    CHECK(!SzView_InitCamera(9999) && !gSzView_pCamera && camera_frees==2);
+    CHECK(SzView_InitCamera(9999) && !gSzView_pCamera && camera_frees==1);
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(!gSzView_pCamera && camera_frees==2);
     read_fail=1;
     expect("CAM1234/CAM1234.CAM",97,0,97,buf);
-    CHECK(!SzView_InitCamera(1234) && !gSzView_pCamera && camera_frees==3);
+    CHECK(SzView_InitCamera(1234));
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(!gSzView_pCamera && camera_frees==3);
     CHECK(opens==before+3 && opens==closes && !SzFile_InqRequest(-1));
+    expect("CAM0007/CAM0007.CAM",97,0,97,buf);
+    CHECK(SzView_InitCamera(7));
+    SzView_TermCamera();
+    while(SzFile_InqRequest(-1)) SzFile_DoRequestS();
+    CHECK(!gSzView_pCamera && camera_frees==4 && opens==closes);
     Record_001FEDA0 *cam=dotr_file_queue_camera("./MODEL.MRG",2048,2048,model_done,74);
     CHECK(cam && cam->id==1 && cam->type==0x400 && cam->count==1 && !cam->mode &&
           cam->offset==2048 && cam->limit==2048 && cam->arg9==74);

@@ -6,6 +6,10 @@
 #include "dreamcast/model_normal.h"
 #include "dreamcast/model_pose.h"
 #include "dreamcast/native_math.h"
+#ifdef DOTR_DC_SHZ_GEOMETRY
+#include <sh4zam/shz_matrix.h>
+#include <sh4zam/shz_xmtrx.h>
+#endif
 
 extern void RhGeom_GetRotXYZMatrix(void *out, void *angles);
 
@@ -87,6 +91,18 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
         if (!(flags & 2)) {
             float matrix[16];
             RhGeom_GetRotXYZMatrix(matrix, rotation);
+#ifdef DOTR_DC_SHZ_GEOMETRY
+            dotr_geom_draw_vectors(pose->position_basis, parent->position_basis, matrix, 3);
+            /* The normal basis has packed XYZ columns, not position stride. */
+            shz_mat3x3_t normals;
+            _Static_assert(sizeof(normals) == sizeof(parent->normal_basis), "normal matrix layout");
+            __builtin_memcpy(&normals, parent->normal_basis, sizeof(normals));
+            for (int c = 0; c < 3; ++c) {
+                const float *col = &matrix[4*c];
+                shz_vec3_t n = shz_mat3x3_transform_vec3(&normals, shz_vec3_init(col[0], col[1], col[2]));
+                __builtin_memcpy(pose->normal_basis[c], &n, sizeof(n));
+            }
+#else
             for (int c = 0; c < 3; ++c) {
                 const float *col = &matrix[4*c];
                 dotr_transform(parent->position_basis, col, &pose->position_basis[4*c]);
@@ -95,6 +111,7 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
                                                 parent->normal_basis[1][r] * col[1]) +
                                                 parent->normal_basis[2][r] * col[2] + 0.0f;
             }
+#endif
         } else {
             __builtin_memcpy(pose->position_basis, parent->position_basis, 12 * sizeof(float));
             __builtin_memcpy(pose->normal_basis, parent->normal_basis, sizeof(pose->normal_basis));
@@ -125,10 +142,19 @@ int dotr_model_pose_build_fast(dotr_model_pose_t *out, const dotr_model_pose_nod
 void dotr_model_pose_position(const dotr_model_pose_t *pose, float *position)
 {
     const float *s = pose->cumulative_scale;
-    /* Keep the ordered zero terms from the general matrix product.
-     * Stage all results so position can overlap the input pose. */
+    /* Stage all results so position can overlap the input pose. */
     const float *m = pose->position_basis;
     float result[16];
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    /* Diagonal scale: only the three basis columns change. */
+    for (int c = 0; c < 3; ++c) {
+        shz_vec4_t column;
+        __builtin_memcpy(&column, m + 4*c, sizeof(column));
+        column = shz_vec4_scale(column, s[c]);
+        __builtin_memcpy(result + 4*c, &column, sizeof(column));
+    }
+    __builtin_memcpy(result + 12, m + 12, 4 * sizeof(float));
+#else
     for (int r = 0; r < 4; ++r) {
         const float a = m[r], b = m[4+r], c = m[8+r], d = m[12+r];
         const float az = a * 0.0f, bz = b * 0.0f, cz = c * 0.0f, dz = d * 0.0f;
@@ -137,6 +163,7 @@ void dotr_model_pose_position(const dotr_model_pose_t *pose, float *position)
         result[8+r] = ((az + bz) + c * s[2]) + dz;
         result[12+r] = ((az + bz) + cz) + d;
     }
+#endif
     __builtin_memcpy(position, result, sizeof(result));
 }
 
@@ -150,8 +177,26 @@ void dotr_model_pose_joint(const dotr_model_pose_t *pose, float position[4][4],
 void dotr_model_project_palette(void *records, size_t count, const float view_to_screen[16])
 {
     unsigned char *record = records;
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    /* One projection load for the entire skeleton. Leave the three normal
+     * columns at the end of each 112-byte joint record untouched. */
+    if (!count) return;
+    shz_mat4x4_t saved;
+    shz_xmtrx_store_4x4(&saved);
+    shz_xmtrx_load_unaligned_4x4(view_to_screen);
+    for (size_t i = 0; i < count; ++i, record += 112) {
+        for (int c = 0; c < 4; c++) {
+            shz_vec4_t column;
+            __builtin_memcpy(&column, record + 16*c, sizeof(column));
+            column = shz_xmtrx_transform_vec4(column);
+            __builtin_memcpy(record + 16*c, &column, sizeof(column));
+        }
+    }
+    shz_xmtrx_load_4x4(&saved);
+#else
     for (size_t i = 0; i < count; ++i, record += 112)
         dotr_multiply(record, view_to_screen, record);
+#endif
 }
 
 int dotr_model_pose_volume(const dotr_model_pose_t *pose, const dotr_model_pose_node_t *nodes,

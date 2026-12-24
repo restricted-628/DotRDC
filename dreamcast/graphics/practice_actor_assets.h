@@ -122,6 +122,8 @@ typedef struct {
     /* Independent sheet clocks alongside a whole-surface alternate. */
     const dotr_actor_texture_plan_t *secondary, *tertiary;
     const dotr_sheet_program_t *program;
+    /* A polygon pinned by the viewer cannot carry an archive trailer. */
+    struct { const uint16_t *words; size_t bytes; } inline_lod;
 } dotr_practice_actor_plan_t;
 
 #endif

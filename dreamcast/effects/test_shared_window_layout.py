@@ -9,7 +9,7 @@ class SharedWindowLayout(unittest.TestCase):
         self.slot = dict(name="effect_exec", profile="p1", base=self.base, bytes=WINDOW)
         self.members = [
             dict(name=f"{family}{i:03}", slot="effect_exec", used_extent_bytes=20318,
-                 identity=dict(abi_profile=1, execution_base=self.base, slot_bytes=WINDOW,
+                 identity=dict(layout="PK", abi_profile=1, execution_base=self.base, slot_bytes=WINDOW,
                                package_bytes=22532, entry_offset=0))
             for family, count in (("b", 683), ("c", 78), ("m", 1)) for i in range(count)
         ]
@@ -40,6 +40,13 @@ class SharedWindowLayout(unittest.TestCase):
     def test_reject_extent_overflow(self):
         self.members[0]["used_extent_bytes"] = WINDOW + 1
         with self.assertRaisesRegex(ValueError, "b000: loaded extent"):
+            validate(self.project)
+
+    def test_reject_numbered_package_in_current_slot(self):
+        identity = self.members[0]["identity"]
+        del identity["layout"]
+        identity["version"] = 3
+        with self.assertRaisesRegex(ValueError, "wrong package window"):
             validate(self.project)
 
     def test_reject_previous_package(self):

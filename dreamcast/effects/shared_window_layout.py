@@ -33,7 +33,8 @@ def validate(project):
         extent = m["used_extent_bytes"]
         if type(extent) is not int or not 0 < extent <= WINDOW:
             raise ValueError(f"{m['name']}: loaded extent {extent} outside {WINDOW}-byte window")
-        if (m["slot"] != slot["name"] or mi["abi_profile"] != 1
+        if (mi.get("layout") not in ("PK", "EL") or
+                m["slot"] != slot["name"] or mi["abi_profile"] != 1
                 or mi["execution_base"] != base or mi["slot_bytes"] != WINDOW
                 or not 64 <= mi["package_bytes"] <= 64 * 1024
                 or not 0 <= mi["entry_offset"] < WINDOW or mi["entry_offset"] & 1):

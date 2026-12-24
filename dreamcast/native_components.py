@@ -105,7 +105,30 @@ def hand_inputs(bundle, dest, digest, disc):
     if digest(pack) != expected or disc.get(cook_hand_bases.PATH, expected) != expected:
         raise ValueError("unexpected hand-card base textures")
     disc[cook_hand_bases.PATH] = expected
-    return [Path("dreamcast/graphics/tools/cook_hand_bases.py"), pack, header]
+    crops = cook_hand_bases.cook_crops(bundle / "files/UI", dest)
+    if [digest(p) for p in crops] != [
+        "1b44fab62b24930b9cd609784866774b7c06caa8bd00d223dcb95d34b15b5b22",
+        "9ce69deb452360ff145c879117bfdf5a12ff293e10717aa0d637c9c7438520fd",
+        "0cd74c393da7aa6c52815f3edc7387f4751dd1f7cb65caffdaa6b8e14f44fa0f",
+    ]:
+        raise ValueError("unexpected hand frame crops")
+    del disc["UI/CARDSKIN.PVR"]
+    disc["UI/HANDSKIN.BIN"] = digest(crops[0])
+    return [Path("dreamcast/graphics/tools/cook_hand_bases.py"), pack, header, *crops]
+
+
+def field_inputs(bundle, dest, digest, disc):
+    from graphics.tools import cook_field_faces as faces
+    files = faces.cook(bundle, dest)
+    if [digest(p) for p in files] != [
+        "306bbba93a176a7fb287cd98c34a51416809c769da0002689185e2dc630363f2",
+        "f111cc268ca57138c4220351f03e9f475987f129cd78720def8848bdb6f496bc",
+        "cd3afca0baadb65c3412187324743b2c5820a09722c180f9c782688487a48ff4",
+    ]:
+        raise ValueError("unexpected field face records")
+    del disc[faces.OLD]
+    disc[faces.PATH] = digest(files[0])
+    return [Path("dreamcast/graphics/tools/cook_field_faces.py"), *files]
 
 
 def campaign_label_inputs(root, bundle, dest, digest, disc, executable, *, iso=False, guide=None):
@@ -175,6 +198,21 @@ def narration_catalog(sdk, bundle, dest, expected):
         return shutil.copyfile(stage / "out/narration_bank.h", dest / "narration_bank.h")
 
 
+def prepare_title_layout(root, tool, inputs, output, manifest_sha, header_sha):
+    """Accept the original layout or its exact cooked header, never arbitrary C."""
+    raw = inputs[0].read_bytes()
+    identity = hashlib.sha256(raw).hexdigest()
+    if identity == header_sha:
+        output.write_bytes(raw)
+        return "header"
+    if identity != manifest_sha:
+        raise ValueError(f"unapproved title layout: {inputs[0].name}")
+    subprocess.run([sys.executable, "-B", tool, *inputs, output], cwd=root, check=True)
+    if hashlib.sha256(output.read_bytes()).hexdigest() != header_sha:
+        raise ValueError(f"unexpected cooked title layout: {output.name}")
+    return "manifest"
+
+
 def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_headers,
           original_disc, *, vmu_picker=False, campaign_opening=None, first_practice=None,
           practice_effect_assets=None, retail_elf=None, campaign_map=False, compact_monsters=False,
@@ -220,25 +258,29 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     manifest, package = (Path(part).resolve(strict=True) for part in rose_assets)
     title, ranges, loading_layout, loading = (Path(part).resolve(strict=True) for part in title_scene)
     expected = (
-        (manifest, "af77456652dc0884724fa0900a601c213e26637c2885f49eede8efeb99581752"),
         (package, "c3d71bc749c007dfd819a49228a3ea4b125211476e4df551ae6cec247a9ac788"),
         (title, "b26c3f03a87a8af445e13bd373137478087fd2997b38d6bcf2c946050ed92aad"),
         (ranges, "fe0bb629f8aab8e421967940a09321695654be02914446888fa158c28dd39c29"),
-        (loading_layout, "a701d87a3d3bbd487d5740b687a8602424cc889d8f2394f323735156b0f3b221"),
         (loading, "45f2c1253869130a3d4a89243b38159f3085473b63c7e4014db4c86a1b6be77f"),
     )
     for path, sha in expected:
         if digest(path) != sha:
             raise ValueError(f"unapproved title scene input: {path.name}")
-    for name, inputs, output in (
-        ("prepare_title_roses.py", [manifest], "title_roses.generated.h"),
-        ("prepare_title_draw.py", [title], "title_draw.generated.h"),
-        ("prepare_loading.py", [loading_layout, loading], "loading.generated.h"),
+    layouts = {}
+    for name, inputs, output, manifest_sha, header_sha in (
+        ("prepare_title_roses.py", [manifest], "title_roses.generated.h",
+         "af77456652dc0884724fa0900a601c213e26637c2885f49eede8efeb99581752",
+         "46344e6ea772688ee652dd87b6ccd3658ed3c11709892cb0b29cca4f382119fa"),
+        ("prepare_loading.py", [loading_layout, loading], "loading.generated.h",
+         "a701d87a3d3bbd487d5740b687a8602424cc889d8f2394f323735156b0f3b221",
+         "e94faa2f063a76ca87b80fe9417612e594e9cf49d5c3c5d974eb4f3e67aedf1f"),
     ):
         prepare = Path("dreamcast/graphics/tools") / name
-        subprocess.run([sys.executable, "-B", prepare, *inputs, dest / output],
-                       cwd=root, check=True)
+        layouts[output] = prepare_title_layout(root, prepare, inputs, dest / output, manifest_sha, header_sha)
         generated.append(prepare)
+    draw = Path("dreamcast/graphics/tools/prepare_title_draw.py")
+    subprocess.run([sys.executable, "-B", draw, title, dest / "title_draw.generated.h"], cwd=root, check=True)
+    generated.append(draw)
     shutil.copyfile(ranges, dest / "title_rose_ranges.generated.h")
     panel_cooker = Path("dreamcast/graphics/tools/prepare_duel_panel_layout.py")
     panel_layout = dest / "duel_panel_layout.inc"
@@ -333,6 +375,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         generated.extend(practice_headers)
         generated.extend(deck_inputs(root, dest, original_disc, digest, disc))
         generated.extend(hand_inputs(first_practice, dest, digest, disc))
+        generated.extend(field_inputs(first_practice, dest, digest, disc))
         # The archived preview header predates inline Maple prompts. Rebuild
         # it for both Practice selections, even without the overlay profile.
         generated.extend(practice_profile.lesson_header(root, dest, retail_elf or original_disc,
@@ -436,17 +479,19 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                           Path("dreamcast/storage/tools/pack_data_afs.py"), camera))
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors,
                                           compact_sdk=sdk if compact_monsters else None,
-                                          arena_strips=compact_monsters)
+                                          arena_strips=compact_monsters, field_sdk=sdk)
+        disc["DATA/MODEL.AFS"] = digest(dest / "files/DATA/MODEL.AFS")
+        generated.extend(Path("dreamcast/graphics/tools") / name for name in (
+            "cook_model_cache.c", "prepare_field_caches.py", "prepare_practice_assets.py"))
         if compact_monsters:
             from storage.tools import board_vq
             board = board_vq.cook(sdk, dest, dest, dest)
             disc[board_vq.PATH] = digest(board)
             generated.extend((board, dest/"board_vq.inc", dest/"board-vq.json"))
             disc["DATA/MONSTER.AFS"] = digest(dest / "files/DATA/MONSTER.AFS")
-            disc["DATA/MODEL.AFS"] = digest(dest / "files/DATA/MODEL.AFS")
             generated.extend(Path("dreamcast") / p for p in (
                 "storage/tools/board_vq.py", "storage/tools/board_vq.c", "storage/tools/board_surfaces.c",
-                "storage/tools/compact_monsters.py", "storage/tools/actor_strips.py",
+                "storage/tools/compact_monsters.py", "storage/tools/actor_strips.py", "storage/tools/board_lod.py",
                 "storage/tools/actor_vq.c", "graphics/actor_block.h"))
         if field_actors is not None:
             from storage.tools.field_actor_pages import PATH as actor_path
@@ -557,7 +602,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     if shared_media_executor:
         for header in ("addons/include/kos/lz4_block_service.h", "include/kos/fiber_service.h"):
             sdk_inputs[header] = digest(sdk / header)
+    lod_members = 0
     if compact_monsters:
+        lod_members = sum("lod" in item for item in
+                          json.loads((dest/"compact-monsters.json").read_text()).values())
+        print(f"Board LOD: {lod_members} reduced polygon members", flush=True)
         flags.append("-DDOTR_BOARD_VQ")
         sdk_inputs["utils/pvr-model-convert/pvr-model-convert"] = digest(converter)
         for name in ("libVQ/vq.c", "libVQ/vq.h", "libVQ/vq_metric.h", "libVQ/vq_encode.h",
@@ -572,6 +621,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if (sdk / work_header).is_file():
             sdk_inputs[work_header] = digest(sdk / work_header)
             actor_work = "compact-joint-spans"
+    native_textures = bool(release_renderer and campaign_map and practice_effect_assets
+                           and first_practice and campaign_opening)
     objects = []
     for path in [*sources, overlay / "sha256.c"]:
         name = f"dotr_native_{path.stem}.o"
@@ -589,6 +640,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         if path.parts[:2] == ("dreamcast", "math") or path.stem in (
                 "card_frame", "battle_sea", "battle_sea_pass", "battle_world", "battle_shadow"):
             select.extend(("-ffp-contract=off", "-isystem", str(sh4zam_headers.resolve())))
+        if path.stem in ("model_draw_bounds", "model_palette", "practice_model_draw"):
+            select.append("-DDOTR_DC_SHZ_GEOMETRY")
         # Hoist invariant draw choices out of the weighted skin loop.
         if path == Path("dreamcast/graphics/retained_model_draw.c"):
             select.append("-O3")
@@ -618,6 +671,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             select.append("-DDOTR_BOARD_SHADOWS")
         if replay_trace and path.name in ("campaign_opening_world.c", "practice_world.c"):
             select.append("-DDOTR_DC_REPLAY_TRACE")
+        if native_textures and path.stem == "gallery_queue":
+            select.append("-DDOTR_NATIVE_TEXTURES")
         select.extend(renderer_flags(path, release_renderer))
         subprocess.run([cc, *flags, *select, "-c", path, "-o", dest / name], cwd=root, check=True)
         objects.append(name)
@@ -625,12 +680,12 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 vmu_file_picker=vmu_picker,
                 campaign_opening=opening_sha if campaign_opening is not None else None,
                 first_practice=PRACTICE_INPUTS_SHA256 if first_practice is not None else None,
-                campaign_map_models=campaign_map,
-                actor_work=actor_work,
+                campaign_map_models=campaign_map, native_textures=native_textures,
+                actor_work=actor_work, board_lod_members=lod_members,
                 practice_effects=practice_profile.NAME if practice_effect_assets is not None else None,
                 archives=native_archives, narration_bank=narration_bank, scene_banks=scene_banks,
                 disc_asset_sha256=disc,
-                title_chunks_sha256=chunk_hash,
+                title_chunks_sha256=chunk_hash, title_layout_inputs=layouts,
                 duel_panel_layout_sha256=panel_layout_hash,
                 duel_base_ranges_sha256=base_ranges_hash,
                 sdk_sha256=sdk_inputs), [*generated, *sources]

@@ -72,7 +72,7 @@ int main(void) {
         grid[k][j][3]=1;
     }
     uint32_t color=DOTR_RIPPLE_RGBA(255,20,40,150);
-    float p[2][4]={{2,4,1,0},{6,8,1,0}};
+    float p[2][4]={{2.03125f,4,1,0},{6,8,1,0}};
     CHECK(!dotr_battle_ripple_begin(&out,5,4));
     CHECK(dotr_battle_ripple_begin(&out,0,0)==-EBUSY);
     dotr_ripple_sprite(p,m,0,0,DOTR_RIPPLE_PUFF,color);
@@ -83,7 +83,7 @@ int main(void) {
     CHECK(!dotr_battle_pool_finish(0) && out.bytes==32+3*96+32+256*128);
     CHECK(storage[32]==2 && storage[128]==3 && storage[224]==0x80 && storage[out.bytes-96]==1);
     const packet_t *dark=(void *)(storage+128);
-    CHECK(dark->header.argb==0xffff2850 && dark->sprite.bx==97 && dark->sprite.by==80);
+    CHECK(dark->header.argb==0xffff2850 && __builtin_fabsf(dark->sprite.bx-97.03125f)<.001f && dark->sprite.by==80);
     CHECK(dark->sprite.auv==PVR_PACK_16BIT_UV(0.75f,1.f));
     const pvr_vertex_t *v=(void *)(storage+256);
     for(unsigned i=0;i<256;++i) for(unsigned j=0;j<4;++j) {

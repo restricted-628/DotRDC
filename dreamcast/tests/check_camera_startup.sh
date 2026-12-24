@@ -10,7 +10,8 @@ set -- -ml -m4-single -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
     -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -Iinclude -Isrc
 headers=${SH4ZAM_HEADERS:-${KOS_BASE:+$KOS_BASE/addons/libsh4zam/upstream/include}}
 test -f "$headers/sh4zam/shz_vector.h" || { echo "Set SH4ZAM_HEADERS or KOS_BASE" >&2; exit 2; }
-"$cc" "$@" -Wa,--isa=sh4 -isystem "$headers" -DNDEBUG -ffp-contract=off -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vectors.o"
+set -- "$@" -Wa,--isa=sh4 -isystem "$headers" -ffp-contract=off
+"$cc" "$@" -DDOTR_DC_SHZ_GEOMETRY -DNDEBUG -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vectors.o"
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/game/szfade.c -o "$out/native-fade.o"
 "${cc%gcc}nm" "$out/native-fade.o" >"$out/fade-symbols"
 grep -q ' U _dotr_native_fade$' "$out/fade-symbols"
@@ -18,16 +19,21 @@ if grep -E 'SzFade_Draw_Pipe|ExSortPrim|RhBase_.*Vif' "$out/fade-symbols"; then 
 objs="$out/vectors.o"
 for f in "$out/resident.S" "$out/screen.S" src/game/szview.c src/game/szview_look.c src/duel/szduel_cards.c src/game/szfade.c src/render/rhgeom.c \
     src/render/rhmem.c src/render/rhmath.c src/render/exprim.c src/render/rhbase.c src/sdk/dreamcast/numeric.c; do
-    case $f in src/sdk/*) game="";; *) game=-DDOTR_DREAMCAST_GAME;; esac
+    case $f in
+        src/sdk/dreamcast/numeric.c) game="-DDOTR_DC_SHZ_TRIG -DNDEBUG" ;;
+        src/render/rhgeom.c|src/render/rhmath.c) game="-DDOTR_DREAMCAST_GAME -DDOTR_DC_SHZ_GEOMETRY" ;;
+        *) game=-DDOTR_DREAMCAST_GAME ;;
+    esac
     if [ "$f" = src/game/szfade.c ]; then game="$game -DDOTR_TEST_FADE_REFERENCE"; fi
     o="$out/$(basename "$f").o"; "$cc" "$@" $game -c "$f" -o "$o"; objs="$objs $o"
 done
 "$cc" "$@" -DDOTR_DREAMCAST_GAME -c dreamcast/tests/camera_startup.c -o "$out/test.o"
-"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out/test.o" $objs -lc -lgcc -o "$out/sim.elf"
+"$cc" -ml -m4-single -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$out/test.o" $objs -lm -lc -lgcc -o "$out/sim.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/sim.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *camera_result' -ex run -ex 'set $r15=0xf0000' -ex continue \
-    -ex 'printf "cases=%u failures=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures' >"$out/sim.log" 2>&1
-grep -Ex 'cases=[1-9][0-9]* failures=0' "$out/sim.log"
+    -ex 'printf "cases=%u failures=%u first=%u\n", *(unsigned int*)&cases, *(unsigned int*)&failures, *(unsigned int*)&first_line' >"$out/sim.log" 2>&1
+tail -1 "$out/sim.log"
+grep -Eqx 'cases=[1-9][0-9]* failures=0 first=0' "$out/sim.log"
 if [ -n "$mkdc" ]; then
     "$cc" "$@" -DDOTR_DREAMCAST_GAME -DDOTR_CAMERA_DISC -c dreamcast/tests/camera_startup.c -o "$out/disc.o"
     "$cc" "$@" -DDOTR_DREAMCAST_GAME -c src/system/szmem.c -o "$out/heap.o"

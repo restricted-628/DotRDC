@@ -2,6 +2,9 @@
 
 #include "common.h"
 #include "rule_calls.h"
+#ifdef DOTR_DREAMCAST
+#include "exodia_count.h"
+#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
@@ -1400,9 +1403,40 @@ extern int func_001E1030_b(int a, int b);
 extern struct DotrStateItem *func_001E36E0_b(int x, int y);
 #endif
 
+#ifdef DOTR_DREAMCAST
+/* Each call starts with an empty mask. The original flags[] never wrote
+ * the missing entries, so an earlier board could contribute stale parts.
+ * GetMapUnitID already rejects off-board, empty and invalid unit slots. */
+int dotr_exodia_count(int side, int win_check) {
+    unsigned seen = 0;
+    int count = 0;
+    if (SzDuel_GetUnitCardNo(side, 0) != 58) return 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        int cell = Ta_GetSommonPiecePreference(side, i);
+        int id = SzDuel_GetMapUnitID(cell & 255, cell >> 8);
+        if (id < 0 || (id >> 8) != side) continue;
+        int unit = id & 255;
+        /* Ta_GetExzodiaPartsCardNo returns 56, 57, 54, 55. Order is
+         * irrelevant for the count; retain it for the summon animation. */
+        unsigned part = (unsigned)SzDuel_GetUnitCardNo(side, unit) - 54u;
+        if (part >= 4 || (seen & (1u << part))) continue;
+        if (win_check && (!SzDuel_GetUnitStatus(side, unit, 4) ||
+                          SzDuel_GetUnitStatus(side, unit, 0) ||
+                          SzDuel_GetUnitStatus(side, unit, 1))) continue;
+        if (SzDuel_GetUnitCurseRest(side, unit) || SzDuel_GetUnitSpellRest(side, unit)) continue;
+        seen |= 1u << part;
+        if (++count == 4) break;
+    }
+    return count;
+}
+#endif
+
 /* Whether side `side` has all five Exodia parts on the board (an instant win). */
 int Ta_IsExzodia(int side)
 {
+#ifdef DOTR_DREAMCAST
+    return dotr_exodia_count(side, 1);
+#else
     int flags[4];
     int k;
     int total;
@@ -1438,6 +1472,7 @@ int Ta_IsExzodia(int side)
     return total;
     }
     return 0;
+#endif
 }
 
 /* Side `tOwner`'s unit holding Exodia part `Order`, or none. */

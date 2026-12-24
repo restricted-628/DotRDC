@@ -48,17 +48,18 @@ static shz_vec3_t point_color(const dotr_model_point_light_t *light, shz_vec4_t 
 {
     const float *p = light->view_position;
     shz_vec3_t delta = shz_vec3_init(p[0] - position.x, p[1] - position.y, p[2] - position.z);
-    const float distance = shz_vec3_magnitude(delta);
-    if (distance == 0.0f)
+    const float squared = shz_vec3_magnitude_sqr(delta);
+    if (squared == 0.0f)
         return shz_vec3_fill(0.0f);
-    const float q = 1.0f / distance;
+    /* Positive squared distance. Share the approximate inverse length
+     * between direction and falloff; rounding can move a colour by one. */
+    const float q = shz_inv_sqrtf_fsrra(squared);
+    const float distance = squared * q;
     const float falloff = shz_fmaxf(0.0f, light->attenuation_offset - light->attenuation_slope * distance);
     const shz_vec3_t rgb = shz_vec3_init(light->rgb[0], light->rgb[1], light->rgb[2]);
-    shz_vec3_t lx = shz_vec3_scale(rgb, shz_fminf(delta.x * q, 1.0f));
-    shz_vec3_t ly = shz_vec3_scale(rgb, shz_fminf(delta.y * q, 1.0f));
-    shz_vec3_t lz = shz_vec3_scale(rgb, shz_fminf(delta.z * q, 1.0f));
-    shz_vec3_t response = shz_vec3_add(shz_vec3_scale(lx, normal.x), shz_vec3_scale(ly, normal.y));
-    response = shz_vec3_add(response, shz_vec3_scale(lz, normal.z));
+    const shz_vec3_t direction = shz_vec3_minv(shz_vec3_scale(delta, q), shz_vec3_fill(1.0f));
+    /* Keep the sign through multiplication for subtractive lights. */
+    shz_vec3_t response = shz_vec3_scale(rgb, shz_vec3_dot(direction, normal));
     response = shz_vec3_scale(shz_vec3_maxv(response, shz_vec3_fill(0.0f)), falloff);
     return shz_vec3_minv(response, shz_vec3_fill(falloff));
 }

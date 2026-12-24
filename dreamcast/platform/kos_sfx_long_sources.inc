@@ -158,7 +158,7 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
 #ifdef DOTR_DC_FLYCAST_MONSTER_POOL
         unsigned copies=sample.policy[3]>>4;
         if(!copies || (sample.policy[3]&15)) return ENOTSUP;
-        uint32_t hz=(dotr_voice_pitch(sample.policy[5],sample.policy[4]&127)*48000u+2048u)/4096u;
+        uint32_t hz=dotr_voice_hz(sample.policy[5],sample.policy[4]&127);
         if((system || card) && hz!=11016) return EINVAL;
         struct dotr_sfx_ring_rate rate;
         if(!dotr_sfx_ring_rate_plan(hz,STAGE_REPLACEMENT_MS,&rate)) return ENOTSUP;

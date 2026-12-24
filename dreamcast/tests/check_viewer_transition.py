@@ -92,5 +92,9 @@ if __name__ == "__main__":
     compiler = sys.argv[2] if len(sys.argv)>2 else "sh-elf-gcc"
     run(image, compiler, ["-DDOTR_DREAMCAST_CAMPAIGN_OPENING",
                           "-DDOTR_DREAMCAST_CAMPAIGN_STARTER"], startup=True)
-    for flags in ((), [*RESIDENT_FLAGS, "-DDOTR_DREAMCAST_BATTLE_WORLD"]):
+    run(image, compiler, ["-DDOTR_DREAMCAST_CAMPAIGN_OPENING",
+                          "-DDOTR_DREAMCAST_CAMPAIGN_STARTER", "-DDOTR_DREAMCAST_CAMPAIGN_MAP",
+                          "-DDOTR_NATIVE_TEXTURES"], startup=True)
+    battle = [*RESIDENT_FLAGS, "-DDOTR_DREAMCAST_BATTLE_WORLD"]
+    for flags in ((), battle, [*battle, "-DDOTR_DREAMCAST_CAMPAIGN_OPENING", "-DDOTR_NATIVE_TEXTURES"]):
         run(image, compiler, flags)

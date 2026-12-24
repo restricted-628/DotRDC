@@ -98,22 +98,26 @@ def run_mesh(sdk, practice, cc, out, parts, asm, start, count):
                "material", "prim")],
            "-lm", "-lc", "-lgcc", "-o", elf]
     subprocess.run(cmd, cwd=ROOT, check=True)
+    width = 6 if "BOARD_LOD_PROBE" in parts[0] else 5
     result = subprocess.run([cc[:-3]+"gdb", "-nx", "-q", "-batch", elf, "-ex", "set endian little",
         "-ex", "target sim", "-ex", "sim set-memory-size 24", "-ex", "load",
         "-ex", "break *main", "-ex", "break *mesh_result",
         "-ex", "run", "-ex", "set $r15=0xff0000", "-ex", "continue",
-        "-ex", f"x/{5*count}uw &results", "-ex",
+        "-ex", f"x/{width*count}uw &results", "-ex",
         r'printf "checks=%u errors=%u line=%u\n",*(unsigned*)&checks,*(unsigned*)&errors,*(unsigned*)&line'],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True)
     (out/"check.log").write_text(result.stdout)
-    print("Physical ID, strip count, opaque bytes, punch-through bytes, translucent bytes")
+    column = "full bytes" if width == 6 else "strip count"
+    print(f"Physical ID, {column}, opaque bytes, punch-through bytes, translucent bytes" +
+          (", tier RAM" if width == 6 else ""))
     values = [int(n) for line in result.stdout.splitlines() if "<results" in line
               for n in line.split(":",1)[1].split()]
-    for i in range(0, len(values), 5):
-        print(*values[i:i+5])
+    for i in range(0, len(values), width):
+        print(*values[i:i+width])
     print(result.stdout.splitlines()[-1])
     if "in mesh_result" not in result.stdout or " errors=0 line=0" not in result.stdout:
         raise SystemExit("mesh check failed")
+    return [values[i:i+width] for i in range(0, len(values), width)]
 
 
 if __name__ == "__main__":

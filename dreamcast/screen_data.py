@@ -5,7 +5,7 @@ import sys
 from effect_entries import ROOT, image_reader
 
 
-def emit(elf, out):
+def emit(elf, out, *, native=False):
     span = image_reader(elf.read_bytes())
     symbols = dict((name, int(addr, 16)) for name, addr in re.findall(
         r"^(\w+) = 0x([0-9a-fA-F]+);", (ROOT/"config/symbol_addrs.txt").read_text(), re.M))
@@ -29,7 +29,6 @@ def emit(elf, out):
     for offset in range(4, 40, 4):
         name = f"_D_{start+offset:08X}"
         lines.extend((f".global {name}", f".set {name},_screenModes+{offset}"))
-    lines.append('.section .bss.dotr_screen,"aw",@nobits')
     screen_source = (ROOT/"src/render/rhbase.c").read_text()
     screen_views = {int(a,16) for a in re.findall(r"\bD_(00[0-9A-F]{6})\b",screen_source)}
     if symbols["saveProfiles"]-symbols["zSortList"]!=16 or symbols["vecX"]-symbols["abTmpBuf"]!=2048:
@@ -38,6 +37,10 @@ def emit(elf, out):
     for owner, size in (("renderFrameState",0x30),("screenState",0x2a0),
                         ("zSortList",16),("abTmpBuf",2048),("frameSkipCounter",4),
                         ("gameState",0x231),("soundState",12)):
+        if native and owner == "zSortList":
+            continue
+        # Independent sections let --gc-sections drop unused sort scratch.
+        lines.append(f'.section .bss.dotr_screen.{owner},"aw",@nobits')
         addr = symbols[owner]
         lines.extend((".balign 16", f".global _{owner}", f"_{owner}:", f".space {size}"))
         names = {name: value for name,value in symbols.items() if addr <= value < addr+size}
@@ -56,7 +59,7 @@ def emit(elf, out):
                 raise ValueError("unexpected sound flags layout")
             names.update(soundState_2=addr,D_0034F6E8_2=addr+8)
         for name, value in sorted(names.items()):
-            if name != owner:
+            if name != owner and not (native and name == "VifPacketArea"):
                 lines.extend((f".global _{name}",f".set _{name},_{owner}+{value-addr}"))
     out.write_text("\n".join(lines)+"\n")
 

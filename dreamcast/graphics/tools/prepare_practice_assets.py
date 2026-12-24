@@ -26,10 +26,13 @@ def check_terrain_tint_coverage(archive, member, offset, logical, slot, width, h
                     f"selected-terrain coverage requires opaque texels at slot {slot}")
     elif member == "field-cache":
         section = archive[offset:offset + logical]
+        fail_if(len(section) < 128 or struct.unpack_from("<4sHHIH", section) !=
+                (b"CACH", 0, 128, logical, 1),
+                f"invalid ordinary Chunk cache at slot {slot}")
         strips, = struct.unpack_from("<I", section, 16)
         first, = struct.unpack_from("<I", section, 32)
         stride, = struct.unpack_from("<H", section, 72)
-        fail_if(section[:4] != b"PCC1" or stride != 160 or first + strips * stride > logical,
+        fail_if(first < 128 or stride != 160 or first + strips * stride > logical,
                 f"invalid selected-terrain cache descriptor at slot {slot}")
         for at in range(first, first + strips * stride, stride):
             present, source, destination = struct.unpack_from("<III", section, at)
@@ -95,7 +98,7 @@ def generate(plan_path, catalogue_path, archive_path, leader_plan=None):
                 f"invalid practice slot {slot}")
         motions = {m["index"]: m for m in row["motions"]}
         geometry_kinds = ("vertex", "polygon") if leader else ("field-cache",)
-        geometry = [(kind, row["streams"][kind] if leader else row["pcc1"], {}) for kind in geometry_kinds]
+        geometry = [(kind, row["streams"][kind] if leader else row["field_cache"], {}) for kind in geometry_kinds]
         expected = list(geometry)
         if leader:
             geometry_ordinals = tuple(payload["afs_ordinal"] for _, payload, _ in geometry)

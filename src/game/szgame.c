@@ -709,6 +709,7 @@ void SzGame_DEBUGMENU(void) {
                 }
                 return;
             case 33:
+#ifndef DOTR_NATIVE_TEXTURES
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
                     if (SzFile_InqRequestEx() == 0) {
                         SzText_LoadMerge(menu->values[33], 1);
@@ -719,6 +720,7 @@ void SzGame_DEBUGMENU(void) {
                         return;
                     }
                 }
+#endif
                 return;
             case 34:
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
@@ -963,6 +965,7 @@ s32 SzGame_VSync(void) {
     return 1;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* The GS horizontal-sync counter (hardware register 0x10000800). */
 s32 SzGame_GetHSyncCount(void) {
 #ifdef DOTR_DREAMCAST
@@ -971,6 +974,7 @@ s32 SzGame_GetHSyncCount(void) {
     return *(s32 *)T1_COUNT_ADDR;
 #endif
 }
+#endif
 
 /* Frames drawn so far. */
 s32 SzGame_GetFrameCount(void) {
@@ -1022,7 +1026,7 @@ static int native_board_requested;
 static int native_board_init;
 static bool native_practice_return_loading;
 static bool native_direct_stone_loading;
-#ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && !defined(DOTR_NATIVE_TEXTURES)
 static bool opening_pictures_pending;
 
 static bool opening_pictures_ready(void) {
@@ -1506,6 +1510,12 @@ extern void func_001DDD80_b(int, int);
 
 #ifdef DOTR_DREAMCAST
 static void setup_duel(int stage, int request) {
+#ifdef DOTR_NATIVE_TEXTURES
+    /* The board owner binds the HUD, backs and effect materials. */
+    SzDuel_SetupDuel(1, stage, request, NULL);
+    if (request == DOTR_SETUP_DUEL && !dotr_practice_mode_active())
+        dotr_native_unsupported("native duel board not claimed");
+#else
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
     /* The full renderer cannot fall back to legacy pictures after the
      * parent has retired. A partial lesson build may decline as before. */
@@ -1527,6 +1537,7 @@ static void setup_duel(int stage, int request) {
     SzText_LoadMerge(11, 0);
     SzText_LoadMerge(12, 0);
     SzDuel_SetupDuel(1, stage, request, NULL);
+#endif
 }
 #endif
 
@@ -1544,7 +1555,9 @@ void SzGame_ModeInit(int index)
         func_00217590_b(0, 0, 0);
         break;
     case 0:
+#ifndef DOTR_NATIVE_TEXTURES
         func_002009E0_b(1, 0);
+#endif
         
     case 1:
         if (index == 1)
@@ -1565,7 +1578,9 @@ void SzGame_ModeInit(int index)
         break;
 
     case 5: {
+#ifndef DOTR_NATIVE_TEXTURES
         func_002009E0_b(12, 0);
+#endif
         SzModel_LoadMerge(1, 0, 0);
         SzModel_LoadMerge(2, state->menu_nums[index], 0);
         value_0 = SzData_GetCurrentDeck(0);
@@ -1623,11 +1638,13 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 36: {
+#ifndef DOTR_NATIVE_TEXTURES
 #ifdef DOTR_DREAMCAST
         if (!dotr_native_display_active())
             SzText_LoadMerge(11, 0);
 #else
         func_002009E0_b(11, 0);
+#endif
 #endif
         lSzGame_InitMemCheck();
         break;
@@ -1639,10 +1656,13 @@ void SzGame_ModeInit(int index)
         /* The native title and boot dialogs own their own UI textures. */
         if(dotr_native_display_active()) {
             if(dotr_native_title_release_legacy()<0) dotr_native_unsupported("title texture retirement");
-        } else {
+        }
+#ifndef DOTR_NATIVE_TEXTURES
+        else {
             func_002009E0_b(11, 0);
             func_002009E0_b(15, 0);
         }
+#endif
 #else
         func_002009E0_b(11, 0);
         func_002009E0_b(15, 0);
@@ -1666,7 +1686,9 @@ void SzGame_ModeInit(int index)
         D_00317250_1a8db0.menu_nums[28] = 3;
         D_00317250_1a8db0.menu_nums[29] = 3;
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+#ifndef DOTR_NATIVE_TEXTURES
         const int previous = SzGame_GetMode(-1);
+#endif
         /* TkCamp_Init changes the menu number to 1; latch the actual
          * incoming entry for the duration of the loading screen. */
         native_direct_stone_loading = dotr_campaign_direct_stones(state->menu_nums[index]);
@@ -1686,6 +1708,13 @@ void SzGame_ModeInit(int index)
         }
 #endif
 #endif
+#endif
+#ifdef DOTR_NATIVE_TEXTURES
+        /* Preserve the set-14 model reset before TkCamp_Init. No legacy
+         * picture callback can hold up the native scene. */
+        dotr_text_prepare_native_opening();
+#else
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         const bool native_opening = native_direct_stone_loading ||
             (((previous == 10 && state->menu_nums[index] == 0) ||
               (previous == 1 && native_practice_return_loading)) && dotr_campaign_opening_mode_selected());
@@ -1708,6 +1737,7 @@ void SzGame_ModeInit(int index)
         func_002009E0_b(5, 1);
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         }
+#endif
 #endif
         SzDuel_Initialize();
         SzDuel_AddUnit(0, 3, 6, 0, 1);
@@ -1735,7 +1765,9 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 14: {
+#ifndef DOTR_NATIVE_TEXTURES
         func_002009E0_b(13, 0);
+#endif
         ShFace_Init(1);
         break;
     }
@@ -1752,8 +1784,10 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 18: {
+#ifndef DOTR_NATIVE_TEXTURES
         func_002009E0_b(11, 0);
         func_002009E0_b(0, 0);
+#endif
         break;
     }
     case 19: {
@@ -2134,6 +2168,16 @@ int dotr_game_cold_loading(dotr_loading_layer_t *layer) {
     /* This describes demand, not residency. Main_LoopProc holds the draw
      * until LOADING.PVR is verified, without ticking the mode again. */
     int status = loading_snapshot(layer);
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+    /* The lesson's turn reveal owns the first visible board. Keep the
+     * loading bank (without its atlas) until the C620/file barriers pass.
+     * No board projection, media loans or replay snapshot behind black. */
+    if(!status && practice && dotr_lesson_pair(DUEL_PLAYER(0)->duelistId, DUEL_PLAYER(1)->duelistId)) {
+        const unsigned phase = duelState.b[0xD57];
+        if(phase <= 2 || (phase == 0x15 && duelState.b[0xD3A] == 128))
+            return 1;
+    }
+#endif
 #if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
     /* Direct starts may have no loading atlas. Do not present the world
      * until the previous pictures retire and the stone owner is ready. */
@@ -2538,11 +2582,13 @@ void SzGame_ModeAct(void) {
 #endif
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         if (event == 11) {
+#ifndef DOTR_NATIVE_TEXTURES
             if (opening_pictures_pending) {
                 if (!opening_pictures_ready())
                     return;
                 opening_pictures_pending = false;
             }
+#endif
             const int stone_status = poll_scene_assets(dotr_campaign_opening_mode_poll);
             if (stone_status == -EAGAIN)
                 return;
@@ -2564,6 +2610,7 @@ void SzGame_ModeAct(void) {
         }
         switch (event) {
         case 1:
+#ifndef DOTR_NATIVE_TEXTURES
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
             /* Phase 3 has published both HUD portraits and the VQ gallery. */
             if (dotr_practice_mode_active()) {
@@ -2577,6 +2624,7 @@ void SzGame_ModeAct(void) {
             SzText_LoadMerge(1, 0);
             SzText_LoadMerge(2, 0);
             SzText_LoadMerge(3, 0);
+#endif
             break;
         case 6:
         case 8:
@@ -2598,7 +2646,15 @@ void SzGame_ModeAct(void) {
         if (state->wait != 0) {
             return;
         }
-        SzFade_SetPauseFlag(1, 0);
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+        /* Do not reveal the setup camera and then cover it a second time.
+         * Only the three lessons have their own first-turn fade. */
+        if(event == 1 && duelState.s.step == 0 && dotr_practice_mode_active() &&
+           dotr_lesson_pair(DUEL_PLAYER(0)->duelistId, DUEL_PLAYER(1)->duelistId))
+            SzFade_Destroy(1);
+        else
+#endif
+            SzFade_SetPauseFlag(1, 0);
         state->field00C = 0;
         break;
     }

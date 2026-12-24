@@ -1,5 +1,6 @@
 #include "practice_actor_mesh.h"
 #include "actor_geometry.h"
+#include "board_lod.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ typedef struct {
 struct dotr_practice_actor_mesh {
     pvr_chunk_cache_draw_t geometry;
     void *geometry_storage;
+    dotr_actor_geometry_t *board_lod;
     actor_alternate_t *alternate;
     actor_phase_t *phases;
     const pvr_poly_hdr_t **combinations;
@@ -53,8 +55,11 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
         return -EBADMSG;
 
     const dotr_model_node_sphere_t *root = (const void *)((const uint8_t *)bounds.data + sizeof(float));
+    dotr_practice_span_t polygon = spans[DOTR_ACTOR_POLYGON];
+    if(!polygon.data || !(polygon.bytes = dotr_board_polygon_bytes(polygon.data, polygon.bytes)))
+        return -EBADMSG;
     int result = dotr_practice_build_geometry(&mesh->geometry, &mesh->geometry_storage,
-        spans[DOTR_ACTOR_VERTEX], spans[DOTR_ACTOR_POLYGON], root);
+        spans[DOTR_ACTOR_VERTEX], polygon, root);
     if(result < 0)
         return result;
 
@@ -211,10 +216,26 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
 
 /* All material headers and per-phase choices have been frozen. Publish the
  * same reduced topology to every draw variant before retiring the SDK cache. */
-static int pack_board(dotr_practice_actor_mesh_t *mesh) {
+static int pack_board(dotr_practice_actor_mesh_t *mesh, const dotr_practice_actor_view_t *view) {
     dotr_actor_geometry_t *geometry;
     int rc = dotr_field_pack_actor(&geometry, &mesh->geometry.cache);
     if(rc) return rc;
+    const dotr_practice_span_t poly = view->body[DOTR_ACTOR_POLYGON];
+    const uint16_t *words = view->plan->inline_lod.words;
+    size_t bytes = view->plan->inline_lod.bytes;
+    size_t prefix = dotr_board_polygon_bytes(poly.data, poly.bytes);
+    if(prefix < poly.bytes) {
+        words = (const void *)((const uint8_t *)poly.data + prefix);
+        bytes = poly.bytes - prefix - 8;
+    }
+    if(words) {
+        rc = dotr_board_unpack_lod(&mesh->board_lod, geometry, words, bytes);
+        if(rc) {
+            free(geometry);
+            return rc;
+        }
+        mesh->draw.board_lod = mesh->board_lod;
+    }
     mesh->draw.mesh.cache = NULL;
     mesh->draw.mesh.actor = geometry;
     mesh->asset.geometry = NULL;
@@ -244,7 +265,7 @@ int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
     if(!result)
         result = prepare_phases(mesh, view);
     if(!result && view->resident)
-        result = pack_board(mesh);
+        result = pack_board(mesh, view);
     if(result < 0) {
         dotr_practice_actor_mesh_close(mesh);
         return result;
@@ -278,6 +299,7 @@ void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) {
         }
         free(mesh->strip_headers);
         free(mesh->skin_runs);
+        free(mesh->board_lod);
         free(mesh->geometry_storage);
         free(mesh);
     }

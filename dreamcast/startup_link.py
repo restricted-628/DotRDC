@@ -355,6 +355,10 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
         if status == 0:
             listing = run([tool('nm'), '--defined-only', image])
             names = defined_names(listing)
+            if (report.get("native_scene") or {}).get("native_textures"):
+                legacy = names & {"_SzText_LoadMerge", "_SzText_LoadFileEx", "_lSzText_LoadFileCB"}
+                if legacy:
+                    raise ValueError(f"legacy texture loaders in retained renderer: {sorted(legacy)}")
             if shared:
                 check_memory_bindings(listing)
             if report.get('kos_boot_profile') == 'disc':

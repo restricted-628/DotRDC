@@ -1,3 +1,11 @@
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+static s32 DOTR_LOCAL_FADE(void *timer, s32 tex) {
+    (void)tex;
+    if (!ShFx_isTimer(timer)) return 0;
+    dotr_b_mesh_fade(timer);
+    return 1;
+}
+#else
 /* This native drawing routine is instantiated separately in each owning overlay. */
 static s32 DOTR_LOCAL_FADE(void *timer, s32 tex) {
     typedef struct {
@@ -39,15 +47,10 @@ static s32 DOTR_LOCAL_FADE(void *timer, s32 tex) {
     if (ShFx_isTimer(o) == 0) {
         return 0;
     }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-    (void)tex;
-    dotr_mesh_begin(&p, DOTR_MESH_COLOR);
-#else
     p.h.count = 0x14;
     p.h.tag = 8;
     p.h.regs = 0x41414141;
     p.h.pad = 0;
-#endif
     mode = o->flags;
     switch (mode & 7) {
     case 1:
@@ -77,9 +80,7 @@ static s32 DOTR_LOCAL_FADE(void *timer, s32 tex) {
     p.v[0].r = p.v[1].r = p.v[2].r = p.v[3].r = 0xFF;
     p.v[0].q = p.v[1].q = p.v[2].q = p.v[3].q = 1.0f;
     p.v[0].z = p.v[1].z = p.v[2].z = p.v[3].z = 0xFFFFFF;
-#ifndef DOTR_BATTLE_NATIVE_SCENE
     ExAssignAlpha(&p, 0x48);
-#endif
     if (o->flags & 0x10) {
         h = o->max >> 1;
         s = h;
@@ -98,20 +99,12 @@ static s32 DOTR_LOCAL_FADE(void *timer, s32 tex) {
         w = s * d;
         p.v[0].y = p.v[1].y = func_001A23B0(32768.0f - w);
         p.v[2].y = p.v[3].y = func_001A23B0(32768.0f);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&p, 0);
-#else
         ExSortPrim((void *)&p, tex, 0);
-#endif
         p.v[2].a = p.v[3].a = p.v[1].a;
         p.v[1].a = p.v[0].a = 0x80;
         p.v[0].y = p.v[1].y = func_001A23B0(32768.0f);
         p.v[2].y = p.v[3].y = func_001A23B0(32768.0f + w);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&p, 0);
-#else
         ExSortPrim((void *)&p, tex, 0);
-#endif
     } else {
         p.v[0].a = p.v[1].a = p.v[2].a = p.v[3].a = a;
         if (o->flags & 0x20) {
@@ -124,11 +117,8 @@ static s32 DOTR_LOCAL_FADE(void *timer, s32 tex) {
         p.v[1].x = p.v[3].x = 0x9400;
         p.v[0].y = p.v[1].y = 0x7200;
         p.v[2].y = p.v[3].y = 0x8E00;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&p, 0);
-#else
         ExSortPrim((void *)&p, tex, 0);
-#endif
     }
     return 1;
 }
+#endif

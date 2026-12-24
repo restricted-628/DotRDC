@@ -44,7 +44,7 @@ void dotr_voice_started(struct dotr_voice *p,unsigned bank,unsigned cue,const ui
 
 /* Generate floor(4096 * 2^(fraction/1536)) from rounded Q30 powers of
  * two. Avoid a proprietary table and floating-point rounding on SH-4. */
-unsigned dotr_voice_pitch(unsigned note,unsigned fine) {
+unsigned dotr_voice_hz(unsigned note,unsigned fine) {
     static const uint32_t powers[]={1074226478,1074711351,1075681754,1077625190,
         1081522600,1089359758,1105204861,1137589835,1205234447,1352829926,1704458901};
     if(note>127 || fine>127) return 0;
@@ -54,5 +54,8 @@ unsigned dotr_voice_pitch(unsigned note,unsigned fine) {
     for(unsigned i=0;frac;i++,frac>>=1) if(frac&1) q=(q*powers[i]+(1u<<29))>>30;
     unsigned pitch=(unsigned)(q>>18);
     pitch=(uint16_t)(octave<0 ? pitch>>-octave : pitch<<octave);
-    return pitch*147/160;
+    /* Preserve the bank's quantized tuning grid (including the 11016 Hz
+     * loop boundary). KOS takes nearest Hz, never a sound register. */
+    unsigned steps=pitch*147u/160u;
+    return (steps*375u+16u)>>5;
 }

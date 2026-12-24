@@ -15,6 +15,7 @@ typedef struct {
     const uint8_t *pixels;
     const uint16_t *palette;
     uint8_t face, skin;
+    bool cropped; /* In-place face frame with whole covered tiles removed. */
 } dotr_duel_card_skin_view_t;
 
 typedef struct {

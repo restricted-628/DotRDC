@@ -59,8 +59,8 @@ def unique(rows):
 def collect(project_file, members, allow_partial, verify, *, fixed_elfs=None):
     project_bytes = project_file.read_bytes()
     project = json.loads(project_bytes)
-    if type(project["version"]) is not int or project["version"] != 1:
-        raise ValueError("expected canonical SDK project version 1")
+    if "version" in project:
+        raise ValueError("rebuild numbered overlay packages with the current SDK")
     slots, rows = unique(project["slots"]), unique(project["members"])
     if rows.keys() - members.keys():
         raise ValueError("SDK project contains a member not in the original inventory")
@@ -76,7 +76,7 @@ def collect(project_file, members, allow_partial, verify, *, fixed_elfs=None):
                 or identity["slot_bytes"] != slot["bytes"]):
             raise ValueError(f"bad canonical package name or P1 placement: {name}")
         package = project_file.with_name(leaf).read_bytes()
-        if identity["version"] == 3:
+        if identity.get("layout") == "PK":
             # Compact DCo keeps only loadable bytes. Rebuild from the linked
             # ELF named by the game inventory, never a path from the manifest.
             if fixed_elfs is None:

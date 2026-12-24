@@ -26,12 +26,52 @@ DOUBLE_HELPER = re.compile(
     r"|fix(?:uns)?df(?:si|di)|float(?:un)?(?:si|di)df|extendsfdf2|truncdfsf2)")
 
 
+LIBM = re.compile(r"(?:sin|cos|tan|asin|acos|atan2?|sqrt|pow|fmod|log2?|exp2?|fabs|floor|ceil|round|trunc|fmin|fmax)f?")
+
+
+def check_math_import(obj, name, numeric):
+    # Keep slow range reduction in one place, never in fixed members.
+    if LIBM.fullmatch(name) and not (obj == numeric and name in {"sinf", "cosf", "tanf"}):
+        raise SystemExit(f"direct libm import: {obj}: {name}")
+
+
+def check_math_backend(objdump, numeric, vectors):
+    # Standalone simulator fixtures select their own providers. Verify the
+    # game's objects too: reference kernels export the same public names.
+    for obj, required in ((numeric, {"fsca"}), (vectors, {"fsca", "fipr", "ftrv"})):
+        listing = subprocess.check_output([objdump, "-d", obj], text=True)
+        missing = required - set(re.findall(r"\t(fsca|fipr|ftrv)\s", listing))
+        if missing:
+            raise SystemExit(f"missing native math in {obj}: {sorted(missing)}")
+
+
 def definitions(path):
     text = path.read_text(errors="replace")
     for leaf in re.findall(r'#include "([\w.]+\.inc)"', text):
         if (path.parent / leaf).is_file():
             text += "\n" + (path.parent / leaf).read_text()
     return set(DEFINITION.findall(text)) | set(re.findall(r"INCLUDE_ASM\([^,]+,\s*(\w+)\s*\)", text))
+
+
+def packed_sections(objdump, objects):
+    """Count rooted text sections, not relocation entries or dynamic draws."""
+    sites = set()
+    for offset in range(0, len(objects), 64):
+        listing = subprocess.check_output(
+            [objdump, "-r", *objects[offset:offset+64]], text=True)
+        member = section = None
+        for line in listing.splitlines():
+            if header := re.fullmatch(r"(.+?):\s+file format elf32-shl\s*", line):
+                member = Path(header[1]).stem
+                section = None
+            elif line.startswith("RELOCATION RECORDS FOR ["):
+                section = line.partition("[")[2].partition("]")[0]
+            elif section and section.startswith(".text") and re.search(
+                    r"\b_dotr_(?:b_mesh|c_scene)_emit\b", line):
+                sites.add((member, section))
+    if {m for m, _ in sites} != {p.stem for p in objects}:
+        raise SystemExit("packed imports and rooted text relocations disagree")
+    return sites
 
 
 def precision_sites(objdump, objects, group):
@@ -55,16 +95,41 @@ def precision_sites(objdump, objects, group):
     return len(counts)
 
 
+def check_resident(args, report):
+    # Objects also contain reference sections discarded by --gc-sections.
+    # Check the final resident, not a grep of the map's discarded inputs.
+    receipt = json.loads(args.elf.with_name("shared-overlay-link.json").read_bytes())
+    for key, path in (("resident_sha256", args.elf),
+                      ("build_report_sha256", args.build / "report.json"),
+                      ("import_audit_sha256", args.members / "source-imports.json")):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != receipt[key]:
+            raise SystemExit(f"unmatched resident input: {path}")
+    if not receipt["matched_packages"]:
+        raise SystemExit("resident is not paired with fixed overlays")
+    retired = {"GSUserAddress", "VifPacketArea", "zSortList", "abTmpBuf",
+               "RhBase_GetVifPacketArea", "RhBase_SetVifPacketArea", "dotr_voice_pitch"}
+    if any("-DDOTR_NATIVE_PATHS" in u["flags"] for u in report["units"]):
+        retired.add("dotr_disc_files")
+    table = subprocess.check_output([args.nm, "-P", args.elf], text=True)
+    names = {line.split()[0].removeprefix("_") for line in table.splitlines() if line.strip()}
+    if "main" not in names or retired & names:
+        raise SystemExit(f"missing main or retired resident symbols: {sorted(retired & names)}")
+    print(f"matched resident: {len(retired)} retired symbols absent")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("members", type=Path, help="rooted objects beside source-imports.json")
     parser.add_argument("--nm", default="sh-elf-nm")
+    parser.add_argument("--elf", type=Path, help="check the matched final resident for retired storage and adapters")
     parser.add_argument("--precision", action="store_true",
                         help="also list possible SH-4 precision conversions in object code")
     parser.add_argument("--reject-conversions", action="store_true",
                         help="reject FCNVDS/FCNVSD and double helper imports (implies --precision)")
     parser.add_argument("--objdump", default="sh-elf-objdump")
+    parser.add_argument("--packed-sections", action="store_true",
+                        help="count text sections importing a packed-coordinate adapter")
     parser.add_argument("--ci", action="store_true",
                         help="require strict precision and run the SH-4 effects/FTRV regression")
     args = parser.parse_args()
@@ -82,6 +147,8 @@ def main():
     definitions_seen = Counter()
     report = json.loads((args.build / "report.json").read_bytes())
     verify_core_providers(report)
+    if args.elf:
+        check_resident(args, report)
     if re.search(r"-DDOTR_TEST_\w+_REFERENCE\b", json.dumps(report)):
         raise SystemExit("reference-only renderer selected in resident build")
     native_audio = report["native_scene"].get("audio_profile") == "full"
@@ -120,6 +187,7 @@ def main():
         members.add(obj)
     objects.extend(sorted(members))
     refs, errors, seen = Counter(), Counter(), set()
+    packed = set()
     double_helpers = []
     for offset in range(0, len(objects), 128):
         text = subprocess.check_output([args.nm, "-A", "-g", "-P", *objects[offset:offset+128]], text=True)
@@ -129,8 +197,12 @@ def main():
             seen.add(obj)
             raw, kind, *_ = symbols.split()
             name = raw.removeprefix("_")
+            if args.ci and kind == "U":
+                check_math_import(obj, name, args.build / "src/sdk/dreamcast/numeric.o")
             if kind == "U" and obj in members and raw in SUBMIT:
                 raise SystemExit(f"legacy draw submission: {obj.name}: {name}")
+            if kind == "U" and obj in members and name in {"dotr_b_mesh_emit", "dotr_c_scene_emit"}:
+                packed.add(obj.stem)
             if kind == "U" and DOUBLE_HELPER.fullmatch(name):
                 double_helpers.append((obj.name, name))
             if name in NUMERIC:
@@ -157,8 +229,14 @@ def main():
     if definitions_seen != Counter(NUMERIC):
         raise SystemExit(f"unexpected native runtime providers: {definitions_seen}")
     print(f"{len(objects)} objects; {len(members)} members; runtime imports: {dict(sorted(refs.items()))}")
+    print(f"packed-coordinate adapter imports: {len(packed)}/{len(members)} members "
+          f"{dict(sorted(Counter(m[0].upper() for m in packed).items()))}")
     if errors:
         raise SystemExit(f"unexpected platform symbols: {dict(errors)}")
+    if args.packed_sections:
+        sites = packed_sections(args.objdump, sorted(o for o in members if o.stem in packed))
+        print(f"packed-coordinate text sections: {len(sites)} "
+              f"{dict(sorted(Counter(m[0].upper() for m, _ in sites).items()))}")
     if args.precision or args.reject_conversions:
         for obj, name in double_helpers:
             print(f"double helper: {obj}: {name}")
@@ -166,7 +244,14 @@ def main():
         member_count = precision_sites(args.objdump, sorted(members), "overlay")
         if args.reject_conversions and (game_count or member_count or double_helpers):
             raise SystemExit("unexpected precision conversions; inspect sites for literal pools")
+    if packed:
+        raise SystemExit(f"retired packed-coordinate renderer: {sorted(packed)}")
     if args.ci:
+        sdk_objects = args.build / "src/sdk/dreamcast"
+        check_math_backend(args.objdump, sdk_objects / "numeric.o", sdk_objects / "vu0_vectors.o")
+        subprocess.run([sys.executable, "-B", "dreamcast/tests/check_title_layout.py"],
+                       cwd=ROOT, check=True)
+        subprocess.run(["sh", "dreamcast/tests/check_draw_math.sh"], cwd=ROOT, check=True)
         for option in ([], ["--ftrv"]):
             subprocess.run(["sh", "dreamcast/tests/check_fused_effects.sh", *option],
                            cwd=ROOT, check=True)

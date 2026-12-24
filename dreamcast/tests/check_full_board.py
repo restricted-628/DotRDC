@@ -102,7 +102,7 @@ def simulate(work, sdk, pack, recipes, headers):
                     "dreamcast/tests/overlay_sim_assert.c",sdk/"addons/lib/dreamcast/libsh4zam.a",
                     pvr/"pvr_texture.c",pvr/"pvr_texture_layout.c","-lc","-lgcc","-o",exe],check=True)
     names = ["checks","errors","first","actors","hud","total","reads","failing_id","image","status",
-             "actual","predicted","max_over","available","largest","after_swap","after_summon"]
+             "actual","predicted","max_over","available","largest","after_swap","after_exodia_stress"]
     report = "printf \"" + " ".join(n+"=%u" for n in names) + "\\n\"," + ",".join(
         "*(unsigned*)&"+n for n in names)
     # Keep the fixture and its embedded pages above the simulated aperture.

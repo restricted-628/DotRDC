@@ -1,4 +1,4 @@
-"""Cook only the additional board views needed to bound 12 simultaneous actors."""
+"""Cook board-only VQ wherever an eligible surface saves at least one sector."""
 import ctypes as c
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +12,6 @@ import sys
 import tempfile
 
 PATH = "DATA/BOARDVQ.BIN"
-TARGET = 64 * 1024
 TOOLS = Path(__file__).resolve().parent
 GAME = TOOLS.parents[2]
 
@@ -57,17 +56,15 @@ def select(rows):
     selected, budgets = {}, {}
     for p, images in sorted(rows.items()):
         total = sum(r[0] for r in images.values())
-        candidates = []
+        # The reservation is per surface, not a fixed allocation per monster.
+        # Count both frames and sector padding. Never recompress an existing
+        # book, quantize graded alpha, or change a close-up's source.
         for i, (stored,w,h,frames,graded,_,_,n,_) in images.items():
             if not graded and n == w*h*frames*2:
                 saved = stored-sector(frames*(2048+w*h//4))
                 if saved > 0:
-                    candidates.append((-saved,i))
-        for change,i in sorted(candidates):
-            if total <= TARGET:
-                break
-            total += change
-            selected[p*16+i] = images[i]
+                    total -= saved
+                    selected[p*16+i] = images[i]
         budgets[p] = total
     return selected, budgets
 

@@ -38,7 +38,17 @@ enum {
     DOTR_FIELD_CARD_WIDTH = 64, DOTR_FIELD_CARD_HEIGHT = 128,
     DOTR_FIELD_CARD_ROWS = DOTR_LARGE_CARD_ROWS / 4,
     DOTR_FIELD_CARD_WORDS = DOTR_FIELD_CARD_WIDTH * DOTR_FIELD_CARD_HEIGHT,
+    DOTR_FIELD_RECORD_BYTES = 3072,
 };
+
+typedef struct {
+    uint16_t palette[256];
+    uint8_t indices[48*48], name[5*48], pad[16];
+} dotr_field_face_t;
+_Static_assert(sizeof(dotr_field_face_t) == DOTR_FIELD_RECORD_BYTES, "field face stride");
+
+int dotr_duel_field_layers(uint16_t *canvas, const dotr_duel_card_material_t *material,
+                           const dotr_field_face_t *face, const dotr_duel_card_art_view_t *override);
 
 /* Add the live layers to a freshly loaded, pre-twiddled field base.
  * Sample the same source coordinates used by the host cooker. */

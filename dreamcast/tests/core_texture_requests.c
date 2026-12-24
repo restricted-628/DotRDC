@@ -24,6 +24,26 @@ void SzMem_Free(s32 p) {
     ++freed;
 }
 
+#ifdef DOTR_NATIVE_TEXTURES
+char *SzMem_StrDup(char *p) { CHECK(0); return NULL; }
+static void battle_pictures(void) {
+    /* Both game callers register the same eight borrowed effect IDs. */
+    for(int round=0;round<2;round++) {
+        for(int i=0;i<8;i++)
+            CHECK(SzText_AddFile(5,i,NULL,0x1000+32*round+4*i));
+        for(int i=0;i<8;i++)
+            CHECK(SzText_LoadRequest(5,i)==0x1000+32*round+4*i);
+        CHECK(SzText_FreeRequest(5,-1));
+    }
+    dotr_text_prepare_native_opening();
+    CHECK(presets==32);
+    CHECK(!dotr_text_prepare_native_gallery());
+    CHECK(presets==114 && deletions==20);
+    for(int i=0;i<8;i++)
+        CHECK(SzText_LoadRequest(5,i)==0x1020+4*i);
+    CHECK(SzText_Free(5,-1) && !freed);
+}
+#else
 static void practice_pictures(void) {
     Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
     const int keys[][2] = {
@@ -108,6 +128,7 @@ static void deck_pictures(void) {
     CHECK(!slots[0].data && !slots[1].data && slots[2].data && slots[3].data);
     CHECK(presets==82 && deletions==20);
 }
+#endif
 
 s32 SzEffect_IsUse2(s32 kind,s32 card) {
     if((unsigned)kind>2 || card!=-1){++failures;return 0;}
@@ -116,15 +137,25 @@ s32 SzEffect_IsUse2(s32 kind,s32 card) {
 __attribute__((noinline)) void texture_result(void) { __asm__ volatile(""); }
 static void seed(void) {
     Entry_00202D60 *p=ITEM_VIEW(Entry_00202D60);
-    for(unsigned i=0;i<1024;i++) {
+    for(unsigned i=0;i<SZTEXT_SLOT_COUNT;i++) {
+#ifdef DOTR_NATIVE_TEXTURES
+        p[i]=(Entry_00202D60){.data=1234,.id=(s16)i,.category=5,.active=i&1?-1:0};
+#else
         p[i]=(Entry_00202D60){.data=i%7?1234:0,.id=(s16)i,.category=(int)(i%17)-3,
             .flags=(s16)(i%3),.active=(i%5)?-1:0,.unknown=0x12345678};
+#endif
     }
 }
 int main(void) {
+#ifdef DOTR_NATIVE_TEXTURES
+    battle_pictures();
+    dotr_text_finish_effect_requests();
+    CHECK(!queries);
+#else
     practice_pictures();
     opening_pictures();
     deck_pictures();
+#endif
     for(groups=0;groups<64;groups++){
         seed();
         if(!groups) SzText_FreeRequest(4,-1);
@@ -132,7 +163,11 @@ int main(void) {
         if(!(groups&60)) SzText_FreeRequest(6,-1);
         __builtin_memcpy(expected,item_storage,sizeof(expected));
         seed();queries=0;dotr_text_finish_effect_requests();
+#ifdef DOTR_NATIVE_TEXTURES
+        CHECK(queries==((groups&3)?1:2));
+#else
         ++checks;if(queries!=3)++failures;
+#endif
         ++checks;if(__builtin_memcmp(expected,item_storage,sizeof(expected)))++failures;
     }
     texture_result();return !!failures;

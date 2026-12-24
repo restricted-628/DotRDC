@@ -792,7 +792,7 @@ static void func_01E01380_b159(Mgr_b058_01E01F00 *m, Obj_b058_01E01F00 *o, void 
     s = o->scale;
     func_00108CE0(m3, s, s);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(m3, p, m2, 0);
+    dotr_b_mesh_draw(m3, m2, p, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(m3, p, m2, t);
 #endif
@@ -858,7 +858,7 @@ static void func_01E01520_b159(u8 *ctx, Obj_b053_01E022F0 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -964,17 +964,13 @@ loop:
             q[3].x += (t + w) * dotr_table_angle16(g + 0x3B68, b, 0);
             q[3].z += (t + w) * dotr_table_angle16(g + 0x3B68, b, 1);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(q, 0, p, depth)) {
+            dotr_b_mesh_draw(q, 0, p, depth, DOTR_ORDER_FRONT);
 #else
             if (func_00205630(q, (void *)SCRATCHPAD_ADDR, 0, p, depth)) {
-#endif
                 func_00109380(p, 1);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(p, 0);
-#else
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
             a += 30;
         }
         pts++;
@@ -1053,13 +1049,12 @@ static void func_01E01B30_b159(u8 *ctx, Obj_b159_01E01B30 *o, void *pkt, s32 mod
         q[1].x = (o->size - 10) * dotr_table_angle16(ctx + 0x3B68, k, 1);
         q[1].z = (o->size - 10) * dotr_table_angle16(ctx + 0x3B68, k, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(DOTR_EFFECT_PTR(q), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B3C)) != 0) {
-            dotr_b_mesh_emit((void *)pkt, func_001A23B0(*(f32 *)(ctx + 0x3B3C)));
+        dotr_b_mesh_draw(DOTR_EFFECT_PTR(q), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B3C), DOTR_ORDER_DEPTH);
 #else
         if (func_00205630(DOTR_EFFECT_PTR(q), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(pkt), (f32 *)(ctx + 0x3B3C)) != 0) {
             func_002075F0((void *)pkt, *(s32 *)(ctx + 0x3B0C), func_001A23B0(*(f32 *)(ctx + 0x3B3C)));
-#endif
         }
+#endif
         a += 40;
     }
 }

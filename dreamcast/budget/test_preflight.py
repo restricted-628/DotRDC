@@ -112,7 +112,6 @@ class ReceiptInputTest(unittest.TestCase):
         link_map = root / "game.map"
         elf.write_bytes(resident_elf())
         project.write_text(json.dumps({
-            "version": 1,
             "slots": [{"name": "fx", "profile": "p1", "base": FIXTURE_SLOT, "bytes": 32}],
             "members": [{"name": "effect", "slot": "fx", "elf": "effect.elf"}],
         }))

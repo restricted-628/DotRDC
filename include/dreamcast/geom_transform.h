@@ -21,9 +21,9 @@ void dotr_geom_transform_points(void *out, const void *matrix, const void *src, 
  * input before storing, in forward order. Borrow XMTRX for this call. */
 void dotr_geom_transform_current_ftrv(void *out, const void *src, int count);
 
-/* Long presentation batches only. FTRV may round differently: keep the
- * ordered helpers for game state. Borrow and restore XMTRX once per batch.
- * Matrix and streams may have byte alignment, as for the ordered entries. */
+/* FTRV may round differently. Borrow and restore XMTRX once per batch.
+ * Native transforms also select these for aligned multi-vector input.
+ * Byte-packed streams fall back to the ordered column implementation. */
 void dotr_geom_draw_vectors(void *out, const void *matrix, const void *src, int count);
 void dotr_geom_draw_points(void *out, const void *matrix, const void *src, int count);
 

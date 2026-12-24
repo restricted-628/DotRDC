@@ -771,7 +771,7 @@ static void func_01E019B0_b060(u8 *ctx, Obj_b053_01E022F0 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -841,7 +841,7 @@ static void func_01E01B50_b060(u8 *ctx, Obj_b058_01E02240 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -907,7 +907,7 @@ static void func_01E01D00_b060(u8 *ctx, Obj_b053_01E01E30 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -999,24 +999,22 @@ static void func_01E01EB0_b060(Ctx_b060_01E01EB0 *g, Fx_b060_01E01EB0 *o, void *
         func_00108500(p, rm, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_surface(p, (unsigned)(g->tex), 1);
-        if (dotr_mesh_project(q, m, p, &g->depth) != 0) {
-            dotr_b_mesh_emit(p, (u32)g->depth);
+        dotr_b_mesh_draw(q, m, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
         func_00208700(p, g->tex, 1);
         if (func_00205630(q, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
             func_002075F0(p, g->ot, (u32)g->depth);
-#endif
         }
+#endif
         dotr_rect2_extra_ptr(rm, 0x8C, o->h34, rm);
         func_00108500(p, rm, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(q, m, p, &g->depth) != 0) {
-            dotr_b_mesh_emit(p, (u32)g->depth);
+        dotr_b_mesh_draw(q, m, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
         if (func_00205630(q, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
             func_002075F0(p, g->ot, (u32)g->depth);
-#endif
         }
+#endif
         a += 40;
     }
     }

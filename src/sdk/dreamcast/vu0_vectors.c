@@ -12,6 +12,7 @@
 #pragma GCC optimize ("Os")
 #endif
 #include <sh4zam/shz_vector.h>
+#include <sh4zam/shz_matrix.h>
 #include "dreamcast/phase_math.h"
 #include "dreamcast/geom_state.h"
 #include <sh4zam/shz_xmtrx.h>
@@ -56,6 +57,41 @@ static inline __attribute__((always_inline)) void store_shz_vector(void *dst, sh
 
 _Static_assert(sizeof(shz_vec4_t) == 4 * sizeof(float), "VU0 XYZW storage");
 
+#ifdef DOTR_DC_SHZ_GEOMETRY
+/* Some model and effect records are byte-packed, and a three-float input
+ * need not have a readable fourth lane. */
+_Static_assert(sizeof(shz_vec3_t) == 3 * sizeof(float), "packed XYZ");
+static inline shz_vec3_t load_xyz(const void *p) {
+    shz_vec3_t v;
+    __builtin_memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+void RhGeom_NormalizeVector(void *storage) {
+    /* FSRRA is approximate. Keep a collapsed axis zero and never touch W. */
+    shz_vec3_t v = shz_vec3_normalize_safe(load_xyz(storage));
+    __builtin_memcpy(storage, &v, sizeof(v));
+}
+
+float RhGeom_GetVectorScalor(const void *xyz) {
+    return shz_vec3_magnitude(load_xyz(xyz));
+}
+
+float RhGeom_GetPointsDistance(float *a, float *b) {
+    return shz_vec3_distance(load_xyz(a), load_xyz(b));
+}
+
+float RhGeom_InnerProduct(float *a, float *b) {
+    return shz_vec3_dot(load_xyz(a), load_xyz(b));
+}
+
+void RhGeom_OuterProduct(float *out, float *a, float *b) {
+    shz_vec4_t v = load_shz_vector(a);
+    v.xyz = shz_vec3_cross(v.xyz, load_xyz(b));
+    store_shz_vector(out, v);
+}
+#endif
+
 void dotr_vec4_add(void *out, void *lhs, void *rhs) {
     shz_vec4_t result = shz_vec4_add(load_shz_vector(lhs), load_shz_vector(rhs));
     store_shz_vector(out, result);
@@ -98,36 +134,47 @@ void dotr_mat4_translate_copy(void *out, void *src, void *translation) {
     }
 }
 
-void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3])
+static inline dotr_geom_sincos_t phase_pair(uint16_t phase)
 {
     /* Preserve exact axis alignment, including zero rotation, when the
      * target's FSCA approximation leaves a residual at a quarter turn. */
     static const dotr_geom_sincos_t axes[4] = {
         {.sin=0, .cos=1}, {.sin=1, .cos=0}, {.sin=0, .cos=-1}, {.sin=-1, .cos=0}
     };
-    for (int axis = 0; axis < 3; ++axis) {
-        const uint16_t phase = (uint16_t)angles[axis];
-        if (!(phase & 0x3fff)) {
-            out[axis] = axes[phase >> 14];
-            continue;
-        }
-        const shz_sincos_t pair = shz_sincosu16(phase);
-        out[axis] = (dotr_geom_sincos_t){.sin = pair.sin, .cos = pair.cos};
-    }
+    if (!(phase & 0x3fff))
+        return axes[phase >> 14];
+    const shz_sincos_t pair = shz_sincosu16(phase);
+    return (dotr_geom_sincos_t){.sin = pair.sin, .cos = pair.cos};
 }
+
+void dotr_geom_sincos_xyz(dotr_geom_sincos_t out[3], const int angles[3])
+{
+    for (int axis = 0; axis < 3; ++axis)
+        out[axis] = phase_pair((uint16_t)angles[axis]);
+}
+
+#ifdef DOTR_DC_SHZ_GEOMETRY
+/* Approximate FSCA replaces quarter-table interpolation. Keep the game's
+ * distinct phase rounding for signed radians, including cosine's offset
+ * before truncation. Fixed members retain the original call signatures. */
+float RhMath_CosI(int angle) { return phase_pair((uint16_t)angle).cos; }
+float RhMath_SinI(int angle) { return phase_pair((uint16_t)angle).sin; }
+float RhMath_Cos(float angle) {
+    int phase = (int)(16384.0f + (0.5f + ((65536.0f * angle) / 6.2831855f)));
+    return phase_pair((uint16_t)phase).sin;
+}
+float RhMath_Sin(float angle) {
+    int phase = dotr_f2i_sat(0.5f + ((65536.0f * angle) / 6.2831855f));
+    return phase_pair((uint16_t)phase).sin;
+}
+#endif
 
 void dotr_model_root_normal_basis(float *out, const float *position)
 {
-    extern float dotr_sqrtf(float);
     for (int col = 0; col < 3; ++col, out += 4, position += 4) {
         const shz_vec3_t axis = shz_vec3_init(position[0], position[1], position[2]);
-        const shz_vec3_t squares = shz_vec3_mul(axis, axis);
-        const float squared = (squares.x + squares.y) + squares.z;
-        /* The authored VU reciprocal square root saturates at zero. */
-        const float inverse = squared == 0.0f
-            ? 0x1.fffffep127f
-            : (1.0f / 32760.0f) / dotr_sqrtf(squared);
-        const shz_vec3_t normal = shz_vec3_scale(axis, inverse);
+        /* The zero basis stays zero. Nonzero lighting axes use FSRRA. */
+        const shz_vec3_t normal = shz_vec3_scale(shz_vec3_normalize_safe(axis), 1.0f / 32760.0f);
         out[0] = normal.x;
         out[1] = normal.y;
         out[2] = normal.z;
@@ -191,33 +238,51 @@ void transform_batch_bytes(void *out, const void *matrix, const void *src, int c
     transform_batch(out, matrix, src, count, false, false);
 }
 
+#ifndef DOTR_DC_SHZ_GEOMETRY
 static __attribute__((noinline))
 void transform_batch_words(void *out, const void *matrix, const void *src, int count)
 {
     transform_batch(out, matrix, src, count, true, false);
 }
+#endif
 
 void dotr_geom_transform_points(void *out, const void *matrix, const void *src, int count)
 {
     if (count <= 0)
         return;
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    if (count == 1) {
+        float point[4];
+        __builtin_memcpy(point,src,3*sizeof(float));
+        point[3] = 1.0f;
+        dotr_mat4_apply(out, (void *)matrix, point);
+    } else
+        dotr_geom_draw_points(out, matrix, src, count);
+#else
     const uintptr_t addresses = (uintptr_t)out | (uintptr_t)matrix | (uintptr_t)src;
     if ((addresses & (_Alignof(float) - 1u)) == 0)
         transform_batch(out, matrix, src, count, true, true);
     else
         transform_batch(out, matrix, src, count, false, true);
+#endif
 }
 
 void dotr_geom_transform_batch(void *out, const void *matrix, const void *src, int count)
 {
     if (count <= 0)
         return;
-    /* A 16-byte stride leaves word alignment invariant across the batch. */
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    if (count == 1)
+        dotr_mat4_apply(out, (void *)matrix, (void *)src);
+    else
+        dotr_geom_draw_vectors(out, matrix, src, count);
+#else
     const uintptr_t addresses = (uintptr_t)out | (uintptr_t)matrix | (uintptr_t)src;
     if ((addresses & (_Alignof(float) - 1u)) == 0)
         transform_batch_words(out, matrix, src, count);
     else
         transform_batch_bytes(out, matrix, src, count);
+#endif
 }
 
 void dotr_camera_pair(float *view, float *pose, float *eye, float *direction, int roll) {
@@ -250,8 +315,8 @@ static inline __attribute__((always_inline))
 void draw_batch(void *out, const void *matrix, const void *src, int count, bool points) {
     if (count <= 0) return;
     if (((uintptr_t)out | (uintptr_t)matrix | (uintptr_t)src) & 3u) {
-        if (points) dotr_geom_transform_points(out, matrix, src, count);
-        else dotr_geom_transform_batch(out, matrix, src, count);
+        if (points) transform_batch(out, matrix, src, count, false, true);
+        else transform_batch_bytes(out, matrix, src, count);
         return;
     }
     shz_mat4x4_t saved;
@@ -284,7 +349,13 @@ void GGet_TriangleCenter(void *out, void *a, void *b, void *c) {
 }
 
 void dotr_mat4_apply(void *out, void *matrix, void *src) {
-    dotr_geom_transform_batch(out, matrix, src, 1);
+    /* One-off transforms use register-local FIPR without disturbing XMTRX. */
+    shz_mat4x4_t copy;
+    if ((uintptr_t)matrix & (_Alignof(shz_mat4x4_t)-1u)) {
+        __builtin_memcpy(&copy, matrix, sizeof(copy));
+        matrix = &copy;
+    }
+    store_shz_vector(out, shz_mat4x4_transform_vec4(matrix, load_shz_vector(src)));
 }
 
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)

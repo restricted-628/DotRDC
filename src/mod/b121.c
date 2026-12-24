@@ -306,29 +306,24 @@ static void func_01E00DE0_b121(Obj_b081_01E00DE0 *o, Data_b081_01E00DE0 *data, s
         }
         if (mode == 0) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, m, pkt, depth) != 0) {
-                dotr_b_mesh_emit(pkt, (u32)depth[0]);
+            dotr_b_mesh_draw(quad, m, pkt, depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, pkt, depth) != 0) {
                 func_002075F0(pkt, o->ot, (u32)depth[0]);
-#endif
             }
+#endif
         } else if (mode == 1) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, m, pkt, depth) != 0) {
+            dotr_b_mesh_draw(quad, m, pkt, depth, DOTR_ORDER_FRONT);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, pkt, depth) != 0) {
-#endif
                 func_00109380(pkt, 1);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(pkt, 0);
-#else
                 func_002075F0(pkt, o->ot, 0);
-#endif
             }
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        } else if (dotr_mesh_project(quad, m, pkt, depth) != 0) {
-            dotr_b_mesh_emit(pkt, -1);
+        } else {
+            dotr_b_mesh_draw(quad, m, pkt, depth, DOTR_ORDER_LAST);
 #else
         } else if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, pkt, depth) != 0) {
             func_002075F0(pkt, o->ot, -1);
@@ -496,35 +491,29 @@ static void func_01E01250_b121(Obj_b081_01E016D0 *o, Spr_b081_01E016D0 *s, s32 f
         quad[3].z += e.z;
         if (mode == 0) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, m, p, depth) != 0) {
-                dotr_b_mesh_emit(p, (u32)depth[0]);
+            dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
                 func_002075F0(p, o->ot, (u32)depth[0]);
-#endif
             }
+#endif
         } else if (mode == 1) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, m, p, depth) != 0) {
+            dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_FRONT);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
-#endif
                 p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(p, 0);
-#else
                 func_002075F0(p, o->ot, 0);
-#endif
             }
+#endif
         } else if (mode == 2) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, m, p, depth) != 0) {
-                dotr_b_mesh_emit(p, -1);
+            dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_LAST);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
                 func_002075F0(p, o->ot, -1);
-#endif
             }
+#endif
         }
     }
 }
@@ -1521,38 +1510,23 @@ static void func_01E03090_b121(Obj_b121_01E03090 *obj, Cam_b121_01E03090 *cam, s
     func_00108EF0(m, &s, &cam->pos, &a);
     func_00108CE0(view, cam->w, cam->h);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    if (dotr_mesh_project(DOTR_EFFECT_PTR(view), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
+    dotr_b_mesh_draw(view, m, p, out, dotr_mesh_sprite_order(flags, 2));
 #else
     if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
-#endif
         mode = flags & 0xF;
         if (mode == 0) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit((void *)p, func_001A23B0(out[0]));
-            dotr_b_mesh_emit((void *)p, func_001A23B0(out[0]));
-#else
             func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
             func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
-#endif
         } else if (mode == 1) {
             p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit((void *)p, 0);
-            dotr_b_mesh_emit((void *)p, 0);
-#else
             func_002075F0((void *)p, obj->f80, 0);
             func_002075F0((void *)p, obj->f80, 0);
-#endif
         } else {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit((void *)p, -1);
-            dotr_b_mesh_emit((void *)p, -1);
-#else
             func_002075F0((void *)p, obj->f80, -1);
             func_002075F0((void *)p, obj->f80, -1);
-#endif
         }
     }
+#endif
 }
 
 /* shape b121:01E033A0 (B121PAINT_RAIN), 491 insns, 1 copy: b027:01E03050 beam form: a textured beam along the module
@@ -1738,35 +1712,29 @@ static void func_01E033A0_b121(Ctx_b121_01E033A0 *c, Beam_b121_01E033A0 *an, Vec
                 }
                 if (flags == 0) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                    if (dotr_mesh_project(q, 0, p, depth) != 0) {
-                        dotr_b_mesh_emit(p, func_001A23B0(depth[0]));
+                    dotr_b_mesh_draw(q, 0, p, depth, DOTR_ORDER_DEPTH);
 #else
                     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, 0, p, depth) != 0) {
                         func_002075F0(p, target, func_001A23B0(depth[0]));
-#endif
                     }
+#endif
                 } else if (flags == 1) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                    if (dotr_mesh_project(q, 0, p, depth) != 0) {
+                    dotr_b_mesh_draw(q, 0, p, depth, DOTR_ORDER_FRONT);
 #else
                     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, 0, p, depth) != 0) {
-#endif
                         p->v[0].p.z = p->v[1].p.z = p->v[2].p.z = p->v[3].p.z = 0xFFFFFF;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                        dotr_b_mesh_emit(p, 0);
-#else
                         func_002075F0(p, target, 0);
-#endif
                     }
+#endif
                 } else if (flags == 2) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                    if (dotr_mesh_project(q, 0, p, depth) != 0) {
-                        dotr_b_mesh_emit(p, -1);
+                    dotr_b_mesh_draw(q, 0, p, depth, DOTR_ORDER_LAST);
 #else
                     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, 0, p, depth) != 0) {
                         func_002075F0(p, target, -1);
-#endif
                     }
+#endif
                 }
             }
         }

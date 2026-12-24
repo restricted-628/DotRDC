@@ -50,7 +50,8 @@ typedef struct {
     uint32_t issued, loading_ticket;
     unsigned older, loading, loading_rows;
     int initialized;
-    dotr_gallery_slot_t slots[DOTR_GALLERY_WINDOW_COUNT];
+    unsigned single_rows;
+    dotr_gallery_slot_t slots[DOTR_GALLERY_WINDOW_COUNT * DOTR_GALLERY_WINDOW_ROWS];
     dotr_gallery_lease_t leases[DOTR_GALLERY_LEASE_COUNT];
 } dotr_gallery_cache_t;
 
@@ -70,6 +71,10 @@ int dotr_gallery_init_queued(dotr_gallery_cache_t *cache, size_t file_bytes);
  * supplies one CRC-32 per row and stays alive until the cache closes. */
 int dotr_gallery_init_native_queued(dotr_gallery_cache_t *cache, size_t file_bytes,
                                      const uint32_t *checksums, size_t rows);
+/* A duel deals scattered IDs. Use the same storage as sixteen independent
+ * nine-sector rows rather than two sequential gallery windows. */
+int dotr_gallery_init_duel(dotr_gallery_cache_t *cache, size_t file_bytes,
+                           const uint32_t *checksums, size_t rows);
 /* Return 1 for a resident window, 0 with a prepared fetch, or negative errno.
  * A prepared destination remains private until finish. If submission fails,
  * the owner finishes with a negative error and no request. Otherwise finish

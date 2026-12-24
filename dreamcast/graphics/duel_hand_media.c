@@ -1,5 +1,6 @@
 #include "duel_hand_media.h"
 #include "ready_texture_read.h"
+#include "dreamcast/file_disc.h"
 
 #include <errno.h>
 #include <string.h>
@@ -7,6 +8,7 @@
 #include "duel_card_skin_ranges.inc"
 #include "duel_card_back_ranges.inc"
 #include "hand_base_ranges.inc"
+#include "hand_skin.inc"
 
 enum { PALETTE_BYTES = 256 * sizeof(uint32_t) };
 
@@ -28,6 +30,8 @@ int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
     owner->medium = medium;
     owner->closing = false;
     owner->warmed = false;
+    owner->dealt_count = owner->next_dealt = 0;
+    owner->warming_picture = false;
     return 0;
 }
 
@@ -49,17 +53,15 @@ int dotr_duel_hand_media_enable_field(dotr_duel_hand_media_t *owner, unsigned su
 }
 
 int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
-                               const dotr_duel_hand_draw_t *capture,
-                               const uint16_t rows[DOTR_HAND_CARD_COUNT],
+                               const dotr_duel_card_draw_t *cards, unsigned count,
                                uint32_t back_generation, void *packets, size_t capacity, size_t used) {
-    if(!owner || !capture || !rows || !packets || capture->count > DOTR_HAND_CARD_COUNT ||
+    if(!owner || !cards || !packets || count > DOTR_HAND_CARD_COUNT ||
        used > capacity || (((uintptr_t)packets | used) & 31u))
         return -EINVAL;
     if(!owner->medium || owner->closing || owner->active)
         return -EBUSY;
-    owner->capture.count = capture->count;
-    memcpy(owner->capture.cards, capture->cards, capture->count * sizeof(*capture->cards));
-    memcpy(owner->picture_rows, rows, capture->count * sizeof(*rows));
+    owner->count = count;
+    owner->cards = cards;
     owner->back_generation = back_generation;
     owner->packets = packets;
     owner->capacity = capacity;
@@ -71,8 +73,8 @@ int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
 static int try_member(dotr_duel_hand_media_t *owner, bool back, const dotr_model_extent_t *extent,
                       const void **data) {
     if(!owner->transfer) {
-        const char *path = back ? "UI/DUELBACK.PVR" : "UI/CARDSKIN.PVR";
-        const unsigned file_bytes = back ? DUEL_CARD_BACK_FILE_BYTES : DUEL_CARD_SKIN_FILE_BYTES;
+        const char *path = back ? "UI/DUELBACK.PVR" : "UI/HANDSKIN.BIN";
+        const unsigned file_bytes = back ? DUEL_CARD_BACK_FILE_BYTES : HAND_SKIN_BYTES;
         const int status = dotr_model_begin(&owner->reader, path, file_bytes, extent,
                                    owner->field.scratch, DOTR_CARD_SKIN_BYTES, owner->verify, &owner->transfer);
         if(status < 0)
@@ -118,18 +120,56 @@ static int finish_picture(dotr_duel_hand_media_t *owner) {
         if(status == -EAGAIN)
             return status;
         owner->reading_picture = false;
+        /* A missed idle hint is not a failure of the next demand read.
+         * The ordinary acquire below checks residency and the row CRC. */
+        if(owner->warming_picture) {
+            owner->warming_picture = false;
+            return 0;
+        }
         return status;
     }
     return 0;
 }
 
+/* After a successful capture, issue at most one missing picture. No new
+ * buffer, texture loan, queue or wait. Discard drains this same ticket. */
+void dotr_duel_hand_media_hint(dotr_duel_hand_media_t *owner, const uint16_t rows[5], unsigned count) {
+    if(owner->active || owner->closing || count > 5) return;
+    if(count != owner->dealt_count || memcmp(rows, owner->dealt, count * sizeof(*rows))) {
+        memcpy(owner->dealt, rows, count * sizeof(*rows));
+        owner->dealt_count = count;
+        owner->next_dealt = 0;
+    }
+    if(finish_picture(owner) || owner->next_dealt == count || !dotr_file_exact_idle()) return;
+    while(owner->next_dealt < count) {
+        unsigned row = owner->dealt[owner->next_dealt];
+        unsigned i = 0;
+        for(; i < owner->cache.cache.slot_count; ++i)
+            if(owner->cache.slots[i].state == PVR_TXR_RESIDENCY_READY &&
+               owner->cache.keys[i].row == row)
+                break;
+        if(i == owner->cache.cache.slot_count) {
+            int rc = dotr_gallery_queue_request(owner->pictures, row);
+            if(rc == -EBUSY || rc == -EAGAIN) return;
+            if(!rc) {
+                owner->reading_picture = owner->warming_picture = true;
+                ++owner->next_dealt;
+                return;
+            }
+        }
+        ++owner->next_dealt;
+    }
+}
+
 static int acquire_picture(dotr_duel_hand_media_t *owner, uint16_t row,
                            dotr_gallery_row_t *picture) {
     const int finished = finish_picture(owner);
-    if(finished < 0)
+    if(finished < 0 && !(finished == -EAGAIN && owner->warming_picture))
         return finished;
+    /* An idle read only owns its unpublished slot. Consume other verified
+     * rows now; on a miss keep the single writer and retry after its callback. */
     const int status = dotr_gallery_acquire(owner->pictures->cache, row, picture);
-    if(status != -EAGAIN)
+    if(status != -EAGAIN || finished == -EAGAIN)
         return status;
     const int requested = dotr_gallery_queue_request(owner->pictures, row);
     if(requested == 0)
@@ -160,7 +200,8 @@ static int prepare_field_card(dotr_duel_hand_media_t *owner, const dotr_duel_car
         if(status < 0)
             return status;
         dotr_duel_card_art_view_t art;
-        if(face) {
+        const bool override = face && row != material->name - DOTR_FIELD_FIRST_NAME;
+        if(override) {
             dotr_gallery_row_t picture;
             status = acquire_picture(owner, row, &picture);
             if(status < 0)
@@ -168,7 +209,7 @@ static int prepare_field_card(dotr_duel_hand_media_t *owner, const dotr_duel_car
             owner->picture_ticket = picture.ticket;
             art = (dotr_duel_card_art_view_t){picture.data, picture.row_bytes, row};
         }
-        status = dotr_duel_field_card_publish(&owner->field, material, face ? &art : NULL, loan);
+        status = dotr_duel_field_card_publish(&owner->field, material, override ? &art : NULL, loan);
     }
     if(!status)
         ++owner->pending.count;
@@ -258,8 +299,12 @@ static int prepare_base(dotr_duel_hand_media_t *owner, unsigned base,
 }
 
 static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *m,
-                        uint16_t row, const dotr_duel_card_skin_view_t backs[2],
+                        const dotr_duel_card_skin_view_t backs[2],
                         dotr_duel_small_card_loan_t *loan) {
+    /* The save selects the art, not the PS2 preloaded picture list. A cold
+     * alternate takes the same queue/retry path as any other gallery row. */
+    const uint16_t row = m->face == DOTR_CARD_FACE && m->alternate_picture < DOTR_GALLERY_ROWS
+                       ? m->alternate_picture : m->picture;
     const bool back = m->face == DOTR_CARD_BACK;
     const uint32_t source = back ? owner->back_generation : owner->medium;
     if(back && (!source || m->skin < 8 || m->skin >= 10))
@@ -292,7 +337,7 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
         if(!owner->skin_ready) {
             const void *data;
             const dotr_model_extent_t *extent = back ? &duel_card_back_ranges[1 + m->skin - 8] :
-                                                   &duel_card_skin_ranges[duel_card_skin_roles[m->skin]];
+                                                   &hand_skins[duel_card_skin_roles[m->skin]];
             status = try_member(owner, back, extent, &data);
             if(status < 0)
                 return status;
@@ -300,7 +345,8 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
             owner->skin_ready = true;
         }
         const uint16_t *palette = back ? owner->back_palette : owner->palette;
-        skin = (dotr_duel_card_skin_view_t){owner->field.scratch, palette, m->face, m->skin};
+        skin = (dotr_duel_card_skin_view_t){owner->field.scratch, palette, m->face, m->skin,
+            !back && hand_skins[duel_card_skin_roles[m->skin]].logical_bytes < DOTR_CARD_SKIN_BYTES};
     }
 
     dotr_gallery_row_t picture;
@@ -331,48 +377,76 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
     return status;
 }
 
+static void end_batch(dotr_duel_hand_media_t *owner) {
+    owner->cards = NULL;
+    owner->count = 0;
+    owner->packets = NULL;
+    owner->active = false;
+}
+
 int dotr_duel_hand_media_warm(dotr_duel_hand_media_t *owner,
+                              dotr_duel_hand_draw_t *scratch,
                               int (*collect)(dotr_duel_hand_draw_t *)) {
-    if(!owner || !owner->medium || !collect)
+    if(!owner || !owner->medium || !collect || !scratch)
         return -EINVAL;
     if(owner->closing || owner->packets)
         return -EBUSY;
     if(owner->warmed)
         return 0;
     if(!owner->active) {
-        int status = collect(&owner->capture);
+        int status = collect(scratch);
         if(status < 0)
             return status;
-        if(owner->capture.count > DOTR_HAND_CARD_COUNT)
+        if(scratch->count > DOTR_HAND_CARD_COUNT)
             return -ERANGE;
+        owner->cards = scratch->cards;
+        owner->count = scratch->count;
         owner->active = true;
     }
     /* Warm the exact same canvas used at the hand's first draw. */
-    while(owner->pending.count < owner->capture.count) {
+    while(owner->pending.count < owner->count) {
         unsigned i = owner->pending.count;
         dotr_duel_card_material_t base;
         uint32_t offset;
-        const dotr_duel_card_material_t *m = dotr_hand_texture(&owner->capture.cards[i], &base, &offset);
+        const dotr_duel_card_material_t *m = dotr_hand_texture(&owner->cards[i], &base, &offset);
         if(m->large || m->face != DOTR_CARD_FACE)
             return -EINVAL;
-        int status = prepare_card(owner, m, m->picture, NULL, &owner->pending.cards[i]);
+        int status = prepare_card(owner, m, NULL, &owner->pending.cards[i]);
         if(status < 0)
             return status;
     }
     int status = dotr_duel_hand_media_release(owner, &owner->pending);
     if(!status) {
-        owner->active = false;
+        end_batch(owner);
         owner->warmed = true;
     }
     return status;
 }
 
+/* A clipped card is one header and one strip. Only spend unused cutout
+ * space: moving cards, blended edges/tints and effects stay ordered. */
+static bool board_cutout(const dotr_duel_card_draw_t *card, const pvr_txr_surface_t *surface,
+                         const dotr_field_packet_buffer_t *pt) {
+    if(!pt || !card->settled || card->mode != DOTR_CARD_BOARD_DRAW ||
+       (card->material.tint_mode && card->material.tint[3]) ||
+       surface->format != PVR_TXR_SURFACE_ARGB1555 ||
+       card->count < 3 || card->count > DOTR_CARD_CORNERS ||
+       pt->bytes > pt->capacity ||
+       pt->capacity - pt->bytes < sizeof(pvr_poly_hdr_t) + card->count * sizeof(pvr_vertex_t))
+        return false;
+    for(unsigned i = 0; i < card->count; ++i)
+        if(card->corners[i].argb >> 24 != 255)
+            return false;
+    return true;
+}
+
 int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
                               const dotr_duel_card_skin_view_t backs[2],
-                              dotr_duel_hand_frame_t *out, size_t *written) {
+                              dotr_duel_hand_frame_t *out, size_t *written,
+                              dotr_field_packet_buffer_t *cutout) {
     if(!owner || !out || !written)
         return -EINVAL;
-    if(!owner->active || owner->closing || out->count)
+    if(!owner->active || !owner->packets || owner->closing || out->count)
         return -EBUSY;
     if(owner->failure)
         return owner->failure;
@@ -384,30 +458,35 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
     dotr_duel_card_binding_t binding;
     const pvr_txr_surface_t *bound = NULL;
     uint8_t mode = 0, large = 0;
-    while(owner->pending.count < owner->capture.count) {
+    while(owner->pending.count < owner->count) {
         const unsigned i = owner->pending.count;
-        const dotr_duel_card_draw_t *card = &owner->capture.cards[i];
+        const dotr_duel_card_draw_t *card = &owner->cards[i];
         dotr_duel_small_card_loan_t *loan = &owner->pending.cards[i];
         dotr_duel_card_material_t base;
         uint32_t offset;
         const dotr_duel_card_material_t *texture = dotr_hand_texture(card, &base, &offset);
-        int status = prepare_card(owner, texture, owner->picture_rows[i], backs, loan);
+        int status = prepare_card(owner, texture, backs, loan);
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
-        if(!bound || bound != loan->surface || mode != card->mode || large != card->material.large) {
+        const bool pt = board_cutout(card, loan->surface, cutout);
+        const pvr_list_t list = pt ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY;
+        if(!bound || bound != loan->surface || mode != card->mode || large != card->material.large ||
+           binding.list != list) {
             if(card->mode != DOTR_CARD_BOARD_DRAW) {
                 status = dotr_duel_card_bind_effect(&binding, loan->surface, card->material.large, card->mode);
             } else if(card->material.large) {
-                status = dotr_duel_card_bind_field(&binding, loan->surface, PVR_LIST_TR_POLY, true);
+                status = dotr_duel_card_bind_field(&binding, loan->surface, list, true);
             } else {
-                status = dotr_duel_card_bind(&binding, loan->surface, false, PVR_LIST_TR_POLY, true);
+                status = dotr_duel_card_bind(&binding, loan->surface, false, list, true);
             }
             bound = loan->surface;
             mode = card->mode;
             large = card->material.large;
         }
         binding.offset_rgb = offset;
-        if(!status)
+        if(!status && pt)
+            status = dotr_duel_card_append(card, &binding, cutout->packets, cutout->capacity, &cutout->bytes);
+        else if(!status)
             status = dotr_duel_card_append(card, &binding, owner->packets, owner->capacity, &owner->written);
         if(status < 0)
             return owner->failure = status;
@@ -416,8 +495,7 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
     *out = owner->pending;
     *written = owner->written;
     owner->pending.count = 0;
-    owner->packets = NULL;
-    owner->active = false;
+    end_batch(owner);
     return 0;
 }
 
@@ -480,8 +558,7 @@ int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner) {
     status = dotr_duel_hand_media_release(owner, &owner->pending);
     if(status < 0)
         return status;
-    owner->packets = NULL;
-    owner->active = false;
+    end_batch(owner);
     owner->failure = 0;
     return 0;
 }

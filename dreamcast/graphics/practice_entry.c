@@ -818,7 +818,7 @@ static int prepare_windows_and_cards(void) {
         room.gallery->issued = 0;
         room.gallery->initialized = 0;
         room.pictures.cache = room.gallery;
-        const int status = dotr_gallery_init_native_queued(room.gallery, DOTR_GALLERY_FILE_BYTES,
+        const int status = dotr_gallery_init_duel(room.gallery, DOTR_GALLERY_FILE_BYTES,
                                                           gallery_native_crc32, DOTR_GALLERY_ROWS);
         if(status < 0)
             return status;
@@ -945,7 +945,7 @@ static int poll(void) {
         room.cards_ready = status == 0;
     }
     if(status == 0)
-        status = dotr_duel_hand_media_warm(&room.cards, dotr_duel_opening_hand);
+        status = dotr_duel_hand_media_warm(&room.cards, &room.card_work.hand, dotr_duel_opening_hand);
     if(status == 0)
         status = arm();
     return status < 0 && status != -EAGAIN ? (room.failure = status) : status;

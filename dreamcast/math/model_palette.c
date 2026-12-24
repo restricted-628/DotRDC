@@ -11,8 +11,8 @@ static bool palette_indices_fit(const dotr_model_pose_node_t *nodes, size_t coun
     return true;
 }
 
-/* Projection is disjoint from joint storage. Transform from scaled pose
- * straight into each destination column, with the original add order. */
+/* Projection is disjoint from joint storage. Transform all four scaled
+ * columns together, with one XMTRX load in the native profile. */
 static void prepare_position(const dotr_model_pose_t *pose, float out[4][4], const float *projection)
 {
     if (!projection) {
@@ -21,8 +21,7 @@ static void prepare_position(const dotr_model_pose_t *pose, float out[4][4], con
     }
     float position[16];
     dotr_model_pose_position(pose, position);
-    for (int c = 0; c < 4; ++c)
-        dotr_transform(projection, position + 4*c, out[c]);
+    dotr_multiply(out, projection, position);
 }
 
 bool dotr_model_prepare_palette(dotr_model_joint_t *joint, dotr_model_point_joint_t *point_joint,

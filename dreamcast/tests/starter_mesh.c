@@ -1,6 +1,7 @@
 /* Real Compact cache, material binding and strip emission; controlled
  * texture addresses and an all-visible projection to measure packet demand. */
 #include "practice_actor_mesh.h"
+#include "board_lod.h"
 #include "actor_sheet.h"
 #include "practice_actor_page.h"
 #include "practice_actor_atlas.h"
@@ -14,7 +15,12 @@ static dotr_model_vertex_t vertices[7040];
 static bool visible[7040];
 static unsigned cursor, live;
 #define PROBE_COUNT (sizeof(body_offsets)/sizeof(*body_offsets))
-static volatile unsigned checks, errors, line, results[PROBE_COUNT][5];
+#ifdef BOARD_LOD_PROBE
+#define RESULT_WIDTH 6
+#else
+#define RESULT_WIDTH 5
+#endif
+static volatile unsigned checks, errors, line, results[PROBE_COUNT][RESULT_WIDTH];
 #define CHECK(x) do { ++checks; if(!(x)) { if(!errors) line=__LINE__; ++errors; } } while(0)
 _Static_assert(DOTR_STARTER_ACTORS == 17, "expected every starter");
 
@@ -56,6 +62,11 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
                             ranges[p->body[i]].logical_bytes};
     view.body[DOTR_ACTOR_BOUNDS] = (dotr_practice_span_t){p->inline_bounds,
         sizeof(float)+sizeof(dotr_model_node_sphere_t)*p->node_count};
+#ifdef BOARD_LOD_PROBE
+    if(!p->inline_bounds) view.body[DOTR_ACTOR_BOUNDS].data = bodies+body_offsets[n][5];
+    dotr_practice_span_t resident[DOTR_ACTOR_MOTIONS] = {0};
+    view.resident = resident;
+#endif
     pvr_txr_surface_t surfaces[DOTR_ACTOR_SURFACES];
     pvr_chunk_texture_binding_t bindings[DOTR_ACTOR_SURFACES];
     const dotr_actor_atlas_t *atlas = p->animation ? p->animation->atlas : NULL;
@@ -118,6 +129,41 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
     CHECK(!rc && mesh);
     if(rc) { results[n][1]=-rc; return; }
     const dotr_practice_model_draw_t *draw=dotr_practice_actor_mesh_draw(mesh);
+#ifdef BOARD_LOD_PROBE
+    CHECK(draw->mesh.actor && draw->mesh.actor!=draw->board_lod);
+    const float m[16] = {[10]=1, [14]=235};
+    const float pos[3] = {0,0,4}, near[3] = {0}, far[3] = {0,0,1};
+    CHECK(!dotr_board_distant(20,false,m,pos,near));
+    CHECK(dotr_board_distant(31,false,m,pos,far));
+    CHECK(!dotr_board_distant(32,false,m,pos,far));
+    CHECK(!dotr_board_distant(20,true,m,pos,far));
+    CHECK(!dotr_board_distant(30,false,m,pos,NULL));
+    const dotr_actor_geometry_t *tier=draw->board_lod;
+    if(tier)
+        results[n][5]=(sizeof(*tier)+tier->strip_count*sizeof(*tier->strips)+tier->vertex_count*
+            (sizeof(*tier->uv)+sizeof(*tier->indices)+(tier->offsets ? 4 : 0))+31)&~31u;
+    for(unsigned j=0; j<3; ++j) {
+        dotr_retained_field_mesh_t shape=draw->mesh;
+        if(tier && dotr_board_distant(20,false,m,pos,j==1 ? far : near)) shape.actor=tier;
+        dotr_field_packet_buffer_t op={opaque,sizeof(opaque),0}, pt={punch,sizeof(punch),0};
+        dotr_field_packet_buffer_t tr={opaque+768*1024,112*1024,0};
+        op.capacity=768*1024;
+        dotr_field_mixed_t mixed={0};
+        CHECK(!dotr_retained_field_emit_actor(&shape,vertices,visible,draw->materials,
+            16,&mixed,&op,&pt,&tr,NULL,NULL));
+        unsigned bytes=op.bytes+pt.bytes+tr.bytes;
+        if(!j) results[n][1]=bytes;
+        else if(j==1) {
+            results[n][2]=op.bytes;
+            results[n][3]=pt.bytes;
+            results[n][4]=tr.bytes;
+            CHECK(draw->board_lod ? bytes<results[n][1] : bytes==results[n][1]);
+        } else CHECK(bytes==results[n][1]);
+    }
+    dotr_practice_actor_mesh_close(mesh);
+    CHECK(!live);
+    return;
+#endif
     CHECK(draw->fixed_actor_textures == (!atlas && !p->secondary && !p->tertiary));
     if(p->animation && !atlas && (!cycle || cycle->second)) {
         const dotr_practice_model_draw_t *alt=dotr_practice_actor_mesh_animated_draw(mesh);
@@ -409,7 +455,10 @@ static void run(unsigned n, const dotr_practice_actor_plan_t *p,
 __attribute__((noinline)) void mesh_result(void) { __asm__ volatile(""); }
 int main(void) {
     memset(visible,1,sizeof(visible));
-#ifdef FIELD_MESH_PROBE
+#ifdef BOARD_LOD_PROBE
+    for(unsigned i=0; i<PROBE_COUNT; ++i)
+        run(i,&dotr_actor_plans[model_indices[i]],dotr_actor_extents,NULL,NULL);
+#elif defined(FIELD_MESH_PROBE)
     extern uint8_t pages[];
     for(unsigned i=0; i<PROBE_COUNT; ++i) {
         const dotr_actor_page_ref_t *ref=field_pages+page_indices[i];

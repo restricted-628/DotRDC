@@ -1,6 +1,7 @@
 /* Maths: sine, cosine, heap sort (RhMath_*). */
 
 #include "common.h"
+#ifndef DOTR_DC_SHZ_GEOMETRY
 #ifdef DOTR_DREAMCAST
 f32 gRhMath_adwSinTable[1025] = {
 #include "dreamcast/quarter_sine.inc"
@@ -130,6 +131,8 @@ f32 RhMath_Sin(f32 angle) {
     }
     return sign;
 }
+
+#endif /* Native phase entry points live in vu0_vectors.c. */
 
 /* Heap-sorts `count` records of `size` bytes at `base` with `compare`. */
 void RhMath_HeapSortStruct(u8 *base, s32 count, s32 size, s32 (*compare)(u8 *, u8 *)) {

@@ -126,6 +126,35 @@ int dotr_boot_card_close(void) {
 static unsigned releases, queued;
 void dotr_game_present_queued(void) { ++queued; }
 static int frames[DOTR_FLIP_WORLD_BANKS];
+static unsigned steps, pumps, yields, captures;
+int32_t SzFile_DoRequestS(void) { return ++pumps == 1; }
+void thd_pass(void) { ++yields; }
+static bool accepts_mode(int mode) { return mode == 1; }
+static int delayed_prepare(int mode) {
+    CHECK(mode == 1);
+    return ++steps < 3 ? -EAGAIN : 0;
+}
+static int delayed_capture(int mode, const void **out) {
+    CHECK(mode == 1 && steps == 3);
+    ++captures;
+    *out = frames;
+    return 0;
+}
+static void test_resume(void) {
+    static const dotr_native_world_renderer_t delayed = {
+        .accepts = accepts_mode, .prepare = delayed_prepare, .capture = delayed_capture,
+    };
+    world_renderer = &delayed;
+    CHECK(dotr_native_world_record(1) == 1 && steps == 1 && !recording && !captures);
+    CHECK(dotr_native_world_record(1) == 1 && steps == 2 && !pending_world.frame);
+    CHECK(!dotr_native_world_record(1) && captures == 1 && recording == FRAME_WORLD);
+    CHECK(pumps == 2 && yields == 1 && pending_world.frame == frames);
+#ifdef DOTR_DC_PVR_TRACE
+    CHECK(pending_world.retries == 2 && pending_world.prepare_us);
+#endif
+    pending_world = (world_frame_t){0};
+    recording = 0;
+}
 static void release(const void *frame) {
     CHECK(frame == &frames[releases & 1]);
     CHECK(last_displayed == last.id && last.id == world_history_id);
@@ -237,9 +266,10 @@ static void test_flip_retirement(void) {
 __attribute__((noinline)) void palette_result(void) { __asm__ volatile(""); }
 int main(void) {
     static const dotr_native_world_renderer_t renderer = {.submit = draw, .invalidate_palette = invalidate};
-    world_renderer = &renderer;
     native_active = 1;
     waiting_bank = -1;
+    test_resume();
+    world_renderer = &renderer;
     bank_kind[0] = FRAME_WORLD;
     bank_kind[1] = FRAME_BOOT;
     boot_banks[1].layer.pick = true;

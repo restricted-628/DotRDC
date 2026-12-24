@@ -5,7 +5,9 @@ static unsigned failures, cases, copied;
 static int refuse_alloc;
 static char duplicate[64];
 static void *want;
+#ifndef DOTR_NATIVE_PATHS
 const struct dotr_disc_file dotr_disc_files[97]={{"DATA/CMODULE.MRG",12345,7}};
+#endif
 /* This fixture links no environment provider: routing must be self-contained. */
 static const char *path_for(const void *p) {
     if(p!=want) ++failures;
@@ -20,7 +22,11 @@ static void test(u32 id,int map,int size,int offset,int good,int sector) {
     Record_001FEDA0 r={0}; unsigned old=copied;
     want=(void *)id;
     int raw=id==0x80003039u;
+#ifdef DOTR_NATIVE_PATHS
+    raw=sector=0;
+#else
     failures+=!!is_sector_001FEDA0(want)!=raw;
+#endif
     /* The simulator cannot dereference P1/P2; use the same named path
      * after testing the ABI discriminator on the real alias value. */
     if (id && !raw) want=(void *)"/Merge/CModule.Mrg";
@@ -31,6 +37,9 @@ static void test(u32 id,int map,int size,int offset,int good,int sector) {
     if(!ok || !good) return;
     failures+=(r.discFlag!=0)!=raw || r.type!=0x800 || r.mode!=0x4400 ||
               r.arg8!=0x5500 || r.arg9!=23 || r.offset!=(unsigned)offset;
+#ifdef DOTR_NATIVE_PATHS
+    failures+=r.id!=EXACT_DATA_BYTES;
+#endif
     if(sector) failures+=r.file!=NULL || r.id!=(raw ? 12345 : 1);
     else failures+=r.file!=duplicate || __builtin_strcmp(duplicate,"/MERGE/CMODULE.MRG")!=0;
     failures+=copied!=old+(!sector);
@@ -67,13 +76,48 @@ static void named(void) {
                exact_read.context==q && !checked_name_size[255] && q->count==1);
     FILE_CHECK(dotr_file_read_exact_owned(path,8192,0x800,never_complete,17)==-EBUSY && q->count==1);
 }
+/* Reference the original physical scan independently of the live ring. */
+static void compare_queries(void) {
+    Queue_001FECB0 *q=(void *)file_state;
+    Record_001FF360 *rows=FILE_BASE(D_00320370_2);
+    const unsigned counts[]={0,1,2,5,31,128,255,256};
+    const s16 ids[]={-1,0x1400,0x401,0x1000,0x401,0x400,0x13ff};
+    for(unsigned head=0;head<256;head+=17) {
+        q->head=head;
+        for(unsigned c=0;c<sizeof(counts)/sizeof(*counts);++c) {
+            q->count=counts[c];
+            for(unsigned n=0;n<256;++n) {
+                Record_001FF360 *r=&rows[(head+n)&255];
+                r->status=n<q->count && n%5!=1 ? (s32)(n&1) : -1;
+                r->id=ids[(head+n)%7];
+            }
+            int busy=0, any=0, exact=0, group=0;
+            for(unsigned i=0;i<256;++i) {
+                if(rows[i].status<0) continue;
+                if(!any) any=(s32)&rows[i];
+                if(rows[i].id>=0 && rows[i].id<5120) busy=1;
+                if(!exact && rows[i].id==0x401) exact=(s32)&rows[i];
+                if(!group && (rows[i].id>>10)==1) group=(s32)&rows[i];
+            }
+            FILE_CHECK(SzFile_InqRequestEx()==busy);
+            FILE_CHECK(SzFile_InqRequest(-1)==any);
+            FILE_CHECK(SzFile_InqRequest(0x401)==exact);
+            FILE_CHECK(SzFile_InqRequestX(1,1)==group);
+        }
+    }
+}
 __attribute__((noinline)) int dotr_file_kind_result(void){return failures!=0;}
 int main(void){
     test(0x8c123400,0,2048,0,1,0); test(0xac123400,0,2048,0,1,0);
     test(0x8c123400,1,2048,0,1,1); test(0xac123400,1,2048,0,1,1);
     test(0x8d010000,0,2048,0,1,0); test(0xad010000,1,2048,0,1,1);
+#ifdef DOTR_NATIVE_PATHS
+    test(1,0,2049,1,1,0); test(1,1,2049,1,1,0);
+    test(1,0,2049,-1,0,0); test(1,1,-2,0,0,0);
+#else
     test(0x80003039,0,2048,0,1,1); test(0x80003039,1,2048,0,1,1);
     test(0x80003039,0,2049,0,0,1); test(0x80003039,1,2048,1,0,1);
+#endif
     test(0,0,2048,0,0,0);
     named();
     Record_001FF360 *rows=FILE_BASE(D_00320370_2);
@@ -86,7 +130,9 @@ int main(void){
         for(int group=0;group<5;++group) expected |= !!SzFile_InqRequestX(group,1);
         FILE_CHECK(SzFile_InqRequestEx()==expected);
     }
+    ((Queue_001FECB0 *)(void *)file_state)->count=2;
     rows[0].id=0; rows[0].status=1;
     FILE_CHECK(SzFile_InqRequestEx());
+    compare_queries();
     return dotr_file_kind_result();
 }

@@ -5,8 +5,15 @@
 #include "dreamcast/practice_mode.h"
 extern f32 identityMatrix[4];
 extern u16 gSzView_wFrame;
-static unsigned cases, failures;
-static void check(int test) { ++cases; failures += !test; }
+static unsigned cases, failures, first_line;
+static void check_line(int test, unsigned line) {
+    ++cases;
+    if (!test) {
+        if (!failures) first_line=line;
+        ++failures;
+    }
+}
+#define check(test) check_line((test), __LINE__)
 u8 SzGame_GetFrameSpeed(void) { return 1; }
 s32 TaLogic_AdjustLogicData(void *p) { (void)p; return 0; }
 s32 TaTuto_IsTuto(s32 side) { (void)side; return 1; }
@@ -15,8 +22,8 @@ s32 SzModel_GetCenter(s32 i, void *p) { (void)i; (void)p; check(0); return 0; }
 s32 SzModel_GetRot(s32 i, void *p) { (void)i; (void)p; check(0); return 0; }
 s32 SzModel_GetPos(s32 i, void *p) { (void)i; (void)p; check(0); return 0; }
 
-/* First-port practice_entry_fade_test, using the resident vectors and
- * actual turn request queue rather than its stand-alone interpolation. */
+/* Test both the original move and the native lesson handoff using the
+ * resident vectors and the real request queue. */
 static void lesson_camera(int side, float *polar) {
     extern f32 D_002910C0[4], D_002910D0[4];
     DuelPlayer *player = DUEL_PLAYER(side);
@@ -31,7 +38,19 @@ static void lesson_camera(int side, float *polar) {
     SzView_FreeRequest(-1,-1);
     check(SzView_SetCP(0,D_002910C0) && SzView_SetLookSP(0,look));
     check(polar[0]==50 && polar[2]==1.5706217288970947f);
-    SzDuel_InitTurn(1,side);
+    for(int id=0x20; id<=0x22; ++id) {
+        DUEL_PLAYER(0)->duelistId=DUEL_PLAYER(1)->duelistId=id;
+        SzDuel_InitTurn(1,side);
+        const float *target=(const float *)SzView_GetCP(0);
+        check(target[0]==0 && target[1]==40 && target[2]==(side?-150:150));
+        check(polar[0]==200 && __builtin_fabsf(polar[1]-look[1])<.00001f);
+        check(__builtin_fabsf(polar[2]-3.1415927f/4)<.00001f);
+        check(!SzView_InqRequest(-1,-1));
+        check(SzView_SetCP(0,D_002910C0) && SzView_SetLookSP(0,look));
+    }
+    /* A subsequent tutorial turn and a normal duel opening still pan. */
+    if(side) DUEL_PLAYER(1)->duelistId=100;
+    SzDuel_InitTurn(side,side);
     for(int i=1; i<=32; ++i) {
         check(SzView_InqRequest(-1,-1)!=NULL);
         SzView_DoRequest(-1,-1);
@@ -89,8 +108,12 @@ int main(void) {
     if(views[0]) {
         u8 *p=(u8 *)views[0];
         f32 *v=(f32 *)p;
-        check(v[0]==300 && v[1]>1.5707f && v[1]<1.5709f && v[2]==0);
-        check(v[4]==0 && v[5]==0 && v[6]==-1 && v[7]==0);
+        /* atan2/asin and FSRRA produce approximate angles and unit axes.
+         * At radius 300 this budget is under 0.005 world units. */
+        check(v[0]==300 && __builtin_fabsf(v[1]-1.5707963f)<1.45e-5f &&
+              __builtin_fabsf(v[2])<8.2e-6f);
+        check(__builtin_fabsf(v[4])<2e-6f && __builtin_fabsf(v[5])<2e-6f &&
+              __builtin_fabsf(v[6]+1.0f)<2e-6f && v[7]==0);
         check(SzView_GetRel(0)==(Vec4f *)(p+16) && !SzView_GetRel(-1) && !SzView_GetRel(1));
         check(v[8]==0 && v[9]==50 && v[10]==300 && v[11]==1);
         check(v[12]==0 && v[13]==50 && v[14]==0 && v[15]==1);

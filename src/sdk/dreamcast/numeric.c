@@ -3,6 +3,10 @@
 /* The recovered game-wide header redeclares libc with address-word
  * arguments. This unit needs only the scalar types and native ABI. */
 #include "dreamcast/native_math.h"
+#ifdef DOTR_DC_SHZ_TRIG
+#include "dreamcast/phase_math.h"
+#include <sh4zam/shz_scalar.h>
+#endif
 typedef int s32;
 typedef unsigned int u32;
 typedef long long s64;
@@ -76,13 +80,16 @@ int dotr_f2u_sat(float value) {
 }
 
 float dotr_fabsf(float value) {
+#ifdef DOTR_DC_SHZ_TRIG
+    return shz_fabsf(value);
+#else
     return __builtin_fabsf(value);
+#endif
 }
 
 /* Keep full range reduction for large angles and near tangent poles. */
 extern float sinf(float), cosf(float), tanf(float);
 #ifdef DOTR_DC_SHZ_TRIG
-#include "dreamcast/phase_math.h"
 float dotr_sinf(float x) {
     return __builtin_fabsf(x) <= SHZ_F_TAU ? dotr_phase_pair(x).sin : sinf(x);
 }
@@ -103,10 +110,27 @@ float dotr_cosf(float x) { return cosf(x); }
 float dotr_tanf(float x) { return tanf(x); }
 #endif
 
-/* Shared scalar kernels: replacing asin, atan2 and power with the
- * toolchain library changes game results. Keep the original handling of
- * tiny divisors in fmod and exponent 255 in sqrt as well. Only the game
- * entry points below belong in the public namespace. */
+#ifdef DOTR_DC_SHZ_TRIG
+/* Camera/effect angles, not serialized values. SH4ZAM bounds the errors
+ * at 8e-6 and 1.4e-5 radians (default atan2 polynomial). The two signs of
+ * pi describe the same rotation; the camera wraps the result by a turn. */
+float dotr_asinf(float x) { return shz_asinf(x); }
+float dotr_atan2f(float y, float x) { return shz_atan2f(y, x); }
+float dotr_sqrtf(float x) { return shz_sqrtf(x); }
+
+/* The only live remainder calls wrap bounded camera angles by 2pi. */
+float dotr_fmodf(float x, float divisor) { return shz_fmodf(x, divisor); }
+
+/* Keep the fixed-member float ABI. All authored powers are integral:
+ * signed coordinates squared, cubic curves, or GCalc_Trans's s32 power.
+ * shz_powf's positive-base approximation is not valid for these inputs. */
+float dotr_powf(float x, float power) {
+    if (power == 2.0f) return shz_powif(x, 2);
+    if (power == 3.0f) return shz_powif(x, 3);
+    return shz_powif(x, (int)power);
+}
+#else
+/* Reference kernels for standalone builds without the SH4ZAM backend. */
 #define func_001A5700 dotr_sqrtf
 #define func_001A43A8 dotr_asinf
 #define func_001A4760 dotr_atan2f
@@ -121,3 +145,4 @@ static float game_scale(float, int);
 #include "../float_root.inc"
 #include "../float_angle.inc"
 #include "../float_functions.inc"
+#endif

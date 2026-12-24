@@ -252,6 +252,7 @@ static s32 func_01E00120_c507(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
         }
     }
 #endif
+#if !defined(DOTR_C507_NATIVE) || !defined(DOTR_DREAMCAST_MODULE) || defined(DOTR_TEST_BILLBOARD_REFERENCE)
     if (func_00104520(s->flags, 0x18) != 0) {
 #ifdef DOTR_C507_NATIVE
         dotr_mesh_surface(&pkt, (unsigned)p->texture, 0);
@@ -277,19 +278,12 @@ static s32 func_01E00120_c507(s32 obj, Spr_b000_01E02A30 *s, Part_b000_01E02A30 
         func_00104520(p->flags, 0x16) != 0 && func_00104520(p->flags, 0x17) != 0) {
         if (func_00104520(s->flags, 0x13) != 0) {
             pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-#ifdef DOTR_C507_NATIVE
-            dotr_c_scene_emit(&pkt, 0);
-#else
             func_002075F0(&pkt, obj, 0);
-#endif
         } else {
-#ifdef DOTR_C507_NATIVE
-            dotr_c_scene_emit(&pkt, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#else
             func_002075F0(&pkt, obj, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#endif
         }
     }
+#endif
     p->flags &= 0xFF0FFFFF;
     return 0;
 }
@@ -530,6 +524,7 @@ static s32 func_01E009B0_c507(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             }
         }
 #endif
+#if !defined(DOTR_C507_NATIVE) || !defined(DOTR_DREAMCAST_MODULE) || defined(DOTR_TEST_BILLBOARD_REFERENCE)
         if (func_00104520(e->flags, 0x18) != 0) {
 #ifdef DOTR_C507_NATIVE
             dotr_mesh_surface(&pkt, (unsigned)e->texture, 0);
@@ -555,19 +550,12 @@ static s32 func_01E009B0_c507(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             func_00104520(e->flags, 0x16) != 0 && func_00104520(e->flags, 0x17) != 0) {
             if (func_00104520(e->flags, 0x13) != 0) {
                 pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-#ifdef DOTR_C507_NATIVE
-                dotr_c_scene_emit(&pkt, 0);
-#else
                 func_002075F0(&pkt, obj, 0);
-#endif
             } else {
-#ifdef DOTR_C507_NATIVE
-                dotr_c_scene_emit(&pkt, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#else
                 func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#endif
             }
         }
+#endif
         e->flags &= 0xFF0FFFFF;
     }
     if (func_00104520(e->flags, 7) == 0) {

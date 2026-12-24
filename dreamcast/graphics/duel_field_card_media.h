@@ -5,8 +5,6 @@
 #include "duel_large_card_io.h"
 #include "vram_read.h"
 
-struct dotr_duel_field_card_buffers;
-
 /* Fill an exclusive field surface, including its clamp padding. Retry
  * with the same read, destination and role until the transfer retires. */
 int dotr_duel_field_base_step(dotr_vram_read_t *, pvr_txr_surface_t *, unsigned role);
@@ -18,15 +16,12 @@ typedef struct {
     pvr_txr_residency_handle_t reservation;
     pvr_txr_surface_t *reserved;
     dotr_duel_small_card_key_t *keys;
-    struct dotr_duel_field_card_buffers *buffers;
     uint8_t *scratch;
     size_t scratch_bytes;
-    dotr_duel_large_card_plan_t plan;
     dotr_duel_small_card_key_t pending;
     uint64_t session;
     uint32_t next_id, transfer;
-    unsigned next_read;
-    bool open, loading, base_ready, badges_ready, digits_ready, unknown;
+    bool open, loading, base_ready, face_ready, unknown;
 } dotr_duel_field_card_media_t;
 
 /* The scene budgets the number of unique ready or render-pinned faces.
@@ -44,6 +39,7 @@ int dotr_duel_field_card_find(dotr_duel_field_card_media_t *owner, const dotr_du
 int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
                                  const dotr_duel_card_material_t *material, bool campaign_backs,
                                  dotr_model_verify_t verify);
+/* Pass art only for a picture override. Standard faces use the read window. */
 int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr_duel_card_material_t *material,
                                  const dotr_duel_card_art_view_t *art, dotr_duel_small_card_loan_t *loan);
 

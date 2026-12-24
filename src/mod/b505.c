@@ -257,13 +257,12 @@ static void func_01E00920_b505(Obj_b056_01E00920 *o, Spr_b056_01E00920 *s, s8 *t
         func_00107070(quad, 1, e.y);
         func_00107070(quad, 2, e.z);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(quad, m, p, depth) != 0) {
-            dotr_b_mesh_emit(p, (u32)depth[0]);
+        dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_DEPTH);
 #else
         if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
             func_002075F0(p, o->ot, (u32)depth[0]);
-#endif
         }
+#endif
     }
 }
 
@@ -614,6 +613,9 @@ typedef struct Scene_b505_01E013F0 {
 } Scene_b505_01E013F0;
 
 static s32 func_01E013F0_b505(s32 arg0, s32 id) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_m;
+#endif
     Scene_b505_01E013F0 *g = (Scene_b505_01E013F0 *)arg0;
     extern void func_00195108(void *, s32);
     extern void func_00107C10(f32 *table);
@@ -752,9 +754,14 @@ static s32 func_01E013F0_b505(s32 arg0, s32 id) {
 #else
                 func_001092E0(m, 0);
 #endif
-                func_001094F0(m);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(m, 0);
+                view_m = (dotr_mesh_span_t){.v={{1728,1808,0x1.fffffep-1f},{2368,1808,0x1.fffffep-1f},
+                                                     {1728,2288,0x1.fffffep-1f},{2368,2288,0x1.fffffep-1f}}};
+#else
+                func_001094F0(m);
+#endif
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+                dotr_b_mesh_submit(&view_m, m, 0);
 #else
                 func_002075F0(m, ot, 0);
 #endif

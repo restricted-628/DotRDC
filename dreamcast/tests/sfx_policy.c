@@ -35,7 +35,8 @@ int main(void) {
     for(int n=0;n<128;n++) for(int f=0;f<128;f++) {
         int shift=(int)floor((n-60)/12.0);
         unsigned t=(unsigned)(4096*exp2(((n-60-12*shift)*128+f)/1536.0));
-        assert(dotr_voice_pitch(n,f)==(uint16_t)(shift<0?t>>-shift:t<<shift)*147u/160u);
+        unsigned prior=(uint16_t)(shift<0?t>>-shift:t<<shift)*147u/160u;
+        assert(dotr_voice_hz(n,f)==(prior*48000u+2048u)/4096u);
     }
     puts("SFX 28-port selection, stop masks and 16384 pitch cases PASS");
 }

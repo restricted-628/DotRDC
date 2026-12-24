@@ -660,30 +660,44 @@ typedef struct {
     Data_001FC9B0 *data;
 } Entry_001FC9B0;
 
+#ifdef DOTR_DREAMCAST
+/* Mode 19 already waits for the file queue before its first active tick.
+ * A retired scene cannot claim a late completion from the outgoing slot. */
+static void *pending_camera;
+static void camera_ready(void *request, int ok) {
+    extern u16 gSzView_wFrame;
+    unsigned bytes;
+    Data_001FC9B0 *data = dotr_file_take_camera(request, ok, &bytes);
+    int current = request == pending_camera;
+    if (current) pending_camera = NULL;
+    if (!data) return; /* The file queue releases failed reads. */
+    if (!current || bytes < sizeof(*data)) {
+        SzMem_Free((s32)data);
+        return;
+    }
+    gSzView_pCamera = (s32)data;
+    gSzView_wFrame = data->unkC;
+}
+#endif
+
 /* Starts the camera system for game mode `mode`. */
 s32 SzView_InitCamera(s32 mode) {
+#ifdef DOTR_DREAMCAST
+    SzView_TermCamera();
+    if (!dotr_file_can_block()) return 0;
+    pending_camera = dotr_file_queue_camera_number(mode, camera_ready, 0);
+    return pending_camera != NULL;
+#else
     extern char D_002CFC50[];
     extern char D_002CFC67[];
     extern u16 gSzView_wFrame;
-#ifndef DOTR_DREAMCAST
     extern void func_0019B648();
     extern void *SzFile_ReadParam();
-#endif
-#ifndef DOTR_DREAMCAST
     char path[128];
     Entry_001FC9B0 *entry;
-#endif
     Data_001FC9B0 *data;
 
     SzView_TermCamera();
-#ifdef DOTR_DREAMCAST
-    unsigned bytes;
-    data = dotr_file_read_camera(mode, &bytes);
-    if (!data || bytes < sizeof(*data)) {
-        if (data) SzMem_Free((s32)data);
-        return 0;
-    }
-#else
     func_0019B648(path, D_002CFC50, SzFile_GetEnv((s32)D_002CFC67), mode, mode);
     entry = SzFile_ReadParam(1, path, 0, -1, 0, -1);
     if (entry == NULL) {
@@ -692,15 +706,17 @@ s32 SzView_InitCamera(s32 mode) {
     if (entry->size == 0 || (data = entry->data) == NULL) {
         return 0;
     }
-#endif
     gSzView_pCamera = (s32)data;
     gSzView_wFrame = data->unkC;
     return 1;
+#endif
 }
 
 /* Ends the camera system. */
 void SzView_TermCamera(void) {
-
+#ifdef DOTR_DREAMCAST
+    pending_camera = NULL;
+#endif
     if (gSzView_pCamera != 0) {
         SzMem_Free(gSzView_pCamera);
         gSzView_pCamera = 0;

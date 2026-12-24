@@ -379,13 +379,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-            if (dotr_mesh_project(out, m, &spr, &depth)) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
             g->sa[i][j][a].on = 1;
             g->sa[i][j][a].t = 0;
             g->sa[i][j][a].pos = v;
@@ -474,13 +473,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
                     func_00187B00(&out[0], &cn[0], &v);
                     func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-                    if (dotr_mesh_project(out, m, &spr, &depth)) {
-                        dotr_b_mesh_emit(&spr, (u32)depth);
+                    dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
                     if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                         func_002075F0(&spr, ot, (u32)depth);
-#endif
                     }
+#endif
                 }
                 g->sa[i][j][l].t++;
                 if (g->sa[i][j][l].t > 16) {
@@ -544,13 +542,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
                     func_00187B00(&out[0], &cn[0], &v);
                     func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-                    if (dotr_mesh_project(out, m, &spr, &depth)) {
-                        dotr_b_mesh_emit(&spr, (u32)depth);
+                    dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
                     if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                         func_002075F0(&spr, ot, (u32)depth);
-#endif
                     }
+#endif
                 }
                 g->sb[i][j][l].t++;
                 if (g->sb[i][j][l].t > 32) {
@@ -612,18 +609,14 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-            if (dotr_mesh_project(out, m, &spr, &depth)) {
+            dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_FRONT_BIAS);
 #else
             if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
-#endif
                 spr.p0.z = 0xFFFFF8;
                 spr.p1.z = spr.p0.z;
-#ifdef DOTR_BATTLE_NATIVE_MESH
-                dotr_b_mesh_emit(&spr, 0);
-#else
                 func_002075F0(&spr, ot, 0);
-#endif
             }
+#endif
         }
 #ifdef DOTR_BATTLE_NATIVE_MESH
         dotr_mesh_blend(&spr, DOTR_MESH_ADD);
@@ -665,13 +658,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
                 func_00187B00(&out[0], &cn[0], &v);
                 func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-                if (dotr_mesh_project(out, m, &spr, &depth)) {
-                    dotr_b_mesh_emit(&spr, (u32)depth);
+                dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
                 if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                     func_002075F0(&spr, ot, (u32)depth);
-#endif
                 }
+#endif
             }
         }
         g->ring[i].t++;
@@ -736,13 +728,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-            if (dotr_mesh_project(out, m, &spr, &depth)) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
 #ifdef DOTR_BATTLE_NATIVE_MESH
         dotr_mesh_blend(&spr, DOTR_MESH_ADD);
@@ -782,13 +773,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
 #ifdef DOTR_BATTLE_NATIVE_MESH
-            if (dotr_mesh_project(out, m, &spr, &depth)) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw(out, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(out, D_0030FF00, m, &spr, &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
         g->big[i].t++;
         if (g->big[i].t > 64) {
@@ -885,13 +875,12 @@ static s32 func_01E00080_b188(s32 arg0, s32 code) {
                 pk.v[3].s = 1.0f;
                 pk.v[3].t = 1.0f;
 #ifdef DOTR_BATTLE_NATIVE_MESH
-                if (dotr_mesh_project(cn, m, &pk, &depth)) {
-                    dotr_b_mesh_emit(&pk, (u32)depth);
+                dotr_b_mesh_draw(cn, m, &pk, &depth, DOTR_ORDER_DEPTH);
 #else
                 if (func_002058D0(cn, D_0030FF00, m, &pk, &depth) == 1) {
                     func_002075F0(&pk, ot, (u32)depth);
-#endif
                 }
+#endif
             }
         }
         g->shard[i].t++;

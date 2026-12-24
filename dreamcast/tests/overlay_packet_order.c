@@ -27,25 +27,33 @@ static void seed(unsigned n,unsigned pattern,int external) {
         for(unsigned j=0;j<4;++j)
             q[i].v[j]=(pvr_vertex_t){ .flags=j==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
                 .x=(float)i,.y=1+j,.z=1,.argb=0xff000000u+4*i+j };
-        if(!external) {
+        if(external!=1) {
             q[i].v[0].oargb=keys[i];
             q[i].v[1].oargb=kinds[i];
         }
     }
 }
 static int finish(dotr_field_packet_buffer_t *span,unsigned n,int external) {
+    if(external>=2) {
+        orbit_quad_t *q=(void *)(arena+32);
+        unsigned prefix=external==2 ? n : n/2;
+        for(unsigned i=0;i<prefix;++i) q[i].v[3].oargb=prefix-1-i;
+        return effect_quad_finish_indexed(span,q,n,table,prefix);
+    }
     if(external) return dotr_effect_finish_quads(span,keys,kinds,n,table,order,sorted);
     return effect_quad_finish(span,arena+32,n,table);
 }
 static void verify(unsigned n,unsigned pattern,int external) {
     seed(n,pattern,external);
+    unsigned prefix=external==2 ? n : external==3 ? n/2 : 0;
     for(unsigned i=0;i<n;++i) {
+        unsigned src=i<prefix ? prefix-1-i : i;
         unsigned j=i;
-        while(j && keys[expected[j-1]]<=keys[i]) {
+        while(j && keys[expected[j-1]]<=keys[src]) {
             expected[j]=expected[j-1];
             --j;
         }
-        expected[j]=i;
+        expected[j]=src;
     }
     if(!external) {
         /* Exercise the same depth and tie patterns with complete sprites. */
@@ -113,7 +121,7 @@ int main(void) {
                 CHECK(!memcmp(block,reference,sizeof block));
             }
         const unsigned counts[]={0,1,2,3,11,32,37,127,MAX};
-        for(unsigned mode=0;mode<2;++mode)
+        for(unsigned mode=0;mode<4;++mode)
             for(unsigned p=0;p<6;++p)
                 for(unsigned i=0;i<sizeof counts/sizeof *counts;++i)
                     verify(counts[i],p,mode);

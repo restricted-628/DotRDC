@@ -180,6 +180,20 @@ void SzDuel_TermBuildDeck(void) {
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
+#ifdef DOTR_DREAMCAST
+/* Native portraits and card art are leased by the frame, not overwritten
+ * by reincarnation. Unrelated reads must not disable its button or hint. */
+static int can_reincarnate(s32 player, s32 copies) {
+#ifndef DOTR_DREAMCAST_DECK_EDIT
+    if (SzFile_InqRequestEx() != 0)
+        return 0;
+#endif
+    return copies > 0 && Taku_Get_Duel5_flg() >= 5 &&
+        (lSzDuel_IsDeckReady(player, 0) || lSzDuel_IsDeckReady(player, 1) ||
+         lSzDuel_IsDeckReady(player, 2));
+}
+#endif
+
 /* Runs one frame of deck building: the trunk and deck lists, moving cards, sorting, passwords, reincarnation, the
    3D viewer and leaving. */
 void SzDuel_ActBuildDeck(void) {
@@ -234,12 +248,12 @@ void SzDuel_ActBuildDeck(void) {
     alt = ((d->mode == 2) || (d->mode == 5)) ? 1 : 0;
     dx = 0;
     dy = 0;
-    if ((SzFile_InqRequestEx() == 0) && (d->dirty != 0)) {
 #ifndef DOTR_DREAMCAST_DECK_EDIT
+    if ((SzFile_InqRequestEx() == 0) && (d->dirty != 0)) {
         SzText_LoadMerge(player + 5, 1);
-#endif
         d->dirty = 0U;
     }
+#endif
     {
         DuelState *p = &duelState.s;
         if (p->hold != 0) {
@@ -379,6 +393,9 @@ void SzDuel_ActBuildDeck(void) {
         oldRow = d->trunkRow;
         if (SzPad_Check(0, 0, 0x200) != 0) {
             usable = SzData_GetBagCount((s32) player, (s32) card, 3);
+#ifdef DOTR_DREAMCAST
+            usable = can_reincarnate(player, usable);
+#else
             if (SzFile_InqRequestEx() != 0) {
                 usable = 0;
             }
@@ -388,6 +405,7 @@ void SzDuel_ActBuildDeck(void) {
             if ((lSzDuel_IsDeckReady((s32) player, 0) == 0) && (lSzDuel_IsDeckReady((s32) player, 1) == 0) && (lSzDuel_IsDeckReady((s32) player, 2) == 0)) {
                 usable = 0;
             }
+#endif
             if (usable > 0) {
                 d->sel = 0U;
                 d->prevMode = (u8) d->mode;
@@ -445,8 +463,8 @@ void SzDuel_ActBuildDeck(void) {
                                 lSzDuel_ReqGhostCard(card, (s32) d->trunkRow, 1, 0, 0);
 #ifndef DOTR_DREAMCAST_DECK_EDIT
                                 SzText_Free(2, (s32) player);
-#endif
                                 d->dirty = 1U;
+#endif
                             }
                             SzSound_PlaySE(0, 4);
                         } else {
@@ -613,8 +631,8 @@ void SzDuel_ActBuildDeck(void) {
                 lSzDuel_SortDeck();
 #ifndef DOTR_DREAMCAST_DECK_EDIT
                 SzText_Free(2, (s32) player);
-#endif
                 d->dirty = 1U;
+#endif
                 SzSound_PlaySE(0, 9);
             } else if (SzPad_Check(0, 2, 0xC0) != 0) {
 #ifdef DOTR_DREAMCAST
@@ -647,8 +665,8 @@ void SzDuel_ActBuildDeck(void) {
                         lSzDuel_ReqGhostCard(card2, (s32) d->deckRow, 0, 1, 0);
 #ifndef DOTR_DREAMCAST_DECK_EDIT
                         SzText_Free(2, (s32) player);
-#endif
                         d->dirty = 1U;
+#endif
                         SzSound_PlaySE(0, 4);
                     } else {
                         SzSound_PlaySE(0, 6);

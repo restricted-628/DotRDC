@@ -21,6 +21,11 @@ __attribute__((noinline)) int viewer_transition_result(void) { return failures!=
 int dotr_native_display_active(void) { return native; }
 int dotr_native_title_release_legacy(void) { ++titles; return 0; }
 int dotr_campaign_opening_mode_selected(void) { return selected; }
+#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
+/* No map owner during the initial opening or the Practice return. */
+int dotr_map_route_active(void) { CHECK(!active && selected); return 0; }
+int dotr_campaign_map_poll(void) { CHECK(!busy && !polls); return 0; }
+#endif
 void dotr_text_prepare_native_opening(void) { ++openings; }
 s32 TkMc_Check_Main(s32 start) { CHECK(start==1); ++jobs; return 0; }
 void SzDuel_InitBuildDeck(s32 side) { CHECK(!side); ++decks; }
@@ -84,6 +89,16 @@ int main(void) {
     enter(10,36,none);
     pending=1;
     enter(11,10,none);
+#ifdef DOTR_NATIVE_TEXTURES
+    CHECK(music==24 && modules==5 && !retries);
+    g[0x22c]=3<<4;
+    busy=1;
+    SzGame_ModeAct();
+    CHECK(!polls && !retries);
+    busy=pending=0;
+    SzGame_ModeAct();
+    CHECK(polls==1 && !retries && (g[0x22c]>>4)==2);
+#else
     CHECK(music==24 && modules==5 && retries==1);
     g[0x22c]=3<<4;
     busy=1;
@@ -95,6 +110,7 @@ int main(void) {
     pending=0;
     SzGame_ModeAct();
     CHECK(polls==1 && retries==3 && (g[0x22c]>>4)==2);
+#endif
     enter(6,11,none);
     CHECK(jobs==1 && titles==1 && openings==1 && decks==1 && campaigns==1);
     /* A real Practice Pop resumes mode 11 with menu 1, not a new game. */
@@ -106,6 +122,11 @@ int main(void) {
     SzGame_SetMenuNum(11,1);
     SzGame_SetMode(11,-1);
     CHECK(!active && resumed==1 && !practiceDuelEnd && music==25 && modules==10);
+#ifdef DOTR_NATIVE_TEXTURES
+    CHECK(openings==2 && !retries && campaigns==2);
+    enter(11,6,none);
+    CHECK(openings==3 && !retries && campaigns==3);
+#else
     CHECK(openings==2 && retries==4 && campaigns==2);
     enter(11,6,campaign);
     selected=0;
@@ -130,5 +151,6 @@ int main(void) {
             CHECK(music==(entry==60 || entry==10?25:24));
         }
     }
+#endif
     return viewer_transition_result();
 }

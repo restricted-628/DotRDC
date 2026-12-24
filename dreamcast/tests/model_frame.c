@@ -111,6 +111,10 @@ static void controls(void) {
     Obj_0031ABB0 *actor = modelSlots[21];
     actor->lv[0] = 1;
     actor->lv[1] = -1;
+    actor->pad040[0xEF] = 0;
+    CHECK(dotr_szmodel_actor_clips(21, false) == DOTR_ACTOR_SKIP_SAMPLE);
+    CHECK(dotr_szmodel_actor_clips(21, true) == 2);
+    actor->pad040[0xEF] = 1;
     CHECK(dotr_szmodel_actor_clips(21, false) == 2);
     actor->lv[1] = 0;
     CHECK(dotr_szmodel_actor_clips(21, false) == 3);

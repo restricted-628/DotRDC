@@ -2,6 +2,14 @@
 
 #include "common.h"
 
+#ifdef DOTR_NATIVE_TEXTURES
+/* Native scenes own all disc textures. Only the eight borrowed category-5
+ * battle/summon entries (IDs 0..7) still use this request interface. */
+#define SZTEXT_SLOT_COUNT 8
+#else
+#define SZTEXT_SLOT_COUNT 0x400
+#endif
+
 #ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_opening_mode.h"
 #include "dreamcast/gallery_legacy.h"
@@ -14,13 +22,16 @@
 #include <errno.h>
 #undef __errno
 
+#ifndef DOTR_NATIVE_TEXTURES
 static void tag_gallery_parent(s32 id);
+#endif
 
 /* All three retail labels refer to one array of 12-byte records.
  * Keep the port's asynchronous state outside those records: cached and
  * uncached Dreamcast pointers both legitimately have bit 31 set. */
-static _Alignas(16) u8 item_storage[1024 * 12];
-static u8 item_pending[1024];
+static _Alignas(16) u8 item_storage[SZTEXT_SLOT_COUNT * 12];
+#ifndef DOTR_NATIVE_TEXTURES
+static u8 item_pending[SZTEXT_SLOT_COUNT];
 /* A child can outlive the category-zero registry slot. Keep the allocation
  * identity independent of that slot; zero refs makes the backing reusable. */
 static struct {
@@ -31,16 +42,21 @@ static struct {
 } pack_backing[1024];
 static u16 item_pack[1024]; /* backing index + 1, zero for ordinary items */
 #define MERGE_DEST(ee) 0 /* file queue allocates native storage */
+#endif
 static s16 palette_state[3];
 #define clutState palette_state[0]
 #define D_00322992 ((u16 *)palette_state)[1]
 #define D_00322994 palette_state[2]
 #define ITEM_VIEW(T) ((T *)(void *)item_storage)
 #define DECLARE_ITEM_VIEW(T) _Static_assert(sizeof(T)==12,"texture slot stride"); T *const textureItems_3=ITEM_VIEW(T)
+#ifdef DOTR_NATIVE_TEXTURES
+#define ITEM_READY(entry, word) 1 /* registered by value, no file callbacks */
+#else
 static u8 *pending_for(const void *entry) {
     return item_pending+((const u8 *)entry-item_storage)/12;
 }
 #define ITEM_READY(entry, word) (!*pending_for(entry))
+#endif
 #else
 #define MERGE_DEST(ee) (ee)
 #define DECLARE_ITEM_VIEW(T) extern T textureItems_3[]
@@ -68,10 +84,12 @@ void SzText_Init(void) {
 
 #ifdef DOTR_DREAMCAST
     _Static_assert(sizeof(*record)==12,"texture slot stride");
-    for (i=0;i<1024;i++) if (item_pending[i]) return;
+#ifndef DOTR_NATIVE_TEXTURES
+    for (i=0;i<SZTEXT_SLOT_COUNT;i++) if (item_pending[i]) return;
+    __builtin_memset(item_pending,0,sizeof(item_pending));
+#endif
     SzText_Free(-1,-1);
     record=ITEM_VIEW(Record_002007D0);
-    __builtin_memset(item_pending,0,sizeof(item_pending));
 #else
     record = (Record_002007D0 *)textureItems;
 #endif
@@ -86,7 +104,7 @@ void SzText_Init(void) {
         record->index = record->valueA = -1;
         record++;
         i++;
-    } while (i < 0x400);
+    } while (i < SZTEXT_SLOT_COUNT);
 }
 
 typedef struct Entry_002008A0 {
@@ -123,7 +141,7 @@ void *SzText_GetItem(s32 category, s32 id) {
         }
         i++;
         entry++;
-    } while (i < 1024);
+    } while (i < SZTEXT_SLOT_COUNT);
     return NULL;
 }
 
@@ -146,7 +164,7 @@ static inline Entry_002008A0 *find_00200930(s32 arg0, s32 arg1) {
         }
         i++;
         entry++;
-    } while (i < 1024);
+    } while (i < SZTEXT_SLOT_COUNT);
     return NULL;
 }
 
@@ -200,7 +218,7 @@ static inline Slot_002009E0 *find_002009E0(s32 cat, s32 type) {
     if (type < 0) {
         return NULL;
     }
-    for (i = 0; i < 0x400; i++, p++) {
+    for (i = 0; i < SZTEXT_SLOT_COUNT; i++, p++) {
         if (p->ptr != NULL && p->cat == cat && p->type == type) {
             return p;
         }
@@ -221,6 +239,7 @@ static void prepare_gallery_context(int legacy) {
     for(s32 i = 32; i < 84; ++i)
         SzModel_Preset(i, -1, 999);
 
+#ifndef DOTR_NATIVE_TEXTURES
     SzText_Free(0, 1);
     SzText_Free(0, 5);
     SzText_Free(0, 6);
@@ -228,6 +247,7 @@ static void prepare_gallery_context(int legacy) {
         SzText_Free(1, -1);
     SzText_Free(7, -1);
     SzText_Free(8, -1);
+#endif
 }
 
 /* Set 14 resets the incoming model slots before TkCamp_Init books the
@@ -241,6 +261,7 @@ void dotr_text_prepare_native_opening(void) {
         SzModel_Preset(i, -1, 999);
 }
 
+#ifndef DOTR_NATIVE_TEXTURES
 static void clear_starter_textures(void) {
     SzText_Free(0, 0);
     SzText_Free(0, 1);
@@ -254,7 +275,9 @@ static void clear_title_textures(void) {
     SzText_Free(9, -1);
 }
 #endif
+#endif
 
+#ifndef DOTR_NATIVE_TEXTURES
 /* Loads the merged texture set `set` for game mode `mode` (card pictures of both decks, portraits, windows),
    unless already loaded. */
 s32 SzText_LoadMerge(s32 set, s32 mode) {
@@ -1019,6 +1042,7 @@ void lSzText_LoadFileCB(void *request, s32 ok) {
     }
 #endif
 }
+#endif /* legacy merged texture loads */
 
 typedef struct {
     s32 data;
@@ -1053,7 +1077,7 @@ static inline void *alloc_00202810(void) {
         }
         i++;
         entry++;
-    } while (i < 0x400);
+    } while (i < SZTEXT_SLOT_COUNT);
     return NULL;
 }
 
@@ -1072,7 +1096,7 @@ s32 SzText_AddFile(s32 category, s32 id, char *name, s32 data) {
      * the same key would become visible or be freed out of order. */
     if (!data || id>32767) return 0;
     entry=SzText_GetItem(category,id);
-    if (entry && *pending_for(entry)) return 0;
+    if (entry && !ITEM_READY(entry, entry->data)) return 0;
 #else
     entry = find_00202810(category, id);
 #endif
@@ -1113,6 +1137,7 @@ static void release_texture_slot(unsigned index) {
         entry->name = NULL;
     }
 
+#ifndef DOTR_NATIVE_TEXTURES
     unsigned token = item_pack[index];
     if(token) {
         item_pack[index] = 0;
@@ -1132,9 +1157,11 @@ static void release_texture_slot(unsigned index) {
     } else if(entry->flag2) {
         SzMem_Free(entry->data);
     }
+#endif
     entry->data = 0;
 }
 
+#ifndef DOTR_NATIVE_TEXTURES
 int dotr_text_retire_legacy_gallery(void) {
     const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
     for(unsigned i = 0; i < 1024; ++i) {
@@ -1148,10 +1175,12 @@ int dotr_text_retire_legacy_gallery(void) {
     }
     return 0;
 }
+#endif
 
 /* Deck portraits now come from DECKFACE. The old set 4 replaced only the
  * two player views, not the extra portraits used by the custom duel menu. */
 int dotr_text_prepare_native_gallery(void) {
+#ifndef DOTR_NATIVE_TEXTURES
     const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
     for(unsigned i = 0; i < 1024; ++i) {
         if(!item_pending[i]) continue;
@@ -1164,10 +1193,12 @@ int dotr_text_prepare_native_gallery(void) {
         return status;
     SzText_Free(2, 0);
     SzText_Free(2, 1);
+#endif
     prepare_gallery_context(0);
     return 0;
 }
 
+#ifndef DOTR_NATIVE_TEXTURES
 /* Practice replaces both players' portraits. The opening replaces only
  * player 0 and also supersedes the TEXETC range (set 16). Both retire
  * pictures and animation/event packs without deleting any live units. */
@@ -1221,10 +1252,12 @@ int dotr_text_prepare_native_starter(void) {
     clear_starter_textures();
     return 0;
 }
+#endif
 
 int dotr_text_prepare_native_title(void) {
+#ifndef DOTR_NATIVE_TEXTURES
     const Slot_002029B0 *slots = ITEM_VIEW(Slot_002029B0);
-    for(unsigned i = 0; i < 1024; ++i) {
+    for(unsigned i = 0; i < SZTEXT_SLOT_COUNT; ++i) {
         if(!item_pending[i])
             continue;
         const Slot_002029B0 *entry = &slots[i];
@@ -1233,6 +1266,7 @@ int dotr_text_prepare_native_title(void) {
             return -EAGAIN;
     }
     clear_title_textures();
+#endif
     return 0;
 }
 #endif
@@ -1268,7 +1302,7 @@ s32 SzText_Free(s32 category, s32 id) {
         }
         i++;
         entry++;
-    } while (i < 0x400);
+    } while (i < SZTEXT_SLOT_COUNT);
     return result;
 }
 
@@ -1320,7 +1354,7 @@ s32 SzText_DoRequest_Pipe(s32 packet, s32 category, s32 address, s32 *outSize) {
         }
         i++;
         entry++;
-    } while (i < 0x400);
+    } while (i < SZTEXT_SLOT_COUNT);
     if (outSize != NULL) {
         *outSize = address - start;
     }
@@ -1406,7 +1440,7 @@ s32 SzText_SleepRequest(s32 category, s32 id, s32 enabled) {
         }
         i++;
         entry++;
-    } while (i < 0x400);
+    } while (i < SZTEXT_SLOT_COUNT);
     return result;
 }
 
@@ -1447,7 +1481,7 @@ s32 SzText_FreeRequest(s32 category, s32 id) {
         }
         i += 1;
         var_t0++;
-    } while (i < 0x400);
+    } while (i < SZTEXT_SLOT_COUNT);
     return var_v0;
 }
 
@@ -1455,6 +1489,18 @@ s32 SzText_FreeRequest(s32 category, s32 id) {
 /* The native presenter owns its sampled textures. This updates only the
  * game's request bits, using the effect group lifetimes from Main_Draw. */
 void dotr_text_finish_effect_requests(void) {
+#ifdef DOTR_NATIVE_TEXTURES
+    /* Only borrowed category 5 survives. Avoid walking the effect manager
+     * at all on frames without an active texture request. */
+    Entry_00202D60 *items=ITEM_VIEW(Entry_00202D60);
+    for(unsigned i=0;i<SZTEXT_SLOT_COUNT;i++) {
+        if(items[i].data && items[i].active) {
+            if(!SzEffect_IsUse2(0,-1) && !SzEffect_IsUse2(1,-1))
+                SzText_FreeRequest(5,-1);
+            return;
+        }
+    }
+#else
     unsigned groups=0;
     for(unsigned i=0;i<3;i++)
         if(SzEffect_IsUse2(i,-1)) groups |= 1u<<i;
@@ -1464,11 +1510,12 @@ void dotr_text_finish_effect_requests(void) {
     if(!(groups&6)) drop |= 1u<<6;
     if(!drop) return;
     Entry_00202D60 *items=ITEM_VIEW(Entry_00202D60);
-    for(unsigned i=0;i<1024;i++) {
+    for(unsigned i=0;i<SZTEXT_SLOT_COUNT;i++) {
         unsigned category=(unsigned)items[i].category;
         if(items[i].data && items[i].active && category<9 && (drop&(1u<<category)))
             items[i].active=0;
     }
+#endif
 }
 #endif
 

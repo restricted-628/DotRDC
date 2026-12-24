@@ -46,7 +46,30 @@ class Iso:
             else: return None
         return entry
 
-def emit(elf, out, disc=None):
+# Replaced by the retained scene owners, not by identically named AFS files.
+TEXTURE_MERGES = frozenset(f"DATA/{stem}.MRG" for stem in (
+    "PICTURE", "PICMINI", "PICPACK", "TEXSYS", "TEXEFF", "TEXANM", "TEXEVE", "TEXETC"))
+
+
+def scene_assets(report, seed):
+    """Resolve scene digests before adding the new same-link overlay set and boot."""
+    from storage.tools.verify_disc_layout import read_manifest
+    scene = report["native_scene"]
+    selected = dict(scene["disc_asset_sha256"])
+    native = scene.get("native_textures")
+    if native and any(name.upper() in TEXTURE_MERGES for name in selected):
+        raise ValueError("native scene still selects a legacy texture merge")
+    for path, (_, digest) in read_manifest(seed).items():
+        name = path[4:]
+        if not name.startswith(("DATA/", "MODEL/", "SOUND/")) or name.endswith("MODULE.AFS"):
+            continue
+        if native and name.upper() in TEXTURE_MERGES:
+            continue
+        selected.setdefault(name, digest)
+    return selected
+
+
+def emit(elf, out, disc=None, *, native_textures=False):
     span = image_reader(Path(elf).read_bytes())
     if disc and hashlib.sha1(disc.read(*disc.find("SLUS_205.15"))).hexdigest() != hashlib.sha1(Path(elf).read_bytes()).hexdigest():
         raise ValueError("disc does not contain the selected US executable")
@@ -58,7 +81,10 @@ def emit(elf, out, disc=None):
         if first <= end or count != last-first+1 or not path.startswith("\\") or not path.endswith(";1"):
             raise ValueError(f"invalid original ISO extent at row {i}")
         end = last
-        if disc:
+        if native_textures and path[1:-2].replace("\\", "/").upper() in TEXTURE_MERGES:
+            # Preserve file-number ordinals without allowing LBA or name lookup.
+            first,count,path = 0,0,""
+        elif disc:
             e = disc.find(path)
             if e: first,count = e[0], (e[1]+2047)//2048
             else: first,count,path = 0,0,""
@@ -78,3 +104,13 @@ def emit(elf, out, disc=None):
     Path(out).write_text('#include "dreamcast/file_disc.h"\n'+strings+
                          'const struct dotr_disc_file dotr_disc_files[97] = {\n'
                          + "\n".join(rows)+"\n};\n")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Select scene assets, excluding boot and overlay packages")
+    parser.add_argument("report", type=Path)
+    parser.add_argument("seed", type=Path, help="previous /cd input manifest")
+    args = parser.parse_args()
+    print(json.dumps(scene_assets(json.loads(args.report.read_bytes()),
+                                  json.loads(args.seed.read_bytes())), indent=2, sort_keys=True))

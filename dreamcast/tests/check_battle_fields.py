@@ -73,9 +73,14 @@ def geometry(data, boundaries=()):
 
 
 def compare_models(original, packed, folder):
-    pending = {p.name for p in folder.iterdir()}
-    saved = removed = changed = 0
+    pending = {p.name for p in folder.iterdir()} if folder else set()
+    saved = removed = changed = caches = 0
     for a,b in zip(archive_members(original), archive_members(packed), strict=True):
+        if a[:4] == b"PCC1":
+            assert struct.unpack_from("<4sHHIH", b) == (b"CACH", 0, 128, len(b), 1)
+            assert a[128:] == b[128:]
+            caches += 1
+            continue
         if a == b:
             continue
         pending.remove(sha256(a).hexdigest())
@@ -85,7 +90,11 @@ def compare_models(original, packed, folder):
         saved += len(a)-len(b)
         removed += before[2]-after[2]
         changed += 1
-    assert not pending and removed and packed.stat().st_size < original.stat().st_size
+    assert caches == 15 and not pending
+    if folder:
+        assert removed and packed.stat().st_size < original.stat().st_size
+    else:
+        assert not changed and packed.stat().st_size == original.stat().st_size
     print(f"{changed} polygons changed; saved {saved} bytes and {removed} strips", flush=True)
 
 
@@ -125,11 +134,11 @@ def run(sdk, headers, disc, archive, cc, map_only=False, original=False):
     options = [] if original else ["--strip-converter", sdk/"utils/pvr-model-convert/pvr-model-convert"]
     subprocess.run([sys.executable, "-B", "dreamcast/graphics/tools/prepare_battle_fields.py",
                     disc, archive, out/"battle_fields.inc", "--campaign-map", *options], cwd=ROOT, check=True)
-    _, stats = generate(ROOT, out, {"DATA/MODEL.AFS": archive}, arena_strips=not original)
+    _, stats = generate(ROOT, out, {"DATA/MODEL.AFS": archive},
+                        arena_strips=not original, field_sdk=sdk)
     check_stone_shades(out, archive)
-    if not original:
-        compare_models(archive, out/"files/DATA/MODEL.AFS", out/"arena-strips")
-        archive = out/"files/DATA/MODEL.AFS"
+    compare_models(archive, out/"files/DATA/MODEL.AFS", None if original else out/"arena-strips")
+    archive = out/"files/DATA/MODEL.AFS"
     print(stats, flush=True)
     with disc.open("rb") as f:
         iso = Iso(f)

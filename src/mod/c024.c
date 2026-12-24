@@ -736,13 +736,12 @@ static void func_01E00CD0_c024(Scene_c024_01E00CD0 *g, Obj_c024_01E00CD0 *o, Pkt
             func_00106B50(&g->quad[2], pos);
             func_00106B50(&g->quad[3], pos);
 #ifdef DOTR_C024_NATIVE
-            if (dotr_mesh_project(g->quad, g->m, p, &g->depth) != 0) {
-                dotr_c_scene_emit(p, func_001A23B0(g->depth));
+            dotr_c_scene_draw(g->quad, g->m, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(g->quad, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
                 func_002075F0(p, g->ot, func_001A23B0(g->depth));
-#endif
             }
+#endif
         }
     }
 }
@@ -877,13 +876,12 @@ static void func_01E01220_c024(Scene_c024_01E01220 *g, Anim_c024_01E01220 *an, P
         q[3].y = 12.0f;
     }
 #ifdef DOTR_C024_NATIVE
-    if (dotr_mesh_project(q, g->m, p, &g->depth) != 0) {
-        dotr_c_scene_emit(p, (u32)g->depth);
+    dotr_c_scene_draw(q, g->m, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
         func_002075F0(p, g->ot, (u32)g->depth);
-#endif
     }
+#endif
 }
 
 /* shape c024:01E015D0 (C024PAINT_RAIN4), 445 insns, 1 copy: mode 0 sets the drawing state (a 0x9C
@@ -1083,13 +1081,12 @@ static void func_01E015D0_c024(Scene_c024_01E015D0 *g, s32 unused, Pkt_c024_01E0
                         func_00106B50(&v[2], &pos);
                         func_00106B50(&v[3], &pos);
 #ifdef DOTR_C024_NATIVE
-                        if (dotr_mesh_project(v, 0, p, &g->depth) != 0) {
-                            dotr_c_scene_emit(p, func_001A23B0(g->depth));
+                        dotr_c_scene_draw(v, 0, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
                         if (func_00205630(v, (void *)SCRATCHPAD_ADDR, 0, p, &g->depth) != 0) {
                             func_002075F0(p, g->ot, func_001A23B0(g->depth));
-#endif
                         }
+#endif
                     }
                     if (g->t == 34) {
                         o->vx = g->pt[i][j].x / 15.0f;
@@ -1324,11 +1321,10 @@ static void func_01E02020_c024(Ctx_c024_01E02020 *g, Fx_c024_01E02020 *o, Pkt_c0
     q[3].x += o->r * dotr_table_angle16(g->sin, o->ang + 15, 1);
     q[3].z += o->r * dotr_table_angle16(g->sin, o->ang + 15, 0);
 #ifdef DOTR_C024_NATIVE
-    if (dotr_mesh_project(q, g->m, p, &g->depth) != 0) {
-        dotr_c_scene_emit(p, (u32)g->depth);
+    dotr_c_scene_draw(q, g->m, p, &g->depth, DOTR_ORDER_DEPTH);
 #else
     if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
         func_002075F0(p, g->ot, (u32)g->depth);
-#endif
     }
+#endif
 }

@@ -43,27 +43,25 @@ int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capac
     *count = capacity;
     return 0;
 }
-int dotr_gallery_acquire(dotr_gallery_cache_t *g, unsigned row, dotr_gallery_row_t *out) { return -EINVAL; }
-int dotr_gallery_release(dotr_gallery_cache_t *g, uint32_t ticket) { return -EINVAL; }
 int dotr_duel_leader_append(const dotr_duel_leader_material_t *m, const dotr_duel_leader_layer_t *l,
                             const dotr_model_view_t *v, void *p, size_t cap, size_t *used) { return -EINVAL; }
 int dotr_duel_card_bind_effect(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *s,
                                bool large, enum dotr_duel_card_draw_mode mode) { return -EINVAL; }
-int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *m, const dotr_duel_hand_draw_t *draw,
-                               const uint16_t rows[DOTR_HAND_CARD_COUNT], uint32_t gen,
+int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *m, const dotr_duel_card_draw_t *cards,
+                               unsigned count, uint32_t gen,
                                void *p, size_t cap, size_t used) {
     ++begins;
-    for(unsigned i = 0; i < draw->count; ++i, ++ordinal) {
-        CHECK(rows[i] == ordinal && draw->cards[i].material.picture == ordinal);
-        CHECK(draw->cards[i].mode == (ordinal < 2 ? DOTR_CARD_EFFECT_DRAW :
+    for(unsigned i = 0; i < count; ++i, ++ordinal) {
+        CHECK(cards[i].material.picture == ordinal);
+        CHECK(cards[i].mode == (ordinal < 2 ? DOTR_CARD_EFFECT_DRAW :
               ordinal < 34 ? DOTR_CARD_BOARD_DRAW : DOTR_CARD_HAND_FOREGROUND));
-        CHECK(draw->cards[i].material.large == (ordinal==35));
+        CHECK(cards[i].material.large == (ordinal==35));
     }
     return 0;
 }
 int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *m, uint32_t medium,
                               const dotr_duel_card_skin_view_t backs[2],
-                              dotr_duel_hand_frame_t *out, size_t *written) {
+                              dotr_duel_hand_frame_t *out, size_t *written, dotr_field_packet_buffer_t *pt) {
     if(++polls == 1) return -EAGAIN;
     *written += 32;
     return 0;

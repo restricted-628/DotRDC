@@ -279,6 +279,11 @@ void Main_Term(void) {
 
 #ifdef DOTR_DREAMCAST
 static bool loading_draw_pending;
+static bool title_draw_pending;
+static dotr_title_state_t held_title;
+static void record_title(const dotr_title_state_t *title);
+static int pending_world_mode = -1;
+static void record_world(int mode);
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
 static bool campaign_draw_pending;
 #endif
@@ -291,6 +296,7 @@ void Main_Loop(void) {
         if (SzGame_GetMode(1) == 1
 #ifdef DOTR_DREAMCAST
             && !loading_draw_pending
+            && pending_world_mode < 0
 #endif
         ) {
             lMain_LoadModel();
@@ -301,6 +307,20 @@ void Main_Loop(void) {
 
 /* One game frame: pads, the current game mode, drawing, and waiting for the frame's vertical blanks. */
 void Main_LoopProc(void) {
+#ifdef DOTR_DREAMCAST
+    if (title_draw_pending) {
+        SzSound_VSync();
+        SzFile_DoRequest();
+        record_title(&held_title);
+        goto after_draw;
+    }
+    /* The draw already owns the camera, requests and effect scope. Resume
+     * only preparation: no second pad, gameplay, fade or animation tick. */
+    if (pending_world_mode >= 0) {
+        record_world(pending_world_mode);
+        goto after_draw;
+    }
+#endif
     SzPad_Status();
     SzSound_VSync();
     SzFile_DoRequest();
@@ -350,6 +370,9 @@ void Main_LoopProc(void) {
     SzDuel_DoUnitRequest();
     Main_Draw();
 #ifdef DOTR_DREAMCAST
+after_draw:
+    if (title_draw_pending || pending_world_mode >= 0)
+        return;
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     dotr_bgm_refill_due(g_SDValue);
 #endif
@@ -423,9 +446,15 @@ void lMain_LoadModel(void) {
         }
 #endif
         if (type == 4 || type == 5) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+            const Unit *unit = (const Unit *)SzDuel_GetUnit(-1, i);
+            if (!unit || (type == 4 && !dotr_szmodel_board_wanted(i, unit)))
+                continue;
+#else
             if (SzDuel_GetUnit(-1, i) == 0) {
                 continue;
             }
+#endif
         }
         SzModel_Load(i, -1, -1, 1);
     }
@@ -447,6 +476,41 @@ typedef union {
 } Color_00100850;
 
 /* Draws a frame: the 3D scene, the overlays, soft focus, then swaps the buffers. */
+#ifdef DOTR_DREAMCAST
+/* Keep the authored title tick and its effect scope while the regular
+ * file pump completes the rose state. Never spin inside presentation. */
+static void record_title(const dotr_title_state_t *title) {
+    int status = dotr_native_title_record(title);
+    if (status < 0) dotr_native_unsupported("title layers");
+    if (status > 0) {
+        if (!title_draw_pending) held_title = *title;
+        title_draw_pending = true;
+        dotr_native_loading_idle_wait();
+        return;
+    }
+    title_draw_pending = false;
+    dotr_mode_fade_sync(dotr_game_refresh_count());
+    SzFade_DispAll();
+#ifdef DOTR_DCO_SHARED_WINDOW
+    dotr_shared_effect_draw_scope(0);
+#endif
+}
+
+static void record_world(int mode) {
+    int status = dotr_native_world_record(mode);
+    if (status < 0)
+        dotr_native_unsupported("native world frame");
+    pending_world_mode = status ? mode : -1;
+    if (status)
+        return;
+    dotr_mode_fade_sync(dotr_game_refresh_count());
+    SzFade_DispAll();
+#ifdef DOTR_DCO_SHARED_WINDOW
+    dotr_shared_effect_draw_scope(0);
+#endif
+}
+#endif
+
 void Main_Draw(void) {
 #ifdef DOTR_DREAMCAST
 #ifdef DOTR_DCO_SHARED_WINDOW
@@ -510,15 +574,18 @@ void Main_Draw(void) {
             dotr_native_unsupported("VMU menu bank");
 #endif
     } else if (world_mode) {
-        if (view_status <= 0 || dotr_native_world_record(mode) < 0)
+        if (view_status <= 0)
             dotr_native_unsupported("native world frame");
+        record_world(mode);
+        return;
     } else if(title_mode && active && !popups.count) {
-        if(dotr_native_title_record(&title)<0) dotr_native_unsupported("title layers");
+        record_title(&title);
+        return;
     } else if(dotr_native_boot_record(&popups, SzGame_GetFrameCount())<0) {
         dotr_native_unsupported("boot dialog layers");
     }
     /* The incoming reveal runs after the pending mode has committed. */
-    if(!loading_mode && !vmu_mode && (title_mode || world_mode))
+    if(!loading_mode && !vmu_mode && title_mode)
         dotr_mode_fade_sync(dotr_game_refresh_count());
     SzFade_DispAll();
     if (loading_mode && loading.draw_atlas) dotr_game_loading_advance();

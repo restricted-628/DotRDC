@@ -1,4 +1,5 @@
 #include "practice_actor_frame.h"
+#include "board_lod.h"
 #include "effect_packet_move.h"
 #include "practice_actor_atlas.h"
 #include "battle_room.h"
@@ -173,6 +174,14 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         return -EALREADY;
     frame->visited |= 1u << i;
 
+    dotr_duel_unit_filter_t filter;
+    if(!dotr_szmodel_capture_unit_filter(slot, &filter))
+        return -ENODATA;
+    /* A hidden board model has the same zero-alpha gate in SzModel. Keep
+     * its booking for immediate reveals, but don't pin it to this frame. */
+    if(!frame->battle && !frame->map_leader && !capture->private_fog && !filter.composite_rgba[3])
+        return 0;
+
     const dotr_practice_actor_view_t *assets;
     dotr_practice_actor_slot_t *owner = frame->owner[i];
     uint32_t lease;
@@ -202,11 +211,6 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     if(!draw)
         return -ENODATA;
 
-
-    dotr_duel_unit_filter_t filter;
-    if(!dotr_szmodel_capture_unit_filter(slot, &filter))
-        return -ENODATA;
-
     dotr_practice_model_state_t model;
     result = dotr_practice_model_capture(&model, draw, capture->view, capture->work);
     if(result < 0 || model.lighting.suppress_base_draw)
@@ -215,8 +219,13 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
     /* Only the main actor draw owns effect anchors, not the sea reflection,
      * ground shadow, map leader or a private portrait. */
-    if(!frame->map_leader && !capture->private_fog)
+    if(!frame->map_leader && !capture->private_fog) {
         model.publish_coordinates = dotr_szmodel_actor_coordinates;
+        if(!frame->battle && position && assets->idle_reach && model.idle_clip) {
+            model.idle_reach = assets->idle_reach;
+            model.coordinate_nodes = dotr_szmodel_actor_coordinate_nodes;
+        }
+    }
 #endif
     uint8_t views[2] = {0};
     const dotr_actor_texture_plan_t *texture = assets->plan->animation;
@@ -291,6 +300,17 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
             filter.composite_rgba[3] = 128;
         }
     }
+    /* Pick topology after the animation clock chooses materials. Never
+     * mutate a shared draw or substitute the board tier on another pass. */
+    dotr_practice_model_draw_t distant;
+    bool reduced = draw->board_lod && dotr_board_distant(slot,
+        frame->battle || frame->map_leader || capture->private_fog,
+        capture->view->world_to_view, model.placement.position, position);
+    if(reduced) {
+        distant = *model.model;
+        distant.mesh.actor = draw->board_lod;
+        model.model = &distant;
+    }
     dotr_field_packet_buffer_t *target = &capture->opaque;
     dotr_field_packet_buffer_t *cutout = &capture->cutout;
     if(draw->blend_packets || draw->has_cutout) {
@@ -343,7 +363,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         };
         return dotr_retained_field_emit_actor(&model.model->mesh, capture->work->project.vertices,
             capture->work->project.accepted, model.model->materials, 16.0f, &mixed, target,
-            cutout, translucent, ordered, &full);
+            cutout, translucent, ordered, reduced ? NULL : &full);
     }
     if(filtered(&filter)) {
         if(frame->count == DOTR_PRACTICE_ACTOR_TINTS)
@@ -384,7 +404,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         if(result <= 0)
             return result;
         return dotr_actor_atlas_emit(texture->atlas, views, &assets->plan->surface[texture->surface],
-            &draw->mesh, capture->work->project.vertices, capture->work->project.accepted,
+            &model.model->mesh, capture->work->project.vertices, capture->work->project.accepted,
             draw->materials, 16.0f, target);
     }
     return dotr_practice_opaque_append_split(&model, capture->view, position, rotation,

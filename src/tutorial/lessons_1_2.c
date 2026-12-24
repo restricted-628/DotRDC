@@ -1,6 +1,7 @@
 /* The tutorial's scripted opponent: lessons 1 and 2. */
 
 #include "common.h"
+#include "model_wait.h"
 
 s32 func_00172510(s32);                     /* extern */
 s32 func_0027F630(void *, s32, s32, s32, s32); /* extern */
@@ -379,7 +380,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x39:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -479,7 +480,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x43:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -521,7 +522,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x4A:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -565,7 +566,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x51:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -609,7 +610,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x58:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -653,7 +654,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x5F:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(1) != 0) && (SzEffect_IsModelStandby2(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -693,7 +694,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x66:                                      /* switch 1 */
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -728,7 +729,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         goto block_296;
     case 0x6D:                                      /* switch 1 */
         SzDuel_SetPlayerCur(0, 3, 5);
-        if (SzEffect_IsModelStandby2(2) != 0) {
+        if (tutorial_model_ready(2) != 0) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -829,7 +830,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         goto block_296;
     case 0x87:                                      /* switch 1 */
         SzDuel_SetPlayerCur(0, 2, 2);
-        if (SzEffect_IsModelStandby2(0x101) != 0) {
+        if (tutorial_model_ready(0x101) != 0) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -934,7 +935,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
         goto block_296;
     case 0x95:                                      /* switch 1 */
-        if ((SzEffect_IsModelStandby2(0x101) != 0) && (SzEffect_IsModelStandby2(0x102) != 0) && (SzEffect_IsModelStandby2(0x103) != 0) && (SzEffect_IsModelStandby2(1) != 0)) {
+        if ((tutorial_model_ready(0x101) != 0) && (tutorial_model_ready(0x102) != 0) && (tutorial_model_ready(0x103) != 0) && (tutorial_model_ready(1) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -1096,7 +1097,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         break;
     case 0x4:
         SzDuel_SetPlayerCur(0, 3, 1);
-        if (SzEffect_IsModelStandby2(1) != 0) {
+        if (tutorial_model_ready(1) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -1182,7 +1183,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         break;
     case 0xE:
         SzDuel_SetPlayerCur(0, 3, 4);
-        if (SzEffect_IsModelStandby2(1) != 0 && SzEffect_IsModelStandby2(0x101) != 0) {
+        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -1276,7 +1277,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         }
         break;
     case 0x22:
-        if (SzEffect_IsModelStandby2(0x101) != 0 && SzEffect_IsModelStandby2(0x102) != 0 && SzEffect_IsModelStandby2(0x103) != 0 && SzEffect_IsModelStandby2(0x104) != 0 && SzEffect_IsModelStandby2(0x105) != 0) {
+        if (tutorial_model_ready(0x101) != 0 && tutorial_model_ready(0x102) != 0 && tutorial_model_ready(0x103) != 0 && tutorial_model_ready(0x104) != 0 && tutorial_model_ready(0x105) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -1466,7 +1467,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         }
         break;
     case 0x37:
-        if (SzEffect_IsModelStandby2(1) != 0 && SzEffect_IsModelStandby2(2) != 0 && SzEffect_IsModelStandby2(3) != 0 && SzEffect_IsModelStandby2(4) != 0) {
+        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(2) != 0 && tutorial_model_ready(3) != 0 && tutorial_model_ready(4) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;

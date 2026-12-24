@@ -10,6 +10,7 @@ extern const struct dotr_disc_file dotr_disc_files[97];
 int dotr_game_start_environment(void);
 int dotr_file_can_wait(void);
 int dotr_file_can_block(void);
+int dotr_file_exact_idle(void);
 /* Retire the admitted game read and park queued requests during FMV. */
 int dotr_file_movie_enter(void);
 void dotr_file_movie_leave(void);
@@ -69,9 +70,9 @@ void *dotr_file_queue_camera(const char *path,int offset,int bytes,
                              dotr_file_owned_complete_t cb,int arg);
 #endif
 /* Loose camera files share the game queue and the same four-digit name.
- * A successful blocking read transfers the allocation, never the queue slot. */
+ * Completion transfers only a successful allocation, never the queue slot. */
 void *dotr_file_queue_camera_number(unsigned number,dotr_file_owned_complete_t cb,int arg);
-void *dotr_file_read_camera(unsigned number,unsigned *bytes);
+void *dotr_file_take_camera(void *request,int ok,unsigned *bytes);
 void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
                             dotr_file_owned_complete_t cb);
 int dotr_file_read_exact_owned(const char *path, unsigned bytes, int owner,

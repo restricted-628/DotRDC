@@ -178,6 +178,10 @@ void pvr_poly_cxt_col(pvr_poly_cxt_t *base,pvr_list_t list) {
 }
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *slot,unsigned index,unsigned kind,
     unsigned xax,unsigned physical,uint32_t medium,dotr_model_verify_t hash) {
+    if(index==20 || index==21) {
+        CHECK(slot && slot->board && kind==4 && medium==8 && hash==verify);
+        return 0;
+    }
     CHECK(slot && (index==30 || index==31) && kind==5 && xax==737 && physical==671 && medium==8 && hash==verify);
     return 0;
 }
@@ -190,6 +194,7 @@ const dotr_practice_palette_t *dotr_practice_actor_select_palette(
 }
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *slot,uint32_t medium,
     const pvr_poly_cxt_t *base,const dotr_practice_palette_t *palette) {
+    if(slot->board) { ++prepares; return 0; }
     CHECK(slot && medium==8 && base->depth.comparison==PVR_DEPTHCMP_GEQUAL);
     ++prepares;
     CHECK(palette && !palette->hud && !palette->count && palette->pairs && palette->pair_count);
@@ -224,12 +229,14 @@ int dotr_szmodel_publish_practice_actor(int slot,unsigned xax,const dotr_model_n
     size_t nodes, const float pivot[3], const uint32_t frames[8]) {
     (void)root;
     CHECK(nodes==7 && pivot && pivot[0]==1 && pivot[1]==2 && pivot[2]==3);
+    if(slot==20 || slot==21) return 1;
     CHECK((slot==30 || slot==31) && xax==737 && frames[0]==12);
     if(slot==30) { CHECK(!published); published=1; }
     else { CHECK(!opponent); opponent=1; }
     return 1;
 }
 void dotr_szmodel_retire_practice_actor(int slot) {
+    if(slot==20 || slot==21) return;
     if(slot==30) { CHECK(published); published=0; }
     else { CHECK(slot==31 && opponent); opponent=0; }
 }
@@ -516,6 +523,19 @@ int main(void) {
     CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
     CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
     CHECK(dotr_practice_actor_game_poll(8)==-EAGAIN && !published);
+    CHECK(!dotr_practice_actor_game_close() && !busy);
+    /* A held frame pins only the outgoing generation of slot 20. */
+    CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
+    CHECK(!dotr_practice_actor_game_claim(20,4,156,156));
+    CHECK(!dotr_practice_actor_game_service(8));
+    pinned=dotr_practice_actor_game_draw_slot(20);
+    CHECK(pinned && !dotr_practice_actor_game_release(20));
+    CHECK(!dotr_practice_actor_game_claim(20,4,156,156));
+    CHECK(!dotr_practice_actor_game_claim(21,4,21,21));
+    CHECK(dotr_practice_actor_game_service(8)==-EAGAIN);
+    CHECK(!dotr_practice_actor_game_draw_slot(20) && dotr_practice_actor_game_draw_slot(21));
+    pinned=NULL;
+    CHECK(!dotr_practice_actor_game_service(8) && dotr_practice_actor_game_draw_slot(20));
     CHECK(!dotr_practice_actor_game_close() && !busy);
     rival_checks();
     crop_refusals();

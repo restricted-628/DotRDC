@@ -9,7 +9,7 @@ typedef struct {
     float u, v;
 } dotr_rose_corner_t;
 typedef struct {
-    float xyz[6][3], normal[6][3], material[12];
+    float position[6][4], material[12];
     dotr_rose_corner_t corners[14];
 } dotr_rose_mesh_t;
 typedef struct {
@@ -19,14 +19,13 @@ typedef struct {
 } dotr_rose_pair_t;
 
 typedef struct {
-    float xyz[3], normal[3];
+    float xyzw[4];
 } dotr_rose_point_t;
 
 /* Admit the authenticated geometry lease once. All referenced values are
  * copied before success, so this object can outlive the Storage lease. */
 int dotr_rose_pair_open(dotr_rose_pair_t *pair, const void *geometry, size_t bytes);
-/* Return six independently addressable world points and rotated source normals.
- * Refuse non-uniform model scale until normal transformation is qualified. */
+/* Six world points for the unlit title pass; no normal stream is consumed. */
 int dotr_rose_pose(const dotr_rose_pair_t *pair, unsigned side,
                    const dotr_title_rose_input_t *input, dotr_rose_point_t points[6]);
 /* Prepare the original 640x448 model layer. Colors are computed by its lighting

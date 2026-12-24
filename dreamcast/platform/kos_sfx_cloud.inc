@@ -34,9 +34,9 @@ static void cloud_publish(const struct dotr_sfx_bank *bank,int group) {
 
     for(unsigned i=0;i<2;i++) {
         const struct dotr_sfx_cue *cue=&cues[i];
-        unsigned pitch=dotr_voice_pitch(cue->policy[5],cue->policy[4]&127);
+        unsigned hz=dotr_voice_hz(cue->policy[5],cue->policy[4]&127);
         if(cue->frames!=CLOUD_FRAMES || cue->bytes!=CLOUD_BYTES ||
-           cue->loop_start!=UINT32_MAX || (pitch*48000u+2048u)/4096u!=CLOUD_RATE)
+           cue->loop_start!=UINT32_MAX || hz!=CLOUD_RATE)
             return;
         unsigned level=((unsigned)cue->policy[0]<<7)|255u;
         if(level>16383) level=16383;

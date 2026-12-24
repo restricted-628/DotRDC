@@ -15,7 +15,8 @@ mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/matrix-product-XXXXXX)
 python3 -B -c 'from pathlib import Path; import sys; sys.path.insert(0,"dreamcast"); from resident_names import emit; emit(Path.cwd(),Path(sys.argv[1]))' "$out/dotr_resident_aliases.generated.h"
 set -- -ml -m4-single -Wa,--isa=sh4 -std=gnu17 -O0 -ffreestanding -fno-strict-aliasing \
-    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc
+    -ffunction-sections -fdata-sections -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME \
+    -DDOTR_DC_SHZ_GEOMETRY -DNDEBUG -ffp-contract=off -Iinclude -Isrc
 "$cc" "$@" -include common.h -x c -c src/render/matrix_product.inc -o "$out/matrix.o"
 "$cc" "$@" -isystem "$sh4zam_headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
 "$cc" "$@" -DDOTR_DREAMCAST_MODULE -I"$out" -c dreamcast/tests/matrix_product.c -o "$out/check.o"

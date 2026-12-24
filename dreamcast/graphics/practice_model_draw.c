@@ -327,6 +327,8 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
     const int status = prepare_motion(&state, &input->motion, work);
     if(status < 0)
         return status;
+    state.idle_clip = input->motion.kind == DOTR_MODEL_FLOAT && input->motion.clip[0] == 0 &&
+                      input->motion.frame[0] >= 0.0f;
     const dotr_practice_light_state_t *light = &input->lighting.light;
     if(model->list == PVR_LIST_OP_POLY) {
         memcpy(state.fog.depth, light->depth_range, sizeof(state.fog.depth));
@@ -373,6 +375,8 @@ static bool prepare_bounds(dotr_model_draw_bounds_t *out, float basis[16],
     dotr_model_to_view(basis, view->world_to_view, &placement);
     const dotr_model_bound_inputs_t inputs = {
         .object_to_view = basis, .world_to_view = view->world_to_view,
+        .idle_reach = state->idle_reach, .coordinate_nodes = state->coordinate_nodes,
+        .slot = model->asset->slot,
         .placement = &placement, .volume = &view->volume, .has_alpha = model->list == PVR_LIST_TR_POLY,
         .point = state->point_ready ? &state->point : NULL,
         .previous_world_center = state->lighting.has_previous_center ?
@@ -472,8 +476,8 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     if(status < 0)
         return status;
     if(state->publish_coordinates) {
-        /* Motion bounds always populated a view-space pose, even if the
-         * volume was rejected. A rest pose may contain screen coordinates. */
+        /* Motion bounds populate all requested view-space anchors even
+         * on early rejection. A rest pose may contain screen coordinates. */
         const dotr_model_pose_t *pose = instance.reuse_view_pose ? work->project.pose : NULL;
         float root[4];
         if(!pose) {

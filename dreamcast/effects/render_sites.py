@@ -32,7 +32,17 @@ TRACK = LEGACY | {"_dotr_overlay_projection_work", "_dotr_battle_jitter_emit", "
                   "_dotr_fountain_lines", "_dotr_fountain_sparks", "_dotr_fountain_spot",
                   "_dotr_fountain_drift", "_dotr_fountain_history", "_dotr_fountain_beam",
                   "_dotr_fountain_band", "_dotr_fountain_flash", "_dotr_fountain_trail",
-                  "_dotr_battle_burst", "_dotr_b_mesh_emit", "_dotr_b_mesh_corners",
+                  "_dotr_battle_burst", "_dotr_b_mesh_prepare_corners",
+                  "_dotr_b_mesh_cover", "_dotr_b_mesh_fade",
+                  "_dotr_b_mesh_gradient", "_dotr_b_mesh_feedback", "_dotr_b_previous_frame",
+                  "_dotr_b_mesh_halo", "_dotr_b_mesh_ray", "_dotr_b_mesh_billboard",
+                  "_dotr_b_mesh_square", "_dotr_b_mesh_trail", "_dotr_b_mesh_beam",
+                  "_dotr_b_mesh_sword", "_dotr_b_mesh_outline", "_dotr_b_mesh_laser",
+                  "_dotr_b_mesh_ribbon", "_dotr_b_mesh_cross", "_dotr_b_mesh_bolt", "_dotr_b_mesh_star",
+                  "_dotr_b_mesh_submit", "_dotr_c_scene_submit",
+                  "_dotr_c_scene_outline",
+                  "_dotr_b_mesh_spot", "_dotr_b_mesh_annulus", "_dotr_c_scene_spot", "_dotr_c_scene_annulus",
+                  "_dotr_b_mesh_draw", "_dotr_c_scene_draw", "_dotr_b_mesh_draw_corners",
                   "_dotr_effect_step_cell", "_dotr_effect_step_particle"}
 
 def digest(p):

@@ -2,6 +2,7 @@
 #define DOTR_DUEL_HAND_MEDIA_H
 
 #include "duel_field_card_media.h"
+#include "field_packets.h"
 #include "gallery_queue.h"
 #include "model_range.h"
 
@@ -15,9 +16,12 @@ typedef struct {
     unsigned band;
     dotr_gallery_queue_t *pictures;
     dotr_model_verify_t verify;
-    dotr_duel_hand_draw_t capture;
+    const dotr_duel_card_draw_t *cards;
+    unsigned count;
     dotr_duel_hand_frame_t pending;
-    uint16_t picture_rows[DOTR_HAND_CARD_COUNT];
+    uint16_t dealt[5];
+    uint8_t dealt_count, next_dealt;
+    bool warming_picture;
     uint16_t palette[256], back_palette[256];
     void *packets;
     size_t capacity, written;
@@ -44,17 +48,18 @@ int dotr_duel_hand_media_enable_campaign_backs(dotr_duel_hand_media_t *owner);
  * capture. Existing hand-only callers keep using their small-card cache. */
 int dotr_duel_hand_media_enable_field(dotr_duel_hand_media_t *owner, unsigned surfaces);
 
-/* Populate the small face cache in loading, without emitting a frame. */
+/* Borrow the otherwise idle hand snapshot through loading retries. */
 int dotr_duel_hand_media_warm(dotr_duel_hand_media_t *owner,
+                              dotr_duel_hand_draw_t *scratch,
                               int (*collect)(dotr_duel_hand_draw_t *));
+void dotr_duel_hand_media_hint(dotr_duel_hand_media_t *owner, const uint16_t rows[5], unsigned count);
 
-/* Copy the one authored hand capture and each chosen picture row. The
- * caller selects alternate art only when admitted by the game. The packet
+/* Borrow the immutable draws, including their resolved artwork, until
+ * poll succeeds or discard completes. They live in the pending frame. The packet
  * range stays private and writable until poll publishes it or discard
  * completes. Existing packet bytes before used remain untouched. */
 int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
-                               const dotr_duel_hand_draw_t *capture,
-                               const uint16_t rows[DOTR_HAND_CARD_COUNT],
+                               const dotr_duel_card_draw_t *cards, unsigned count,
                                uint32_t back_generation, void *packets, size_t capacity, size_t used);
 
 /* The normal SzFile pump runs between retries. The optional back views
@@ -65,7 +70,8 @@ int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
  * Any terminal poll result requires discard before the next begin. */
 int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
                               const dotr_duel_card_skin_view_t backs[2],
-                              dotr_duel_hand_frame_t *out, size_t *written);
+                              dotr_duel_hand_frame_t *out, size_t *written,
+                              dotr_field_packet_buffer_t *cutout);
 int dotr_duel_hand_media_release(dotr_duel_hand_media_t *owner,
                                  dotr_duel_hand_frame_t *bank);
 int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner);

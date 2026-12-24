@@ -74,7 +74,8 @@ def run():
     parser.add_argument("--narration-bank", action="store_true",
                         help="use libOVL direct texture reads for the five opening plates")
     parser.add_argument("--compact-monsters", action="store_true",
-                        help="repack actor CPU blocks with LZ4, cook board VQ textures and optimize opaque arena strips")
+                        help="cook actor LZ4, board VQ and arena strips; uses meshoptimizer v1.0 for board LOD "
+                             "when installed (DOTR_MESHOPTIMIZER; see storage/AFS.md)")
     parser.add_argument("--campaign-map-models", action="store_true",
                         help="enter the retained campaign map after departure or on a saved campaign return")
     parser.add_argument("--practice-effect-assets", type=Path,
@@ -86,11 +87,11 @@ def run():
                        help="use direct GD→VRAM for the card atlas (now the default)")
     atlas.add_argument("--compare-staged-card-atlas", action="store_true",
                        help="diagnostic: stage the card atlas in RAM instead of direct GD→VRAM")
-    parser.add_argument("--rose-assets", nargs=2, type=Path, metavar=("MANIFEST", "TROSES_BIN"),
-                        help="compile the checked title rose mesh helper with its exact private inputs")
+    parser.add_argument("--rose-assets", nargs=2, type=Path, metavar=("ROSE_LAYOUT", "TROSES_BIN"),
+                        help="approved rose manifest or title_roses.generated.h, and matching mesh pack")
     parser.add_argument("--title-scene", nargs=4, type=Path,
                         metavar=("TITLE_PVR", "ROSE_RANGES", "LOADING_LAYOUT", "LOADING_PVR"),
-                        help="explicit verified inputs for the native title and loading draw")
+                        help="verified title and loading inputs; loading layout is the approved manifest or loading.generated.h")
     parser.add_argument("--adx-bgm",nargs=3,type=Path,metavar=("ACX_SOURCE","ADX_ARCHIVE","ACX_ARCHIVE"),
                         help="use the native music backend with these explicit SH-4 addon inputs")
     parser.add_argument("--bgm-volumes", type=Path, help="staged BGM directory for native cue admission")
@@ -388,21 +389,22 @@ def run():
                         "-o", str(table_obj)], check=True)
         module_tables = dict(object=table_obj.name, modules=identities)
     entries = None
+    native_textures = bool(native_scene and native_scene["native_textures"])
     if args.effect_elf:
         from effect_entries import generate
         from disc_map import Iso, emit as emit_disc_map
         if args.original_disc:
             with args.original_disc.open("rb") as f:
-                emit_disc_map(args.effect_elf, dest / "disc_map.c", Iso(f))
+                emit_disc_map(args.effect_elf, dest / "disc_map.c", Iso(f), native_textures=native_textures)
         else:
-            emit_disc_map(args.effect_elf, dest / "disc_map.c")
+            emit_disc_map(args.effect_elf, dest / "disc_map.c", native_textures=native_textures)
         subprocess.run([cc, *compile_flags, "-c", str(dest/"disc_map.c"), "-o", str(dest/"disc_map.o")],
                        cwd=ROOT, check=True)
         from screen_data import emit as screen_data
-        screen_data(args.effect_elf, dest / "screen_data.S")
+        screen_data(args.effect_elf, dest / "screen_data.S", native=True)
         subprocess.run([cc, "-ml", "-m4-single", "-c", str(dest/"screen_data.S"), "-o", str(dest/"screen_data.o")], check=True)
         from resident_data import RESIDENT_SOURCES, emit as resident_data
-        resident_data(args.effect_elf, dest / "resident_data.S")
+        resident_data(args.effect_elf, dest / "resident_data.S", native=True)
         subprocess.run([cc, "-ml", "-m4-single", "-c", str(dest/"resident_data.S"), "-o", str(dest/"resident_data.o")], check=True)
         entry_dir = dest / "entries"
         generate(args.effect_elf, entry_dir, [])
@@ -413,6 +415,18 @@ def run():
         obj.parent.mkdir(parents=True, exist_ok=True)
         flags = resident_flags(compile_flags, args.shared_overlay_window)
         flags.extend(renderer_flags(path, release_renderer))
+        if sh4zam_headers and path.as_posix() in (
+                "src/render/rhgeom.c", "src/sdk/dreamcast/vu0_vectors.c", "src/render/dotr_model_pose.c",
+                "src/render/ex3d_clip.c", "src/render/dotr_model_alpha.c", "src/render/rhmath.c",
+                "src/render/dotr_model_placement.c", "src/battle/szmodel.c", "src/render/rhmodelcpu.c"):
+            flags.append("-DDOTR_DC_SHZ_GEOMETRY")
+            if path.name == "dotr_model_pose.c":
+                flags.extend(("-isystem", str(sh4zam_headers.resolve())))
+                if release_renderer:
+                    flags.append("-DNDEBUG")
+        if native_textures and path.as_posix() in (
+                "src/system/sztext.c", "src/game/szgame.c", "src/campaign/tkcamp.c"):
+            flags.append("-DDOTR_NATIVE_TEXTURES")
         if sh4zam_headers and path.as_posix() == "src/sdk/dreamcast/numeric.c":
             flags.extend(("-DDOTR_DC_SHZ_TRIG", "-isystem", str(sh4zam_headers.resolve())))
             if release_renderer:
@@ -449,6 +463,8 @@ def run():
         if args.campaign_opening_assets and path.as_posix() in (
                 "src/core/main.c", "src/system/szfile.c", "src/battle/szbattle.c"):
             flags.append("-DDOTR_DATA_AFS")
+            if native_textures and args.sfx_banks and not args.partial_audio and path.as_posix()=="src/system/szfile.c":
+                flags.append("-DDOTR_NATIVE_PATHS")
         if args.campaign_opening_assets and args.practice_effect_assets and path.as_posix() in (
                 "src/campaign/taku_camp.c", "src/campaign/taku_camp_act.c"):
             flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
@@ -462,7 +478,9 @@ def run():
                 flags.append("-DDOTR_SCENE_BANKS")
         if args.first_practice_assets and path.as_posix() == "src/duel/szduel_customduel.c":
             flags.append("-DDOTR_DREAMCAST_DECK_EDIT")
-        if args.first_practice_assets and path.as_posix() in ("src/battle/szmodel.c", "src/rules/ta_effects_3.c"):
+        if args.first_practice_assets and path.as_posix() in (
+                "src/core/main.c", "src/battle/szmodel.c", "src/rules/ta_effects_3.c",
+                "src/tutorial/lessons_1_2.c", "src/tutorial/lessons_3_5.c"):
             flags.append("-DDOTR_DREAMCAST_PRACTICE_ACTORS")
             if path.as_posix() == "src/battle/szmodel.c":
                 flags.append("-DDOTR_DREAMCAST_ACTOR_CUES")

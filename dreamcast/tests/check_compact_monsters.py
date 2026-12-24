@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from storage.tools.board_lod import groups
+
 
 def directory(f):
     magic, count = struct.unpack("<4sI", f.read(8))
@@ -26,6 +29,28 @@ def payload(f, row):
     data = f.read((n+2047)&~2047)
     assert len(data) >= n and not any(data[n:])
     return data[:n]
+
+
+def check_lod(payload, item, cuts):
+    """Check every remap against the actual final material and UV intervals."""
+    prefix, tag = struct.unpack_from("<I4s", payload, len(payload)-8)
+    assert tag == b"BLOD" and prefix == item["prefix"]
+    polygon = payload[:prefix]
+    rows = list(groups(polygon, cuts))
+    src = [key for key,_,refs in rows for _ in refs]
+    counts = struct.unpack_from(f"<{len(rows)}H", payload, prefix)
+    assert len(src) == item["full"] and sum(counts) == item["small"]
+    assert prefix + 2*(len(rows)+sum(counts)) + 8 == len(payload)
+    pos = prefix + len(rows)*2
+    for count,(key,start,refs) in zip(counts,rows):
+        assert count == 0 or count >= 3
+        indices = struct.unpack_from(f"<{count}H", payload, pos)
+        if key is None:
+            assert indices == tuple(range(start, start+len(refs)))
+        else:
+            assert all(src[i] == key for i in indices)
+        pos += count*2
+    return polygon
 
 
 def verify_members(source, dest, sdk, polygons=None):
@@ -59,7 +84,7 @@ def verify_members(source, dest, sdk, polygons=None):
             assert packed[1] == item["size"] and raw[1] == item["original"]
             assert digest[key].hex() == item["sha256"]
             saving = ((raw[1]+2047)//2048-(packed[1]+2047)//2048)*2048
-            assert saving > 0
+            assert saving > 0 or (saving == 0 and "lod" in item)
             group = totals.setdefault(kind, [0,0])
             group[0] += 1
             group[1] += saving
@@ -80,7 +105,10 @@ def verify_members(source, dest, sdk, polygons=None):
                     assert host.LZ4_decompress_safe(data, buf_raw, len(data), len(buf_raw)) == len(buf_raw)
                     cuts = sorted((int(i), j) for i,j in item["boundaries"].items())
                     before = geometry(orig, [i for i,_ in cuts])
-                    after = geometry(buf_raw.raw, [j for _,j in cuts])
+                    prefix = buf_raw.raw
+                    if "lod" in item:
+                        prefix = check_lod(prefix, item["lod"], {j for _,j in cuts})
+                    after = geometry(prefix, [j for _,j in cuts])
                     assert cuts[0] == (0,0) and cuts[-1] == (before[2],after[2])
                     assert all(0 < v-y <= u-x for (x,y),(u,v) in zip(cuts,cuts[1:]))
                     assert before[:2] == after[:2], key
@@ -88,7 +116,7 @@ def verify_members(source, dest, sdk, polygons=None):
                     streams += 1
                     original_strips += before[2]
                     saved += before[2]-after[2]
-                    decoded_saving += len(orig)-len(buf_raw)
+                    decoded_saving += len(orig)-len(prefix)
                     orig = buf_raw.raw
                     if polygons is not None:
                         polygons[key] = orig

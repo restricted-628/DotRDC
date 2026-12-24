@@ -31,7 +31,6 @@ def fixture_catalog(root, sdk, cross):
                         "-T", plans / "fixture.ld", "-o", elf, obj], check=True)
     config = root / "project-input.json"
     config.write_text(json.dumps({
-        "version": 1,
         "slots": [{"name": "effects", "profile": "p1", "base": 0x8c100000, "bytes": 32768}],
         "members": [{"name": key, "slot": "effects", "elf": f"{key}.elf"} for key in ("alpha", "beta")],
     }))

@@ -6,7 +6,7 @@
 #include "dreamcast/model_pose.h"
 #include "dreamcast/model_draw_inputs.h"
 
-/* The scene owner holds the Normal PCC1, pose/skeleton, prepared per-strip
+/* The scene owner holds the Normal CACH, pose/skeleton, prepared per-strip
  * headers and sampled texture through capture and bank retirement. The
  * authenticated source metadata supplies root-center and clip membership. */
 typedef struct {

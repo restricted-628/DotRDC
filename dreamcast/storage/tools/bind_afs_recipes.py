@@ -144,9 +144,12 @@ def index_header(archives):
     return "\n".join([*lines, "#endif", ""])
 
 
-def pack_arena_models(dest, stream, directory, catalog, plans):
-    """Replace verified, whole arena polygon members only. Keep all physical IDs."""
-    replacements = {p.name:p.read_bytes() for p in (dest/"arena-strips").iterdir()}
+def pack_arena_models(dest, stream, directory, catalog, plans, arena_strips, field_sdk):
+    """Rebuild field caches and optionally replace arena strips, preserving physical IDs."""
+    replacements = ({p.name:p.read_bytes() for p in (dest/"arena-strips").iterdir()}
+                    if arena_strips else {})
+    from graphics.tools.prepare_field_caches import recook
+    field = recook(field_sdk, stream, catalog) if field_sdk else {}
     allowed, pinned = set(), set()
     for header, _, rows in plans:
         for match, ordinal, sector in rows:
@@ -166,7 +169,9 @@ def pack_arena_models(dest, stream, directory, catalog, plans):
             data = stream.read(size)
             if len(data) != size:
                 raise ValueError("short MODEL member")
-            if ordinal in allowed:
+            if ordinal in field:
+                data = changed[ordinal] = field[ordinal]
+            elif ordinal in allowed:
                 packed = replacements.pop(sha256(data).hexdigest(), None)
                 if packed is not None:
                     if ordinal in pinned or not 0 < len(packed) < size:
@@ -184,7 +189,7 @@ def pack_arena_models(dest, stream, directory, catalog, plans):
 
 
 def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_sdk=None,
-             arena_strips=False):
+             arena_strips=False, field_sdk=None):
     """files: selected relative path -> authenticated archive. dest contains sealed headers."""
     output = dest / "afs-recipes"
     output.mkdir()
@@ -248,17 +253,23 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_s
                 plans.append((header, source, rows))
             pages, changed = None, {}
             arena = {}
-            if name == "DATA/MODEL.AFS" and arena_strips:
-                packed, directory, arena = pack_arena_models(dest, stream, directory, catalog, plans)
+            repack_model = name == "DATA/MODEL.AFS" and (arena_strips or field_sdk is not None)
+            if repack_model:
+                packed, directory, arena = pack_arena_models(
+                    dest, stream, directory, catalog, plans, arena_strips, field_sdk)
                 generated.append(packed)
                 file_bytes = packed.stat().st_size
             if name == "DATA/MONSTER.AFS" and field_actors is not None:
                 pages, members = field_actor_pages.collect(field_actors, catalog, stream)
+                from storage.tools import board_bounds
+                actor_source, actor_rows = next((s, r) for h, s, r in plans if h == "practice_actor_plan.inc")
+                idle_bounds = board_bounds.table(stream, catalog, actor_source, actor_rows, pages)
+                generated.append(root / "dreamcast/storage/tools/board_bounds.py")
                 if compact_sdk:
                     from storage.tools import compact_monsters, actor_strips
                     pinned, inline = actor_cpu_members(plans, catalog)
                     actors, cuts = actor_strips.bindings(plans, pages)
-                    packed, receipt, directory, changed = compact_monsters.compact(
+                    packed, receipt, directory, changed, viewer_lod = compact_monsters.compact(
                         compact_sdk, dest, stream, catalog, pages, pinned, inline, actors, cuts)
                     file_bytes = packed.stat().st_size
                     generated.extend((packed, receipt))
@@ -290,7 +301,7 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_s
                         replacement += f', {logical}, 0x{compact_monsters.packed_length(item):08x}u, {{' + digest_bytes
                         end = match.end(4)
                     source = source[:begin] + replacement + source[end:]
-                if name == "DATA/MODEL.AFS" and arena_strips and header != "duel_leaders.inc":
+                if repack_model and header != "duel_leaders.inc":
                     source, n = re.subn(
                         rf"(\b(?:practice_package_bytes|package_bytes|ROOM_BYTES|BATTLE_BYTES) = ){file.stat().st_size}(?=u?\b)",
                         rf"\g<1>{file_bytes}", source)
@@ -299,13 +310,18 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_s
                 if header == "practice_actor_plan.inc" and pages:
                     if compact_sdk:
                         source = actor_strips.remap_atlases(source, actors, changed)
+                        if viewer_lod:
+                            table = "static const dotr_practice_actor_plan_t dotr_actor_plans[] = {"
+                            source = source.replace(table, viewer_lod + table, 1)
+                            source = source.replace(".physical_id = 0,",
+                                ".physical_id = 0,\n        .inline_lod = {dotr_viewer_board_map, sizeof(dotr_viewer_board_map)},")
                         source, n = re.subn(r"dotr_actor_asset_bytes = \d+u", f"dotr_actor_asset_bytes = {file_bytes}u", source)
                         if n != 1:
                             raise ValueError("missing actor file-size binding")
                         source = "#define DOTR_FIELD_LZ4 1\n" + source
                     pack, directory_text = field_actor_pages.write(dest, pages, index)
                     generated.append(pack)
-                    source += "\n" + directory_text
+                    source += "\n" + directory_text + board_bounds.declaration(idle_bounds)
                 if header == "monster_viewer_ranges.inc":
                     source, n = re.subn(r"viewer_package_bytes = \d+", f"viewer_package_bytes = {file_bytes}", source)
                     if n != 1: raise ValueError("missing viewer file-size binding")

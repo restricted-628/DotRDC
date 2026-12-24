@@ -9,6 +9,17 @@ static bool fail_lesson;
 
 static _Alignas(32) unsigned char snapshot[64];
 static unsigned copies, freed;
+static dotr_duel_hand_media_t hand;
+static unsigned hints;
+unsigned dotr_duel_dealt_rows(uint16_t rows[5]) {
+    rows[0] = 42;
+    return 1;
+}
+void dotr_duel_hand_media_hint(dotr_duel_hand_media_t *owner, const uint16_t rows[5], unsigned count) {
+    CHECK(owner == &hand && count == 1 && rows[0] == 42);
+    CHECK(installed->pending == NULL && installed->scratch_frame);
+    ++hints;
+}
 void *aligned_alloc(size_t align, size_t bytes) {
     if(align!=32 || bytes!=64 || copies!=freed) return NULL;
     ++copies;
@@ -51,6 +62,7 @@ int main(void) {
     /* Alternate through more than two flips with space for one snapshot. */
     static _Alignas(32) uint32_t scratch[16];
     world.armed = world.copy_packets = true;
+    world.sources.cards = &hand;
     for(unsigned i=0; i<12; ++i) {
         unsigned bank = i & 1;
         CHECK(!preserve_packets(&world));
@@ -61,6 +73,7 @@ int main(void) {
         world.pending->spans[3]=(dotr_world_span_t){scratch+8,32};
         const void *handle=NULL;
         CHECK(!capture(1,&handle) && handle==world.scratch_frame && !world.published[bank]);
+        CHECK(hints == i+1);
         if(i==0) {
             world.frames[0].spans[3].bytes=31;
             CHECK(preserve_packets(&world)==-EINVAL && world.scratch_frame==handle &&

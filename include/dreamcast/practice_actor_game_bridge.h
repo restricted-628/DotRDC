@@ -19,6 +19,7 @@ bool dotr_practice_actor_game_loading(int slot);
 int dotr_practice_actor_game_status(int slot);
 int dotr_practice_actor_game_release(int slot);
 /* Read-only preflight, before drawing or advancing saved battle trails. */
+enum { DOTR_ACTOR_SKIP_SAMPLE = 1u << 8 }; /* outside the eight-clip mask */
 unsigned dotr_szmodel_actor_clips(int slot, bool trails);
 
 /* Publish native bounds, animation and game readiness without binding an
@@ -29,6 +30,7 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
                                         const uint32_t frame_counts[8]);
 /* Borrow the live, unprojected node transforms only for this call. A rest
  * draw has no animated bookings and supplies only its placed root. */
+size_t dotr_szmodel_actor_coordinate_nodes(int slot, size_t nodes);
 int dotr_szmodel_actor_coordinates(int slot, const dotr_model_pose_t *pose,
                                    size_t nodes, const float root_view[4], const float inverse[16]);
 void dotr_szmodel_retire_practice_actor(int slot);

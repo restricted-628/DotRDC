@@ -1,5 +1,26 @@
 #include "model_draw_bounds.h"
 #include "dreamcast/matrix_math.h"
+#include <sh4zam/shz_scalar.h>
+#include <sh4zam/shz_vector.h>
+
+static inline float dot3(const float *a, const float *b) {
+    return shz_vec3_dot(shz_vec3_init(a[0],a[1],a[2]), shz_vec3_init(b[0],b[1],b[2]));
+}
+
+/* Bound the largest stretch using the maximum absolute row sum of M^T M.
+ * The game transforms sphere centers but applies node radii independently. */
+static float idle_scale(const float *m) {
+    const float *x = m, *y = m+4, *z = m+8;
+    const float xy = shz_fabsf(dot3(x, y));
+    const float xz = shz_fabsf(dot3(x, z));
+    const float yz = shz_fabsf(dot3(y, z));
+    float bound = dot3(x, x) + xy + xz;
+    const float row_y = xy + dot3(y, y) + yz;
+    const float row_z = xz + yz + dot3(z, z);
+    if (row_y > bound) bound = row_y;
+    if (row_z > bound) bound = row_z;
+    return bound > 1.f ? shz_sqrtf(bound) : 1.f;
+}
 
 bool dotr_model_prepare_draw_bounds(dotr_model_draw_bounds_t *out,
                                     const dotr_model_bound_inputs_t *inputs,
@@ -27,8 +48,23 @@ bool dotr_model_prepare_draw_bounds(dotr_model_draw_bounds_t *out,
         result.volume_flags = dotr_model_volume_sphere(inputs->volume, root_view, placed->root_radius);
         result.route = dotr_model_volume_route(result.volume_flags, inputs->has_alpha, result.point_in_range);
     } else {
-        if (count == 0 || count > pose_capacity || !node_bounds ||
-            !dotr_model_pose_build(pose, nodes, count, inputs->object_to_view, motion, NULL))
+        if (count == 0 || count > pose_capacity || !node_bounds)
+            return false;
+        if (inputs->idle_reach) {
+            const float *m = inputs->object_to_view;
+            const int flags = dotr_model_volume_sphere(inputs->volume, m+12, inputs->idle_reach * idle_scale(m));
+            if (!(flags & DOTR_MODEL_VOLUME_VISIBLE) || flags == DOTR_MODEL_VOLUME_VISIBLE) {
+                const size_t required = (flags & DOTR_MODEL_VOLUME_VISIBLE) ? count :
+                    inputs->coordinate_nodes(inputs->slot, count);
+                if (required && !dotr_model_pose_build(pose, nodes, required, m, motion, NULL))
+                    return false;
+                result.volume_flags = flags;
+                result.route = DOTR_MODEL_NORMAL;
+                *out = result;
+                return true;
+            }
+        }
+        if (!dotr_model_pose_build(pose, nodes, count, inputs->object_to_view, motion, NULL))
             return false;
 
         dotr_model_node_sphere_t root_bounds = node_bounds[0];

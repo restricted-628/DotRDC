@@ -58,7 +58,7 @@ case "$test:$test_flags" in
         printf '%s\n' 'Set SH4ZAM_HEADERS to the pinned SH4ZAM include root.' >&2
         exit 2
     fi
-    "$cc" "$@" -isystem "$sh4zam_headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
+    "$cc" "$@" -DNDEBUG -isystem "$sh4zam_headers" -c src/sdk/dreamcast/vu0_vectors.c -o "$out/vu0_vectors.o"
     objects="$out/vu0_vectors.o"
     ;;
 esac

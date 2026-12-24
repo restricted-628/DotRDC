@@ -161,6 +161,11 @@ static void deck(void) {
     expected_id=ready=busy=0;
 }
 static int claimed, decline, setup, picture_polls, model_polls, bgm_wait;
+#ifdef DOTR_NATIVE_TEXTURES
+enum { legacy_pictures=0 };
+#else
+enum { legacy_pictures=1 };
+#endif
 static int board_map, rose, expected_music=7, ordinary;
 static unsigned board_opens, board_closes;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
@@ -217,23 +222,35 @@ void SzData_SetRoseFlag(s32 side) { CHECK(side==rose); }
 void SzDuel_SetupDuel(s32 kind, s32 stage, s32 request, void *arg) {
     CHECK(kind==1 && stage==board_map && !arg && !claimed);
     CHECK((request==DOTR_SETUP_DUEL)==ordinary);
-    CHECK(texture_sets==(request ? 0 : 2));
+    CHECK(texture_sets==(request ? 0 : 2*legacy_pictures));
     claimed=ordinary || (request==DOTR_SETUP_FIRST_PRACTICE && !decline);
     ++setup;
 }
 void SzDuel_Init(s32 stage, s32 side, s32 fresh) {
     CHECK(stage==board_map && side==rose && fresh && setup==1);
-    CHECK(texture_sets==(claimed ? !cooked_effects : 2));
+    CHECK(texture_sets==legacy_pictures*(claimed ? !cooked_effects : 2));
 }
+static int destroyed, unpaused, duel_ticks;
+s32 SzFade_Destroy(s32 slot) { CHECK(slot==1); ++destroyed; return 1; }
+s32 SzFade_SetPauseFlag(s32 slot, s64 on) { CHECK(slot==1 && !on); ++unpaused; return 1; }
+s32 SzFade_IsDoing(s32 incoming) { CHECK(incoming==1); return !destroyed; }
+s32 SzSound_IsStandby(void) { return 0; }
+void dotr_szmodel_advance_all(void) {}
+void SzEffect_TrimModule(void) {}
+s32 SzDuel_Act(void) { ++duel_ticks; return 0; }
 static void board_transition(int replace, int request) {
     slice_us=0;
     texture_sets=bgm_requests=setup=picture_polls=model_polls=0;
     g[0x190]=1; /* request the duel music once phase 3 is ready */
     if(ordinary) {
         CHECK(g[0x220]==1 && g[0x221]==1 && g[0x1fb]==(board_map>=22));
-    } else if(request)
+    } else if(request) {
+        static unsigned lesson;
+        SzGame_SetMenuNum(3,0x20+lesson%3);
+        SzGame_SetMenuNum(4,0x20+lesson%3);
+        ++lesson;
         dotr_game_practice_transition(replace);
-    else
+    } else
         SzGame_Push(1,0);
     SzGame_SetMode(1,!replace);
     CHECK(setup==1 && claimed==(ordinary || (request && !decline)));
@@ -257,16 +274,36 @@ static void board_transition(int replace, int request) {
     SzGame_ModeAct();
     CHECK(((g[0x22c]>>4)&3)==2 && !picture_polls);
     bgm_wait=0;
-    if(claimed) {
+    if(claimed && legacy_pictures) {
         SzGame_ModeAct();
         CHECK(picture_polls==1 && ((g[0x22c]>>4)&3)==2);
     }
     SzGame_ModeAct();
     CHECK(((g[0x22c]>>4)&3)==1);
     if(board_map>=22) CHECK(!dotr_game_cold_loading(&layer));
-    CHECK(picture_polls==(claimed ? 2 : 0));
-    CHECK(texture_sets==(claimed ? !cooked_effects : 6));
+    CHECK(picture_polls==(claimed ? 2*legacy_pictures : 0));
+    CHECK(texture_sets==legacy_pictures*(claimed ? !cooked_effects : 6));
     CHECK(bgm_requests==1);
+    const int lesson = claimed && !ordinary;
+    if(lesson) CHECK(dotr_lesson_pair(SzDuel_GetPlayer(0), SzDuel_GetPlayer(1)));
+    g[0x228]=0;
+    duelState.s.step=0;
+    destroyed=unpaused=duel_ticks=0;
+    SzGame_ModeAct();
+    CHECK(destroyed==lesson && unpaused==!lesson && duel_ticks==lesson);
+    if(lesson) {
+        for(unsigned phase=0;phase<=2;++phase) {
+            duelState.s.step=phase;
+            CHECK(dotr_game_cold_loading(&layer)==1 && !layer.draw_atlas);
+        }
+        duelState.s.step=0x15;
+        for(int fade=128; fade>=0; fade-=4) {
+            duelState.b[0xd3a]=fade;
+            CHECK(dotr_game_cold_loading(&layer)==(fade==128));
+        }
+        duelState.s.step=0x18;
+        CHECK(!dotr_game_cold_loading(&layer));
+    }
 }
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 static void ordinary_duels(void) {

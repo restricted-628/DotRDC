@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "duel_card_layout.inc"
+#include "hand_crops.inc"
 
 enum { WIDTH = 120, HEIGHT = 180, ART_SIZE = 96, GALLERY_SIZE = 128 };
 
@@ -18,13 +19,15 @@ static unsigned at(unsigned x, unsigned y) {
 }
 
 static void picture(uint16_t *canvas, const uint8_t *vq) {
+    _Static_assert(ART_X == 12 && ART_Y == 19, "hand crop origin");
     for(unsigned y = 0; y < ART_SIZE; ++y) {
         const unsigned py = (2*y + 1) * GALLERY_SIZE / (2*ART_SIZE);
+        const uint8_t *indices = vq + 2048 + spread(py);
+        uint16_t *row = canvas + spread(ART_Y + y);
         for(unsigned x = 0; x < ART_SIZE; ++x) {
-            const unsigned px = (2*x + 1) * GALLERY_SIZE / (2*ART_SIZE);
-            const unsigned n = vq[2048 + at(px, py)] * 8;
+            const unsigned n = indices[hand_columns[x][0]] * 8;
             const uint16_t color = vq[n] | (uint16_t)vq[n + 1] << 8;
-            canvas[at(ART_X + x, ART_Y + y)] = color | 0x8000;
+            row[hand_columns[x][1]] = color | 0x8000;
         }
     }
 }
@@ -121,7 +124,20 @@ int dotr_duel_small_card_canvas(uint16_t *canvas, size_t words,
            (art->row != material->picture && art->row != material->alternate_picture))
             return -EINVAL;
     }
-    if(skin->pixels == (const uint8_t *)canvas) {
+    if(skin->cropped) {
+        if(material->face != DOTR_CARD_FACE || skin->pixels != (const uint8_t *)canvas)
+            return -EINVAL;
+        /* The source is a dense prefix of the destination's Morton spans.
+         * Walking backwards keeps every unread index below the next write. */
+        unsigned src = 7 * 2048, end = DOTR_SMALL_CARD_WORDS;
+        for(unsigned i = 0; i < sizeof(hand_spans)/sizeof(*hand_spans); ++i) {
+            unsigned top = hand_spans[i][1];
+            memset(canvas + top, 0, (end - top) * sizeof(*canvas));
+            end = hand_spans[i][0];
+            while(top > end)
+                canvas[--top] = skin->palette[skin->pixels[--src]];
+        }
+    } else if(skin->pixels == (const uint8_t *)canvas) {
         /* Each two-byte write can only overlap index bytes already consumed. */
         for(size_t n = words; n-- > 0;)
             canvas[n] = skin->palette[skin->pixels[n]];

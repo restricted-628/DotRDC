@@ -311,13 +311,12 @@ static void func_01E00A60_b218(s32 arg0, Obj_b018_01E01760 *obj, Vec_b018_01E00E
             quad[3].y = qb[1].y;
             quad[3].z = qb[1].z;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project((void *)quad, 0, (void *)p, depth) != 0) {
-                dotr_b_mesh_emit((void *)p, 0);
+            dotr_b_mesh_draw((void *)quad, 0, (void *)p, depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630((void *)quad, (void *)SCRATCHPAD_ADDR, 0, (void *)p, depth) != 0) {
                 func_002075F0((void *)p, dst, 0);
-#endif
             }
+#endif
         }
     }
 }
@@ -466,13 +465,12 @@ static void func_01E00ED0_b218(Obj_b218_01E00ED0 *o, Rib_b218_01E00ED0 *s, Vec_b
             quad[3].y = B[1].y;
             quad[3].z = B[1].z;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project((void *)quad, 0, DOTR_EFFECT_PTR(p), depth) != 0) {
-                dotr_b_mesh_emit((void *)p, 0);
+            dotr_b_mesh_draw((void *)quad, 0, DOTR_EFFECT_PTR(p), depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630((void *)quad, (void *)SCRATCHPAD_ADDR, 0, DOTR_EFFECT_PTR(p), depth) != 0) {
                 func_002075F0((void *)p, (s32)ot, 0);
-#endif
             }
+#endif
         }
     }
 }
@@ -628,13 +626,12 @@ static void func_01E013F0_b218(Obj_b134_01E00820 *o, Rib_b134_01E00820 *s, Vec_b
             quad[3].y = B[1].y;
             quad[3].z = B[1].z;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, NULL, p, depth) != 0) {
-                dotr_b_mesh_emit(p, 0);
+            dotr_b_mesh_draw(quad, NULL, p, depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, NULL, p, depth) != 0) {
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
         }
         pa++;
     }
@@ -724,17 +721,13 @@ static void func_01E019B0_b218(Obj_b027_01E02300 *obj, Data_b027_01E02300 *data,
         quad[3].x = data->radius * dotr_table_angle16(obj->table, a, 1);
         quad[3].z = data->radius * dotr_table_angle16(obj->table, a, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(quad, matrix, pkt, depth) != 0) {
+        dotr_b_mesh_draw(quad, matrix, pkt, depth, DOTR_ORDER_FRONT);
 #else
         if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, matrix, pkt, depth) != 0) {
-#endif
             func_00109380(pkt, 1);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(pkt, 0);
-#else
             func_002075F0(pkt, obj->texture, 0);
-#endif
         }
+#endif
         j += 20;
     }
 }
@@ -823,18 +816,21 @@ static void func_01E01C40_b218(Obj_b027_01E02590 *o, Anim_b027_01E02590 *an, voi
         quad[1].x = (an->radius + 20) * dotr_table_angle16(o->bD8, a, 1);
         quad[1].z = (an->radius + 20) * dotr_table_angle16(o->bD8, a, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project(quad, m, p, &depth) != 0) {
-#else
-        if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &depth) != 0) {
-#endif
-            for (n = 0; n < o->count + 1; n++) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(p, (u32)depth);
-#else
-                func_002075F0(p, o->target, (u32)depth);
-#endif
+        {
+            dotr_mesh_span_t screen;
+            if (dotr_mesh_prepare(&screen, quad, m, p, &depth) != 0) {
+                for (n = 0; n < o->count + 1; n++) {
+                    dotr_b_mesh_submit(&screen, p, (u32)depth);
+                }
             }
         }
+#else
+        if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &depth) != 0) {
+            for (n = 0; n < o->count + 1; n++) {
+                func_002075F0(p, o->target, (u32)depth);
+            }
+        }
+#endif
         j += 40;
     }
 }
@@ -976,13 +972,12 @@ static void func_01E01F40_b218(Obj_b046_01E00BB0 *o, Spr_b046_01E00BB0 *s, s32 b
     func_00108EF0(m, &scale, rot, &pos);
     func_00108CE0(quad, s->size, s->size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    if (dotr_mesh_project(quad, m, p, depth) != 0) {
-        dotr_b_mesh_emit(p, (u32)depth[0]);
+    dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_DEPTH);
 #else
     if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
         func_002075F0(p, o->ot, (u32)depth[0]);
-#endif
     }
+#endif
 }
 
 /* shape b218:01E02160 (B218_W_S), 420 insns, 1 copy: advances the effect timer, spawns the column, ring and trail
@@ -2600,13 +2595,12 @@ static void func_01E049B0_b218(Obj_b218_01E049B0 *o, Rib_b218_01E049B0 *s, Vec_b
             quad[3].y = B[1].y;
             quad[3].z = B[1].z;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, mat, p, depth) != 0) {
-                dotr_b_mesh_emit(p, 0);
+            dotr_b_mesh_draw(quad, mat, p, depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, mat, p, depth) != 0) {
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
         }
         pa++;
     }
@@ -2789,13 +2783,12 @@ static void func_01E05030_b218(Obj_b218_01E05030 *o, Rib_b218_01E05030 *s, Vec_b
             func_00106B50(&quad[2], &q[2]);
             func_00106B50(&quad[3], &q[3]);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, mat, p, depth) != 0) {
-                dotr_b_mesh_emit(p, 0);
+            dotr_b_mesh_draw(quad, mat, p, depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, mat, p, depth) != 0) {
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
         }
         pb++;
     }
@@ -2964,13 +2957,12 @@ static void func_01E05710_b218(Obj_b045_01E04270 *o, Beam_b045_01E04270 *an, Vec
                     q[3].z -= w / 2.0f;
                 }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                if (dotr_mesh_project(q, 0, p, &depth) != 0) {
-                    dotr_b_mesh_emit(p, (u32)depth);
+                dotr_b_mesh_draw(q, 0, p, &depth, DOTR_ORDER_DEPTH);
 #else
                 if (func_00205630(q, (void *)SCRATCHPAD_ADDR, 0, p, &depth) != 0) {
                     func_002075F0(p, target, (u32)depth);
-#endif
                 }
+#endif
             }
         }
     }

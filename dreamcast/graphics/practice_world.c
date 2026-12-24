@@ -140,6 +140,11 @@ static int capture(int mode, const void **out) {
     owner->live |= 1u << bank;
     owner->pending = NULL;
     *out = frame;
+    if(!frame->battle && owner->sources.cards) {
+        uint16_t rows[5];
+        unsigned count = dotr_duel_dealt_rows(rows);
+        dotr_duel_hand_media_hint(owner->sources.cards, rows, count);
+    }
     return 0;
 }
 

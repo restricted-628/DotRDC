@@ -76,7 +76,7 @@ int main(void) {
         unsigned w=1+(i*23)%130;
         m[15]=w;
         m[0]=m[5]=m[10]=w;
-        a[0]=10+i;b[0]=12+i;
+        a[0]=10.03125f+i;b[0]=12+i;
         s.sheet=i&1;s.additive=(i>>1)&1;
         keys[i]=i%73?w:0;
         dotr_battle_burst(&s,a,b,m,!keys[i]);
@@ -88,12 +88,9 @@ int main(void) {
     for(unsigned i=0;i<COUNT;++i) {
         int j=order[i];
         CHECK(p[i].header.argb==0x80ff0204 && *(uint8_t *)&p[i]==1+2*(j&1)+((j>>1)&1));
-        /* Match the original multiply-by-reciprocal before truncation:
-         * a non-power-of-two W can move a boundary down one subpixel. */
-        float w=1+(j*23)%130, inv=1.f/w;
-        CHECK(p[i].sprite.bx==(int)((10+j)*w*inv*16)/16.f-8 &&
-              p[i].sprite.cy==(int)(20*w*inv*16)/16.f-4 &&
-              p[i].sprite.ay==(int)(25*w*inv*16)/16.f-4);
+        CHECK(__builtin_fabsf(p[i].sprite.bx-(2.03125f+j))<.001f &&
+              __builtin_fabsf(p[i].sprite.cy-16.f)<.001f &&
+              __builtin_fabsf(p[i].sprite.ay-21.f)<.001f);
         CHECK(p[i].sprite.bz==(keys[j]?1.f/keys[j]:1.f));
         CHECK(p[i].sprite.auv==PVR_PACK_16BIT_UV(.25f,.5f));
     }

@@ -308,10 +308,21 @@ static s32 func_01E00410_b125(Rib_b024_01E02120 *arg0, s32 id MW_ALIGN(8), s32 n
             t[0].y = v.y * (f32)life;
             t[0].z = v.z * (f32)life;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_b_mesh_point(&t[0], m, &pk.v[0], &depth[0]) == 0) {
+            dotr_mesh_center_t edge[2];
+            if (!dotr_b_mesh_center(&t[0], m, edge)) continue;
+            h0 = func_001018E0(w, edge[0].w) * (1.0f / 16);
+            if (p->flags & 2) {
+                t[1].x = t[0].x + 4.0f * v.x;
+                t[1].y = t[0].y + 4.0f * v.y;
+                t[1].z = t[0].z + 4.0f * v.z;
+                if (!dotr_b_mesh_center(&t[1], m, edge + 1)) continue;
+                h1 = func_001018E0(w, edge[1].w) * (1.0f / 16);
+                dotr_b_mesh_trail(edge, h0, h1, &pk);
+            } else {
+                dotr_b_mesh_square(edge, h0, 0, &pk);
+            }
 #else
             if (func_00205440(&t[0], m, &pk.v[0], &depth[0]) == 0) {
-#endif
                 continue;
             }
             if (func_00101600(&pk.v[0]) == 0) {
@@ -322,11 +333,7 @@ static s32 func_01E00410_b125(Rib_b024_01E02120 *arg0, s32 id MW_ALIGN(8), s32 n
                 t[1].x = t[0].x + 4.0f * v.x;
                 t[1].y = t[0].y + 4.0f * v.y;
                 t[1].z = t[0].z + 4.0f * v.z;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                if (dotr_b_mesh_point(&t[1], m, &pk.v[2], &depth[1]) == 0) {
-#else
                 if (func_00205440(&t[1], m, &pk.v[2], &depth[1]) == 0) {
-#endif
                     continue;
                 }
                 if (func_00101600(&pk.v[2]) == 0) {
@@ -366,9 +373,6 @@ static s32 func_01E00410_b125(Rib_b024_01E02120 *arg0, s32 id MW_ALIGN(8), s32 n
                 pk.v[1].z = pk.v[2].z = pk.v[3].z = pk.v[0].z;
             }
             pk.v[0].fog = pk.v[1].fog = pk.v[2].fog = pk.v[3].fog = 1;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit((void *)&pk, (u32)(depth[0]));
-#else
             func_002075F0((void *)&pk, id, (u32)(depth[0]));
 #endif
         }
@@ -611,6 +615,9 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E01710_b125(Obj_b125_01E01710 *obj, s32 ot, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_pkt;
+#endif
     extern s32 func_00101AF0(void *);
     extern s32 func_00202BF0(s32, s32);
     extern void func_00101BA0(void *, void *);
@@ -663,13 +670,13 @@ static s32 func_01E01710_b125(Obj_b125_01E01710 *obj, s32 ot, s32 n) {
         }
         func_0020EB40(m);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&pos, m, &xy, &d) == 0) {
+        if (dotr_b_mesh_visible(&pos, m, &xy, &d) == 0) {
 #else
         if (func_00205440(&pos, m, &xy, &d) == 0) {
-#endif
             continue;
         }
         if (func_00101600(&xy) == 0) {
+#endif
             continue;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
@@ -684,12 +691,22 @@ static s32 func_01E01710_b125(Obj_b125_01E01710 *obj, s32 ot, s32 n) {
         pkt.v[0].g = pkt.v[1].g = pkt.v[2].g = pkt.v[3].g = o->g;
         pkt.v[0].b = pkt.v[1].b = pkt.v[2].b = pkt.v[3].b = o->b;
         pkt.v[0].q = pkt.v[1].q = pkt.v[2].q = pkt.v[3].q = 1.0f;
+#ifndef DOTR_BATTLE_NATIVE_SCENE
         pkt.v[0].xyz.f = pkt.v[1].xyz.f = pkt.v[2].xyz.f = pkt.v[3].xyz.f = 0;
+#endif
         if (o->flags & 0x80) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_pkt.v[0][2] = view_pkt.v[1][2] = view_pkt.v[2][2] = view_pkt.v[3][2] = 0x1.fffffcp-1f;
+#else
             pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = pkt.v[3].xyz.z = 0xFFFFFE;
+#endif
             d = 0.0f;
         } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_pkt.v[0][2] = view_pkt.v[1][2] = view_pkt.v[2][2] = view_pkt.v[3][2] = (xy.z) * 0x1p-24f;
+#else
             pkt.v[0].xyz.z = pkt.v[1].xyz.z = pkt.v[2].xyz.z = pkt.v[3].xyz.z = xy.z;
+#endif
         }
         t.b5 = o->bB;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
@@ -714,12 +731,19 @@ static s32 func_01E01710_b125(Obj_b125_01E01710 *obj, s32 ot, s32 n) {
         } else {
             pkt.v[0].a = pkt.v[1].a = pkt.v[2].a = pkt.v[3].a = o->a >> 2;
         }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        view_pkt.v[0][0] = view_pkt.v[2][0] = ((float)xy.x - wx) * 0.0625f;
+        view_pkt.v[1][0] = view_pkt.v[3][0] = ((float)xy.x + wx) * 0.0625f;
+        view_pkt.v[0][1] = view_pkt.v[1][1] = ((float)xy.y - wy) * 0.0625f;
+        view_pkt.v[2][1] = view_pkt.v[3][1] = ((float)xy.y + wy) * 0.0625f;
+#else
         pkt.v[0].xyz.x = pkt.v[2].xyz.x = (u32)((f32)(u32)xy.x - wx);
         pkt.v[1].xyz.x = pkt.v[3].xyz.x = (u32)((f32)(u32)xy.x + wx);
         pkt.v[0].xyz.y = pkt.v[1].xyz.y = (u32)((f32)(u32)xy.y - wy);
         pkt.v[2].xyz.y = pkt.v[3].xyz.y = (u32)((f32)(u32)xy.y + wy);
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&pkt, (u32)d);
+        dotr_b_mesh_submit(&view_pkt, &pkt, (u32)d);
 #else
         func_002075F0(&pkt, ot, (u32)d);
 #endif
@@ -732,12 +756,19 @@ static s32 func_01E01710_b125(Obj_b125_01E01710 *obj, s32 ot, s32 n) {
 #else
             dotr_gouraud_texture_word(&pkt, &t, h);
 #endif
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_pkt.v[0][0] = view_pkt.v[2][0] = ((float)xy.x - ex) * 0.0625f;
+            view_pkt.v[1][0] = view_pkt.v[3][0] = ((float)xy.x + ex) * 0.0625f;
+            view_pkt.v[0][1] = view_pkt.v[1][1] = ((float)xy.y - ey) * 0.0625f;
+            view_pkt.v[2][1] = view_pkt.v[3][1] = ((float)xy.y + ey) * 0.0625f;
+#else
             pkt.v[0].xyz.x = pkt.v[2].xyz.x = (u32)((f32)(u32)xy.x - ex);
             pkt.v[1].xyz.x = pkt.v[3].xyz.x = (u32)((f32)(u32)xy.x + ex);
             pkt.v[0].xyz.y = pkt.v[1].xyz.y = (u32)((f32)(u32)xy.y - ey);
             pkt.v[2].xyz.y = pkt.v[3].xyz.y = (u32)((f32)(u32)xy.y + ey);
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&pkt, (u32)d);
+            dotr_b_mesh_submit(&view_pkt, &pkt, (u32)d);
 #else
             func_002075F0(&pkt, ot, (u32)d);
 #endif
@@ -824,6 +855,9 @@ static inline f32 rad_b125_01E01EE0(f32 d) {
 #pragma optimization_level 2
 
 static s32 func_01E01EE0_b125(Obj_b125_01E01EE0 *obj, s32 ot MW_ALIGN(8), s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_pkt;
+#endif
     extern s32 func_00101AF0(void *);
     extern s32 func_00202BF0(s32, s32);
     extern void func_00101BA0(void *, void *);
@@ -931,43 +965,58 @@ static s32 func_01E01EE0_b125(Obj_b125_01E01EE0 *obj, s32 ot MW_ALIGN(8), s32 n)
             pkt.v[0].a = pkt.v[1].a = pkt.v[2].a = pkt.v[3].a = o->cur * (o->a >> 3);
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&pt[0], m, &xy[0], &dep[0]) == 0) {
+        if (dotr_b_mesh_samples(&pt[0], m, &xy[0], &dep[0], 1, 0) == 0) {
 #else
         if (func_00205440(&pt[0], m, &xy[0], &dep[0]) == 0) {
 #endif
             continue;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&pt[1], m, &xy[1], &dep[1]) == 0) {
+        if (dotr_b_mesh_samples(&pt[1], m, &xy[1], &dep[1], 1, 0) == 0) {
 #else
         if (func_00205440(&pt[1], m, &xy[1], &dep[1]) == 0) {
 #endif
             continue;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&pt[2], m, &xy[2], &dep[2]) == 0) {
+        if (dotr_b_mesh_samples(&pt[2], m, &xy[2], &dep[2], 1, 0) == 0) {
 #else
         if (func_00205440(&pt[2], m, &xy[2], &dep[2]) == 0) {
 #endif
             continue;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&pt[3], m, &xy[3], &dep[3]) == 0) {
+        if (dotr_b_mesh_samples(&pt[3], m, &xy[3], &dep[3], 1, 0) == 0) {
 #else
         if (func_00205440(&pt[3], m, &xy[3], &dep[3]) == 0) {
 #endif
             continue;
         }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        view_pkt.v[0][0] = xy[0].x * 0.0625f;
+        view_pkt.v[0][1] = xy[0].y * 0.0625f;
+        view_pkt.v[0][2] = xy[0].z * 0x1p-24f;
+        view_pkt.v[1][0] = xy[1].x * 0.0625f;
+        view_pkt.v[1][1] = xy[1].y * 0.0625f;
+        view_pkt.v[1][2] = xy[1].z * 0x1p-24f;
+        view_pkt.v[2][0] = xy[2].x * 0.0625f;
+        view_pkt.v[2][1] = xy[2].y * 0.0625f;
+        view_pkt.v[2][2] = xy[2].z * 0x1p-24f;
+        view_pkt.v[3][0] = xy[3].x * 0.0625f;
+        view_pkt.v[3][1] = xy[3].y * 0.0625f;
+        view_pkt.v[3][2] = xy[3].z * 0x1p-24f;
+#else
         pkt.v[0].xyz = xy[0];
         pkt.v[1].xyz = xy[1];
         pkt.v[2].xyz = xy[2];
         pkt.v[3].xyz = xy[3];
         pkt.v[0].xyz.f = pkt.v[1].xyz.f = pkt.v[2].xyz.f = pkt.v[3].xyz.f = 0;
+#endif
         t.b5 = o->bE;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_b_mesh_frame(&t, o->bC, o->bA);
         dotr_b_mesh_tile(&pkt, &t, (unsigned)h1);
-        dotr_b_mesh_emit(&pkt, (u32)((dep[0] + dep[1] + dep[2] + dep[3]) / 4.0f));
+        dotr_b_mesh_submit(&view_pkt, &pkt, (u32)((dep[0] + dep[1] + dep[2] + dep[3]) / 4.0f));
         dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
 #else
         func_001020B0(&t, o->bC, o->bA);
@@ -999,7 +1048,9 @@ static s32 func_01E01EE0_b125(Obj_b125_01E01EE0 *obj, s32 ot MW_ALIGN(8), s32 n)
         } else {
             pkt.v[0].a = pkt.v[1].a = pkt.v[2].a = pkt.v[3].a = al;
         }
+#ifndef DOTR_BATTLE_NATIVE_SCENE
         pkt.v[0].xyz.f = pkt.v[2].xyz.f = pkt.v[1].xyz.f = pkt.v[3].xyz.f = 1;
+#endif
         t.b5 = o->bF;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_b_mesh_frame(&t, o->bD, o->bB);
@@ -1034,25 +1085,43 @@ static s32 func_01E01EE0_b125(Obj_b125_01E01EE0 *obj, s32 ot MW_ALIGN(8), s32 n)
             }
             sz[a] = func_001018E0(o->size, dep[a]);
             sz[b] = func_001018E0(o->size, dep[b]);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_pkt.v[2][1] = ((float)xy[a].y + sz[a]) * 0.0625f;
+            view_pkt.v[3][1] = ((float)xy[b].y + sz[b]) * 0.0625f;
+            view_pkt.v[0][1] = ((float)xy[a].y - sz[a]) * 0.0625f;
+            view_pkt.v[1][1] = ((float)xy[b].y - sz[b]) * 0.0625f;
+            view_pkt.v[0][0] = view_pkt.v[2][0] = (xy[a].x) * 0.0625f;
+            view_pkt.v[1][0] = view_pkt.v[3][0] = (xy[b].x) * 0.0625f;
+#else
             pkt.v[2].xyz.y = (u32)((f32)(u32)xy[a].y + sz[a]);
             pkt.v[3].xyz.y = (u32)((f32)(u32)xy[b].y + sz[b]);
             pkt.v[0].xyz.y = (u32)((f32)(u32)xy[a].y - sz[a]);
             pkt.v[1].xyz.y = (u32)((f32)(u32)xy[b].y - sz[b]);
             pkt.v[0].xyz.x = pkt.v[2].xyz.x = xy[a].x;
             pkt.v[1].xyz.x = pkt.v[3].xyz.x = xy[b].x;
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&pkt, (u32)((dep[a] + dep[b]) / 2.0f));
+            dotr_b_mesh_submit(&view_pkt, &pkt, (u32)((dep[a] + dep[b]) / 2.0f));
 #else
             func_002075F0(&pkt, ot, (u32)((f32)(u32)(dep[a] + dep[b]) / 2.0f));
 #endif
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_pkt.v[2][0] = ((float)xy[a].x + sz[a]) * 0.0625f;
+            view_pkt.v[3][0] = ((float)xy[b].x + sz[b]) * 0.0625f;
+            view_pkt.v[0][0] = ((float)xy[a].x - sz[a]) * 0.0625f;
+            view_pkt.v[1][0] = ((float)xy[b].x - sz[b]) * 0.0625f;
+            view_pkt.v[0][1] = view_pkt.v[2][1] = (xy[a].y) * 0.0625f;
+            view_pkt.v[1][1] = view_pkt.v[3][1] = (xy[b].y) * 0.0625f;
+#else
             pkt.v[2].xyz.x = (u32)((f32)(u32)xy[a].x + sz[a]);
             pkt.v[3].xyz.x = (u32)((f32)(u32)xy[b].x + sz[b]);
             pkt.v[0].xyz.x = (u32)((f32)(u32)xy[a].x - sz[a]);
             pkt.v[1].xyz.x = (u32)((f32)(u32)xy[b].x - sz[b]);
             pkt.v[0].xyz.y = pkt.v[2].xyz.y = xy[a].y;
             pkt.v[1].xyz.y = pkt.v[3].xyz.y = xy[b].y;
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&pkt, (u32)((dep[a] + dep[b]) / 2.0f));
+            dotr_b_mesh_submit(&view_pkt, &pkt, (u32)((dep[a] + dep[b]) / 2.0f));
 #else
             func_002075F0(&pkt, ot, (u32)((f32)(u32)(dep[a] + dep[b]) / 2.0f));
 #endif
@@ -1228,10 +1297,12 @@ static s32 func_01E02C10_b125(Part_b033_01E03590 *arg0, s32 id, s32 n) {
             pk.a = (p->a >> 3) * p->age;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&pos, m, &scr, &depth) == 0) {
+        dotr_mesh_center_t center;
+        if (!dotr_b_mesh_center(&pos, m, &center)) continue;
+        half = func_001018E0(p->size, center.w) * (1.0f / 16);
+        dotr_b_mesh_square(&center, half, p->flags, &pk);
 #else
         if (func_00205440(&pos, m, &scr, &depth) == 0) {
-#endif
             continue;
         }
         if (func_00101600(&scr) == 0) {
@@ -1277,9 +1348,6 @@ static s32 func_01E02C10_b125(Part_b033_01E03590 *arg0, s32 id, s32 n) {
             pk.v[2].y = pk.v[3].y = (u32)(c + half);
             break;
         }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit((void *)&pk, 0);
-#else
         func_002075F0((void *)&pk, id, 0);
 #endif
     }
@@ -1425,16 +1493,67 @@ static s32 func_01E036A0_b125(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
         org = o->org;
         segs = o->segs;
         segs = segs > 9 ? 9 : segs; /* this form for the match */
+#ifndef DOTR_BATTLE_NATIVE_SCENE
         step = 90.0f / segs;
+#endif
         func_00101BA0(o, &o->pos);
         func_0020EB40(m1);
         func_0020C940(m0, NULL, NULL, &o->pos);
         func_0020BC00(m1, m0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&org, m1, &scr, &depth) == 0 || func_00101600(&scr) == 0) {
+        dotr_mesh_center_t center;
+        if (!dotr_b_mesh_center(&org, m1, &center)) continue;
+        r = func_001018E0(o->radius, center.w) * (1.0f / 16);
+        w = func_001018E0(o->width, center.w) * (1.0f / 16);
+        dotr_mesh_begin(&p1, DOTR_MESH_TRI);
+        p1.v[0].r = o->ir;
+        p1.v[1].r = p1.v[2].r = o->r;
+        p1.v[0].g = o->ig;
+        p1.v[1].g = p1.v[2].g = o->g;
+        p1.v[0].b = o->ib;
+        p1.v[1].b = p1.v[2].b = o->b;
+        p1.v[0].q = p1.v[1].q = p1.v[2].q = 1.0f;
+        if (o->flags & 8) {
+            dotr_mesh_blend(&p1, DOTR_MESH_DARK);
+        } else {
+            dotr_mesh_blend(&p1, DOTR_MESH_ADD);
+        }
+        dotr_mesh_begin(&p2, DOTR_MESH_SHEET);
+        p2.r = o->r;
+        p2.g = o->g;
+        p2.b = o->b;
+        p2.q = 1.0f;
+        dotr_b_mesh_tile(&p2, &t, (unsigned)h);
+        p1.v[0].a = o->alpha;
+        p2.a = o->alpha >> 1;
+        p1.v[1].a = p1.v[2].a = 0;
+        if (!(o->flags & 0x40)) {
+            if (o->cur < 8) {
+                p1.v[0].a = (o->alpha >> 3) * o->cur;
+                p2.a = (o->alpha >> 4) * o->cur;
+            } else {
+                d = o->max - o->cur;
+                if (d < 8) {
+                    p1.v[0].a = (o->alpha >> 3) * d;
+                    p2.a = (o->alpha >> 4) * d;
+                }
+            }
+        }
+        if (o->cur & 1) {
+            if (o->flags & 2) {
+                if (p1.v[0].a > 0x10) {
+                    p1.v[0].a -= 0x10;
+                }
+            }
+            if (o->flags & 4) {
+                if (p1.v[0].a > 0) {
+                    p1.v[0].a >>= 1;
+                }
+            }
+        }
+        dotr_b_mesh_halo(&center, r, w, segs, o->flags, &p1, &p2);
 #else
         if (func_00205440(&org, m1, &scr, &depth) == 0 || func_00101600(&scr) == 0) {
-#endif
             continue;
         }
         r = func_001018E0(o->radius, depth);
@@ -1445,14 +1564,10 @@ static s32 func_01E036A0_b125(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
         } else {
             zf = depth;
         }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_mesh_begin(&p1, DOTR_MESH_TRI);
-#else
         ((Hdr_b035_01E00410 *)(s32)&p1)->count = 0x13;
         ((Hdr_b035_01E00410 *)(s32)&p1)->tag = 6;
         ((Hdr_b035_01E00410 *)(s32)&p1)->regs = 0x414141;
         ((Hdr_b035_01E00410 *)(s32)&p1)->pad = 0;
-#endif
         p1.v[0].r = o->ir;
         p1.v[1].r = p1.v[2].r = o->r;
         p1.v[0].g = o->ig;
@@ -1461,35 +1576,19 @@ static s32 func_01E036A0_b125(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
         p1.v[1].b = p1.v[2].b = o->b;
         p1.v[0].q = p1.v[1].q = p1.v[2].q = 1.0f;
         if (o->flags & 8) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_mesh_blend(&p1, DOTR_MESH_DARK);
-#else
             func_002086D0(&p1, 0x42);
-#endif
         } else {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_mesh_blend(&p1, DOTR_MESH_ADD);
-#else
             func_002086D0(&p1, 0x48);
-#endif
         }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_mesh_begin(&p2, DOTR_MESH_SHEET);
-#else
         ((Hdr_b035_01E00410 *)(s32)&p2)->count = 0x24;
         ((Hdr_b035_01E00410 *)(s32)&p2)->tag = 9;
         ((Hdr_b035_01E00410 *)(s32)&p2)->regs = ((u64)4 << 32) | 0x24242421;
         ((Hdr_b035_01E00410 *)(s32)&p2)->pad = 0;
-#endif
         p2.r = o->r;
         p2.g = o->g;
         p2.b = o->b;
         p2.q = 1.0f;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_tile(&p2, &t, (unsigned)h);
-#else
         dotr_flat_texture_word(&p2, &t, h);
-#endif
         p1.v[0].a = o->alpha;
         p2.a = o->alpha >> 1;
         p1.v[1].a = p1.v[2].a = 0;
@@ -1535,11 +1634,7 @@ static s32 func_01E036A0_b125(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
             p1.v[1].xyz.y = scr.y + py;
             p1.v[2].xyz.x = scr.x + x;
             p1.v[2].xyz.y = scr.y + y;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&p1, (u32)zf);
-#else
             func_002075F0(&p1, tex, (u32)zf);
-#endif
             if (o->flags & 1) {
                 continue;
             }
@@ -1551,11 +1646,7 @@ static s32 func_01E036A0_b125(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
             v = scr.y + y;
             p2.v[1].xyz.y = v - w;
             p2.v[3].xyz.y = w + v;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&p2, (u32)zf);
-#else
             func_002075F0(&p2, tex, (u32)zf);
-#endif
             p2.v[0].xyz.y = p2.v[2].xyz.y = scr.y + py;
             p2.v[1].xyz.y = p2.v[3].xyz.y = scr.y + y;
             px = scr.x + px; /* px reused as the temporary: needed for the match */
@@ -1564,12 +1655,9 @@ static s32 func_01E036A0_b125(Obj_b035_01E00410 *obj, s32 tex, s32 n) {
             px = scr.x + x;
             p2.v[1].xyz.x = w + px;
             p2.v[3].xyz.x = px - w;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_emit(&p2, (u32)zf);
-#else
             func_002075F0(&p2, tex, (u32)zf);
-#endif
         }
+#endif
     }
     return 1;
 }
@@ -1646,6 +1734,9 @@ typedef struct {
 #pragma optimization_level 2
 
 static s32 func_01E04220_b125(Obj_b125_01E04220 *obj, s32 ot, s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_p;
+#endif
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_00101AF0(void *);
     extern void func_00101BA0(void *, void *);
@@ -1736,14 +1827,14 @@ static s32 func_01E04220_b125(Obj_b125_01E04220 *obj, s32 ot, s32 n) {
             }
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&v[0], m, &scr[0], &depth[0]) == 0 || func_00101600(&scr[0]) == 0) {
+        if (dotr_b_mesh_visible(&v[0], m, &scr[0], &depth[0]) == 0) {
 #else
         if (func_00205440(&v[0], m, &scr[0], &depth[0]) == 0 || func_00101600(&scr[0]) == 0) {
 #endif
             continue;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&v[1], m, &scr[1], &depth[1]) == 0 || func_00101600(&scr[1]) == 0) {
+        if (dotr_b_mesh_visible(&v[1], m, &scr[1], &depth[1]) == 0) {
 #else
         if (func_00205440(&v[1], m, &scr[1], &depth[1]) == 0 || func_00101600(&scr[1]) == 0) {
 #endif
@@ -1752,21 +1843,39 @@ static s32 func_01E04220_b125(Obj_b125_01E04220 *obj, s32 ot, s32 n) {
         s0 = func_001018E0(o->size, depth[0]);
         s1 = func_001018E0(o->size, depth[1]);
         if (o->flags & 0x80) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_p.v[0][2] = view_p.v[1][2] = view_p.v[2][2] = view_p.v[3][2] = 0x1.fffffcp-1f;
+#else
             p.v[0].xyz.z = p.v[1].xyz.z = p.v[2].xyz.z = p.v[3].xyz.z = 0xFFFFFE;
+#endif
             q = 0.0f;
         } else {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+            view_p.v[0][2] = view_p.v[1][2] = (scr[1].z) * 0x1p-24f;
+            view_p.v[2][2] = view_p.v[3][2] = (scr[0].z) * 0x1p-24f;
+#else
             p.v[0].xyz.z = p.v[1].xyz.z = scr[1].z;
             p.v[2].xyz.z = p.v[3].xyz.z = scr[0].z;
+#endif
             q = (depth[0] + depth[1]) / 2.0f;
         }
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        view_p.v[0][0] = (scr[1].x - s1) * 0.0625f;
+        view_p.v[1][0] = (scr[1].x + s1) * 0.0625f;
+        view_p.v[2][0] = (scr[0].x - s0) * 0.0625f;
+        view_p.v[3][0] = (scr[0].x + s0) * 0.0625f;
+        view_p.v[0][1] = view_p.v[1][1] = (scr[1].y) * 0.0625f;
+        view_p.v[2][1] = view_p.v[3][1] = (scr[0].y) * 0.0625f;
+#else
         p.v[0].xyz.x = (u32)(scr[1].x - s1);
         p.v[1].xyz.x = (u32)(scr[1].x + s1);
         p.v[2].xyz.x = (u32)(scr[0].x - s0);
         p.v[3].xyz.x = (u32)(scr[0].x + s0);
         p.v[0].xyz.y = p.v[1].xyz.y = scr[1].y;
         p.v[2].xyz.y = p.v[3].xyz.y = scr[0].y;
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&p, (u32)q);
+        dotr_b_mesh_submit(&view_p, &p, (u32)q);
 #else
         func_002075F0(&p, ot, (u32)q);
 #endif
@@ -1840,6 +1949,9 @@ static inline f32 rad_b125_01E048E0(f32 d) {
 #pragma optimization_level 2
 
 static s32 func_01E048E0_b125(Afx_b125_01E048E0 *arg0, s32 ot MW_ALIGN(8), s32 n) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_pkt;
+#endif
     extern s32 func_00101AF0(void *);
     extern void func_00101BA0(void *, void *);
     extern void func_0020EB40(void *);
@@ -1898,14 +2010,14 @@ static s32 func_01E048E0_b125(Afx_b125_01E048E0 *arg0, s32 ot MW_ALIGN(8), s32 n
         p[1].y = 0.0f;
         p[1].z = e->rad * func_001A6A88(a);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&p[0], mat, &xy[0], &depth[0]) == 0) {
+        if (dotr_b_mesh_samples(&p[0], mat, &xy[0], &depth[0], 1, 0) == 0) {
 #else
         if (func_00205440(&p[0], mat, &xy[0], &depth[0]) == 0) {
 #endif
             continue;
         }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_b_mesh_point(&p[1], mat, &xy[1], &depth[1]) == 0) {
+        if (dotr_b_mesh_samples(&p[1], mat, &xy[1], &depth[1], 1, 0) == 0) {
 #else
         if (func_00205440(&p[1], mat, &xy[1], &depth[1]) == 0) {
 #endif
@@ -1944,7 +2056,9 @@ static s32 func_01E048E0_b125(Afx_b125_01E048E0 *arg0, s32 ot MW_ALIGN(8), s32 n
             pkt.v[2].a = pkt.v[3].a = e->a1;
         }
         pkt.v[0].q = pkt.v[1].q = pkt.v[2].q = pkt.v[3].q = 1.0f;
+#ifndef DOTR_BATTLE_NATIVE_SCENE
         pkt.v[0].xyz.f = pkt.v[1].xyz.f = pkt.v[2].xyz.f = pkt.v[3].xyz.f = 0;
+#endif
         td[5] = e->blend;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_blend(&pkt, dotr_b_blend(&td));
@@ -1967,16 +2081,29 @@ static s32 func_01E048E0_b125(Afx_b125_01E048E0 *arg0, s32 ot MW_ALIGN(8), s32 n
         ((Uv_b125_01E048E0 *)(s32)&pkt.v[3].uv)->u = (u32)b;
         ((Uv_b125_01E048E0 *)(s32)&pkt.v[3].uv)->v = (u32)a2;
         k = e->lift + (e->life & 3);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        view_pkt.v[0][2] = view_pkt.v[2][2] = (xy[0].z) * 0x1p-24f;
+        view_pkt.v[1][2] = view_pkt.v[3][2] = (xy[1].z) * 0x1p-24f;
+        view_pkt.v[0][0] = view_pkt.v[2][0] = (xy[0].x) * 0.0625f;
+        view_pkt.v[1][0] = view_pkt.v[3][0] = (xy[1].x) * 0.0625f;
+#else
         pkt.v[0].xyz.z = pkt.v[2].xyz.z = xy[0].z;
         pkt.v[1].xyz.z = pkt.v[3].xyz.z = xy[1].z;
         pkt.v[0].xyz.x = pkt.v[2].xyz.x = xy[0].x;
         pkt.v[1].xyz.x = pkt.v[3].xyz.x = xy[1].x;
+#endif
         h = 29184.0f - (k << 4);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        view_pkt.v[0][1] = view_pkt.v[1][1] = ((u32)h) * 0.0625f;
+        view_pkt.v[2][1] = (xy[0].y) * 0.0625f;
+        view_pkt.v[3][1] = (xy[1].y) * 0.0625f;
+#else
         pkt.v[0].xyz.y = pkt.v[1].xyz.y = (u32)h;
         pkt.v[2].xyz.y = xy[0].y;
         pkt.v[3].xyz.y = xy[1].y;
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&pkt, (u32)((depth[0] + depth[1]) / 2.0f));
+        dotr_b_mesh_submit(&view_pkt, &pkt, (u32)((depth[0] + depth[1]) / 2.0f));
 #else
         func_002075F0(&pkt, ot, (u32)((u32)(depth[0] + depth[1]) / 2.0f));
 #endif

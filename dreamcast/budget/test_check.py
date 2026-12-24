@@ -78,7 +78,6 @@ class BudgetTest(unittest.TestCase):
         self.root = Path(temp.name)
         self.project = self.root / "overlays.json"
         self.project.write_text(json.dumps({
-            "version": 1,
             "slots": [{"name": "fx", "profile": "p1", "base": SLOT, "bytes": 32}],
             "members": [{"name": "effect", "slot": "fx", "elf": "effect.elf"}],
         }))

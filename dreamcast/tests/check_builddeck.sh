@@ -53,7 +53,7 @@ for f in "$out/resident.S" src/battle/szeffect.c src/duel/szduel_builddeck.c src
     src/duel/szduel_state.c src/duel/szduel_trade.c src/system/szdata.c src/system/szpad.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
     case $f in
         src/sdk/*) game="";;
-        src/duel/szduel_customduel.c) game="-DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_DECK_EDIT";;
+        src/duel/szduel_customduel.c|src/duel/szduel_builddeck.c) game="-DDOTR_DREAMCAST_GAME -DDOTR_DREAMCAST_DECK_EDIT";;
         *) game=-DDOTR_DREAMCAST_GAME;;
     esac
     "$cc" "$@" $game -c "$f" -o "$out/$(basename "$f").o"

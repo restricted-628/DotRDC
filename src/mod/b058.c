@@ -82,24 +82,26 @@ static void func_01E00080_b058(s32 ot, Obj_b058_01E00080 *o, Spr_b058_01E00080 *
     func_00108CE0(quad, size, size);
     if (s->mode == 0) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_paint(quad, pkt, m, 0);
+        dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
         func_00108F90(quad, pkt, m, ot);
 #endif
         return;
     }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    if (dotr_mesh_project(quad, m, pkt, depth) != 0) {
+    {
+        dotr_mesh_span_t screen;
+        if (dotr_mesh_prepare(&screen, quad, m, pkt, depth) != 0) {
+            dotr_mesh_span_depth(&screen, 4, 0xffffff);
+            dotr_b_mesh_submit(&screen, pkt, (u32)depth[0]);
+        }
+    }
 #else
     if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, pkt, depth) != 0) {
-#endif
         func_00109380(pkt, 0);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(pkt, (u32)depth[0]);
-#else
         func_002075F0(pkt, ot, (u32)depth[0]);
-#endif
     }
+#endif
 }
 
 /* shape b058:01E00260 (B058_W_S), 568 insns, 1 copy: B058_W_S, the effect scene's step: colour 0x80,0,0,0, counts the
@@ -1053,7 +1055,7 @@ static void func_01E01F00_b058(Mgr_b058_01E01F00 *m, Obj_b058_01E01F00 *o, void 
     s = o->scale;
     func_00108CE0(m3, s, s);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(m3, p, m2, 0);
+    dotr_b_mesh_draw(m3, m2, p, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(m3, p, m2, t);
 #endif
@@ -1119,7 +1121,7 @@ static void func_01E020A0_b058(u8 *ctx, Obj_b053_01E022F0 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -1189,7 +1191,7 @@ static void func_01E02240_b058(u8 *ctx, Obj_b058_01E02240 *o, void *pkt, s32 mod
     size = o->size;
     func_00108CE0(quad, size, size);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-    dotr_b_mesh_paint(quad, pkt, m, 0);
+    dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
     func_00108F90(quad, pkt, m, ot);
 #endif
@@ -1312,7 +1314,7 @@ static void func_01E023F0_b058(Game_b058_01E023F0 *g, Obj_b058_01E023F0 *o, void
             a++;
             b++;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            dotr_b_mesh_paint(quad, pkt, m, 0);
+            dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
 #else
             func_00108F90(quad, pkt, m, ot);
 #endif

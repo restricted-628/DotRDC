@@ -24,7 +24,9 @@ class RenderBoundary(unittest.TestCase):
                          "_PAINT_PIRM_GT4", "_PAINT_PIRM_LG2", "_Ex3d_RotTransPersAuto",
                          "_Ex3d_RotTransPersAutoCalcQ", "_dotr_overlay_projection_work",
                          "_RhBase_GetVifPacketArea", "_RhBase_SetVifPacketArea",
-                         "_dotr_effect_scratchpad"):
+                         "_dotr_effect_scratchpad", "_dotr_mesh_project", "_dotr_b_mesh_corners",
+                         "_dotr_b_mesh_emit", "_dotr_c_scene_emit",
+                         "_dotr_b_mesh_point", "_dotr_b_mesh_points"):
                 with self.subTest(resident=resident, name=name), self.assertRaisesRegex(
                         ValueError, name):
                     check_native_symbols(native + [name], resident=resident)
@@ -55,8 +57,11 @@ class RenderBoundary(unittest.TestCase):
                     digest.return_value = expected
                     self.assertEqual(practice_profile.select(sdk, sdk), (archive, expected))
                     for other in (*practice_profile.SH4DER_BY_SDK, "unknown"):
-                        if other != revision:
-                            git.return_value = other
+                        git.return_value = other
+                        # Different SDK commits can pin the same SH4DER bytes.
+                        if practice_profile.SH4DER_BY_SDK.get(other) == expected:
+                            self.assertEqual(practice_profile.select(sdk, sdk), (archive, expected))
+                        else:
                             with self.assertRaisesRegex(ValueError, "SH4DER"):
                                 practice_profile.select(sdk, sdk)
 
@@ -202,11 +207,11 @@ class RenderBoundary(unittest.TestCase):
                 names.append("_dotr_duel_effect_card_session")
             rows.append(row(member, *names))
         for m in practice_profile.B_MESH | practice_profile.B_CONTROLLERS:
-            names = ["_dotr_b_mesh_emit", "_dotr_mesh_project"]
+            names = ["_dotr_b_mesh_submit", "_dotr_mesh_prepare"]
             if m in practice_profile.B_SPRITES:
-                names = ["_dotr_b_mesh_emit", "_dotr_b_mesh_point", "_dotr_b_mesh_frame", "_dotr_b_mesh_tile"]
+                names = ["_dotr_b_mesh_submit", "_dotr_b_mesh_samples", "_dotr_b_mesh_frame", "_dotr_b_mesh_tile"]
             if m in practice_profile.B_TRACKS:
-                names = ["_dotr_b_mesh_emit", "_dotr_b_mesh_point"]
+                names = ["_dotr_b_mesh_submit", "_dotr_b_mesh_samples"]
                 names.extend(n for n, group in practice_profile.B_TRACK_WRITERS.items() if m in group)
             if m in practice_profile.B_MODEL_SHOTS:
                 names.append("_dotr_b_mesh_shot")
@@ -217,9 +222,9 @@ class RenderBoundary(unittest.TestCase):
             if m in practice_profile.B_SHOT_TILES:
                 names.append("_dotr_b_mesh_tile")
             if m in practice_profile.B_SCREEN_POINT:
-                names.append("_dotr_b_mesh_point")
+                names.append("_dotr_b_mesh_samples")
             if m in practice_profile.B_SCREEN_CORNERS:
-                names.append("_dotr_b_mesh_corners")
+                names.append("_dotr_b_mesh_prepare_corners")
             if m in practice_profile.B_SCREEN_BACK:
                 names.extend(("_dotr_b_mesh_group_begin", "_dotr_b_mesh_group_back"))
             if m in practice_profile.B_SCREEN_AT:
@@ -228,7 +233,7 @@ class RenderBoundary(unittest.TestCase):
                     m in practice_profile.B_ORDERED_TRAILS | practice_profile.B_SCREEN_ORDERED):
                 names.extend(("_dotr_b_mesh_group_begin", "_dotr_b_mesh_group_end"))
             if m=="b630":
-                names.extend(("_dotr_b_mesh_point","_dotr_b_mesh_corners"))
+                names.extend(("_dotr_b_mesh_samples","_dotr_b_mesh_prepare_corners"))
             if m in practice_profile.B_WAVES:
                 names.append("_dotr_b_mesh_wave")
             if m in practice_profile.B_DEPTH:
@@ -236,7 +241,7 @@ class RenderBoundary(unittest.TestCase):
             if m in practice_profile.B_FLARES:
                 names.append("_dotr_battle_flare_draw")
             if m in practice_profile.B_CORNERS:
-                names.append("_dotr_b_mesh_corners")
+                names.append("_dotr_b_mesh_prepare_corners")
             rows.append(row(m, *names))
         for m in practice_profile.C_SCENES:
             r = next((entry for entry in rows if entry["member"] == m), None)
@@ -252,6 +257,26 @@ class RenderBoundary(unittest.TestCase):
         rows.extend((row("b057", "_dotr_fountain_lines", "_dotr_fountain_drift"),
                      row("b416", "_dotr_fountain_drift")))
         practice_profile.validate_imports(rows)
+        for member, call, project, emit in (
+            ("b003", "_dotr_b_mesh_draw", "_dotr_mesh_prepare", "_dotr_b_mesh_submit"),
+            ("b006", "_dotr_b_mesh_draw_corners", "_dotr_b_mesh_prepare_corners", "_dotr_b_mesh_submit"),
+            ("c017", "_dotr_c_scene_draw", "_dotr_mesh_prepare", "_dotr_c_scene_submit"),
+        ):
+            original = next(r for r in rows if r["member"] == member)
+            names = {item["name"] for item in original["imports"]}
+            self.assertTrue({project, emit} <= names)
+            other = names - {project, emit}
+            practice_profile.validate_imports(rows + [row(member, *other, call)])
+            submit = "_dotr_b_mesh_submit" if member.startswith("b") else "_dotr_c_scene_submit"
+            foreign = "_dotr_c_scene_submit" if member.startswith("b") else "_dotr_b_mesh_submit"
+            practice_profile.validate_imports(rows + [row(member, *other, project, submit)])
+            for invalid in (foreign, "_dotr_mesh_project", "_dotr_b_mesh_point", "_dotr_b_mesh_corners"):
+                with self.assertRaises(ValueError):
+                    practice_profile.validate_imports(rows + [row(member, *names, invalid)])
+            with self.assertRaises(ValueError):
+                practice_profile.validate_imports(rows + [row(member, *other, call, "_ExSortPrim")])
+        with self.assertRaises(ValueError):
+            practice_profile.validate_imports(rows + [row("c017", "_dotr_b_mesh_draw")])
         # Retain all valid native imports: a single extra legacy helper
         # used to pass this check even with both kinds of draw in B117.
         for helper in ("_PAINT_PIRM_G4", "_PAINT_PIRM_GT4", "_PAINT_PIRM_LG2"):

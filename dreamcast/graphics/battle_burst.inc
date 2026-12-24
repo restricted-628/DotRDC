@@ -107,7 +107,8 @@ int dotr_battle_burst_begin(dotr_field_packet_buffer_t *out,float x,float y,unsi
 }
 
 typedef struct {
-    uint16_t x0,y0,x1,y1,u0,v0,u1,v1;
+    float x0,y0,x1,y1;
+    uint16_t u0,v0,u1,v1;
     float z;
     uint32_t color;
     uint16_t key;
@@ -127,7 +128,7 @@ void dotr_battle_burst(const dotr_burst_t *s,const void *a,const void *b,const v
     memcpy(p[0],a,12);
     memcpy(p[1],b,12);
     dotr_geom_transform_points(p,matrix,p,2);
-    ripple_point_t lo=ripple_project(p[0]),hi=ripple_project(p[1]);
+    screen_point_t lo=project_screen(p[0]),hi=project_screen(p[1]);
     if(!lo.q || !hi.q || lo.x==hi.x || lo.y==hi.y) return;
     if(pool.count>=(pool.out->capacity-pool.out->bytes)/sizeof(packet_t)) {
         pool.error=-ENOSPC;
@@ -169,8 +170,8 @@ static int finish_burst(dotr_field_packet_buffer_t *out) {
         packet_t *p=&pool.packets[i];
         p->header=burst.sheets[t.image].headers[t.additive];
         p->header.argb=t.color;
-        float x=t.x0/16.f-pool.x,y=t.y0/16.f-pool.y;
-        float x1=t.x1/16.f-pool.x,y1=t.y1/16.f-pool.y;
+        float x=t.x0,y=t.y0;
+        float x1=t.x1,y1=t.y1;
         float u=t.u0/2048.f,u1=t.u1/2048.f;
         float scale=t.image<2 ? 1.f/1024 : 1.f/2048;
         float v=t.v0*scale,v1=t.v1*scale;

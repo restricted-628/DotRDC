@@ -160,6 +160,7 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
             const dotr_actor_strip_t *record = mesh->actor->strips + strip;
             first = record->first;
             count = record->count;
+            if(!count) continue; /* Empty board LOD slot preserves authored UV boundaries. */
             strip_color = record->alpha_rgb;
             indices = mesh->actor->indices + first;
         } else {

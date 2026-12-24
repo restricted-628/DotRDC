@@ -339,6 +339,8 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(status < 0)
         return refuse(frame, status);
     frame->pending_cards = sources->card_scratch;
+    if(!frame->battle)
+        frame->pending_cards->cutout = &frame->stage.spans[DOTR_WORLD_CUTOUT];
     const dotr_practice_frame_buffer_t *ui = &buffers->lists[DOTR_WORLD_ORDERED_UI];
     frame->ui = (dotr_field_packet_buffer_t){ui->packets, ui->capacity, 0};
     frame->join = (dotr_field_packet_buffer_t){0};

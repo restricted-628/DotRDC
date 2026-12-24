@@ -248,6 +248,7 @@ void TkCamp_Init(int mode)
         if(selected)
             dotr_campaign_opening_request_narration();
         load_opening_stones();
+#ifndef DOTR_NATIVE_TEXTURES
         /* The complete route retires pictures for every native entry.
          * The partial opening profile only owns the title transition. */
 #if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
@@ -256,6 +257,7 @@ void TkCamp_Init(int mode)
         if(SzGame_GetMode(-1) != 10 || !selected)
 #endif
             SzText_LoadMerge(10, 0);
+#endif
 #else
         SzModel_LoadMerge(3, 4, 0);
         SzText_LoadMerge(10, 0);
@@ -346,7 +348,9 @@ void TkCamp_Init(int mode)
 #endif
             {
                 SzModel_LoadMerge(3, 4, 0);
+#ifndef DOTR_NATIVE_TEXTURES
                 SzText_LoadMerge(10, 0);
+#endif
             }
             if (board->done0 != 0) {
                 board->side = 1;

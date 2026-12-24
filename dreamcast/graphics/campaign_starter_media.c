@@ -1,11 +1,9 @@
 #include "campaign_starter_media.h"
-#include "gallery_window.h"
 #include "ready_texture_read.h"
 
 #include <errno.h>
 #include <string.h>
 
-#include "campaign_starter_ranges.generated.h"
 
 typedef struct {
     uint16_t row;
@@ -20,18 +18,9 @@ enum {
 };
 
 
-static const dotr_model_extent_t *portrait_extent(unsigned row) {
-    for(size_t i = 0; i < sizeof(starter_portraits) / sizeof(*starter_portraits); ++i)
-        if(starter_portraits[i].row == row)
-            return &starter_portraits[i].extent;
-    return NULL;
-}
-
-static int prepare_card(dotr_campaign_starter_media_t *owner, void *staging,
-                        size_t capacity, dotr_model_verify_t verify) {
+static int prepare_card(dotr_campaign_starter_media_t *owner, dotr_model_verify_t verify) {
     const unsigned slot = owner->next;
     const unsigned row = owner->offer.rows[slot];
-    const dotr_model_extent_t *extent = portrait_extent(row);
     dotr_duel_card_material_t material;
     int status = dotr_duel_capture_starter_material(row, &material);
     if(status < 0)
@@ -41,26 +30,7 @@ static int prepare_card(dotr_campaign_starter_media_t *owner, void *staging,
     status = dotr_duel_field_card_prepare(&owner->cards, &key, &material, false, verify);
     if(status < 0)
         return status;
-    if(!owner->transfer) {
-        status = dotr_model_begin(&owner->reader, "DATA/PICTURE.VQ", DOTR_GALLERY_FILE_BYTES,
-                                  extent, staging, capacity, verify, &owner->transfer);
-        if(status < 0)
-            return status;
-    }
-    const void *art;
-    size_t bytes;
-    status = dotr_model_poll(&owner->reader, owner->transfer);
-    if(status != 0)
-        return status;
-    status = dotr_model_acquire(&owner->reader, owner->transfer, &art, &bytes);
-    if(status != 0)
-        return status;
-    const dotr_duel_card_art_view_t picture = {art, bytes, row};
-    status = dotr_duel_field_card_publish(&owner->cards, &material, &picture, &owner->loans[slot]);
-    const int retired = dotr_model_release(&owner->reader, owner->transfer);
-    if(retired < 0)
-        return retired;
-    owner->transfer = 0;
+    status = dotr_duel_field_card_publish(&owner->cards, &material, NULL, &owner->loans[slot]);
     if(status < 0)
         return status;
     dotr_campaign_starter_binding_t *binding = &owner->bindings[slot];
@@ -172,18 +142,10 @@ int dotr_campaign_allegiance_materials(const dotr_campaign_starter_media_t *owne
 
 int dotr_campaign_starter_media_prepare(dotr_campaign_starter_media_t *owner,
     const dotr_campaign_starter_offer_t *offer, uint32_t medium,
-    void *staging, size_t capacity, unsigned palette, dotr_model_verify_t verify) {
-    if(!owner || !offer || !medium || !staging || ((uintptr_t)staging & 31u) ||
-       capacity < DOTR_GALLERY_ROW_BYTES || palette >= 64 || !verify)
+    unsigned palette, dotr_model_verify_t verify) {
+    if(!owner || !offer || !medium || palette >= 64 || !verify)
         return -EINVAL;
     if(!owner->medium) {
-        for(unsigned i = 0; i < DOTR_STARTER_CARDS; ++i) {
-            const dotr_model_extent_t *extent = portrait_extent(offer->rows[i]);
-            if(!extent || extent->offset != offer->rows[i] * DOTR_GALLERY_ROW_BYTES ||
-               extent->logical_bytes != DOTR_GALLERY_ROW_BYTES ||
-               extent->stored_bytes != DOTR_GALLERY_ROW_BYTES)
-                return -EBADMSG;
-        }
         const int status = dotr_duel_field_card_media_open(&owner->cards, DOTR_STARTER_CARDS);
         if(status < 0)
             return status;
@@ -196,7 +158,7 @@ int dotr_campaign_starter_media_prepare(dotr_campaign_starter_media_t *owner,
     if(owner->failure)
         return owner->failure;
     while(owner->next < DOTR_STARTER_CARDS) {
-        const int status = prepare_card(owner, staging, capacity, verify);
+        const int status = prepare_card(owner, verify);
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
         ++owner->next;
@@ -218,20 +180,6 @@ int dotr_campaign_starter_media_close(dotr_campaign_starter_media_t *owner) {
     const int drained = dotr_ready_texture_drain(&owner->direct);
     if(drained < 0)
         return drained;
-    if(owner->transfer) {
-        int status;
-        if(owner->reader.leased) {
-            status = dotr_model_release(&owner->reader, owner->transfer);
-        } else {
-            status = dotr_model_cancel(&owner->reader, owner->transfer);
-            if(status < 0 && status != -EALREADY && status != -EBUSY)
-                return status;
-            status = dotr_model_discard(&owner->reader, owner->transfer);
-        }
-        if(status < 0)
-            return status == -EBUSY ? -EAGAIN : status;
-        owner->transfer = 0;
-    }
     for(unsigned i = 0; i < DOTR_STARTER_CARDS; ++i) {
         if(owner->loans[i].session) {
             const int status = dotr_duel_field_card_release(&owner->cards, &owner->loans[i]);

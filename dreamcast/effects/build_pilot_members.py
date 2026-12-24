@@ -72,7 +72,7 @@ def compile_pair(build, sdk, out, cc, slot_base, slot_bytes, c400_ftrv_headers=N
     units = {row["source"]: row for row in report["units"]}
     out.mkdir()
     manifest = out / "overlays.json"
-    project = dict(version=1, slots=[dict(name="campaign_pair", profile="p1",
+    project = dict(slots=[dict(name="campaign_pair", profile="p1",
                    base=slot_base, bytes=slot_bytes)], members=[
                    dict(name=name, slot="campaign_pair", elf=f"{name}.elf") for name in PAIR])
     manifest.write_text(json.dumps(project, indent=2) + "\n")

@@ -417,16 +417,12 @@ static void dotr_wait_game_field(State_002099D0 *s, void (*wait_period)(void),
 }
 
 void dotr_native_game_wait(void) {
-    RhFile_VSyncProcess();
-    RhMemCard_Act();
     dotr_wait_game_field((void *)screenState, dotr_native_frame_period, dotr_game_wait_expired);
 }
 
 int dotr_native_game_flip(void) {
     State_002099D0 *s=(void *)screenState;
     extern s32 frameSkipCounter;
-    RhFile_VSyncProcess();
-    RhMemCard_Act();
     if(s->beforeWait) s->beforeWait();
     if(frameSkipCounter >= 0)
         dotr_game_wait_before_present((unsigned)frameSkipCounter + 1);
@@ -473,6 +469,7 @@ s32 RhBase_FlipBuffer(void) {
 #endif
 #endif
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* The current end of the VIF packet being built (where the next primitive goes). */
 s32 RhBase_GetVifPacketArea(void) {
     return VifPacketArea;
@@ -482,6 +479,7 @@ s32 RhBase_GetVifPacketArea(void) {
 void RhBase_SetVifPacketArea(s32 cursor) {
     VifPacketArea = cursor;
 }
+#endif
 
 typedef struct {
     u8 padding[0x244];

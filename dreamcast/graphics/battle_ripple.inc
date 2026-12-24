@@ -93,13 +93,15 @@ typedef struct {
     uint16_t x,y;
     float q;
 } ripple_point_t;
+typedef struct { float x,y,q; } screen_point_t;
 typedef struct {
-    ripple_point_t p[4];
+    screen_point_t p[4];
     uint32_t color[2];
     float u0,u1,v0,v1;
     uint16_t key, kind;
 } ripple_item_t;
-_Static_assert(sizeof(ripple_item_t)==60,"ripple staging size");
+_Static_assert(sizeof(ripple_item_t)+2*sizeof(uint16_t)<=sizeof(packet_t),
+               "ripple and sort indices must fit inside the final sprite");
 
 static ripple_item_t *ripple_next(float depth,unsigned kind) {
     if(pool.count>=UINT16_MAX || (pool.count+1)*sizeof(packet_t)>pool.out->capacity-pool.out->bytes) {
@@ -116,12 +118,25 @@ static uint32_t ripple_color(uint32_t color,unsigned alpha) {
     return (gain(alpha)<<24)|(gain(color)<<16)|(gain(color>>8)<<8)|gain(color>>16);
 }
 
-static ripple_point_t ripple_project(const float v[4]) {
-    if(!(v[3]>0)) return (ripple_point_t){0};
+static inline screen_point_t project_view(const float v[4]) {
+    if(!(v[3]>0)) return (screen_point_t){0};
     float q=1.f/v[3], x=v[0]*q, y=v[1]*q, z=v[2]*q;
     if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215))
-        return (ripple_point_t){0};
-    return (ripple_point_t){(unsigned)(16*x),(unsigned)(16*y),q};
+        return (screen_point_t){0};
+    return (screen_point_t){x,y,q};
+}
+
+static inline screen_point_t project_screen(const float v[4]) {
+    screen_point_t p=project_view(v);
+    p.x-=pool.x;
+    p.y-=pool.y;
+    return p;
+}
+
+/* Some effect bodies still address the fixed-point components directly. */
+static ripple_point_t ripple_project(const float v[4]) {
+    screen_point_t p=project_view(v);
+    return (ripple_point_t){(unsigned)(16*p.x),(unsigned)(16*p.y),p.q};
 }
 
 void dotr_ripple_grid(const void *points,const void *matrix,float scroll,uint32_t color) {
@@ -132,7 +147,7 @@ void dotr_ripple_grid(const void *points,const void *matrix,float scroll,uint32_
     }
     /* Adjacent cells share corners. Transform 17 rows once, retaining
      * only the previous and current row (including unrounded W for order). */
-    ripple_point_t row[2][17];
+    screen_point_t row[2][17];
     float w[2][17];
     uint32_t previous=0;
     for(unsigned k=0;k<=16;++k) {
@@ -140,15 +155,15 @@ void dotr_ripple_grid(const void *points,const void *matrix,float scroll,uint32_
         unsigned b=k&1, a=b^1;
         dotr_geom_draw_vectors(v,matrix,(const uint8_t *)points+k*sizeof(v),17);
         for(unsigned j=0;j<=16;++j) {
-            row[b][j]=ripple_project(v[j]);
+            row[b][j]=project_screen(v[j]);
             w[b][j]=v[j][3];
         }
         uint32_t current=ripple_color(color,((16-k)*(color>>24))>>4);
         if(k) for(unsigned j=0;j<16;++j) {
-            const ripple_point_t *p=&row[a][j], *q=&row[b][j];
+            const screen_point_t *p=&row[a][j], *q=&row[b][j];
             if(!p[0].q || !p[1].q || !q[0].q || !q[1].q) continue;
-            if(!sh4der_tri_area_px_ok(p[0].x,p[0].y,p[1].x,p[1].y,q[0].x,q[0].y,1.f) &&
-               !sh4der_tri_area_px_ok(p[1].x,p[1].y,q[0].x,q[0].y,q[1].x,q[1].y,1.f)) continue;
+            if(!sh4der_tri_area_px_ok(p[0].x,p[0].y,p[1].x,p[1].y,q[0].x,q[0].y,1.f/256) &&
+               !sh4der_tri_area_px_ok(p[1].x,p[1].y,q[0].x,q[0].y,q[1].x,q[1].y,1.f/256)) continue;
             float depth=(w[a][j]+w[a][j+1]+w[b][j]+w[b][j+1])*0.25f;
             ripple_item_t *d=ripple_next(depth,0);
             if(!d) return;
@@ -172,7 +187,7 @@ void dotr_ripple_sprite(const void *corners,const void *matrix,unsigned x,unsign
     if(!(color>>24)) return;
     _Alignas(16) float v[2][4];
     dotr_geom_transform_points(v,matrix,corners,2);
-    ripple_point_t a=ripple_project(v[0]), b=ripple_project(v[1]);
+    screen_point_t a=project_screen(v[0]), b=project_screen(v[1]);
     if(!a.q || !b.q || a.x==b.x || a.y==b.y) return;
     ripple_item_t *d=ripple_next((v[0][3]+v[1][3])*0.5f,material);
     if(!d) return;
@@ -235,8 +250,8 @@ static int finish_ripples(dotr_field_packet_buffer_t *out) {
             packet_t *p=(void *)end;
             p->header=ripple.sprite[d.kind-1];
             p->header.argb=d.color[0];
-            float x0=d.p[0].x/16.f-pool.x, x1=d.p[1].x/16.f-pool.x;
-            float y0=d.p[0].y/16.f-pool.y, y1=d.p[1].y/16.f-pool.y;
+            float x0=d.p[0].x, x1=d.p[1].x;
+            float y0=d.p[0].y, y1=d.p[1].y;
             float q=d.p[1].q;
             p->sprite=(pvr_sprite_txr_t){
                 .flags=PVR_CMD_VERTEX_EOL,
@@ -249,7 +264,7 @@ static int finish_ripples(dotr_field_packet_buffer_t *out) {
             pvr_vertex_t *v=(void *)end;
             for(unsigned j=0;j<4;++j)
                 v[j]=(pvr_vertex_t){.flags=j==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                    .x=d.p[j].x/16.f-pool.x,.y=d.p[j].y/16.f-pool.y,.z=d.p[j].q,
+                    .x=d.p[j].x,.y=d.p[j].y,.z=d.p[j].q,
                     .u=j&2 ? d.u1 : d.u0,.v=j&1 ? d.v1 : d.v0,.argb=d.color[j>>1]};
             if(!i || items[i-1].kind) {
                 end-=sizeof(ripple.mesh);

@@ -260,6 +260,24 @@ typedef struct {
 } Flags_001E7E70;
 
 #ifdef DOTR_DREAMCAST
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+/* A tutorial wait can precede the scripted reveal. Remember that demand
+ * for this booking only; the ordinary loader still owns all I/O. */
+static unsigned board_requests;
+
+void dotr_szmodel_request_board_actor(int slot) {
+    if (slot >= 20 && slot < 30)
+        board_requests |= 1u << (slot - 20);
+}
+
+int dotr_szmodel_board_wanted(int slot, const Unit *unit) {
+    /* A face-down card can have ctlGoalM=128 with no actual fade. */
+    return slot < 20 || slot >= 30 || unit->status.fOpen || unit->status.fOpenF ||
+           unit->SomeStatusBitfield.nOpenFlip > 0 || unit->ctlRateM ||
+           (board_requests & (1u << (slot - 20))) || !dotr_practice_mode_active();
+}
+#endif
+
 /* Inspect the live pending bit used by Preset and the native reservations.
  * Don't build a second list that would need synchronizing with callbacks. */
 int dotr_szmodel_next_pending(int first) {
@@ -325,6 +343,10 @@ s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
         *(s8 *) ((u8 *) obj + 0x1F3) = (s8) kind;
     }
     *(s16 *) ((u8 *) obj + 0x1F4) = (s16) number;
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (index >= 20 && index < 30)
+        board_requests &= ~(1u << (index - 20));
+#endif
     ((Flags_001E7E70 *) &obj->lv[0x2C])->pending = 1;
     return 1;
 }
@@ -1563,8 +1585,10 @@ int dotr_szmodel_battle_actor_ready(int slot, unsigned card) {
         return -ESTALE;
     /* lMain_LoadModel consumes Preset before the native owner takes over.
      * Visibility isn't readiness: battle init clears every draw flag. */
-    if (((const Fields_001E8780 *)obj)->loading)
+    if (((const Fields_001E8780 *)obj)->loading) {
+        dotr_szmodel_request_board_actor(slot);
         return -EAGAIN;
+    }
     const int status = dotr_practice_actor_game_status(slot);
     if (status) return status;
     return obj->index == slot && obj->loaded_id == obj->id ? 0 : -ESTALE;
@@ -1602,6 +1626,23 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
     obj->index = slot;
     SzEffect_LoadModule(1, obj->id, 0, NULL);
     return 1;
+}
+
+/* Only called on a held board slot. The center uses traversal node 1;
+ * parents precede children, so the highest active request closes the prefix. */
+size_t dotr_szmodel_actor_coordinate_nodes(int slot, size_t nodes) {
+    const u8 *state = (const u8 *)modelSlots[slot];
+    if (!(state[0x20c] & 0x40) || motionBlurMode)
+        return 0;
+    unsigned last = state[0x1f0];
+    if (!last || last >= nodes)
+        last = 1;
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned node = state[0x1b0 + 2*i];
+        if (node > last && node < nodes)
+            last = node;
+    }
+    return last + 1;
 }
 
 /* Match the normal draw's GetAnyCoordinate results without rewalking the
@@ -4586,6 +4627,10 @@ unsigned dotr_szmodel_actor_clips(int slot, bool trails) {
     if (slot < 20 || slot > DOTR_SUMMON_SLOT || !modelSlots[slot])
         return 0;
     const Obj_0031ABB0 *obj = modelSlots[slot];
+    /* Same composite alpha as capture_unit. Don't page motion tracks for
+     * a hidden board unit. Battle trails and leader previews still sample. */
+    if (!trails && slot < 30 && !obj->pad040[0xEF])
+        return DOTR_ACTOR_SKIP_SAMPLE;
     const int available = retained_motion_masks[slot];
     const dotr_model_motion_state_t motion = dotr_szmodel_motion(obj, available);
     unsigned needed = motion.kind == DOTR_MODEL_REST ? 1u : 1u << motion.clip[0];

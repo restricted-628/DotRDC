@@ -1208,7 +1208,8 @@ extern u8 cardTestState[]; /* original: gSzDuel_dt */
 extern s32 isFrameEnd;
 
 #ifdef DOTR_DREAMCAST
-extern u8 matrixStack[0x3800];
+enum { DOTR_MATRIX_LEVELS = 128 };
+extern f32 matrixStack[DOTR_MATRIX_LEVELS][16];
 #else
 extern s32 matrixStack; /* original: gRhGeom_rgl */
 #endif

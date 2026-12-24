@@ -11,6 +11,7 @@
 typedef struct {
     const dotr_practice_draw_view_t *view;
     dotr_practice_model_work_t *work;
+    const dotr_retained_draw_inputs_t *static_inputs;
     dotr_field_packet_buffer_t opaque, cutout;
     uint8_t fog_rgba[4];
     bool fog_set;
@@ -200,16 +201,14 @@ static bool capture_cache_inputs(dotr_practice_stage_cache_t *cache,
         const dotr_practice_model_draw_t *model = stage_binding(stage, slot);
         if(!model)
             model = stage->terrain[slot - 74];
-        dotr_retained_draw_inputs_t input;
-        memset(&input, 0, sizeof(input));
-        if(!dotr_szmodel_capture_retained_draw(slot, &input, &model->source) ||
-           input.motion.kind != DOTR_MODEL_REST)
+        dotr_retained_draw_inputs_t current;
+        dotr_retained_draw_inputs_t *input = compare ? &current : &cache->inputs[i];
+        memset(input, 0, sizeof(*input));
+        if(!dotr_szmodel_capture_retained_draw(slot, input, &model->source) ||
+           input->motion.kind != DOTR_MODEL_REST)
             return false;
-        if(compare) {
-            if(memcmp(&cache->inputs[i], &input, sizeof(input)))
-                return false;
-        } else
-            memcpy(&cache->inputs[i], &input, sizeof(input));
+        if(compare && memcmp(&cache->inputs[i], input, sizeof(*input)))
+            return false;
     }
     return true;
 }
@@ -246,10 +245,21 @@ static void borrow_base(dotr_practice_stage_cache_t *cache, dotr_practice_base_l
         memcpy(fog, cache->fog, sizeof(cache->fog));
 }
 
+static unsigned slot_index(unsigned slot) {
+    return slot >= 74 ? slot - 74 + DOTR_PRACTICE_OPAQUE_STAGE_MODELS :
+           slot >= 5 ? slot - 5 + DOTR_PRACTICE_OPAQUE_BINDINGS : slot;
+}
+
 static unsigned slot_bit(unsigned slot) {
-    const unsigned binding = slot >= 74 ? slot - 74 + DOTR_PRACTICE_OPAQUE_STAGE_MODELS :
-                             slot >= 5 ? slot - 5 + DOTR_PRACTICE_OPAQUE_BINDINGS : slot;
-    return 1u << binding;
+    return 1u << slot_index(slot);
+}
+
+static int prepare_model(opaque_frame_t *frame, dotr_practice_model_state_t *state,
+                         const dotr_practice_model_draw_t *model) {
+    if(!frame->static_inputs)
+        return dotr_practice_model_capture(state, model, frame->view, frame->work);
+    return dotr_practice_model_prepare(state, model, frame->view, frame->work,
+                                      &frame->static_inputs[slot_index(model->asset->slot)]);
 }
 
 static int append_raised_sides(opaque_frame_t *frame, const pvr_poly_hdr_t *header,
@@ -357,7 +367,7 @@ static int append_stage_models(opaque_frame_t *frame, const dotr_practice_opaque
     for(int i = 0; i < count;) {
         const unsigned slot = models[i].slot;
         dotr_practice_model_state_t state;
-        int status = dotr_practice_model_capture(&state, stage_binding(stage, slot), frame->view, frame->work);
+        int status = prepare_model(frame, &state, stage_binding(stage, slot));
         if(status < 0)
             return status;
         do {
@@ -460,6 +470,10 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
                         cache->cells[0] = chosen.placement;
                 }
             }
+            /* The observation already captured this frame's placement, lighting
+             * and motion for every static binding, including the cursor tile. */
+            if(cache->observed)
+                frame.static_inputs = cache->inputs;
         }
     }
 
@@ -472,7 +486,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     if(publish && selected_model) cache->edge[0].op = cache->edge[0].pt = 0;
     if(selected_model) {
         dotr_practice_model_state_t state;
-        status = dotr_practice_model_capture(&state, selected_model, view, work);
+        status = prepare_model(&frame, &state, selected_model);
         if(status < 0)
             return status;
         if(chosen.placement.height > 0) {
@@ -494,7 +508,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     for(int i = 0; i < cells_count;) {
         const unsigned slot = cells[i].model_slot;
         dotr_practice_model_state_t state;
-        status = dotr_practice_model_capture(&state, stage->terrain[slot - 74], view, work);
+        status = prepare_model(&frame, &state, stage->terrain[slot - 74]);
         if(status < 0)
             return status;
         do {
@@ -537,6 +551,7 @@ static int capture_stage(const dotr_practice_opaque_stage_t *stage,
     }
 
 live_models:
+    frame.static_inputs = NULL;
     if(reuse) {
         /* stage_frame moves the opaque start past the reserved bytes,
          * but charges the cached cutout at the far end. Keep both live

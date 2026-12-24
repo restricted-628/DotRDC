@@ -28,6 +28,20 @@ case $(uname -s) in
     Darwin) gc=-Wl,-dead_strip ;;
     *) gc=-Wl,--gc-sections ;;
 esac
+if test "${DOTR_TEST_IDLE_BOUNDS:-0}" = 1; then
+    (
+        printf '%s\n' 'typedef float f32; typedef int s32; typedef short s16; typedef long long s64;'
+        printf '%s\n' 'static int func_001A22C0(float x) {return (int)x;}'
+        sed -n '/^f32 gRhMath_adwSinTable/,/^};/p; /^f32 RhMath_SinI(/,/^}/p; /^f32 RhMath_CosI(/,/^}/p' src/render/rhmath.c
+        sed -n '/^void RhGeom_GetRotXYZMatrix(/,/^}/p; /^s64 RhGeom_RotationInterpolate(/,/^}/p' src/render/rhgeom.c
+    ) | "${HOST_CC:-clang}" -O2 -Iinclude -ffp-contract=off -DDOTR_DREAMCAST -x c -c - -o "$out/rotation.o"
+    sed -n '/^void dotr_model_root_normal_basis(/,/^}/p' src/sdk/dreamcast/vu0_vectors.c |
+        "${HOST_CC:-clang}" -O2 -isystem "$KOS_BASE/addons/include" -DSHZ_TLS_MODEL=SHZ_TLS_PTHREAD \
+        -include sh4zam/shz_vector.h -x c -c - -o "$out/normal.o"
+    set -- "$@" -DDOTR_TEST_IDLE_BOUNDS -DDOTR_DREAMCAST "$out/normal.o" "$out/rotation.o" \
+        src/render/dotr_model_pose.c src/render/dotr_model_volume.c src/render/dotr_model_motion.c \
+        dreamcast/math/model_draw_bounds.c
+fi
 "${HOST_CC:-clang}" -std=gnu17 -O2 -g -fsanitize=address,undefined \
     -ffp-contract=off -fno-strict-aliasing -ffunction-sections -fdata-sections "$gc" \
     -DSHZ_TLS_MODEL=SHZ_TLS_PTHREAD \

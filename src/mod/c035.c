@@ -356,6 +356,9 @@ typedef struct {
 #ifdef DOTR_DREAMCAST_MODULE
 #ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E00710_c035(void *raw_raw_g, void *raw_raw_o) {
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_span_t view_p;
+#endif
     void *raw_g = raw_raw_g;
     void *raw_o = raw_raw_o;
 #else
@@ -381,6 +384,14 @@ static s32 func_01E00710_c035(Game_c035_01E00710 *g, Obj_c035_01E00710 *o) {
     p.b = 0x80;
     p.a = 0x60;
     p.q = 1.0f;
+#ifdef DOTR_C035_NATIVE
+    view_p.v[0][0] = 1727.5f;
+    view_p.v[0][1] = 1823.5f;
+    view_p.v[0][2] = 0x1.fffffep-1f;
+    view_p.v[1][0] = 2367.5f;
+    view_p.v[1][1] = 2271.5f;
+    view_p.v[1][2] = 0x1.fffffep-1f;
+#else
     p.x0 = 0x6BF8;
     p.y0 = 0x71F8;
     p.z0 = 0xFFFFFF;
@@ -389,13 +400,14 @@ static s32 func_01E00710_c035(Game_c035_01E00710 *g, Obj_c035_01E00710 *o) {
     p.y1 = 0x8DF8;
     p.z1 = 0xFFFFFF;
     p.f1 = 0;
+#endif
     p.s0 = 0.0f;
     p.t0 = 0.0f;
     p.s1 = 0.625f;
     p.t1 = 0.875f;
 #ifdef DOTR_C035_NATIVE
     dotr_mesh_blend(&p, DOTR_MESH_OVER);
-    dotr_c_scene_emit((void *)&p, 0);
+    dotr_c_scene_submit(&view_p, &p, 0);
 #else
     func_002086D0(&p, ((u64)0x80 << 32) | 0x44);
     func_002087A0(&p, 1);
@@ -975,6 +987,9 @@ typedef struct {
 #ifdef DOTR_DREAMCAST_MODULE
 #ifdef DOTR_DREAMCAST_MODULE
 static void func_01E01290_c035(void *raw_raw_g, void *raw_raw_o, void *raw_raw_p, s32 mode) {
+#ifdef DOTR_C035_NATIVE
+    dotr_mesh_span_t view_p;
+#endif
     void *raw_g = raw_raw_g;
     void *raw_o = raw_raw_o;
     void *raw_p = raw_raw_p;
@@ -1012,10 +1027,15 @@ static void func_01E01290_c035(Scene_c035_01E01290 *g, Fx_c035_01E01290 *o, Pkt_
         DOTR_WRITE_RGBAQ(p->v[2].c, o->c44);
         DOTR_WRITE_RGBAQ(p->v[3].c, o->c44);
 #endif
+#ifdef DOTR_C035_NATIVE
+        view_p = (dotr_mesh_span_t){.v={{1728,1808,0x1.fffffep-1f},{2368,1808,0x1.fffffep-1f},
+                                             {1728,2288,0x1.fffffep-1f},{2368,2288,0x1.fffffep-1f}}};
+#else
         func_001094F0(p);
+#endif
     } else {
 #ifdef DOTR_C035_NATIVE
-        dotr_c_scene_emit(p, 0);
+        dotr_c_scene_submit(&view_p, p, 0);
 #else
         func_002075F0(p, g->target, 0);
 #endif

@@ -3,6 +3,7 @@
 
 #include <dc/pvr_chunk_cache.h>
 #include "field_placements.h"
+#include "field_packets.h"
 #include "model_vertex.h"
 #include "practice_actor_assets.h"
 
@@ -47,11 +48,6 @@ typedef union __attribute__((may_alias)) {
     pvr_vertex_t vertex;
 } dotr_field_packet_t;
 _Static_assert(sizeof(dotr_field_packet_t) == 32, "one field TA record");
-
-typedef struct {
-    void *packets;
-    size_t capacity, bytes;
-} dotr_field_packet_buffer_t;
 
 /* Bind an admitted Compact cache and its source-indexed projection table.
  * Check the index mapping once. The native cache must stay immutable. */

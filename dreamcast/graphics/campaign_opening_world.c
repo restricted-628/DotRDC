@@ -484,7 +484,7 @@ static int prepare(int mode) {
         status = dotr_campaign_starter_offer(&offer);
         if(status == 0)
             status = dotr_campaign_starter_media_prepare(&world.starter, &offer, current_medium(&world),
-                                                         world.staging, sizeof(world.staging), DIALOGUE_BANK, dotr_model_sha256);
+                                                         DIALOGUE_BANK, dotr_model_sha256);
         else if(status == -ENOTSUP)
             status = 0;
         if(status < 0)

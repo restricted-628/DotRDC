@@ -18,6 +18,7 @@ typedef struct {
      * owns these mutable spans until synchronous pose sampling finishes;
      * render banks retain packets, not pointers into the motion data. */
     const dotr_practice_span_t *resident;
+    uint16_t idle_reach; /* cooked clip-zero sphere, zero on older recipes */
 } dotr_practice_actor_view_t;
 
 struct dotr_practice_actor_state;

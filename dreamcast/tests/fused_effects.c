@@ -27,6 +27,11 @@ void Ex3d_GetPointOnScreen(void *out,float x,float y) {
     memcpy(out,p,sizeof(p));
 }
 static void check(int ok) { ++cases; failures+=!ok; }
+static int same_transform(const float *a, const float *b) {
+    for (int i=0;i<16;i++)
+        if (!(__builtin_fabsf(a[i]-b[i]) < 0.00004f)) return 0;
+    return 1;
+}
 __attribute__((noinline)) int effect_result(void) { return failures!=0; }
 
 #ifdef DOTR_TEST_FTRV
@@ -55,7 +60,7 @@ static void check_ftrv(void) {
     memcpy(actual,vectors,sizeof actual);
     RhGeom_MulMatrixVectorArray(actual,NULL,actual,4);
     shz_xmtrx_store_4x4(&after);
-    for(int i=0;i<16;i++) check(actual[i]==expected[i]);
+    for(int i=0;i<16;i++) check(__builtin_fabsf(actual[i]-expected[i]) < 0.00004f);
     check(!memcmp(&saved,&after,sizeof saved));
 
     /* Quarter turns alone never take the fused XMTRX rotation branch. */
@@ -88,9 +93,9 @@ int main(void) {
         RhGeom_GetScaleRotXYZTransMatrix(local,obj.s,obj.r,obj.t);
         dotr_multiply(ref,parent,local);
         LkSetCoordinate(&obj);
-        check(!memcmp(obj.matrix,ref,64));
+        check(same_transform(obj.matrix,ref));
         S_I_P_IN(obj.matrix,obj.s,obj.r,obj.t);
-        check(!memcmp(obj.matrix,ref,64));
+        check(same_transform(obj.matrix,ref));
     }
     reads=0;
     check(!LkChange2D(&obj,11,17));
@@ -98,8 +103,8 @@ int main(void) {
     check(obj.t[0]==11 && obj.t[1]==17 && obj.t[2]==7);
     RhGeom_GetScaleRotXYZTransMatrix(local,obj.s,obj.r,obj.t);
     dotr_multiply(ref,parent,local);
-    check(!memcmp(obj.matrix,ref,64));
-    check(LkRotSF(&obj)==-81920 && reads==2 && !memcmp(obj.matrix,ref,64));
+    check(same_transform(obj.matrix,ref));
+    check(LkRotSF(&obj)==-81920 && reads==2 && same_transform(obj.matrix,ref));
 #ifdef DOTR_TEST_FTRV
     if(cases!=150+256*17) return 2;
 #endif

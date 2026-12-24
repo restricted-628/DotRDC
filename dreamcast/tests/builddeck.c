@@ -196,7 +196,7 @@ int main(void) {
             expect(!dotr_deck_capture_live(&frame) && frame.can_reincarnate &&
                    frame.pulse==88 && frame.portrait_row==853 && frame.bag_total==4);
             pending_files=1;
-            expect(!dotr_deck_capture_live(&frame) && !frame.can_reincarnate);
+            expect(!dotr_deck_capture_live(&frame) && frame.can_reincarnate);
             pending_files=0;
             since_reincarnation=4;
             expect(!dotr_deck_capture_live(&frame) && !frame.can_reincarnate);

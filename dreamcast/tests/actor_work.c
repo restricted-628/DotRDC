@@ -2,6 +2,7 @@
  * Use controlled view-space poses; animation and target timing are separate. */
 #include "practice_actor_binding.h"
 #include "actor_geometry.h"
+#include "board_lod.h"
 #include "actor_motion_pack.h"
 #include "model_motion_tracks.h"
 #include "dreamcast/model_material.h"
@@ -19,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef DOTR_TEST_IDLE_BOUNDS
 int dotr_model_pose_build(dotr_model_pose_t *p, const dotr_model_pose_node_t *n,
                           size_t count, const float m[16], const dotr_model_pose_motion_t *motion,
                           float t[3]) { abort(); }
@@ -27,6 +29,7 @@ int dotr_model_pose_build_fast(dotr_model_pose_t *p, const dotr_model_pose_node_
 void dotr_model_pose_position(const dotr_model_pose_t *p, float *position) {
     memcpy(position, p->position_basis, sizeof(p->position_basis));
 }
+#endif
 
 #ifdef DOTR_FIELD_ACTOR_PAGES
 /* Mount the generated member numbering against the real host archive. */
@@ -83,6 +86,10 @@ static void *member(FILE *file, unsigned id, size_t *bytes) {
     assert(fread(data, 1, *bytes, file) == *bytes);
     return data;
 }
+
+#ifdef DOTR_TEST_IDLE_BOUNDS
+#include "board_bounds_test.h"
+#endif
 
 static size_t accepted, rejected, scheduled, plan_bytes, loads[2], hits[2];
 
@@ -143,10 +150,13 @@ static void check_motion(FILE *file, const dotr_practice_actor_plan_t *p) {
 
 /* Compare against the selected SDK, not a second parser of strip commands. */
 static size_t corners, strips, varying;
+static size_t tiers, tier_corners, tier_full;
 static void check_geometry(FILE *file, const dotr_practice_actor_plan_t *p) {
     size_t vb, pb;
     void *v = member(file, p->body[DOTR_ACTOR_VERTEX], &vb);
     void *poly = member(file, p->body[DOTR_ACTOR_POLYGON], &pb);
+    size_t payload = pb;
+    pb = dotr_board_polygon_bytes(poly,pb);
     pvr_chunk_model_t model = {.vertex_words=v, .vertex_word_count=vb/4,
         .polygon_words=poly, .polygon_word_count=pb/2, .radius=1000000};
     pvr_chunk_model_view_t view;
@@ -163,6 +173,19 @@ static void check_geometry(FILE *file, const dotr_practice_actor_plan_t *p) {
     dotr_actor_geometry_t *g = NULL;
     assert(!dotr_field_pack_actor(&g,&cache));
     assert(g->strip_count==cache.strip_count && g->vertex_count==cache.vertex_count);
+    if(pb < payload || p->inline_lod.words) {
+        dotr_actor_geometry_t *lod = NULL;
+        const uint16_t *words = pb < payload ? (const void *)((uint8_t *)poly+pb) : p->inline_lod.words;
+        size_t bytes = pb < payload ? payload-pb-8 : p->inline_lod.bytes;
+        assert(pb && !dotr_board_unpack_lod(&lod,g,words,bytes));
+        assert(lod->strip_count==g->strip_count && lod->vertex_count<g->vertex_count);
+        ++tiers;
+        tier_full += g->vertex_count;
+        tier_corners += lod->vertex_count;
+        if(getenv("DOTR_ACTOR_RAM"))
+            printf("tier %u %zu %zu %d\n",p->physical_id,lod->strip_count,lod->vertex_count,!!lod->offsets);
+        free(lod);
+    }
     assert(!memcmp(g->indices,cache.source_indices,cache.vertex_count*sizeof(uint16_t)));
     for(size_t i=0; i<cache.strip_count; ++i) {
         const pvr_chunk_cached_strip_t *s = cache.strips+i;
@@ -344,6 +367,32 @@ int main(int argc, char **argv) {
         } else
 #endif
             p = &dotr_actor_plans[i];
+#ifdef DOTR_TEST_IDLE_BOUNDS
+        check_idle(file, p);
+        if(i+1 == plans) return idle_result(plans);
+        continue;
+#endif
+        if(getenv("DOTR_ACTOR_RAM")) {
+            size_t body = 0;
+#ifdef DOTR_FIELD_ACTOR_PAGES
+            if(i >= base) body = field_pages[i-base].range.stored_bytes;
+#endif
+            /* The mesh owner drops source vertices and polygons after bind. */
+            for(unsigned q=DOTR_ACTOR_SKELETON; q<DOTR_ACTOR_BODY_MEMBERS; ++q) {
+                if(p->body[q]==DOTR_ACTOR_NO_EXTENT) continue;
+                const dotr_model_extent_t *e = ranges + p->body[q];
+                size_t bytes = e->logical_bytes;
+#ifdef DOTR_FIELD_LZ4
+                if(e->stored_bytes & DOTR_ACTOR_LZ4_TAG) {
+                    dotr_model_extent_t wire;
+                    size_t offset;
+                    assert(!dotr_actor_block_layout(e,&wire,&offset,&bytes));
+                }
+#endif
+                body += (bytes+31u)&~(size_t)31;
+            }
+            printf("body %u %zu\n",p->physical_id,body);
+        }
         check_geometry(file,p);
         check_motion(file,p);
         dotr_practice_actor_source_t src = {.node_count = p->node_count};
@@ -400,6 +449,8 @@ int main(int argc, char **argv) {
         if(!p->inline_bounds) free((void *)src.bounds);
     }
     printf("actor cache: %zu strips, %zu corners, %zu varying offset tables\n",strips,corners,varying);
+    if(tiers)
+        printf("board LOD: %zu plans, %zu -> %zu corners\n",tiers,tier_full,tier_corners);
     printf("motion: %zu clips, %zu keys, %zu packed, %zu with other node counts\n",
            clip_count,motion_keys,compact_keys,other_nodes);
     fclose(file);

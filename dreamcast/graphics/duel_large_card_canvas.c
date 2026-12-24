@@ -3,6 +3,7 @@
 #include <errno.h>
 
 #include "duel_large_card_layout.inc"
+#include "field_layers.inc"
 
 enum { GLYPH = 22, GLYPH_BYTES = 242, NAME_LIMIT = 192, ART_SIDE = 192 };
 
@@ -269,5 +270,83 @@ int dotr_duel_large_card_band(uint16_t *tiles, size_t words, unsigned band, cons
     finish_rows(&rows, material, art, detail, limit);
     offsets[0] = ((band / 2) * 256 * 256 + (band % 2) * 128 * 128) * sizeof(*tiles);
     offsets[1] = offsets[0] + 2 * DOTR_LARGE_CARD_TILE_BYTES;
+    return 0;
+}
+
+/* The pre-sampled layers land directly on the 64x92 live texels. */
+static void field_stamp(const card_rows_t *rows, unsigned left, unsigned top, unsigned side,
+                        const uint16_t *texels) {
+    for(unsigned y = first_sample(top, 4); y < side; y += 4)
+        for(unsigned x = first_sample(left, 4); x < side; x += 4) {
+            const uint16_t color = *texels++;
+            if(color & 0x8000)
+                *pixel(rows, left+x, top+y) = color;
+        }
+}
+
+static void field_ink(const card_rows_t *rows, unsigned left, unsigned top, unsigned width,
+                      const uint8_t *mask) {
+    for(unsigned y = first_sample(top, 4); y < GLYPH; y += 4)
+        for(unsigned x = first_sample(left, 4); x < width; x += 4) {
+            const unsigned remain = 128u - large_card_alpha[*mask++];
+            if(remain == 128)
+                continue;
+            uint16_t *word = pixel(rows, left+x, top+y);
+            const unsigned r = ((*word >> 10) & 31) * remain >> 7;
+            const unsigned g = ((*word >> 5) & 31) * remain >> 7;
+            const unsigned b = (*word & 31) * remain >> 7;
+            *word = (*word & 0x8000) | r << 10 | g << 5 | b;
+        }
+}
+
+static void field_number(const card_rows_t *rows, unsigned value, unsigned x, unsigned y) {
+    unsigned column = 4;
+    do {
+        const unsigned left = x + GLYPH * column--;
+        const unsigned bank = first_sample(left, 4) == 1 ? 0 : 10;
+        field_ink(rows, left, y, GLYPH, field_masks[bank + value%10]);
+        value /= 10;
+    } while(value);
+}
+
+int dotr_duel_field_layers(uint16_t *canvas, const dotr_duel_card_material_t *m,
+                           const dotr_field_face_t *face, const dotr_duel_card_art_view_t *override) {
+    if(!canvas || !m || !m->large || m->face > DOTR_CARD_FACE || m->tint_mode > 3)
+        return -EINVAL;
+    const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, CARD_FIELD};
+    if(m->face == DOTR_CARD_FACE) {
+        if(!face || m->level > 12 || m->attribute >= 9 || m->attack > 9999 || m->defense > 9999)
+            return -EINVAL;
+        if(override && (!override->payload || override->bytes != DOTR_CARD_ART_BYTES ||
+           override->row >= 871 || (override->row != m->picture && override->row != m->alternate_picture)))
+            return -EINVAL;
+        for(unsigned i = 0; i < m->level; ++i) {
+            const unsigned left = LARGE_STARS_X + 17 * (11-i);
+            field_stamp(&rows, left, LARGE_STARS_Y, 16, field_stars[first_sample(left, 4)]);
+        }
+        if(override) {
+            overlay_art(&rows, override->payload);
+        } else {
+            const uint8_t *src = face->indices;
+            for(unsigned y = 0; y < 48; ++y) {
+                const unsigned row = LARGE_PICTURE_Y/4 + y;
+                uint16_t *dst = canvas + ((row & 64) << 6) + spread(row & 63);
+                for(unsigned x = 0; x < 48; ++x)
+                    dst[field_columns[x]] = face->palette[*src++];
+            }
+        }
+        field_stamp(&rows, LARGE_ATTRIBUTE_X, LARGE_ATTRIBUTE_Y, 24, field_attrs[m->attribute]);
+        field_ink(&rows, LARGE_NAME_X, LARGE_NAME_Y, NAME_LIMIT, face->name);
+        if(m->show_stats) {
+            field_ink(&rows, LARGE_ATK_LABEL_X, LARGE_ATK_LABEL_Y, GLYPH, field_masks[20]);
+            field_number(&rows, m->attack, LARGE_ATTACK_X, LARGE_ATTACK_Y);
+            field_ink(&rows, LARGE_DEF_LABEL_X, LARGE_DEF_LABEL_Y, GLYPH, field_masks[21]);
+            field_number(&rows, m->defense, LARGE_DEFENSE_X, LARGE_DEFENSE_Y);
+        }
+    }
+    if(m->tint_mode && m->tint[3])
+        tint(&rows, m);
+    for(unsigned x = 2; x < DOTR_LARGE_CARD_WIDTH; x += 4)
+        *pixel(&rows, x, DOTR_LARGE_CARD_ROWS + 2) = *pixel(&rows, x, DOTR_LARGE_CARD_ROWS - 2);
     return 0;
 }

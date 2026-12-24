@@ -1148,6 +1148,13 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                     if(status) {
                         if(used == capacity)
                             return -ENOSPC;
+                        const Unit *piece = (const Unit *)unit;
+                        received.settled = piece->cardModel == (CardRequest *)entry &&
+                            !piece->status.fCardBusy && !piece->status.fPickup &&
+                            !piece->xOffsetTerrain && !piece->yOffsetTerrain &&
+                            !piece->SomeStatusBitfield.nCtlFlipC &&
+                            !piece->SomeStatusBitfield.nOpenFlip &&
+                            !piece->SomeStatusBitfield.nDefenseFlip;
                         cards[used++] = received;
                     }
                 }
@@ -1848,7 +1855,7 @@ s32 SzDuel_Act(void) {
     s32 hand0;
     s32 hand1;
     u8 prev;
-    s32 picked;
+    ACT_EE_DECL(s32 picked;)
     s32 prevX;
     s32 prevZ;
     s32 fullA;
@@ -1872,13 +1879,13 @@ s32 SzDuel_Act(void) {
     u8 hpA;
     u8 hpB;
     s32 cam;
-    u8 *list;
+    ACT_EE_DECL(u8 *list;)
     s32 j;
     s32 busy;
     s32 v;
     s32 h;
     u8 *p;
-    Vec4_001CEE60 camv;
+    ACT_EE_DECL(Vec4_001CEE60 camv;)
     Vec4_001CEE60 pos;
     Vec4_001CEE60 pos7;
     Vec4_001CEE60 tgt;
@@ -1938,12 +1945,12 @@ s32 SzDuel_Act(void) {
     s32 busy_847;
     s32 onField;
     s32 x0;
-    s32 stickRX;
-    s32 stickRY;
-    s32 stickLY;
+    ACT_EE_DECL(s32 stickRX;)
+    ACT_EE_DECL(s32 stickRY;)
+    ACT_EE_DECL(s32 stickLY;)
     s32 angB_847;
-    s32 speed;
-    s32 moved;
+    ACT_EE_DECL(s32 speed;)
+    ACT_EE_DECL(s32 moved;)
     s32 gx;
     s32 tx;
     s32 tz;
@@ -1959,7 +1966,7 @@ s32 SzDuel_Act(void) {
     s32 loops;
     s32 nx;
     s32 nz;
-    s32 port;
+    ACT_EE_DECL(s32 port;)
     s32 z0;
     s32 x1;
     s32 z1;
@@ -1977,7 +1984,9 @@ s32 SzDuel_Act(void) {
 
     duel = duelState.b;
     me = &duelState.b[D_003181E4 * 0x350];
+#ifndef DOTR_DREAMCAST
     list = me + 0x1D0;
+#endif
     cam = (s32)func_001F9AD0(0);
     hand0 = func_001DF470(0);
     hand1 = func_001DF470(1);
@@ -2007,7 +2016,9 @@ s32 SzDuel_Act(void) {
     } else {
         soloB = 0;
     }
+#ifndef DOTR_DREAMCAST
     picked = 0;
+#endif
     switch (DUEL[0xD57]) {
     case 0:
         if (me[0x33C] < 100) {
@@ -3146,7 +3157,9 @@ s32 SzDuel_Act(void) {
         if (me[0x33C] >= 100) {
             rep = func_001CECF0(DUEL[0xD54], 0);
             trig = func_001CECF0(DUEL[0xD54], 2);
+#ifndef DOTR_DREAMCAST
             picked = func_00203BC0(me[0x33C] - 100);
+#endif
         } else {
             DUEL_S16(0xC96) = 0;
             trig = pressed;
@@ -3337,6 +3350,8 @@ s32 SzDuel_Act(void) {
             if (func_001FA6F0(-1, -1) != NULL) {
                 return 0;
             }
+#ifndef DOTR_DREAMCAST
+            /* Maple keeps cursor follow and scripted cameras only. */
             if (picked != 0 || (me[0x33C] >= 0x20 && me[0x33C] < 100)) {
                 port = (picked != 0) ? me[0x33C] - 100 : 0;
                 stickRX = (func_00203C40(port, 3) & 0xFF) - 0x80;
@@ -3392,6 +3407,7 @@ s32 SzDuel_Act(void) {
                     DUEL_S16(0xC96) = 0;
                 }
             }
+#endif
             if (mDpad == 0) {
                 break;
             }

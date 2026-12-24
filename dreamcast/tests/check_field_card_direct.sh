@@ -10,11 +10,18 @@ pack=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 cd "$(dirname "$0")/../.."
 mkdir -p build/dreamcast
 out=$(mktemp -d build/dreamcast/field-card-XXXXXXXX)
+if [ ! -f "$headers/field_faces.inc" ]; then
+    python3 -B -c 'from pathlib import Path; import sys
+from dreamcast.graphics.tools.cook_field_faces import cook
+from dreamcast.graphics.tools.cook_hand_bases import cook_crops
+cook_crops(Path(sys.argv[1]).parent/"files/UI", Path(sys.argv[2]))
+cook(Path(sys.argv[1]).parent, Path(sys.argv[2]))' "$headers" "$out"
+fi
 overlay="$ovl"
 set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -D_arch_dreamcast -D_arch_sub_pristine -D__DREAMCAST__ \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -Idreamcast/graphics \
-    -Idreamcast/storage -Idreamcast/math -I"$headers" -I"$overlay" -I"$KOS_BASE/include" \
+    -Idreamcast/storage -Idreamcast/math -I"$out" -I"$headers" -I"$overlay" -I"$KOS_BASE/include" \
     -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/include"
 "$cc" "$@" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     dreamcast/tests/field_card_direct.c dreamcast/graphics/duel_field_card_media.c \

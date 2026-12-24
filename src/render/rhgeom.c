@@ -5,8 +5,9 @@
 #include <stdint.h>
 #include "dreamcast/geom_state.h"
 #include "dreamcast/geom_transform.h"
+#include "dreamcast/native_math.h"
 #include "matrix_product.inc"
-_Alignas(16) u8 matrixStack[0x3800];
+_Alignas(16) f32 matrixStack[DOTR_MATRIX_LEVELS][16];
 s32 RhGeom_Related;
 
 void RhGeom_UnitMatrix(void *out) {
@@ -19,14 +20,17 @@ void RhGeom_SetMatrix(void *p) {
 }
 void RhGeom_GetMatrix(void *p) { __builtin_memcpy(p, dotr_geom_current, 64); }
 void RhGeom_PushMatrix(s32 p) {
-    RhGeom_GetMatrix(matrixStack + RhGeom_Related * 0x70);
+    RhGeom_GetMatrix(matrixStack[RhGeom_Related]);
     ++RhGeom_Related;
     if (p) RhGeom_SetMatrix((void *)p);
 }
 void RhGeom_PopMatrix(void) {
-    RhGeom_SetMatrix(matrixStack + --RhGeom_Related * 0x70);
+    RhGeom_SetMatrix(matrixStack[--RhGeom_Related]);
 }
 void RhGeom_MulMatrixVector(void *out, void *mat, void *vec) {
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    dotr_mat4_apply(out, mat ? mat : dotr_geom_current, vec);
+#else
     f32 m[16], v[4], result[4];
     if (!mat)
         mat = dotr_geom_current;
@@ -41,6 +45,7 @@ void RhGeom_MulMatrixVector(void *out, void *mat, void *vec) {
        output. Byte-aligned destinations still use the same bounded copy. */
     dotr_transform(mat, vec, result);
     __builtin_memcpy(out, result, sizeof(result));
+#endif
 }
 void RhGeom_MulMatrixVectorArray(void *out, void *mat, void *vec, s32 count) {
     if (count <= 0)
@@ -614,7 +619,11 @@ void RhGeom_ScaleRotXYZTransMatrix(void *dst, register f32 *scale, s32 *rot, reg
     if (rot) {
         f32 basis[12];
         RhGeom_GetRotXYZMatrix(m,rot);
+#ifdef DOTR_DC_SHZ_GEOMETRY
+        dotr_geom_draw_vectors(basis,dotr_geom_current,m,3);
+#else
         for(int i=0;i<3;++i) dotr_transform(dotr_geom_current,m+4*i,basis+4*i);
+#endif
         __builtin_memcpy(dotr_geom_current,basis,48);
     }
     if (scale)
@@ -875,8 +884,10 @@ L_0020D060:
     nop
 }
 
-/* Scales `vec` to length 1. */
 #endif
+#ifndef DOTR_DC_SHZ_GEOMETRY
+/* The native geometry provider lives beside the SH4ZAM matrix entries;
+ * the recovered common header redeclares libc with incompatible types. */
 #ifdef DOTR_DREAMCAST
 void RhGeom_NormalizeVector(void *storage) {
     f32 vec[3];
@@ -921,6 +932,7 @@ void RhGeom_OuterProduct(f32 *out, f32 *a, f32 *b) {
 f32 RhGeom_InnerProduct(f32 *a, f32 *b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
+#endif
 
 /* Blends two angles (the shorter way round) with weights weight0 and weight1. */
 s64 RhGeom_RotationInterpolate(s32 from, s32 to, f32 weight0, f32 weight1) {

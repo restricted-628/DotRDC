@@ -191,6 +191,7 @@ typedef struct Record_001FEDA0 {
     char *file;
 } Record_001FEDA0;
 
+#ifndef DOTR_NATIVE_PATHS
 /* A retail sector selector sets bit 31. The SH-4 cached and uncached
  * main-RAM aliases also set that bit: a filename there is still a pointer. */
 #ifdef DOTR_DREAMCAST
@@ -200,6 +201,7 @@ static inline int is_sector_001FEDA0(const void *p) {
 }
 #else
 #define is_sector_001FEDA0(p) ((u32)(p) & 0x80000000)
+#endif
 #endif
 
 /* Fills a read request record. */
@@ -248,10 +250,12 @@ static Request_001FECB0 *queue_named_read(const char *path, int owner, int prior
 #endif
 
 #ifdef DOTR_DREAMCAST
+enum { EXACT_DATA_BYTES = 256, DMA_ALIGNED_READ = 512 };
+enum name_lookup { EXACT_NAME, ARCHIVE_ALIAS, FULL_MAP_PATH };
+#ifndef DOTR_NATIVE_PATHS
 /* A named queue record uses zero for an owned loose path, or 1..97 for
  * the immutable map row. Neither value is a physical or original LBA. */
-enum { NAMED_ROW_MASK = 255, EXACT_DATA_BYTES = 256, DMA_ALIGNED_READ = 512,
-       SOUND_GROUP_STRIDE = 0x80800 };
+enum { NAMED_ROW_MASK = 255, SOUND_GROUP_STRIDE = 0x80800 };
 _Static_assert(sizeof(dotr_disc_files)/sizeof(dotr_disc_files[0]) <= NAMED_ROW_MASK,
                "mapped filename index must fit the queue handle");
 static const char *asset_leaf(const char *p) {
@@ -277,13 +281,17 @@ static int matches_disc_path(const char *path,const char *relative) {
     }
     return 1;
 }
-enum name_lookup { EXACT_NAME, ARCHIVE_ALIAS, FULL_MAP_PATH };
+#endif
 static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
     int priority, int dst, int size, int offset, int length, int cb, int arg,
     int flags, enum name_lookup lookup) {
     if (!path || !*path || offset<0 || size < -1 || length < -1) return 0;
+    unsigned row=0;
+#ifdef DOTR_NATIVE_PATHS
+    (void)lookup;
+#else
     const char *leaf=asset_leaf(path);
-    unsigned n=iso_name_length(leaf), row=0;
+    unsigned n=iso_name_length(leaf);
     if (!n) return 0;
     if (lookup!=EXACT_NAME && leaf!=path) {
         int member = owner==0x1400 && n==8 && (leaf[0]=='M' || leaf[0]=='m') &&
@@ -318,6 +326,7 @@ static int init_named_asset(Record_001FEDA0 *r, const char *path, int owner,
             break;
         }
     }
+#endif
     char *name=NULL;
     if (!row) {
         name=SzMem_StrDup((char *)path);
@@ -346,12 +355,14 @@ static void *queue_asset(const char *path,int owner,int priority,void *dst,int s
 void *dotr_file_queue_model(const char *path,int owner,void *dst,int size,int offset,
                             int length,dotr_file_owned_complete_t cb,int arg) {
     if (!path) return NULL;
+#ifndef DOTR_NATIVE_PATHS
     const char *leaf=asset_leaf(path);
     unsigned n=iso_name_length(leaf);
     /* Only merged archives use sector padding and the short archive names.
      * Two model folders can legitimately use the same texture filename. */
     if (n>=4 && !strncasecmp(leaf+n-4,".MRG",4))
         return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,0,ARCHIVE_ALIAS);
+#endif
     return queue_asset(path,owner,0,dst,size,offset,length,cb,arg,
                        EXACT_DATA_BYTES|DMA_ALIGNED_READ,FULL_MAP_PATH);
 }
@@ -402,6 +413,10 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
 #ifdef DOTR_DREAMCAST
     if (!request || !fileName) return 0;
     Record_001FEDA0 *record = request;
+#ifdef DOTR_NATIVE_PATHS
+    return init_named_asset(record,fileName,owner,type,address,size,offset,
+                            readLength,callback,callbackArg,EXACT_DATA_BYTES,EXACT_NAME);
+#else
     if (!is_sector_001FEDA0(fileName))
         return init_named_asset(record, fileName, owner, type, address, size,
                                 offset, readLength, callback, callbackArg, 0,
@@ -413,6 +428,7 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
     record->id = (u32)fileName & 0x7fffffffu;
     initialize_001FEDA0(record, owner, type, address, size, offset, readLength, callback, callbackArg);
     return 1;
+#endif
 #else
     char buffer[128];
     Record_001FEDA0 *record = request;
@@ -538,12 +554,16 @@ FILE_ARRAY(Record_001FF360, D_00320370_2, 0x4080);
 /* Whether any file read is still queued or running. */
 s32 SzFile_InqRequestEx(void) {
 #ifdef DOTR_DREAMCAST
-    /* This barrier needs a yes/no answer, not the first owner in priority
-     * order. Negative IDs and groups above four do not hold up ModeAct. */
+    /* All admissions append to this ring. Priority completion can leave
+     * holes, but no live request outside it. Don't walk 9 KiB of idle
+     * slots on every loading poll. Groups above four don't hold ModeAct. */
+    const Queue_001FECB0 *queue = (const void *)file_state;
     const Record_001FF360 *record = FILE_BASE(D_00320370_2);
-    for (unsigned i = 0; i < 256; ++i)
+    for (unsigned n = 0; n < queue->count; ++n) {
+        unsigned i = (queue->head + n) & 255u;
         if (record[i].status >= 0 && (u16)record[i].id < (5u << 10))
             return 1;
+    }
     return 0;
 #else
     s32 var_s0;
@@ -568,6 +588,27 @@ s32 SzFile_InqRequest(s32 owner) {
 
 /* The first queued read of owner `owner` (-1 for any; `byGroup` compares owner >> 10), or 0. */
 s32 SzFile_InqRequestX(s32 owner, s32 byGroup) {
+#ifdef DOTR_DREAMCAST
+    /* Unlike the boolean barrier, this exposes the first physical slot.
+     * Search the wrapped low portion before the high portion. */
+    const Queue_001FECB0 *queue = (const void *)file_state;
+    const Record_001FF360 *records = FILE_BASE(D_00320370_2);
+    const unsigned end = queue->head + queue->count;
+    const unsigned shift = byGroup ? 10 : 0;
+    unsigned first = end > 256 ? 0 : queue->head;
+    unsigned limit = end > 256 ? end - 256 : end;
+    for (;;) {
+        for (unsigned i = first; i < limit; ++i) {
+            if (records[i].status >= 0 &&
+                (owner < 0 || owner == (records[i].id >> shift)))
+                return (s32)&records[i];
+        }
+        if (first == queue->head)
+            return 0;
+        first = queue->head;
+        limit = 256;
+    }
+#else
     Record_001FF360 *record;
     s32 remaining;
     s32 shift;
@@ -582,6 +623,7 @@ s32 SzFile_InqRequestX(s32 owner, s32 byGroup) {
     }
     record = NULL;
     return (s32) record;
+#endif
 }
 
 /* Runs the file read queue for this frame. */
@@ -1010,35 +1052,11 @@ static void complete_wait(void *request, s32 ok) {
     *status = ok ? 1 : -1;
 }
 
-struct camera_wait {
-    void *data;
-    unsigned bytes;
-    int done;
-};
-static void complete_camera(void *request, int ok) {
+void *dotr_file_take_camera(void *request,int ok,unsigned *bytes) {
     Record_001FEDA0 *r=request;
-    struct camera_wait *result=(void *)r->arg9;
     r->arg8=r->arg9=0;
-    if (ok) {
-        result->data=(void *)r->mode;
-        result->bytes=r->limit;
-    }
-    result->done=1;
-}
-
-void *dotr_file_read_camera(unsigned number,unsigned *bytes) {
-    extern void thd_pass(void);
-    if (!bytes) return NULL;
-    *bytes=0;
-    struct camera_wait result={0};
-    if (!dotr_file_can_block() ||
-        !dotr_file_queue_camera_number(number,complete_camera,(int)&result)) return NULL;
-    while (!result.done) {
-        SzFile_DoRequestS();
-        if (!result.done) thd_pass();
-    }
-    *bytes=result.bytes;
-    return result.data;
+    *bytes=ok ? r->limit : 0;
+    return ok ? (void *)r->mode : NULL;
 }
 
 void *SzFile_ReadParam(s32 type, s32 path, s32 dst, s32 size, s32 offset, s32 length) {

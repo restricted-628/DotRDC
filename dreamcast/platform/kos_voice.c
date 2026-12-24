@@ -430,8 +430,7 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
        Keep continuous history for loops that enter partway through a sample. */
     c.format=c.loop_enabled && c.loop_start!=0
         ? SND_CHANNEL_SAMPLE_ADPCM_LOOP : SND_CHANNEL_SAMPLE_ADPCM;
-    unsigned pitch=dotr_voice_pitch(a.policy[5],a.policy[4]&127);
-    c.sample_rate=(pitch*48000u+2048u)/4096u;
+    c.sample_rate=dotr_voice_hz(a.policy[5],a.policy[4]&127);
     unsigned level=((unsigned)a.policy[0]<<7)|255u;
     if(volume) level=level*(volume&127)/128;
     if(level>16383) level=16383;

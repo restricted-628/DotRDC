@@ -8,8 +8,13 @@ if(!shape_ready) {
                          fixed ? DOTR_BB_FIT : DOTR_BB_EMITTER_ST);
     shape_ready=1;
 }
+#ifdef DOTR_C_MESH_H
+dotr_mesh_face(&pkt,cam->view,shape.x,shape.y,e->pts[i].x,e->pts[i].y,e->pts[i].z,
+               (unsigned)e->texture,e->flags,&e->u);
+#else
 dotr_billboard_corner_t projected[4];
 const unsigned accepted=dotr_billboard_project(&shape,e->pts[i].x,e->pts[i].y,e->pts[i].z,
                                                cam->view,projected);
 e->flags|=accepted<<20;
 #include "dreamcast/effect_billboard_packet.inc"
+#endif

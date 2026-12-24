@@ -83,7 +83,7 @@ def main():
         path = root / name
         path.mkdir()
         config = sdk_project.project(dict(
-            version=1, slots=[dict(name="control", profile="p1", base=base, bytes=size)],
+            slots=[dict(name="control", profile="p1", base=base, bytes=size)],
             members=[dict(name=n, slot="control", elf="fixture.elf") for n in selected],
         ))
         for leaf, data in sdk_project.packages(config, root, compact=compact).items():

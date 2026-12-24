@@ -30,6 +30,7 @@ typedef struct {
     const pvr_poly_hdr_t *animated_cells;
     /* Nonzero only for an admitted single-joint Compact surface. */
     uint16_t rigid_joint;
+    const dotr_actor_geometry_t *board_lod;
 } dotr_practice_model_draw_t;
 
 typedef struct {
@@ -50,6 +51,9 @@ typedef struct {
     bool homogeneous;
     bool scene_saves_xmtrx;
     bool stone_surface;
+    bool idle_clip;
+    uint16_t idle_reach;
+    size_t (*coordinate_nodes)(int, size_t);
     const uint8_t *shade_back;
     int (*publish_coordinates)(int, const dotr_model_pose_t *, size_t, const float *, const float *);
 } dotr_practice_model_state_t;

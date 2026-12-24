@@ -18,7 +18,7 @@ set -- "$@" -include common.h -include ps2/platform.h
 for src in src/render/rhbase.c src/game/szgame.c "dreamcast/tests/$guest.c"; do
     "$KOS_CC" "$@" -DDOTR_DREAMCAST_GAME -c "$src" -o "$out/$(basename "$src" .c).o"
 done
-kos-cc -O2 -Iinclude -c dreamcast/platform/kos_hsync.c -o "$out/timer.o"
+kos-cc -O2 -DDOTR_TEST_BOOT_REFERENCE -Iinclude -c dreamcast/platform/kos_hsync.c -o "$out/timer.o"
 if [ "$profile" = present ]; then
     for src in src/system/szfile.c src/system/sztext.c src/system/szpad.c src/system/rhmemcard.c src/render/rhgeom.c src/render/rhview.c src/render/rhmath.c src/render/rhmem.c src/sdk/dreamcast/game_runtime.c; do
         "$KOS_CC" "$@" -DDOTR_DREAMCAST_GAME -c "$src" -o "$out/$(basename "$src" .c).o"

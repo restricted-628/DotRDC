@@ -56,3 +56,45 @@ def cook(ui, dest):
     header = dest / "hand_base_ranges.inc"
     header.write_text("\n".join(lines) + "\n")
     return pack, header
+
+
+def cook_crops(ui, dest):
+    """Keep complete Morton tiles only where the face needs its frame."""
+    data = (ui/"CARDSKIN.PVR").read_bytes()
+    if hashlib.sha256(data).hexdigest() != SKINS:
+        raise ValueError("unexpected hand skin pack")
+    blocks = sorted(texel(x, y) for y in range(0, 180, 8) for x in range(0, 120, 8)
+                    if not (12 <= x and x+8 <= 108 and 19 <= y and y+8 <= 115))
+    spans = []
+    for offset in blocks:
+        if spans and spans[-1][1] == offset:
+            spans[-1][1] += 64
+        else:
+            spans.append([offset, offset+64])
+    payload = bytearray(data[:2048])
+    ranges = []
+    for i in range(8):
+        start = 2048+i*BAND
+        pixels = data[start:start+BAND]
+        if i < 5:
+            pixels = b"".join(pixels[a:b] for a,b in spans)
+            if len(pixels) != 7*2048:
+                raise ValueError("hand frame no longer fits seven sectors")
+        digest = ",".join(map(str, hashlib.sha256(pixels).digest()))
+        ranges.append(f"    {{{len(payload)}, {len(pixels)}, {len(pixels)}, {{{digest}}}}},")
+        payload.extend(pixels)
+    pack = dest/"UI/HANDSKIN.BIN"
+    pack.parent.mkdir(parents=True, exist_ok=True)
+    pack.write_bytes(payload)
+    table = dest/"hand_skin.inc"
+    table.write_text(f"enum {{ HAND_SKIN_BYTES = {len(payload)} }};\n"
+                     "static const dotr_model_extent_t hand_skins[] = {\n" +
+                     "\n".join(ranges) + "\n};\n")
+    layers = dest/"hand_crops.inc"
+    # Source 128 -> 96 sample centres and destination twiddled X lanes.
+    cols = [f"    {{{texel((2*x+1)*128//192,0)}, {texel(12+x,0)}}}," for x in range(96)]
+    layers.write_text("static const uint16_t hand_spans[][2] = {\n" +
+                      "".join(f"    {{{a}, {b}}},\n" for a,b in reversed(spans)) +
+                      "};\nstatic const uint16_t hand_columns[96][2] = {\n" +
+                      "\n".join(cols) + "\n};\n")
+    return pack, table, layers

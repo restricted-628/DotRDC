@@ -73,6 +73,7 @@ def main():
     parser.add_argument("--fountains-only", action="store_true")
     parser.add_argument("--fountain-member", choices=STREAKS, action="append")
     parser.add_argument("--order-only", action="store_true", help="compare both TA packet sorters")
+    parser.add_argument("--projection-only", action="store_true", help="exercise native ripple and burst coordinates")
     parser.add_argument("--c-scenes-only", action="store_true", help="exercise the shared C scene renderer")
     parser.add_argument("--rain-only", action="store_true", help="exercise textured weather controllers")
     parser.add_argument("--weather-only", action="store_true", help="exercise C020 and C034")
@@ -98,7 +99,7 @@ def main():
              "-I" + str(sdk / "kernel/arch/dreamcast/include"), "-I" + str(sdk / "addons/include"),
              "-I" + str(overlay_dir(sdk)), "-isystem", sdk / "addons/libsh4zam/upstream/include",
              "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections"]
-    objects = [] if args.order_only or args.c_scenes_only or args.arc_only or args.weather_only or args.rain_only or args.map_effects_only else [(args.objects / (m + ".o")).resolve(strict=True) for m in JITTER]
+    objects = [] if args.projection_only or args.order_only or args.c_scenes_only or args.arc_only or args.weather_only or args.rain_only or args.map_effects_only else [(args.objects / (m + ".o")).resolve(strict=True) for m in JITTER]
     with tempfile.TemporaryDirectory() as out:
         from resident_names import emit
         emit(ROOT, Path(out) / "dotr_resident_aliases.generated.h")
@@ -264,6 +265,9 @@ def main():
                       ["x/1ud &"+v for v in ("cases","ticks","motes","wakes","glows","peak_bytes","bad_line")])]
         if args.order_only:
             tests = [("overlay_packet_order", [], "packet_result", ["x/1ud &cases", "x/1ud &bad_line"])]
+        if args.projection_only:
+            tests = [t for t in tests if t[0] in ("battle_ripple", "battle_burst")]
+            assert len(tests)==2
         arc_jobs = []
         for test, sources, result, variables, *groups in tests:
             # The comparison images are bounded by the simulator stack.

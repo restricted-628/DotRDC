@@ -32,7 +32,7 @@ static struct {
     bool bound;
     uint32_t history_color;
     float history_rect[4];
-    unsigned prepared,ready,progress,material_count;
+    unsigned prepared,ready,progress,material_count,indexed;
     dotr_vram_read_t read;
     unsigned b_ready[(sizeof b_views/sizeof *b_views+31)/32];
     const b_recipe_t *recipe;
@@ -97,6 +97,8 @@ void dotr_b_mesh_post(void *(*draw)(void *)) {
     draw(NULL);
     unsigned end=pool.count;
     pool.count=first;
+    unsigned indexed=scene.indexed;
+    if(scene.indexed>first) scene.indexed=first;
     if(pool.error || !actor_crop.image || end==first) return;
     if(!actor_crop.post || !actor_crop.post_bytes || *actor_crop.post_bytes || end<first ||
        (uintptr_t)actor_crop.post%32 || (end-first)>actor_crop.post_capacity/(sizeof(pvr_poly_hdr_t)+sizeof(orbit_quad_t))) {
@@ -105,7 +107,8 @@ void dotr_b_mesh_post(void *(*draw)(void *)) {
     }
     uint8_t *out=actor_crop.post;
     for(unsigned i=first;i<end;++i) {
-        orbit_quad_t q=((orbit_quad_t *)pool.packets)[i];
+        const orbit_quad_t *src=(const void *)pool.packets;
+        orbit_quad_t q=src[i<indexed ? src[i].v[3].oargb : i];
         unsigned key=q.v[1].oargb;
         if(key>=scene.material_count || scene.samplers[key].surface==DOTR_MESH_ACTOR) {
             pool.error=-EINVAL;
@@ -240,6 +243,7 @@ int dotr_c_scene_begin(dotr_field_packet_buffer_t *out,float x,float y,unsigned 
         pool.weather=selector;
         scene.cards=cards;
         scene.material_count=0;
+        scene.indexed=0;
         scene.history_color=0;
         scene.bound=false;
         scene.strip_bytes=0;
@@ -292,10 +296,10 @@ void dotr_practice_c602_scatter(const void *source,const void *pose,const float 
             src[i][2]=points[n][2];
         }
         dotr_geom_transform_points(v,matrix,src,4);
-        ripple_point_t p[4];
+        screen_point_t p[4];
         unsigned i=0;
         for(;i<4;++i) {
-            p[i]=ripple_project(v[i]);
+            p[i]=project_screen(v[i]);
             if(!p[i].q) break;
         }
         if(i<4) continue;
@@ -306,7 +310,7 @@ void dotr_practice_c602_scatter(const void *source,const void *pose,const float 
         pvr_vertex_t *dst=(void *)((uint8_t *)pool.packets+bytes);
         for(i=0;i<4;++i)
             dst[i]=(pvr_vertex_t){.flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x=p[i].x/16.f-pool.x,.y=p[i].y/16.f-pool.y,.z=p[i].q,
+                .x=p[i].x,.y=p[i].y,.z=p[i].q,
                 .u=(16*(n%16)+(i&1 ? 15.5f : .5f))*us,
                 .v=(16*(n/16)+(i&2 ? 15.5f : .5f))*vs,
                 .argb=gain(alpha[n])<<24|0xffffffu};
@@ -361,12 +365,12 @@ void dotr_practice_c610_raster(const void *source,const void *pose,const float *
     const float (*grid)[16][3]=rows;
     const size_t available=pool.out->capacity-pool.out->bytes;
     size_t bytes=sizeof(pvr_poly_hdr_t);
-    ripple_point_t top[2]={{0}};
+    screen_point_t top[2]={{0}};
     for(int r=0;r<=23;++r) {
         float x=grid[r][0][0],y=grid[r][0][1];
         _Alignas(16) float src[2][4]={{x-128,y,0,1},{x+128,y,0,1}},v[2][4];
         dotr_geom_transform_points(v,matrix,src,2);
-        ripple_point_t lower[]={ripple_project(v[0]),ripple_project(v[1])};
+        screen_point_t lower[]={project_screen(v[0]),project_screen(v[1])};
         if(top[0].q && top[1].q && lower[0].q && lower[1].q) {
             if(bytes+DOTR_EFFECT_QUAD_BYTES>available) {
                 pool.error=-ENOSPC;
@@ -374,9 +378,9 @@ void dotr_practice_c610_raster(const void *source,const void *pose,const float *
             }
             pvr_vertex_t *p=(void *)((uint8_t *)pool.packets+bytes);
             for(unsigned i=0;i<4;++i) {
-                ripple_point_t a=(i<2 ? top : lower)[i&1];
+                screen_point_t a=(i<2 ? top : lower)[i&1];
                 p[i]=(pvr_vertex_t){.flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                    .x=a.x/16.f-pool.x,.y=a.y/16.f-pool.y,.z=0xffffff*0x1p-24f,
+                    .x=a.x,.y=a.y,.z=0xffffff*0x1p-24f,
                     .u=(i&1 ? 255.5f : .5f)*us,.v=(16*(r-1)+(i&2 ? 15.5f : .5f))*vs,
                     .argb=(gain(alpha)<<24)|0xffffffu};
             }
@@ -399,7 +403,7 @@ void dotr_practice_c610_frame(const float *matrix,const void *points,unsigned al
     }
     const float (*inner)[4]=points;
     _Alignas(16) float src[8][4],v[8][4];
-    ripple_point_t p[8];
+    screen_point_t p[8];
     for(unsigned i=0;i<4;++i) {
         for(unsigned j=0;j<3;++j) {
             float x=inner[i][j];
@@ -408,7 +412,7 @@ void dotr_practice_c610_frame(const float *matrix,const void *points,unsigned al
         }
     }
     dotr_geom_transform_points(v,matrix,src,8);
-    for(unsigned i=0;i<8;++i) p[i]=ripple_project(v[i]);
+    for(unsigned i=0;i<8;++i) p[i]=project_screen(v[i]);
     /* The last raster tick also raises the border. Its zero-key draw is
      * newer than the card anchor, so insert it before both card layers. */
     unsigned mask=0, count=0;
@@ -432,9 +436,9 @@ void dotr_practice_c610_frame(const float *matrix,const void *points,unsigned al
     for(unsigned k=0;k<4;++k) {
         if(!(mask&(1u<<k))) continue;
         for(unsigned i=0;i<4;++i) {
-            ripple_point_t q=p[((k-(i&1))&3)+(i>=2 ? 4 : 0)];
+            screen_point_t q=p[((k-(i&1))&3)+(i>=2 ? 4 : 0)];
             *dst++=(pvr_vertex_t){.flags=i==3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x=q.x/16.f-pool.x,.y=q.y/16.f-pool.y,.z=0xffffff*0x1p-24f,
+                .x=q.x,.y=q.y,.z=0xffffff*0x1p-24f,
                 .argb=(gain(alpha)<<24)|(i>=2 ? 0x803060 : 0)};
         }
     }
@@ -479,18 +483,117 @@ static inline float mesh_float(uint32_t u) {
 extern void RhView_GetWorldScreenMatrix(void *matrix);
 /* A controller can reuse one projected center for several screen-space
  * quads. Only publish the center and order key after the range test. */
-int dotr_b_mesh_point(const void *xyz,const void *matrix,void *out,float *depth) {
+static inline int publish_center(const float v[4],void *out,float *depth,bool clip) {
+    float inv=1.f/v[3],x=v[0]*inv,y=v[1]*inv,z=v[2]*inv;
+    if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) return 0;
+    unsigned sx=(unsigned)(x*16),sy=(unsigned)(y*16);
+    if(out) dotr_store_projected_xyz(out,sx,sy,(uint32_t)z);
+    if(depth) *depth=v[3];
+    /* The animation uses a two-screen visibility margin, including the
+     * last subpixel. A clipped center still updates the controller's W. */
+    return !clip || (sx-22528u<=20480u && sy-25600u<=14336u);
+}
+
+static inline int project_center(const void *xyz,const void *matrix,void *out,float *depth,bool clip) {
     _Alignas(16) float view[16],v[4];
     if(!matrix) {
         RhView_GetWorldScreenMatrix(view);
         matrix=view;
     }
     dotr_geom_transform_points(v,matrix,xyz,1);
-    float inv=1.f/v[3],x=v[0]*inv,y=v[1]*inv,z=v[2]*inv;
-    if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) return 0;
-    dotr_store_projected_xyz(out,(uint16_t)(x*16),(uint16_t)(y*16),(uint32_t)z);
-    if(depth) *depth=v[3];
+    return publish_center(v,out,depth,clip);
+}
+
+/* The independent sample mask and the short-circuit strip are different:
+ * a rejected strip must leave every subsequent controller field alone. */
+unsigned dotr_b_mesh_samples(const void *xyz,const void *view,void *first,float *depth,
+                             unsigned count,unsigned stride) {
+    if(count==1) return project_center(xyz,view,first,depth,false);
+    _Alignas(16) float v[4][4];
+    if(!count || count>4) return 0;
+    dotr_geom_transform_points(v,view,xyz,count);
+    unsigned flags=0;
+    for(unsigned i=0;i<count;i++)
+        if(publish_center(v[i],(uint8_t *)first+i*stride,depth+i,false))
+            flags|=1u<<i;
+    return flags;
+}
+
+int dotr_b_mesh_strip(dotr_mesh_span_t *span,const void *a,const void *b,
+                      const void *c,const void *d,const void *view,void *p,float *depth) {
+    _Alignas(16) float xyz[4][4],v[4][4];
+    unsigned count=c ? 4 : 2;
+    dotr_mesh_sample(xyz[0],a);
+    dotr_mesh_sample(xyz[1],b);
+    if(c) {
+        dotr_mesh_sample(xyz[2],c);
+        dotr_mesh_sample(xyz[3],d);
+    }
+    dotr_geom_transform_points(v,view,xyz,count);
+    for(unsigned i=0;i<count;i++) {
+        screen_point_t pos=project_view(v[i]);
+        if(!pos.q) return 0;
+        span->v[i][0]=pos.x;
+        span->v[i][1]=pos.y;
+        span->v[i][2]=pos.q;
+        span->v[i][3]=depth[i]=v[i][3];
+    }
+    ((dotr_mesh_t *)p)->perspective=1;
     return 1;
+}
+
+unsigned dotr_b_mesh_anchor(const void *xyz,const void *view,void *anchor,float *depth) {
+    _Alignas(16) float v[4];
+    dotr_geom_transform_points(v,view,xyz,1);
+    float q=1.f/v[3], x=v[0]*q, y=v[1]*q, z=v[2]*q;
+    if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) return 0;
+    *depth=v[3];
+    if(anchor) {
+        int sx=(int)x-1728,sy=(int)y-1824;
+        float pixel[4]={sx<0 ? 0 : sx>640 ? 640 : sx,
+                        sy<0 ? 0 : sy>448 ? 448 : sy,(float)(int)z,1.f};
+        __builtin_memcpy(anchor,pixel,sizeof pixel);
+    }
+    return (unsigned)z;
+}
+
+unsigned dotr_mesh_span_project(float (*dst)[4],const void *xyz,const void *view,
+                                float *depth,unsigned count) {
+    _Alignas(16) float camera[16],v[4][4];
+    if(!view) {
+        RhView_GetWorldScreenMatrix(camera);
+        view=camera;
+    }
+    unsigned mask=0;
+    dotr_geom_transform_points(v,view,xyz,count);
+    for(unsigned i=0;i<count;++i) {
+        screen_point_t pos=project_view(v[i]);
+        if(!pos.q) continue;
+        dst[i][0]=pos.x;
+        dst[i][1]=pos.y;
+        dst[i][2]=pos.q;
+        dst[i][3]=v[i][3];
+        if(depth) depth[i]=v[i][3];
+        mask|=1u<<i;
+    }
+    return mask;
+}
+
+static inline bool in_particle_window(float x,float y) {
+    return x>=1408.f && x<2688.0625f && y>=1600.f && y<2496.0625f;
+}
+
+int dotr_b_mesh_center(const void *xyz,const void *matrix,dotr_mesh_center_t *out) {
+    _Alignas(16) float v[4];
+    dotr_geom_transform_points(v,matrix,xyz,1);
+    screen_point_t pos=project_view(v);
+    if(!pos.q || !in_particle_window(pos.x,pos.y)) return 0;
+    *out=(dotr_mesh_center_t){pos.x,pos.y,pos.q,v[3]};
+    return 1;
+}
+
+int dotr_b_mesh_visible(const void *xyz,const void *matrix,void *out,float *depth) {
+    return project_center(xyz,matrix,out,depth,true);
 }
 
 void dotr_b_mesh_frame(void *rect,int index,unsigned layout) {
@@ -530,7 +633,7 @@ void dotr_b_mesh_tile(void *p,const void *rect,unsigned surface) {
 
 /* Category 4:15, repeat from column 160 in a 16-wide strip.
  * The vertical half (or full sheet) is selected independently per wave. */
-void dotr_b_mesh_wave(void *p,const void *rect,unsigned mask,unsigned span,const float *depth) {
+void dotr_b_mesh_wave(void *p,const void *rect,unsigned mask,unsigned span) {
     int sides[4];
     memcpy(sides,(const char *)rect+8,sizeof sides);
     if(!scene.recipe || mask!=(scene.recipe->id==128 ? 3u : 7u) || sides[0]!=160 || sides[2]<0 || sides[3]>128 || sides[2]>=sides[3]) {
@@ -541,75 +644,99 @@ void dotr_b_mesh_wave(void *p,const void *rect,unsigned mask,unsigned span,const
     dotr_mesh_blend(p,dotr_b_blend(rect));
     dotr_b_mesh_wrap(p,2);
     for(unsigned i=0;i<4;++i) {
-        float q=1.f/depth[i];
-        float uvq[3]={q,(i&1 ? (int)span*(1.f/16) : 0.f)*q,
-                      (i<2 ? sides[2]+.5f : sides[3]-.5f)*(1.f/128)*q};
-        memcpy((uint8_t *)p+20+i*24,uvq,sizeof uvq);
+        float uv[2]={i&1 ? (int)span*(1.f/16) : 0.f,
+                     (i<2 ? sides[2]+.5f : sides[3]-.5f)*(1.f/128)};
+        memcpy((uint8_t *)p+24+i*24,uv,sizeof uv);
     }
 }
 
 /* These scene triggers only consume the accepted W, never a screen vertex. */
 void dotr_b_mesh_depth(const void *point,float *depth) {
-    _Alignas(16) float view[16],v[4];
-    RhView_GetWorldScreenMatrix(view);
-    dotr_geom_transform_points(v,view,point,1);
-    float inv=1.f/v[3],x=v[0]*inv,y=v[1]*inv,z=v[2]*inv;
-    if(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)
-        *depth=v[3];
+    project_center(point,NULL,NULL,depth,false);
 }
 
-int dotr_mesh_project(void *points,const void *matrix,void *p,float *depth) {
+static int mesh_transform(const void *points,const void *matrix,void *p,float v[4][4]) {
     dotr_mesh_t *m=p;
     if(!m || !points || !m->layout || m->layout>=DOTR_MESH_LIMIT) {
         pool.error=-EINVAL;
         return 0;
     }
-    _Alignas(16) float view[16],v[4][4];
+    _Alignas(16) float view[16];
     if(!matrix) {
         RhView_GetWorldScreenMatrix(view);
         matrix=view;
     }
-    const mesh_format_t *fmt=&formats[m->layout];
-    float (*src)[4]=points;
-    for(unsigned i=0;i<fmt->count;++i) src[i][3]=1.f;
-    dotr_geom_transform_points(v,matrix,src,fmt->count);
-    float sum=0;
-    for(unsigned i=0;i<fmt->count;++i) {
-        ripple_point_t clip=ripple_project(v[i]);
-        if(!clip.q) return 0;
-        uint8_t *dst=(uint8_t *)p+fmt->first+fmt->stride*i;
-        if(!((uintptr_t)dst&3)) {
-            uint32_t q;
-            __builtin_memcpy(&q,&clip.q,4);
-            ((mesh_word_t *)dst)[0]=clip.x|((uint32_t)clip.y<<16);
-            ((mesh_word_t *)dst)[1]=q;
-        } else memcpy(dst,&clip,8);
-        sum+=v[i][3];
-    }
-    m->perspective=1;
-    if(depth) *depth=sum/fmt->count;
+    /* The SH-4 point transform supplies W=1 without writing into the
+     * caller's positions (which can also be live animation state). */
+    dotr_geom_transform_points(v,matrix,points,formats[m->layout].count);
     return 1;
 }
 
-int dotr_b_mesh_corners(const void *a,const void *b,const void *c,const void *d,const void *matrix,void *p,float *depth) {
+int dotr_mesh_prepare(dotr_mesh_span_t *span,const void *xyz,const void *matrix,void *p,float *depth) {
+    float (*v)[4]=span->v;
+    if(!mesh_transform(xyz,matrix,p,v)) return 0;
+    dotr_mesh_t *m=p;
+    unsigned count=formats[m->layout].count;
+    float sum=0;
+    for(unsigned i=0;i<count;++i) {
+        screen_point_t pos=project_view(v[i]);
+        if(!pos.q) return 0;
+        sum+=v[i][3];
+        v[i][0]=pos.x;
+        v[i][1]=pos.y;
+        v[i][2]=pos.q;
+    }
+    m->perspective=1;
+    if(depth) *depth=sum/count;
+    return 1;
+}
+
+/* Sample the reflected image in integer texels. Only the first corner
+ * moves in the animated hexagon; the remaining corners stay pinned. */
+void dotr_b_mesh_window(const dotr_mesh_span_t *span,void *p,int dx,int dy) {
+    const mesh_format_t *fmt=&formats[((dotr_mesh_t *)p)->layout];
+    for(unsigned i=0;i<fmt->count;++i) {
+        int x=(int)span->v[i][0]-1728+(i ? 0 : dx);
+        int y=(int)span->v[i][1]-1824+(i ? 0 : dy);
+        x=x<1 ? 1 : x>639 ? 639 : x;
+        y=y<1 ? 1 : y>447 ? 447 : y;
+        uint32_t uv=(x<<4)|(y<<20);
+        __builtin_memcpy((uint8_t *)p+fmt->first+i*fmt->stride-8,&uv,4);
+    }
+}
+
+int dotr_b_mesh_facing(const dotr_mesh_span_t *span) {
+    const float (*v)[4]=span->v;
+    return (v[1][0]-v[0][0])*(v[2][1]-v[0][1]) <
+           (v[1][1]-v[0][1])*(v[2][0]-v[0][0]);
+}
+
+static int gather_corners(float points[][4],const void *a,const void *b,const void *c,
+                          const void *d,const void *p) {
     const dotr_mesh_t *m=p;
     if(!m || !m->layout || m->layout>=DOTR_MESH_LIMIT ||
        formats[m->layout].count!=(d ? 4 : 3)) {
         pool.error=-EINVAL;
         return 0;
     }
-    _Alignas(16) float points[4][4];
     memcpy(points[0],a,12);
     memcpy(points[1],b,12);
     memcpy(points[2],c,12);
     if(d) memcpy(points[3],d,12);
-    return dotr_mesh_project(points,matrix,p,depth);
+    return 1;
 }
 
-void dotr_mesh_paint(void *points,void *p,const void *matrix,int group) {
-    (void)group;
-    float depth;
-    if(dotr_mesh_project(points,matrix,p,&depth)) dotr_c_scene_emit(p,(unsigned)depth);
+int dotr_b_mesh_prepare_corners(dotr_mesh_span_t *span,const void *a,const void *b,
+                                const void *c,const void *d,const void *matrix,void *p,float *depth) {
+    _Alignas(16) float points[4][4];
+    return gather_corners(points,a,b,c,d,p) && dotr_mesh_prepare(span,points,matrix,p,depth);
+}
+
+void dotr_b_mesh_draw_corners(const void *a,const void *b,const void *c,const void *d,
+                              const void *matrix,void *p,float *depth,enum dotr_mesh_order order) {
+    _Alignas(16) float points[4][4];
+    if(gather_corners(points,a,b,c,d,p))
+        dotr_b_mesh_draw(points,matrix,p,depth,order);
 }
 
 /* Headers are copied into the retained span. Resolve a sampler only
@@ -787,6 +914,22 @@ uint32_t dotr_c_scene_history(float rect[4]) {
     return scene.history_color;
 }
 
+void dotr_b_previous_frame(const unsigned char bgra[4]) {
+    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
+        pool.error=-ESTALE;
+        return;
+    }
+    if(!pool.out || pool.error || !bgra[3]) return;
+    if(scene.history_color) {
+        pool.error=-ENOTSUP;
+        return;
+    }
+    const unsigned char rgba[4]={bgra[2],bgra[1],bgra[0],bgra[3]};
+    const float rect[4]={0,0,640,448};
+    __builtin_memcpy(scene.history_rect,rect,sizeof rect);
+    scene.history_color=mesh_color(rgba,true,false);
+}
+
 /* The model is rendered into a tight RGB565 target. Intersect the authored
  * screen-space triangles with that target in logical texture coordinates;
  * clamping without clipping smears the silhouette into the clear area. */
@@ -945,7 +1088,7 @@ static void shot_composite(const dotr_mesh_t *mesh, unsigned first) {
     pool.count+=n;
 }
 
-void dotr_c_scene_emit(const void *vertices,unsigned key) {
+static void scene_emit(const void *vertices,unsigned key,const float native[][4]) {
     const dotr_mesh_t *m=vertices;
     if(!pool.out || pool.error) return;
     if(!m || !scene.cards || !m->layout || m->layout>=DOTR_MESH_LIMIT ||
@@ -974,14 +1117,9 @@ void dotr_c_scene_emit(const void *vertices,unsigned key) {
     pvr_vertex_t *dst=(pvr_vertex_t *)pool.packets+pool.count*4;
     for(unsigned i=0;i<fmt->count;++i) {
         const uint8_t *point=bytes+fmt->first+i*fmt->stride;
-        uint32_t xy=mesh_word(point),packed=mesh_word(point+4);
-        float z=(packed&0xffffff)*0x1p-24f;
-        /* Some B bodies override only the low 24 bits after projection.
-         * The remaining byte belongs to the old q, not a new float. */
-        if(m->perspective && (packed&0xffffff)!=0xffffff &&
-           !(scene.recipe && (packed&0xffffff)==0xfffff8)) z=mesh_float(packed);
-        if(!(z>0.f) || !isfinite(z)) return;
-        dst[i]=(pvr_vertex_t){.flags=PVR_CMD_VERTEX,.x=(xy&65535)/16.f-pool.x,.y=(xy>>16)/16.f-pool.y,.z=z,
+        screen_point_t pos={native[i][0]-pool.x,native[i][1]-pool.y,native[i][2]};
+        if(!(pos.q>0.f)) return;
+        dst[i]=(pvr_vertex_t){.flags=PVR_CMD_VERTEX,.x=pos.x,.y=pos.y,.z=pos.q,
             .argb=i && !fmt->color_stride ? dst[0].argb :
                 mesh_color(bytes+16+fmt->color_stride*i,fmt->texture,m->blend==DOTR_MESH_DARK)};
         if(fmt->texture) mesh_uv(m,view,point-8,dst+i);
@@ -1063,6 +1201,483 @@ void dotr_c_scene_emit(const void *vertices,unsigned key) {
     }
 }
 
+/* Fused draws have no intermediate module consumer. Reuse the transformed
+ * positions for PVR XY and reciprocal depth, without a packed round trip. */
+void dotr_c_scene_draw(void *points,const void *matrix,void *p,float *depth,enum dotr_mesh_order order) {
+    dotr_mesh_span_t span;
+    float mean;
+    if(!dotr_mesh_prepare(&span,points,matrix,p,&mean)) return;
+    if(depth) *depth=mean;
+    bool twice=(order&DOTR_DRAW_TWICE)!=0;
+    order=(enum dotr_mesh_order)(order&~DOTR_DRAW_TWICE);
+    if(order==DOTR_ORDER_FRONT || order==DOTR_ORDER_FRONT_BIAS)
+        dotr_mesh_span_depth(&span,formats[((dotr_mesh_t *)p)->layout].count,
+                             order==DOTR_ORDER_FRONT ? 0xffffff : 0xfffff8);
+    unsigned key=order==DOTR_ORDER_LAST ? DOTR_EFFECT_LAST_OT_KEY :
+                 order==DOTR_ORDER_DEPTH ? (unsigned)mean : 0;
+    scene_emit(p,key,span.v);
+    if(twice) scene_emit(p,key,span.v);
+}
+
+void dotr_c_scene_submit(const dotr_mesh_span_t *span,const void *p,unsigned key) {
+    scene_emit(p,key,span->v);
+}
+
+void dotr_b_mesh_submit(const dotr_mesh_span_t *span,const void *p,unsigned key) {
+    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
+        pool.error=-ESTALE;
+        return;
+    }
+    scene_emit(p,key,span->v);
+}
+
+/* Reuse immutable view-space corners, including the authored half-pixel
+ * offset for a sample of the previous display. No per-frame XYZ packet. */
+void dotr_b_mesh_cover(const void *attributes) {
+    static const dotr_mesh_span_t wide={.v={
+        {1536,1792,0x1.fffffep-1f},{2560,1792,0x1.fffffep-1f},
+        {1536,2304,0x1.fffffep-1f},{2560,2304,0x1.fffffep-1f}}};
+    static const dotr_mesh_span_t display={.v={
+        {1727.5f,1823.5f,0x1.fffffep-1f},{2367.5f,2271.5f,0x1.fffffep-1f}}};
+    const dotr_mesh_t *m=attributes;
+    dotr_b_mesh_submit(m->layout==DOTR_MESH_FLAT ? &wide : &display,attributes,0);
+}
+
+void dotr_b_mesh_gradient(const void *top,const void *bottom,unsigned blend,unsigned key) {
+    static const dotr_mesh_span_t full={.v={
+        {1728,1808,0x1.fffffep-1f},{2368,1808,0x1.fffffep-1f},
+        {1728,2288,0x1.fffffep-1f},{2368,2288,0x1.fffffep-1f}}};
+    struct {
+        dotr_mesh_t material;
+        struct { unsigned char color[4],pad[12]; } v[4];
+    } attr;
+    dotr_mesh_begin(&attr,DOTR_MESH_COLOR);
+    dotr_mesh_blend(&attr,blend);
+    for(unsigned i=0;i<4;i++) dotr_mesh_color(attr.v[i].color,i<2 ? top : bottom);
+    dotr_b_mesh_submit(&full,&attr,key);
+}
+
+void dotr_b_mesh_feedback(void *attributes,const int *x,const int *y,unsigned key) {
+    dotr_mesh_span_t span;
+    for(unsigned i=0;i<4;i++) {
+        float uv[2]={i&1 ? 640.f/1024 : 0.f, i&2 ? 448.f/512 : 0.f};
+        __builtin_memcpy((uint8_t *)attributes+24+24*i,uv,sizeof uv);
+        span.v[i][0]=(i&1 ? 2368.f : 1728.f)+x[i];
+        span.v[i][1]=(i&2 ? 2272.f : 1824.f)+y[i];
+        span.v[i][2]=0x1.fffffep-1f;
+    }
+    dotr_b_mesh_submit(&span,attributes,key);
+}
+
+#include <sh4zam/shz_trig.h>
+
+/* Independent of the material stride: no packet XYZ stores or readback. */
+static inline void effect_xy(float p[4],float x,float y,float q) {
+    p[0]=x; p[1]=y; p[2]=q;
+}
+
+/* Each edge belongs to two adjacent primitives. Keep reciprocal depth
+ * separate from the ordering key, even when drawing in front. */
+static inline bool effect_corner(float out[4],const float v[4],unsigned flags) {
+    screen_point_t point=project_view(v);
+    if(!point.q) return false;
+    effect_xy(out,point.x,point.y,flags&(1u<<19) ? 0x1.fffffep-1f : point.q);
+    out[3]=v[3];
+    return true;
+}
+
+void dotr_c_scene_spot(const void *view,void *p,float radius,float z,int count,unsigned flags) {
+    if(count<=0) return;
+    dotr_mesh_span_t s;
+    _Alignas(16) float point[4]={0,0,z,1},v[4];
+    dotr_geom_transform_points(v,view,point,1);
+    if(!effect_corner(s.v[0],v,flags)) return;
+    float step=6.2831855f/count;
+    bool left=false;
+    for(int i=0;i<=count;i++) {
+        /* FSCA approximates the interior angles; seal the seam at (r,0). */
+        shz_sincos_t sc=shz_sincosf(i==count ? 0.f : step*i);
+        point[0]=radius*sc.cos;
+        point[1]=radius*sc.sin;
+        dotr_geom_transform_points(v,view,point,1);
+        bool right=effect_corner(s.v[2],v,flags);
+        if(left && right) {
+            unsigned key=flags&(1u<<19) ? 0 : flags&(1u<<18) ? DOTR_EFFECT_LAST_OT_KEY :
+                         (unsigned)((s.v[0][3]+s.v[1][3]+s.v[2][3])/3.f);
+            scene_emit(p,key,s.v);
+            if(flags&(1u<<28)) scene_emit(p,key,s.v);
+        }
+        if(right) __builtin_memcpy(s.v[1],s.v[2],sizeof s.v[1]);
+        left=right;
+    }
+}
+
+void dotr_b_mesh_spot(const void *view,void *p,float radius,float z,int count,unsigned flags) {
+    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
+        pool.error=-ESTALE;
+        return;
+    }
+    dotr_c_scene_spot(view,p,radius,z,count,flags);
+}
+
+static bool annulus_edge(float edge[2][4],const void *view,const void *a,const void *b,unsigned flags) {
+    _Alignas(16) float xyz[2][4],v[2][4];
+    dotr_mesh_sample(xyz[0],a);
+    dotr_mesh_sample(xyz[1],b);
+    dotr_geom_transform_points(v,view,xyz,2);
+    return effect_corner(edge[0],v[0],flags) && effect_corner(edge[1],v[1],flags);
+}
+
+void dotr_c_scene_annulus(const void *view,void *p,const void *a,const void *b,
+                          const void *inner,const void *outer,unsigned flags) {
+    dotr_mesh_span_t s;
+    float first[2][4];
+    bool start=annulus_edge(first,view,a,b,flags),left=start;
+    if(start) __builtin_memcpy(s.v,first,sizeof first);
+    ((dotr_mesh_t *)p)->perspective=1;
+    for(unsigned i=0;i<30;i++) {
+        bool right;
+        if(i<29) {
+            right=annulus_edge(s.v+2,view,(const uint8_t *)inner+i*16,
+                               (const uint8_t *)outer+i*16,flags);
+        } else {
+            right=start;
+            if(start) __builtin_memcpy(s.v+2,first,sizeof first);
+        }
+        if(left && right) {
+            unsigned key=flags&(1u<<19) ? 0 :
+                (unsigned)((s.v[0][3]+s.v[1][3]+s.v[2][3]+s.v[3][3])*.25f);
+            scene_emit(p,key,s.v);
+        }
+        if(right) __builtin_memcpy(s.v,s.v+2,sizeof first);
+        left=right;
+    }
+}
+
+void dotr_b_mesh_annulus(const void *view,void *p,const void *a,const void *b,
+                         const void *inner,const void *outer,unsigned flags) {
+    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
+        pool.error=-ESTALE;
+        return;
+    }
+    dotr_c_scene_annulus(view,p,a,b,inner,outer,flags);
+}
+
+void dotr_b_mesh_halo(const dotr_mesh_center_t *c,float radius,float width,
+                      unsigned quarters,unsigned flags,const void *fan,const void *rim) {
+    /* The controller caps subdivisions at nine per quadrant. One FSCA
+     * pair per shared rim point, with the last point exactly at turn zero. */
+    if(!quarters) return;
+    unsigned n=4*quarters, key=flags&128 ? 0 : (unsigned)c->w;
+    unsigned step=(1u<<28)/n;
+    float q=flags&128 ? 0x1.fffffcp-1f : c->q;
+    float x=c->x+radius,y=c->y;
+    dotr_mesh_span_t s;
+    for(unsigned i=1;i<=n;i++) {
+        float ax=x,ay=y;
+        shz_sincos_t sc=shz_sincosu16((uint16_t)((step*i+2048)>>12));
+        x=c->x+sc.cos*radius;
+        y=c->y+sc.sin*radius;
+        effect_xy(s.v[0],c->x,c->y,q);
+        effect_xy(s.v[1],ax,ay,q);
+        effect_xy(s.v[2],x,y,q);
+        dotr_b_mesh_submit(&s,fan,key);
+        if(flags&1) continue;
+        effect_xy(s.v[0],ax,ay-width,q);
+        effect_xy(s.v[1],x,y-width,q);
+        effect_xy(s.v[2],ax,ay+width,q);
+        effect_xy(s.v[3],x,y+width,q);
+        dotr_b_mesh_submit(&s,rim,key);
+        effect_xy(s.v[0],ax+width,ay,q);
+        effect_xy(s.v[1],x+width,y,q);
+        effect_xy(s.v[2],ax-width,ay,q);
+        effect_xy(s.v[3],x-width,y,q);
+        dotr_b_mesh_submit(&s,rim,key);
+    }
+}
+
+/* Spline station: midpoint and two independent edges. Reuse the projected
+ * right station as the next left, including when only one side was visible. */
+void dotr_b_mesh_sword(dotr_mesh_span_t *station,const dotr_mesh_span_t *previous,
+                       const void *points,const void *view,const void *p) {
+    _Alignas(16) float projected[3][4];
+    dotr_geom_transform_points(projected,view,points,3);
+    for(unsigned i=0;i<3;i++)
+        if(!effect_corner(station->v[i],projected[i],0)) station->v[i][2]=0;
+    if(!previous || !previous->v[0][2] || !station->v[0][2]) return;
+    dotr_mesh_span_t strip;
+    __builtin_memcpy(strip.v[0],previous->v[0],16);
+    __builtin_memcpy(strip.v[1],station->v[0],16);
+    for(unsigned i=1;i<3;i++) {
+        if(!previous->v[i][2] || !station->v[i][2]) continue;
+        __builtin_memcpy(strip.v[2],previous->v[i],16);
+        __builtin_memcpy(strip.v[3],station->v[i],16);
+        dotr_b_mesh_submit(&strip,p,0);
+    }
+}
+
+/* Four sectors share a center. Types 1/5 share all four even corners;
+ * 2/6 intentionally use the unshifted even point on the trailing edge. */
+void dotr_c_scene_outline(const void *center,const void *ring,const void *view,
+                         unsigned type,float size,unsigned flags,void *p) {
+    const unsigned char *r=ring;
+    if(type==3) {
+        const float x[4]={-size,size,-size,size},y[4]={size,size,-size,-size};
+        for(unsigned i=0;i<8;i++) {
+            float pos[4];
+            dotr_mesh_sample(pos,r+i*16);
+            dotr_mesh_face(p,view,x,y,pos[0],pos[1],pos[2],((dotr_mesh_t *)p)->surface,
+                           flags&~1u,NULL);
+        }
+        return;
+    }
+    bool shared=type==1 || type==5;
+    if(!shared && type!=2 && type!=6) return;
+    _Alignas(16) float corners[12][4];
+    dotr_mesh_sample(corners[8],center);
+    for(unsigned i=0;i<8;i++) {
+        dotr_mesh_sample(corners[i],r+i*16);
+        if(!shared && !(i&1) && i) dotr_mesh_sample(corners[8+i/2],corners[i]);
+        if(shared || i)
+            for(unsigned k=0;k<3;k++) corners[i][k]+=corners[8][k];
+    }
+    unsigned n=shared ? 9 : 12;
+    dotr_geom_transform_points(corners,view,corners,n);
+    for(unsigned i=0;i<n;i++)
+        if(!effect_corner(corners[i],corners[i],flags)) corners[i][2]=0;
+    if(!corners[8][2]) return;
+    dotr_mesh_span_t s;
+    for(unsigned i=0;i<4;i++) {
+        unsigned a=2*i+1,b=shared ? (i<2 ? 2 : 6) : (a+1)&7;
+        unsigned c=shared ? (i==1 || i==2 ? 4 : 0) : (i ? 8+i : 0);
+        if(!corners[a][2] || !corners[b][2] || !corners[c][2]) continue;
+        __builtin_memcpy(s.v[0],corners[a],16);
+        __builtin_memcpy(s.v[1],corners[b],16);
+        __builtin_memcpy(s.v[2],corners[c],16);
+        __builtin_memcpy(s.v[3],corners[8],16);
+        float w=s.v[0][3]+s.v[1][3]+s.v[2][3]+s.v[3][3];
+        dotr_c_scene_submit(&s,p,flags&(1u<<19) ? 0 : (unsigned)(w*.25f));
+    }
+}
+
+void dotr_b_mesh_outline(const void *center,const void *ring,const void *view,
+                         unsigned type,float size,unsigned flags,void *p) {
+    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
+        pool.error=-ESTALE;
+        return;
+    }
+    dotr_c_scene_outline(center,ring,view,type,size,flags,p);
+}
+
+/* The laser tests the displaced endpoints, not the center line. */
+int dotr_b_mesh_endpoint(const void *xyz,const void *view,dotr_mesh_center_t *out) {
+    _Alignas(16) float v[4];
+    dotr_geom_transform_points(v,view,xyz,1);
+    screen_point_t pos=project_view(v);
+    if(!pos.q) return 0;
+    *out=(dotr_mesh_center_t){pos.x,pos.y,pos.q,v[3]};
+    return 1;
+}
+
+void dotr_b_mesh_laser(const dotr_mesh_center_t edge[2],float w0,float w1,unsigned flags,const void *p) {
+    dotr_mesh_span_t s;
+    bool front=flags&(1u<<19);
+    unsigned key=front ? 0 : (unsigned)((edge[0].w+edge[1].w)*.5f);
+    for(unsigned i=0;i<2;i++)
+        effect_xy(s.v[2+i],edge[i].x,edge[i].y,front ? 0x1.fffffep-1f : edge[i].q);
+    for(unsigned j=0;j<4;j++) {
+        unsigned axis=j<2;
+        for(unsigned i=0;i<2;i++) {
+            effect_xy(s.v[i],edge[i].x,edge[i].y,s.v[2+i][2]);
+            float width=i ? w1 : w0;
+            s.v[i][axis]+=j&1 ? -width : width;
+        }
+        if(in_particle_window(s.v[0][0],s.v[0][1]) && in_particle_window(s.v[1][0],s.v[1][1]))
+            dotr_b_mesh_submit(&s,p,key);
+    }
+}
+
+void dotr_b_mesh_ribbon(const void *points,const void *view,void *p) {
+    dotr_mesh_span_t s;
+    if(!dotr_mesh_prepare(&s,points,view,p,NULL)) return;
+    for(unsigned i=0;i<4;i++)
+        if(!in_particle_window(s.v[i][0],s.v[i][1])) return;
+    dotr_b_mesh_submit(&s,p,0);
+}
+
+void dotr_b_mesh_cross(const dotr_mesh_center_t edge[2],float h0,float h1,const void *p) {
+    dotr_mesh_span_t s;
+    for(unsigned axis=0;axis<2;axis++) {
+        for(unsigned i=0;i<2;i++) {
+            const dotr_mesh_center_t *c=edge+i;
+            float h=i ? h1 : h0;
+            effect_xy(s.v[2*i],c->x-(axis ? h : 0),c->y+(axis ? 0 : h),c->q);
+            effect_xy(s.v[2*i+1],c->x+(axis ? h : 0),c->y-(axis ? 0 : h),c->q);
+        }
+        dotr_b_mesh_submit(&s,p,0);
+    }
+}
+
+void dotr_b_mesh_square(const dotr_mesh_center_t *c,float r,unsigned flags,const void *p) {
+    /* Preserve the strip winding. Turn the positions, not the atlas UVs. */
+    static const uint8_t turn[4][4]={{0,1,2,3},{2,0,3,1},{3,2,1,0},{1,3,0,2}};
+    const uint8_t *order=turn[(flags>>4)&3];
+    dotr_mesh_span_t s;
+    float q=flags&128 ? 0x1.fffffcp-1f : c->q;
+    for(unsigned i=0;i<4;i++) {
+        unsigned j=order[i];
+        effect_xy(s.v[i],c->x+(j&1 ? r : -r),c->y+(j&2 ? r : -r),q);
+    }
+    dotr_b_mesh_submit(&s,p,flags&128 ? 0 : (unsigned)c->w);
+}
+
+void dotr_b_mesh_trail(const dotr_mesh_center_t edge[2],float start,float end,const void *p) {
+    dotr_mesh_span_t s;
+    unsigned axis=shz_fabsf(edge[1].x-edge[0].x)>shz_fabsf(edge[1].y-edge[0].y);
+    for(unsigned i=0;i<2;i++) {
+        const dotr_mesh_center_t *e=edge+i;
+        float h=i ? end : start;
+        effect_xy(s.v[2*i],e->x,e->y,e->q);
+        effect_xy(s.v[2*i+1],e->x,e->y,e->q);
+        s.v[2*i][axis]-=h;
+        s.v[2*i+1][axis]+=h;
+    }
+    dotr_b_mesh_submit(&s,p,(unsigned)edge->w);
+}
+
+void dotr_b_mesh_beam(const dotr_mesh_center_t edge[2],float width,float length,unsigned flags,const void *p) {
+    dotr_mesh_span_t s;
+    float dx=edge[1].x-edge[0].x,dy=edge[1].y-edge[0].y;
+    float w=shz_sqrtf(dx*dx+dy*dy)*width/length;
+    unsigned axis=shz_fabsf(dx)>shz_fabsf(dy);
+    /* This beam stays on the first point's depth plane, unlike a trail. */
+    float q=flags&(1u<<19) ? 0x1.fffffep-1f : edge->q;
+    for(unsigned i=0;i<2;i++) {
+        effect_xy(s.v[i],edge[i].x,edge[i].y,q);
+        effect_xy(s.v[i+2],edge[i].x,edge[i].y,q);
+        s.v[i][axis]-=w;
+        s.v[i+2][axis]+=w;
+    }
+    dotr_b_mesh_submit(&s,p,flags&(1u<<19) ? 0 : (unsigned)((edge[0].w+edge[1].w)*.5f));
+}
+
+void dotr_b_mesh_bolt(const dotr_mesh_center_t edge[2],float scale,unsigned turn,unsigned flags,const void *p) {
+    static const unsigned char flip[]={0,3,1,2};
+    float dx=edge[1].x-edge[0].x,dy=edge[1].y-edge[0].y;
+    float w=shz_sqrtf(dx*dx+dy*dy)*scale;
+    unsigned axis=shz_fabsf(dx)>shz_fabsf(dy);
+    unsigned key=flags&128 ? 0 : (unsigned)(edge[0].w<edge[1].w ? edge[0].w : edge[1].w);
+    dotr_mesh_span_t s;
+    for(unsigned i=0;i<4;i++) {
+        unsigned j=i^flip[turn&3];
+        const dotr_mesh_center_t *c=edge+(j&1);
+        effect_xy(s.v[i],c->x,c->y,flags&128 ? 0x1.fffffcp-1f : edge[j>>1].q);
+        s.v[i][axis]+=j&2 ? w : -w;
+    }
+    dotr_b_mesh_submit(&s,p,key);
+}
+
+void dotr_b_mesh_star(const dotr_mesh_center_t *c,float length,float width,float angle,unsigned flags,const void *p) {
+    /* The other ray is exactly half a turn away. One approximate FSCA
+     * pair gives both tips and the common width axis. */
+    shz_sincos_t sc=shz_sincosf_deg(angle);
+    unsigned axis=shz_fabsf(sc.cos)>shz_fabsf(sc.sin);
+    float q=flags&128 ? 0x1.fffffcp-1f : c->q;
+    unsigned key=flags&128 ? 0 : (unsigned)c->w;
+    dotr_mesh_span_t s;
+    for(unsigned i=0;i<2;i++,length=-length) {
+        effect_xy(s.v[2],c->x+length*sc.cos,c->y+length*sc.sin,q);
+        effect_xy(s.v[3],c->x,c->y,q);
+        for(unsigned j=0;j<2;j++) {
+            effect_xy(s.v[0],s.v[2][0],s.v[2][1],q);
+            effect_xy(s.v[1],c->x,c->y,q);
+            s.v[0][axis]+=j ? width : -width;
+            s.v[1][axis]+=j ? width : -width;
+            dotr_b_mesh_submit(&s,p,key);
+        }
+    }
+}
+
+void dotr_b_mesh_ray(const dotr_mesh_center_t edge[2],float w,unsigned flags,const void *p) {
+    const dotr_mesh_center_t *a=edge,*b=edge+1;
+    float q=flags&128 ? 0x1.fffffcp-1f : a->q;
+    float end=flags&128 ? q : b->q;
+    unsigned key=flags&128 ? 0 : (unsigned)(a->w<b->w ? a->w : b->w);
+    dotr_mesh_span_t s;
+    if(shz_fabsf(b->x-a->x)>shz_fabsf(b->y-a->y)) {
+        effect_xy(s.v[0],a->x+(a->x<b->x ? -w : w),a->y,q);
+        effect_xy(s.v[1],a->x,a->y-w,q);
+        effect_xy(s.v[2],a->x,a->y+w,end);
+    } else {
+        effect_xy(s.v[0],a->x,a->y+(a->y<b->y ? -w : w),q);
+        effect_xy(s.v[1],a->x-w,a->y,q);
+        effect_xy(s.v[2],a->x+w,a->y,end);
+    }
+    effect_xy(s.v[3],b->x,b->y,end);
+    dotr_b_mesh_submit(&s,p,key);
+}
+
+void dotr_b_mesh_billboard(const dotr_mesh_center_t *c,float hx,float hy,
+                           unsigned flags,const void *p) {
+    dotr_mesh_span_t s;
+    float q=flags&(1u<<19) ? 0x1.fffffep-1f : c->q;
+    effect_xy(s.v[0],c->x-hx,c->y-hy,q);
+    effect_xy(s.v[1],c->x+hx,c->y-hy,q);
+    effect_xy(s.v[2],c->x-hx,c->y+hy,q);
+    effect_xy(s.v[3],c->x+hx,c->y+hy,q);
+    dotr_b_mesh_submit(&s,p,flags&(1u<<19) ? 0 : (unsigned)c->w);
+}
+
+static void fade_band(float top,float bottom,unsigned a,unsigned b) {
+    struct {
+        dotr_mesh_t material;
+        struct { uint8_t rgba[4]; float pad[3]; } v[4];
+    } attr={.material={.layout=DOTR_MESH_COLOR,.blend=DOTR_MESH_ADD}};
+    dotr_mesh_span_t span;
+    for(unsigned i=0;i<4;i++) {
+        memset(attr.v[i].rgba,255,3);
+        attr.v[i].rgba[3]=i<2 ? a : b;
+        span.v[i][0]=i&1 ? 2368.f : 1728.f;
+        span.v[i][1]=i<2 ? top : bottom;
+        span.v[i][2]=0x1.fffffep-1f;
+    }
+    dotr_b_mesh_submit(&span,&attr,0);
+}
+
+/* Both script variants use this five-byte timer. Sample the ramp before
+ * reversing direction, then use the updated flags for the visible band. */
+void dotr_b_mesh_fade(unsigned char *timer) {
+    unsigned cur=timer[0], duration=timer[2], mode=timer[4];
+    unsigned alpha=128;
+    if((mode&7)==1) alpha=(unsigned)(128.f/duration*cur);
+    if((mode&7)==2) alpha=((duration-cur)<<7)/duration;
+    if(cur==1 && (mode&128)) {
+        timer[0]=cur=duration;
+        timer[4]=mode=mode&1 ? 2 : 1;
+    }
+    if(mode&8) alpha>>=1;
+    if(mode&16) {
+        unsigned half=duration>>1, age=duration-cur;
+        unsigned edge=age>half ? (128/half)*(age>>1) : 0;
+        float extent=(448.f/half)*(age>half ? half : age);
+        fade_band(2048.f-extent,2048.f,edge,128);
+        fade_band(2048.f,2048.f+extent,128,edge);
+    } else fade_band(1824.f,2272.f,mode&64 ? 0 : alpha,mode&32 ? 0 : alpha);
+}
+
+void dotr_mesh_paint(void *points,void *p,const void *matrix,int group) {
+    (void)group;
+    dotr_c_scene_draw(points,matrix,p,NULL,DOTR_ORDER_DEPTH);
+}
+
+void dotr_b_mesh_draw(void *points,const void *matrix,void *p,float *depth,enum dotr_mesh_order order) {
+    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
+        pool.error=-ESTALE;
+        return;
+    }
+    dotr_c_scene_draw(points,matrix,p,depth,order);
+}
+
 /* Trail sections are contiguous, not depth-sorted internally. Undo the
  * orderer's newest-first tie rule on this span only. Keep material tags
  * with their vertices, including when a rejected section leaves a gap. */
@@ -1075,9 +1690,17 @@ void dotr_b_mesh_group_end(unsigned first) {
         pool.error=-EINVAL;
         return;
     }
+    if(pool.count-first<2) return;
+    /* Reverse indices, not 128-byte quads. Overlapping inner groups
+     * compose in the same order as the former physical reversals. */
     orbit_quad_t *q=(void *)pool.packets;
-    for(unsigned end=pool.count;first<end && first<--end;++first)
-        dotr_quad_swap(q+first,q+end);
+    for(unsigned i=scene.indexed;i<pool.count;++i) q[i].v[3].oargb=i;
+    scene.indexed=pool.count;
+    for(unsigned end=pool.count-1;first<end;++first,--end) {
+        unsigned tmp=q[first].v[3].oargb;
+        q[first].v[3].oargb=q[end].v[3].oargb;
+        q[end].v[3].oargb=tmp;
+    }
 }
 
 void dotr_b_mesh_group_at(unsigned first,unsigned depth) {
@@ -1085,19 +1708,12 @@ void dotr_b_mesh_group_at(unsigned first,unsigned depth) {
     if(pool.error) return;
     orbit_quad_t *q=(void *)pool.packets;
     for(unsigned i=first;i<pool.count;++i)
-        q[i].v[0].oargb=depth>DOTR_EFFECT_LAST_OT_KEY ? DOTR_EFFECT_LAST_OT_KEY : depth;
+        q[i<scene.indexed ? q[i].v[3].oargb : i].v[0].oargb=
+            depth>DOTR_EFFECT_LAST_OT_KEY ? DOTR_EFFECT_LAST_OT_KEY : depth;
 }
 
 void dotr_b_mesh_group_back(unsigned first) {
     dotr_b_mesh_group_at(first,DOTR_EFFECT_LAST_OT_KEY);
-}
-
-void dotr_b_mesh_emit(const void *vertices,unsigned key) {
-    if(!scene.recipe || pool.weather!=((1u<<16)|scene.recipe->id)) {
-        pool.error=-ESTALE;
-        return;
-    }
-    dotr_c_scene_emit(vertices,key);
 }
 
 static int finish_c_scene(dotr_field_packet_buffer_t *out,int invocation) {
@@ -1109,7 +1725,7 @@ static int finish_c_scene(dotr_field_packet_buffer_t *out,int invocation) {
     else if(!rc && pool.count) {
         const pvr_poly_hdr_t *headers[C_MATERIALS];
         for(unsigned i=0;i<scene.material_count;++i) headers[i]=&scene.headers[i];
-        rc=effect_quad_finish(out,pool.packets,pool.count,headers);
+        rc=effect_quad_finish_indexed(out,pool.packets,pool.count,headers,scene.indexed);
     }
     if(rc && cards) {
         cards->count=0;

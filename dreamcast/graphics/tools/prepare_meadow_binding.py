@@ -32,7 +32,7 @@ def generate(manifest, receipt, archive):
     if model['motions'] or surface['motion'] or any(d['weighted'] for d in model['draws']):
         raise ValueError('unexpected dynamic meadow input')
 
-    roles = [('field-cache', model['pcc1'])]
+    roles = [('field-cache', model['field_cache'])]
     roles += [(s, model['streams'][s]) for s in ('skin', 'material', 'skeleton')]
     roles.append(('surface', surface['payload']))
     lines = [f'static const unsigned meadow_package_bytes = {len(image)}u;',

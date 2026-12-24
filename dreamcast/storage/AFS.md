@@ -12,7 +12,19 @@ banks instead. An AFS is not an MRG renamed or nested as a single payload.
 | `DATA/{STAGECAM,MODEL,MONSTER}.AFS` | Camera and model inputs selected by authored IDs; prepared Compact geometry, motion and native textures in independently loadable ranges. |
 | `SOUND/CARD/SECTL.AFS`, `SOUND/MONSTER/SEGRP.AFS` | Authored controls and native sound bank ranges. Preserve cue, timing, loop and voice ownership; separate from executable overlays. |
 
+### Field caches
+
+The original MODEL input is immutable. The campaign build regenerates the
+ten terrain and five stage caches from their vertex and polygon members
+with the selected libPVR, checks them with its host loader, and rebinds the
+range hashes. Stage the generated `files/DATA/MODEL.AFS` from the same build,
+not the input archive. The new `CACH` header is incompatible with `PCC1`.
+
 ### Compact fixed overlays
+
+Use the same libOVL revision to generate and read the packages. Its
+`layout` field is `PK` for compact or `EL` for a full ELF. Rebuild older
+numbered projects, including the address-probe seed.
 
 After linking the fixed P1 ELFs to the resident probe, pass `compact=True`
 to the SDK's `project.packages` (CLI: `project.py package --compact`). Keep
@@ -111,7 +123,33 @@ the oriented skin indices and UVs match. Every animation range on every
 alias splits the run. Inline and paged recipes use the resulting strip
 numbers and decoded lengths. Ordered and flat faces stay in place relative
 to their neighbours. The original stream wins if repacking would add a
-sector or would not reduce the decoded size.
+sector or would not reduce the decoded size, except for the board tier below.
+
+For distant board models, install the host-only meshoptimizer v1.0 source:
+
+```sh
+git clone --depth 1 --branch v1.0 https://github.com/zeux/meshoptimizer.git build/dreamcast/tools/meshoptimizer
+```
+
+`--compact-monsters` uses this checkout if present. Set `DOTR_MESHOPTIMIZER`
+to another checkout or to an empty string for the full-detail control.
+The cooker checks the source digest before compiling the helper. Check
+`native_scene.board_lod_members` in the compile report (626 for NTSC-U).
+No meshoptimizer code runs on the console.
+
+At least 25% fewer corners are required for a second tier. Its compressed
+member must fit the **original** sector count, not the smaller prior cook.
+After the ordinary Chunk terminator come one little-endian uint16 count
+per original strip, uint16 corner references, a uint32 prefix byte length
+and `BLOD`. Empty strips preserve animation numbering. Physical 0 shares
+its raw polygon with the viewer, so its two board plans instead point to
+one generated resident table. Recook the recipes and relink with the archive.
+See [board packet tests](../GRAPHICS_AUDIT.md#distant-board-models).
+
+The AFS binder also derives a conservative clip-zero reach from the original
+skeletons, motion keys and node spheres before compression. The 683 uint16
+values live in the generated actor header (1,366 bytes), not in a new disc
+member. A zero entry keeps the original node tests.
 
 Whole CPU members in both field pages and inline plans can use LZ4. Keep
 viewer members, slices and texture aliases raw. In the recipe's stored length,
@@ -140,8 +178,8 @@ keeps the original surface. The book, DMA and sampling formats do not change.
 The archive pass leaves animated actors' textures unchanged. Both routes must save a whole sector.
 
 The board pass then selects full-resolution 1555 views, including animated
-pairs and sheets, by physical ID and surface number. It stops at 64 KiB per
-actor or when no whole-sector saving remains. Existing VQ and graded alpha
+pairs and sheets, by physical ID and surface number. Each surface must save a
+whole sector after padding; there is no per-actor cutoff. Existing VQ and graded alpha
 are excluded. Each new VQ book preserves binary alpha, **not** the archive's
 strict RGB error cap. `board_vq.inc` pins each sector range to its digest;
 the board reads directly into final VRAM. Other scenes retain their sources.
@@ -179,6 +217,12 @@ and digests. The default requires all fourteen data archive names;
 prove every game request has been converted.
 
 ## Runtime cutover
+
+SzFile checks the occupied portion of the request ring, including holes left
+by priority completion. The scene barrier waits on groups 0–4. Owner lookups
+still return the first matching physical slot, even across wraparound.
+Run `sh dreamcast/tests/check_file_request_kind.sh SH_CC` to compare with
+the original full scan.
 
 With `--sectl-afs`, startup authenticates the four directory sectors of
 `SOUND/CARD/SECTL.AFS` before starting sound. libAFS opens that directory
@@ -239,10 +283,21 @@ build as the generated headers. No field needs more than two of the four PAL8 ba
 [battle renderer](../graphics/battle_sea.md) for frame ownership.
 
 That is eleven staged AFS archives, including four supplemental scene archives.
-The retained title, campaign, deck, gallery and duel scenes use scene-specific
-textures and card pages. A remaining `SzText_LoadMerge` in a debug mode or
-partial profile does not establish that the full renderer needs that MRG.
-Overlay materials must be accounted for at each effect's own draw boundary.
+When the release renderer includes campaign opening, map, Practice and effect
+media, `native_scene.native_textures` selects the scene-owned textures and VQ
+card pages. The original eight texture file numbers stay reserved but have no
+disc extents. Only the eight borrowed category-5 effect pointers remain in
+`SzText`; the model resets still run before campaign and deck initialization.
+Partial profiles retain the legacy loader.
+
+For staging, use `python3 dreamcast/disc_map.py REPORT.json SEED/inputs.json`
+for the relative path → SHA-256 list. Do not append the old DATA directory.
+Use the current build's files first, then matching supplemental media. Add the
+three matching MODULE.AFS packages and boot separately. Pass
+`--compile-report REPORT.json` to `verify_disc_layout.py` to catch restored
+texture merges or wrong scene digests. Replaying the previous 135 media inputs
+kept 129 (including PCMLIST) and omitted 13,178 sectors of texture merges;
+this is a payload comparison, not a measured CDI size.
 
 With `DOTR_DC_SFX_BANKS`, `sfx_author.py` converts SEGRP into named
 `SFX/M000.SFB`–`SFX/M682.SFB` banks. The game queues the physical monster

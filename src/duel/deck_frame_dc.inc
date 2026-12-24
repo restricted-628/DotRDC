@@ -172,10 +172,8 @@ int dotr_deck_capture_panels(dotr_deck_frame_t *out, const int16_t portrait_rows
         if(out->mode==2 || out->mode==3) {
             const dotr_deck_column_t *bag=&out->columns[0];
             const dotr_deck_card_t *card=&bag->cards[bag->selected];
-            out->can_reincarnate=bag->visible && !card->empty && card->copies[3] &&
-                !SzFile_InqRequestEx() && Taku_Get_Duel5_flg()>=5 &&
-                (lSzDuel_IsDeckReady(out->player,0) || lSzDuel_IsDeckReady(out->player,1) ||
-                 lSzDuel_IsDeckReady(out->player,2));
+            out->can_reincarnate=bag->visible && !card->empty &&
+                can_reincarnate(out->player,card->copies[3]);
         }
     }
     return rc;

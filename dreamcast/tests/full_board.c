@@ -16,7 +16,7 @@ static volatile int status;
 enum { PVR_BANKS = 3814656 };
 #define CHECK(x) do { ++checks; if(!(x)) { if(!errors) first=__LINE__; ++errors; } } while(0)
 static unsigned used;
-static volatile unsigned available, largest, after_swap, after_summon;
+static volatile unsigned available, largest, after_swap, after_exodia_stress;
 int dbglog_level;
 int fprintf(FILE *stream, const char *fmt, ...) { (void)stream; (void)fmt; ++errors; return 0; }
 int puts(const char *s) { (void)s; ++errors; return 0; }
@@ -306,7 +306,24 @@ int main(void) {
     CHECK(pvr_mem_malloc(2*DOTR_PRACTICE_HAND_SLOTS*DOTR_SMALL_CARD_WORDS));
     CHECK(pvr_mem_malloc(2*DOTR_PRACTICE_FIELD_SLOTS*DOTR_FIELD_CARD_WORDS));
     unsigned before=used;
-    for(unsigned i=0;i<12;++i) actor(board_largest[i], i<2 ? 30+i : 18+i, 0, FULL);
+    /* The pack's twelve-largest bound includes every physical asset.
+     * Exodia belongs to slot 32, not to either player's five monsters. */
+    for(unsigned i=0;i<12;++i) {
+        unsigned id=board_largest[i];
+        if(id==DOTR_SUMMON_PHYSICAL) {
+            unsigned best=0;
+            for(unsigned j=0;j<sizeof(limits)/sizeof(*limits);++j) {
+                unsigned k=0;
+                while(k<12 && board_largest[k]!=j) ++k;
+                if(k==12 && limits[j]>best) {
+                    best=limits[j];
+                    id=j;
+                }
+            }
+            CHECK(best);
+        }
+        actor(id, i<2 ? 30+i : 18+i, 0, FULL);
+    }
     actors=used-before;
     CHECK(reads && actors && actors<=BOARD_WORST_BYTES);
     const unsigned cards=2*(DOTR_PRACTICE_HAND_SLOTS*DOTR_SMALL_CARD_WORDS+
@@ -328,10 +345,10 @@ int main(void) {
     CHECK(pvr_mem_malloc(256*256*2)); /* one replacement before releasing old */
     CHECK(!pvr_mem_get_pressure(&pressure));
     after_swap=pressure.available;
-    /* Conservative: charge the extra summon even if it's among the twelve. */
+    /* Stress only: keep the replacement and all twelve actors during the win effect. */
     actor(DOTR_SUMMON_PHYSICAL, DOTR_SUMMON_SLOT, 0, FULL);
     CHECK(!pvr_mem_get_pressure(&pressure));
-    after_summon=pressure.available;
+    after_exodia_stress=pressure.available;
     result();
     return errors!=0;
 }

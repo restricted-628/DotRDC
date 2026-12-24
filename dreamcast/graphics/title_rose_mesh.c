@@ -1,4 +1,5 @@
 #include "title_rose_mesh.h"
+#include "dreamcast/geom_transform.h"
 
 #include <dc/pvr_chunk_model.h>
 #include <errno.h>
@@ -24,12 +25,10 @@ static int read_mesh(dotr_rose_mesh_t *m, const unsigned char *data, const unsig
     for (unsigned i=0; i<6; ++i) {
         pvr_chunk_vertex_attributes_t vertex;
         if (pvr_chunk_model_vertex_attributes_get(&view,i,&vertex)) return -EBADMSG;
-        m->xyz[i][0] = vertex.position.x;
-        m->xyz[i][1] = vertex.position.y;
-        m->xyz[i][2] = vertex.position.z;
-        int16_t normal[3];
-        memcpy(normal,data+at[2]+20*i+8,sizeof(normal));
-        for (unsigned j=0; j<3; ++j) m->normal[i][j] = normal[j];
+        m->position[i][0] = vertex.position.x;
+        m->position[i][1] = vertex.position.y;
+        m->position[i][2] = vertex.position.z;
+        m->position[i][3] = 1.0f;
     }
     memcpy(m->material,data+at[3],sizeof(m->material));
     pvr_chunk_iterator_t records;
@@ -72,11 +71,6 @@ int dotr_rose_pair_open(dotr_rose_pair_t *pair, const void *geometry, size_t byt
     return 0;
 }
 
-static void rotate(const float matrix[16], const float v[3], float out[3]) {
-    for (unsigned i=0; i<3; ++i)
-        out[i] = matrix[i]*v[0] + matrix[4+i]*v[1] + matrix[8+i]*v[2];
-}
-
 int dotr_rose_pose(const dotr_rose_pair_t *pair, unsigned side,
                    const dotr_title_rose_input_t *s, dotr_rose_point_t points[6]) {
     if (!pair || !pair->ready || side>=2 || !s || !points) return -EINVAL;
@@ -106,11 +100,13 @@ int dotr_rose_pose(const dotr_rose_pair_t *pair, unsigned side,
         }
     }
     const dotr_rose_mesh_t *mesh = &pair->mesh[side];
+    /* The title owner already rejects lit frames. Transform the six unique
+     * positions in one FTRV batch, retaining scale after local rotation. */
+    _Static_assert(sizeof(*points) == 4*sizeof(float), "rose vector stride");
+    dotr_geom_draw_vectors(points, matrix, mesh->position, 6);
     for (unsigned i=0; i<6; ++i) {
-        rotate(matrix,mesh->xyz[i],points[i].xyz);
-        rotate(matrix,mesh->normal[i],points[i].normal);
         for (unsigned j=0; j<3; ++j)
-            points[i].xyz[j] = points[i].xyz[j]*s->scale[0]+s->position[j];
+            points[i].xyzw[j] = points[i].xyzw[j]*s->scale[0]+s->position[j];
     }
     return 0;
 }
@@ -123,7 +119,7 @@ int dotr_rose_vertices(const dotr_rose_pair_t *pair, unsigned side,
     /* RhGeom_CreateCameraMatrix2 inverts the right and up axes for +Z. */
     float projected[6][3];
     for (unsigned i=0; i<6; ++i) {
-        const float *p = points[i].xyz;
+        const float *p = points[i].xyzw;
         float depth = 50.0f+p[2];
         if (!(depth>=1 && depth<=512) || !__builtin_isfinite(p[0]) || !__builtin_isfinite(p[1]))
             return -ERANGE;

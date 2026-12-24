@@ -17,11 +17,22 @@ contains providers and catalogue metadata, not the member bodies.
    compiles the SDK stream object locally; do not also inject a carrier.
    Without `--shared-bindings`, the output is an address probe
    (`overlay-link-probe.elf`), not a bootable resident.
-3. Fixed-link all 762 members using the probe's `bindings.json`. Repack the
-   members and author BMODULE.AFS, CMODULE.AFS and MMODULE.AFS at the original
-   ordinals. Supply that new package/AFS directory and the probe JSON as
+3. Fixed-link all 762 members using the probe's `bindings.json`. The following
+   command takes the same import audit as step 2, the directory of rooted
+   `<member>.o` files and a **new** output directory. It verifies the fixed
+   ELFs and writes compact packages and the three AFS archives at the
+   original ordinals:
+
+   ```sh
+   python3 dreamcast/effects/link_shared_members.py "$probe" "$imports" "$objects" "$run" --sdk "$KOS_BASE"
+   ```
+
+4. Supply that new package/AFS directory and the probe JSON as
    `--shared-bindings` to the same startup link. Do not stage a resident unless
    `shared-overlay-link.json` records `matched_packages: true`.
+5. For `dreamcast/budget/preflight.py` use the final ELF and map with
+   `--require-mmu-off --overlay-project "$run/overlays.json"`. This input
+   references the fixed ELFs; `package/project.json` is a different receipt.
 
 All members use the same 20 KiB execution reservation, starting on a 4 KiB
 boundary. The linker and loader take the size from `shared_window_layout.WINDOW`.

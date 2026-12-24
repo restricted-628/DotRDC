@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import tempfile
 
 from storage.tools.pack_data_afs import align
-from storage.tools import actor_strips
+from storage.tools import actor_strips, board_lod
 
 PATH = "DATA/MONSTER.AFS"
 
@@ -94,9 +95,16 @@ def packed_length(item):
     return (0xc0000000 if item.get("lanes") else 0x80000000) | item["size"]
 
 
-def encode_polygon(codec, converter, vertex, raw, cuts):
+def encode_polygon(codec, converter, vertex, raw, cuts, lod=None):
     baseline = encode(codec, "body", raw)
     data, bounds = actor_strips.optimize(converter, vertex, raw, cuts)
+    if lod:
+        tier = board_lod.append(lod, vertex, data, set(bounds.values()))
+        if tier:
+            payload, detail = tier
+            encoded = encode(codec, "body", payload)
+            if encoded and align(len(encoded[0])) <= align(len(raw)):
+                return encoded[0], dict(decoded=len(payload), boundaries=bounds, lod=detail)
     if len(data) >= len(raw):
         return baseline
     candidate = encode(codec, "body", data)
@@ -127,6 +135,19 @@ def compact(sdk, dest, stream, catalog, pages, pinned, inline, actors, cuts):
     converter = sdk / "utils/pvr-model-convert/pvr-model-convert"
     with tempfile.TemporaryDirectory() as temp, target.open("xb") as out:
         codec = host_codec(sdk, Path(temp))
+        default = Path(__file__).resolve().parents[3]/"build/dreamcast/tools/meshoptimizer"
+        source = os.environ.get("DOTR_MESHOPTIMIZER", default if default.is_dir() else None)
+        lod = board_lod.build(Path(source), Path(temp)) if source else None
+        # The viewer also reads physical 0. Never rewrite its raw spans.
+        # Both board aliases share one small resident corner map instead.
+        viewer_lod = None
+        if lod and actors[0][1] in pinned:
+            def read(key):
+                offset, length = catalog[key]
+                stream.seek(offset)
+                return stream.read(length)
+            vertex, polygon = actors[0]
+            viewer_lod = board_lod.inline_map(lod, read(vertex), read(polygon), cuts[polygon])
         out.write(directory)
         with ThreadPoolExecutor(max_workers=4) as pool:
             # Bound outstanding payloads even on Python versions without
@@ -143,7 +164,7 @@ def compact(sdk, dest, stream, catalog, pages, pinned, inline, actors, cuts):
                         if key in polygons:
                             start_v, size_v = catalog[polygons[key]]
                             stream.seek(start_v)
-                            job = pool.submit(encode_polygon, codec, converter, stream.read(size_v), raw, cuts[key])
+                            job = pool.submit(encode_polygon, codec, converter, stream.read(size_v), raw, cuts[key], lod)
                         else:
                             job = pool.submit(encode, codec, roles[key], raw)
                     jobs.append((key, raw, job))
@@ -182,4 +203,4 @@ def compact(sdk, dest, stream, catalog, pages, pinned, inline, actors, cuts):
                 row["surfaces"][i-cut][2] = [item["sha256"], item["size"]]
     receipt = dest / "compact-monsters.json"
     receipt.write_text(json.dumps(changed, sort_keys=True, indent=2)+"\n")
-    return target, receipt, directory, changed
+    return target, receipt, directory, changed, viewer_lod

@@ -119,13 +119,12 @@ static void func_01E00150_b134(u8 *self, Obj_b018_01E00C50 *obj, void *pk) {
         q[3].x = (f32)obj->radius * func_00108030((s32)(self + 0xD8), (s16)k, 1);
         q[3].z = (f32)obj->radius * func_00108030((s32)(self + 0xD8), (s16)k, 0);
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        if (dotr_mesh_project((void *)q, (void *)mat, (void *)pk, depth) != 0) {
-            dotr_b_mesh_emit((void *)pk, func_001A23B0(depth[0]));
+        dotr_b_mesh_draw((void *)q, (void *)mat, (void *)pk, depth, DOTR_ORDER_DEPTH);
 #else
         if (func_00205630((void *)q, (void *)SCRATCHPAD_ADDR, (void *)mat, (void *)pk, depth) != 0) {
             func_002075F0((void *)pk, *(s32 *)(self + 0x80), func_001A23B0(depth[0]));
-#endif
         }
+#endif
         a += 0x14;
     }
 }
@@ -337,13 +336,12 @@ static void func_01E00820_b134(Obj_b134_01E00820 *o, Rib_b134_01E00820 *s, Vec_b
             quad[3].y = B[1].y;
             quad[3].z = B[1].z;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, NULL, p, depth) != 0) {
-                dotr_b_mesh_emit(p, 0);
+            dotr_b_mesh_draw(quad, NULL, p, depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, NULL, p, depth) != 0) {
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
         }
         pa++;
     }
@@ -441,32 +439,38 @@ static void func_01E00DE0_b134(Obj_b134_01E00DE0 *o, Ring_b134_01E00DE0 *s, s32 
         if (side == 0) {
             if (quad[0].z < 0.0f) {
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                if (dotr_mesh_project(quad, m, p, depth) != 0) {
-#else
-                if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
-#endif
-                    for (n = 0; n < o->count + 1; n++) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                        dotr_b_mesh_emit(p, (u32)depth[0]);
-#else
-                        func_002075F0(p, o->ot, (u32)depth[0]);
-#endif
+                {
+                    dotr_mesh_span_t screen;
+                    if (dotr_mesh_prepare(&screen, quad, m, p, depth) != 0) {
+                        for (n = 0; n < o->count + 1; n++) {
+                            dotr_b_mesh_submit(&screen, p, (u32)depth[0]);
+                        }
                     }
                 }
+#else
+                if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
+                    for (n = 0; n < o->count + 1; n++) {
+                        func_002075F0(p, o->ot, (u32)depth[0]);
+                    }
+                }
+#endif
             }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        } else if (quad[0].z > 0.0f && dotr_mesh_project(quad, m, p, depth) != 0) {
-#else
-        } else if (quad[0].z > 0.0f && func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
-#endif
-            for (n = 0; n < o->count + 1; n++) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-                dotr_b_mesh_emit(p, (u32)depth[0]);
-#else
-                func_002075F0(p, o->ot, (u32)depth[0]);
-#endif
+        } else if (quad[0].z > 0.0f) {
+            dotr_mesh_span_t screen;
+            if (dotr_mesh_prepare(&screen, quad, m, p, depth) != 0) {
+                for (n = 0; n < o->count + 1; n++) {
+                    dotr_b_mesh_submit(&screen, p, (u32)depth[0]);
+                }
             }
         }
+#else
+        } else if (quad[0].z > 0.0f && func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
+            for (n = 0; n < o->count + 1; n++) {
+                func_002075F0(p, o->ot, (u32)depth[0]);
+            }
+        }
+#endif
         a += 0x28;
     }
 }
@@ -590,13 +594,12 @@ static void func_01E011E0_b134(void *o, Tusk_b134_01E011E0 *s, Vec_b018_01E00EE0
                     q[3].x -= w;
                 }
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                if (dotr_mesh_project(q, NULL, p, depth) != 0) {
-                    dotr_b_mesh_emit(p, func_001A23B0(depth[0]));
+                dotr_b_mesh_draw(q, NULL, p, depth, DOTR_ORDER_DEPTH);
 #else
                 if (func_00205630(q, (void *)SCRATCHPAD_ADDR, NULL, p, depth) != 0) {
                     func_002075F0(p, ot, func_001A23B0(depth[0]));
-#endif
                 }
+#endif
             }
         }
     }
@@ -1302,6 +1305,9 @@ typedef struct {
 } Obj_b134_01E027F0;
 
 static s32 func_01E027F0_b134(void *arg0, Obj_b134_01E027F0 *o) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_pkt;
+#endif
     extern s32 func_002087A0(void *prim, s32 frame);
     extern void func_002075F0(void *, s32, s32);
     Pkt_b134_01E027F0 pkt __attribute__((aligned(8)));
@@ -1319,6 +1325,14 @@ static s32 func_01E027F0_b134(void *arg0, Obj_b134_01E027F0 *o) {
     pkt.b = 0x80;
     pkt.a = o->c0[3];
     pkt.q = 1.0f;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    view_pkt.v[0][0] = 1727.5f;
+    view_pkt.v[0][1] = 1823.5f;
+    view_pkt.v[0][2] = 0x1.fffffep-1f;
+    view_pkt.v[1][0] = 2367.5f;
+    view_pkt.v[1][1] = 2271.5f;
+    view_pkt.v[1][2] = 0x1.fffffep-1f;
+#else
     pkt.p0.x = 0x6BF8;
     pkt.p0.y = 0x71F8;
     pkt.p0.z = 0xFFFFFF;
@@ -1327,13 +1341,14 @@ static s32 func_01E027F0_b134(void *arg0, Obj_b134_01E027F0 *o) {
     pkt.p1.y = 0x8DF8;
     pkt.p1.z = 0xFFFFFF;
     pkt.p1.f = 0;
+#endif
     pkt.s0 = 0.0f;
     pkt.t0 = 0.0f;
     pkt.s1 = 0.625f;
     pkt.t1 = 0.875f;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-    dotr_b_mesh_emit(&pkt, 0);
+    dotr_b_mesh_submit(&view_pkt, &pkt, 0);
 #else
     func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
     func_002087A0(&pkt, 1);
@@ -2039,13 +2054,12 @@ static void func_01E03880_b134(Obj_b134_01E03880 *o, Rib_b134_01E03880 *s, Vec_b
             quad[3].y = B[1].y;
             quad[3].z = B[1].z;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_mesh_project(quad, mat, p, depth) != 0) {
-                dotr_b_mesh_emit(p, 0);
+            dotr_b_mesh_draw(quad, mat, p, depth, DOTR_ORDER_ZERO);
 #else
             if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, mat, p, depth) != 0) {
                 func_002075F0(p, ot, 0);
-#endif
             }
+#endif
         }
         pa++;
     }

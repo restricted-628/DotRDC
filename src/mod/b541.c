@@ -140,6 +140,9 @@ typedef struct {
 } Scene_b541_01E00080;
 
 static s32 func_01E00080_b541(s32 arg0, s32 code) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    dotr_mesh_span_t view_spr;
+#endif
     Scene_b541_01E00080 *g = (Scene_b541_01E00080 *)arg0;
     extern u8 *func_00207500(void);
     extern void func_00195108(void *, s32);
@@ -337,13 +340,12 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
                 ((Uv_b541_01E00080 *)&spr.uv1)->u = g->cell[g->a[i].c[j][k]].c[1];
                 ((Uv_b541_01E00080 *)&spr.uv1)->v = g->cell[g->a[i].c[j][k]].c[3];
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-                if (dotr_b_mesh_pair(&p0, &p1, m, &spr, &depth) == 1) {
-                    dotr_b_mesh_emit(&spr, (u32)depth);
+                dotr_b_mesh_draw_pair(&p0, &p1, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
                 if (func_00205630((void *)&p0, (void *)D_0030FF00, (void *)m, (void *)&spr, &depth) == 1) {
                     func_002075F0(&spr, ot, (u32)depth);
-#endif
                 }
+#endif
             }
         }
         g->a[i].t++;
@@ -468,13 +470,12 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
             ((Uv_b541_01E00080 *)&spr.uv1)->u = (x + 32) << 4;
             ((Uv_b541_01E00080 *)&spr.uv1)->v = (y + 32) << 4;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_b_mesh_pair(&p0, &p1, m, &spr, &depth) == 1) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw_pair(&p0, &p1, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630((void *)&p0, (void *)D_0030FF00, (void *)m, DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
         g->b.t++;
         if (g->b.t > 64) {
@@ -600,13 +601,12 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
             ((Uv_b541_01E00080 *)&spr.uv1)->u = g->cell[g->c[i].c[k]].c[1];
             ((Uv_b541_01E00080 *)&spr.uv1)->v = g->cell[g->c[i].c[k]].c[3];
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_b_mesh_pair(&p0, &p1, m, &spr, &depth) == 1) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw_pair(&p0, &p1, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(DOTR_EFFECT_PTR(&p0), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
         g->c[i].t++;
         if (g->c[i].t > 32) {
@@ -680,13 +680,12 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
             ((Uv_b541_01E00080 *)&spr.uv1)->u = g->cell[g->d[i].c[k]].c[1];
             ((Uv_b541_01E00080 *)&spr.uv1)->v = g->cell[g->d[i].c[k]].c[3];
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_b_mesh_pair(&p0, &p1, m, &spr, &depth) == 1) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw_pair(&p0, &p1, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(DOTR_EFFECT_PTR(&p0), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
         g->d[i].t++;
         if (g->d[i].t > 4) {
@@ -810,13 +809,12 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
             ((Uv_b541_01E00080 *)&spr.uv1)->u = g->cell[g->f[i].c[k]].c[1];
             ((Uv_b541_01E00080 *)&spr.uv1)->v = g->cell[g->f[i].c[k]].c[3];
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_b_mesh_pair(&p0, &p1, m, &spr, &depth) == 1) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw_pair(&p0, &p1, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(DOTR_EFFECT_PTR(&p0), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
         g->f[i].t++;
         if (g->f[i].t > 16) {
@@ -944,13 +942,12 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
             ((Uv_b541_01E00080 *)&spr.uv1)->u = (x + 32) << 4;
             ((Uv_b541_01E00080 *)&spr.uv1)->v = (y + 32) << 4;
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-            if (dotr_b_mesh_pair(&p0, &p1, m, &spr, &depth) == 1) {
-                dotr_b_mesh_emit(&spr, (u32)depth);
+            dotr_b_mesh_draw_pair(&p0, &p1, m, &spr, &depth, DOTR_ORDER_DEPTH);
 #else
             if (func_00205630(DOTR_EFFECT_PTR(&p0), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
                 func_002075F0(&spr, ot, (u32)depth);
-#endif
             }
+#endif
         }
         g->h[i].t++;
         if (g->h[i].t > 32) {
@@ -990,6 +987,14 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
         spr.c.b = 0xC8;
         spr.c.a = alpha;
         spr.c.q = 1.0f;
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+        view_spr.v[0][0] = 1728.0f;
+        view_spr.v[0][1] = 1824.0f;
+        view_spr.v[0][2] = 0x1.fffffp-1f;
+        view_spr.v[1][0] = 2368.0f;
+        view_spr.v[1][1] = 2272.0f;
+        view_spr.v[1][2] = 0x1.fffffp-1f;
+#else
         spr.p0.x = 0x6C00;
         spr.p0.y = 0x7200;
         spr.p0.z = 0xFFFFF8;
@@ -998,8 +1003,9 @@ static s32 func_01E00080_b541(s32 arg0, s32 code) {
         spr.p1.y = 0x8E00;
         spr.p1.z = 0xFFFFF8;
         spr.p1.f = 0;
+#endif
 #ifdef DOTR_BATTLE_NATIVE_SCENE
-        dotr_b_mesh_emit(&spr, 0);
+        dotr_b_mesh_submit(&view_spr, &spr, 0);
 #else
         func_002075F0(&spr, ot, 0);
 #endif

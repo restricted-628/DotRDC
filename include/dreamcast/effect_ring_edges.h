@@ -17,8 +17,15 @@ typedef struct {
 
 static inline void dotr_ring_project_pair(dotr_ring_edge_t *e, void *view,
                                           void *inner, void *outer) {
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    _Alignas(16) float pair[2][4];
+    dotr_mesh_sample(pair[0],inner);
+    dotr_mesh_sample(pair[1],outer);
+    e->visible=dotr_b_mesh_samples(pair,view,e->xyz,e->depth,2,sizeof(e->xyz[0]));
+#else
     e->visible = !!dotr_effect_project_point(inner, view, &e->xyz[0], &e->depth[0]);
     e->visible |= (!!dotr_effect_project_point(outer, view, &e->xyz[1], &e->depth[1])) << 1;
+#endif
 }
 
 static inline void dotr_ring_store_pair(const dotr_ring_edge_t *e, u8 *p,

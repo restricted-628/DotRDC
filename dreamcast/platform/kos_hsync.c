@@ -10,7 +10,6 @@
 static uint64_t frame_start;
 static unsigned frame_vblank;
 static unsigned queued;
-static int pal;
 
 uint32_t dotr_game_refresh_count(void) {
     return (uint32_t)pvr_get_vbl_count();
@@ -21,7 +20,6 @@ void dotr_wait_vblank(void) {
 }
 
 void dotr_game_clock_start(void) {
-    pal = 0;
     queued = 0;
     frame_vblank = (unsigned)pvr_get_vbl_count();
     frame_start = timer_us_gettime64();
@@ -47,7 +45,8 @@ uint64_t dotr_game_elapsed_us(void) {
     return timer_us_gettime64() - frame_start;
 }
 
-/* Compatibility ABI for callers explicitly asking for a field counter. */
+#ifdef DOTR_TEST_BOOT_REFERENCE
+static int pal;
 void dotr_hsync_reset(int crt_mode) {
     pal = crt_mode == 3;
     frame_start = timer_us_gettime64();
@@ -58,3 +57,4 @@ int dotr_hsync_count(void) {
     /* 525 lines per two NTSC fields at 60000/1001 fields/s; PAL 625 at 50. */
     return (uint16_t)(pal ? us / 64 : us * 63 / 4004);
 }
+#endif

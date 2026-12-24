@@ -12,8 +12,8 @@ def verify_members(track, manifest, verified, project, sdk):
     finally:
         sys.path.pop(0)
 
-    if type(project["version"]) is not int or project["version"] != 1:
-        raise ValueError("unsupported overlay project version")
+    if "version" in project:
+        raise ValueError("rebuild numbered overlay packages with the current SDK")
     slots = {slot["name"]: slot for slot in project["slots"]}
     members = {member["name"]: member for member in project["members"]}
     if (len(slots) != len(project["slots"]) or len(members) != len(project["members"])

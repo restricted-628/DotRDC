@@ -930,7 +930,7 @@ static int stage_capture(unsigned i,const struct dotr_sfx_cue *cue) {
     unsigned volume=(level*255+8191)/16383;
     struct stage_source *source=&stage_sources[i];
 #ifdef DOTR_DC_FLYCAST_MONSTER_SFX
-    uint32_t hz=(dotr_voice_pitch(cue->policy[5],cue->policy[4]&127)*48000u+2048u)/4096u;
+    uint32_t hz=dotr_voice_hz(cue->policy[5],cue->policy[4]&127);
     struct dotr_sfx_ring_rate rate;
     if(!dotr_sfx_ring_rate_plan(hz,STAGE_REPLACEMENT_MS,&rate) ||
        rate.frames!=stage_ring_frames(i*STAGE_PREPARED+1)) return stage_fail(ENOTSUP);
@@ -959,7 +959,7 @@ int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member) {
         if(!dotr_sfx_bank_cue(bank,STAGE_HIGH_CUE,&cue[0]) ||
            cue[0].loop_start!=UINT32_MAX || cue[0].frames!=2*STAGE_HIGH_BYTES ||
            cue[0].bytes!=STAGE_HIGH_BYTES || cue[0].policy[3]!=0x20 ||
-           (dotr_voice_pitch(cue[0].policy[5],cue[0].policy[4]&127)*48000u+2048u)/4096u
+           dotr_voice_hz(cue[0].policy[5],cue[0].policy[4]&127)
                 !=STAGE_HIGH_RATE) return stage_fail(EINVAL);
         if(stage_capture(2,&cue[0])<0 || stage_init_worker()<0) return -1;
         irq_mask_t irq=irq_disable();
@@ -977,7 +977,7 @@ int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member) {
         if(!dotr_sfx_bank_cue(bank,indices[i],&cue[i]) ||
            cue[i].loop_start!=UINT32_MAX || cue[i].frames!=2*bytes[i] || cue[i].bytes!=bytes[i] ||
            cue[i].policy[3]!=STAGE_POLICY ||
-           (dotr_voice_pitch(cue[i].policy[5],cue[i].policy[4]&127)*48000u+2048u)/4096u!=STAGE_RATE)
+           dotr_voice_hz(cue[i].policy[5],cue[i].policy[4]&127)!=STAGE_RATE)
             return stage_fail(EINVAL);
     }
     for(unsigned i=0;i<2;i++) if(stage_capture(i,&cue[i])<0) return -1;

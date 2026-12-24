@@ -412,7 +412,7 @@ def emit_fusions(lines, data):
         lines.append(f'.size {sym},.-{sym}')
 
 
-def emit(elf, dest):
+def emit(elf, dest, *, native=False):
     span = image_reader(elf.read_bytes())
     symbols = {}
     for name in ('symbol_addrs.txt', 'linker_syms.txt'):
@@ -442,6 +442,8 @@ def emit(elf, dest):
             section = f'.bss.{sym},"aw",@nobits' if zero else f'.data.{sym},"aw",@progbits'
             lines.extend((f'.section {section}', '.balign 16', f'.global _{sym}', f'.type _{sym},@object', f'_{sym}:'))
             for label, offset in ((sym, 0), *aliases):
+                if native and label == "GSUserAddress":
+                    continue
                 if label != 'dotr_profile_bytes':
                     value = int(label[2:],16) if re.fullmatch(r'D_[0-9a-fA-F]+',label) else symbols[label]
                     if value != addr + offset or not 0 <= offset < size:

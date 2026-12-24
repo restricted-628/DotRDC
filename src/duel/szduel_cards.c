@@ -970,8 +970,19 @@ void SzDuel_InitTurn(s32 unused, s32 side) {
     pos[0] = (f32)x;
     pos[2] = (f32)z;
     pos[1] = (f32)cur->y;
-    SzView_ReqCamera(0, 0, 3, 0x20, 0, pos);
-    SzView_ReqCamera(0, 0, 4, 0x20, 0, saved);
+#ifdef DOTR_DREAMCAST
+    /* The first lesson turn starts under black. Install its actual cursor
+     * pose before revealing it. Later turns still travel between players. */
+    if (unused && dotr_lesson_pair(DUEL_PLAYER(0)->duelistId, DUEL_PLAYER(1)->duelistId)) {
+        pos[3] = 1.0f;
+        SzView_SetCP(0, pos);
+        SzView_SetLookSP(0, saved);
+    } else
+#endif
+    {
+        SzView_ReqCamera(0, 0, 3, 0x20, 0, pos);
+        SzView_ReqCamera(0, 0, 4, 0x20, 0, saved);
+    }
     p->active = 1;
     if (TaTuto_IsTuto(side) != 0) {
         p = state->players;
@@ -1184,10 +1195,12 @@ void SzDuel_SetWindowDefPrioZ(s32 z) {
     duelState.s.depth = z;
 }
 
+#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
 /* The GS memory free after the card textures. */
 s32 SzDuel_GetUserGsAddress(void) {
     return GSUserAddress;
 }
+#endif
 
 typedef union {
     __int128 q;
@@ -2162,8 +2175,8 @@ static int capture_card_material(const Card_001DA7F0 *card, const Draw_001DA7F0 
     const unsigned type = card->kind >> 5;
     out->skin = type;
     out->picture = card->id;
-    /* Both identities are recorded. The native texture owner selects the
-     * alternate only when that exact picture is resident. */
+    /* Freeze the owner's art selection with this draw, even on a cold
+     * cache. The name, level and stats still belong to the base card. */
     const int alternate = SzData_ExchSpecial(card->owner, card->id);
     if (alternate >= 0 && alternate < 871)
         out->alternate_picture = alternate;
@@ -2379,6 +2392,23 @@ int dotr_duel_capture_starter_card(unsigned row, float x, float y, dotr_duel_car
             out->corners[i].reciprocal_w = (0xfffff8u + 1u) * 0x1p-24f;
     }
     return status;
+}
+
+unsigned dotr_duel_dealt_rows(uint16_t rows[5]) {
+    const unsigned side = SzDuel_GetTurnOwner();
+    if (side > 1) return 0;
+    const unsigned control = DUEL_PLAYER(side)->duelistId;
+    if (control != 0x64 && control != 0x65 &&
+        (side || !dotr_lesson_pair(control, DUEL_PLAYER(1)->duelistId)))
+        return 0;
+    unsigned count = 0;
+    /* The foreground hand emits in descending slot order. */
+    for (int i = SzDuel_GetHandCount(side); i > 0; --i) {
+        unsigned id = SzDuel_InqHand(side, i-1) & 0xfff;
+        if (id < 0x356 && id != 0x29f)
+            rows[count++] = SzData_ExchSpecial(side, id);
+    }
+    return count;
 }
 
 /* Mode init has already packed the lesson deck. Mirror InitHandUp's ordinary

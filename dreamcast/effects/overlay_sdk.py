@@ -10,15 +10,15 @@ def addon(sdk):
 def checked_addon(sdk, *, pilot=False):
     directory = addon(sdk)
     # The shared window compiles the package reader, not the full slot owner.
-    # Keep the historical pilot's separately reviewed owner/header pair.
+    # The current package reader accepts EL/PK layouts, not numbered packages.
     if directory.name == "libOVL":
         files = {
-            directory / "package.c": "231d834784bc5f70b6724d379691d62e0d6ae1be2cf8e6d0652d88675e0c5ddd",
-            directory / "package.h": "d76a0f2537a24cb212edcbafddae57a341e007ab54d8c24c2b3155e30460b630",
+            directory / "package.c": "8cbf67b8cf826118b0f9c171485b80b9cf16297cc455bad49bc13b62baaefb1d",
+            directory / "package.h": "95fab427ce9dfe669610de15c31bc3403a8eb2022e21faf9ccd19116b4c8d4df",
             sdk / "addons/include/kos/overlay.h": "a495add78c8df2fab195feb96454ed58f082a1ff8e5cdeee18814f6e6644a2f6",
         }
         if pilot:
-            files[directory / "overlay.c"] = "dcf62e64a43346ac33070e72bbe8ca1a6016ec8a946fb04b538d0dec272c1d98"
+            files[directory / "overlay.c"] = "e4c74354c2d732bea7aff19a008621718295f9572f87c0f108afd357985ed17d"
     else:
         files = {directory / "package.c": "d108e14139fcddc475f8b4c67b7daf6b88a4cea47a4cd400e813f473bbdfb870"}
         if pilot:

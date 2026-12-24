@@ -31,16 +31,13 @@ typedef struct {
     dotr_duel_hand_draw_t hand;
     dotr_duel_effect_cards_t anchors;
     dotr_duel_card_draw_t join[2];
-    uint16_t join_rows[2];
     dotr_field_packet_buffer_t *join_output;
+    dotr_field_packet_buffer_t *cutout;
     unsigned join_count;
     dotr_duel_card_draw_t popup[5];
-    uint16_t popup_rows[5];
     unsigned popup_count;
     size_t popup_bytes;
     _Alignas(32) uint8_t popup_packets[5*(sizeof(pvr_poly_hdr_t)+4*sizeof(pvr_vertex_t))];
-    uint16_t request_rows[DOTR_FIELD_REQUEST_CAPACITY], selected_row, hand_rows[DOTR_HAND_CARD_COUNT];
-    uint16_t anchor_rows[DOTR_EFFECT_CARD_COUNT];
     unsigned next_anchor;
     size_t anchor_start;
     void *packets;

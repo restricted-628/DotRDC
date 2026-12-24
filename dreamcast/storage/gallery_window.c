@@ -1,6 +1,7 @@
 #include "gallery_window.h"
 
 #include <errno.h>
+#include <string.h>
 
 _Static_assert(DOTR_GALLERY_ROW_BYTES % DOTR_GALLERY_SECTOR_BYTES == 0,
                "PICTURE rows occupy whole ISO sectors");
@@ -75,8 +76,18 @@ static unsigned window_count(unsigned first) {
     return count < DOTR_GALLERY_WINDOW_ROWS ? count : DOTR_GALLERY_WINDOW_ROWS;
 }
 
+static unsigned slot_count(const dotr_gallery_cache_t *cache) {
+    return DOTR_GALLERY_WINDOW_COUNT * (cache->single_rows ? DOTR_GALLERY_WINDOW_ROWS : 1);
+}
+
+static uint8_t *slot_data(dotr_gallery_cache_t *cache, unsigned slot) {
+    if(!cache->single_rows) return cache->data[slot];
+    return cache->data[slot / DOTR_GALLERY_WINDOW_ROWS] +
+        (slot % DOTR_GALLERY_WINDOW_ROWS) * DOTR_GALLERY_ROW_BYTES;
+}
+
 static int find_window(const dotr_gallery_cache_t *cache, unsigned first) {
-    for(unsigned i = 0; i < DOTR_GALLERY_WINDOW_COUNT; ++i) {
+    for(unsigned i = 0; i < slot_count(cache); ++i) {
         if(cache->slots[i].count && cache->slots[i].first == first)
             return (int)i;
     }
@@ -90,7 +101,7 @@ int dotr_gallery_prepare(dotr_gallery_cache_t *cache, unsigned row,
     if(cache->loading)
         return -EBUSY;
 
-    unsigned first = first_row(row);
+    unsigned first = cache->single_rows ? row : first_row(row);
     int found = find_window(cache, first);
     if(found >= 0 && !(cache->slots[found].verified & invalid_window))
         return 1;
@@ -98,7 +109,12 @@ int dotr_gallery_prepare(dotr_gallery_cache_t *cache, unsigned row,
         return -EOVERFLOW;
 
     unsigned slot = (unsigned)found;
-    if(found < 0) {
+    if(found < 0 && cache->single_rows) {
+        /* Rotate past pinned rows; never evict a reader's backing. */
+        slot = cache->older;
+        for(unsigned n = slot_count(cache); n && cache->slots[slot].refs; --n)
+            slot = (slot + 1) % slot_count(cache);
+    } else if(found < 0) {
         slot = cache->older;
         unsigned peer = slot ^ 1u;
         if(cache->slots[slot].refs ||
@@ -108,12 +124,12 @@ int dotr_gallery_prepare(dotr_gallery_cache_t *cache, unsigned row,
     if(cache->slots[slot].refs)
         return -EBUSY;
 
-    const unsigned count = window_count(first);
+    const unsigned count = cache->single_rows ? 1 : window_count(first);
     cache->slots[slot] = (dotr_gallery_slot_t){.first = first};
     cache->loading = slot + 1;
     cache->loading_rows = count;
     cache->loading_ticket = ++cache->issued;
-    *fetch = (dotr_gallery_fetch_t){cache->data[slot], first * DOTR_GALLERY_ROW_BYTES,
+    *fetch = (dotr_gallery_fetch_t){slot_data(cache, slot), first * DOTR_GALLERY_ROW_BYTES,
         cache->loading_ticket, count * DOTR_GALLERY_ROW_BYTES};
     return 0;
 }
@@ -140,6 +156,7 @@ int dotr_gallery_finish(dotr_gallery_cache_t *cache, uint32_t ticket,
         }
     }
     cache->slots[slot].count = count;
+    if(cache->single_rows) cache->older = (slot + 1) % slot_count(cache);
     return 0;
 }
 
@@ -157,8 +174,8 @@ int dotr_gallery_init_queued(dotr_gallery_cache_t *cache, size_t file_bytes) {
     cache->loading_rows = 0;
     cache->loading_ticket = 0;
     cache->initialized = 1;
-    for(unsigned i = 0; i < DOTR_GALLERY_WINDOW_COUNT; ++i)
-        cache->slots[i] = (dotr_gallery_slot_t){0};
+    cache->single_rows = 0;
+    memset(cache->slots, 0, sizeof(cache->slots));
     for(unsigned i = 0; i < DOTR_GALLERY_LEASE_COUNT; ++i)
         cache->leases[i] = (dotr_gallery_lease_t){0};
     return 0;
@@ -172,6 +189,13 @@ int dotr_gallery_init_native_queued(dotr_gallery_cache_t *cache, size_t file_byt
     if(!result)
         cache->native_crc32 = checksums;
     return result;
+}
+
+int dotr_gallery_init_duel(dotr_gallery_cache_t *cache, size_t file_bytes,
+                           const uint32_t *checksums, size_t rows) {
+    int rc = dotr_gallery_init_native_queued(cache, file_bytes, checksums, rows);
+    if(!rc) cache->single_rows = 1;
+    return rc;
 }
 
 int dotr_gallery_init(dotr_gallery_cache_t *cache, dotr_gallery_read_fn read,
@@ -201,7 +225,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
     if(lease == DOTR_GALLERY_LEASE_COUNT)
         return -ENOSPC;
 
-    unsigned first = first_row(row);
+    unsigned first = cache->single_rows ? row : first_row(row);
     int slot = find_window(cache, first);
     if(slot < 0) {
         if(!cache->read)
@@ -220,7 +244,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
         slot = find_window(cache, first);
     }
 
-    const uint8_t *data = cache->data[slot] + (row - first) * DOTR_GALLERY_ROW_BYTES;
+    const uint8_t *data = slot_data(cache, slot) + (row - first) * DOTR_GALLERY_ROW_BYTES;
     if(cache->native_crc32) {
         unsigned verified = cache->slots[slot].verified;
         unsigned bit = 1u << (row - first);
@@ -236,7 +260,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
     }
     uint32_t ticket = ++cache->issued;
     ++cache->slots[slot].refs;
-    cache->older = slot ^ 1u;
+    if(!cache->single_rows) cache->older = slot ^ 1u;
     cache->leases[lease] = (dotr_gallery_lease_t){ticket, (unsigned)slot};
     *result = (dotr_gallery_row_t){
         data, DOTR_GALLERY_ROW_BYTES, ticket
@@ -264,7 +288,7 @@ int dotr_gallery_evict(dotr_gallery_cache_t *cache, unsigned row) {
         return -EINVAL;
     if(cache->loading)
         return -EBUSY;
-    int slot = find_window(cache, first_row(row));
+    int slot = find_window(cache, cache->single_rows ? row : first_row(row));
     if(slot < 0)
         return 0;
     if(cache->slots[slot].refs)
@@ -276,12 +300,13 @@ int dotr_gallery_evict(dotr_gallery_cache_t *cache, unsigned row) {
 int dotr_gallery_close(dotr_gallery_cache_t *cache) {
     if(!cache || !cache->initialized)
         return -EINVAL;
-    if(cache->loading || cache->slots[0].refs || cache->slots[1].refs)
-        return -EBUSY;
+    if(cache->loading) return -EBUSY;
+    for(unsigned i=0; i<slot_count(cache); ++i)
+        if(cache->slots[i].refs) return -EBUSY;
     cache->read = NULL;
     cache->source = NULL;
     cache->native_crc32 = NULL;
     cache->initialized = 0;
-    cache->slots[0] = cache->slots[1] = (dotr_gallery_slot_t){0};
+    memset(cache->slots, 0, sizeof(cache->slots));
     return 0;
 }

@@ -1569,6 +1569,15 @@ s32 SzData_ExchSpecial(s32 player, s32 card) {
         entry = specialCards;
         i = 0;
         do {
+#ifdef DOTR_DREAMCAST
+            /* All 16 special entries name distinct cards. Ordinary decks
+             * need no old-number translation for an unselected variant. */
+            if (!state->replacements[i]) {
+                ++i;
+                ++entry;
+                continue;
+            }
+#endif
             resolved = SzDuel_Xax2New(entry->card & 0x3FFF);
             if (resolved == card) {
                 replacement = state->replacements[i];

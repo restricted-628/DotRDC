@@ -1,6 +1,9 @@
 /* Computer AI of Jasper Dice Tudor (duelist 17, duelistController17). */
 
 #include "common.h"
+#ifdef DOTR_DREAMCAST
+#include "rules/exodia_count.h"
+#endif
 #include "ai_calls.h"
 #include "ai_duel_calls.h"
 
@@ -1954,8 +1957,11 @@ s32 TaLogic017_IsSetTrap(s32 nSide) {
 }
 
 /* How many Exodia limbs side `nSide` has ready on its summon squares (0..4; 0 unless its leader is Exodia's
-   head). found[] is not cleared before the count, as in the original. */
+   head). Only the matching PS2 source leaves found[] uncleared. */
 s32 TaLogic017_IsExzodia(s32 nSide) {
+#ifdef DOTR_DREAMCAST
+    return dotr_exodia_count(nSide, 0);
+#else
     extern s32 SzDuel_GetUnitCardNo();
     extern s32 SzDuel_GetUnitCurseRest();
     extern s32 SzDuel_GetUnitSpellRest();
@@ -1989,6 +1995,7 @@ s32 TaLogic017_IsExzodia(s32 nSide) {
         return count;
     }
     return 0;
+#endif
 }
 
 typedef struct {

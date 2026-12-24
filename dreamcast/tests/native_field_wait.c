@@ -29,11 +29,11 @@ static void check(int yes) { ++checks; if (!yes) ++failures; }
 static void run(int skip, unsigned age, unsigned periods) {
     count = 0; hsync = age; frameSkipCounter = skip;
     dotr_native_game_wait();
-    check(count == 4 + 3 * periods && !frameSkipCounter);
-    check(trace[0] == 1 && trace[1] == 2 && trace[2] == 3);
+    check(count == 2 + 3 * periods && !frameSkipCounter);
+    check(trace[0] == 3);
     for (unsigned i = 0; i < periods; i++)
-        check(trace[3 + 3*i] == 4 && trace[4 + 3*i] == 4 && trace[5 + 3*i] == 5);
-    check(trace[3 + 3*periods] == 6);
+        check(trace[1 + 3*i] == 4 && trace[2 + 3*i] == 4 && trace[3 + 3*i] == 5);
+    check(trace[1 + 3*periods] == 6);
 }
 __attribute__((noinline)) void field_result(void) { __asm__ volatile(""); }
 int main(void) {
@@ -44,9 +44,9 @@ int main(void) {
         count = 0;
         hsync = skip ? 50000 : 33000;
         check(dotr_native_game_flip()==skip+1);
-        check(!frameSkipCounter && count==8);
-        check(trace[0]==1 && trace[1]==2 && trace[2]==3 && trace[3]==11u+skip);
-        check(trace[4]==6 && trace[5]==20u+skip && trace[6]==5 && trace[7]==7);
+        check(!frameSkipCounter && count==6);
+        check(trace[0]==3 && trace[1]==11u+skip);
+        check(trace[2]==6 && trace[3]==20u+skip && trace[4]==5 && trace[5]==7);
     }
     field_result(); return failures != 0;
 }

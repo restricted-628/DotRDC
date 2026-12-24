@@ -291,6 +291,10 @@ int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned s
 #endif
     state->view.plan = plan;
     state->view.slot = slot;
+#ifdef DOTR_BOARD_IDLE_BOUNDS
+    if(owner->board && slot >= 20 && slot <= 31)
+        state->view.idle_reach = dotr_board_reach[physical_id];
+#endif
     if(owner->board)
         state->view.resident = state->resident;
     if(plan->inline_bounds) {

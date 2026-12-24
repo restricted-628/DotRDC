@@ -1,5 +1,53 @@
 # Graphics: what the game uses
 
+## Shared math on KOS Experimental f4dac08f / SH4ZAM 1565dfde
+
+The native profile keeps the fixed member ABI. FSCA replaces quarter-table
+interpolation, retaining the game's signed angle rounding and axis values.
+Single transforms use FIPR; aligned batches borrow and restore XMTRX for
+FTRV. Packed vectors keep byte-safe access. The game uses integer powers
+even when the exponent arrives as a float. Large angles and tangent poles
+still use range reduction in the resident numeric provider.
+
+With the selected SDK and FTRV-capable simulator on PATH, run
+`sh dreamcast/tests/check_draw_math.sh`. Compare phases, joint positions,
+normals and signed lighting within their respective tolerances; check
+untouched bytes and XMTRX exactly. The surface audit's `--ci` also runs
+this test, checks direct libm imports across game, platform and fixed
+objects, and checks the game's own numeric and vector objects for the
+selected SH-4 instructions. A changed resident requires a fresh link and
+fixed packages.
+
+The unlit title roses transform six positions per mesh in one FTRV batch.
+No normals are needed for the admitted material pass. The title build
+accepts the pinned rose and loading layouts as JSON or their exact cooked
+headers; the mesh, atlas and range checks still apply. Run
+`python3 -B dreamcast/tests/check_title_direct.py SDK BUILD FILES` for
+direct reads and add `--pose` for both cooked meshes, the full yaw track,
+half-frame interpolation and a scalar projection comparison (0.01 pixel
+before snapping). Use `--build-pose` instead to link the four objects
+from BUILD. Use an FTRV-capable simulator on PATH.
+
+## Overlay projection
+
+Use a fused draw for unedited geometry. If a controller needs to move a
+corner, derive reflection UVs, or draw an outline, prepare one local
+`dotr_mesh_span_t` and submit it synchronously. Its X/Y are view pixels,
+Z is reciprocal W, and the fourth component is W. Draw order is separate.
+The material record no longer doubles as projected geometry storage.
+
+For projected particles, keep screen positions in pixels and scale the
+authored sixteenth-pixel widths once. Beams keep the first point's depth;
+trails keep both. Halos and spotlights use SH4ZAM's approximate FSCA
+pairs, with the closing rim pinned to the start. Annuli project each
+edge once and skip both adjacent sections if an edge is clipped.
+
+Animation samples still update the controller's integer fields, preserving
+its flag byte. Independent samples return a validity mask; a short-circuit
+strip stops writing at the first rejected point. Screen anchors use the
+authored 640 × 448 coordinates. Check these with
+`dreamcast/tests/check_battle_jitter.py SDK OBJECTS --c-scenes-only`.
+
 ## SDK split and precision recheck
 
 KOS Experimental `d1d8ceab`, SH4ZAM `1365c49d`, SH4DER `a2059d3c`,
@@ -22,6 +70,16 @@ the resident inputs and all rooted members. The check covers FCNVSD and
 FCNVDS and common libgcc binary64 helper imports. Inspect compiler assembly
 and the linked ELF separately for direct double arithmetic and SDK archives.
 The conversion check must see complete, current inputs.
+
+Use `check_ps2_surface.py BUILD MEMBERS --elf STARTUP/game.elf` to check
+the final link against its build report and member hashes. The resident
+check excludes discarded sections. Packed-coordinate draw imports are
+retired: a single one fails the audit even if other draws are native.
+Use `--packed-sections` to locate regressions by rooted text section.
+Animation samples and ordering keys are distinct from renderer positions:
+submit view-space corners through `dotr_mesh_span_t`. Use
+`dotr_mesh_span_project` for independently valid corners, not for strips
+that must stop at the first rejected corner.
 
 The member audit rejects both direct primitive sorting and the resident
 `PAINT_PIRM_G4`, `PAINT_PIRM_GT4` and `PAINT_PIRM_LG2` wrappers that call it.
@@ -97,16 +155,18 @@ larger ranges. No disc changes. Matching actors on the same medium can
 borrow verified immutable keys until the last slot drops the clip. Their
 pose clocks, blend weights and sampled transforms remain independent.
 
-| Twelve actors in the texture stress fixture | Previous bytes | New bytes at clip 0 |
-| --- | ---: | ---: |
-| Geometry | 6,602,112 | 869,504 |
-| Motion allocations | 4,258,272 | 241,408 |
-| Other body and page data | 1,063,616 | 1,063,616 |
-| Total | 11,924,000 | 2,174,528 |
+| Twelve actors in the board texture stress fixture | Bytes at clip 0 |
+| --- | ---: |
+| Full geometry | 793,696 |
+| Distant geometry | 302,432 |
+| Motion allocations | 259,232 |
+| Other body and page data | 982,464 |
+| Total | 2,337,824 |
 
 Run `DOTR_ACTOR_RAM=1 sh dreamcast/tests/check_actor_work.sh <recipes> <MONSTER.AFS> <ACTORS.BIN>`
-to compare packed data with the SDK cache. The sweep covered 685 recipes,
-520,556 strips and 4,017,098 corners. All 11,852,608 keys across 3,482 clips
+and pass its output to `python3 dreamcast/tests/check_board_ram.py <log>`.
+The compact sweep covered 685 recipes, 519,956 strips and 4,015,898 corners.
+All 11,852,608 keys across 3,482 clips
 matched, including 10,734,283 packed rotations. All clips bound in both
 raw and packed form. Thirteen clips across eight actors differ in length
 from their skeletons: bind only the shared nodes, leave missing tracks at
@@ -114,25 +174,88 @@ rest and validate surplus groups without storing them. A partial final
 group is still an error. Blend inputs use their own bound counts.
 
 The twelve sampled physical IDs are
-676, 182, 679, 677, 168, 671, 184, 202, 629, 644, 47 and 52. Their largest
-single clips bring the actor subtotal to 3,095,200 B; their two largest
-to 3,797,024 B. This fixture maximizes texture cost, not main RAM.
+676, 182, 679, 677, 168, 90, 184, 202, 629, 644, 47 and 52. This replaces
+the separate slot-32 effect (671) with the next board texture. Their largest
+single clips bring the actor subtotal to 3,220,896 B; their two largest
+to 3,957,152 B. This fixture maximizes texture cost, not main RAM.
 
-Reusing the prior 8,940,116 B non-actor estimate plus up to 1 MiB of replay:
+Reusing the prior 8,940,116 B non-actor estimate, 192 B more gallery
+metadata and up to 1 MiB of replay:
 
 | Retained board data, MiB | Clip 0 | Largest clip | Two largest | Every clip |
 | --- | ---: | ---: | ---: | ---: |
-| Texture stress fixture | 10.60–11.60 | 11.48–12.48 | 12.15–13.15 | 12.77–13.77 |
-| Twelve distinct IDs ranked separately by RAM cost | 11.29–12.29 | 12.30–13.30 | 13.09–14.09 | 14.11–15.11 |
+| Texture stress fixture | 10.76–11.76 | 11.60–12.60 | 12.30–13.30 | 12.98–13.98 |
+| Twelve distinct IDs ranked separately by RAM cost | 11.50–12.50 | 12.50–13.50 | 13.33–14.33 | 14.39–15.39 |
 
-The two-clip RAM stress set is 677, 671, 682, 382, 644, 517, 307, 678, 679,
-2, 80 and 155. Before rotation packing the largest two-clip set required
-15.55–16.55 MiB. Round retained blocks up to 32 bytes, assume successful
+The two-clip RAM stress set is 677, 682, 382, 307, 644, 517, 678, 2,
+80, 3, 155 and 650. Round retained blocks up to 32 bytes, assume successful
 shrinks and charge full decode allocations for unchanged members. The
 every-clip column is a stress control, not an observed trail combination.
 These are retained subtotals, not peaks. Temporary bind caches, cold decode
 buffers, replacements, metadata, allocator costs and runtime services still
 need live heap measurements before claiming a 16 MiB fit.
+
+## World preparation and dealt cards
+
+A pending world draw returns to the main loop after one preparation
+attempt, one file service turn and the enabled BGM checkpoint. No new
+game tick, camera update, fade or flip until capture completes. This is
+still a held picture on a cold miss. Title preparation and render-ticket
+retirement are separate waits. Run `sh dreamcast/tests/check_world_resume.sh
+<main.o> <szfile.o>` with the shared-window, SECTL.AFS objects.
+
+The duel reuses the 288 KiB picture cache as 16 individually leased
+18 KiB rows. Browsing retains two eight-row windows. After capture, a
+changed local hand can prefetch one missing row per idle turn, behind
+queued reads. It doesn't allocate a second texture or bypass the CRC on
+use. This reduces bytes on scattered misses, not necessarily seeks on
+adjacent rows. See `hand_direct.c` and `storage/tests/duel_rows.c`.
+
+## Card textures at board distance
+
+The selected build keeps PICTURE.VQ for gallery, hand and alternate art.
+Replace DUELLARG.PVR with FLDFACE.BIN and CARDSKIN.PVR with HANDSKIN.BIN.
+Regenerate matching headers and the disc manifest from the original bundle.
+
+- Field: two 3 KiB records share three sectors. Each name ID selects one
+  verified 4 KiB window with the exact 48×48 picture, its private palette
+  and 48×5 name mask. An alternate uses the original name and selected
+  gallery art. Cooked badge and digit grids remove a 13,792 B allocation.
+  Stats and tints remain live. The shared canvas starts at 20,480 B for
+  composed field cards and grows to 64 KiB for the hand. Untinted
+  non-faces still DMA to VRAM.
+- Hand: five face frames use seven sectors each instead of sixteen. Omit
+  only whole tiles outside the card or hidden by the illustration. Expand
+  retained spans backwards in the existing canvas. The other three skins,
+  physical backs and full gallery artwork keep their original samples.
+
+Run `python3 -B dreamcast/tests/check_hand_direct.py SDK FIRST_PRACTICE SH_CC`.
+The host check covers 854 names with three material variants each and all
+871 hand illustrations. It compares texture bytes, not timing or PVR output.
+
+## Practice board reveal and capture
+
+For matching lesson controllers 0x20–0x22, the first turn owns the
+reveal. Keep the loading bank black during the effect and file waits,
+set the cursor target and saved orbit before uncovering the board, and
+let the turn fade run once. Ordinary duel openings and later turns still
+queue their camera moves. Maple keeps cursor follow and scripted moves,
+without free orbit or zoom. See `camera_startup.c` and `viewer_transition.c`.
+
+On a terrain cache fill, prepare static models from the same inputs used
+to validate the cache. Animated scenery and leader bases stay live.
+Each face captures the owning save's artwork selection. The opening hand,
+dealt-card prefetch and later draws use the same selection, even on a cold
+cache. A pending prefetch reserves one gallery slot; other verified rows
+can still be used. Keep the pending draws through success or discard.
+Native deck editing uses the same reincarnation rule for input and the
+prompt, independent of unrelated file reads.
+
+Only settled, fully opaque ARGB1555 board cards may
+use spare punch-through space. Keep fading cards, effects, the foreground
+hand and overflow on the ordered path. No extra list allocation. Check
+the reveal, card edges and foreground ordering on target before claiming
+visual parity or a speedup.
 
 ## Practice VRAM budget
 
@@ -143,21 +266,22 @@ need live heap measurements before claiming a 16 MiB fit.
 | Field cards | 360,448 | 22 × 16 KiB: 20 different cards plus two replacements |
 | Field textures | 632,832 | Selected Practice surface extents, sector-rounded |
 | Subtotal | 5,856,512 | 2,532,096 B left before the following allocations |
-| Two leaders and ten monsters | 1,140,736 | Twelve largest distinct physical IDs by board texture bound, including animation |
+| Two leaders and ten monsters | 1,126,400 | Stress set excluding Exodia (671), including animation |
 | Windows, HUD and effects | 456,704 | Compact clash profile, lesson, portraits, glyphs, bases and optional effect ranges |
 | Loading atlas, two HUD previews and pool | 114,688 | 16 + 32 + 64 KiB |
 | Selection targets | 524,288 | Two 256² RGB565 crops per frame, two live frames |
 | Extra reserve | 65,536 | Allocated in addition to allocator overhead |
-| Total before overhead | 8,158,464 | 230,144 B remaining in 8 MiB |
+| Total before overhead | 8,144,128 | 244,480 B remaining in 8 MiB |
 
 `check_full_board.py` uses the SDK PVR allocator and texture layout code
 in GNU SH with relocated VRAM addresses, single-thread locks and simulated
 read admission. It charges the SDK layout first, then the generated stage,
 HUD ranges, caches, actors and other reserves. With a fresh heap the measured
-free space was 225,480 B (225,436 B largest payload). An extra 128 KiB
-selection replacement left 94,376 B. Also charging all surfaces of the
-special slot 32 summon, even though ID 671 was already present, left
-22,472 B. This is a synthetic board, not a claim about a legal deck,
+free space was 239,368 B (239,324 B largest payload). An extra 128 KiB
+selection replacement left 108,264 B. Keeping both while adding the
+separate Exodia win effect (slot 32) left 36,360 B. That last overlap is
+a stress test, not an ordinary sixth summon or a Practice requirement.
+This is a synthetic board, not a claim about a legal deck,
 arbitrary allocation history, extra model-shot/matte effects or a concurrent
 3D arena. It does not execute GD reads or rasterize.
 
@@ -189,15 +313,83 @@ The original stress sample (physical IDs 671, 1, 7, 12, 14, 15, 23, 26,
 ten at 2,818,048 B, still 285,952 B over the remaining budget even before
 leaders. That is why just repacking the archive is insufficient.
 
-The [board cooker](storage/tools/board_vq.py) adds a 13,797,376 B direct-read
-pack, still 11,483,136 B smaller together with the archive than the previous
-archive alone. Across 1,225 bindings (1,208 stored ranges), an independent
-decode matched alpha on 45,219,840 texels. RGB5 RMS was 0.761, but the
+The [board cooker](storage/tools/board_vq.py) adds a 14,032,896 B direct-read
+pack. Across 1,277 bindings (1,260 stored ranges), an independent
+decode matched alpha on 45,694,976 texels. RGB5 RMS was 0.761, but the
 largest channel error was 29 of 31. Inspect high-contrast edges in motion.
 The SH-4 sweep checks all 683 physical IDs against each of the three
 board palettes and verifies a second booking reuses the first's surfaces.
 An over-budget top twelve fails the cook. Do not substitute this pack for
 the higher-fidelity archive in the viewer or campaign.
+
+## Distant board models
+
+With the [compact board cook](storage/AFS.md#compact-monster-build), slots
+20–31 switch at 240 camera-depth units, including terrain displacement.
+The threshold is a tuning choice, not a measured visual limit. Close views,
+portraits, summons in slot 32, map leaders and battles keep the full mesh.
+Only two-sided smooth opaque runs can change. The original skin, pose, texture
+and animation clocks still run. This reduces strip emission, not skinning.
+
+On a native board the two leaders (30–31) load normally. A new face-down
+monster (20–29) keeps its slot and card, but the pending loader defers mesh,
+motion and texture reads until reveal, an explicit tutorial wait (e.g. lesson
+1 step 0x6D) or battle demand. Camera checks are passive. The five monster
+slots per side are independent: a scripted reveal can start several loads.
+Spells and traps have card graphics but no board actor. A loaded monster
+remains resident when hidden again or off camera. Removal or replacement
+clears demand; unfinished reads and frame leases still retire normally.
+`sh dreamcast/tests/check_board_reveal.sh` tests the real SH-4 pending walk
+and flip setters with controlled load, release and publication endpoints.
+
+The board skips a zero-alpha base model before acquiring its frame lease.
+Ordinary hidden slots also skip motion reads; battle trails remain independent.
+A retiring board slot blocks reuse of that slot, not unrelated admissions.
+Use the live fade state, not the face-down flag: a reveal may already be
+in progress.
+For clip-zero float motion, a cooked sphere tests the whole animation first.
+Outside the camera, evaluate only the skeleton prefix needed for live effect
+anchors; fully inside, skip individual node sphere tests. Intersections and
+other animations keep the original bounds path. This does not unload textures.
+
+SH-4 simulation, material bindings with controlled textures, all corners of
+shown models visible. Actor packet bytes only; one near restores the costliest
+single model. Extra RAM counts 32-byte-rounded tier allocations per booked
+instance, excluding allocator metadata, load scratch and resident tables.
+
+| Lesson:step | Full | Distant | One near | Extra RAM |
+|---|---:|---:|---:|---:|
+| 1:93 | 1,275,872 | 385,472 | 553,408 | 163,168 |
+| 2:21 | 1,343,712 | 354,112 | 526,880 | 156,544 |
+| 2:25 | 418,816 | 123,904 | 272,576 | 156,544 |
+| 2:29 | 954,080 | 264,992 | 432,128 | 156,544 |
+| 3:03 | 1,268,032 | 331,552 | 501,184 | 146,016 |
+
+Lesson 2 hides five without deleting them, then restores three. The combined
+test uses the stage fixture's 342,528 B opaque base and 32 KiB cutouts,
+112 KiB sorted, 80 KiB ordered field (including cards and effects), 32 KiB
+UI, two fade quads and 4 KiB overhead. Distant 1:93, 2:21 and 3:03 leave
+58,112, 89,472 and 112,032 B respectively in the 1,052,672 B TA bank.
+At 1:93, adding two history passes costs 81,984 B. Separately, forcing one
+model near at full visibility exceeds opaque space by 109,504 B. Large
+terrain cutouts also borrow opaque space. These are synthetic overlaps,
+not evidence they coincide in play. Check visible counts, per-list use
+and heap peaks during actual camera crossings.
+
+MONSTER.AFS grows from 220,327,936 to 222,494,720 bytes. There are no new
+textures. The actor test found 675 reduced plans out of 685 including aliases;
+the remaining plans use the full topology. Run from the game root in the SDK
+environment:
+
+```sh
+python3 -B dreamcast/tests/check_board_lod.py "$KOS_BASE" FIRST_PRACTICE COMPACT_BUILD sh-elf-gcc
+DOTR_TEST_IDLE_BOUNDS=1 sh dreamcast/tests/check_actor_work.sh COMPACT_BUILD/afs-recipes \
+    COMPACT_BUILD/files/DATA/MONSTER.AFS COMPACT_BUILD/files/DATA/ACTORS.BIN
+```
+
+The controlled idle comparison uses 12 camera/time samples per plan with
+raw and packed motion. Across 685 plans, 9,080 of 16,440 cases rejected
+early, skipping 598,326 of 1,294,344 nodes. This is not a gameplay hit rate.
 
 ## Which SDK features to use
 
@@ -289,7 +481,10 @@ Run the scripts in `dreamcast/tests` with the matching KOS_BASE, SH-4 tools
 and generated headers. `check_campaign_card_palette.sh` checks display parity,
 replay, late and failed submission with controlled tickets.
 `check_practice_hud_palette.sh` checks packet custody and the real SDK
-residency code with a simulated VRAM aperture. `check_battle_room.sh`
+residency code with a simulated VRAM aperture. Pass a compiler path
+with an FTRV-capable `sh-elf-gdb` alongside it: the opening strip test
+uses a nonidentity matrix and fails on simulators that stub FTRV.
+`check_battle_room.sh`
 covers battle transitions. The archive checks are in [AFS.md](storage/AFS.md).
 Before selecting a tighter profile, capture maximum live keys, actor
 generations, texture bytes, largest free allocation and per-pass packet

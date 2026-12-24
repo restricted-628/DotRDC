@@ -40,9 +40,22 @@ int dotr_szmodel_capture_retained_draw(int slot,dotr_retained_draw_inputs_t *out
     out->lighting.material_gain[0]=gain;
     return 1;
 }
+static unsigned prepared, live;
+int dotr_practice_model_prepare(dotr_practice_model_state_t *s,const dotr_practice_model_draw_t *m,
+                               const dotr_practice_draw_view_t *v,dotr_practice_model_work_t *w,
+                               const dotr_retained_draw_inputs_t *input) {
+    (void)v; (void)w;
+    CHECK(input==&cache.inputs[slot_index(m->asset->slot)]);
+    CHECK(input->lighting.material_gain[0]==gain && input->motion.kind==DOTR_MODEL_REST);
+    ++prepared;
+    *s=(dotr_practice_model_state_t){.model=m};
+    return 0;
+}
 int dotr_practice_model_capture(dotr_practice_model_state_t *s,const dotr_practice_model_draw_t *m,
                                const dotr_practice_draw_view_t *v,dotr_practice_model_work_t *w) {
     (void)v; (void)w;
+    CHECK(m->asset->slot==2);
+    ++live;
     *s=(dotr_practice_model_state_t){.model=m};
     return 0;
 }
@@ -180,6 +193,7 @@ int main(void) {
     ++height; draw(false,false); draw(true,false);
     view.world_to_view[12]=3; draw(false,false); draw(true,false);
     CHECK(tiles==24 && moves==11);
+    CHECK(prepared==24 && live==11);
     cursor_walk();
     stage_cache_done();
     return errors!=0;

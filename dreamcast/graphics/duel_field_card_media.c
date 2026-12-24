@@ -9,20 +9,13 @@
 enum {
     FIELD_CARD_BANKS = 3,
     FIELD_CARD_MAX = FIELD_CARD_BANKS * (DOTR_CARD_REQUEST_COUNT + 1),
-    FIELD_NAME_BYTES = 22 * 192 / 2,
 };
 
-struct dotr_duel_field_card_buffers {
-    _Alignas(32) uint16_t badges[DOTR_LARGE_CARD_BADGE_WORDS];
-    _Alignas(32) uint8_t digits[DOTR_LARGE_CARD_DIGIT_BYTES];
-};
-
-/* Base and name die at the blocking texture upload; badges and digits
- * remain cached even after a hand skin overwrites the entire canvas. */
+/* A pair of faces spans three sectors. Only the chosen two-sector
+ * window lives here, and only until the blocking upload returns. */
 struct field_canvas {
     _Alignas(32) uint16_t base[DOTR_FIELD_CARD_WORDS];
-    _Alignas(32) uint8_t name[FIELD_NAME_BYTES];
-    uint16_t name_width, name_bytes;
+    _Alignas(32) uint8_t window[DOTR_FIELD_READ];
 };
 
 static int fit_canvas(dotr_duel_field_card_media_t *owner, size_t bytes) {
@@ -185,17 +178,6 @@ static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_mo
     return 0;
 }
 
-static int load_detail(dotr_duel_field_card_media_t *owner, void *target, size_t capacity,
-                        dotr_model_verify_t verify, size_t *bytes) {
-    if(!owner->transfer) {
-        const int status = dotr_duel_large_card_begin(&owner->reader, &owner->plan, owner->next_read,
-                                    target, capacity, verify, &owner->transfer);
-        if(status < 0)
-            return status;
-    }
-    return finish_read(owner, bytes);
-}
-
 int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
                                  const dotr_duel_card_material_t *material, bool campaign_backs,
                                  dotr_model_verify_t verify) {
@@ -209,21 +191,14 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
         return -ESTALE;
     const bool direct = key->face != DOTR_CARD_FACE && !key->tint_mode;
     if(!owner->loading) {
-        const int status = dotr_duel_large_card_plan(material, campaign_backs, &owner->plan);
-        if(status < 0)
-            return status;
+        if(key->face == DOTR_CARD_FACE && (unsigned)(key->name - DOTR_FIELD_FIRST_NAME) >= DOTR_FIELD_NAMES)
+            return -EINVAL;
         if(!direct) {
             const int fit = fit_canvas(owner, sizeof(struct field_canvas));
             if(fit < 0)
                 return fit;
         }
-        if(key->face == DOTR_CARD_FACE && !owner->buffers) {
-            owner->buffers = aligned_alloc(32, sizeof(*owner->buffers));
-            if(!owner->buffers)
-                return -ENOMEM;
-        }
         owner->pending = *key;
-        owner->next_read = 4; /* Host-cooked base replaces palette and three source rows. */
         owner->loading = true;
     } else if(!dotr_duel_card_same_key(&owner->pending, key)) {
         return -EBUSY;
@@ -236,43 +211,21 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
             return status;
     }
 
-    struct dotr_duel_field_card_buffers *buffers = owner->buffers;
-    while(owner->next_read < owner->plan.count) {
-        const dotr_duel_large_card_read_t *read = &owner->plan.reads[owner->next_read];
-        size_t bytes;
-        int status = 0;
-        switch(read->kind) {
-            case DOTR_LARGE_CARD_BADGES:
-                if(!owner->badges_ready) {
-                    status = load_detail(owner, buffers->badges, sizeof(buffers->badges), verify, &bytes);
-                    if(!status && bytes != sizeof(buffers->badges))
-                        status = -EIO;
-                    owner->badges_ready = !status;
-                }
-                break;
-            case DOTR_LARGE_CARD_DIGITS:
-                if(!owner->digits_ready) {
-                    status = load_detail(owner, buffers->digits, sizeof(buffers->digits), verify, &bytes);
-                    if(!status && bytes != sizeof(buffers->digits))
-                        status = -EIO;
-                    owner->digits_ready = !status;
-                }
-                break;
-            case DOTR_LARGE_CARD_NAME: {
-                struct field_canvas *canvas = (void *)owner->scratch;
-                status = load_detail(owner, canvas->name, sizeof(canvas->name), verify, &bytes);
-                if(!status) {
-                    canvas->name_bytes = bytes;
-                    canvas->name_width = read->name_width;
-                }
-                break;
-            }
-            default:
-                return -EINVAL;
+    if(key->face == DOTR_CARD_FACE && !owner->face_ready) {
+        struct field_canvas *canvas = (void *)owner->scratch;
+        if(!owner->transfer) {
+            int rc = dotr_duel_field_face_begin(&owner->reader, key->name, canvas->window,
+                                                 verify, &owner->transfer);
+            if(rc < 0)
+                return rc;
         }
-        if(status < 0)
-            return status;
-        ++owner->next_read;
+        size_t bytes;
+        int rc = finish_read(owner, &bytes);
+        if(rc < 0)
+            return rc;
+        if(bytes != DOTR_FIELD_READ)
+            return -EIO;
+        owner->face_ready = true;
     }
     return 0;
 }
@@ -280,11 +233,11 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
 int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr_duel_card_material_t *material,
                                  const dotr_duel_card_art_view_t *art, dotr_duel_small_card_loan_t *loan) {
     if(!owner || !material || !loan || !owner->loading || !owner->base_ready ||
-       owner->next_read != owner->plan.count || owner->unknown)
+       (owner->pending.face == DOTR_CARD_FACE && !owner->face_ready) || owner->unknown)
         return -EINVAL;
     if(material->tint_mode > 3)
         return -EINVAL;
-    const uint16_t row = art ? art->row : UINT16_MAX;
+    const uint16_t row = art ? art->row : material->picture;
     const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, owner->pending.sources, row);
     if(!dotr_duel_card_same_key(&key, &owner->pending))
         return -ESTALE;
@@ -295,15 +248,11 @@ int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr
         if(status < 0)
             return status;
         struct field_canvas *canvas = (void *)owner->scratch;
-        dotr_duel_large_card_detail_t detail = {0};
-        if(material->face == DOTR_CARD_FACE) {
-            detail = (dotr_duel_large_card_detail_t){
-                .badge_words = owner->buffers->badges, .digit_masks = owner->buffers->digits,
-                .name_mask = canvas->name, .name_bytes = canvas->name_bytes,
-                .name_message = material->name, .name_width = canvas->name_width,
-            };
-        }
-        status = dotr_duel_field_card_finish(canvas->base, DOTR_FIELD_CARD_WORDS, material, art, &detail);
+        const unsigned offset = ((key.name - DOTR_FIELD_FIRST_NAME) * (unsigned)DOTR_FIELD_RECORD_BYTES)
+                                & (DOTR_MODEL_SECTOR_BYTES - 1u);
+        const dotr_field_face_t *face = key.face == DOTR_CARD_FACE ?
+            (const void *)(canvas->window + offset) : NULL;
+        status = dotr_duel_field_layers(canvas->base, material, face, art);
         if(!status && pvr_txr_surface_upload(owner->reserved, canvas->base, sizeof(canvas->base),
                                              PVR_TXR_TRANSFER_DMA) < 0)
             status = transfer_error();
@@ -315,7 +264,7 @@ int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr
         return status;
     }
     owner->keys[owner->reservation.slot] = key;
-    owner->loading = owner->base_ready = false;
+    owner->loading = owner->base_ready = owner->face_ready = false;
     *loan = (dotr_duel_small_card_loan_t){
         .session = owner->session, .handle = owner->reservation, .surface = owner->reserved,
     };
@@ -361,7 +310,7 @@ int dotr_duel_field_card_discard(dotr_duel_field_card_media_t *owner) {
             return status == -EBUSY ? -EAGAIN : status;
         owner->transfer = 0;
     }
-    owner->loading = owner->base_ready = false;
+    owner->loading = owner->base_ready = owner->face_ready = false;
     return 0;
 }
 
@@ -381,9 +330,7 @@ int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner) {
     free(slots);
     free(surfaces);
     free(owner->keys);
-    free(owner->buffers);
     owner->keys = NULL;
-    owner->buffers = NULL;
-    owner->badges_ready = owner->digits_ready = owner->open = false;
+    owner->open = false;
     return 0;
 }

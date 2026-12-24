@@ -25,6 +25,7 @@ float dotr_tanf(float radians);
 float dotr_asinf(float value);
 float dotr_atan2f(float y, float x);
 float dotr_fmodf(float value, float divisor);
+/* Authored powers use an integral exponent in the fixed-member float ABI. */
 float dotr_powf(float base, float exponent);
 float dotr_depth_float(unsigned long long depth);
 long long dotr_s64_div(long long numerator, long long denominator);

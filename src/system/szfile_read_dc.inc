@@ -17,6 +17,11 @@ static struct {
     int cancelled;
 } exact_read;
 
+int dotr_file_exact_idle(void) {
+    const Queue_001FECB0 *queue = (const void *)file_state;
+    return dotr_file_can_block() && !exact_read.ticket && !disc_op.request && !queue->count;
+}
+
 static int queue_exact(const char *path, unsigned file_bytes, unsigned offset,
                        void *destination, unsigned bytes, int owner, int argument) {
     if(!path || !*path || ((uintptr_t)destination & 31u) ||
@@ -104,6 +109,9 @@ s32 lSzFile_DoRequestMain(s32 index) {
         goto finish;
     }
     if (exact && exact_read.cancelled) goto finish;
+#ifdef DOTR_NATIVE_PATHS
+    name = (const char *)e->name;
+#else
     if (e->length.flag) {
         unsigned i, sector = e->handle;
         for (i = 0; i < 97; ++i) {
@@ -124,6 +132,7 @@ s32 lSzFile_DoRequestMain(s32 index) {
     } else {
         name = (const char *)e->name;
     }
+#endif
     if (!name) goto finish;
 #ifdef DOTR_DATA_AFS
     disc_op.fd = exact ? dotr_asset_open(name) : dotr_disc_open(name);

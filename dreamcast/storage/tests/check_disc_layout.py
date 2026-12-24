@@ -8,7 +8,32 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from verify_disc_layout import DataTrack, SECTOR, verify, cd_r_budget
+from verify_disc_layout import DataTrack, SECTOR, verify, cd_r_budget, verify_scene
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from disc_map import scene_assets, TEXTURE_MERGES
+
+
+def check_scene_assets():
+    def row(name):
+        return dict(path="/cd/"+name, bytes=2048, sha256="a"*64)
+    selected = {"DATA/PICTURE.VQ": "b"*64}
+    report = {"native_scene": {"disc_asset_sha256": selected}}
+    table = "SOUND/BGM/PCMLIST.BIN"
+    seed = dict(format=1, files=[row(name) for name in (
+        *TEXTURE_MERGES, table, "DATA/PICTURE.VQ", "DATA/BMODULE.AFS",
+        "DATA/CMODULE.AFS", "DATA/MMODULE.AFS", "1ST_READ.BIN")])
+    assert set(scene_assets(report, seed)) == TEXTURE_MERGES | {table, "DATA/PICTURE.VQ"}
+    report["native_scene"]["native_textures"] = True
+    assert scene_assets(report, seed) == {**selected, table: "a"*64}
+    final = dict(format=1, files=[row(table), dict(row("DATA/PICTURE.VQ"), sha256="b"*64)])
+    verify_scene(final, report)
+    for invalid in (seed, dict(format=1, files=[row(table)]),
+                    dict(format=1, files=[row("DATA/PICTURE.VQ")])):
+        try:
+            verify_scene(invalid, report)
+        except ValueError:
+            continue
+        raise AssertionError("accepted stale texture inputs")
 
 
 def reject(iso, manifest, phrase, options=()):
@@ -22,6 +47,7 @@ def reject(iso, manifest, phrase, options=()):
 
 
 def main():
+    check_scene_assets()
     assert cd_r_budget(11702, 348148, 359850)["free_sectors"] == 0
     for capacity in (359849, 0, -1):
         try:

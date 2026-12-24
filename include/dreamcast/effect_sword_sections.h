@@ -12,11 +12,17 @@ static inline void dotr_sword_station(dotr_sword_station_t *s, Vec4f *a, Vec4f *
                                       f32 *matrix) {
     Vec4f mid;
     func_001036E0((f32 *)a,(f32 *)b,(f32 *)&mid);
+#ifdef DOTR_BATTLE_NATIVE_SCENE
+    _Alignas(16) Vec4f points[3]={mid,*a,*b};
+    f32 w[3];
+    unsigned mask=dotr_b_mesh_samples(points,matrix,s->p,w,3,sizeof(s->p[0]));
+    for(unsigned k=0;k<3;++k) {
+        s->p[k].valid=(mask>>k)&1;
+        if(s->p[k].valid) s->p[k].w=w[k];
+    }
+#else
     Vec4f *points[3] = {&mid, a, b};
     for(unsigned k=0;k<3;++k)
-#ifdef DOTR_BATTLE_NATIVE_SCENE
-        s->p[k].valid=dotr_b_mesh_point(points[k],matrix,&s->p[k].xyz,&s->p[k].w);
-#else
         s->p[k].valid=func_00205440(points[k],matrix,&s->p[k].xyz,&s->p[k].w);
 #endif
 }

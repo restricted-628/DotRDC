@@ -7,6 +7,10 @@ typedef struct { slot *table; u8 *start, *head; s32 depth; } context;
 _Static_assert(sizeof(slot)==8 && sizeof(context)==16, "retail OT ABI");
 extern const u8 registers[] __asm__("_gsRegisterSets");
 static _Alignas(16) u8 packet[2][1024];
+/* The reference cursor belongs to this packet fixture, not the PVR display. */
+static s32 cursor;
+s32 RhBase_GetVifPacketArea(void) { return cursor; }
+void RhBase_SetVifPacketArea(s32 next) { cursor=next; }
 static struct { u16 count, flags; u32 pad; u64 regs, data; } prim = {1, 0, 0, 1, 0x11223344};
 static volatile unsigned checks, failures, first_bad;
 static void check(int ok) {
