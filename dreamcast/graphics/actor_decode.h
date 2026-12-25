@@ -5,6 +5,8 @@
 #include "dreamcast/block_workers.h"
 #include <stdbool.h>
 
+_Static_assert(DOTR_ACTOR_SCRATCH_WORDS*sizeof(uint32_t) == DOTR_BLOCK_SCRATCH,
+               "keep executor scratch matched to actor motion tiles");
 typedef struct {
     lz4_block_job_t job;
     uint32_t tracks;

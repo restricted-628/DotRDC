@@ -4,7 +4,11 @@
 #include <string.h>
 
 enum { CLOSED, READY, PREPARING, RENDERING, PINNED, DISPLAY, UNKNOWN };
-enum { W=640, H=448, SPRITE=64 };
+#ifndef DOTR_CRYSTAL_SIZE
+#define DOTR_CRYSTAL_SIZE 32
+#endif
+enum { SPRITE=DOTR_CRYSTAL_SIZE, W=SPRITE, H=SPRITE };
+_Static_assert(SPRITE==32 || SPRITE==64,"title crystal RTT size");
 
 static int error(void) { return errno ? -errno : -EIO; }
 
@@ -14,8 +18,6 @@ int dotr_rose_layers_open(dotr_rose_layers_t *o, const pvr_txr_surface_t *textur
     int status=dotr_rose_bind(&o->batch[0],texture);
     if (status<0) return status;
     o->batch[1].header=o->batch[0].header;
-    o->target=pvr_mem_malloc(W*H*2);
-    if (!o->target) return -ENOMEM;
     o->state=READY;
     for (unsigned i=0;i<2;++i) {
         pvr_txr_surface_t *t=&o->sprites[i];
@@ -68,6 +70,12 @@ int dotr_rose_layers_prepare(dotr_rose_layers_t *o, const dotr_rose_pair_t *pair
         dotr_rose_batch_t next;
         int status=dotr_rose_prepare_inner(pair,i,&frame->slot[i],&frame->camera,&next);
         if (status<0) {o->failure=status; return status;}
+        /* Reproject the full 640x448 inner pass into the menu footprint.
+         * Keep half-pixel centers and all original additive layers. */
+        for(unsigned j=0;j<14;++j) {
+            next.vertices[j].x *= W/640.0f;
+            next.vertices[j].y *= H/448.0f;
+        }
         o->visible|=bit;
         if ((o->valid&bit) && !memcmp(next.vertices,o->batch[i].vertices,sizeof(next.vertices))) continue;
         memcpy(o->batch[i].vertices,next.vertices,sizeof(next.vertices));
@@ -81,7 +89,9 @@ int dotr_rose_layers_prepare(dotr_rose_layers_t *o, const dotr_rose_pair_t *pair
 
 static int issue(dotr_rose_layers_t *o) {
     if (pvr_check_ready()<0) return -EAGAIN;
-    if (pvr_scene_begin_rtt(o->target,W,H,W)<0) return error();
+    const pvr_txr_surface_t *target=&o->sprites[o->active];
+    /* Transparent clear; any lit crystal fragment contributes alpha. */
+    if (pvr_txr_surface_begin_render_format(target,W,H,1)<0) return error();
     /* Black and far depth belong only to this offscreen pass. */
     const pvr_background_plane_t bg={.depth=0.00001f,
         .vertices={{0,0,0.00001f,0},{2*W,0,0.00001f,0},{0,2*H,0.00001f,0}}};
@@ -95,7 +105,7 @@ static int issue(dotr_rose_layers_t *o) {
     }
     pvr_render_ticket_t ticket={0};
     if (pvr_scene_finish_tracked(&ticket)<0) return error();
-    if (!ticket.id || !ticket.to_texture || ticket.target!=o->target ||
+    if (!ticket.id || !ticket.to_texture || ticket.target!=target->vram ||
         ticket.width!=W || ticket.height!=H || ticket.stride!=W) return -EIO;
     o->ticket=ticket;
     o->state=RENDERING;
@@ -109,31 +119,12 @@ static int complete(const pvr_render_ticket_t *ticket) {
     return stage>=PVR_RENDER_STAGE_COMPLETE ? 0 : -EAGAIN;
 }
 
-static int resolve(dotr_rose_layers_t *o) {
-    const volatile uint16_t *src=o->target;
-    /* At original integer raster centers, the half-pixel-shifted 32x32
-     * sprite samples UV=(10+20*x,7+14*y). Preserve the FOUR taps separately
-     * so filtering of RGB and A occurs before the menu fade and blending. */
-    for (unsigned y=0;y<64;++y) {
-        const volatile uint16_t *row=src+W*(6+14*(y/2)+(y&1));
-        for (unsigned x=0;x<64;++x) {
-            uint16_t rgb=row[9+20*(x/2)+(x&1)];
-            o->samples[64*y+x]=(rgb?0x8000:0)|((rgb&0xffc0)>>1)|(rgb&31);
-        }
-    }
-    pvr_txr_surface_t *t=&o->sprites[o->active];
-    int status=pvr_txr_surface_upload_part(t,0,o->samples,sizeof(o->samples),PVR_TXR_TRANSFER_DMA);
-    if (status<0) status=error();
-    return status;
-}
-
 int dotr_rose_layers_poll(dotr_rose_layers_t *o) {
     if (!o) return -EINVAL;
     if (o->state==READY) return o->failure;
     if (o->state==RENDERING) {
         int status=complete(&o->ticket);
         if (status<0) return status;
-        if (!o->failure) o->failure=resolve(o);
         if (o->failure) {o->state=READY; return o->failure;}
         unsigned bit=1u<<o->active;
         o->valid|=bit;
@@ -197,7 +188,6 @@ int dotr_rose_layers_close(dotr_rose_layers_t *o) {
     } else if (o->state!=READY && o->state!=PREPARING) return -EBUSY;
     for (unsigned i=0;i<2;++i)
         if (o->sprites[i].vram) pvr_txr_surface_release(&o->sprites[i]);
-    pvr_mem_free(o->target);
     *o=(dotr_rose_layers_t){0};
     return 0;
 }

@@ -65,7 +65,7 @@ void dotr_practice_c513_quad(enum dotr_c513_material material, const dotr_c513_q
     const float *w = NULL;
     if(material == DOTR_C513_SPARK || material == DOTR_BOARD_CELL0 || material == DOTR_BOARD_CELL1) {
         for(unsigned j = 0; j < 4; ++j) {
-            if(!(quad->view_w[j] > 0.0f) || !isfinite(quad->view_w[j])) {
+            if(!(quad->view_w[j] > 0.0f)) {
                 out->status = -ERANGE;
                 return;
             }

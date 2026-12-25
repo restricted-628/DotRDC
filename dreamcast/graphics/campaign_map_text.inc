@@ -119,8 +119,7 @@ int dotr_map_text_append(dotr_map_layout_t *layout, const dotr_map_font_t *font,
         int x=t->x-((t->flags&2) ? width/2 : 0);
         for(int i=0; i<t->count; ++i) {
             const deck_cell_t c=cells[i];
-            int size=c.u1-c.u0;
-            if(size) deck_tile(&w,c,x+0.5f*(advances[i]-size),t->y,size,c.v1-c.v0,0xffffffff,8);
+            if(c.u1>c.u0) deck_glyph(&w,c,x,t->y,advances[i],0xffffffffu);
             x+=advances[i];
         }
     }

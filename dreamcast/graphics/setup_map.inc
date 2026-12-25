@@ -96,9 +96,7 @@ static void setup_graph(deck_writer_t *w,const dotr_terrain_grid_t *grid,
         if(count>49) { w->status=-ERANGE; return; }
         for(int j=count<10?1:0;j<2;++j) {
             deck_cell_t c=deck_cell(windowFontGlyphs,26+(j?count%10:count/10));
-            int width=c.u1-c.u0;
-            deck_tile(w,c,x+42+(j-1)*step+(step-width)*0.5f,y+2+16*i,
-                      width,c.v1-c.v0,0xffffffffu,8);
+            deck_glyph(w,c,x+42+(j-1)*step,y+2+16*i,step,0xffffffffu);
         }
     }
 }

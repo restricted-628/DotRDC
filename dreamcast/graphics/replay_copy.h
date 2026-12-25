@@ -19,6 +19,11 @@ static inline void dotr_replay_copy_raw(void *dst, const void *src, size_t bytes
 #endif
     memcpy(dst, src, bytes);
 }
+#if defined(DOTR_DC_REPLAY_TRACE) || defined(DOTR_DC_PVR_TRACE)
+void dotr_trace_world_phase(const char *phase, int revealing);
+#else
+#define dotr_trace_world_phase(phase, revealing) ((void)0)
+#endif
 #ifdef DOTR_DC_REPLAY_TRACE
 /* The display owner times only CPU copies during world recording. */
 void dotr_trace_replay_copy(void *dst, const void *src, size_t bytes);

@@ -4,8 +4,8 @@
 #include "practice_lesson.h"
 #include "dreamcast/practice_entry.h"
 #include "dreamcast/practice_mode.h"
-#include "model_digest.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+#include "../effects/shared_effect_window.h"
 #include "practice_c604_numeral.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
 #include "practice_field_glow.h"
@@ -52,7 +52,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef DOTR_TEST_ASSET_HASHES
 #include "practice_gallery_crc.inc"
+#else
+#define gallery_native_crc32 NULL
+#endif
 
 enum {
     FIRST_WINDOW_PALETTE = 0, LEADER_PALETTE = 2, DIGIT_PALETTE = 48, BUTTON_PALETTE = 49,
@@ -89,7 +93,7 @@ static struct {
     void *packets, *math;
     int listener, failure;
     uint32_t observed, medium;
-    bool listener_live, started, stage_ready, actors_ready, cards_ready;
+    bool listener_live, started, stage_ready, actors_ready, cards_ready, clash_ready;
     pvr_poly_hdr_t invert, fade, turn_reveal;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
     uint32_t clash_generation;
@@ -719,6 +723,9 @@ static int scene_after(const dotr_practice_dialog_bank_t *dialog,
 }
 
 static int finish_close(void) {
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    if(dotr_shared_clash_drain()) return -EAGAIN;
+#endif
     int status = dotr_practice_actor_game_close();
     if(status == 0 && room.cards.medium)
         status = dotr_duel_hand_media_close(&room.cards);
@@ -752,7 +759,7 @@ static int begin(const int leaders[2]) {
         return errno ? -errno : -EIO;
     room.listener_live = true;
     room.medium = medium();
-    int status = dotr_practice_scene_begin(&room.scene, room.medium, dotr_model_sha256, leaders);
+    int status = dotr_practice_scene_begin(&room.scene, room.medium, NULL, leaders);
     if(status < 0)
         return status;
     pvr_poly_cxt_t base;
@@ -761,7 +768,7 @@ static int begin(const int leaders[2]) {
     base.gen.fog_type = PVR_FOG_VERTEX;
     base.gen.specular = true;
     base.txr.env = PVR_TXRENV_MODULATE;
-    status = dotr_practice_actor_game_begin(room.medium, dotr_model_sha256, &base);
+    status = dotr_practice_actor_game_begin(room.medium, NULL, &base);
     if(status == 0)
         room.started = true;
     return status;
@@ -823,11 +830,11 @@ static int prepare_windows_and_cards(void) {
         if(status < 0)
             return status;
     }
-    int status = dotr_duel_window_media_poll(&room.windows, room.medium, dotr_model_sha256);
+    int status = dotr_duel_window_media_poll(&room.windows, room.medium, NULL);
     if(status < 0)
         return status;
     if(!room.cards.medium) {
-        status = dotr_duel_hand_media_open(&room.cards, DOTR_PRACTICE_HAND_SLOTS, room.medium, &room.pictures, dotr_model_sha256);
+        status = dotr_duel_hand_media_open(&room.cards, DOTR_PRACTICE_HAND_SLOTS, room.medium, &room.pictures, NULL);
         if(status == 0)
             status = dotr_duel_hand_media_enable_campaign_backs(&room.cards);
         if(status == 0)
@@ -925,6 +932,10 @@ static int poll(void) {
     if(!room.started || medium() != room.medium)
         return -ESTALE;
     int status = 0;
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    /* Overlap the single cold clash range with normal scene preparation. */
+    if(!room.clash_ready) room.clash_ready = dotr_shared_clash_step() == 0;
+#endif
     if(!room.stage_ready) {
         status = dotr_practice_scene_poll(&room.scene, room.medium);
         room.stage_ready = status == 0;
@@ -946,6 +957,9 @@ static int poll(void) {
     }
     if(status == 0)
         status = dotr_duel_hand_media_warm(&room.cards, &room.card_work.hand, dotr_duel_opening_hand);
+#ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    if(!status && !room.clash_ready) return -EAGAIN;
+#endif
     if(status == 0)
         status = arm();
     return status < 0 && status != -EAGAIN ? (room.failure = status) : status;
@@ -957,7 +971,7 @@ static int close_mode(void) {
 
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
 static int enter_arena(unsigned stage) {
-    return dotr_practice_world_battle_enter(stage, medium(), dotr_model_sha256);
+    return dotr_practice_world_battle_enter(stage, medium(), NULL);
 }
 #endif
 

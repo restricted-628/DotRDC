@@ -6,6 +6,11 @@ static struct {
     unsigned bytes, padding;
 } disc_op = { .fd = -1, .slot = -1 };
 
+#ifdef DOTR_DC_PVR_TRACE
+extern void dotr_trace_file_submit(unsigned bytes);
+extern void dotr_trace_file_retire(int result);
+#endif
+
 /* One exact named read can be queued beside ordinary reads. Keep its
  * generation separate from the reusable 36-byte legacy slot. */
 static struct {
@@ -104,6 +109,9 @@ s32 lSzFile_DoRequestMain(s32 index) {
         if (index != disc_op.slot) return 0;
         result = dotr_disc_retire(disc_op.request, disc_op.bytes);
         if (!result) return 0;
+#ifdef DOTR_DC_PVR_TRACE
+        dotr_trace_file_retire(result);
+#endif
         if (result > 0 && disc_op.padding)
             __builtin_memset((u8 *)e->buffer + disc_op.bytes, 0, disc_op.padding);
         goto finish;
@@ -184,6 +192,9 @@ s32 lSzFile_DoRequestMain(s32 index) {
     }
     disc_op.request = dotr_disc_submit(disc_op.fd,offset,(void *)e->buffer,bytes);
     if (!disc_op.request) goto finish;
+#ifdef DOTR_DC_PVR_TRACE
+    dotr_trace_file_submit(bytes);
+#endif
     disc_op.bytes = bytes;
     disc_op.padding = length-bytes;
     disc_op.slot = index;

@@ -13,8 +13,7 @@ int dotr_practice_c611_begin(dotr_practice_c611_t *s, dotr_field_packet_buffer_t
                              const pvr_poly_hdr_t *flash, float x, float y) {
     if(active) return -EBUSY;
     if(!s || !span || !span->packets || !slash || !wave || !flash ||
-       (((uintptr_t)span->packets | span->bytes) & 31) || span->bytes > span->capacity ||
-       !isfinite(x) || !isfinite(y)) return -EINVAL;
+       (((uintptr_t)span->packets | span->bytes) & 31) || span->bytes > span->capacity) return -EINVAL;
     *s=(dotr_practice_c611_t){.span=span,.start=span->bytes,.next=span->bytes,
                               .slash=slash,.wave=wave,.flash=flash,.x=x,.y=y};
     active=s;
@@ -58,7 +57,7 @@ static corner_t crossing(corner_t a,corner_t b,float t) {
 static bool screen(dotr_practice_c611_t *s,const corner_t *c,uint32_t color,pvr_vertex_t *out) {
     if(!(c->w>0)) return false; /* A clipped homogeneous apex has no screen location. */
     const float q=1.0f/c->w, x=c->x*q,y=c->y*q;
-    if(!isfinite(q) || !(x>=-1 && x<=4096 && y>=-1 && y<=4096)) {
+    if(!(x>=-1 && x<=4096 && y>=-1 && y<=4096)) {
         s->error=-ERANGE;
         return false;
     }
@@ -106,9 +105,6 @@ static void quad(dotr_practice_c611_t *s,float points[4][4],const void *view,
     float u[4],v[4];
     for(unsigned j=0;j<4;++j) {
         const float *p=points[j];
-        if(!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2]) || !isfinite(p[3])) {
-            s->error=-ERANGE; return;
-        }
         u[j]=wave ? (j&2?31.5f:0.5f)/32 : (j&1?33.5f:0.5f)/64;
         v[j]=wave ? (j&1?31.5f:0.5f)/32 : (j&2?63.5f:0.5f)/64;
         c[j]=(corner_t){p[0],p[1],p[2],p[3],u[j]*p[3],v[j]*p[3]};

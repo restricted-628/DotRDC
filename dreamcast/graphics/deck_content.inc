@@ -61,8 +61,7 @@ static deck_cell_t deck_cell(const uint8_t *table, unsigned index) {
     return c;
 }
 
-/* Only the name plate stretches slices; icons and numerals retain the
- * source pixel-center offset and fixed-width digit half-pixel centering. */
+/* Only the name plate stretches slices. */
 static void deck_tile(deck_writer_t *w, deck_cell_t c, float x, int y, int width, int height,
                       uint32_t color, unsigned bias) {
     if(w->status)
@@ -77,6 +76,14 @@ static void deck_tile(deck_writer_t *w, deck_cell_t c, float x, int y, int width
         {c.u0*16+bias,c.v0*16+bias,c.u1*16+bias,c.v1*16+bias}, color,color,c.slot
     };
     w->status = emit_quad(&w->writer,q,&w->windows->images[c.slot-6],0x1p-12f,0x1p-12f);
+}
+
+/* HUD letters share cell edges. PVR already samples at pixel centers:
+ * keep the origin integral and don't add the GS half-texel bias again. */
+static void deck_glyph(deck_writer_t *w, deck_cell_t c, int x, int y, int advance,
+                       uint32_t color) {
+    const int width = c.u1-c.u0;
+    deck_tile(w,c,x+(advance-width)/2,y,width,c.v1-c.v0,color,0);
 }
 
 static void deck_icon(deck_writer_t *w, const uint8_t *table, unsigned index, int x, int y) {
@@ -100,8 +107,7 @@ static void deck_number(deck_writer_t *w, int x, int y, unsigned columns, unsign
     x += (int)(columns-digits)*advance;
     while(digits) {
         const deck_cell_t c = deck_cell(windowFontGlyphs,37+26+reverse[--digits]);
-        const int width = c.u1-c.u0;
-        deck_tile(w,c,x+(advance-width)*0.5f,y,width,c.v1-c.v0,0xffffffffu,8);
+        deck_glyph(w,c,x,y,advance,0xffffffffu);
         x += advance;
     }
 }
@@ -130,7 +136,7 @@ static void deck_leader(deck_writer_t *w, unsigned deck) {
             continue;
         }
         deck_cell_t c = deck_cell(windowFontGlyphs,ch-'A');
-        deck_tile(w,c,left,37,c.u1-c.u0,c.v1-c.v0,0xffffffffu,8);
+        deck_glyph(w,c,left,37,c.u1-c.u0,0xffffffffu);
         left += c.u1-c.u0;
     }
     deck_icon(w,duelIcons,227+deck,263,16);

@@ -22,7 +22,7 @@ void dotr_practice_marker_bind(pvr_poly_hdr_t *material) {
 int dotr_practice_marker_begin(dotr_practice_marker_t *out, dotr_field_packet_buffer_t *span,
                                const pvr_poly_hdr_t *material, float x, float y) {
     if(!out || !span || !span->packets || !material || span->bytes > span->capacity ||
-       (((uintptr_t)span->packets | span->bytes) & 31u) || !isfinite(x) || !isfinite(y))
+       (((uintptr_t)span->packets | span->bytes) & 31u))
         return -EINVAL;
     if(active) return -EBUSY;
     *out = (dotr_practice_marker_t){.span=span,.material=material,.start=span->bytes,
@@ -51,7 +51,7 @@ void dotr_practice_marker_model(const void *points, const float view[16], unsign
         unsigned k=0;
         for(;k<3;++k) {
             dotr_marker_point_t *v=&p[3*t+k];
-            if(!(v->w > 0) || !isfinite(v->w)) break;
+            if(!(v->w > 0)) break;
             float q=1.0f/v->w;
             float x=v->x*q, y=v->y*q, z=v->z*q;
             if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) break;

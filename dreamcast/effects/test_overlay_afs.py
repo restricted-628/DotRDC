@@ -97,6 +97,13 @@ def main():
     partial = build(project, root / "partial", True, dco.verify)
     assert partial["complete"] is False and len(partial["missing_members"]) == 760
     check_archives(root / "afs", root / "partial", partial, pair)
+    # Both members still match their ELF and digest, but reordering the
+    # catalogue would now make each compiled ID select the wrong member.
+    swapped = json.loads(project.read_bytes())
+    swapped["members"].reverse()
+    wrong = project.with_name("swapped.json")
+    wrong.write_text(json.dumps(swapped))
+    rejected(lambda: build(wrong, root / "wrong-id", True, dco.verify))
     target = project.with_name("member_c400.dco")
     original = target.read_bytes()
     target.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
@@ -132,7 +139,8 @@ def main():
         "-c", root / "full/dotr_overlay_afs.generated.c", "-o", root / "catalog.o")
     print(json.dumps(dict(fixture="SDK SH-4 control, not game members",
                           verified_full=762, verified_partial=2, verified_compact=2,
-                          rejected=["incomplete", "bad digest", "no original", "wrong ELF", "bad compact"])))
+                          rejected=["incomplete", "wrong member ID", "bad digest", "no original",
+                                    "wrong ELF", "bad compact"])))
 
 
 if __name__ == "__main__":

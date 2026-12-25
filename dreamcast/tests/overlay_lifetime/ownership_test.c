@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
     package_t a, b;
     read_package(&a, argv[1], argv[2]);
     read_package(&b, argv[3], argv[4]);
-    assert(memcmp(a.expected.sha256, b.expected.sha256, 32) != 0);
+    assert(a.expected.member_id != b.expected.member_id);
     void *ram = mmap((void *)0x8c100000, 8192, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANON, -1, 0);
     assert(ram == (void *)0x8c100000); /* Hint only. */

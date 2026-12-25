@@ -55,7 +55,7 @@ int dotr_practice_c605_flakes_begin(dotr_practice_c605_flakes_t *capture,
                                     const dotr_practice_c605_materials_t *materials,
                                     dotr_field_packet_buffer_t *span, float origin_x, float origin_y) {
     if(!capture || !materials || !span || !span->packets || span->bytes > span->capacity ||
-       (((uintptr_t)span->packets | span->bytes) & 31u) || !isfinite(origin_x) || !isfinite(origin_y))
+       (((uintptr_t)span->packets | span->bytes) & 31u))
         return -EINVAL;
     if(active)
         return -EBUSY;

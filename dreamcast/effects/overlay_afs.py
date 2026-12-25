@@ -67,10 +67,12 @@ def collect(project_file, members, allow_partial, verify, *, fixed_elfs=None):
     if not allow_partial and members.keys() != rows.keys():
         raise ValueError(f"full archive build requires all 762 members; got {len(rows)}")
     checked = []
+    catalog_ids = {row["name"]: i for i, row in enumerate(project["members"])}
     for name, row in sorted(rows.items()):
         leaf = f"member_{name}.dco"
         slot, identity = slots[row["slot"]], row["identity"]
         if (row["package"] != leaf or slot["profile"] != "p1"
+                or identity.get("member_id") != catalog_ids[name]
                 or identity["abi_profile"] != 1
                 or identity["execution_base"] != slot["base"]
                 or identity["slot_bytes"] != slot["bytes"]):
@@ -129,7 +131,7 @@ typedef struct {
     uint32_t selector; /* high 16: group, low 16: card */
     uint32_t ordinal;
     uint32_t offset;
-    enum dco_member_id member; /* P1 slot and trusted length/digest from SDK catalogue */
+    enum dco_member_id member; /* P1 slot, length and project ID from SDK catalogue */
 } dotr_overlay_afs_member_t;
 
 typedef struct {

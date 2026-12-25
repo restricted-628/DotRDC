@@ -143,7 +143,7 @@ int dotr_campaign_allegiance_materials(const dotr_campaign_starter_media_t *owne
 int dotr_campaign_starter_media_prepare(dotr_campaign_starter_media_t *owner,
     const dotr_campaign_starter_offer_t *offer, uint32_t medium,
     unsigned palette, dotr_model_verify_t verify) {
-    if(!owner || !offer || !medium || palette >= 64 || !verify)
+    if(!owner || !offer || !medium || palette >= 64)
         return -EINVAL;
     if(!owner->medium) {
         const int status = dotr_duel_field_card_media_open(&owner->cards, DOTR_STARTER_CARDS);

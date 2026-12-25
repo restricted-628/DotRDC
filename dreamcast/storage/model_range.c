@@ -6,8 +6,6 @@
 #include "dreamcast/file_disc.h"
 #ifdef DOTR_DATA_AFS
 #include "dreamcast/data_afs.h"
-#define DOTR_DEFINE_MODEL_DIGEST
-#include "model_digest.h"
 #endif
 
 enum { sector_mask = DOTR_MODEL_SECTOR_BYTES - 1, max_file = 0x3ffffff0u };
@@ -17,31 +15,6 @@ enum { sector_mask = DOTR_MODEL_SECTOR_BYTES - 1, max_file = 0x3ffffff0u };
  * clear or inspect this sector. No tail data survives the callback. */
 static _Alignas(32) uint8_t tail[DOTR_MODEL_SECTOR_BYTES];
 
-#ifdef DOTR_DATA_AFS
-/* The game pumps readers on one thread. Lend one context to a large
- * retired payload, not one context per resident actor. A different owner
- * can still finish independently with its normal verifier. */
-static dotr_model_reader_t *hash_owner;
-static ovl_sha256_t hash;
-
-static int verify_slice(dotr_model_reader_t *reader) {
-    if(!hash_owner) {
-        hash_owner = reader;
-        ovl_sha256_init(&hash);
-    }
-    const uint32_t offset = (uint32_t)hash.bytes;
-    const uint32_t left = reader->committed - offset;
-    ovl_sha256_update(&hash, reader->destination + offset,
-                      left > DOTR_MODEL_READ_BYTES ? DOTR_MODEL_READ_BYTES : left);
-    if(left > DOTR_MODEL_READ_BYTES)
-        return -EAGAIN;
-    uint8_t actual[32];
-    ovl_sha256_final(&hash, actual);
-    hash_owner = NULL;
-    return memcmp(actual, reader->extent.sha256, sizeof(actual)) ? -EBADMSG : 0;
-}
-#endif
-
 static int current(const dotr_model_reader_t *reader, uint32_t generation) {
     return reader && reader->destination && generation && reader->generation == generation;
 }
@@ -49,7 +22,7 @@ static int current(const dotr_model_reader_t *reader, uint32_t generation) {
 int dotr_model_begin(dotr_model_reader_t *reader, const char *path, uint32_t package_bytes,
                      const dotr_model_extent_t *extent, void *destination, size_t capacity,
                      dotr_model_verify_t verify, uint32_t *generation) {
-    if(!reader || !path || !*path || !extent || !destination || !verify || !generation)
+    if(!reader || !path || !*path || !extent || !destination || !generation)
         return -EINVAL;
     if(reader->destination)
         return -EBUSY;
@@ -80,7 +53,10 @@ int dotr_model_begin(dotr_model_reader_t *reader, const char *path, uint32_t pac
        (start < owner + sizeof(*reader) && owner < start + writable))
         return -EINVAL;
 
-    reader->extent = *extent;
+    reader->extent.logical_bytes = extent->logical_bytes;
+    reader->extent.stored_bytes = extent->stored_bytes;
+    if(verify)
+        memcpy(reader->extent.sha256, extent->sha256, sizeof(reader->extent.sha256));
     reader->extent.offset = offset;
     reader->path = path;
     reader->package_bytes = package_bytes;
@@ -132,13 +108,10 @@ int dotr_model_poll(dotr_model_reader_t *reader, uint32_t generation) {
     if(reader->result != -EAGAIN || reader->file_ticket)
         return reader->result;
     if(reader->committed == reader->extent.logical_bytes) {
-#ifdef DOTR_DATA_AFS
-        if(reader->verify == dotr_model_sha256 && reader->committed > DOTR_MODEL_READ_BYTES &&
-           (!hash_owner || hash_owner == reader))
-            return reader->result = verify_slice(reader);
-#endif
-        reader->result = reader->verify(reader->destination, reader->committed,
-                                         reader->extent.sha256) ? 0 : -EBADMSG;
+        reader->result = 0;
+        if(reader->verify && !reader->verify(reader->destination, reader->committed,
+                                             reader->extent.sha256))
+            reader->result = -EBADMSG;
         return reader->result;
     }
 
@@ -166,10 +139,6 @@ int dotr_model_cancel(dotr_model_reader_t *reader, uint32_t generation) {
         return -EALREADY;
     if(reader->file_ticket)
         return dotr_file_cancel_exact(reader->file_ticket);
-#ifdef DOTR_DATA_AFS
-    if(hash_owner == reader)
-        hash_owner = NULL;
-#endif
     reader->result = -ECANCELED;
     return 0;
 }

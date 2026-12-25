@@ -896,10 +896,6 @@ static void c_history(const uint8_t *bytes) {
     memcpy(rect+2,bytes+40,8);
     for(unsigned i=0;i<4;++i) {
         rect[i]*=i&1 ? 512.f : 1024.f;
-        if(!isfinite(rect[i])) {
-            pool.error=-EINVAL;
-            return;
-        }
     }
     if(!(rect[2]>rect[0] && rect[3]>rect[1])) {
         pool.error=-EINVAL;
@@ -976,7 +972,7 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
     for(unsigned i=0;i<3;++i) {
         a[i]=(shot_corner_t){v[i].x,v[i].y,
             v[i].u*1024-actor_crop.x,v[i].v*512+16-actor_crop.y,v[i].argb};
-        if(v[i].z!=z || !isfinite(a[i].u) || !isfinite(a[i].v)) {
+        if(v[i].z!=z) {
             pool.error=-ENOTSUP;
             return;
         }
@@ -1020,7 +1016,7 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
 static bool shot_interval(float *a,float *b,float *s,float *t,
                           float start,float extent,float scale) {
     float lo=*s-start,hi=*t-start;
-    if(!isfinite(lo) || !isfinite(hi) || (lo<0 && hi<0) || (lo>extent && hi>extent))
+    if((lo<0 && hi<0) || (lo>extent && hi>extent))
         return false;
     float u=mesh_limit(lo,0,extent),v=mesh_limit(hi,0,extent);
     if(u!=lo || v!=hi) {

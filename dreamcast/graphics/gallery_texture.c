@@ -92,7 +92,10 @@ static int abort_read(dotr_picture_frame_t *frame, int error) {
 
 int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
                       const uint32_t *checksums, dotr_picture_binding_t *binding) {
-    if(!frame || !checksums || !binding || row >= DOTR_PICTURE_COUNT)
+#ifdef DOTR_TEST_ASSET_HASHES
+    if(!checksums) return -EINVAL;
+#endif
+    if(!frame || !binding || row >= DOTR_PICTURE_COUNT)
         return -EINVAL;
     if(frame->state != READING) {
         if(!dotr_picture_acquire(frame, row, binding))
@@ -115,14 +118,18 @@ int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
     }
     if(frame->pending.row != row)
         return -EBUSY;
+#ifdef DOTR_TEST_ASSET_HASHES
     const volatile uint32_t *pixels = frame->read.destination;
+#endif
     int rc = dotr_vram_read_poll(&frame->read, NULL);
     if(rc == -EAGAIN)
         return rc;
     if(rc < 0)
         return abort_read(frame, rc);
+#ifdef DOTR_TEST_ASSET_HASHES
     if(dotr_gallery_vram_crc32(pixels) != checksums[row])
         return abort_read(frame, -EBADMSG);
+#endif
     if(pvr_txr_residency_publish(&frame->cache, frame->pending.handle) < 0)
         return abort_read(frame, -errno);
     frame->state = PREPARING;

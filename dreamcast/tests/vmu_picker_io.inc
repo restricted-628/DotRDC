@@ -10,7 +10,11 @@ static unsigned lookup(const char *name) {
     check(0);
     return 0;
 }
-maple_device_t *maple_enum_dev(int p,int u) { return !p && u==1 ? &device : NULL; }
+static unsigned port_a, other_probes;
+maple_device_t *maple_enum_dev(int p,int u) {
+    if(p) ++other_probes;
+    return (!p && (port_a & (1u<<u))) || (p==1 && u==1) ? &device : NULL;
+}
 void maple_attach_callback(uint32_t f,maple_user_callback_t cb,void *arg) {}
 void maple_detach_callback(uint32_t f,maple_user_callback_t cb,void *arg) {}
 int vmu_memcard_get_bank_info(maple_device_t *dev,vmu_memcard_bank_info_t *out) {
@@ -82,8 +86,7 @@ static void load_step(unsigned action,unsigned key,unsigned stage) {
     check(out.stage==stage);
 }
 static void choose(unsigned key,unsigned stage) {
-    save_step(DOTR_VMU_SAVE_BEGIN,0,DOTR_VMU_SAVE_PICK_CARD);
-    save_step(DOTR_VMU_SAVE_SELECT_CARD,1,DOTR_VMU_SAVE_PICK_FILE);
+    save_step(DOTR_VMU_SAVE_BEGIN,0,DOTR_VMU_SAVE_PICK_FILE);
     save_step(DOTR_VMU_SAVE_POLL,0,DOTR_VMU_SAVE_PICK_FILE);
     save_step(DOTR_VMU_SAVE_SELECT_FILE,key,DOTR_VMU_SAVE_CHECKING);
     save_step(DOTR_VMU_SAVE_POLL,0,stage);
@@ -91,6 +94,26 @@ static void choose(unsigned key,unsigned stage) {
 static void picker_io(void) {
     mc_open=1;
     device.info.functions=MAPLE_FUNC_MEMCARD;
+    /* B1 is always attached. Campaign Save never offers it or redirects
+     * an open file list after the selected device disappears. */
+    save_step(DOTR_VMU_SAVE_BEGIN,0,DOTR_VMU_SAVE_NO_VMU);
+    port_a=1u<<2;
+    device.unit=2;
+    picker_attachment_changed(&device,NULL);
+    save_step(DOTR_VMU_SAVE_POLL,0,DOTR_VMU_SAVE_PICK_FILE);
+    check(!picker.port && picker.unit==2 && picker.view.card_count==1);
+    save_step(DOTR_VMU_SAVE_BACK,0,DOTR_VMU_SAVE_CLOSED);
+    port_a|=1u<<1;
+    save_step(DOTR_VMU_SAVE_BEGIN,0,DOTR_VMU_SAVE_PICK_FILE);
+    check(!picker.port && picker.unit==1 && picker.view.card_count==1);
+    save_step(DOTR_VMU_SAVE_POLL,0,DOTR_VMU_SAVE_PICK_FILE);
+    port_a=1u<<2;
+    device.unit=1;
+    picker_attachment_changed(&device,NULL);
+    save_step(DOTR_VMU_SAVE_SELECT_FILE,1,DOTR_VMU_SAVE_FAILED);
+    save_step(DOTR_VMU_SAVE_ACKNOWLEDGE,0,DOTR_VMU_SAVE_CLOSED);
+    check(!other_probes && !writes);
+    port_a=1u<<1;
     for(unsigned key=1;key<=3;key++) {
         source[0]=key;
         choose(key,DOTR_VMU_SAVE_SAVING);
@@ -111,13 +134,13 @@ static void picker_io(void) {
     memset(source,0,sizeof(source));
     choose(2,DOTR_VMU_SAVE_OVERWRITE);
     save_step(DOTR_VMU_SAVE_BACK,0,DOTR_VMU_SAVE_PICK_FILE);
-    save_step(DOTR_VMU_SAVE_BACK,0,DOTR_VMU_SAVE_PICK_CARD);
     save_step(DOTR_VMU_SAVE_BACK,0,DOTR_VMU_SAVE_CLOSED);
     check(!live && writes==3);
     memcpy(source,restored,sizeof(source));
     for(unsigned key=1;key<=3;key++) {
         source[0]=key;
         load_step(DOTR_VMU_LOAD_BEGIN,0,DOTR_VMU_LOAD_PICK_CARD);
+        check(picker.view.card_count==2 && picker.view.cards[1].port==1);
         load_step(DOTR_VMU_LOAD_SELECT_CARD,1,DOTR_VMU_LOAD_PICK_FILE);
         load_step(DOTR_VMU_LOAD_POLL,0,DOTR_VMU_LOAD_PICK_FILE);
         load_step(DOTR_VMU_LOAD_SELECT_FILE,key,DOTR_VMU_LOAD_CHECKING);

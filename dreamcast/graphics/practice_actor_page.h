@@ -16,7 +16,7 @@ typedef struct {
 
 typedef struct {
     uint16_t xax, physical;
-    dotr_model_extent_t range;
+    dotr_locator_t range;
     const dotr_field_blink_t *blink;
     const dotr_sheet_program_t *program;
 } dotr_actor_page_ref_t;

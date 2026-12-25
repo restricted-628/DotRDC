@@ -2,6 +2,9 @@
 
 #include "common.h"
 #include "model_wait.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+#include "dreamcast/practice_actor_game_bridge.h"
+#endif
 
 s32 func_00172510(s32);                     /* extern */
 s32 func_0027F630(void *, s32, s32, s32, s32); /* extern */
@@ -327,6 +330,12 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
             case 41:                                /* switch 3 */
                 return 0x80;
             case 49:
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+                /* Warm once before the explanation. Only step 0x38 books the units. */
+                dotr_practice_actor_hint(0, SzDuel_New2Xax(0x9C), 0x9C);
+                dotr_practice_actor_hint(1, SzDuel_New2Xax(0x15), 0x15);
+                return 0x800;
+#endif
             default:                                /* switch 3 */
                 return 0x800;
             }
@@ -380,7 +389,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x39:                                      /* switch 1 */
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -480,7 +489,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x43:                                      /* switch 1 */
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -522,7 +531,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x4A:                                      /* switch 1 */
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -566,7 +575,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x51:                                      /* switch 1 */
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -610,7 +619,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x58:                                      /* switch 1 */
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -654,7 +663,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         }
         goto block_296;
     case 0x5F:                                      /* switch 1 */
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(0x101) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x101) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -935,7 +944,7 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
         (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
         goto block_296;
     case 0x95:                                      /* switch 1 */
-        if ((tutorial_model_ready(0x101) != 0) && (tutorial_model_ready(0x102) != 0) && (tutorial_model_ready(0x103) != 0) && (tutorial_model_ready(1) != 0)) {
+        if ((tutorial_model_ready(0x101) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x102) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x103) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(1) != 0)) {
             if (((*(u16 *)((u8 *)(tutorial) + 0x1A4)))++ > 0x1e) {
                 (*(u16 *)((u8 *)(tutorial) + 0x1A4)) = 0U;
                 (*(u16 *)((u8 *)(tutorial) + 0x1A2)) = (u16) ((*(u16 *)((u8 *)(tutorial) + 0x1A2)) + 1);
@@ -1183,7 +1192,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         break;
     case 0xE:
         SzDuel_SetPlayerCur(0, 3, 4);
-        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(0x101) != 0) {
+        if (tutorial_model_ready(1) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -1277,7 +1286,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         }
         break;
     case 0x22:
-        if (tutorial_model_ready(0x101) != 0 && tutorial_model_ready(0x102) != 0 && tutorial_model_ready(0x103) != 0 && tutorial_model_ready(0x104) != 0 && tutorial_model_ready(0x105) != 0) {
+        if (tutorial_model_ready(0x101) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x102) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x103) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x104) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x105) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -1467,7 +1476,7 @@ s32 TaTuto_Lesson2(s32 event, void *tutorial) {
         }
         break;
     case 0x37:
-        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(2) != 0 && tutorial_model_ready(3) != 0 && tutorial_model_ready(4) != 0) {
+        if (tutorial_model_ready(1) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(2) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(3) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(4) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;

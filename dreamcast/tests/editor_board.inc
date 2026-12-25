@@ -5,7 +5,7 @@ static unsigned wait_preview, wait_hud, wait_close, reservations;
 static unsigned char preview_texture[3];
 
 int dotr_practice_assets_begin(dotr_practice_assets_t *a,uint32_t m,dotr_model_verify_t v) {
-    CHECK(a && m==medium() && v && !reservations);
+    CHECK(a && m==medium() && !v && !reservations);
     return 0;
 }
 int dotr_szmodel_prepare_editor_groups(void) { ++reservations; return 0; }

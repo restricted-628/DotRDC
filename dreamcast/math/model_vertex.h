@@ -127,6 +127,11 @@ static inline unsigned dotr_surface_code(const float p[3], const dotr_surface_pl
     return code;
 }
 
+/* Project the entire rigid skin's cooked box. Return -1 only on a shared
+ * outside plane, 1 strictly inside, zero for the exact strip clipper. */
+int dotr_model_surface_box(const dotr_model_joint_t *joint, const int16_t box[6],
+                           const dotr_surface_planes_t *planes);
+
 /* Admitted homogeneous surface with one common joint. The first sample
  * uses the register-local transform, the remaining samples share XMTRX.
  * Only a caller restoring XMTRX on every scene exit may opt out of local save.

@@ -20,6 +20,8 @@ set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-s
     src/sound/sd_stream.c dreamcast/platform/kos_bgm.c -lgcc -o "$out/music.elf"
 "$cc" "$@" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     dreamcast/tests/bgm_refill.c -lgcc -o "$out/refill.elf"
+"$cc" "$@" -DDOTR_BGM_LOOKAHEAD -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
+    dreamcast/tests/bgm_refill.c -lgcc -o "$out/lookahead.elf"
 simulate() {
     "${cc%gcc}gdb" -nx -q -batch "$out/$1.elf" -ex 'set endian little' -ex 'target sim' -ex load \
         -ex 'break *main' -ex "break *$2" -ex run -ex 'set $r15=0xf0000' -ex continue \
@@ -27,4 +29,5 @@ simulate() {
     grep -Fx "checks=$3 failures=0" "$out/$1.log"
 }
 simulate music route_result 370
-simulate refill refill_result 24
+simulate refill refill_result 35
+simulate lookahead refill_result 35

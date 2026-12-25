@@ -178,7 +178,7 @@ void pvr_poly_cxt_col(pvr_poly_cxt_t *base,pvr_list_t list) {
 }
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *slot,unsigned index,unsigned kind,
     unsigned xax,unsigned physical,uint32_t medium,dotr_model_verify_t hash) {
-    if(index==20 || index==21) {
+    if(index==20 || index==21 || index==25) {
         CHECK(slot && slot->board && kind==4 && medium==8 && hash==verify);
         return 0;
     }
@@ -189,8 +189,8 @@ const dotr_practice_palette_t *dotr_practice_actor_select_palette(
     const dotr_practice_actor_slot_t *left,const dotr_practice_actor_slot_t *right,
     const dotr_practice_palette_t *profiles,size_t count) {
     (void)left; (void)right; (void)profiles; (void)count;
-    CHECK(0);
-    return NULL;
+    CHECK(count > 0);
+    return profiles;
 }
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *slot,uint32_t medium,
     const pvr_poly_cxt_t *base,const dotr_practice_palette_t *palette) {
@@ -229,14 +229,14 @@ int dotr_szmodel_publish_practice_actor(int slot,unsigned xax,const dotr_model_n
     size_t nodes, const float pivot[3], const uint32_t frames[8]) {
     (void)root;
     CHECK(nodes==7 && pivot && pivot[0]==1 && pivot[1]==2 && pivot[2]==3);
-    if(slot==20 || slot==21) return 1;
+    if(slot==20 || slot==21 || slot==25) return 1;
     CHECK((slot==30 || slot==31) && xax==737 && frames[0]==12);
     if(slot==30) { CHECK(!published); published=1; }
     else { CHECK(!opponent); opponent=1; }
     return 1;
 }
 void dotr_szmodel_retire_practice_actor(int slot) {
-    if(slot==20 || slot==21) return;
+    if(slot==20 || slot==21 || slot==25) return;
     if(slot==30) { CHECK(published); published=0; }
     else { CHECK(slot==31 && opponent); opponent=0; }
 }
@@ -536,6 +536,40 @@ int main(void) {
     CHECK(!dotr_practice_actor_game_draw_slot(20) && dotr_practice_actor_game_draw_slot(21));
     pinned=NULL;
     CHECK(!dotr_practice_actor_game_service(8) && dotr_practice_actor_game_draw_slot(20));
+    CHECK(!dotr_practice_actor_game_close() && !busy);
+    /* Populate the board palette via the normal leader poll. Free those
+     * fixture owners so the three-entry allocator can test replacement. */
+    CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
+    CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
+    CHECK(!dotr_practice_actor_game_claim(31,5,737,671));
+    CHECK(!dotr_practice_actor_game_poll(8));
+    CHECK(!dotr_practice_actor_game_release(30) && !dotr_practice_actor_game_release(31));
+    const unsigned start = prepares;
+    dotr_practice_actor_hint(0,40,156);
+    dotr_practice_actor_hint(1,3,21);
+    dotr_practice_actor_warm();
+    CHECK(prepares==start+1 && !dotr_practice_actor_game_owns(20));
+    CHECK(!dotr_practice_actor_game_owns(25) && !dotr_practice_actor_game_draw_slot(20));
+    CHECK(!dotr_practice_actor_game_claim(20,4,40,156));
+    CHECK(!dotr_practice_actor_game_claim(25,4,3,21));
+    CHECK(dotr_practice_actor_game_loading(20) && dotr_practice_actor_game_loading(25));
+    CHECK(!dotr_practice_actor_game_service(8) && prepares==start+2);
+    CHECK(dotr_practice_actor_game_draw_slot(20) && dotr_practice_actor_game_draw_slot(25));
+    CHECK(!dotr_practice_actor_game_close() && !busy);
+    /* An intervening booking must not publish the wrong actor. Leave
+     * the other side unclaimed through close. */
+    CHECK(!dotr_practice_actor_game_begin(8,verify,&base));
+    CHECK(!dotr_practice_actor_game_claim(30,5,737,671));
+    CHECK(!dotr_practice_actor_game_claim(31,5,737,671));
+    CHECK(!dotr_practice_actor_game_poll(8));
+    CHECK(!dotr_practice_actor_game_release(30) && !dotr_practice_actor_game_release(31));
+    dotr_practice_actor_hint(0,40,156);
+    dotr_practice_actor_hint(1,3,21);
+    dotr_practice_actor_warm();
+    const unsigned warmed = prepares;
+    CHECK(!dotr_practice_actor_game_claim(20,4,3,21));
+    CHECK(!dotr_practice_actor_game_service(8) && prepares==warmed+1);
+    CHECK(dotr_practice_actor_game_draw_slot(20) && !dotr_practice_actor_game_owns(25));
     CHECK(!dotr_practice_actor_game_close() && !busy);
     rival_checks();
     crop_refusals();

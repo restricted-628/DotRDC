@@ -148,11 +148,11 @@ int dotr_file_cancel_exact(uint32_t id) {
     return 0;
 }
 static int verify(const void *data, size_t bytes, const uint8_t hash[32]) {
-    ovl_sha256_t sha;
+    dotr_ram_sha256_t sha;
     uint8_t actual[32];
-    ovl_sha256_init(&sha);
-    ovl_sha256_update(&sha, data, bytes);
-    ovl_sha256_final(&sha, actual);
+    dotr_ram_sha256_init(&sha);
+    dotr_ram_sha256_update(&sha, data, bytes);
+    dotr_ram_sha256_final(&sha, actual);
     return !memcmp(actual, hash, 32);
 }
 /* Intercept hardware header compilation. The real binder, depth
@@ -256,6 +256,7 @@ static void summon(dotr_duel_hand_draw_t deal, unsigned selected) {
 __attribute__((noinline,used)) void hand_result(void) { __asm__ volatile(""); }
 int main(void) {
     static uint32_t crc[DOTR_GALLERY_ROWS];
+    gallery.native_vq = 1;
     gallery.native_crc32 = crc;
     CHECK(!dotr_duel_hand_media_open(&owner, SLOTS, 1, &queue, verify));
     CHECK(!dotr_duel_hand_media_enable_campaign_backs(&owner));
@@ -276,8 +277,7 @@ int main(void) {
         CHECK(!memcmp(reference, bases + i*SLOT, SLOT));
         begin(face, skin, 2, 0);
         CHECK(poll(NULL)==-EAGAIN && !bank.count && owner.band==0);
-        CHECK(poll(NULL)==-EAGAIN && !bank.count && owner.band==1 && !owner.direct.request);
-        CHECK(!poll(NULL) && bank.count==1);
+        CHECK(!poll(NULL) && bank.count==1 && !owner.direct.request);
         unsigned slot = bank.cards[0].handle.slot;
         CHECK(!memcmp(video + slot*SLOT, reference, SLOT));
         CHECK(!dotr_duel_hand_media_release(&owner,&bank));
@@ -295,12 +295,12 @@ int main(void) {
     CHECK(!dotr_duel_hand_media_release(&owner,&bank));
     begin(DOTR_CARD_BACK,9,3,0);
     corrupt=1;
-    CHECK(poll(NULL)==-EAGAIN && poll(NULL)==-EAGAIN);
+    CHECK(poll(NULL)==-EAGAIN);
     CHECK(poll(NULL)==-EBADMSG && !bank.count && drawn==16);
     CHECK(!dotr_duel_hand_media_discard(&owner) && !owner.reserved);
     corrupt=0;
     begin(DOTR_CARD_BACK,9,3,0);
-    CHECK(poll(NULL)==-EAGAIN && poll(NULL)==-EAGAIN && !poll(NULL));
+    CHECK(poll(NULL)==-EAGAIN && !poll(NULL));
     CHECK(!dotr_duel_hand_media_release(&owner,&bank) && reads==7);
     begin(DOTR_CARD_BACK,9,3,128);
     int rc=-EAGAIN;

@@ -1,6 +1,14 @@
 /* The duel screen, part 6 of 12: the custom duel's last menus, the map editor, drawing all cards, card requests, card control, unit drawing, and SzDuel_Act, the duel's state machine (one frame of a duel). Starts where it does for the compiler (see README, How the files are split). */
 
 #include "common.h"
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+#include "dreamcast/game_clock.h"
+#define HAND_SAMPLE(first) hand_ticks = dotr_hand_ticks(&hand_clock, dotr_game_refresh_count(), (first))
+#define HAND_STEP(n) ((n) * hand_ticks)
+#else
+#define HAND_SAMPLE(first) ((void)0)
+#define HAND_STEP(n) n
+#endif
 #ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/duel_card_draw.h"
@@ -3200,6 +3208,10 @@ s32 SzDuel_Act(void) {
     mLR2 = trig & 0xC;
     mR2 = trig & 4;
     for (;;) {
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+        static dotr_hand_clock_t hand_clock;
+        int hand_ticks;
+#endif
         switch (DUEL[0xD57]) {
         case 0x13:
             func_00217710(0, 0x1D);
@@ -4429,6 +4441,7 @@ s32 SzDuel_Act(void) {
             func_001D7D10(DUEL[0xD54], 1);
             DUEL[0xD57] = 0x40;
         case 0x40:
+            HAND_SAMPLE(DUEL[0xD45] == (F67->b3 ? 0x80 : 0));
             func_001D8880(DUEL[0xD54], 1);
             if (DUEL_DUO(0x6CC) != NULL) {
                 func_001DD890(DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z, DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z);
@@ -4436,11 +4449,11 @@ s32 SzDuel_Act(void) {
                 func_001DDAC0(DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z, me[0x33D], me[0x33E]);
             }
             if (F67->b3) {
-                DUEL[0xD45] = MAX_001CEE60(DUEL[0xD45] - 0x10, 0);
-                DUEL[0xD48] = MAX_001CEE60(DUEL[0xD48] - 0x10, 0);
+                DUEL[0xD45] = MAX_001CEE60(DUEL[0xD45] - HAND_STEP(0x10), 0);
+                DUEL[0xD48] = MAX_001CEE60(DUEL[0xD48] - HAND_STEP(0x10), 0);
             } else {
-                DUEL[0xD45] = MIN_001CEE60(DUEL[0xD45] + 0x10, 0x80);
-                DUEL[0xD48] = MIN_001CEE60(DUEL[0xD48] + 0x10, 0x80);
+                DUEL[0xD45] = MIN_001CEE60(DUEL[0xD45] + HAND_STEP(0x10), 0x80);
+                DUEL[0xD48] = MIN_001CEE60(DUEL[0xD48] + HAND_STEP(0x10), 0x80);
             }
             for (i = 0; i < 5; i++) {
                 if ((sl = slot_001CEE60(i + 1)) != NULL && *(u8 **)sl != NULL) {
@@ -4480,9 +4493,10 @@ s32 SzDuel_Act(void) {
             DUEL[0xD57] = 0x42;
             func_00217710(0, 7);
         case 0x42:
+            HAND_SAMPLE(DUEL[0xD46] == 0);
             sl = slot_001CEE60(DUEL[0xD49] + 1);
             func_001D8880(DUEL[0xD54], 1);
-            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + 6, 0x1E);
+            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + HAND_STEP(6), 0x1E);
             if (sl != NULL && *(u8 **)sl != NULL) {
                 *(s16 *)(sl + 0x9A) = (DUEL[0xD46] << 7) / 30;
                 func_001CDEB0(sl);
@@ -4565,12 +4579,13 @@ s32 SzDuel_Act(void) {
             func_001D82C0(DUEL[0xD54]);
             DUEL[0xD57] = 0x45;
         case 0x45:
+            HAND_SAMPLE(DUEL[0xD47] == (F67->b4 ? 30 : 0));
             if (F67->b4) {
-                DUEL[0xD47] = MAX_001CEE60(DUEL[0xD47] - 2, 0);
-                DUEL[0xD45] = MIN_001CEE60(DUEL[0xD45] + 0x10, 0x80);
+                DUEL[0xD47] = MAX_001CEE60(DUEL[0xD47] - HAND_STEP(2), 0);
+                DUEL[0xD45] = MIN_001CEE60(DUEL[0xD45] + HAND_STEP(0x10), 0x80);
             } else {
-                DUEL[0xD47] = MIN_001CEE60(DUEL[0xD47] + 2, 0x1E);
-                DUEL[0xD45] = MAX_001CEE60(DUEL[0xD45] - 0x10, 0);
+                DUEL[0xD47] = MIN_001CEE60(DUEL[0xD47] + HAND_STEP(2), 0x1E);
+                DUEL[0xD45] = MAX_001CEE60(DUEL[0xD45] - HAND_STEP(0x10), 0);
             }
             if (DUEL_DUO(0x6CC) != NULL && DUEL_DUO(0x6CC)->flags57.b4 && DUEL_DUO(0x6CC)->id < 0x2AB) {
                 func_001F2800(DUEL_DUO(0x6CC)->model, DUEL[0xD45]);
@@ -4698,8 +4713,9 @@ s32 SzDuel_Act(void) {
             DUEL[0xD46] = 0;
             DUEL[0xD57] = 0x48;
         case 0x48:
+            HAND_SAMPLE(DUEL[0xD46] == 0);
             sl = slot_001CEE60(duel[DUEL[0xD4C] + 0xD2C]);
-            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + 3, 0x1E);
+            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + HAND_STEP(3), 0x1E);
             if (sl != NULL && *(u8 **)sl != NULL) {
                 *(s16 *)(sl + 0x9A) = (DUEL[0xD46] << 7) / 30;
                 func_001CDEB0(sl);
@@ -4732,9 +4748,10 @@ s32 SzDuel_Act(void) {
             DUEL[0xD57] = 0x49;
             return 0;
         case 0x49:
+            HAND_SAMPLE(DUEL[0xD46] == 0);
             nx_2969 = duel[DUEL[0xD4B] + 0xD2C];
             sl = slot_001CEE60(nx_2969);
-            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + 3, 0x1E);
+            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + HAND_STEP(3), 0x1E);
             if (sl != NULL && *(u8 **)sl != NULL) {
                 *(s16 *)(sl + 0x9A) = (DUEL[0xD46] << 7) / 30;
                 func_001CDEB0(sl);
@@ -4764,8 +4781,9 @@ s32 SzDuel_Act(void) {
             DUEL[0xD46] = 0;
             DUEL[0xD57] = 0x4B;
         case 0x4B:
+            HAND_SAMPLE(DUEL[0xD46] == 0);
             sl = slot_001CEE60(duel[DUEL[0xD4B] + 0xD2C]);
-            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + 3, 0x1E);
+            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + HAND_STEP(3), 0x1E);
             if (sl != NULL && *(u8 **)sl != NULL) {
                 *(s16 *)(sl + 0x9A) = (DUEL[0xD46] << 7) / 30;
                 func_001CDEB0(sl);
@@ -4820,9 +4838,10 @@ s32 SzDuel_Act(void) {
             DUEL[0xD46] = 0;
             DUEL[0xD57] = 0x4D;
         case 0x4D:
+            HAND_SAMPLE(DUEL[0xD46] == 0);
             sl = slot_001CEE60(duel[DUEL[0xD4B] + 0xD2C]);
-            DUEL[0xD48] = MAX_001CEE60(DUEL[0xD48] - 0x10, 0);
-            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + 1, 0x1E);
+            DUEL[0xD48] = MAX_001CEE60(DUEL[0xD48] - HAND_STEP(0x10), 0);
+            DUEL[0xD46] = MIN_001CEE60(DUEL[0xD46] + HAND_STEP(1), 0x1E);
             if (sl != NULL && *(u8 **)sl != NULL) {
                 *(s16 *)(sl + 0x9A) = (DUEL[0xD46] << 7) / 30;
                 func_001CDEB0(sl);

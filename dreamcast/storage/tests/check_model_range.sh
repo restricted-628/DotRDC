@@ -20,12 +20,12 @@ python3 -B dreamcast/storage/tools/admit_model_ranges.py "$sample/ranges.json" \
     "$sample/MODEL.BIN" "$out/model_ranges_fixture.h"
 inc=(-Iinclude -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -D_arch_dreamcast -D_arch_sub_pristine
     -I"$SDK/kernel/arch/dreamcast/include" -I"$SDK/include" -I"$SDK/addons/include"
-    -I"$ovl" -I"$out" -DDOTR_MODEL_RANGE_TEST)
+    -DDOTR_TEST_ASSET_HASHES -Idreamcast/tests/asset_checks -I"$ovl" -I"$out" -DDOTR_MODEL_RANGE_TEST)
 wasm=(-target wasm32-freestanding -std=gnu17 -O1 -ffreestanding
     -fno-strict-aliasing -ffunction-sections -fdata-sections -Wno-pointer-integer-compare
     -D__IEEE_LITTLE_ENDIAN -isystem "$newlib")
 units=(src/system/szfile.c dreamcast/platform/kos_disc.c dreamcast/storage/model_range.c
-    "$ovl/sha256.c")
+    "dreamcast/tests/asset_checks/sha256.c")
 objects=()
 for file in "${units[@]}" "$case_dir/gallery_queue_test.c" \
     "$case_dir/gallery_queue_transport_test.c" "$case_dir/model_range_test.c"; do

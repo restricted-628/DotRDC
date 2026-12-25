@@ -83,7 +83,7 @@ subprocess.run([*flags, "-Wall", "-Wextra", "-Werror", "-Idreamcast/graphics", "
                 "dreamcast/graphics/campaign_choice_media.c", "dreamcast/graphics/campaign_dialogue_media.c",
                 "dreamcast/graphics/campaign_opening_effects.c", "dreamcast/graphics/campaign_sparks.c",
                 "dreamcast/graphics/campaign_ribbon.c",
-                "dreamcast/graphics/campaign_window_draw.c", out / "tkcamp.o", overlay/"sha256.c",
+                "dreamcast/graphics/campaign_window_draw.c", out / "tkcamp.o", "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c",
                 pvr/"pvr_texture_layout.c", pvr/"pvr_texture.c", data, "-nostdlib",
                 "-Wl,-e,_main,-Ttext,0x1000,--gc-sections,--wrap=aligned_alloc,--wrap=free",
                 "-Wl,--wrap=pvr_txr_surface_upload_part", "-lc", "-lgcc", "-o", guest], check=True)

@@ -81,6 +81,16 @@ static int vms_codec(lz4_block_direction_t direction,lz4_block_job_t *job) {
     return rc>0 ? (int)bytes : 0;
 }
 
+/* Large decoded records need not stay resident through gameplay. All
+ * jobs below are collected synchronously before resizing or discarding. */
+static void *vms_buffer;
+static size_t vms_capacity;
+static void release_vms_buffer(void) {
+    free(vms_buffer);
+    vms_buffer=NULL;
+    vms_capacity=0;
+}
+
 struct vms_output {
     uint8_t *record;
     const uint8_t *expected;
@@ -195,9 +205,16 @@ static int decode_vms_payload(const uint8_t *payload,size_t length,
         for(unsigned i=0;i<4;i++) decoded_length|=(uint32_t)payload[4+i]<<(8*i);
         if(decoded_length<5 || decoded_length>DOTR_SAVE_MAX) return 0;
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        if(decoded_length>DOTR_BLOCK_SCRATCH && decoded_length>vms_capacity) {
+            release_vms_buffer();
+            vms_buffer=malloc(decoded_length);
+            if(!vms_buffer) return 0;
+            vms_capacity=decoded_length;
+        }
         struct vms_output output={scratch,expected};
         lz4_block_job_t job={.source=payload+VMS_LZ4_HEADER,
             .source_bytes=length-VMS_LZ4_HEADER,.destination_bytes=decoded_length,
+            .destination=decoded_length>DOTR_BLOCK_SCRATCH ? vms_buffer : NULL,
             .consume=consume_vms,.data=&output};
         return vms_codec(LZ4_BLOCK_DECODE,&job)>0;
 #else
@@ -232,7 +249,11 @@ static int read_named_record(maple_device_t *d,const char *name,uint8_t *scratch
     return ok;
 }
 static int read_record(maple_device_t *d,uint8_t *scratch,const uint8_t *expected) {
-    return read_named_record(d,save_name,scratch,expected);
+    int ok=read_named_record(d,save_name,scratch,expected);
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    release_vms_buffer();
+#endif
+    return ok;
 }
 int dotr_vms_load(int port,uint8_t *scratch) { return read_record(save_device(port),scratch,NULL); }
 int dotr_vms_writing(void) { return save_req!=NULL; }
@@ -350,6 +371,9 @@ static void picker_publish(void) {
 }
 
 static void picker_discard(void) {
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    release_vms_buffer();
+#endif
     free(picker.package);
     picker.package=NULL;
 }
@@ -361,7 +385,10 @@ static void picker_cards(enum dotr_vmu_picker_mode mode) {
     picker.view=(struct dotr_vmu_picker_view){
         .mode=mode,.selected_card=DOTR_VMU_PICKER_NO_CARD
     };
-    for(unsigned port=0;port<MAPLE_PORT_COUNT;port++) {
+    /* Campaign Save targets the first VMU on player one's controller.
+     * Continue still lets the player recover files from any port. */
+    const unsigned ports=mode==DOTR_VMU_PICKER_SAVE ? 1 : MAPLE_PORT_COUNT;
+    for(unsigned port=0;port<ports;port++) {
         for(unsigned unit=1;unit<MAPLE_UNIT_COUNT;unit++) {
             uint32_t generation;
             if(picker_device(port,unit,&generation)) {
@@ -370,15 +397,11 @@ static void picker_cards(enum dotr_vmu_picker_mode mode) {
                 picker.view.cards[i]=(struct dotr_vmu_picker_card){
                     .key=i+1,.port=port,.unit=unit,.status=DOTR_VMU_CARD_CHECKING
                 };
+                if(mode==DOTR_VMU_PICKER_SAVE) break;
             }
         }
     }
     picker_publish();
-}
-
-static void picker_save_cards(void) {
-    picker_cards(DOTR_VMU_PICKER_SAVE);
-    picker.stage=picker.view.card_count ? DOTR_VMU_SAVE_PICK_CARD : DOTR_VMU_SAVE_NO_VMU;
 }
 
 static void picker_load_cards(void) {
@@ -446,9 +469,14 @@ static int picker_select_card(unsigned index) {
     return 1;
 }
 
-static void picker_choose_card(unsigned index) {
-    if(picker_select_card(index)) picker.stage=DOTR_VMU_SAVE_PICK_FILE;
-    else picker_save_cards();
+static void picker_save_files(void) {
+    picker.stage=picker.view.card_count && picker_select_card(0)
+        ? DOTR_VMU_SAVE_PICK_FILE : DOTR_VMU_SAVE_NO_VMU;
+}
+
+static void picker_save_begin(void) {
+    picker_cards(DOTR_VMU_PICKER_SAVE);
+    picker_save_files();
 }
 
 /* A single bounded metadata scan on the menu storage step. Full packages
@@ -590,24 +618,20 @@ void dotr_vmu_save_step(const struct dotr_vmu_save_input *input,
             break;
         }
         picker_watch();
-        picker_save_cards();
+        picker_save_begin();
         break;
     case DOTR_VMU_SAVE_NO_VMU:
-        if(action==DOTR_VMU_SAVE_ACKNOWLEDGE) {
+        if(action==DOTR_VMU_SAVE_ACKNOWLEDGE || action==DOTR_VMU_SAVE_BACK) {
             picker.stage=DOTR_VMU_SAVE_CLOSED;
             break;
         }
         /* A newly attached VMU can appear while the notice is visible. */
-        __attribute__((fallthrough));
-    case DOTR_VMU_SAVE_PICK_CARD:
-        if(action==DOTR_VMU_SAVE_BACK) picker.stage=DOTR_VMU_SAVE_CLOSED;
-        else if(picker.bus_generation!=picker_bus_generation) picker_save_cards();
-        else if(action==DOTR_VMU_SAVE_SELECT_CARD && current &&
-                input->key<=picker.view.card_count)
-            picker_choose_card(input->key-1);
+        if(picker.bus_generation!=picker_bus_generation) picker_save_begin();
         break;
     case DOTR_VMU_SAVE_PICK_FILE:
-        if(action==DOTR_VMU_SAVE_BACK || !picker_target()) picker_save_cards();
+        if(action==DOTR_VMU_SAVE_BACK) picker.stage=DOTR_VMU_SAVE_CLOSED;
+        /* Never silently move an open file list to another attachment. */
+        else if(!picker_target()) picker.stage=DOTR_VMU_SAVE_FAILED;
         else if(picker.scan_pending) picker_scan_files();
         else if(action==DOTR_VMU_SAVE_SELECT_FILE && current) {
             const struct dotr_vmu_picker_row *row=picker_find_row(input->key);
@@ -619,13 +643,13 @@ void dotr_vmu_save_step(const struct dotr_vmu_save_input *input,
         }
         break;
     case DOTR_VMU_SAVE_CHECKING:
-        if(action==DOTR_VMU_SAVE_BACK) picker_choose_card(picker.view.selected_card);
+        if(action==DOTR_VMU_SAVE_BACK) picker_save_files();
         else picker_check(record,old,capture,verify);
         break;
     case DOTR_VMU_SAVE_OVERWRITE:
         if(action==DOTR_VMU_SAVE_BACK) {
             picker_discard();
-            picker_choose_card(picker.view.selected_card);
+            picker_save_files();
         } else if(action==DOTR_VMU_SAVE_OVERWRITE_YES) {
             picker.stage=DOTR_VMU_SAVE_SAVING;
         }
@@ -642,7 +666,7 @@ void dotr_vmu_save_step(const struct dotr_vmu_save_input *input,
         } else if(action==DOTR_VMU_SAVE_PRESENTED) picker_submit(old);
         else if(action==DOTR_VMU_SAVE_BACK) {
             picker_discard();
-            picker_choose_card(picker.view.selected_card);
+            picker_save_files();
         }
         break;
     case DOTR_VMU_SAVE_NO_SPACE:
@@ -668,9 +692,13 @@ static int picker_read_load(uint8_t *record,int (*verify)(uint8_t *),
                             int (*restore)(const uint8_t *)) {
     maple_device_t *d=picker_target();
     const char *name=picker_names[picker.slot];
-    return picker_load_file_is_current(d,name) &&
+    int ok=picker_load_file_is_current(d,name) &&
            read_named_record(d,name,record,NULL) && verify(record) &&
            picker_load_file_is_current(d,name) && restore(record);
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    release_vms_buffer();
+#endif
+    return ok;
 }
 
 void dotr_vmu_load_step(const struct dotr_vmu_load_input *input,

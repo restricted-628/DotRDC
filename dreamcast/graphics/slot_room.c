@@ -80,6 +80,9 @@ const dotr_slot_materials_t *dotr_slot_materials(const dotr_slot_room_t *r) {
 }
 
 static int pin(dotr_slot_room_t *r,unsigned row,const uint32_t *checksums,dotr_slot_face_t **out) {
+#ifndef DOTR_TEST_ASSET_HASHES
+    (void)checksums;
+#endif
     if(row>=DOTR_PICTURE_COUNT) return -ERANGE;
     dotr_slot_face_t *face=r->writing;
     if(face) {
@@ -88,7 +91,9 @@ static int pin(dotr_slot_room_t *r,unsigned row,const uint32_t *checksums,dotr_s
         if(rc==-EAGAIN) return rc;
         r->writing=NULL;
         if(rc) return rc;
+#ifdef DOTR_TEST_ASSET_HASHES
         if(dotr_gallery_vram_crc32(face->surface.vram)!=checksums[row]) return -EBADMSG;
+#endif
         face->row=row;
         material(&face->header,&face->surface,false,false);
     } else {
@@ -119,7 +124,10 @@ static int pin(dotr_slot_room_t *r,unsigned row,const uint32_t *checksums,dotr_s
 }
 
 int dotr_slot_prepare(dotr_slot_room_t *r,dotr_slot_bank_t *b,const uint32_t *checksums) {
-    if(!dotr_slot_materials(r) || !checksums || !b) return -EINVAL;
+#ifdef DOTR_TEST_ASSET_HASHES
+    if(!checksums) return -EINVAL;
+#endif
+    if(!dotr_slot_materials(r) || !b) return -EINVAL;
     if(!b->captured) {
         int rc=dotr_slot_capture(&b->frame);
         if(rc) return rc;

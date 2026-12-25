@@ -5,6 +5,7 @@
 #include "ui_refs.h"
 
 int dotr_campaign_visual_ticks = 1;
+unsigned dotr_stone_half;
 
 extern void *campaignTextures[];
 static volatile unsigned cases, failures, first_line;

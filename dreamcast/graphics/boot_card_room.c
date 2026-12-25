@@ -1,4 +1,5 @@
 #include "boot_card_room.h"
+#include "battle_feedback.h"
 #include "native_pvr.h"
 #include "card_assets.generated.h"
 #include "vmu_picker_draw.h"
@@ -40,6 +41,9 @@ typedef struct {
     bool picker_cached;
 #ifdef DOTR_DC_VMU_FILE_PICKER
     dotr_vmu_picker_draw_t picker;
+    dotr_battle_feedback_t map;
+    _Alignas(32) dotr_screen_fade_t backdrop;
+    bool map_prepared;
 #endif
 #if defined(DOTR_COMPARE_STAGED_CARD_ATLAS) && DOTR_COMPARE_STAGED_CARD_ATLAS
     _Alignas(32) uint8_t atlas_bytes[DOTR_CARD_FRAME_BYTES];
@@ -212,6 +216,36 @@ static int prepare(const dotr_vmu_layer_t *layer) {
     return medium() == room->medium ? 0 : -ESTALE;
 }
 
+#ifdef DOTR_DC_VMU_FILE_PICKER
+static int prepare_map(void) {
+    if(room->map_prepared) return 0;
+    pvr_txr_surface_t *image = &room->map.image;
+    if(!image->vram && pvr_txr_surface_alloc(image, 640, 512, PVR_TXR_SURFACE_RGB565,
+                             PVR_TXR_SURFACE_STRIDE, false) < 0) {
+        /* A fragmented texture heap must not prevent saving. Never retry
+         * from a later frame that already contains the dialog. */
+        if(errno != ENOMEM) return errno ? -errno : -EIO;
+        room->map_prepared = true;
+        return 0;
+    }
+    int status = dotr_save_map_capture(&room->map);
+    if(status < 0) return status;
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(image),
+                     1024, 512, image->vram, PVR_FILTER_NEAREST);
+    c.gen.culling = PVR_CULLING_NONE;
+    c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    c.depth.write = PVR_DEPTHWRITE_DISABLE;
+    c.txr.alpha = PVR_TXRALPHA_DISABLE;
+    c.txr.env = PVR_TXRENV_MODULATE;
+    c.blend.src = PVR_BLEND_ONE;
+    c.blend.dst = PVR_BLEND_ZERO;
+    dotr_prepare_screen_fade(&room->backdrop, &c);
+    room->map_prepared = true;
+    return 0;
+}
+#endif
+
 int dotr_boot_card_present(const dotr_boot_layer_t *layer, pvr_render_ticket_t *ticket) {
     if(!layer || !ticket || layer->layer.popups.count > 4 || layer->fade_count > 2 ||
        (!layer->layer.popups.count && !layer->layer.pick)) return -EINVAL;
@@ -223,14 +257,22 @@ int dotr_boot_card_present(const dotr_boot_layer_t *layer, pvr_render_ticket_t *
     while(status == -ESTALE && room && medium() != room->medium)
         status = prepare(ui);
     if(status < 0) return status;
-    /* One ordered UI scene. The black PVR background plane supplies the
-     * source clear without a full-screen opaque polygon at foreground depth. */
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    if(ui->campaign_save) {
+        status = prepare_map();
+        if(status < 0) return status;
+        if(room->map.image.vram) pvr_txr_set_stride(640);
+    }
+#endif
     dotr_pvr_prepare_ordered();
     status = dotr_card_text_begin(&room->scene);
     if(status < 0) return status;
     room->issuing = true;
     if(pvr_list_begin(PVR_LIST_TR_POLY) < 0) return -EIO;
 #ifdef DOTR_DC_VMU_FILE_PICKER
+    if(ui->campaign_save && room->map.image.vram &&
+       dotr_submit_screen_quad(&room->backdrop, 0xff808080u) < 0)
+        return -EIO;
     if(ui->pick) {
         status = dotr_vmu_picker_submit(&room->picker);
         if(status < 0) return status;
@@ -264,6 +306,10 @@ int dotr_boot_card_close(void) {
     if(!room) return 0;
     int retired = dotr_boot_card_retire();
     if(retired < 0) return retired;
+#ifdef DOTR_DC_VMU_FILE_PICKER
+    int status_map = dotr_battle_feedback_retire(&room->map);
+    if(status_map < 0) return status_map;
+#endif
     if(room->scene_open) {
         int status = dotr_card_text_cancel(&room->scene);
         if(status < 0) return status;

@@ -13,7 +13,6 @@
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_effect_draw.h"
 #include "dreamcast/campaign_opening_after.h"
-#include "model_digest.h"
 
 #include <dc/cdrom.h>
 #include <errno.h>
@@ -124,15 +123,15 @@ static int prepare_ui(void *context, uint32_t medium) {
     for(;;) {
         switch(owner->preparation) {
         case 0: status = dotr_duel_window_media_begin(&owner->windows, medium, FIRST_WINDOW_BANK); break;
-        case 1: status = dotr_duel_window_media_poll(&owner->windows, medium, dotr_model_sha256); break;
+        case 1: status = dotr_duel_window_media_poll(&owner->windows, medium, NULL); break;
         case 2: status = dotr_campaign_name_media_begin(&owner->name, medium, NAME_BANK,
                                                        RIBBON_BANK, owner->staging); break;
-        case 3: status = dotr_campaign_name_media_poll(&owner->name, medium, dotr_model_sha256); break;
+        case 3: status = dotr_campaign_name_media_poll(&owner->name, medium, NULL); break;
         case 4: status = dotr_campaign_choice_media_begin(&owner->choice, 0x2742, medium,
                     DIALOGUE_BANK, START_BANK); break;
         case 5: status = dotr_campaign_choice_media_poll(&owner->choice, medium); break;
         case 6: status = dotr_campaign_dialogue_begin(&owner->dialogue, medium, &owner->choice.font,
-                    owner->staging, sizeof(owner->staging), dotr_model_sha256); break;
+                    owner->staging, sizeof(owner->staging), NULL); break;
         case 7: status = owner->narration_requested ?
                     dotr_campaign_narration_poll(&owner->narration, medium) : 0;
                 break;
@@ -484,12 +483,13 @@ static int prepare(int mode) {
         status = dotr_campaign_starter_offer(&offer);
         if(status == 0)
             status = dotr_campaign_starter_media_prepare(&world.starter, &offer, current_medium(&world),
-                                                         DIALOGUE_BANK, dotr_model_sha256);
+                                                         DIALOGUE_BANK, NULL);
         else if(status == -ENOTSUP)
             status = 0;
         if(status < 0)
             return status == -EAGAIN ? status : (world.failure = status);
 #endif
+        dotr_trace_world_phase("opening-scene", dotr_campaign_stone_revealing());
         status = first_capture(frame);
         if(status < 0) {
             if(frame->held) release(frame);
@@ -609,7 +609,7 @@ static int install(bool returning) {
         .entry = &world.stone, .medium = current_medium, .context = &world,
         .scratch = world.staging, .capacity = sizeof(world.staging),
         .palette = STONE_BANK, .spark_palette = STONE_BANK, .ribbon_palette = RIBBON_BANK,
-        .verify = dotr_model_sha256, .prepare_ui = prepare_ui,
+        .verify = NULL, .prepare_ui = prepare_ui,
     };
     if(!world.listener_live) {
         const int status = dotr_campaign_opening_mode_install(&opening);

@@ -17,8 +17,6 @@ static int reflected_camera(dotr_battle_sea_t *sea) {
      * the angular frustum and scale only the pixel-space projection. */
     _Alignas(16) float matrix[16], inverse[16] = {[1]=__builtin_nanf("")};
     dotr_camera_pair(matrix, inverse, m->eye, m->direction, m->roll);
-    for(unsigned i=0; i<16; ++i)
-        if(!__builtin_isfinite(matrix[i])) return -ERANGE;
     memcpy(v->world_to_view, matrix, sizeof matrix);
     memcpy(camera->world_to_view, matrix, sizeof matrix);
     if(!(v->width > 0 && v->height > 0)) return -EINVAL;
@@ -35,8 +33,6 @@ static int reflected_camera(dotr_battle_sea_t *sea) {
     row[1] = inverse[5]/p[1][1];
     row[2] = inverse[13];
     row[3] = inverse[9] - p[2][0]*row[0] - p[2][1]*row[1];
-    for(unsigned i=0; i<4; ++i)
-        if(!__builtin_isfinite(row[i])) return -ERANGE;
     return 0;
 }
 

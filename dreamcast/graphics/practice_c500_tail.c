@@ -27,7 +27,7 @@ void dotr_practice_c500_tail_face(const dotr_c500_tail_face_t *face) {
     }
     for(unsigned i = 0; i < face->vertices; ++i) {
         const float w = face->corners[i].raw_w;
-        if(!(w >= FLT_MIN) || !isfinite(w) || face->gain[i] > 128) {
+        if(!(w >= FLT_MIN) || face->gain[i] > 128) {
             out->error = -EBADMSG;
             return;
         }

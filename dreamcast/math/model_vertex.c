@@ -135,12 +135,40 @@ void dotr_model_rigid_span(const dotr_model_nonpoint_t *method,
                            dotr_model_vertex_t *vertices, bool *accepted)
 {
     for(size_t i = 0; i < count; ++i) {
+#if SHZ_BACKEND == SHZ_SH4
+        /* Stream the packed rigid rows two vertices ahead, as in the
+         * first port. Never form a pointer past the last row. */
+        if(i + 2 < count)
+            __builtin_prefetch(rows + i + 2, 0, 0);
+#endif
         const dotr_model_influence_t *input = &rows[i].influence;
         const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
         const shz_vec4_t position = skin_position(joint->position, point, i != 0 || method->joint_in_xmtrx);
         const shz_vec3_t light = direct_rgb(joint->normal_rgb, input->normal);
         accepted[i] = finish_vertex(method, position, light, &materials[rows[i].material], vertices + i, false);
     }
+}
+
+int dotr_model_surface_box(const dotr_model_joint_t *joint, const int16_t box[6],
+                           const dotr_surface_planes_t *p) {
+    unsigned common = 63;
+    bool inside = true;
+    for(unsigned i = 0; i < 8; ++i) {
+        shz_vec4_t corner = shz_vec4_init(box[i&1 ? 3 : 0], box[i&2 ? 4 : 1],
+                                          box[i&4 ? 5 : 2], 1.0f);
+        shz_vec4_t q = skin_position(joint->position, corner, false);
+        /* Six affine half spaces before perspective division. Leave a
+         * one-pixel / one-depth-unit margin for FIPR vs FTRV rounding. */
+        float margin = shz_fmaxf(1.0f, shz_fabsf(q.w));
+        float dx = q.w * p->right - q.x, dy = q.w * p->bottom - q.y;
+        common &= (q.x < -margin) | ((dx < -margin)<<1) |
+                  ((q.y < -margin)<<2) | ((dy < -margin)<<3) |
+                  ((q.w < p->near_w-1)<<4) | ((q.w > p->far_w+1)<<5);
+        inside &= q.x > margin && dx > margin && q.y > margin && dy > margin &&
+                  q.w > p->near_w+1 && q.w < p->far_w-1;
+        if(!common && !inside) return 0;
+    }
+    return common ? -1 : inside;
 }
 
 bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
@@ -151,8 +179,7 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
                               const dotr_surface_planes_t *planes, unsigned char *codes,
                               dotr_surface_summary_t *summary, const uint8_t *shade_back)
 {
-    unsigned any = 0, common = 63;
-    bool finite = true;
+    unsigned any = 0, common = codes ? 63 : 0;
 #if SHZ_BACKEND == SHZ_SH4
     shz_mat4x4_t saved;
     if(count > 1) {
@@ -181,24 +208,20 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
         } else
             shade_vertex(vertices + i, direct_rgb(joint->normal_rgb, input->normal),
                          &materials[rows[i].material]);
-        if(planes) {
+        if(planes) vertices[i].q = 0; /* Strip pass computes reciprocal W on first use. */
+        if(planes && codes) {
             const float *p = vertices[i].screen;
-            if(!shz_isfinitef(p[0]) || !shz_isfinitef(p[1]) || !shz_isfinitef(p[2])) {
-                finite = false;
-                break;
-            }
             unsigned code = dotr_surface_code(p, planes, true);
             codes[i] = code;
             any |= code;
             common &= code;
-            vertices[i].q = 0;
         }
     }
-    if(planes && finite)
+    if(planes)
         *summary = (dotr_surface_summary_t){any, common, true};
 #if SHZ_BACKEND == SHZ_SH4
     if(count > 1 && !scene_saves_xmtrx)
         shz_xmtrx_load_4x4(&saved);
 #endif
-    return finite;
+    return true;
 }

@@ -44,7 +44,7 @@ int dotr_seal_bind(dotr_seal_materials_t *m,const dotr_duel_panel_frame_t *view)
 int dotr_seal_begin(dotr_seal_capture_t *s,dotr_field_packet_buffer_t *span,const dotr_seal_materials_t *m,
                     unsigned card,float x,float y) {
     if(!s || !span || !m || !span->packets || (((uintptr_t)span->packets|span->bytes)&31) ||
-       span->bytes>span->capacity || (card!=518 && card!=533) || !isfinite(x) || !isfinite(y)) return -EINVAL;
+       span->bytes>span->capacity || (card!=518 && card!=533)) return -EINVAL;
     if(active) return -EBUSY;
     s->materials=m; s->span=span; s->start=span->bytes; s->x=x; s->y=y; s->card=card;
     s->count=0; s->error=0; active=s;

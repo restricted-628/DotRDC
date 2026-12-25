@@ -669,7 +669,8 @@ static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
     check(!dotr_deck_content_append(&icons,&text,card,2,8,112,f.depth,rows,sizeof(rows),&bytes));
     const pvr_vertex_t *v=(const pvr_vertex_t *)(rows+32);
     /* Two spaces, then centered five-pixel '1'. */
-    check(v->x==36 && v->y==135 && v->u==208.5f/256);
+    check(v->x==36 && v->y==135 && v->u==208.f/256 && v->v==164.f/256 &&
+          v[3].u==213.f/256 && v[3].v==176.f/256);
     check(rows[160]==7);
     v=(const pvr_vertex_t *)(rows+192);
     check(v[0].x==48 && v[0].y==131 && v[0].u==192.5f/256);
@@ -679,7 +680,8 @@ static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
     bytes=0;
     check(!dotr_deck_content_append(&icons,&text,&f.columns[0].cards[2],2,8,112,
                                     f.depth,rows,sizeof(rows),&bytes));
-    check(((const pvr_vertex_t *)(rows+32))->x==34.5f);
+    v=(const pvr_vertex_t *)(rows+32);
+    check(v->x==34 && v->u==213.f/256 && v[3].u==221.f/256);
     card->fresh=true;
     card->leader=true;
     card->color=6;
@@ -688,7 +690,7 @@ static void check_variants(const dotr_deck_frame_t *frame, void (*check)(int)) {
     v=(const pvr_vertex_t *)(rows+32);
     check(v->x==16 && v->u==96.5f/256 && v->v==32.5f/256);
     v=(const pvr_vertex_t *)(rows+736);
-    check(v[8].x==108 && v[8].y==165 && v[8].u==33.5f/256);
+    check(v[8].x==108 && v[8].y==165 && v[8].u==33.f/256 && v[11].u==46.f/256);
     check(v[48].x==271 && v[48].y==144 && v[48].u==176.5f/256);
     card->leader=false;
     card->color=11;

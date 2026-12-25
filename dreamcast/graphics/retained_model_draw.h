@@ -61,6 +61,7 @@ typedef struct {
     bool stone_surface; /* Emit guarded outcodes into accepted[] for the packet pass. */
     uint16_t rigid_joint; /* Nonzero certifies fixed rows with this joint. */
     const uint8_t *shade_back;
+    const int16_t *stone_box; /* Cooked joint-local xyz minima then maxima. */
 } retained_instance_t;
 
 typedef struct {

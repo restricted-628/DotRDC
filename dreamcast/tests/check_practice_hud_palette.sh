@@ -38,6 +38,8 @@ run() {
 }
 run screen_fade fade_done
 run practice_preview preview_done
+run title_crystals crystal_done -DDOTR_CRYSTAL_SIZE=32
+run title_crystals crystal_done -DDOTR_CRYSTAL_SIZE=64
 run practice_layers layers_done
 run stage_cache stage_cache_done
 build -c src/sdk/dreamcast/vu0_vectors.c -o "$out/board-transform.o"

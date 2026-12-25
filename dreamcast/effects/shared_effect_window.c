@@ -2,10 +2,9 @@
  * Does not use the old stock-member ABI or install an SDK ovl_slot on
  * the same reservation. Only the scene thread may touch this owner. */
 #include "shared_effect_window.h"
+#include "dreamcast/file_disc.h"
 #include "dotr_overlay_afs.generated.h"
 #include "package.h"
-#include "sha256.h"
-#include "dreamcast/archive_directory.h"
 
 #include <dc/fs_iso9660.h>
 #include <kos/cache.h>
@@ -54,49 +53,13 @@ static size_t used;
 static unsigned cursor, drawing;
 static int prefetching, executing;
 
-/* Sparse original slots survive on disc. Only admitted packages cost resident
- * RAM; the same-link catalogue already supplies their authenticated lengths. */
-static uint32_t package_offsets[DCO_MEMBER_COUNT];
+/* The immutable offsets and ordinals come from the same packer as the
+ * executable catalogue. Keep per-open file-size and package checks. */
 static int mounted;
-
 int dotr_shared_effect_mount(void) {
     if (drawing || executing || prefetching || used) return -EBUSY;
-    mounted = 0;
-    memset(package_offsets, 0, sizeof(package_offsets));
-    struct kosdec_afs_range *rows = malloc(1000 * sizeof(*rows));
-    if (!rows) return -ENOMEM;
-    int rc = -EBADMSG;
-    unsigned found = 0;
-    for (unsigned g = 0; g < 3; ++g) {
-        const unsigned count = g == 0 ? 1000 : 683;
-        const dotr_overlay_afs_archive_t *a = &dotr_overlay_afs_archives[g];
-        if (!a->path || strncmp(a->path, "/cd/DATA/", 9)) goto end;
-        rc = dotr_archive_directory(a->path + 4, a->bytes, count, NULL, NULL, count, rows);
-        if (rc < 0) goto end;
-        rc = -EBADMSG;
-        for (unsigned card = 0; card < 1000; ++card) {
-            const dotr_overlay_afs_member_t *r = dotr_overlay_afs_find(g, card);
-            if (!r) continue;
-            if ((unsigned)r->member >= DCO_MEMBER_COUNT || r->ordinal >= count ||
-                r->selector != ((g << 16) | card) || package_offsets[r->member] ||
-                !rows[r->ordinal].offset || rows[r->ordinal].bytes !=
-                dco_project_members[r->member].expected.package_bytes) goto end;
-            package_offsets[r->member] = rows[r->ordinal].offset;
-            rows[r->ordinal].offset = 0;
-            ++found;
-        }
-        for (unsigned j = 0; j < count; ++j) if (rows[j].offset) goto end;
-    }
-    if (found != DCO_MEMBER_COUNT) goto end;
     mounted = 1;
-    rc = 0;
-end:
-    free(rows);
-    return rc;
-}
-
-static int sys_error(void) {
-    return -(errno ? errno : EIO);
+    return 0;
 }
 
 static int layout_ok(void) {
@@ -140,46 +103,22 @@ int dotr_shared_effect_has(unsigned group, unsigned card) {
     return layout_ok() && catalogue(group, card) != NULL;
 }
 
-static int read_member(const dotr_overlay_afs_member_t *row, uint8_t *bytes, size_t length) {
-    unsigned group = row->selector >> 16;
-    if (!mounted || group >= 3 || (unsigned)row->member >= DCO_MEMBER_COUNT) return -EINVAL;
-    const dotr_overlay_afs_archive_t *archive = &dotr_overlay_afs_archives[group];
-    const uint32_t offset = package_offsets[row->member];
-    if (fs_iso9660_get_backend() != FS_ISO9660_BACKEND_DIRECT)
-        return -ENOTSUP;
-    if (!archive->path || strncmp(archive->path, "/cd/DATA/", 9) ||
-        archive->bytes > INT32_MAX || !offset ||
-        offset >= archive->bytes || length > archive->bytes - offset)
-        return -EINVAL;
-    file_t fd = fs_open(archive->path, O_RDONLY);
-    if (fd == FILEHND_INVALID)
-        return sys_error();
-    int error = 0;
-    struct stat st;
-    if (fs_fstat(fd, &st) < 0)
-        error = sys_error();
-    else if (!S_ISREG(st.st_mode) || st.st_size != (off_t)archive->bytes)
-        error = -ENOEXEC;
-    else {
-        off_t seek = fs_seek(fd, (off_t)offset, SEEK_SET);
-        if (seek != (off_t)offset)
-            error = seek < 0 ? sys_error() : -EIO;
-    }
-    for (size_t i = 0; !error && i < length;) {
-        ssize_t n = fs_read(fd, bytes + i, length - i);
-        if (n < 0)
-            error = sys_error();
-        else if (!n || (size_t)n > length - i)
-            error = -EIO;
-        else
-            i += (size_t)n;
-    }
-    if (fs_close(fd) < 0 && !error)
-        error = sys_error();
-    return error;
+int dotr_shared_effect_range(unsigned group, unsigned card, dotr_effect_range_t *range) {
+    const dotr_overlay_afs_member_t *row = catalogue(group, card);
+    if (!mounted || !row || !range || !layout_ok()) return -EINVAL;
+    const dotr_overlay_afs_archive_t *file = &dotr_overlay_afs_archives[group];
+    unsigned length = dco_project_members[row->member].expected.package_bytes;
+    if (length < OVL_HEADER_BYTES || length > PACKAGE_BYTES) return -EFBIG;
+    length = (length + 2047u) & ~2047u;
+    if (!file->path || strncmp(file->path, "/cd/DATA/", 9) ||
+        !row->offset || (row->offset & 2047u) || row->offset >= file->bytes ||
+        length > file->bytes - row->offset)
+        return -EBADMSG;
+    *range = (dotr_effect_range_t){file->path + 4, file->bytes, row->offset, length};
+    return 0;
 }
 
-int dotr_shared_effect_prefetch(unsigned group, unsigned card) {
+static int cache_member(unsigned group, unsigned card, const uint8_t *staged) {
     if (!layout_ok())
         return -ENOTSUP;
     const dotr_overlay_afs_member_t *row = catalogue(group, card);
@@ -195,25 +134,19 @@ int dotr_shared_effect_prefetch(unsigned group, unsigned card) {
     if (expected->package_bytes < OVL_HEADER_BYTES || expected->package_bytes > PACKAGE_BYTES)
         return -EFBIG;
 
-    /* Authenticate first. A failed read/digest never evicts a prior record
-     * or modifies the instruction window. One extra transient package. */
+    /* The host checks the package bytes. Reject a misrouted member before
+     * evicting a prior record or touching the instruction window. */
     prefetching = 1;
     uint8_t *body = malloc(expected->package_bytes);
-    int ret = body ? read_member(row, body, expected->package_bytes) : -ENOMEM;
+    int ret = 0;
+    if (!body) ret = -ENOMEM;
+    else memcpy(body, staged, expected->package_bytes);
     ovl_package_t plan;
     if (!ret && (ovl_package_header(body, (uint32_t)EXEC_START,
                           WINDOW_BYTES, expected->package_bytes, &plan) < 0 ||
+                 plan.member_id != expected->member_id ||
                  ovl_package_segments(body + OVL_HEADER_BYTES, &plan) < 0))
         ret = -ENOEXEC;
-    if (!ret) {
-        uint8_t sum[32];
-        ovl_sha256_t hash;
-        ovl_sha256_init(&hash);
-        ovl_sha256_update(&hash, body, expected->package_bytes);
-        ovl_sha256_final(&hash, sum);
-        if (memcmp(sum, expected->sha256, sizeof(sum)))
-            ret = -ENOEXEC;
-    }
     if (!ret) {
         size_t pinned = 0;
         unsigned live = 0;
@@ -245,6 +178,75 @@ int dotr_shared_effect_prefetch(unsigned group, unsigned card) {
     free(body);
     prefetching = 0;
     return ret;
+}
+
+int dotr_shared_effect_publish(unsigned group, unsigned card, const void *data,
+                               unsigned offset, unsigned bytes) {
+    dotr_effect_range_t range;
+    if (!data || dotr_shared_effect_range(group, card, &range) ||
+        offset != range.offset || bytes != range.bytes)
+        return -EBADMSG;
+    return cache_member(group, card, data);
+}
+
+/* The fixed link can change the member offsets. Derive the span from
+ * this resident's catalogue, and only merge two adjacent sector ranges.
+ * Staging never becomes executable or aliases an active cache loan. */
+static struct {
+    void *request;
+    uint8_t *buffer;
+    file_t fd;
+    unsigned split, bytes;
+} clash;
+
+static int collect_clash(int cancel) {
+    if (!clash.request) return 0;
+    if (cancel) dotr_disc_cancel(clash.request);
+    int done = dotr_disc_retire(clash.request, clash.bytes);
+    if (!done) return 1;
+    fs_close(clash.fd);
+    if (done > 0 && !cancel) {
+        /* A speculative miss, including memory pressure, follows the
+         * ordinary demand path. Never publish an unvalidated package. */
+        (void)cache_member(0, 604, clash.buffer);
+        (void)cache_member(0, 605, clash.buffer + clash.split);
+    }
+    free(clash.buffer);
+    memset(&clash, 0, sizeof clash);
+    return 0;
+}
+
+int dotr_shared_clash_drain(void) {
+    return collect_clash(1);
+}
+
+int dotr_shared_clash_step(void) {
+    if (clash.request) return collect_clash(0);
+    if (!mounted || !layout_ok() || drawing || executing || prefetching) return 0;
+    const dotr_overlay_afs_member_t *a = catalogue(0, 604), *b = catalogue(0, 605);
+    if (!a || !b || find(a) || find(b)) return 0;
+    const dotr_overlay_afs_archive_t *file = &dotr_overlay_afs_archives[0];
+    unsigned first = dco_project_members[a->member].expected.package_bytes;
+    unsigned second = dco_project_members[b->member].expected.package_bytes;
+    if (!first || !second || first > PACKAGE_BYTES || second > PACKAGE_BYTES ||
+        !a->offset || (a->offset & 2047u) || a->offset >= file->bytes ||
+        file->bytes > INT32_MAX || fs_iso9660_get_backend()!=FS_ISO9660_BACKEND_DIRECT)
+        return 0;
+    unsigned split = (first + 2047u) & ~2047u;
+    unsigned bytes = split + ((second + 2047u) & ~2047u);
+    if (b->offset != a->offset + split || bytes > PACKAGE_BYTES ||
+        bytes > file->bytes - a->offset) return 0;
+    file_t fd = fs_open(file->path, O_RDONLY);
+    if (fd == FILEHND_INVALID) return 0;
+    uint8_t *buffer = fs_total(fd)==(ssize_t)file->bytes ? aligned_alloc(32, bytes) : NULL;
+    void *request = buffer ? dotr_disc_submit(fd, a->offset, buffer, bytes) : NULL;
+    if (!request) {
+        free(buffer);
+        fs_close(fd);
+        return 0;
+    }
+    clash = (typeof(clash)){request, buffer, fd, split, bytes};
+    return 1;
 }
 
 void dotr_shared_effect_draw_scope(int entering) {
@@ -330,7 +332,7 @@ int dotr_shared_effect_call(void *work, const dotr_effect_image_t *image,
 }
 
 int dotr_shared_effect_close(void) {
-    if (executing || drawing || prefetching)
+    if (executing || drawing || prefetching || clash.request)
         return -EBUSY;
     for (unsigned i = 0; i < RECORDS; ++i)
         if (records[i].loans)

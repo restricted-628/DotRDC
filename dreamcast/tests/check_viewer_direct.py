@@ -94,7 +94,7 @@ def run(sdk, practice, cc, disc=None):
                                                   "data_afs", "archive_directory")],
            *[f"dreamcast/graphics/{x}.c" for x in ("practice_actor_mesh", "practice_actor_binding",
                "practice_assets", "retained_field", "practice_model_draw")],
-           sha / "sha256.c", afs / "src/afs.c",
+           "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c", afs / "src/afs.c",
            *[pvr_source(sdk, x) for x in ("texture", "texture_layout", "chunk_model",
                "chunk_cache", "chunk_render", "chunk_binding", "chunk_texture_binding", "chunk_route",
                "material", "prim")],

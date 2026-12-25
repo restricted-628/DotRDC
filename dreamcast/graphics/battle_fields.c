@@ -77,7 +77,7 @@ static field_t *allocate_fields(unsigned count, unsigned first_bank, uint32_t me
 
 int dotr_battle_fields_begin(dotr_battle_fields_t *owner, unsigned stage, unsigned first_bank,
                              unsigned banks, uint32_t medium, dotr_model_verify_t verify) {
-    if(!owner || !medium || !verify || stage >= COUNT(stages) || first_bank > 4 || banks > 4-first_bank)
+    if(!owner || !medium || stage >= COUNT(stages) || first_bank > 4 || banks > 4-first_bank)
         return -EINVAL;
     if(owner->state) return -EBUSY;
     if(banks < stages[stage].banks) return -ENOSPC;
@@ -98,7 +98,7 @@ int dotr_map_fields_begin(dotr_battle_fields_t *owner, unsigned bank, uint32_t m
 
 int dotr_campaign_fields_begin(dotr_battle_fields_t *owner, unsigned set, unsigned bank,
                                uint32_t medium, dotr_model_verify_t verify) {
-    if(!owner || !medium || !verify || bank >= 4 || (set != 0 && set != 2)) return -EINVAL;
+    if(!owner || !medium || bank >= 4 || (set != 0 && set != 2)) return -EINVAL;
     if(owner->state) return -EBUSY;
     field_t *s = allocate_fields(set ? DOTR_MAP_COUNT : DOTR_LATE_STONE_COUNT, bank, medium, verify);
     if(!s) return -ENOMEM;
@@ -116,17 +116,18 @@ int dotr_campaign_fields_begin(dotr_battle_fields_t *owner, unsigned set, unsign
 #endif
 
 static int read_body(field_t *s, unsigned id) {
-    const dotr_model_extent_t *range = &ranges[id];
+    const dotr_model_extent_t *range = DOTR_RANGE_PTR(ranges[id]);
     if(!s->generation) {
         if(s->cpu[id])
             return 0;
-        s->cpu[id] = aligned_alloc(32, (range->logical_bytes + 31u) & ~31u);
+        const bool pack = id >= BATTLE_PACK_FIRST;
+        size_t capacity = dotr_model_input_capacity(range, !pack && s->role <= POLYGON);
+        s->cpu[id] = aligned_alloc(32, capacity);
         if(!s->cpu[id])
             return -ENOMEM;
-        const bool pack = id >= BATTLE_PACK_FIRST;
         int rc = dotr_model_begin(&s->reader, pack ? "UI/BATPAL.PVR" : "DATA/MODEL.AFS",
                                   pack ? BATTLE_PACK_BYTES : BATTLE_BYTES, range, s->cpu[id],
-                                  range->logical_bytes, s->verify, &s->generation);
+                                  capacity, s->verify, &s->generation);
         if(rc < 0)
             return rc == -EAGAIN ? -EIO : rc;
     }
@@ -168,7 +169,7 @@ static int texture_step(field_t *s, unsigned id) {
         if(rc < 0) return errno ? -errno : -EIO;
     }
     if(s->band < im->bands) {
-        const dotr_model_extent_t *e = &ranges[im->first+s->band];
+        const dotr_model_extent_t *e = DOTR_RANGE_PTR(ranges[im->first+s->band]);
         unsigned offset = s->band*32768u;
         const bool pack = im->first >= BATTLE_PACK_FIRST;
 #ifdef DOTR_SCENE_BANKS
@@ -277,7 +278,10 @@ int dotr_battle_fields_poll(dotr_battle_fields_t *owner, uint32_t medium) {
     field_t *s = owner ? owner->state : NULL;
     int rc = available(s, medium);
     if(rc != -EAGAIN) return rc;
+    const unsigned model = s->model, band = s->band;
     rc = progress(s);
+    if(rc == -EAGAIN && (s->model != model || s->band > band))
+        rc = progress(s);
     if(rc < 0 && rc != -EAGAIN) s->failure = rc;
     return rc;
 }

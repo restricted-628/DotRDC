@@ -85,7 +85,7 @@ int dotr_scene_bank_step(dotr_scene_writer_t *writer, const dotr_scene_recipe_t 
         return -EINVAL;
     if(!writer->bank) {
         const ovl_bank_options_t options = {
-            .ram_limit = 5120, .verify_bytes = 32768, .timeout_ms = 3000,
+            .ram_limit = 5120, .timeout_ms = 3000,
             .textures = {writer, reserve, reject_copy, end_loan, end_loan},
         };
         writer->recipe = recipe;

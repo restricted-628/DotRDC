@@ -4,7 +4,7 @@
 
 int dotr_battle_room_enter(dotr_battle_room_t *room, const dotr_native_world_renderer_t *renderer,
         unsigned stage, unsigned first_bank, unsigned banks, uint32_t medium, dotr_model_verify_t verify) {
-    if(!room || !renderer || !verify || !medium) return -EINVAL;
+    if(!room || !renderer || !medium) return -EINVAL;
     if(room->leaving) return -EBUSY;
     if(!room->fields.state) {
         int rc = dotr_battle_fields_begin(&room->fields, stage, first_bank, banks, medium, verify);

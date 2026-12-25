@@ -460,7 +460,7 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
         .homogeneous = state->homogeneous,
         .scene_saves_xmtrx = state->scene_saves_xmtrx,
         .stone_surface = state->stone_surface,
-        .shade_back = state->shade_back,
+        .shade_back = state->shade_back, .stone_box = state->stone_box,
         .rigid_joint = model->rigid_joint,
     };
     dotr_model_draw_plan_t plan;

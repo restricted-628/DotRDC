@@ -51,7 +51,7 @@ typedef struct dotr_viewer_room_state {
 } room_t;
 
 int dotr_viewer_room_begin(dotr_viewer_room_t *owner, uint32_t medium, dotr_model_verify_t verify) {
-    if(!owner || !medium || !verify)
+    if(!owner || !medium)
         return -EINVAL;
     if(owner->state)
         return -EBUSY;
@@ -67,15 +67,16 @@ int dotr_viewer_room_begin(dotr_viewer_room_t *owner, uint32_t medium, dotr_mode
 }
 
 static int read_body(room_t *s, unsigned id) {
-    const dotr_model_extent_t *range = &ranges[id];
+    const dotr_model_extent_t *range = DOTR_RANGE_PTR(ranges[id]);
     if(!s->generation) {
         if(s->cpu[id])
             return 0;
-        s->cpu[id] = aligned_alloc(32, (range->logical_bytes + 31u) & ~31u);
+        size_t capacity = dotr_model_input_capacity(range, s->role <= POLYGON);
+        s->cpu[id] = aligned_alloc(32, capacity);
         if(!s->cpu[id])
             return -ENOMEM;
         int rc = dotr_model_begin(&s->reader, "DATA/MODEL.AFS", ROOM_BYTES, range, s->cpu[id],
-                                  range->logical_bytes, s->verify, &s->generation);
+                                  capacity, s->verify, &s->generation);
         if(rc < 0)
             return rc == -EAGAIN ? -EIO : rc;
     }
@@ -193,7 +194,7 @@ static int progress(room_t *s) {
             PVR_TXR_SURFACE_ARGB1555, PVR_TXR_SURFACE_TWIDDLED, false) < 0)
             return errno ? -errno : -EIO;
         int rc = dotr_ready_texture_step(&s->direct, "/cd/DATA/MODEL.AFS", ROOM_BYTES,
-                                         &ranges[image->range], out, 0);
+                                         DOTR_RANGE_PTR(ranges[image->range]), out, 0);
         if(rc < 0)
             return rc;
         ++s->image;
@@ -230,7 +231,10 @@ int dotr_viewer_room_poll(dotr_viewer_room_t *owner, uint32_t medium) {
     int rc = available(s, medium);
     if(rc != -EAGAIN)
         return rc;
+    const unsigned image = s->image, model = s->model;
     rc = progress(s);
+    if(rc == -EAGAIN && (s->image != image || s->model != model))
+        rc = progress(s);
     if(rc < 0 && rc != -EAGAIN)
         s->failure = rc;
     return rc;
@@ -335,7 +339,7 @@ int dotr_viewer_room_close(dotr_viewer_room_t *owner) {
 int dotr_viewer_mode_begin(dotr_viewer_mode_t *mode, dotr_viewer_room_t *room,
                            dotr_viewer_slot_t *monster, unsigned xax, uint32_t medium,
                            dotr_model_verify_t verify) {
-    if(!mode || !room || !monster || !medium || !verify)
+    if(!mode || !room || !monster || !medium)
         return -EINVAL;
     if(mode->monster || room->state)
         return -EBUSY;

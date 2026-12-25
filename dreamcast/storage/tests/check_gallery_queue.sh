@@ -37,7 +37,7 @@ fi
 inc=(-Iinclude -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -D_arch_dreamcast -D_arch_sub_pristine
     -I"$SDK/kernel/arch/dreamcast/include" -I"$SDK/include" -I"$SDK/addons/include")
 if [[ $entry != gallery_queue_test ]]; then
-    inc+=(-I"$out" -DDOTR_GALLERY_NATIVE_TEST)
+    inc+=(-I"$out" -DDOTR_GALLERY_NATIVE_TEST -DDOTR_TEST_ASSET_HASHES)
 fi
 wasm=(-target wasm32-freestanding -std=gnu17 -O1 -ffreestanding
     -fno-strict-aliasing -ffunction-sections -fdata-sections -Wno-pointer-integer-compare

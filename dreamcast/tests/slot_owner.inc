@@ -58,7 +58,7 @@ static void slot_checks(void) {
     for(unsigned i=0;i<9;++i) CHECK(dotr_deck_poll()==-EAGAIN);
     CHECK(!dotr_deck_poll());
     damage=1;
-    CHECK(driver->prepare(15)==-EAGAIN && driver->prepare(15)==-EBADMSG);
+    CHECK(driver->prepare(15)==-EAGAIN && driver->prepare(15)==-EIO);
     CHECK(!dotr_deck_leave() && allocated==released);
     damage=0;
     CHECK(!dotr_slot_enter() && dotr_deck_poll()==-EAGAIN);

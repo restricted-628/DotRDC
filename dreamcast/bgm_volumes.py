@@ -11,7 +11,7 @@ from audio_inputs import FAMILIES, music_catalogue, verify_member
 def emit(source, volumes, dest, *, full=False, profiles=None):
     build = dest.resolve() / "acx-index"
     subprocess.run(["make", "-C", source, "host", f"BUILD={build}"], check=True)
-    rows, digests = [], {}
+    rows, members, digests = [], [], {}
     paths = sorted(volumes.glob("*.ACX"))
     if full:
         expected = {f"F{base:04d}.ACX" for base in FAMILIES}
@@ -34,6 +34,7 @@ def emit(source, volumes, dest, *, full=False, profiles=None):
             ordinal, offset, size = map(int, line.split())
             if ordinal != i or size <= 0 or offset <= 0 or offset + size > len(data):
                 raise ValueError(f"invalid member {i} in {path.name}")
+            members.append(f"    {{{base + 1000*i}, {offset}, {size}, {len(data)}}},")
             if full:
                 member = memoryview(data)[offset:offset+size]
                 verify_member(catalog, base, i, member)
@@ -48,7 +49,8 @@ def emit(source, volumes, dest, *, full=False, profiles=None):
         digests["BGM/" + path.name] = hashlib.sha256(data).hexdigest()
     if not rows:
         raise ValueError("no staged F0nnn.ACX music volumes")
-    (dest/"bgm_volumes.generated.h").write_text("\n".join(rows) + "\n")
+    (dest/"bgm_volumes.generated.h").write_text("\n".join([
+        "#ifdef DOTR_BGM_MEMBER_INDEX", *members, "#else", *rows, "#endif", ""]))
     return digests
 
 

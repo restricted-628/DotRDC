@@ -22,12 +22,12 @@ data = out / "data.S"
 data.write_text(f'.section .rodata\n.balign 32\n.global _package\n_package:\n.incbin "{pack}"\n')
 guest = out / "test.elf"
 overlay = overlay_dir(sdk)
-subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
+subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os", "-DNDEBUG",
                 "-fdata-sections", "-ffunction-sections", "-fno-strict-aliasing",
                 "-Wall", "-Wextra", "-Werror", "-D_arch_dreamcast", "-DDOTR_DREAMCAST",
                 "-Iinclude", "-Idreamcast/graphics", "-Idreamcast/storage", "-I", headers,
                 "-I", sdk/"include", "-I", sdk/"kernel/arch/dreamcast/include", "-I", sdk/"addons/include",
-                "-I", overlay, overlay/"sha256.c", "dreamcast/tests/card_direct.c",
+                "-I", overlay, "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c", "dreamcast/tests/card_direct.c",
                 "-isystem", sdk/"addons/libsh4zam/upstream/include",
                 "dreamcast/graphics/card_frame.c", "dreamcast/graphics/card_commands.c",
                 "dreamcast/graphics/card_text.c", "dreamcast/storage/card_text_io.c",

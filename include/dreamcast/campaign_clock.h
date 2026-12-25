@@ -28,6 +28,16 @@ static inline unsigned dotr_campaign_sample(dotr_campaign_clock_t *clock,
     return delta / 2;
 }
 
+/* Only the descending shot uses the leftover half tick. Keep the event
+ * thresholds and the effect clocks on their authored integer steps. */
+static inline int dotr_stone_zoom_sample(int zoom, unsigned half) {
+    return half ? (zoom > 8 ? zoom - 8 : 0) : zoom;
+}
+
+static inline int16_t dotr_stone_spin_sample(int spin, unsigned half) {
+    return (int16_t)(spin - (int)half * 0x180);
+}
+
 /* Only the opening pair consume these negative draw codes. Keep the
  * scheduler's ordinary -1, no-load -2 and reload -3 semantics intact. */
 static inline int dotr_opening_draw_code(int code, unsigned ticks) {
@@ -40,7 +50,9 @@ static inline unsigned dotr_opening_draw_ticks(int code) {
 
 #ifdef DOTR_DREAMCAST_GAME
 extern int dotr_campaign_visual_ticks;
+extern unsigned dotr_stone_half;
 #else
 #define dotr_campaign_visual_ticks 1
+#define dotr_stone_half 0u
 #endif
 #endif

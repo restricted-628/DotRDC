@@ -43,14 +43,14 @@ done
 "$cc" "$@" -Os -ffp-contract=off -D_arch_dreamcast -DNDEBUG \
     -Idreamcast/graphics -Idreamcast/math -Idreamcast/storage -I"$KOS_BASE/include" \
     -I"$KOS_BASE/addons/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" \
-    -I"$ovl" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
+    -DDOTR_TEST_ASSET_HASHES -Idreamcast/tests/asset_checks -I"$ovl" -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     -I"$out" dreamcast/graphics/duel_player_panel_draw.c \
     -Wa,-I"$out/UI" dreamcast/graphics/campaign_map_hud.c dreamcast/tests/campaign_map_hud.c \
     dreamcast/graphics/campaign_map_present.c dreamcast/tests/campaign_map_present.c \
     dreamcast/graphics/campaign_cinema_bars.c \
     dreamcast/graphics/duel_card_draw_pvr.c \
-    "$ovl/sha256.c" \
+    "dreamcast/tests/asset_checks/sha256.c" \
     dreamcast/graphics/campaign_window_draw.c dreamcast/tests/campaign_map_packets.c \
     "$out"/*.o -lm -lc -lgcc -o "$out/test.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' -ex load \

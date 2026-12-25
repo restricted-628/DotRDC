@@ -182,12 +182,14 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *r, const char *path,
     CHECK(dst && n && !(n%2048) && capacity>=n && !r->request);
     if(!strcmp(path,"/cd/DATA/BOARDVQ.BIN")) {
         CHECK(size==BOARD_VQ_BYTES && !(offset%2048) && offset+n<=size);
+        CHECK(n<=65536);
         ++reads;
     }
+    r->destination=dst; r->bytes=n; r->request=(void *)r;
     return 0;
 }
 int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verify) {
-    (void)r; (void)verify; return -EIO;
+    (void)verify; r->request=NULL; return 0;
 }
 const dotr_duel_hud_chunk_t *dotr_duel_hud_chunk(unsigned n) {
     static const dotr_duel_hud_chunk_t palette = {0};
@@ -241,10 +243,12 @@ static void actor(unsigned p, unsigned slot, unsigned profile, enum booking mode
     for(unsigned i=0;i<plan->surface_count;++i) {
         const dotr_model_extent_t *e = state.field ?
             ((dotr_actor_page_t *)f->bytes)->extent+DOTR_PAGE_IMAGES+i :
-            dotr_actor_extents+plan->surface[i].extent;
+            DOTR_RANGE_PTR(dotr_actor_extents[plan->surface[i].extent]);
         int rc = load_texture(&state,i,e);
         if(rc != -EAGAIN && !status) { failing_id=p; image=i; status=rc; }
         CHECK(rc==-EAGAIN);
+        if(mode!=REPEAT && state.surfaces[i] && state.surfaces[i]->run &&
+           state.surfaces[i]->references==1) continue;
         if(mode==REPEAT || !state.pending_texture) {
             CHECK(!state.pending_texture && state.surfaces[i] && state.surfaces[i]->surface.vram &&
                   state.surfaces[i]->references>=2);
@@ -261,15 +265,12 @@ static void actor(unsigned p, unsigned slot, unsigned profile, enum booking mode
             actor_pair_texture_t *pair=(void *)state.pending_texture;
             CHECK(pair->alternate.vram == (uint8_t *)pair->backing+pair->base.surface.byte_size);
         }
-        /* During the catalog sweep only, simulate completed publication
-         * so the next booking must hit the immutable resource. */
-        if(mode==SINGLE) {
-            actor_texture_t *entry = state.pending_texture;
-            entry->next = resident_textures;
-            resident_textures = entry;
-            bind_texture(&state,i,entry);
-        }
-        state.pending_texture=NULL;
+        do {
+            CHECK(state.direct.request);
+            rc = load_texture(&state,i,e);
+            CHECK(rc==-EAGAIN);
+        } while(state.direct.request);
+        CHECK(!state.pending_texture && state.surfaces[i]);
     }
 }
 
@@ -281,7 +282,9 @@ int main(void) {
         if(!practice_profiles[j].count) continue;
         for(unsigned i=0; i<sizeof(limits)/sizeof(*limits); ++i) {
             pvr_mem_reset();
+            unsigned before=reads;
             actor(i, 20, j, SINGLE);
+            if(i==156) CHECK(reads-before==1);
             if(used>limits[i] && used-limits[i]>max_over) {
                 max_over=used-limits[i]; failing_id=i; actual=used; predicted=limits[i];
             }

@@ -364,18 +364,24 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, pilot=None, overlay_sdk=Non
             if report.get('kos_boot_profile') == 'disc':
                 check_disc_services(names)
         if report.get('sectl_afs') and status == 0:
-            if not {'_dotr_sectl_mount', '_dotr_sectl_member', '_kosdec_afs_open', '_kosdec_afs_get'} <= names:
-                raise ValueError('SECTL selection requires live libAFS directory and ordinal lookup')
-            if shared and not {'_dotr_shared_effect_mount', '_kosdec_afs_partition_load'} <= names:
-                raise ValueError('shared overlay selection requires live sparse AFS directories')
+            if not {'_dotr_sectl_mount', '_dotr_sectl_member', '_dotr_sectl_verify'} <= names:
+                raise ValueError('SECTL selection requires live fixed-sector ordinal lookup')
+            if shared and not {'_dotr_shared_effect_mount', '_dotr_overlay_afs_find'} <= names:
+                raise ValueError('shared overlay selection requires live cooked AFS lookup')
             if report['native_scene'].get('data_afs') and not {
-                '_dotr_data_afs_mount', '_dotr_data_afs_resolve', '_dotr_archive_directory'
+                '_dotr_data_afs_mount', '_dotr_data_afs_resolve', '_dotr_archive_row'
             } <= names:
                 raise ValueError('selected scene requires live AFS recipe resolution')
+            if shared and not {'_dotr_shared_effect_range','_dotr_shared_effect_publish',
+                               '_dotr_file_queue_named_range'} <= names:
+                raise ValueError('shared packages require queued AFS publication')
         if music and status == 0:
-            required = {'_dotr_bgm_has_cue', '_kosdec_acx_open', '_kosdec_acx_get', '_kosdec_acx_read',
+            required = {'_dotr_bgm_has_cue', '_kosdec_acx_read',
                         '_kosdec_adx_stream_init', '_kosdec_adx_decode'}
-            if media_workers:
+            if not media_workers:
+                required.update({'_kosdec_acx_open', '_kosdec_acx_get'})
+            else:
+                required.update({'_gdrom_direct_read_sectors_dma_async', '_fs_iso9660_get_path_info'})
                 required.update({'_lz4_block_service_add', '_lz4_block_service_destroy'})
                 if '_dotr_vms_blocks' in names or '_dotr_vms_load' in names:
                     required.update({'_dotr_block_submit', '_lz4_block_submit', '_lz4_block_poll'})

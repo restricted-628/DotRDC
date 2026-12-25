@@ -180,7 +180,7 @@ def check_prepared(sdk, archive, cc, out, map_only=False):
            sdk/"addons/lib/dreamcast/libsh4der.a",
            *[f"dreamcast/storage/{x}.c" for x in ("model_range","data_afs","archive_directory")],
            *[f"dreamcast/graphics/{x}.c" for x in ("practice_assets","battle_fields","retained_field","practice_model_draw")],
-           sha/"sha256.c", afs/"src/afs.c",
+           "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c", afs/"src/afs.c",
            *[pvr_source(sdk, x) for x in ("texture","texture_layout","chunk_model",
                "chunk_cache","chunk_render","chunk_binding","chunk_texture_binding","chunk_route",
                "material","prim","frustum")], "-lm", "-lc", "-lgcc", "-o", out/"test.elf"]

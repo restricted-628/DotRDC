@@ -336,7 +336,7 @@ def run():
             if args.sfx_banks:
                 native_scene["audio_profile"] = "partial" if args.partial_audio else "full"
             native_sources.extend((ROOT/"dreamcast/audio_inputs.py", ROOT/"dreamcast/bgm_volumes.py", dest/"bgm_volumes.generated.h",
-                                   ROOT/"dreamcast/platform/bgm_member.h"))
+                                   ROOT/"dreamcast/platform/bgm_member.h", ROOT/"dreamcast/platform/bgm_disc.inc"))
         backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
         backends += (("kos_bgm",) if music else ()) + (("kos_tm2x",) if movie else ()) + media_workers
         for backend in backends:
@@ -501,6 +501,8 @@ def run():
         if args.vmu_file_picker and path.as_posix() in (
                 "src/game/szgame.c", "src/campaign/taku_camp_act.c", "src/core/main.c"):
             flags.append("-DDOTR_DC_VMU_FILE_PICKER")
+        if args.pvr_trace and path.as_posix()=="src/system/szfile.c":
+            flags.append("-DDOTR_DC_PVR_TRACE")
         if sectl and path.as_posix() in ("src/battle/szeffect.c", "src/system/szfile.c", "src/core/main.c"):
             flags.append("-DDOTR_SECTL_AFS")
         sound_unit = path.parts[1] == "sound" or path.as_posix() == "src/sdk/dreamcast/sound_work.c"

@@ -2,7 +2,9 @@
 #define DOTR_GRAPHICS_READY_TEXTURE_READ_H
 
 #include "model_range.h"
+#ifdef DOTR_TEST_ASSET_HASHES
 #include "sha256.h"
+#endif
 #include "vram_read.h"
 #ifdef DOTR_DATA_AFS
 #include "dreamcast/data_afs.h"
@@ -31,10 +33,16 @@ static inline int dotr_ready_texture_begin(dotr_vram_read_t *read, const char *p
                                     extent->stored_bytes, capacity);
 }
 
-/* The reader already checked exact transfer and final file generation.
- * Hash the retired VRAM slice through aligned 32-bit reads. Keep this small
- * scratch private to the check and keep the destination unpublished. */
-#if defined(DOTR_SHARED_PACKET_HELPERS) && !defined(DOTR_DEFINE_PACKET_HELPERS)
+/* Packaged images are checked on the host. The reader owns the exact
+ * transfer and media generation through retirement. Never read VRAM back
+ * on the stock path; standalone diagnostic fixtures can still check bytes. */
+#ifndef DOTR_TEST_ASSET_HASHES
+static inline int dotr_ready_texture_verify(const volatile uint32_t *source, size_t bytes,
+                                            const dotr_model_extent_t *extent) {
+    return source && bytes == extent->stored_bytes && !(bytes & 31u) &&
+           extent->logical_bytes <= bytes ? 0 : -EBADMSG;
+}
+#elif defined(DOTR_SHARED_PACKET_HELPERS) && !defined(DOTR_DEFINE_PACKET_HELPERS)
 int dotr_ready_texture_verify(const volatile uint32_t *, size_t, const dotr_model_extent_t *);
 #else
 #ifndef DOTR_DEFINE_PACKET_HELPERS
@@ -47,8 +55,8 @@ int dotr_ready_texture_verify(const volatile uint32_t *source, size_t bytes,
 
     uint32_t block[32];
     uint8_t digest[32];
-    ovl_sha256_t sha;
-    ovl_sha256_init(&sha);
+    dotr_ram_sha256_t sha;
+    dotr_ram_sha256_init(&sha);
     const size_t logical = extent->logical_bytes;
     for(size_t offset=0; offset<logical; offset+=sizeof(block)) {
         size_t count=(logical-offset)/sizeof(*block);
@@ -56,13 +64,13 @@ int dotr_ready_texture_verify(const volatile uint32_t *source, size_t bytes,
             count=sizeof(block)/sizeof(*block);
         for(size_t word=0; word<count; ++word)
             block[word]=*source++;
-        ovl_sha256_update(&sha, block, count*sizeof(*block));
+        dotr_ram_sha256_update(&sha, block, count*sizeof(*block));
     }
     for(size_t offset = logical; offset < bytes; offset += sizeof(*source)) {
         if(*source++)
             return -EBADMSG;
     }
-    ovl_sha256_final(&sha, digest);
+    dotr_ram_sha256_final(&sha, digest);
     return memcmp(digest, extent->sha256, sizeof(digest)) ? -EBADMSG : 0;
 }
 #endif
@@ -90,8 +98,7 @@ static inline int dotr_ready_texture_step(dotr_vram_read_t *read, const char *pa
 
 #ifdef DOTR_SCENE_BANKS
 /* One contiguous cooked texture, not the rest of its archive. The caller
- * advances offset only after a successful step. Keep the original band
- * digests so no poll hashes the entire image or needs texture staging. */
+ * advances offset only after a successful step. */
 static inline int dotr_ready_texture_whole(dotr_vram_read_t *read, const char *path,
         size_t file_bytes, const dotr_model_extent_t *part, pvr_txr_surface_t *surface,
         size_t offset) {
@@ -117,9 +124,9 @@ static inline int dotr_ready_texture_whole(dotr_vram_read_t *read, const char *p
 #endif
 
 /* Ordered bands of one unpublished surface. Retire the old writer before
- * launching the adjacent one; only the CPU verifier reads the old band.
+ * launching the adjacent one.
  * A successful step consumes exactly one extent even if the next is busy.
- * On a failed hash the owner must still drain the new writer before free. */
+ * A diagnostic failure must still drain the new writer before free. */
 static inline int dotr_ready_texture_band(dotr_vram_read_t *read, const char *path,
         size_t file_bytes, const dotr_model_extent_t *extent, pvr_txr_surface_t *surface,
         size_t offset, const dotr_model_extent_t *next) {

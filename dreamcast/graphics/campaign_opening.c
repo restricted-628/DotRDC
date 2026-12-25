@@ -72,8 +72,10 @@ static int draw_stone(void *context, unsigned slot, const int rotation[3]) {
         state.stone_surface = true;
 #ifdef DOTR_DATA_AFS
         /* The game supplies a rotation override only for the mode-1 descent. */
-        if(rotation)
+        if(rotation) {
             state.shade_back = stone_shade_back[index];
+            state.stone_box = stone_box[index];
+        }
 #endif
 #if SHZ_BACKEND == SHZ_SH4
         /* Batch only cache misses. Each rigid mesh still loads its own

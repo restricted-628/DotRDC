@@ -31,7 +31,7 @@ static void bind_font(dotr_map_hud_t *hud) {
 }
 
 int dotr_map_hud_poll(dotr_map_hud_t *h,uint32_t medium,dotr_model_verify_t verify) {
-    if(!h || !medium || !verify || h->closing) return -EINVAL;
+    if(!h || !medium || h->closing) return -EINVAL;
     if(h->fault) return h->fault;
     if(h->windows.medium && h->windows.medium!=medium) return -ESTALE;
     if(h->ready) return 0;

@@ -41,7 +41,7 @@ int dotr_practice_c604_numeral_begin(dotr_practice_c604_numeral_t *capture,
                                      const pvr_poly_hdr_t *material, dotr_field_packet_buffer_t *span,
                                      float origin_x, float origin_y) {
     if(!capture || !material || !span || !span->packets || span->bytes > span->capacity ||
-       (((uintptr_t)span->packets | span->bytes) & 31u) || !isfinite(origin_x) || !isfinite(origin_y))
+       (((uintptr_t)span->packets | span->bytes) & 31u))
         return -EINVAL;
     if(active)
         return -EBUSY;

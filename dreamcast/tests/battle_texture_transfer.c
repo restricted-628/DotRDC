@@ -75,8 +75,8 @@ __attribute__((noinline)) void transfer_result(void) { __asm__ volatile(""); }
 int main(void) {
     for(unsigned i=0;i<5;++i) {
         memset(samples,e[i].offset/2048+17,e[i].logical_bytes);
-        ovl_sha256_t h; ovl_sha256_init(&h); ovl_sha256_update(&h,samples,e[i].logical_bytes);
-        ovl_sha256_final(&h,e[i].sha256);
+        dotr_ram_sha256_t h; dotr_ram_sha256_init(&h); dotr_ram_sha256_update(&h,samples,e[i].logical_bytes);
+        dotr_ram_sha256_final(&h,e[i].sha256);
     }
     memset(palette_media,67584/2048+17,1024);
     CHECK(begin(4,65536)==-ENOENT && begin(0,65535)==-ENOSPC && !reads);

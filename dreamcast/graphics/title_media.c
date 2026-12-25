@@ -88,8 +88,7 @@ static int poll_rose_texture(dotr_title_media_t *o) {
 static int poll_rose_geometry(dotr_title_media_t *o,dotr_model_verify_t verify) {
     const void *data;
     size_t bytes;
-    /* The pair copies the mesh and releases its loan before the first RTT
-     * resolve can use the aligned sample buffer. */
+    /* The pair copies the mesh before releasing the geometry sector. */
     int status=cpu_extent(o,"MODEL/TROSES.BIN",model_package_bytes,&model_members[2].extent,
                           verify,o->roses.samples,sizeof(o->roses.samples),&data,&bytes);
     if(status<0) return status;
@@ -102,7 +101,7 @@ static int poll_rose_geometry(dotr_title_media_t *o,dotr_model_verify_t verify) 
 
 int dotr_title_media_poll(dotr_title_media_t *o,uint32_t medium,unsigned bank,
                           bool need_roses,dotr_model_verify_t verify) {
-    if (!o || !verify || bank>2) return -EINVAL;
+    if (!o || bank>2) return -EINVAL;
     if (o->closing) return -EBUSY;
     if (o->failure) return o->failure;
     int status=0;

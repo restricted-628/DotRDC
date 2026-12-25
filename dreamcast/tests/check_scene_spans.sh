@@ -21,6 +21,7 @@ for section in b c campaign; do
       -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/libOVL" \
       -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" -Wa,-I"$build" -Wa,-I"$bundle/files" \
       -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections "$@" dreamcast/tests/scene_spans.c \
+      -DDOTR_TEST_ASSET_HASHES -Idreamcast/tests/asset_checks dreamcast/tests/asset_checks/sha256.c \
       "$KOS_BASE/addons/lib/dreamcast/libOVL.a" -lc -lgcc -o "$out/$section.elf"
     sh-elf-gdb -nx -q -batch "$out/$section.elf" -ex 'set endian little' -ex 'target sim' -ex load \
       -ex 'break *main' -ex 'break *span_result' -ex run -ex 'set $r15=0x700000' -ex continue \

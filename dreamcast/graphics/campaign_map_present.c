@@ -37,7 +37,7 @@ typedef struct {
     pvr_txr_surface_t bases[3];
     dotr_duel_card_binding_t bindings[3];
     bool loaded[3];
-    bank_t banks[DOTR_MAP_BANKS], *pending;
+    bank_t banks[DOTR_MAP_BANKS], *pending, *scratch_frame;
     int fault;
     bool closing, effects_active;
 } room_t;
@@ -127,6 +127,27 @@ static bool accepts(int mode) {
     return mode == 11 && room && !room->closing;
 }
 
+/* A non-steady handoff (e.g. Save) can retain a replayable bank. Preserve
+ * exactly its occupied spans before touching scratch, never recapture UI. */
+static int snapshot(bank_t *b, const dotr_field_packet_buffer_t *fx) {
+    size_t bytes = fx ? fx->bytes : 0;
+    for(unsigned i=0; i<DOTR_WORLD_LIST_COUNT; ++i) bytes += b->spans[i].bytes;
+    if(!bytes) return 0;
+    uint8_t *next = aligned_alloc(32, bytes);
+    if(!next) return -ENOMEM;
+    b->snapshot = next;
+    for(unsigned i=0; i<DOTR_WORLD_LIST_COUNT; ++i) {
+        dotr_world_span_t *span = &b->spans[i];
+        size_t suffix = fx && i==DOTR_WORLD_ORDERED_FIELD ? fx->bytes : 0;
+        if(!span->bytes && !suffix) continue;
+        dotr_replay_copy(next, span->packets, span->bytes);
+        if(suffix) dotr_replay_copy(next+span->bytes, fx->packets, suffix);
+        *span = (dotr_world_span_t){next, span->bytes+suffix};
+        next += span->bytes;
+    }
+    return 0;
+}
+
 static int prepare(int mode) {
     if(!accepts(mode)) return -ENOTSUP;
     if(room->fault) return room->fault;
@@ -141,6 +162,13 @@ static int prepare(int mode) {
         unsigned i = 0;
         while(i < DOTR_MAP_BANKS && room->banks[i].held) ++i;
         if(i == DOTR_MAP_BANKS) return -EBUSY;
+        if(room->scratch_frame) {
+            int queued = dotr_native_world_submit_ahead(room->scratch_frame);
+            if(queued < 0) return queued;
+            if(!queued && (rc = snapshot(room->scratch_frame, NULL))) return rc;
+            room->scratch_frame = NULL;
+            if(queued && (rc = dotr_native_world_preceding_ticket(&previous))) return rc;
+        }
         room->pending = b = &room->banks[i];
         rc = begin(b);
         /* A capture can have advanced motion or mutated the roster. */
@@ -162,7 +190,7 @@ static int capture(int mode, const void **out) {
     if(!b || !b->ready) return -EBUSY;
     if(room->medium != room->host.medium()) return -ESTALE;
     /* The actor and crop may have moved the internal boundaries since
-     * begin(). Copy the final spans, not the original reservations. */
+     * begin(). Publish the final spans, not the original reservations. */
     const dotr_field_packet_buffer_t *src[DOTR_WORLD_LIST_COUNT] = {
         [DOTR_WORLD_OPAQUE] = &b->map.scene.opaque,
         [DOTR_WORLD_CUTOUT] = &b->map.scene.cutout,
@@ -179,16 +207,19 @@ static int capture(int mode, const void **out) {
         if(((uintptr_t)src[i]->packets | src[i]->bytes) & 31u) return -EINVAL;
         bytes += src[i]->bytes;
     }
-    uint8_t *next = bytes ? aligned_alloc(32, bytes) : NULL;
-    if(bytes && !next) return -ENOMEM;
-    b->snapshot = next;
-    for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
-        size_t suffix=i==DOTR_WORLD_ORDERED_FIELD ? fx->bytes : 0;
-        if(!src[i]->bytes && !suffix) continue;
-        if(src[i]->bytes) dotr_replay_copy(next, src[i]->packets, src[i]->bytes);
-        if(suffix) dotr_replay_copy(next+src[i]->bytes,fx->packets,suffix);
-        b->spans[i] = (dotr_world_span_t){next, src[i]->bytes+suffix};
-        next += src[i]->bytes+suffix;
+    for(unsigned i=0; i<DOTR_WORLD_LIST_COUNT; ++i)
+        b->spans[i] = (dotr_world_span_t){src[i]->packets, src[i]->bytes};
+    /* FX borrowed another list's unused tail. Append after the last
+     * deferred crop, or pack the whole frame if that list is full. */
+    const dotr_field_packet_buffer_t *ordered = &b->map.scene.ordered;
+    if(fx->bytes <= ordered->capacity - ordered->bytes) {
+        if(fx->bytes) dotr_replay_copy((uint8_t *)ordered->packets+ordered->bytes,
+                                       fx->packets, fx->bytes);
+        b->spans[DOTR_WORLD_ORDERED_FIELD].bytes += fx->bytes;
+        room->scratch_frame = b;
+    } else {
+        int rc = snapshot(b, fx);
+        if(rc) return rc;
     }
     b->held = true;
     room->pending = NULL;
@@ -230,6 +261,7 @@ static int retire(bank_t *b) {
     int rc = dotr_campaign_map_retire(&b->map);
     if(!rc) rc = dotr_map_hud_release(&b->panel);
     if(rc) return rc;
+    if(room->scratch_frame == b) room->scratch_frame = NULL;
     free(b->snapshot);
     memset(b, 0, sizeof *b);
     return 0;
@@ -312,7 +344,7 @@ static bool valid_scratch(const dotr_practice_frame_buffers_t *s) {
 
 int dotr_map_present_enter(const dotr_map_presenter_t *p) {
     if(room) return -EBUSY;
-    if(!p || !p->medium || !p->verify || !p->work || !valid_scratch(&p->scratch))
+    if(!p || !p->medium || !p->work || !valid_scratch(&p->scratch))
         return -EINVAL;
     const dotr_map_layers_t *l = &p->layers;
     if(!l->event || !l->dialogue || !l->opponent ||

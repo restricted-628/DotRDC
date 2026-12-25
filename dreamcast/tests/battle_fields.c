@@ -126,11 +126,11 @@ int pvr_set_pal_entries(uint32_t first_bank,const uint32_t *words,size_t n) {
     return 0;
 }
 static int verify(const void *p,size_t n,const uint8_t *want) {
-    ovl_sha256_t h;
+    dotr_ram_sha256_t h;
     uint8_t actual[32];
-    ovl_sha256_init(&h);
-    ovl_sha256_update(&h,p,n);
-    ovl_sha256_final(&h,actual);
+    dotr_ram_sha256_init(&h);
+    dotr_ram_sha256_update(&h,p,n);
+    dotr_ram_sha256_final(&h,actual);
     return !memcmp(actual,want,32);
 }
 int dotr_disc_read_prefix(const char *path,unsigned bytes,void *p,unsigned n) {
@@ -195,6 +195,57 @@ __attribute__((noinline)) void field_result(void) { __asm__ volatile("nop"); }
 static const dotr_scene_models_t *active_map;
 static volatile unsigned map_placements, map_strips;
 static unsigned map_bytes[3], map_peak[3];
+/* Probe the textured layers separately: the black bed in 41 must not
+ * count as water. Check inside viewport edges as well as the center. */
+static float water_edge(const pvr_vertex_t *a,const pvr_vertex_t *b,float x,float y) {
+    return (b->x-a->x)*(y-a->y)-(b->y-a->y)*(x-a->x);
+}
+
+static bool water_covers(const pvr_vertex_t *p,unsigned count,float x,float y) {
+    unsigned run=0;
+    for(unsigned i=0;i<count;++i) {
+        if(p[i].flags!=PVR_CMD_VERTEX && p[i].flags!=PVR_CMD_VERTEX_EOL) {
+            run=0;
+            continue;
+        }
+        if(++run>=3) {
+            const pvr_vertex_t *a=p+i-2,*b=a+1,*c=b+1;
+            float ab=water_edge(a,b,x,y),bc=water_edge(b,c,x,y),ca=water_edge(c,a,x,y);
+            if(water_edge(a,b,c->x,c->y)!=0 &&
+               ((ab>=0 && bc>=0 && ca>=0) || (ab<=0 && bc<=0 && ca<=0))) return true;
+        }
+        if(p[i].flags==PVR_CMD_VERTEX_EOL) run=0;
+    }
+    return false;
+}
+
+static void check_map_water(const dotr_practice_model_draw_t *model) {
+    const pvr_chunk_model_cache_t *mesh=model->mesh.cache;
+    CHECK(model->mesh.projected_count<=256);
+    if(model->mesh.projected_count>256) return;
+    /* Authored 96-up/96-back view with controlled camera and drift.
+     * Use the bound map strips, not the Sea arena's reflection mask. */
+    dotr_model_view_t v={.width=640,.height=448,.near_depth=1,.far_depth=512};
+    retained_model_work_t work={.vertices=projected,.accepted=accepted,.vertex_capacity=256};
+    for(int pose=-1;pose<=1;++pose) {
+        for(unsigned i=0;i<mesh->vertex_count;++i) {
+            const pvr_vertex_t *p=mesh->vertices+i;
+            float x=p->x-96*pose,y=p->y-96,z=p->z-96-80*pose;
+            float w=-(y+z)*.70710678f;
+            unsigned id=mesh->source_indices[i];
+            projected[id]=(dotr_model_vertex_t){.screen={320*w+410*x,224*w+410*(z-y)*.70710678f,w}};
+            accepted[id]=true;
+        }
+        dotr_scene_model_frame_t frame={.opaque={low_op,sizeof low_op,0},
+            .cutout={low_pt,sizeof low_pt,0},.ordered={packets,sizeof packets,0}};
+        CHECK(!dotr_surface_packets(&v,model,&work,&frame,false,0,NULL,0,NULL));
+        CHECK(frame.ordered.bytes && !!frame.opaque.bytes==(model->asset->slot==41));
+        for(int y=24;y<=456;y+=72)
+            for(int x=8;x<=632;x+=78)
+                CHECK(water_covers(packets,frame.ordered.bytes/32,x,y));
+    }
+}
+
 void check_map_placement(unsigned slot) {
     const dotr_practice_model_draw_t *d = slot<84 ? active_map->slots[slot] : NULL;
     CHECK(d && d->asset->slot==slot);
@@ -271,6 +322,7 @@ static void check_map(dotr_battle_fields_t *owner) {
         if(d) {
             map_strips+=d->mesh.cache->strip_count;
             check_arena_policy(d);
+            if(i==40 || i==41) check_map_water(d);
         }
     }
     extern int map_control(void);

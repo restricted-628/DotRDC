@@ -34,6 +34,7 @@ const dotr_practice_palette_t *dotr_practice_actor_game_palette(void);
 /* Service ordinary units after their authored booking. Pending units leave
  * the previous display state live until the original standby can see them. */
 int dotr_practice_actor_game_service(uint32_t medium);
+void dotr_practice_actor_warm(void);
 int dotr_practice_actor_game_motion(uint32_t medium, bool trails);
 
 /* Access only for the capture-bank caller. The slot asset lease then keeps

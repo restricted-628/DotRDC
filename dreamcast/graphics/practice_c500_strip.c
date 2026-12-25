@@ -42,7 +42,7 @@ int dotr_practice_c500_strip_begin(dotr_practice_c500_strip_t *capture,
                                   const dotr_practice_c500_strip_materials_t *materials,
                                   dotr_field_packet_buffer_t *span, float origin_x, float origin_y) {
     if(!capture || !materials || !span || !span->packets || span->bytes > span->capacity ||
-       (((uintptr_t)span->packets | span->bytes) & 31u) || !isfinite(origin_x) || !isfinite(origin_y))
+       (((uintptr_t)span->packets | span->bytes) & 31u))
         return -EINVAL;
     if(active)
         return -EBUSY;
@@ -64,7 +64,7 @@ void dotr_practice_c500_strip_quad(const dotr_c500_strip_quad_t *quad) {
     }
     for(unsigned i = 0; i < 4; ++i) {
         const float w = quad->corners[i].raw_w;
-        if(!(w >= FLT_MIN) || !isfinite(w)) {
+        if(!(w >= FLT_MIN)) {
             capture->error = -EBADMSG;
             return;
         }

@@ -12,18 +12,14 @@ bool dotr_practice_field_camera_prepare(dotr_practice_field_camera_t *out,
     const float (*screen)[4] = state->view_to_screen;
     const float fx = screen[0][0], fy = screen[1][1];
     const float cx = screen[2][0], cy = screen[2][1];
-    if (!(state->focal_distance > 0.0f) || !__builtin_isfinite(state->focal_distance) ||
-        !__builtin_isfinite(fx) || !__builtin_isfinite(fy) || !(fx > 0.0f && fy > 0.0f))
+    if (!(state->focal_distance > 0.0f) || !(fx > 0.0f && fy > 0.0f))
         return false;
 
     dotr_practice_field_camera_t result;
     result.strip_clip = dotr_model_prepare_clip(state->focal_distance, state->near_depth, state->far_depth);
-    if (!__builtin_isfinite(result.strip_clip.lateral_scale) ||
-        result.strip_clip.near_z >= result.strip_clip.far_z)
+    if (result.strip_clip.near_z >= result.strip_clip.far_z)
         return false;
     for (int col = 0; col < 4; ++col) {
-        if (!__builtin_isfinite(state->screen_to_world_y[col]))
-            return false;
         result.screen_to_world_y[col] = state->screen_to_world_y[col];
     }
     __builtin_memcpy(result.world_to_view, state->world_to_view, sizeof(matrix_t));

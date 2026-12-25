@@ -9,15 +9,13 @@ typedef struct {
     ovl_expected_t expected;
 } package_t;
 
-static void read_package(package_t *p, const char *path, const char *digest) {
+static void read_package(package_t *p, const char *path, const char *member) {
     p->bytes = read_file(path, &p->size);
-    assert(p->size <= UINT32_MAX && strlen(digest) == 64);
+    assert(p->size <= UINT32_MAX);
     p->expected.package_bytes = (uint32_t)p->size;
-    for(unsigned i = 0; i < 32; ++i) {
-        unsigned value;
-        assert(sscanf(digest + 2 * i, "%2x", &value) == 1);
-        p->expected.sha256[i] = (uint8_t)value;
-    }
+    unsigned id;
+    assert(sscanf(member, "%u", &id) == 1);
+    p->expected.member_id = id;
 }
 
 static void try_load(ovl_slot_t *slot, const package_t *p, bool busy) {

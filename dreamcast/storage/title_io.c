@@ -1,9 +1,14 @@
 #include "dreamcast/title_state.h"
+#ifdef DOTR_TEST_ASSET_HASHES
 #include "sha256.h"
+#endif
 
 #include <string.h>
 
 int dotr_title_state_matches(const void *data, size_t bytes) {
+#ifndef DOTR_TEST_ASSET_HASHES
+    return data && bytes == DOTR_TITLE_STATE_BYTES;
+#else
     static const uint8_t expected[32] = {
         0x4d, 0xc0, 0xc0, 0xbf, 0xbc, 0x76, 0xc5, 0x02,
         0x16, 0x15, 0x00, 0xd4, 0xf7, 0x5a, 0x6f, 0x38,
@@ -12,10 +17,11 @@ int dotr_title_state_matches(const void *data, size_t bytes) {
     };
     if(!data || bytes != DOTR_TITLE_STATE_BYTES)
         return 0;
-    ovl_sha256_t hash;
+    dotr_ram_sha256_t hash;
     uint8_t actual[32];
-    ovl_sha256_init(&hash);
-    ovl_sha256_update(&hash, data, bytes);
-    ovl_sha256_final(&hash, actual);
+    dotr_ram_sha256_init(&hash);
+    dotr_ram_sha256_update(&hash, data, bytes);
+    dotr_ram_sha256_final(&hash, actual);
     return memcmp(actual, expected, sizeof(actual)) == 0;
+#endif
 }

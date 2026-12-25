@@ -4,6 +4,11 @@
 #if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
 #include "dreamcast/model_frame.h"
 
+/* Each operand compares a standby result to zero. On Dreamcast every
+ * named unit must see the request in this tick, even when the first one
+ * is still hidden. Only use between these boolean model tests. */
+#define TUTORIAL_WAIT_AND &
+
 /* Lesson 1 step 0x6d waits before turning the card over. Only a blocking
  * script wait requests a hidden actor; camera and effect probes must not. */
 static inline int tutorial_model_ready(int unit) {
@@ -15,6 +20,7 @@ static inline int tutorial_model_ready(int unit) {
     return 0;
 }
 #else
+#define TUTORIAL_WAIT_AND &&
 #define tutorial_model_ready SzEffect_IsModelStandby2
 #endif
 

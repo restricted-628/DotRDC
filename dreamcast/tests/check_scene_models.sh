@@ -19,11 +19,12 @@ set -- -ml -m4-single -std=gnu17 -ffreestanding -fno-strict-aliasing -ffp-contra
 "${cc%gcc}objcopy" --weaken-symbol=_Taku_Camp_3D_LeaderModel "$out/campaign.obj" "$out/campaign.o"
 "$cc" "$@" -O0 -Dmain=stage_control -c dreamcast/tests/stage_capture.c -o "$out/stage_edges.o"
 "$cc" "$@" -O0 -Dmain=map_control -c dreamcast/tests/campaign_map.c -o "$out/map_edges.o"
-"$cc" "$@" -Os -D_arch_dreamcast -Idreamcast/math -Idreamcast/graphics -Idreamcast/storage \
+"$cc" "$@" -Os -DNDEBUG -D_arch_dreamcast -Idreamcast/math -Idreamcast/graphics -Idreamcast/storage \
     -I"$KOS_BASE/include" -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/include" \
     -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections dreamcast/tests/scene_models.c \
-    dreamcast/graphics/scene_models.c "$out"/*.o -lc -lgcc -o "$out/guest.elf"
+    dreamcast/graphics/scene_models.c "$KOS_BASE/addons/libpvr/src/pvr_frustum.c" \
+    "$out"/*.o -lm -lc -lgcc -o "$out/guest.elf"
 "${cc%gcc}gdb" -nx -q -batch "$out/guest.elf" -ex 'set endian little' -ex 'target sim' -ex load \
     -ex 'break *main' -ex 'break *scene_result' -ex run -ex 'set $r15=0x3f0000' -ex continue \
     -ex 'printf "cases=%u failed=%u first_line=%u\n", *(unsigned*)&cases, *(unsigned*)&failed, *(unsigned*)&first_line' >"$out/run.log" 2>&1

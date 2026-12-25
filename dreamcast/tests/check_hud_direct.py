@@ -63,7 +63,7 @@ subprocess.run([cc, *flags, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17",
                 "-I", sdk/"addons/include", "-I", overlay, "dreamcast/tests/hud_direct.c",
                 "dreamcast/storage/duel_hud_io.c", "dreamcast/storage/model_range.c",
                 "dreamcast/graphics/duel_player_panel_draw.c",
-                overlay/"sha256.c", data,
+                "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c", data,
                 "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
                 "-lc", "-lgcc", "-o", guest], check=True)
 log = subprocess.check_output([cc[:-3]+"gdb", "-nx", "-q", "-batch", guest,

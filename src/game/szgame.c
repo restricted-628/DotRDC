@@ -3217,11 +3217,6 @@ static s32 save_menu_act(s8 *data, bool begin) {
         bool back = SzPad_Check(0, 0, VMU_B) != 0;
         const struct dotr_vmu_picker_view *view = &vmu_menu.save.view;
         switch(previous) {
-        case DOTR_VMU_SAVE_PICK_CARD:
-            input.key = vmu_select(view, true, accept);
-            if(input.key)
-                input.action = DOTR_VMU_SAVE_SELECT_CARD;
-            break;
         case DOTR_VMU_SAVE_PICK_FILE:
             input.key = vmu_select(view, false, accept);
             if(input.key)
@@ -3253,8 +3248,7 @@ static s32 save_menu_act(s8 *data, bool begin) {
         default:
             break;
         }
-        if(back && (previous == DOTR_VMU_SAVE_PICK_CARD ||
-                    previous == DOTR_VMU_SAVE_PICK_FILE ||
+        if(back && (previous == DOTR_VMU_SAVE_PICK_FILE ||
                     previous == DOTR_VMU_SAVE_CHECKING ||
                     previous == DOTR_VMU_SAVE_OVERWRITE))
             input.action = DOTR_VMU_SAVE_BACK;
@@ -3267,9 +3261,8 @@ static s32 save_menu_act(s8 *data, bool begin) {
 
     dotr_vmu_save_menu_frame(&input, &vmu_menu.save);
     if(vmu_menu.save.stage != previous) {
-        if(vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_CARD ||
-           (vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_FILE &&
-            previous != DOTR_VMU_SAVE_OVERWRITE && previous != DOTR_VMU_SAVE_CHECKING))
+        if(vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_FILE &&
+           previous != DOTR_VMU_SAVE_OVERWRITE && previous != DOTR_VMU_SAVE_CHECKING)
             vmu_focus = 0;
         if(vmu_menu.save.stage == DOTR_VMU_SAVE_OVERWRITE)
             F2E->bit3 = 0;
@@ -3279,7 +3272,6 @@ static s32 save_menu_act(s8 *data, bool begin) {
     RESULT = -1;
     s32 kind = 6;
     switch(vmu_menu.save.stage) {
-    case DOTR_VMU_SAVE_PICK_CARD:
     case DOTR_VMU_SAVE_PICK_FILE:
         break;
     case DOTR_VMU_SAVE_CHECKING:
@@ -3437,11 +3429,11 @@ int dotr_game_vmu_layer(dotr_vmu_layer_t *layer) {
         return 0;
     *layer = (dotr_vmu_layer_t){0};
     layer->sequence = vmu_sequence;
+    layer->campaign_save = save_show;
     layer->progress = (save_active && vmu_menu.save.stage == DOTR_VMU_SAVE_SAVING) ||
                       (load_active && vmu_menu.load.stage == DOTR_VMU_LOAD_LOADING);
-    if(save_active && (vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_CARD ||
-                       vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_FILE)) {
-        vmu_layer_picker(layer, &vmu_menu.save.view, vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_CARD);
+    if(save_active && vmu_menu.save.stage == DOTR_VMU_SAVE_PICK_FILE) {
+        vmu_layer_picker(layer, &vmu_menu.save.view, false);
         return 1;
     }
     if(load_active && (vmu_menu.load.stage == DOTR_VMU_LOAD_PICK_CARD ||

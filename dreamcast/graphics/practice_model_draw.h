@@ -55,6 +55,7 @@ typedef struct {
     uint16_t idle_reach;
     size_t (*coordinate_nodes)(int, size_t);
     const uint8_t *shade_back;
+    const int16_t *stone_box; /* Cooked joint-local xyz minima then maxima. */
     int (*publish_coordinates)(int, const dotr_model_pose_t *, size_t, const float *, const float *);
 } dotr_practice_model_state_t;
 

@@ -3,6 +3,7 @@
 #include "dreamcast/duel_field_preview.h"
 #include "native_pvr.h"
 
+#include <arch/timer.h>
 #include <errno.h>
 #include <string.h>
 
@@ -164,9 +165,13 @@ int dotr_practice_preview_render(dotr_practice_preview_t *preview,
     if(preview->state == PREVIEW_COMPLETE || preview->state == PREVIEW_UNKNOWN)
         return preview->failure;
     if(preview->state == PREVIEW_IN_FLIGHT) {
-        if(pvr_render_ticket_wait(&preview->ticket, PVR_RENDER_STAGE_COMPLETE, PREVIEW_WAIT_MS) < 0)
-            return pvr_error();
-        return preview_poll(preview);
+        /* A held draw lets the normal file pump and BGM checkpoint run.
+         * Keep the original deadline and keep custody on a timeout. */
+        int rc = preview_poll(preview);
+        if(rc == -EAGAIN &&
+           (uint32_t)timer_ms_gettime64() - preview->issued_ms >= PREVIEW_WAIT_MS)
+            return -ETIMEDOUT;
+        return rc;
     }
     if(preview->state != PREVIEW_CAPTURED)
         return -EINVAL;
@@ -205,8 +210,7 @@ int dotr_practice_preview_render(dotr_practice_preview_t *preview,
         return preview->failure;
     preview->state = PREVIEW_IN_FLIGHT;
     preview->failure = status;
-    if(pvr_render_ticket_wait(&preview->ticket, PVR_RENDER_STAGE_COMPLETE, PREVIEW_WAIT_MS) < 0)
-        return pvr_error();
+    preview->issued_ms = (uint32_t)timer_ms_gettime64();
     return preview_poll(preview);
 }
 

@@ -114,7 +114,7 @@ static int retire_plates(dotr_campaign_narration_t *owner) {
 static int poll_plates(dotr_campaign_narration_t *owner) {
     if(!owner->bank) {
         const ovl_bank_options_t options = {
-            .ram_limit = 1024, .verify_bytes = 32768, .timeout_ms = 3000,
+            .ram_limit = 1024, .timeout_ms = 3000,
             .textures = {owner, reserve_plate, reject_staging, verify_plate, release_plate},
         };
         if(ovl_bank_prepare_async(&owner->bank, narration.path, &narration_bank, &options) < 0)

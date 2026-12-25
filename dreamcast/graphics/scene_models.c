@@ -1,4 +1,5 @@
 #include "scene_models.h"
+#include "retained_surface.h"
 #include "dreamcast/campaign_draw.h"
 #include <errno.h>
 #include <string.h>
@@ -21,7 +22,14 @@ int dotr_scene_append_prepared(dotr_scene_model_frame_t *frame, dotr_practice_mo
     if(state->lighting.suppress_base_draw) return 0;
     size_t before=frame->opaque.bytes+frame->cutout.bytes+frame->ordered.bytes;
     int rc;
-    if(model->list==PVR_LIST_TR_POLY) {
+    if(state->homogeneous) {
+        /* Both animated water grids straddle the camera. Keep X,Y,W for
+         * the depth bed and both textured passes; dropping rejected
+         * corners of a strip leaves the black bed visible at its edges. */
+        rc=dotr_practice_model_project(state,view,position,rotation,work);
+        if(rc<=0) return rc;
+        rc=dotr_surface_packets(&view->view,model,&work->project,frame,false,0,NULL,0,NULL);
+    } else if(model->list==PVR_LIST_TR_POLY) {
         if(model->packed || model->animated_cells) return -ENOTSUP;
         /* Alpha projection takes position separately but uses the prepared
          * rotation. Never accumulate a ship turn into the next placement. */
@@ -59,7 +67,7 @@ int dotr_scene_append_prepared(dotr_scene_model_frame_t *frame, dotr_practice_mo
 }
 
 static int emit(scene_capture_t *scene,unsigned slot,const float *position,
-                const int *rotation,const float *scale,bool reuse) {
+                const int *rotation,const float *scale,bool reuse,bool surface) {
     if(slot>=84) return -ERANGE;
     if(!SzModel_IsModelDisp(slot)) return 0;
     if(SzModel_IsModelLoading(slot)) return -EBUSY;
@@ -75,16 +83,18 @@ static int emit(scene_capture_t *scene,unsigned slot,const float *position,
         if(rc) return rc;
         scene->cached=reuse ? model : NULL;
     }
+    state->homogeneous=surface;
     return dotr_scene_append_prepared(&scene->frame,state,&scene->view,work,position,rotation,16.0f);
 }
 
 static int stone_model(void *arg,unsigned slot,const int rotation[3]) {
-    return emit(arg,slot,NULL,rotation,NULL,false);
+    return emit(arg,slot,NULL,rotation,NULL,false,false);
 }
 
 static int map_model(void *arg,unsigned slot,const float *position,const int *rotation) {
     /* Consecutive markers borrow the same pose, material and lighting. */
-    return emit(arg,slot,position,rotation,NULL,true);
+    /* Only in the map set: slots 40/41 are also used by late Stonehenge. */
+    return emit(arg,slot,position,rotation,NULL,true,slot==40 || slot==41);
 }
 
 static int battle_model(void *arg,const dotr_stage_draw_t *draw) {
@@ -109,7 +119,7 @@ static int battle_model(void *arg,const dotr_stage_draw_t *draw) {
     }
     /* Only the normal arena has a scale, constant for the entire batch.
      * Water subparts change motion frame even on consecutive calls. */
-    return emit(scene,draw->slot,draw->position,draw->rotation,draw->scale,draw->scale!=NULL);
+    return emit(scene,draw->slot,draw->position,draw->rotation,draw->scale,draw->scale!=NULL,false);
 }
 
 static int begin(scene_capture_t *scene,dotr_scene_model_frame_t *frame,

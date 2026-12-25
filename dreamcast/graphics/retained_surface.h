@@ -69,8 +69,6 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
         for(size_t i=0;i<mesh->projected_count;++i) {
             if(!project->accepted[i]) return -EBADMSG;
             const float *p=project->vertices[i].screen;
-            if(!__builtin_isfinite(p[0]) || !__builtin_isfinite(p[1]) ||
-               !__builtin_isfinite(p[2])) return -EDOM;
             unsigned code=dotr_surface_code(p,&planes,guard);
             codes[i]=code;
             common &= code;
@@ -115,12 +113,20 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
             continue;
         }
         for(size_t j=2;j<strip->vertex_count;) {
-            unsigned a=codes[idx[j-2]], b=codes[idx[j-1]], c=codes[idx[j]];
+            /* A fully inside cooked box omits the per-vertex outcodes.
+             * Ordered and mask strips also consume that classification. */
+            unsigned a=0, b=0, c=0;
+            if(any) {
+                a=codes[idx[j-2]];
+                b=codes[idx[j-1]];
+                c=codes[idx[j]];
+            }
             if(a&b&c&63u) { ++j; continue; }
             const unsigned clip_bits=guard ? 124u : 63u;
             bool clip=((a|b|c)&clip_bits)!=0;
             size_t start=j-2, end=j+1;
-            if(!clip) {
+            if(!any) end=strip->vertex_count;
+            else if(!clip) {
                 /* The previous two indices already have outcodes. Read
                  * only the next corner, even for runs grazing the guard. */
                 while(end<strip->vertex_count) {

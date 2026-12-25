@@ -621,9 +621,7 @@ int dotr_rhview_card_lens(dotr_card_lens_t *lens) {
     /* The centered 640x448 board has a 16-line top border on scanout. */
     const float x = v->centerX + (640.0f - v->width) * 0.5f;
     const float y = v->centerY + (480.0f - v->height) * 0.5f;
-    if (!(v->width > 0 && v->height > 0 && fx > 0 && fy > 0) ||
-        !__builtin_isfinite(x) || !__builtin_isfinite(y) ||
-        !__builtin_isfinite(fx) || !__builtin_isfinite(fy))
+    if (!(v->width > 0 && v->height > 0 && fx > 0 && fy > 0))
         return 0;
     *lens = (dotr_card_lens_t){fx, fy, x, y};
     return 1;
@@ -638,8 +636,7 @@ int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
     const float fy = view->unk160 * (view->unk15C * RhBase_GetAspectY(NULL));
     const float cx = view->centerX, cy = view->centerY;
     if (!(fx > 0 && fy > 0 && view->width > 0 && view->height > 0 &&
-          view->unk16C > 0 && view->farZ > view->unk16C) ||
-        !__builtin_isfinite(fx) || !__builtin_isfinite(fy))
+          view->unk16C > 0 && view->farZ > view->unk16C))
         return 0;
 
     /* Invert only the applied camera, never the packed-depth projection.
@@ -651,9 +648,6 @@ int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
     RhGeom_InvertMatrix(inverse, camera);
     const float x = inverse[1] / fx, y = inverse[5] / fy;
     const float row[] = {x, y, inverse[13], (inverse[9] - cx * x) - cy * y};
-    for (int col = 0; col < 4; ++col)
-        if (!__builtin_isfinite(row[col]))
-            return 0;
 
     *out = (dotr_model_view_t){
         .view_to_screen = {{fx, 0, 0, 0}, {0, fy, 0, 0}, {cx, cy, 0, 1}, {0, 0, 1, 0}},

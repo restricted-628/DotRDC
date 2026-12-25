@@ -11,7 +11,7 @@ __asm__(".section .rodata\n.balign 32\n_image:\n.incbin \"UI/CAMNARR.PVR\"\n.tex
 static _Alignas(32) uint8_t vram[851968], heap[1024];
 static dotr_campaign_narration_t owner;
 static unsigned allocated, released, offset, pending, requests, headers, opens, used;
-static bool delayed, corrupt, refused;
+static bool delayed, short_read, refused;
 volatile unsigned checks, failures, first;
 #define CHECK(x) do { ++checks; if(!(x) && !failures++) first = __LINE__; } while(0)
 int *__errno(void) { static int error; return &error; }
@@ -59,8 +59,8 @@ cdrom_request_t *fs_iso9660_read_direct_async(file_t fd, void *dst, size_t secto
 int cdrom_request_get_status(const cdrom_request_t *r, cdrom_request_status_t *s) {
     CHECK(r == (void *)&pending && pending);
     memcpy(vram+offset, image+offset, pending);
-    if(corrupt) vram[offset] ^= 1;
-    *s = (cdrom_request_status_t){.state=CDROM_REQUEST_COMPLETE, .completed_bytes=pending,
+    unsigned actual = short_read ? pending - 1 : pending;
+    *s = (cdrom_request_status_t){.state=CDROM_REQUEST_COMPLETE, .completed_bytes=actual,
         .data_bytes=pending, .io_completed_bytes=pending};
     return 0;
 }
@@ -139,8 +139,8 @@ int main(void) {
     CHECK(dotr_campaign_narration_close(&owner) == -EAGAIN && !released && pending);
     delayed = false;
     close_all();
-    corrupt = true;
-    CHECK(load() == -EILSEQ && !headers && !owner.next_read);
+    short_read = true;
+    CHECK(load() == -EIO && !headers && !owner.next_read);
     close_all();
     refused = true;
     CHECK(load() == -ENOMEM && !headers && !requests);

@@ -57,7 +57,7 @@ static void emit(const dotr_c603_quad_t *quad, unsigned width, unsigned height,
         return;
     }
     for(unsigned i = 0; i < 4; ++i) {
-        if(!(quad->view_w[i] > 0.0f) || !isfinite(quad->view_w[i])) {
+        if(!(quad->view_w[i] > 0.0f)) {
             capture->error = -ERANGE;
             return;
         }
@@ -104,7 +104,7 @@ void dotr_practice_c603_tile8(const float *view, const dotr_c603_tile8_t *tile) 
     dotr_c603_quad_t quad = {.u = tile->u, .v = tile->v, .gain = tile->gain};
     for(unsigned i = 0; i < 4; ++i) {
         float w = points[i][3];
-        if(!(w > 0) || !isfinite(w)) return;
+        if(!(w > 0)) return;
         float q = 1.0f / w;
         float x = points[i][0] * q, y = points[i][1] * q, z = points[i][2] * q;
         if(!(x >= 0 && x <= 4095 && y >= 0 && y <= 4095 && z >= 1 && z <= 16777215))

@@ -21,10 +21,14 @@ typedef struct actor_admission {
     dotr_practice_actor_slot_t assets;
     struct actor_admission *next;
     unsigned bit;
+    int xax, physical;
+    bool prepared;
 } actor_admission_t;
 
 static struct {
     actor_admission_t *active[DOTR_PRACTICE_ACTOR_COUNT], *retiring;
+    actor_admission_t *hint[2];
+    unsigned hinted;
     pvr_poly_cxt_t base;
     dotr_model_verify_t verify;
     const dotr_practice_palette_t *palette;
@@ -36,7 +40,7 @@ static struct {
 } board;
 
 int dotr_practice_actor_game_begin(uint32_t medium, dotr_model_verify_t verify, const pvr_poly_cxt_t *base) {
-    if(!medium || !verify || !base)
+    if(!medium || !base)
         return -EINVAL;
     if(board.medium)
         return -EBUSY;
@@ -55,6 +59,33 @@ int dotr_campaign_leader_begin(uint32_t medium, dotr_model_verify_t verify, cons
 
 bool dotr_campaign_leader_active(void) {
     return board.palette == &campaign_surfaces;
+}
+
+/* The future owner stays at a stable address, even while a file ticket or
+ * a decoder holds it. It is not in active/ready or visible to SzModel. */
+static void drop_hint(unsigned side) {
+    actor_admission_t *entry = board.hint[side];
+    if(!entry) return;
+    board.hint[side] = NULL;
+    entry->next = board.retiring;
+    board.retiring = entry;
+}
+
+void dotr_practice_actor_hint(unsigned side, int xax, int physical) {
+    if(side > 1 || !dotr_practice_actor_game_palette() || (board.hinted & (1u << side)))
+        return;
+    board.hinted |= 1u << side;
+    const int slot = 20 + 5 * side;
+    actor_admission_t *entry = malloc(sizeof(*entry));
+    if(!entry) return;
+    *entry = (actor_admission_t){.assets.board = true, .xax = xax, .physical = physical,
+                                .bit = 1u << dotr_practice_actor_index(slot)};
+    if(dotr_practice_actor_slot_begin(&entry->assets, slot, 4, xax, physical,
+                                      board.medium, board.verify) < 0) {
+        free(entry);
+        return;
+    }
+    board.hint[side] = entry;
 }
 
 int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
@@ -78,6 +109,17 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     const unsigned bit = 1u << i;
     if(board.active[i])
         return (board.ready & bit) ? DOTR_ACTOR_SLOT_WARM : 0;
+
+    if(kind == 4 && (slot == 20 || slot == 25)) {
+        const unsigned side = slot == 25;
+        actor_admission_t *warm = board.hint[side];
+        if(warm && warm->xax == xax && warm->physical == physical) {
+            board.hint[side] = NULL;
+            board.active[i] = warm;
+            return 0; /* Publication still belongs to prepare_actor. */
+        }
+        drop_hint(side);
+    }
 
     actor_admission_t *entry = malloc(sizeof(*entry));
     if(!entry)
@@ -118,7 +160,8 @@ int dotr_practice_actor_game_status(int slot) {
 
 static int prepare_actor(unsigned i, uint32_t medium) {
     dotr_practice_actor_slot_t *actor = &board.active[i]->assets;
-    const int prepared = dotr_practice_actor_slot_prepare_mesh(actor, medium, &board.base, board.palette);
+    const int prepared = board.active[i]->prepared ? 0 :
+        dotr_practice_actor_slot_prepare_mesh(actor, medium, &board.base, board.palette);
     if(prepared < 0)
         return prepared;
     const dotr_practice_actor_view_t *view;
@@ -219,6 +262,24 @@ int dotr_practice_actor_game_service(uint32_t medium) {
     return advance(medium, DOTR_PRACTICE_LEADER_COUNT, DOTR_PRACTICE_ACTOR_COUNT, false);
 }
 
+/* Called after the frame's mandatory work and hand hints. Start at most
+ * one cold member stream. Never turn speculative work into a draw wait. */
+void dotr_practice_actor_warm(void) {
+    if(board.retiring || board.closing || board.failure) return;
+    if(!board.hint[0] && !board.hint[1]) return;
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
+        if(board.active[i] && !(board.ready & (1u << i))) return;
+    for(unsigned side = 0; side < 2; ++side) {
+        actor_admission_t *entry = board.hint[side];
+        if(!entry || entry->prepared) continue;
+        int rc = dotr_practice_actor_slot_prepare_mesh(&entry->assets, board.medium,
+                                                        &board.base, board.palette);
+        if(!rc) entry->prepared = true;
+        else if(rc != -EAGAIN) drop_hint(side);
+        return;
+    }
+}
+
 int dotr_practice_actor_game_motion(uint32_t medium, bool trails) {
     if(board.failure) return board.failure;
     if(board.closing || !medium || board.medium != medium || dotr_campaign_leader_active())
@@ -279,6 +340,9 @@ int dotr_practice_actor_game_release(int slot) {
 
 int dotr_practice_actor_game_close(void) {
     board.closing = true;
+    drop_hint(0);
+    drop_hint(1);
+    board.hinted = 0;
     for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i) {
         const int result = dotr_practice_actor_game_release(dotr_practice_actor_slots[i]);
         if(result < 0)

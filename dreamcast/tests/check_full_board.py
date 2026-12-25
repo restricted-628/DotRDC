@@ -89,6 +89,8 @@ def simulate(work, sdk, pack, recipes, headers):
                         "#define PVR_RAM_INT_BASE 0x00400000u\n")
     subprocess.run(["sh-elf-gcc","-ml","-m4-single","-std=gnu17","-Os","-ffreestanding",
                     "-ffunction-sections","-fdata-sections","-fno-strict-aliasing","-D_arch_dreamcast",
+                    *(["-DDOTR_COMPACT_INDEX","-I"+str(pack/"compact-index")]
+                      if (pack/"compact-index").is_dir() else []),
                     "-DDOTR_BOARD_VQ","-DDOTR_BOARD_BUDGET_TEST","-DDOTR_DREAMCAST",
                     "-DDOTR_DREAMCAST_FIRST_PRACTICE",*RESIDENT_FLAGS,
                     "-Iinclude","-Idreamcast/storage","-Idreamcast/math","-Idreamcast/graphics",
@@ -98,7 +100,7 @@ def simulate(work, sdk, pack, recipes, headers):
                     "-Wl,-e,_main,-Ttext,0x1001000,--gc-sections,--wrap=calloc,--wrap=free",
                     "-Wl,--wrap=pvr_mem_malloc",pvr/"pvr_mem.c",pvr/"pvr_mem_core.c",
                     "dreamcast/tests/full_board.c","dreamcast/storage/model_range.c",
-                    overlay_dir(sdk) / "sha256.c",sdk/"addons/lib/dreamcast/libLZ4.a",
+                    sdk/"addons/lib/dreamcast/libLZ4.a",
                     "dreamcast/tests/overlay_sim_assert.c",sdk/"addons/lib/dreamcast/libsh4zam.a",
                     pvr/"pvr_texture.c",pvr/"pvr_texture_layout.c","-lc","-lgcc","-o",exe],check=True)
     names = ["checks","errors","first","actors","hud","total","reads","failing_id","image","status",

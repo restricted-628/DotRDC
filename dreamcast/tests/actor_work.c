@@ -64,9 +64,14 @@ static void *member(FILE *file, unsigned id, size_t *bytes) {
         size_t skip, allocated;
         assert(!offset && !dotr_actor_block_layout(e, &wire, &skip, &allocated));
         assert(wire.logical_bytes == record[1]);
-        uint8_t *buf = aligned_alloc(32,allocated);
+        const size_t capacity = dotr_model_input_capacity(&wire, 1);
+        assert(skip + capacity >= allocated);
+        uint8_t *buf = aligned_alloc(32,skip + capacity);
         assert(buf && !fseek(file, record[0], SEEK_SET));
-        assert(fread(buf+skip,1,record[1],file)==record[1]);
+        const size_t transfer = capacity >= wire.stored_bytes ? wire.stored_bytes : record[1];
+        assert(transfer == wire.stored_bytes || transfer < DOTR_MODEL_SECTOR_BYTES);
+        assert(fread(buf+skip,1,transfer,file)==transfer);
+        for(size_t i=record[1]; i<transfer; ++i) assert(!buf[skip+i]);
         *bytes = e->logical_bytes;
         if(e->stored_bytes & DOTR_ACTOR_LANES_TAG) {
             uint32_t scratch[DOTR_ACTOR_SCRATCH_WORDS];
@@ -257,7 +262,7 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
     dotr_model_view_t view = {
         .view_to_screen = {{320}, {0, 320}, {320, 240, 0, 1}, {0, 0, 1, 0}},
         .screen_to_world_y = {0, 0.003f, 0, -0.75f},
-        .focal_distance = 320, .near_depth = 1, .far_depth = 100,
+        .width = 640, .height = 448, .focal_distance = 320, .near_depth = 1, .far_depth = 100,
         .base_fog = {{1, 100}, {-50, 50}},
     };
     const dotr_model_point_light_t point = {{1, 3, 15}, {50, 70, 90}, 1, -0.01f, 100};
@@ -325,6 +330,29 @@ static void compare(const retained_packed_model_t *a, const retained_packed_mode
             if(ok[i]) ++accepted;
             else ++rejected;
         }
+        if(rigid_joint && (m & 1)) {
+            /* Same geometry through the Stonehenge route. Outcodes replace
+             * acceptance bytes, so do not read the latter as bools. */
+            instance.stone_surface = true;
+            dotr_model_draw_plan_t selected;
+            assert(!retained_model_project_packed(b, &instance, &w, &selected));
+            if(instance.point_in_range) {
+                assert(selected.method == DOTR_MODEL_POINT_CLIPPED);
+                assert(selected.projection == DOTR_MODEL_VIEW_SPACE);
+            } else {
+                assert(selected.projection == DOTR_MODEL_PROJECT_JOINTS && w.surface.ready);
+                const dotr_surface_planes_t planes = {640,448,1.01f,99.99f};
+                for(size_t i=0; i<n; ++i) {
+                    for(size_t d=0; d<3; ++d) {
+                        float delta = v[i].screen[d] - v[i+n].screen[d];
+                        assert(delta >= -0.01f && delta <= 0.01f);
+                    }
+                    assert(((unsigned char *)w.accepted)[i] == dotr_surface_code(v[i].screen,&planes,true));
+                    assert(!memcmp(v[i].rgba, v[i+n].rgba, 4));
+                    assert(abs((int)v[i].fog - v[i+n].fog) <= 1);
+                }
+            }
+        }
     }
     free(v);
     free(ok);
@@ -387,6 +415,7 @@ int main(int argc, char **argv) {
                     dotr_model_extent_t wire;
                     size_t offset;
                     assert(!dotr_actor_block_layout(e,&wire,&offset,&bytes));
+                    bytes = offset + dotr_model_input_capacity(&wire, 1);
                 }
 #endif
                 body += (bytes+31u)&~(size_t)31;

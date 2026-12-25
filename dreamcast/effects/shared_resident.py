@@ -199,8 +199,6 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
         package / "dco_project.c",
         afs / "dotr_overlay_afs.generated.c",
     ]
-    if "dotr_native_sha256.o" not in report["native_scene"]["objects"]:
-        raise ValueError("shared window requires the selected native SHA provider")
     # Same object/section shapes in probe and production. Only the constant
     # table bytes can change when canonical member identities are regenerated.
     flags = ["-ml", "-m4-single", "-Wa,--isa=sh4", "-std=gnu17", "-O2",

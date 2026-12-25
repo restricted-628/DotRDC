@@ -7,7 +7,7 @@ _Static_assert((unsigned)DOTR_PICTURE_BYTES == DOTR_GALLERY_ROW_BYTES, "gallery 
 
 int dotr_gallery_bind(dotr_gallery_queue_t *queue, dotr_picture_frame_t *frame,
                       unsigned row, dotr_picture_binding_t *binding) {
-    if(!queue || !queue->cache || !queue->cache->native_crc32)
+    if(!queue || !queue->cache || !queue->cache->native_vq)
         return -EINVAL;
     if(dotr_picture_acquire(frame, row, binding) == 0)
         return 0;

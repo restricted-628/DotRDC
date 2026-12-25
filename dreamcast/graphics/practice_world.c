@@ -95,14 +95,17 @@ static int prepare(int mode) {
         }
         /* New slots can become ready during service. Check their exact
          * animation masks before the first draw callback, even on retries. */
+        dotr_trace_world_phase("actor-load", 0);
         status = dotr_practice_actor_game_service(owner->sources.medium);
         if(status < 0 && status != -EAGAIN) return status;
         bool trails = false;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
         trails = arena.active;
 #endif
+        dotr_trace_world_phase("actor-motion", 0);
         status = dotr_practice_actor_game_motion(owner->sources.medium, trails);
         if(status) return status;
+        dotr_trace_world_phase("board-replay", 0);
         status = preserve_packets(owner);
         if(status < 0) return status;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
@@ -112,17 +115,27 @@ static int prepare(int mode) {
                 if(!frame->battle) return -ENOMEM;
                 *frame->battle = (dotr_battle_world_t){0};
             }
+            dotr_trace_world_phase("arena", 0);
             status = dotr_battle_world_prepare(frame->battle, &arena, &owner->sources,
                 &owner->buffers[bank], preceding.id ? &preceding : NULL, &wave_ticks);
             if(status) return status;
         }
 #endif
+        dotr_trace_world_phase("board-capture", 0);
         status = dotr_practice_world_frame_begin(frame, &owner->sources, &owner->buffers[bank]);
         if(frame->generation)
             owner->pending = frame;
         if(status < 0)
             return status;
     }
+    dotr_trace_world_phase("board-media", 0);
+#ifdef DOTR_DC_REPLAY_TRACE
+    if(owner->sources.cards) {
+        extern void dotr_trace_card_cache(unsigned hand_id, unsigned field_id, int pending);
+        const dotr_duel_hand_media_t *cards=owner->sources.cards;
+        dotr_trace_card_cache(cards->cache.next_id, cards->field.next_id, cards->reading_picture);
+    }
+#endif
     return dotr_practice_world_frame_prepare(owner->pending, owner->backs,
                                              preceding.id ? &preceding : NULL);
 }
@@ -145,6 +158,8 @@ static int capture(int mode, const void **out) {
         unsigned count = dotr_duel_dealt_rows(rows);
         dotr_duel_hand_media_hint(owner->sources.cards, rows, count);
     }
+    if(!frame->battle)
+        dotr_practice_actor_warm();
     return 0;
 }
 

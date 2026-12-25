@@ -67,7 +67,7 @@ int dotr_starter_portraits_prepare(dotr_starter_portrait_io_t *io,
     const dotr_starter_portrait_source_t *source,
     const uint16_t order[DOTR_STARTER_PORTRAITS],
     dotr_picture_binding_t bindings[DOTR_STARTER_PORTRAITS]) {
-    if(!io || !frame || !source || !source->portraits || !source->verify ||
+    if(!io || !frame || !source || !source->portraits ||
        !order || !bindings || !source->staging || ((uintptr_t)source->staging & 31u) ||
        source->staging_bytes < DOTR_PICTURE_BYTES ||
        order[0] == order[1] || order[0] == order[2] || order[1] == order[2])

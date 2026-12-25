@@ -13,12 +13,12 @@ def checked_addon(sdk, *, pilot=False):
     # The current package reader accepts EL/PK layouts, not numbered packages.
     if directory.name == "libOVL":
         files = {
-            directory / "package.c": "8cbf67b8cf826118b0f9c171485b80b9cf16297cc455bad49bc13b62baaefb1d",
-            directory / "package.h": "95fab427ce9dfe669610de15c31bc3403a8eb2022e21faf9ccd19116b4c8d4df",
-            sdk / "addons/include/kos/overlay.h": "a495add78c8df2fab195feb96454ed58f082a1ff8e5cdeee18814f6e6644a2f6",
+            directory / "package.c": "8fee62abafd82225cf1f4b3cd80d69ca3d395f5ff07f368352f0a75d71854a2c",
+            directory / "package.h": "490f1c66d9cbf76b815fe96ac16cc0cfb775f0d80c0c4aa5a81a78dcacaef4b9",
+            sdk / "addons/include/kos/overlay.h": "b1a403a897488f4ca3d5ef3c72a7e953cd34749d3d91acd0100c9ddfed580f9f",
         }
         if pilot:
-            files[directory / "overlay.c"] = "e4c74354c2d732bea7aff19a008621718295f9572f87c0f108afd357985ed17d"
+            files[directory / "overlay.c"] = "a6287cc17195b4663de11c0db96ae261dc8124f828c557687adba0e50da7de9a"
     else:
         files = {directory / "package.c": "d108e14139fcddc475f8b4c67b7daf6b88a4cea47a4cd400e813f473bbdfb870"}
         if pilot:

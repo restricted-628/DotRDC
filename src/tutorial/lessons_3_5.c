@@ -837,7 +837,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
     case 0xAE:
     case 0xDE:
     case 0xE3:
-        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(0x101) != 0) {
+        if (tutorial_model_ready(1) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x101) != 0) {
             if (arg1->wait++ > 0x1E) {
                 func_0027FAB0(arg1->text);
                 arg1->wait = 0;
@@ -846,7 +846,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         }
         break;
     case 0x4:
-        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(2) != 0 && tutorial_model_ready(3) != 0 && tutorial_model_ready(4) != 0 && tutorial_model_ready(5) != 0) {
+        if (tutorial_model_ready(1) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(2) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(3) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(4) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(5) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -872,7 +872,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         }
         break;
     case 0x44:
-        if (tutorial_model_ready(0x101) != 0 && tutorial_model_ready(0x102) != 0 && tutorial_model_ready(0x103) != 0) {
+        if (tutorial_model_ready(0x101) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x102) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(0x103) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -909,7 +909,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
         break;
     case 0xBB:
         SzDuel_SetPlayerCur(0, 3, 5);
-        if (tutorial_model_ready(1) != 0 && tutorial_model_ready(2) != 0) {
+        if (tutorial_model_ready(1) != 0 TUTORIAL_WAIT_AND tutorial_model_ready(2) != 0) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2556,7 +2556,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0xAD:
         SzDuel_SetPlayerCur(0, 4, 4);
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(2) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(2) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2574,7 +2574,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0xC9:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if ((tutorial_model_ready(2) != 0) && (tutorial_model_ready(3) != 0) && (tutorial_model_ready(4) != 0) && (tutorial_model_ready(5) != 0)) {
+        if ((tutorial_model_ready(2) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(3) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(4) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(5) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2617,7 +2617,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0x11D:
         SzDuel_SetPlayerCur(0, 3, 6);
-        if ((tutorial_model_ready(0x101) != 0) && (tutorial_model_ready(0x102) != 0) && (tutorial_model_ready(0x103) != 0)) {
+        if ((tutorial_model_ready(0x101) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x102) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(0x103) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;
@@ -2633,7 +2633,7 @@ s32 TaTuto_Lesson4(s32 event, void *tutorial) {
         break;
     case 0x134:
         SzDuel_SetPlayerCur(0, 3, 4);
-        if ((tutorial_model_ready(1) != 0) && (tutorial_model_ready(2) != 0) && (tutorial_model_ready(3) != 0)) {
+        if ((tutorial_model_ready(1) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(2) != 0) TUTORIAL_WAIT_AND (tutorial_model_ready(3) != 0)) {
             if (arg1->wait++ > 0x1E) {
                 arg1->wait = 0;
                 arg1->step++;

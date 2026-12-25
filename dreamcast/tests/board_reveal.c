@@ -83,6 +83,14 @@ int main(void) {
     place(1,5);
     lMain_LoadModel();
     CHECK(!dotr_practice_actor_game_owns(29));
+    /* A five-unit barrier should not defer requests 2..5 behind unit 1. */
+    for(int i=1;i<=5;i++) place(1,i);
+    CHECK(!(tutorial_model_ready(0x101) TUTORIAL_WAIT_AND tutorial_model_ready(0x102)
+            TUTORIAL_WAIT_AND tutorial_model_ready(0x103) TUTORIAL_WAIT_AND tutorial_model_ready(0x104)
+            TUTORIAL_WAIT_AND tutorial_model_ready(0x105)));
+    lMain_LoadModel();
+    CHECK(loaded == (4095u << 20));
+    place(1,5);
     active=0;
     lMain_LoadModel();
     CHECK(dotr_practice_actor_game_owns(29));

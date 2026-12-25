@@ -12,7 +12,7 @@
 #include "practice_actor_plan.inc"
 #ifdef DOTR_BOARD_VQ
 #include "board_vq.inc"
-static const dotr_model_extent_t *board_image(unsigned physical, unsigned index) {
+static const dotr_locator_t *board_image(unsigned physical, unsigned index) {
     const unsigned key = physical*16 + index;
     size_t lo = 0, hi = sizeof(board_keys)/sizeof(*board_keys);
     while(lo < hi) {
@@ -47,12 +47,19 @@ typedef struct {
     dotr_texture_cursor_t cursors[DOTR_ACTOR_TEXTURE_CURSORS];
 } actor_animation_t;
 
+#ifdef DOTR_BOARD_VQ
+enum { BOARD_TRANSFER_BYTES = 64*1024 };
+typedef struct { pvr_ptr_t vram; unsigned offset, bytes, refs; } board_run_t;
+#endif
 typedef struct actor_texture {
+#ifdef DOTR_BOARD_VQ
+    board_run_t *run;
+#endif
     pvr_txr_surface_t surface;
     pvr_ptr_t padded;
     const dotr_indexed_actor_t *indexed;
     const dotr_actor_pair_t *pair;
-    const dotr_model_extent_t *guard;
+    const void *guard;
     const dotr_actor_atlas_t *atlas;
     struct actor_texture *next;
     dotr_model_verify_t verify;
@@ -108,6 +115,9 @@ typedef struct dotr_practice_actor_state {
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
     actor_texture_t *pending_texture;
+#ifdef DOTR_BOARD_VQ
+    unsigned board_progress;
+#endif
     const dotr_practice_palette_t *palette;
     dotr_practice_actor_view_t view;
     dotr_practice_span_t resident[DOTR_ACTOR_MOTIONS];
@@ -155,12 +165,17 @@ static bool borrow_clip(actor_state_t *state, unsigned i, const dotr_model_exten
            peer->motion[i].frames != plan->motion[i].frames ||
            peer->motion[i].channels != plan->motion[i].channels)
             continue;
-        const dotr_model_extent_t *extents = dotr_actor_extents;
+        /* A physical ID maps to one recipe family. Never equate extents
+         * from distinct sources solely because their numeric offsets match. */
+        unsigned id = peer->motion[i].extent;
 #ifdef DOTR_FIELD_ACTOR_PAGES
-        if(p->field)
-            extents = ((const dotr_actor_page_t *)(const void *)p->field->bytes)->extent;
+        if(!!state->field != !!p->field) continue;
+        if(p->field) {
+            const dotr_actor_page_t *page = (const void *)p->field->bytes;
+            if(memcmp(range, &page->extent[id], sizeof(*range))) continue;
+        } else
 #endif
-        if(memcmp(range, extents + peer->motion[i].extent, sizeof(*range))) continue;
+        if(memcmp(range, &dotr_actor_extents[id], sizeof(dotr_locator_t))) continue;
         publish_clip(state, i, p->resident[i]);
         return true;
     }
@@ -253,7 +268,7 @@ const dotr_practice_palette_t *dotr_practice_actor_select_palette(
 int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned slot, unsigned kind,
                                    unsigned xax, unsigned physical_id, uint32_t medium,
                                    dotr_model_verify_t verify) {
-    if(!owner || !medium || !verify)
+    if(!owner || !medium)
         return -EINVAL;
     const dotr_practice_actor_plan_t *plan = actor_plan(slot, kind, xax, physical_id);
 #ifdef DOTR_FIELD_ACTOR_PAGES
@@ -330,7 +345,7 @@ static int release_reader(actor_state_t *state) {
 static actor_texture_t *find_texture(const actor_state_t *state, const dotr_actor_surface_extent_t *asset,
                                      const dotr_indexed_actor_t *indexed, const dotr_actor_pair_t *pair,
                                      const dotr_actor_atlas_t *atlas, unsigned book,
-                                     const dotr_model_extent_t *guard) {
+                                     const void *guard) {
     for(actor_texture_t *entry = resident_textures; entry; entry = entry->next) {
         if(entry->medium == state->medium && entry->verify == state->verify &&
            entry->extent == asset->extent && entry->indexed == indexed && entry->pair == pair &&
@@ -364,11 +379,81 @@ static void free_texture(actor_texture_t *entry) {
     if(entry->pair) {
         actor_pair_texture_t *pair = (actor_pair_texture_t *)entry;
         pvr_txr_surface_release(&pair->alternate);
-        if(pair->backing)
-            pvr_mem_free(pair->backing);
+#ifdef DOTR_BOARD_VQ
+        if(!entry->run)
+#endif
+            if(pair->backing) pvr_mem_free(pair->backing);
     }
+#ifdef DOTR_BOARD_VQ
+    if(entry->run && !--entry->run->refs) {
+        pvr_mem_free(entry->run->vram);
+        free(entry->run);
+    }
+#endif
     free(entry);
 }
+
+#ifdef DOTR_BOARD_VQ
+/* A run is eligible only when every subsequent surface is cold, present
+ * and adjacent in both the model and BOARDVQ. File padding is part of VRAM.
+ * A live preceding entry proves the run DMA retired before these binds. */
+static void board_run(actor_state_t *state, actor_texture_t *entry, unsigned index,
+                      const dotr_locator_t *first) {
+    const dotr_practice_actor_plan_t *plan = state->view.plan;
+    actor_texture_t *prev = index ? state->surfaces[index - 1] : NULL;
+    const dotr_locator_t *prior = prev && prev->run ? prev->guard : NULL;
+    if(prior && prior == board_image(plan->physical_id,index-1) &&
+       prior->offset + prior->stored_bytes == first->offset &&
+       first->offset + first->stored_bytes <= prev->run->offset + prev->run->bytes) {
+        entry->run = prev->run;
+        ++entry->run->refs;
+        return;
+    }
+    size_t bytes = first->stored_bytes;
+    for(unsigned j=index+1; j<plan->surface_count; ++j) {
+        const dotr_locator_t *next = board_image(plan->physical_id,j);
+        if(!next || next->offset != first->offset+bytes ||
+           plan->surface[j].extent == DOTR_ACTOR_NO_EXTENT ||
+           bytes+next->stored_bytes > BOARD_TRANSFER_BYTES)
+            break;
+        for(actor_texture_t *p=resident_textures; p; p=p->next)
+            if(p->guard == next) return;
+        bytes += next->stored_bytes;
+    }
+    if(bytes == first->stored_bytes) return;
+    board_run_t *run = calloc(1,sizeof(*run));
+    if(!run) return;
+    run->vram = pvr_mem_malloc(bytes);
+    if(!run->vram) { free(run); return; } /* Fragmented: individual path. */
+    run->bytes = bytes;
+    run->refs = 1;
+    run->offset = first->offset;
+    entry->run = run;
+}
+
+static int board_read(actor_state_t *state, actor_texture_t *entry,
+                      const dotr_model_extent_t *extent) {
+    board_run_t *run = entry->run;
+    size_t total = run ? run->bytes : extent->stored_bytes;
+    if(run && run->offset != extent->offset)
+        return dotr_ready_texture_verify(entry->surface.vram,extent->stored_bytes,extent);
+    if(state->direct.request) {
+        size_t done = state->direct.bytes;
+        int rc = dotr_vram_read_poll(&state->direct, NULL);
+        if(rc) return rc;
+        state->board_progress += done;
+        if(state->board_progress == total) {
+            state->board_progress = 0;
+            return dotr_ready_texture_verify(entry->surface.vram,extent->stored_bytes,extent);
+        }
+    }
+    size_t off = state->board_progress;
+    size_t bytes = total-off > BOARD_TRANSFER_BYTES ? BOARD_TRANSFER_BYTES : total-off;
+    int rc = dotr_vram_read_range_begin(&state->direct, "/cd/DATA/BOARDVQ.BIN",
+        BOARD_VQ_BYTES, extent->offset+off, (uint8_t *)entry->surface.vram+off, bytes, total-off);
+    return !rc || rc == -EBUSY ? -EAGAIN : rc;
+}
+#endif
 
 static int allocate_pair(actor_pair_texture_t *pair, const dotr_actor_surface_extent_t *asset,
                          const dotr_model_extent_t *images, unsigned book) {
@@ -377,7 +462,12 @@ static int allocate_pair(actor_pair_texture_t *pair, const dotr_actor_surface_ex
     if(images->logical_bytes != 2*bytes || images->stored_bytes < images->logical_bytes ||
        (!book && images->stored_bytes != images->logical_bytes))
         return -EBADMSG;
-    pair->backing = pvr_mem_malloc(images->stored_bytes);
+#ifdef DOTR_BOARD_VQ
+    if(pair->base.run)
+        pair->backing = (uint8_t *)pair->base.run->vram + (images->offset - pair->base.run->offset);
+    else
+#endif
+        pair->backing = pvr_mem_malloc(images->stored_bytes);
     if(!pair->backing)
         return -ENOMEM;
     if(book) {
@@ -483,17 +573,22 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
 #ifdef DOTR_BOARD_VQ
     /* Campaign-only profiles have no indexed banks. Keep their original
      * media. A board override includes both frames of an animated pair. */
-    const dotr_model_extent_t *board = profile && profile->count ?
+    const void *identity = guard;
+    const dotr_locator_t *board = profile && profile->count ?
         board_image(plan->physical_id, index) : NULL;
     if(board) {
         if(graded || book) return -EBADMSG;
-        guard = extent = board;
+        identity = board;
         indexed = NULL;
         book = 256;
     }
+    /* Keep the temporary expanded row in the enclosing block through bind. */
+    extent = board ? DOTR_RANGE_PTR(*board) : extent;
+#else
+    const void *identity = guard;
 #endif
     if(!state->pending_texture) {
-        actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas, book, guard);
+        actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas, book, identity);
         if(shared) {
             bind_texture(state, index, shared);
             ++state->member;
@@ -508,8 +603,17 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         entry->extent = asset->extent;
         entry->indexed = indexed;
         entry->pair = pair;
-        entry->guard = guard;
+        entry->guard = identity;
         entry->atlas = atlas;
+#ifdef DOTR_BOARD_VQ
+        if(board) board_run(state, entry, index, board);
+        if(entry->run && !pair) {
+            void *view = (uint8_t *)entry->run->vram + (board->offset - entry->run->offset);
+            if(pvr_txr_surface_bind_vq(&entry->surface, view, board->stored_bytes,
+                asset->width, asset->height, PVR_TXR_SURFACE_ARGB1555, book, false)<0)
+                return errno ? -errno : -EIO;
+        } else
+#endif
         if(pair) {
             const int status = allocate_pair((actor_pair_texture_t *)entry, asset, extent, book);
             if(status < 0)
@@ -542,6 +646,11 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
             return -EBADMSG;
     }
     actor_texture_t *entry = state->pending_texture;
+    int status;
+#ifdef DOTR_BOARD_VQ
+    if(board) status = board_read(state, entry, extent);
+    else
+#endif
     if(!state->direct.request) {
         /* For pairs, DMA owns both views until the combined digest matches. */
         const bool packed = pair || indexed || atlas;
@@ -553,21 +662,14 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
             package = FIELD_PAGE_BYTES;
         }
 #endif
-#ifdef DOTR_BOARD_VQ
-        if(board) {
-            path = "/cd/DATA/BOARDVQ.BIN";
-            package = BOARD_VQ_BYTES;
-        }
-#endif
         const int status = dotr_ready_texture_begin(&state->direct, path, package, extent,
             pair ? ((actor_pair_texture_t *)entry)->backing : entry->surface.vram,
             pair ? extent->stored_bytes : entry->surface.capacity);
         return !status || status == -EBUSY ? -EAGAIN : status;
-    }
-    const int status = dotr_ready_texture_poll(&state->direct, extent);
+    } else status = dotr_ready_texture_poll(&state->direct, extent);
     if(status < 0)
         return status;
-    actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas, book, guard);
+    actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas, book, identity);
     if(shared) {
         free_texture(entry);
         entry = shared;
@@ -634,6 +736,14 @@ static int commit_member(actor_state_t *state, const void *data, size_t bytes,
         return -EBADMSG;
     dotr_practice_span_t span = {data, bytes};
     if(member < MOTION_START) {
+#ifdef DOTR_FIELD_LZ4
+        /* The reader and decoder have both retired. Shed the compressed
+         * tail for persistent data, not for the two temporary streams. */
+        if(member > DOTR_ACTOR_POLYGON && (range->stored_bytes & DOTR_ACTOR_LZ4_TAG)) {
+            void *smaller = realloc(state->staging, (bytes + 31u) & ~(size_t)31u);
+            if(smaller) span.data = smaller;
+        }
+#endif
         state->view.body[member] = span;
     } else {
         const unsigned clip = member - MOTION_START;
@@ -664,7 +774,7 @@ static int poll_page(actor_state_t *state) {
     field_actor_t *field = state->field;
     if(!state->read_generation) {
         int rc = dotr_model_begin(&state->reader, field_page_path, FIELD_PAGE_BYTES,
-            &field->ref->range, field->bytes, field->ref->range.stored_bytes,
+            DOTR_RANGE_PTR(field->ref->range), field->bytes, field->ref->range.stored_bytes,
             state->verify, &state->read_generation);
         if(rc < 0)
             return failure(state, rc);
@@ -698,19 +808,19 @@ static int poll_page(actor_state_t *state) {
 }
 #endif
 
-/* One authenticated transfer and optional worker decode. A successful
- * commit advances member and yields, just as during initial admission. */
+/* One transfer and optional worker decode. Initial admission can chain
+ * another member on progress; motion changes recheck the requested mask. */
 static int poll_member(actor_state_t *state) {
-    const dotr_model_extent_t *range;
+    const dotr_model_extent_t *range = NULL;
 #ifdef DOTR_FIELD_ACTOR_PAGES
     if(state->field) {
         const dotr_actor_page_t *page = (const void *)state->field->bytes;
         unsigned local = state->member >= SURFACE_START ?
             DOTR_PAGE_IMAGES + state->member - SURFACE_START : member_extent(state);
         range = page->extent + local;
-    } else
+    }
 #endif
-        range = &dotr_actor_extents[member_extent(state)];
+    range = range ? range : DOTR_RANGE_PTR(dotr_actor_extents[member_extent(state)]);
     if(state->member >= SURFACE_START) {
         const unsigned index = state->member - SURFACE_START;
         const int status = load_texture(state, index, range);
@@ -739,12 +849,11 @@ static int poll_member(actor_state_t *state) {
             read_range = &wire;
         }
 #endif
-        /* Board clips are compacted and trimmed immediately after decoding.
-         * Give the DMA writer the last sector too, without moving the LZ4
-         * input toward the output or retaining padding in the motion span. */
-        if(state->view.resident && state->member >= MOTION_START &&
-           read_range->logical_bytes > DOTR_MODEL_SECTOR_BYTES)
-            allocation = offset + read_range->stored_bytes;
+        /* Keep the in-place LZ4 gap unchanged. Give the writer the last
+         * sector at the high end, never at the expense of decode space. */
+        if(offset || state->member <= DOTR_ACTOR_POLYGON ||
+           (state->view.resident && state->member >= MOTION_START))
+            allocation = offset + dotr_model_input_capacity(read_range, 1);
         state->staging = aligned_alloc(32, allocation);
         if(!state->staging)
             return failure(state, -ENOMEM);
@@ -789,6 +898,7 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
 #endif
 
     const unsigned limit = SURFACE_START + state->view.plan->surface_count;
+next_member:
     while(state->member < limit) {
         if(member_extent(state) != DOTR_ACTOR_NO_EXTENT) {
             if(!state->view.resident || state->member < MOTION_START || state->member >= SURFACE_START)
@@ -826,7 +936,13 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
         return 0;
     }
 
-    return poll_member(state);
+    /* A committed member is progress, not a pending device. Chain cache
+     * hits and issue the next read now; never spin on an outstanding job. */
+    const unsigned current = state->member;
+    int rc = poll_member(state);
+    if(rc == -EAGAIN && state->member != current)
+        goto next_member;
+    return rc;
 }
 
 /* Only between captures. Pose evaluation consumes the tracks immediately;

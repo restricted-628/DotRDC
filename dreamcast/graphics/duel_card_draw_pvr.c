@@ -93,9 +93,7 @@ int dotr_duel_card_append(const dotr_duel_card_draw_t *card,
          * alternating between its two edges after the leading pair. */
         const unsigned index = (i && !(i & 1)) ? next_right-- : next_left++;
         const dotr_duel_card_corner_t *v = &card->corners[index];
-        if(!(v->reciprocal_w > 0) || !__builtin_isfinite(v->reciprocal_w) ||
-           !__builtin_isfinite(v->x) || !__builtin_isfinite(v->y) ||
-           !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
+        if(!(v->reciprocal_w > 0))
             return -ERANGE;
         if(binding->list == PVR_LIST_PT_POLY && (v->argb >> 24) != 255)
             return -ENOTSUP;

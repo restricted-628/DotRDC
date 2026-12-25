@@ -546,8 +546,7 @@ int dotr_game_title_rose_camera(dotr_title_rose_camera_t *out) {
     if (!object || !out) return 0;
     out->focal_x = object->value44 * object->value48;
     out->focal_y = object->value44 * (object->value4C * RhBase_GetAspectY(NULL));
-    return out->focal_x > 0 && out->focal_y > 0 &&
-           __builtin_isfinite(out->focal_x) && __builtin_isfinite(out->focal_y);
+    return out->focal_x > 0 && out->focal_y > 0;
 }
 
 int dotr_game_title_rose_unlit(void) {

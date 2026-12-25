@@ -164,7 +164,7 @@ struct dotr_media_executor *dotr_media_executor_create(
     if(!media->encoder)
         goto fail_create;
     media->decoder = lz4_block_service_add(media->executor, decode_stack, sizeof(decode_stack),
-                                           LZ4_BLOCK_DECODE, 4, 1024 * 1024, DOTR_SAVE_MAX);
+                                           LZ4_BLOCK_DECODE, 4, 1024 * 1024, DOTR_BLOCK_SCRATCH);
     if(!media->decoder)
         goto fail_create;
 #endif

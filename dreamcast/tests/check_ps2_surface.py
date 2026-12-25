@@ -110,6 +110,11 @@ def check_resident(args, report):
                "RhBase_GetVifPacketArea", "RhBase_SetVifPacketArea", "dotr_voice_pitch"}
     if any("-DDOTR_NATIVE_PATHS" in u["flags"] for u in report["units"]):
         retired.add("dotr_disc_files")
+    # Asset digests are for cook/package checks and diagnostic fixtures.
+    # Do not confuse those with the checksum required by the VMU save format.
+    retired.update({"dotr_model_sha256", "dotr_gallery_vram_crc32",
+                    "ovl_sha256_update", "dotr_ram_sha256_update",
+                    "isfinite", "isfinitef", "shz_isfinitef"})
     table = subprocess.check_output([args.nm, "-P", args.elf], text=True)
     names = {line.split()[0].removeprefix("_") for line in table.splitlines() if line.strip()}
     if "main" not in names or retired & names:

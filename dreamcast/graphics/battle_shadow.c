@@ -156,7 +156,6 @@ static int receiver(dotr_field_packet_buffer_t *out, pvr_txr_surface_t *surface,
             float d = midpoint[j]-position[j];
             sq += d*d;
         }
-        if(!__builtin_isfinite(sq)) return -ERANGE;
         float gain = sq>1 ? 1e11f/(sq*sq*shz_sqrtf(sq)) : 1;
         unsigned opacity = (unsigned)((alpha>>1)*(gain<1 ? gain : 1));
         next[0].argb = next[1].argb = (opacity*2u)*0x01010101u;
@@ -211,8 +210,6 @@ static int cast(void *data, const dotr_stage_draw_t *draw, const dotr_practice_d
     direction[3] = 0;
     dotr_practice_draw_view_t camera = *view;
     dotr_camera_pair(camera.world_to_view, inverse, eye, direction, 0);
-    for(unsigned j=0; j<16; ++j)
-        if(!__builtin_isfinite(inverse[j])) return -EDOM;
     dotr_model_view_t *v = &camera.view;
     memcpy(v->world_to_view, camera.world_to_view, sizeof camera.world_to_view);
     const float projection[4][4] = {{200},{0,200},{80,56,0,1},{0,0,1}};

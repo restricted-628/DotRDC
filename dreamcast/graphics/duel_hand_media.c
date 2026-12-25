@@ -20,7 +20,7 @@ int dotr_duel_hand_media_open(dotr_duel_hand_media_t *owner, unsigned surfaces,
                               uint32_t medium, dotr_gallery_queue_t *pictures,
                               dotr_model_verify_t verify) {
     if(!owner || !medium || !pictures || !pictures->cache ||
-       !pictures->cache->native_crc32 || !verify)
+       !pictures->cache->native_vq)
         return -EINVAL;
     const int status = dotr_duel_small_card_cache_open(&owner->cache, surfaces);
     if(status < 0)
@@ -280,12 +280,12 @@ static int prepare_base(dotr_duel_hand_media_t *owner, unsigned base,
         if(rc < 0)
             return rc;
         ++owner->band;
-#ifdef DOTR_SCENE_BANKS
-        if(owner->band < 2)
-#else
+#ifndef DOTR_SCENE_BANKS
         if(owner->direct.request)
-#endif
             return -EAGAIN;
+#endif
+        /* Whole-surface DMA has retired both halves. Finish the remaining
+         * software validation without deferring publication another turn. */
     }
     if(pvr_txr_residency_publish(&cache->cache, owner->reservation) < 0)
         return errno ? -errno : -EIO;

@@ -27,12 +27,12 @@ static _Alignas(32) uint8_t alternative[DOTR_MODEL_SECTOR_BYTES];
 static uint8_t reference[DOTR_MODEL_READ_BYTES];
 
 static int verify(const void *data, size_t bytes, const uint8_t *expected) {
-    ovl_sha256_t hash;
+    dotr_ram_sha256_t hash;
     uint8_t actual[DOTR_MODEL_DIGEST_BYTES];
     CHECK(!test_pending() && !test_descriptor_open());
-    ovl_sha256_init(&hash);
-    ovl_sha256_update(&hash, data, bytes);
-    ovl_sha256_final(&hash, actual);
+    dotr_ram_sha256_init(&hash);
+    dotr_ram_sha256_update(&hash, data, bytes);
+    dotr_ram_sha256_final(&hash, actual);
     return memcmp(actual, expected, sizeof(actual)) == 0;
 }
 

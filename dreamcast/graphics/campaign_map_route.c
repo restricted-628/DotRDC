@@ -3,7 +3,6 @@
 #include "campaign_face_draw.h"
 #include "dreamcast/campaign_map_script.h"
 #include "ready_texture_read.h"
-#include "model_digest.h"
 #include <dc/cdrom.h>
 #include <stdlib.h>
 
@@ -370,7 +369,7 @@ int dotr_map_route_enter(void) {
         if(rc) { close_layers(); return rc; }
     }
     dotr_map_presenter_t host={
-        .medium=medium,.verify=dotr_model_sha256,.work=&route->work,
+        .medium=medium,.verify=NULL,.work=&route->work,
         .layers={event,dialogue,opponent,finish,activate,retire,close_layers}};
     dotr_practice_frame_buffers_t *s=&host.scratch;
     dotr_practice_frame_buffer_t *span[]={

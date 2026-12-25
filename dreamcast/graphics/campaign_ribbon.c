@@ -58,8 +58,7 @@ int dotr_campaign_ribbon_begin(dotr_campaign_ribbon_capture_t *capture,
     const dotr_campaign_ribbon_t *asset, void *packets, size_t capacity,
     float gs_origin_x, float gs_origin_y) {
     if(!capture || !asset || !asset->surface.vram || !packets ||
-       (((uintptr_t)packets | capacity) & 31u) || capacity > UINTPTR_MAX - (uintptr_t)packets ||
-       !isfinite(gs_origin_x) || !isfinite(gs_origin_y))
+       (((uintptr_t)packets | capacity) & 31u) || capacity > UINTPTR_MAX - (uintptr_t)packets)
         return -EINVAL;
     if(active)
         return -EBUSY;
@@ -110,7 +109,7 @@ void dotr_campaign_c401_ribbon(const dotr_c401_ribbon_quad_t *quad) {
         return;
     }
     for(unsigned i = 0; i < 4; ++i) {
-        if(!(quad->reciprocal_w[i] > 0.0f) || !isfinite(quad->reciprocal_w[i])) {
+        if(!(quad->reciprocal_w[i] > 0.0f)) {
             capture->error = -EBADMSG;
             return;
         }

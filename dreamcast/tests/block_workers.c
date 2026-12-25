@@ -112,7 +112,7 @@ int main(void) {
     check(!dotr_media_executor_create(stacks) && errno==EBUSY);
     const uint8_t empty[]={'D','R','S','1',0,0x3c,0x40};
     check(dotr_save_decode(empty,sizeof(empty),record));
-    memset(record,0x42,4096);
+    memset(record,0x42,16384);
     size_t n=dotr_save_encode(record,body,sizeof(body));
     check(n>512);
     uint8_t *payload=compress_vms_payload(body,&n,NULL);
@@ -132,6 +132,7 @@ int main(void) {
     check(file && !vmu_pkg_parse(file,bytes,&pkg) && pkg.data_len==(int)n &&
           !memcmp(packed,pkg.data,n) && decode_vms_payload(pkg.data,n,NULL,record));
     free(file);
+    check(vms_buffer && vms_capacity>DOTR_BLOCK_SCRATCH);
     unsigned baseline=allocations;
     memcpy(clip,motion,4);
     lz4_block_job_t encode={.source=motion+1,.source_bytes=20,
@@ -166,6 +167,7 @@ int main(void) {
     check(!dotr_media_executor_destroy(owner));
     check(!actor_decode_step(op,true));
     check(dotr_block_submit(LZ4_BLOCK_ENCODE,&encode)<0 && errno==ENODEV);
+    release_vms_buffer();
     check(allocations==baseline && freed==allocations && registrations==3);
     return codec_done();
 }

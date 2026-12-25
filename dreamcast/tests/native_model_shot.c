@@ -16,9 +16,9 @@ _Alignas(16) float D_00292FD0[4], D_00292FE0[4];
 static _Alignas(16) uint8_t slot[0x220];
 static _Alignas(32) pvr_vertex_t coverage[4], color[4];
 static _Alignas(32) uint8_t pixels[512];
-static volatile unsigned checks, failures;
+static volatile unsigned checks, failures, failed_line;
 static unsigned submitted, released, clipped, completed, bad_ticket, actor_pass;
-#define CHECK(c) do { ++checks; if(!(c)) ++failures; } while(0)
+#define CHECK(c) do { ++checks; if(!(c)) { if(!failures) failed_line=__LINE__; ++failures; } } while(0)
 
 int SzDuel_GetUnitModelID(int side, int unit) {
     return (side == 2 && unit == 10) || (!side && !unit) ? 30 : -1;
@@ -283,6 +283,7 @@ static void tile_depth(void) {
     actor_pass = 0;
 }
 
+extern int leader_fade_filters(dotr_duel_unit_filter_t out[16]);
 static void actor_retry(void) {
     /* A zero post-gain alpha still takes the filtered path. Reuse the
      * reserved output only after the offscreen render completes. */
@@ -325,6 +326,27 @@ static void actor_retry(void) {
     layer.filter.overlay_mode=0;
     layer.filter.composite_rgba[3]=0;
     CHECK(!dotr_campaign_tint_prepare_leader(&tint,&layer,NULL,0) && !tint.target.vram);
+    /* Board entry leaves filter mode 1 set with no active highlight. Both
+     * leaders can be on the same eight-point visibility ramp. */
+    layer.filter.overlay_mode=1;
+    layer.filter.overlay_raw_alpha=0;
+    CHECK(!dotr_practice_tint_prepare_actor(&tint,&layer,NULL,0) && !tint.target.vram);
+    dotr_duel_unit_filter_t filters[16]={0};
+    CHECK(leader_fade_filters(filters));
+    for(unsigned alpha=8;alpha<128;alpha+=8) {
+        layer.filter=filters[alpha/8-1];
+        dst.bytes=0;
+        completed=0;
+        CHECK(dotr_practice_tint_prepare_actor(&tint,&layer,color,sizeof color)==1);
+        CHECK(!tint.additive_rgb && dotr_practice_tint_render(&tint,NULL)==-EAGAIN);
+        CHECK(dotr_practice_tint_append(&tint,&dst)==-EAGAIN && !dst.bytes);
+        completed=1;
+        CHECK(!dotr_practice_tint_render(&tint,NULL));
+        CHECK(!dotr_practice_tint_append(&tint,&dst) && dst.bytes==sizeof color);
+        CHECK((color[1].argb>>24)==((alpha*255+64)>>7) && color[1].z==color[3].z);
+        CHECK(!dotr_practice_tint_retire(&tint,alpha==120) && !tint.fade_alpha);
+    }
+    layer.filter.overlay_mode=0;
     for(unsigned alpha=4;alpha<128;alpha+=4) {
         layer.filter.composite_rgba[3]=alpha;
         dst.bytes=0;
@@ -443,9 +465,9 @@ int main(void) {
     CHECK(dotr_practice_shot_resolve(&shot, ids+1, ids+12, NULL, &img) == -EIO && !img);
     const unsigned before_failure = released;
 #ifdef DOTR_BOARD_VQ
-    CHECK(before_failure == 6);
+    CHECK(before_failure == 7);
 #else
-    CHECK(before_failure == 5);
+    CHECK(before_failure == 6);
 #endif
     CHECK(dotr_practice_shot_retire(&shot, true) == -EIO && released == before_failure);
     return shot_result();

@@ -23,7 +23,7 @@ static int fail(dotr_viewer_slot_t *slot, int status) {
 
 int dotr_viewer_slot_begin(dotr_viewer_slot_t *slot, unsigned xax, unsigned physical_id,
                            uint32_t medium, dotr_model_verify_t verify) {
-    if(!slot || !verify || !medium)
+    if(!slot || !medium)
         return -EINVAL;
     if(physical_id != 0 || !dotr_monster_viewer_member_bytes(physical_id, DOTR_MONSTER_VIEWER_VERTEX))
         return -ENOENT;
@@ -118,7 +118,7 @@ static int prepare_bounds(dotr_viewer_assets_t *assets) {
         return -EBADMSG;
     float factor;
     memcpy(&factor, bounds->data, sizeof(factor));
-    if(!isfinite(factor) || factor <= 0.0f)
+    if(factor <= 0.0f)
         return -EBADMSG;
     assets->translation_factor = factor;
     assets->node_bounds = (const void *)((const uint8_t *)bounds->data + sizeof(factor));
@@ -415,8 +415,6 @@ static int record_model(void *context, unsigned id, const float pos[4], const in
     float x = m[0][0]*p[0] + m[2][0]*p[2];
     float y = m[1][1]*p[1] + m[2][1]*p[2];
     float world_y = ((row[0]*x + row[1]*y) + row[2]) + row[3]*p[2];
-    if(!isfinite(world_y))
-        return -EBADMSG;
     capture->frame.center_y = world_y;
     capture->frame.has_center = true;
     return 0;

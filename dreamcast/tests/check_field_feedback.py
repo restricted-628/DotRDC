@@ -5,6 +5,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 header = (ROOT/"dreamcast/graphics/native_world.h").read_text()
+scene = (ROOT/"include/dreamcast/native_scene.h").read_text()
 src = (ROOT/"dreamcast/platform/kos_display.c").read_text()
 test = r"""
 #include <assert.h>
@@ -59,7 +60,7 @@ static int pvr_scene_finish_tracked(pvr_render_ticket_t *t) {
 }
 static int submit_world_borders(void) { assert(0); }
 static int dotr_submit_screen_quad(int *h,unsigned c) {
-    assert(h==&world_fade && c==0xff000000); order[pos++]='F'; return 0;
+    assert(h==&world_fade && c==0x80000000); order[pos++]='F'; return 0;
 }
 static void pvr_poly_cxt_txr(pvr_poly_cxt_t *c,int list,int fmt,int w,int h,void *p,int filt) {
     assert(p==front && list==(copying ? PVR_LIST_OP_POLY : PVR_LIST_TR_POLY) && fmt==7 && w==1024 && h==1024 && filt==PVR_FILTER_NEAREST);
@@ -102,6 +103,13 @@ test += """
 typedef struct { void *vram; } pvr_txr_surface_t;
 typedef struct { pvr_txr_surface_t image; pvr_render_ticket_t writer; int error; bool started; } dotr_battle_feedback_t;
 static int pvr_wait_ready(void) { return 0; }
+static int waits;
+static int pvr_render_ticket_wait(const pvr_render_ticket_t *t,int want,int ms) {
+    assert(t->to_texture && t->target==render_target && want==PVR_RENDER_STAGE_COMPLETE && ms>0);
+    ++waits;
+    writer_stage=want;
+    return 0;
+}
 static int pvr_txr_surface_begin_render(pvr_txr_surface_t *s,int w,int h) {
     assert(w==640 && h==448 && s->vram==render_target);
     strips=pos=0; copying=1; return 0;
@@ -110,13 +118,15 @@ static void pvr_txr_surface_release(pvr_txr_surface_t *s) { assert(s->vram==rend
 static int dotr_pvr_enter_ordered_pass(void) { return 0; }
 """
 test += src[src.index("static int feedback_poll("):src.index("static int submit_world_borders(")]
+test += scene[scene.index("static inline int dotr_scene_hidden("):scene.index("/* The scene copies")]
 test += src[src.index("static int submit_world("):src.index("int dotr_native_world_submit_base(")]
 test += r"""
 int main(void) {
     dotr_world_base_t base={.history={32,6}};
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT]={
         [DOTR_WORLD_ORDERED_FIELD]={field,64}, [DOTR_WORLD_ORDERED_UI]={ui,32}};
-    dotr_fade_color_t fade={.opacity=128};
+    /* Full black suppresses history and all covered scene geometry. */
+    dotr_fade_color_t fade={.opacity=64};
     #define run(blur) submit_world(&base,spans,&fade,1,blur,false,&ticket)
     world_vertex_buffer_bytes=4096+160+96+2*HISTORY_PACKETS;
     last.id=2; assert(run(0)==-ESTALE); last.id=1;
@@ -164,6 +174,17 @@ int main(void) {
     writer_stage=PVR_RENDER_STAGE_COMPLETE;
     assert(!dotr_battle_feedback_prepare(&f,&last) && strips==320);
     assert(!dotr_battle_feedback_retire(&f) && released==1 && !f.image.vram);
+    /* Save snapshots the displayed map once. A later modal ticket must
+       not replace the source or trigger another copy. */
+    writer_stage=0;
+    f.image.vram=render_target;
+    assert(!dotr_save_map_capture(&f) && waits==1 && strips==320);
+    last.id++;
+    strips=0;
+    assert(!dotr_save_map_capture(&f) && waits==1 && !strips);
+    assert(!dotr_battle_feedback_retire(&f) && released==2);
+    f.image.vram=render_target;
+    assert(dotr_save_map_capture(&f)==-ESTALE && !f.started);
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

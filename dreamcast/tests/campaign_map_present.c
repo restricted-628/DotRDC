@@ -37,8 +37,14 @@ int dotr_native_world_switch(const dotr_native_world_renderer_t *r) {
     display=r;
     return 0;
 }
+static unsigned ahead;
+int dotr_native_world_submit_ahead(const void *frame) {
+    REQUIRE(frame && ticks>=2 && ticks<=3);
+    ++ahead;
+    return ticks==3;
+}
 int dotr_native_world_preceding_ticket(pvr_render_ticket_t *t) {
-    t->id=18;
+    t->id=ahead==2 ? 19 : 18;
     return 0;
 }
 /* The delayed map panel must never request a deck gallery picture. */
@@ -67,8 +73,11 @@ int dotr_native_world_submit_letterboxed(const dotr_world_span_t *s,const dotr_f
     uint32_t hash=0;
     for(unsigned i=0;i<DOTR_WORLD_LIST_COUNT;i++) {
         const uint8_t *data=s[i].packets;
-        REQUIRE((uintptr_t)data>=(uintptr_t)pool &&
-                (uintptr_t)data+s[i].bytes<=(uintptr_t)pool+used);
+        if(tick>1 && tick==ticks) {
+            REQUIRE((uintptr_t)data>=(uintptr_t)scratch &&
+                    (uintptr_t)data+s[i].bytes<=(uintptr_t)scratch+sizeof scratch);
+        } else REQUIRE((uintptr_t)data>=(uintptr_t)pool &&
+                       (uintptr_t)data+s[i].bytes<=(uintptr_t)pool+used);
         if(i==DOTR_WORLD_ORDERED_FIELD) {
             REQUIRE(s[i].bytes==64);
             REQUIRE(*(const uint32_t *)(data+32)==tick+100);
@@ -95,6 +104,13 @@ int dotr_campaign_map_capture(dotr_campaign_map_frame_t *b,uint32_t m,
     for(unsigned i=0;i<4;i++) {
         spans[i]->bytes=32;
         *(uint32_t *)spans[i]->packets=ticks;
+    }
+    /* First frame needs the packed fallback. Later frames have room
+     * for the suffix in ordered-field storage. */
+    if(ticks>1) {
+        b->scene.ordered.packets=scratch+224;
+        b->scene.ordered.capacity=64;
+        *(uint32_t *)b->scene.ordered.packets=ticks;
     }
     fx[0]=ticks+100;
     b->effects=(dotr_field_packet_buffer_t){fx,sizeof fx,sizeof fx};
@@ -170,7 +186,7 @@ int map_present_test(void) {
     const unsigned order[]={0,3,2,1};
     for(unsigned i=0;i<4;i++) p.scratch.lists[order[i]]=(dotr_practice_frame_buffer_t){scratch+32*i,32};
     for(unsigned i=0;i<2;i++) p.scratch.actor_coverage[i]=(dotr_practice_frame_buffer_t){scratch+128+32*i,32};
-    p.scratch.lists[4]=(dotr_practice_frame_buffer_t){scratch+224,sizeof scratch-224};
+    p.scratch.lists[4]=(dotr_practice_frame_buffer_t){scratch+288,sizeof scratch-288};
     p.scratch.tint=p.scratch.lists[4];
     REQUIRE(dotr_map_present_enter(&p)==-EINVAL && !switches);
     p.scratch.tint=(dotr_practice_frame_buffer_t){scratch+192,32};
@@ -189,10 +205,13 @@ int map_present_test(void) {
         REQUIRE(display->prepare(11)==-EAGAIN && captures==ticks);
         REQUIRE(!display->prepare(11) && !display->prepare(11) && turns==i+1);
         refuse=1;
-        REQUIRE(display->capture(11,&frames[i])==-ENOMEM && !frames[i]);
+        if(!i) {
+            REQUIRE(display->capture(11,&frames[i])==-ENOMEM && !frames[i]);
+            refuse=0;
+        }
+        REQUIRE(!display->capture(11,&frames[i]) && frames[i] && held==(i ? i+1 : 2));
         refuse=0;
-        REQUIRE(!display->capture(11,&frames[i]) && frames[i] && held==i+2);
-        memset(scratch,0xa5,sizeof scratch);
+        if(!i) memset(scratch,0xa5,sizeof scratch);
         for(unsigned j=0;j<=i;j++) {
             dotr_fade_color_t fade={.opacity=51};
             pvr_render_ticket_t t={0};
@@ -206,7 +225,7 @@ int map_present_test(void) {
     medium=7;
     display->release(frames[0]);
     fault=1;
-    REQUIRE(display->prepare(11)==-EBUSY && ticks==4);
+    REQUIRE(display->prepare(11)==-EBUSY && ticks==4 && ahead==2);
     REQUIRE(display->prepare(11)==-EBUSY && turns==4);
     REQUIRE(display->close()==-EAGAIN);
     display->release(frames[2]);

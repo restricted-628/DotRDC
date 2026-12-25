@@ -20,8 +20,7 @@ int dotr_field_glow_begin(dotr_field_glow_t *s,dotr_field_packet_buffer_t *span,
                           const pvr_poly_hdr_t *add,const pvr_poly_hdr_t *inv,const pvr_poly_hdr_t *replace) {
     if(active) return -EBUSY;
     if(!s || !span || !span->packets || !add || !inv || !replace ||
-       (((uintptr_t)span->packets|span->bytes)&31) || span->bytes>span->capacity ||
-       !isfinite(x) || !isfinite(y)) return -EINVAL;
+       (((uintptr_t)span->packets|span->bytes)&31) || span->bytes>span->capacity) return -EINVAL;
     *s=(dotr_field_glow_t){.span=span,.start=span->bytes,.x=x,.y=y,.add=add,.invert=inv,.replace=replace};
     active=s; return 0;
 }
@@ -68,7 +67,7 @@ void dotr_practice_field_glow_frame(int *flags,const uint8_t bgra[4],float h,
     for(unsigned i=0;i<n;++i) {
         float w=p[i][3], q=1.0f/w, x=p[i][0]*q, y=p[i][1]*q, z=p[i][2]*q;
         if(!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) continue;
-        if(!(w>0) || !isfinite(q)) { s->error=-ERANGE; return; }
+        if(!(w>0)) { s->error=-ERANGE; return; }
         xy[i]=(dotr_glow_vertex_t){x-s->x,y-s->y,q,0};
         visible|=1u<<i;
     }

@@ -141,7 +141,7 @@ static ripple_point_t ripple_project(const float v[4]) {
 
 void dotr_ripple_grid(const void *points,const void *matrix,float scroll,uint32_t color) {
     if(!pool.out || pool.error) return;
-    if(!pool.ripple || !points || !matrix || !isfinite(scroll)) {
+    if(!pool.ripple || !points || !matrix) {
         pool.error=-EINVAL;
         return;
     }

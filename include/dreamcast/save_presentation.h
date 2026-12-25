@@ -12,6 +12,7 @@ typedef struct {
     unsigned sequence;
     bool pick;
     bool progress;
+    bool campaign_save;
 } dotr_vmu_layer_t;
 
 /* Capture only the active ordinary VMU menu. The frame owns the copied view. */

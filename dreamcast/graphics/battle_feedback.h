@@ -14,6 +14,8 @@ typedef struct {
 
 int dotr_battle_feedback_prepare(dotr_battle_feedback_t *f, const pvr_render_ticket_t *previous);
 int dotr_battle_feedback_retire(dotr_battle_feedback_t *f);
+/* Use the same displayed-page copy for the campaign Save backdrop. */
+int dotr_save_map_capture(dotr_battle_feedback_t *map);
 int dotr_battle_feedback_bind(dotr_battle_feedback_t *f);
 
 /* Synchronous capture only. The frame holds the target, not this callback. */

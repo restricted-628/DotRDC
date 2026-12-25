@@ -22,7 +22,7 @@ int dotr_battle_sprite_project(const dotr_battle_sprite_t *s, const float matrix
         float w=p[j][3], inv=1.0f/w, sx=p[j][0]*inv, sy=p[j][1]*inv, z=p[j][2]*inv;
         if(!(sx>=0 && sx<=4095 && sy>=0 && sy<=4095 && z>=1 && z<=16777215))
             return 0;
-        if(!(w>0) || !isfinite(inv)) return -ERANGE;
+        if(!(w>0)) return -ERANGE;
         const unsigned n=corners[s->orientation][j];
         const unsigned u=s->rect[0]+((n&1)?s->rect[2]:0);
         const unsigned v=s->rect[1]+((n&2)?s->rect[3]:0);

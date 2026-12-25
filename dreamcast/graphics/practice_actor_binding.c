@@ -35,7 +35,7 @@ int dotr_practice_actor_bind(dotr_practice_actor_binding_t *out,
         return -EBADMSG;
 
     const actor_bounds_t *bounds = source->bounds;
-    if(!isfinite(bounds->translation_factor) || bounds->translation_factor <= 0 ||
+    if(bounds->translation_factor <= 0 ||
        bounds->spheres[0].radius <= 0)
         return -EBADMSG;
 
@@ -46,8 +46,7 @@ int dotr_practice_actor_bind(dotr_practice_actor_binding_t *out,
         if(node->parent < -1 || (node->parent >= 0 && (size_t)node->parent >= n))
             return -EBADMSG;
         const dotr_model_node_sphere_t *sphere = &bounds->spheres[n];
-        if(!isfinite(sphere->radius) || sphere->radius < 0 ||
-           !isfinite(sphere->center[0]) || !isfinite(sphere->center[1]) || !isfinite(sphere->center[2]))
+        if(sphere->radius < 0)
             return -EBADMSG;
         if(node->joint && node->joint >= joint_count)
             joint_count = (size_t)node->joint + 1;

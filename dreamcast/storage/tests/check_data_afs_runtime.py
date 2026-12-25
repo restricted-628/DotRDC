@@ -48,12 +48,16 @@ def check(sdk, files, headers, cc):
                      "const struct kosdec_afs_range *rows; } overlays[] = {" + ",".join(desc) + "};")
         (out/"afs_vectors.inc").write_text("\n".join(lines))
         afs, sha = sdk/"addons/libkosdec/libAFS", overlay_dir(sdk)
-        for test in ("data_afs_runtime_test", "data_afs_index_test"):
+        diagnostic = ["-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks",
+                      "dreamcast/tests/asset_checks/sha256.c"]
+        for test, flags in (("data_afs_runtime_test", diagnostic),
+                            ("data_afs_index_test", diagnostic),
+                            ("data_afs_index_test", [])):
             subprocess.run([cc, "-std=c17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                             "-Iinclude", "-I"+str(out), "-I"+str(out/"afs-recipes"),
                             "-I"+str(afs/"include"), "-I"+str(sha),
                             f"dreamcast/storage/tests/{test}.c", "dreamcast/storage/data_afs.c",
-                            "dreamcast/storage/archive_directory.c", afs/"src/afs.c", sha/"sha256.c",
+                            "dreamcast/storage/archive_directory.c", afs/"src/afs.c", *flags,
                             "-o", out/test], check=True, cwd=ROOT)
             subprocess.run([out/test], check=True, cwd=files)
 

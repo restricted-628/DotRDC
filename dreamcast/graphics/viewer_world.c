@@ -207,7 +207,7 @@ int dotr_viewer_world_switch(dotr_viewer_mode_t *mode, uint32_t (*medium)(void),
 /* Install before loading: display shutdown must also own a partially
  * constructed viewer. No packet capture until both archives publish. */
 int dotr_viewer_enter(dotr_viewer_host_t *host, unsigned xax) {
-    if(!host || !host->verify || !host->resume || !host->medium ||
+    if(!host || !host->resume || !host->medium ||
        !host->mode || !host->room || !host->slot ||
        host->mode->monster || host->room->state || xax >= 0x356)
         return -EINVAL;

@@ -7,12 +7,10 @@ bool dotr_model_prepare_point_light(dotr_model_point_light_t *out,
                                     const float rgb[3], float near, float far, float power)
 {
     const float span = far - near;
-    if (!__builtin_isfinite(span) || span == 0.0f)
+    if (span == 0.0f)
         return false;
     const float offset = (power * far) / span;
     const float slope = power / span;
-    if (!__builtin_isfinite(offset) || !__builtin_isfinite(slope))
-        return false;
 
     shz_vec4_t world = shz_vec4_init(world_position[0], world_position[1],
                                       world_position[2], world_position[3]);
@@ -20,9 +18,6 @@ bool dotr_model_prepare_point_light(dotr_model_point_light_t *out,
     shz_mat4x4_t camera;
     __builtin_memcpy(&camera, world_to_view, sizeof(camera));
     shz_vec4_t view = project((const float (*)[4])&camera, world);
-    if (!__builtin_isfinite(view.x) || !__builtin_isfinite(view.y) ||
-        !__builtin_isfinite(view.z))
-        return false;
     const dotr_model_point_light_t result = {
         .view_position = {view.x, view.y, view.z},
         .rgb = {rgb[0], rgb[1], rgb[2]},

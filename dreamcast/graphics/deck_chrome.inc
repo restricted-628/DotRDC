@@ -26,7 +26,7 @@ static void deck_caption(deck_writer_t *w,const char *label,int x,int y,
         }
         deck_cell_t c=deck_cell(windowFontGlyphs,font*37+(*label-'A'));
         const int size=c.u1-c.u0;
-        deck_tile(w,c,x+(fixed ? (step-size)*0.5f : 0),y,size,c.v1-c.v0,tint,8);
+        deck_glyph(w,c,x,y,fixed ? step : size,tint);
         x+=fixed ? step : size;
     }
 }

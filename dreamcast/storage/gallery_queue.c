@@ -21,7 +21,7 @@ int dotr_gallery_queue_request(dotr_gallery_queue_t *queue, unsigned row) {
 #ifdef DOTR_NATIVE_TEXTURES
     const char *path = "DATA/PICTURE.VQ";
 #else
-    const char *path = queue->cache->native_crc32 ? "DATA/PICTURE.VQ" : "DATA/PICTURE.MRG";
+    const char *path = queue->cache->native_vq ? "DATA/PICTURE.VQ" : "DATA/PICTURE.MRG";
 #endif
     dotr_gallery_fetch_t fetch;
     int status = dotr_gallery_prepare(queue->cache, row, &fetch);
@@ -44,7 +44,7 @@ int dotr_gallery_queue_request(dotr_gallery_queue_t *queue, unsigned row) {
 
 int dotr_gallery_queue_get_native(dotr_gallery_queue_t *queue, unsigned row,
                                   dotr_gallery_row_t *result) {
-    if(!queue || !queue->cache || !queue->cache->native_crc32)
+    if(!queue || !queue->cache || !queue->cache->native_vq)
         return -EINVAL;
     int status = dotr_gallery_acquire(queue->cache, row, result);
     if(status != -EAGAIN)

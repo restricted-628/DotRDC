@@ -46,7 +46,9 @@ int dotr_duel_field_face_begin(dotr_model_reader_t *reader, unsigned name,
         .offset = (card * DOTR_FIELD_RECORD_BYTES) & ~(DOTR_MODEL_SECTOR_BYTES - 1u),
         .logical_bytes = DOTR_FIELD_READ, .stored_bytes = DOTR_FIELD_READ,
     };
+#ifdef DOTR_TEST_ASSET_HASHES
     memcpy(extent.sha256, field_face_hash[card], sizeof(extent.sha256));
+#endif
     return dotr_model_begin(reader, "UI/FLDFACE.BIN", DOTR_FIELD_NAMES * DOTR_FIELD_RECORD_BYTES,
                             &extent, window, DOTR_FIELD_READ, verify, generation);
 }

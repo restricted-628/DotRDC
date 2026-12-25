@@ -100,8 +100,7 @@ static void deck_modal(deck_writer_t *w,const dotr_deck_text_t *text,
             unsigned index=c>='a' ? c-'a' : 26+c-'0';
             if(index>=36) { w->status=-EBADMSG; return; }
             deck_cell_t cell=deck_cell(windowFontGlyphs,74+index);
-            int size=cell.u1-cell.u0;
-            deck_tile(w,cell,232+i*22+(22-size)*0.5f,236,size,cell.v1-cell.v0,0xffffffff,8);
+            deck_glyph(w,cell,232+i*22,236,22,0xffffffffu);
         }
         deck_border(w,230+f->selection*22,231,26,28,7,0xffffffff);
         deck_key(w,DOTR_KEY_A,164,272);

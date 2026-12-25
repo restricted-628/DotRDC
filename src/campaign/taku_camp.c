@@ -1342,7 +1342,7 @@ int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) 
     if (!draw)
         return -EINVAL;
     Rotation_0022A020 rotation = D_0029ABB0;
-    rotation.axis[1] = campaignWork.stoneSpin;
+    rotation.axis[1] = dotr_stone_spin_sample(campaignWork.stoneSpin, dotr_stone_half);
     for (unsigned slot = 34; slot <= 43; ++slot) {
         const int *override = campaignWork.cameraMode == 1 ? rotation.axis : NULL;
         const int status = draw(context, slot, override);

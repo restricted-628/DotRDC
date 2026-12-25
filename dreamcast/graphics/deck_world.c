@@ -7,7 +7,6 @@
 #include "gallery_window.h"
 #include "native_world.h"
 #include "ready_texture_read.h"
-#include "model_digest.h"
 #include "viewer_world.h"
 #include "card_frame_io.h"
 #include "card_text_io.h"
@@ -15,7 +14,11 @@
 #include <dc/cdrom.h>
 #include <stdlib.h>
 
+#ifdef DOTR_TEST_ASSET_HASHES
 #include "practice_gallery_crc.inc"
+#else
+#define gallery_native_crc32 NULL
+#endif
 static const uint8_t faces[][32]={
 #include "deck_faces.inc"
 };
@@ -87,7 +90,7 @@ int dotr_deck_poll(void) {
         int rc=dotr_duel_window_media_begin_deck(&scene->windows,scene->epoch);
         if(rc) return rc;
     }
-    int rc=dotr_duel_window_media_poll(&scene->windows,scene->epoch,dotr_model_sha256);
+    int rc=dotr_duel_window_media_poll(&scene->windows,scene->epoch,NULL);
     if(!rc && scene->editor) rc=dotr_editor_board_poll(scene->editor,scene->epoch);
     if(!rc && scene->mode==15) rc=dotr_slot_poll(&scene->slot);
     if(!rc) scene->ready=true;
@@ -123,7 +126,9 @@ static int prepare_portrait(frame_t *f,unsigned index,int row) {
         p->first=-1;
         dotr_model_extent_t extent={.offset=(first/2)*FACE_BYTES,
             .logical_bytes=FACE_BYTES,.stored_bytes=FACE_BYTES};
+#ifdef DOTR_TEST_ASSET_HASHES
         memcpy(extent.sha256,faces[first/2],32);
+#endif
         int rc=dotr_ready_texture_step(&scene->read,"/cd/UI/DECKFACE.PVR",
                 sizeof(faces)/sizeof(*faces)*FACE_BYTES,&extent,&p->surface,0);
         if(rc) return rc;
@@ -369,7 +374,7 @@ static int enter(int mode) {
     dotr_menu_windows_take(&next->windows,next->epoch);
 #endif
     scene=next;
-    return mode==13 ? dotr_editor_board_open(&next->editor,next->epoch,dotr_model_sha256) : 0;
+    return mode==13 ? dotr_editor_board_open(&next->editor,next->epoch,NULL) : 0;
 }
 
 int dotr_deck_enter(void) { return enter(6); }
@@ -428,7 +433,7 @@ int dotr_deck_open_viewer(dotr_viewer_host_t *parent,unsigned xax) {
         };
         projection=p;
         viewer=(dotr_viewer_host_t){
-            .resume=dotr_deck_enter,.medium=medium,.verify=dotr_model_sha256,.retired=return_work,
+            .resume=dotr_deck_enter,.medium=medium,.verify=NULL,.retired=return_work,
             .mode=&p->mode,.slot=&p->slot,.room=&p->room,.work=&p->work,
             .lists={{p->packets,768*1024,0},{p->packets+768*1024,128*1024,0},
                     {p->packets+896*1024,128*1024,0}},

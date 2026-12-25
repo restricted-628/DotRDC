@@ -365,7 +365,7 @@ static const dotr_campaign_stone_mode_t *installed;
 int dotr_campaign_opening_mode_install(const struct dotr_campaign_stone_mode *mode) {
     if(installed && installed->entry->requested)
         return -EBUSY;
-    if(mode && (!mode->entry || !mode->medium || !mode->verify || !mode->scratch ||
+    if(mode && (!mode->entry || !mode->medium || !mode->scratch ||
                 ((uintptr_t)mode->scratch & 31u) || mode->capacity < DOTR_MODEL_READ_BYTES ||
                 mode->palette >= 4 || mode->spark_palette >= 4 || mode->ribbon_palette >= 4 ||
 #ifdef DOTR_DREAMCAST_CAMPAIGN_OPENING

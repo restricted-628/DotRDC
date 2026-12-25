@@ -1,14 +1,21 @@
 #include "battle_texture_transfer.h"
 #include "ready_texture_read.h"
+#ifdef DOTR_TEST_ASSET_HASHES
+#include "sha256.h"
+#endif
 
+#ifdef DOTR_TEST_ASSET_HASHES
 static int verify_palette(const void *src, size_t size, const uint8_t want[32]) {
-    ovl_sha256_t state;
+    dotr_ram_sha256_t state;
     uint8_t hash[32];
-    ovl_sha256_init(&state);
-    ovl_sha256_update(&state, src, size);
-    ovl_sha256_final(&state, hash);
+    dotr_ram_sha256_init(&state);
+    dotr_ram_sha256_update(&state, src, size);
+    dotr_ram_sha256_final(&state, hash);
     return !memcmp(want, hash, sizeof(hash));
 }
+#else
+#define verify_palette NULL
+#endif
 
 int dotr_battle_texture_begin(dotr_battle_texture_transfer_t *t, const dotr_battle_texture_plan_t *p,
         unsigned model, unsigned slot, pvr_ptr_t backing, size_t capacity,

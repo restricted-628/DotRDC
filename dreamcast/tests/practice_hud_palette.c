@@ -10,7 +10,11 @@ static bool fail_lesson;
 static _Alignas(32) unsigned char snapshot[64];
 static unsigned copies, freed;
 static dotr_duel_hand_media_t hand;
-static unsigned hints;
+static unsigned hints, warmed;
+void dotr_practice_actor_warm(void) {
+    CHECK(installed->pending == NULL && installed->scratch_frame);
+    CHECK(hints == ++warmed);
+}
 unsigned dotr_duel_dealt_rows(uint16_t rows[5]) {
     rows[0] = 42;
     return 1;
@@ -73,7 +77,7 @@ int main(void) {
         world.pending->spans[3]=(dotr_world_span_t){scratch+8,32};
         const void *handle=NULL;
         CHECK(!capture(1,&handle) && handle==world.scratch_frame && !world.published[bank]);
-        CHECK(hints == i+1);
+        CHECK(hints == i+1 && warmed == i+1);
         if(i==0) {
             world.frames[0].spans[3].bytes=31;
             CHECK(preserve_packets(&world)==-EINVAL && world.scratch_frame==handle &&

@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-SDK_REV = "0102277a228cbf7e6720285948dc6b199c5d97da"
+SDK_REV = "1e0f31c63aa8c7549eb3570a3b55f9b509443464"
 
 
 def run(command):
@@ -26,12 +26,12 @@ def main():
     args = parser.parse_args()
     sdk = args.sdk.resolve()
     sdk_tools = sdk / "utils/kos-overlay"
-    addon = sdk / "addons/libkosoverlay"
+    addon = sdk / "addons/libOVL"
     if subprocess.check_output(["git", "-C", sdk, "rev-parse", "HEAD"],
                                text=True).strip() != SDK_REV:
         parser.error(f"expected accepted SDK at {SDK_REV}")
     run(["git", "-C", sdk, "diff", "--quiet", "HEAD", "--",
-         "utils/kos-overlay", "addons/libkosoverlay", "addons/include/kos/overlay.h",
+         "utils/kos-overlay", "addons/libOVL", "addons/include/kos/overlay.h",
          "include/kos/vm_exec.h"])
 
     sys.dont_write_bytecode = True
@@ -67,17 +67,18 @@ def main():
         for label, payload in (("A", b"STEP"), ("B", b"NEXT")):
             elf = bytearray(member())
             elf[0x100:0x104] = payload
-            package, identity = pack(bytes(elf), BASE, 8192)
+            package, identity = pack(bytes(elf), BASE, 8192, member_id=len(inputs) // 2)
             path = tmp / (label + ".dco")
             path.write_bytes(package)
-            inputs.extend((path, identity["package_sha256"]))
+            inputs.extend((path, str(identity["member_id"])))
 
         for optimization in ("-O0", "-O2"):
             executable = tmp / ("test" + optimization)
             cmd = [args.cc, "-std=gnu17", optimization, "-g", "-Wall", "-Wextra", "-Werror",
                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-pthread",
-                   "-I", tmp, "-I", addon, "-I", sdk_tools, test_source, *owner_sources,
-                   addon / "package.c", addon / "sha256.c", "-o", executable]
+                   "-I", tmp, "-I", addon, "-I", sdk_tools, "-I", sdk / "addons/include",
+                   test_source, *owner_sources,
+                   addon / "package.c", "-o", executable]
             if sys.platform == "darwin":
                 cmd.append("-Wl,-pagezero_size,0x10000")
             run(cmd)

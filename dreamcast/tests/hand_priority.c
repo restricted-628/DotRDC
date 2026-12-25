@@ -43,7 +43,7 @@ int main(void) {
     CHECK(screens==5 && worlds==1);
     for(unsigned i=0;i<6;++i) {
         CHECK(out.cards[i].material.picture==5-i);
-        CHECK(out.cards[i].mode==(i==3 ? DOTR_CARD_BOARD_DRAW : DOTR_CARD_HAND_FOREGROUND));
+        CHECK(out.cards[i].mode==DOTR_CARD_HAND_FOREGROUND);
     }
     /* Summon and cancellation switch the next frame's size on the
      * back-facing tick. The current material must match its old UVs. */

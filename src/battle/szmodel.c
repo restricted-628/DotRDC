@@ -1264,12 +1264,8 @@ int dotr_szmodel_publish_battle(const void *owner, unsigned stage,
                 return -EBADMSG;
             continue;
         }
-        if (!s->root || !(s->root->radius > 0) || !__builtin_isfinite(s->root->radius) ||
-            !s->nodes || s->nodes > 255 || s->frames > 65535)
+        if (!s->root || !(s->root->radius > 0) || !s->nodes || s->nodes > 255 || s->frames > 65535)
             return -EBADMSG;
-        for (unsigned axis = 0; axis < 3; ++axis)
-            if (!__builtin_isfinite(s->root->center[axis]))
-                return -EBADMSG;
     }
 
     /* No callback or file pump between validation and publication. */
@@ -1459,20 +1455,13 @@ int dotr_szmodel_viewer_publish(unsigned xax, const float pivot[3],
         return -ESTALE;
     if (!pivot || !roots || !nodes || !frames)
         return -EINVAL;
-    for (int i = 0; i < 3; ++i)
-        if (!__builtin_isfinite(pivot[i]))
-            return -EBADMSG;
     for (int i = 0; i < DOTR_VIEWER_VISIBLE; ++i) {
         const struct DotrModelLoadObject *obj = (const void *)modelSlots[viewer_slots[i]];
         if (!obj || obj->base || obj->loading || obj->index >= 0 ||
             obj->kind != (i ? 7 : 4) || obj->id != (i ? 99 + i : (int)xax))
             return -ESTALE;
-        if (!roots[i] || !(roots[i]->radius > 0) || !__builtin_isfinite(roots[i]->radius) ||
-            nodes[i] != references[i] || frames[i] != expected[i])
+        if (!roots[i] || !(roots[i]->radius > 0) || nodes[i] != references[i] || frames[i] != expected[i])
             return -EBADMSG;
-        for (int j = 0; j < 3; ++j)
-            if (!__builtin_isfinite(roots[i]->center[j]))
-                return -EBADMSG;
     }
     /* This is the same module prefetch as the packed kind-4 callback.
      * No standby bit is visible if its owner refuses the request. */

@@ -786,7 +786,7 @@ static int map_rival_view(MapPanel *p, dotr_map_opponent_t *o) {
     o->crop_width = half * 2;
 
     _Alignas(16) Vec4f center;
-    if(!SzModel_GetCenter(31, &center) || !__builtin_isfinite(center.y)) return -ENODATA;
+    if(!SzModel_GetCenter(31, &center)) return -ENODATA;
     _Alignas(16) struct {
         f32 matrix[16], eye[4], direction[4], reserved[8];
         s32 roll[4];

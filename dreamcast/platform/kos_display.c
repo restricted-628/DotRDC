@@ -59,7 +59,7 @@ typedef struct {
     bool submitted;
 #ifdef DOTR_DC_PVR_TRACE
     int mode;
-    unsigned prepare_us, capture_us, retries, submit_us;
+    unsigned prepare_us, capture_us, retries, submit_us, revealing;
     unsigned replay_bytes, replay_us;
 #endif
 } world_frame_t;
@@ -150,6 +150,17 @@ static int open_device(bool tile_major, bool legacy_scanout) {
     int status = tile_major ? open_tile_major(world_renderer->vertex_buffer_bytes) : pvr_init_defaults();
     if(status < 0)
         return -1;
+#ifdef DOTR_DC_PVR_TRACE
+    prior_display=false;
+    memset((void *)display_edges,0,sizeof display_edges);
+    /* The PVR tears down its event handlers on shutdown, including movie switches. */
+    if(pvr_event_handler_add(PVR_EVENT_DISPLAY,display_edge,NULL)<0) {
+        int cause=errno;
+        close_phase=CLOSE_PVR;
+        if(dotr_display_close()<0) return -1;
+        return reject(cause);
+    }
+#endif
     tile_major_active = tile_major;
     if(pvr_set_vertical_scale(1.0f)<0 || (legacy_scanout && ensure_scanout_texture()<0)) {
         /* A failed allocator/setup can still own an initialized PVR. */
@@ -342,6 +353,7 @@ int dotr_native_world_record(int mode) {
     if(!retries) {
         start = timer_us_gettime64();
         replay_bytes = replay_us = 0;
+        dotr_trace_world_phase("prepare", 0);
     }
 #endif
     if(world_renderer->prepare) {
@@ -359,14 +371,23 @@ int dotr_native_world_record(int mode) {
             if(!progress) thd_pass();
             return 1;
         }
-        if(status != 0)
+        if(status != 0) {
+#ifdef DOTR_DC_PVR_TRACE
+            trace_failure(mode, status, retries, start);
+#endif
             return reject(status < 0 ? -status : EIO);
+        }
     }
 #ifdef DOTR_DC_PVR_TRACE
     const uint64_t prepared = timer_us_gettime64();
+    trace_phase = "capture";
 #endif
     const void *frame = NULL;
     int status = world_renderer->capture(mode, &frame);
+#ifdef DOTR_DC_PVR_TRACE
+    if(status || !frame)
+        trace_failure(mode, status ? status : -EIO, retries, start);
+#endif
     if(status < 0)
         return reject(-status);
     if(status != 0 || !frame)
@@ -374,6 +395,7 @@ int dotr_native_world_record(int mode) {
     pending_world = (world_frame_t){.frame = frame};
 #ifdef DOTR_DC_PVR_TRACE
     pending_world.mode = mode;
+    pending_world.revealing = trace_revealing;
     pending_world.prepare_us = (unsigned)(prepared - start);
     pending_world.capture_us = (unsigned)(timer_us_gettime64() - prepared);
     pending_world.retries = retries;
@@ -1014,6 +1036,19 @@ int dotr_battle_feedback_retire(dotr_battle_feedback_t *f) {
     if(f->image.vram) pvr_txr_surface_release(&f->image);
     *f=(dotr_battle_feedback_t){0};
     return 0;
+}
+
+int dotr_save_map_capture(dotr_battle_feedback_t *map) {
+    /* Capture only the last displayed world, before the first card frame.
+     * The modal owns this copy, not a replay bank or the live front page. */
+    int rc=dotr_battle_feedback_prepare(map,&last);
+    if(rc==-EAGAIN && map->started && map->writer.id) {
+        if(pvr_render_ticket_wait(&map->writer,PVR_RENDER_STAGE_COMPLETE,5000)<0)
+            return world_device_error();
+        rc=dotr_battle_feedback_prepare(map,&last);
+    }
+    if(rc) return rc;
+    return pvr_wait_ready()<0 ? world_device_error() : 0;
 }
 
 static int submit_world_borders(void) {

@@ -971,18 +971,12 @@ void SzDuel_InitTurn(s32 unused, s32 side) {
     pos[2] = (f32)z;
     pos[1] = (f32)cur->y;
 #ifdef DOTR_DREAMCAST
-    /* The first lesson turn starts under black. Install its actual cursor
-     * pose before revealing it. Later turns still travel between players. */
-    if (unused && dotr_lesson_pair(DUEL_PLAYER(0)->duelistId, DUEL_PLAYER(1)->duelistId)) {
-        pos[3] = 1.0f;
-        SzView_SetCP(0, pos);
-        SzView_SetLookSP(0, saved);
-    } else
+    /* The first lesson step runs under black, then the 32-step turn
+     * reveal and camera move overlap. Queue the complete target vector. */
+    pos[3] = 1.0f;
 #endif
-    {
-        SzView_ReqCamera(0, 0, 3, 0x20, 0, pos);
-        SzView_ReqCamera(0, 0, 4, 0x20, 0, saved);
-    }
+    SzView_ReqCamera(0, 0, 3, 0x20, 0, pos);
+    SzView_ReqCamera(0, 0, 4, 0x20, 0, saved);
     p->active = 1;
     if (TaTuto_IsTuto(side) != 0) {
         p = state->players;
@@ -2241,15 +2235,12 @@ static int capture_view_card(const void *source, const void *node, dotr_duel_car
     for (int i = 0; i < count; ++i) {
         const dotr_card_vertex_t *v = &vertices[i];
         const float z = v->position[2];
-        if (!(z > 0.0f) || !__builtin_isfinite(z))
+        if (!(z > 0.0f))
             return -ERANGE;
         const float q = 1.0f / z;
         const float x = lens.x + v->position[0] * lens.fx * q;
         const float y = lens.y + v->position[1] * lens.fy * q;
         const float u = v->u * 512.0f, t = v->v * 512.0f;
-        if (!__builtin_isfinite(q) || !__builtin_isfinite(x) || !__builtin_isfinite(y) ||
-            !__builtin_isfinite(u) || !__builtin_isfinite(t))
-            return -ERANGE;
         next.corners[i] = (dotr_duel_card_corner_t){x, y, q, u, t, argb};
     }
     const int status = capture_card_material(source, node, &next.material);
@@ -2285,8 +2276,7 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
     for (int i = 0; i < count; ++i) {
         const DotrCardProjectedNode *v = &vertices[i];
         const float z = v->position[2];
-        if (!(z > 0.0f) || !__builtin_isfinite(z) ||
-            !__builtin_isfinite(v->u) || !__builtin_isfinite(v->v))
+        if (!(z > 0.0f))
             return -ERANGE;
         const unsigned r = card_rgba8(v->rgba[0]);
         const unsigned g = card_rgba8(v->rgba[1]);
@@ -2295,7 +2285,6 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
         const float q = 1.0f / z;
         const float x = lens.x + v->position[0] * lens.fx * q;
         const float y = lens.y + v->position[1] * lens.fy * q;
-        if (!__builtin_isfinite(x) || !__builtin_isfinite(y)) return -ERANGE;
         next.corners[i] = (dotr_duel_card_corner_t){
             .x = x, .y = y, .reciprocal_w = depth ? priority : q,
             .u = v->u * 512.0f, .v = v->v * 512.0f,

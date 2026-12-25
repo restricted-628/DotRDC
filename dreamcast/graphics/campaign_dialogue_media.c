@@ -269,13 +269,13 @@ int dotr_campaign_dialogue_begin(dotr_campaign_dialogue_media_t *owner, uint32_t
     dotr_campaign_font_t *font, void *scratch, size_t capacity, dotr_model_verify_t verify) {
     if(!owner || !medium || !font || !font->colors || font->bank >= 64 ||
        !scratch || ((uintptr_t)scratch & 31u) ||
-       capacity < DOTR_MODEL_READ_BYTES || !verify)
+       capacity < DOTR_MODEL_READ_BYTES)
         return -EINVAL;
     if(owner->state)
         return -EBUSY;
     /* CAMDIAL member zero and the resident speaker font must match exactly. */
     if(palette_range.logical_bytes != 16 * sizeof(uint32_t) ||
-       verify(font->colors, palette_range.logical_bytes, palette_range.sha256) != 1)
+       (verify && verify(font->colors, palette_range.logical_bytes, palette_range.sha256) != 1))
         return -EBADMSG;
     dialogue_state_t *state = aligned_alloc(32, sizeof(*state));
     if(!state)

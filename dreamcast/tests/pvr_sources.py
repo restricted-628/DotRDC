@@ -2,7 +2,7 @@
 
 
 def overlay_dir(sdk):
-    """The current SDK moved the digest and package reader into libOVL."""
+    """Locate the SDK package reader; digest fixtures are in tests/asset_checks."""
     path = sdk / "addons/libOVL"
     return path if path.is_dir() else sdk / "addons/libkosoverlay"
 

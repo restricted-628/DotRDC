@@ -243,7 +243,10 @@ s32 SzDuel_DrawHandCard_Pipe(s32 packet, CardNode_001AF180 *object) {
                                                                    object, draw);
                     if (status < 0)
                         return status;
-                    if (status && !actor->flags9F.bit6)
+                    /* Bit 6 is still a hand-owned flight. The original
+                     * interpolates a depth bias until placement. Preserve
+                     * perspective and priority until the board takes over. */
+                    if (status)
                         draw->mode = DOTR_CARD_HAND_FOREGROUND;
                     capture->count += status;
                     if (!actor->flags9F.bit2) {

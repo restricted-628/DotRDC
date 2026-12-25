@@ -19,11 +19,11 @@ volatile unsigned checks, failures, first;
 #define CHECK(x) do { ++checks; if(!(x) && !failures++) first=__LINE__; } while(0)
 
 static int verify(const void *data, size_t n, const uint8_t expected[32]) {
-    ovl_sha256_t sha;
+    dotr_ram_sha256_t sha;
     uint8_t actual[32];
-    ovl_sha256_init(&sha);
-    ovl_sha256_update(&sha,data,n);
-    ovl_sha256_final(&sha,actual);
+    dotr_ram_sha256_init(&sha);
+    dotr_ram_sha256_update(&sha,data,n);
+    dotr_ram_sha256_final(&sha,actual);
     return !memcmp(actual,expected,32);
 }
 

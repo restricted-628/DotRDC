@@ -570,6 +570,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     flags = ["-ml", "-m4-single", "-std=gnu17", "-Os", "-ffreestanding",
              "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing",
              "-D_arch_dreamcast", "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME"]
+    if compact_monsters:
+        from storage.tools import compact_index
+        generated.extend(compact_index.emit(dest))
+        generated.append(root/"dreamcast/storage/tools/compact_index.py")
+        flags.extend(["-DDOTR_COMPACT_INDEX", "-I"+str(dest/"compact-index")])
     if data_catalog:
         flags.extend(["-DDOTR_DATA_AFS", "-I"+str(dest/"afs-recipes"),
                       "-I"+str(sdk/"addons/libkosdec/libAFS/include")])
@@ -581,8 +586,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
               sdk / "include", sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
               overlay, dest):
         flags.append("-I" + str(d))
-    sdk_inputs = {f"addons/{overlay.name}/sha256.{ext}": digest(overlay / f"sha256.{ext}")
-                  for ext in ("c", "h")}
+    sdk_inputs = {}
     # Most SH4ZAM code is inline. Changing a submodule checkout need not
     # change KOS HEAD or the archive, so verify these inputs at link too.
     for folder in {(sdk / "addons/include/sh4zam").resolve(),
@@ -624,7 +628,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
     native_textures = bool(release_renderer and campaign_map and practice_effect_assets
                            and first_practice and campaign_opening)
     objects = []
-    for path in [*sources, overlay / "sha256.c"]:
+    for path in sources:
         name = f"dotr_native_{path.stem}.o"
         select = ["-DDOTR_COMPARE_STAGED_CARD_ATLAS=1"] if not direct and path.stem == "boot_card_room" else []
         if campaign_map and path.stem in ("campaign_window_draw", "duel_player_panel_draw", "scene_models", *MAP_GRAPHICS):
@@ -667,6 +671,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                            "-isystem", str(sh4zam_headers.resolve())))
             if campaign_starter:
                 select.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
+        if shared_media_executor and path.stem == "title_room":
+            select.append("-DDOTR_DC_BGM_CHECKPOINT")
         if board_shadows:
             select.append("-DDOTR_BOARD_SHADOWS")
         if replay_trace and path.name in ("campaign_opening_world.c", "practice_world.c"):

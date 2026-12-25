@@ -54,6 +54,9 @@ static struct {
 } music; /* The PCM/cache/stack storage belongs in BSS, not on disc. */
 
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include <dc/fs_iso9660.h>
+#include <dc/gdrom_direct.h>
+#include "bgm_disc.inc"
 static struct {
     struct dotr_media_executor *executor;
     struct dotr_adx_input input;
@@ -66,10 +69,11 @@ struct dotr_media_stack dotr_bgm_media_stack(void) {
 }
 
 int dotr_bgm_set_media_executor(struct dotr_media_executor *executor) {
-    if(music.bound || borrowed.generation) {
+    if(music.bound || disc.opening || borrowed.generation) {
         errno=EBUSY;
         return -1;
     }
+    if(executor && !borrowed.executor && disc_mount()<0) return -1;
     borrowed.executor=executor;
     return 0;
 }
@@ -228,6 +232,7 @@ void dotr_bgm_vblank(int *w) {
     }
 }
 
+#ifndef DOTR_DC_SHARED_MEDIA_EXECUTOR
 /* One reader, synchronous and bounded. Cache the disc bytes, not a
  * decoded loop: the ADX reader must carry both predictor histories. */
 static ptrdiff_t archive_window(uint64_t pos,const uint8_t **view) {
@@ -258,18 +263,6 @@ static ptrdiff_t read_archive(void *ctx,uint64_t pos,void *dst,size_t count) {
     memcpy(dst,view,n);
     return n;
 }
-#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-/* libACX has validated the member. Only the owner can replace the cache,
- * between completed jobs. Never expose padding or the next member to ADX. */
-static struct kosdec_adx_input_result member_window(void *ctx,uint32_t off,const uint8_t **view) {
-    const struct kosdec_acx_member *m=ctx;
-    if(off>=m->bytes) return (struct kosdec_adx_input_result){KOSDEC_ADX_INPUT_END,0};
-    ptrdiff_t n=archive_window((uint64_t)m->offset+off,view);
-    if(n<=0) return (struct kosdec_adx_input_result){KOSDEC_ADX_INPUT_ERROR,0};
-    if((size_t)n>m->bytes-off) n=m->bytes-off;
-    return (struct kosdec_adx_input_result){KOSDEC_ADX_INPUT_DATA,n};
-}
-#else
 static struct kosdec_adx_input_result read_member(void *ctx,uint32_t off,uint8_t *dst,size_t n) {
     size_t got=0;
     enum kosdec_acx_status s=kosdec_acx_read(ctx,off,dst,n,&got);
@@ -324,7 +317,6 @@ int dotr_bgm_has_cue(int id) {
 }
 
 static int prepare(int id) {
-    char path[32];
     struct kosdec_adx_info info;
     if(music.bound) { errno=EBUSY; return -1; }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
@@ -340,6 +332,16 @@ static int prepare(int id) {
     if(!dotr_bgm_has_cue(id)) {
         errno=EINVAL;return -1;
     }
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(!disc.opening && disc_open_member(id)<0) return -1;
+    const uint8_t *view;
+    size_t available;
+    int input=disc_window(music.member.offset,&view,&available);
+    if(input>0) return 1;
+    disc.opening=0;
+    if(input<0) goto close_fd;
+#else
+    char path[32];
     snprintf(path,sizeof path,"/cd/BGM/F%04d.ACX",id%1000);
     music.fd=fs_open(path,O_RDONLY);
     if(music.fd==FILEHND_INVALID) return -1;
@@ -349,6 +351,7 @@ static int prepare(int id) {
     music.bytes=bytes; music.valid=0;
     if(kosdec_acx_open(&music.archive,read_archive,NULL,bytes)!=KOSDEC_ACX_OK ||
        kosdec_acx_get(&music.archive,id/1000,&music.member)!=KOSDEC_ACX_OK) goto invalid;
+#endif
     int meta=dotr_bgm_member_info(&music.member,&info);
     if(meta<0) { errno=-meta; goto close_fd; }
     const unsigned prefix=info.inserted_frames;
@@ -420,7 +423,10 @@ close_fd: {
     if(retire_bgm_worker()<0)
         arch_panic("DotR: failed cue admission still owns an ADX worker");
 #endif
-    fs_close(music.fd); music.fd=FILEHND_INVALID; music.valid=0; errno=error;
+#ifndef DOTR_DC_SHARED_MEDIA_EXECUTOR
+        fs_close(music.fd); music.fd=FILEHND_INVALID;
+#endif
+        music.valid=0; errno=error;
         return -1;
     }
 }
@@ -512,6 +518,11 @@ void dotr_bgm_watch(int *w) {
         return;
     }
 #endif
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(disc.opening && (state->phase!=100 || state->next!=disc.opening-1)) {
+        if(dotr_bgm_stop()<0) goto error;
+    }
+#endif
     if(music.status.error && state->phase!=100) {
         if(music.bound)
             (void)dotr_bgm_stop();
@@ -546,7 +557,9 @@ void dotr_bgm_watch(int *w) {
             state->phase=state->action=0;
             return;
         }
-        if(prepare(track)<0) {
+        int prepared=prepare(track);
+        if(prepared>0) return;
+        if(prepared<0) {
             fail_cue(w,track,errno);
             return;
         }
@@ -631,10 +644,16 @@ error:
     fail_cue(w,state->current,error);
 }
 int dotr_bgm_stop(void) {
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    if(disc.opening) {
+        if(disc_drain()<0) return -1;
+        disc.opening=0;
+    }
+#endif
     if(!music.bound) return 0;
     music.stop_pending=true;
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    if(retire_bgm_worker()<0) {
+    if(retire_bgm_worker()<0 || disc_drain()<0) {
         remember_error(errno);
         return -1;
     }
@@ -668,7 +687,9 @@ int dotr_bgm_stop(void) {
 #else
     music.retained_output=info.retained_sound!=SND_STREAM_INVALID;
 #endif
+#ifndef DOTR_DC_SHARED_MEDIA_EXECUTOR
     fs_close(music.fd); music.fd=FILEHND_INVALID;
+#endif
     music.valid=0; music.requested=0; music.stop_pending=false;
     music.bound=0; music.status.ready=music.status.playing=0; music.status.stopped=1;
     music.status.raw_gain=0;

@@ -47,7 +47,7 @@ static const fixture_t cases[] = {
 };
 static _Alignas(32) uint8_t vram[491520], heap[1024], prefix[4096], palette[2048];
 static unsigned used, reserved, opened, offset, pending, allocated, requests;
-static bool delayed, corrupt, refuse;
+static bool delayed, short_read, refuse;
 static const fixture_t *test;
 static uint8_t *target;
 volatile unsigned checks, failures, first, peak, total;
@@ -106,8 +106,8 @@ cdrom_request_t *fs_iso9660_read_direct_async(file_t fd, void *dst, size_t secto
 int cdrom_request_get_status(const cdrom_request_t *r, cdrom_request_status_t *s) {
     CHECK(r == (void *)&pending && pending);
     memcpy(target,test->image+offset,pending);
-    if(corrupt && offset >= test->prefix) target[0] ^= 1;
-    *s = (cdrom_request_status_t){.state=CDROM_REQUEST_COMPLETE, .completed_bytes=pending,
+    unsigned actual = short_read ? pending - 1 : pending;
+    *s = (cdrom_request_status_t){.state=CDROM_REQUEST_COMPLETE, .completed_bytes=actual,
         .data_bytes=pending, .io_completed_bytes=pending};
     return 0;
 }
@@ -151,7 +151,7 @@ static void reset(void) {
     memset(surfaces, 0, sizeof(surfaces));
     memset(palette, 0xa5, sizeof(palette));
     allocated = requests = offset = 0;
-    delayed = corrupt = refuse = false;
+    delayed = short_read = refuse = false;
 }
 __attribute__((noinline)) void bank_result(void) { __asm__ volatile("" ::: "memory"); }
 int main(void) {
@@ -187,8 +187,8 @@ int main(void) {
     delayed = false;
     CHECK(!dotr_scene_bank_drain(&writer));
     reset();
-    corrupt = true;
-    CHECK(load() == -EILSEQ && palette[0] == 0xa5);
+    short_read = true;
+    CHECK(load() == -EIO && palette[0] == 0xa5);
     CHECK(!dotr_scene_bank_drain(&writer));
     reset();
     refuse = true;

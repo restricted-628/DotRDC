@@ -77,11 +77,11 @@ static void finish_read(int result) {
     cb(context,81,result);
 }
 static int verify_page(const void *data, size_t n, const uint8_t expected[32]) {
-    ovl_sha256_t sha;
+    dotr_ram_sha256_t sha;
     uint8_t actual[32];
-    ovl_sha256_init(&sha);
-    ovl_sha256_update(&sha,data,n);
-    ovl_sha256_final(&sha,actual);
+    dotr_ram_sha256_init(&sha);
+    dotr_ram_sha256_update(&sha,data,n);
+    dotr_ram_sha256_final(&sha,actual);
     return !memcmp(actual,expected,sizeof(actual));
 }
 #endif
@@ -544,10 +544,10 @@ static void book_test(const dotr_actor_page_ref_t *r, unsigned i, unsigned trial
     if(range.stored_bytes > sizeof(sector_data))
         return;
     memset(sector_data,0,sizeof(sector_data));
-    ovl_sha256_t sha;
-    ovl_sha256_init(&sha);
-    ovl_sha256_update(&sha,sector_data,range.logical_bytes);
-    ovl_sha256_final(&sha,range.sha256);
+    dotr_ram_sha256_t sha;
+    dotr_ram_sha256_init(&sha);
+    dotr_ram_sha256_update(&sha,sector_data,range.logical_bytes);
+    dotr_ram_sha256_final(&sha,range.sha256);
     CHECK(load_texture(a,i,&range)==-EAGAIN && a->direct.request);
     CHECK(texture.surface.byte_size==range.logical_bytes && texture.surface.capacity==range.stored_bytes);
     CHECK(texture.surface.codebook_size==32u*page->book_quads[i]);
@@ -603,10 +603,10 @@ static void blink_test(const dotr_actor_page_ref_t *r, bool second) {
         CHECK(local.stored_bytes<=sizeof(sector_data));
         expected_book=&local;
         memset(sector_data,0,sizeof(sector_data));
-        ovl_sha256_t sha;
-        ovl_sha256_init(&sha);
-        ovl_sha256_update(&sha,sector_data,local.logical_bytes);
-        ovl_sha256_final(&sha,local.sha256);
+        dotr_ram_sha256_t sha;
+        dotr_ram_sha256_init(&sha);
+        dotr_ram_sha256_update(&sha,sector_data,local.logical_bytes);
+        dotr_ram_sha256_final(&sha,local.sha256);
     }
     CHECK(load_texture(a,i,range)==-EAGAIN && a->direct.request && !a->staging);
     pending=true;

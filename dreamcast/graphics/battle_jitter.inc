@@ -16,7 +16,7 @@ static void jitter_quad(float points[4][4], const dotr_battle_jitter_t *d, uint3
     float sum = 0;
     for (unsigned i=0; i<4; ++i) {
         const float w=points[i][3];
-        if (!(w>0) || !isfinite(w)) return;
+        if (!(w>0)) return;
         float q=1.0f/w, x=points[i][0]*q, y=points[i][1]*q, z=points[i][2]*q;
         if (!(x>=0 && x<=4095 && y>=0 && y<=4095 && z>=1 && z<=16777215)) return;
         int corner=uv[turned][i];

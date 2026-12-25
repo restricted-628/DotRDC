@@ -37,8 +37,7 @@ int dotr_battle_order_begin(dotr_battle_order_t *s, dotr_field_packet_buffer_t *
                             const dotr_b540_material_t *material, float x, float y) {
     if(active) return -EBUSY;
     if(!s || !out || !out->packets || !runs || !limit || limit>END || !material ||
-       out->bytes>out->capacity || (((uintptr_t)out->packets|out->bytes)&31) ||
-       !isfinite(x) || !isfinite(y)) return -EINVAL;
+       out->bytes>out->capacity || (((uintptr_t)out->packets|out->bytes)&31)) return -EINVAL;
     if(overlaps(out->packets,out->capacity,s,sizeof(*s)) ||
        overlaps(out->packets,out->capacity,runs,limit*sizeof(*runs)) ||
        overlaps(out->packets,out->capacity,material,sizeof(*material))) return -EINVAL;
@@ -105,7 +104,7 @@ int dotr_b540_record_spot(uint32_t flags, int count, int height, float radius,
     if(!s) return -ESTALE;
     if(s->error) return s->error;
     if(s->recorded) return s->error=-EALREADY;
-    if(!matrix || !isfinite(radius)) return s->error=-EINVAL;
+    if(!matrix) return s->error=-EINVAL;
     /* Only B540's authenticated additive, forced-front, single draw.
      * Other spot copies can subtract, sort per triangle or draw twice. */
     if(flags!=0x80000 || count!=SECTORS || r>128 || g>128 || b>128 || gain>255)

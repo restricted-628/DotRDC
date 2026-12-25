@@ -12,14 +12,10 @@ int dotr_practice_c500_flash_begin(dotr_practice_c500_flash_t *capture,
                                   dotr_field_packet_buffer_t *ordered,
                                   float origin_x, float origin_y, const float viewport[4]) {
     if(!capture || !materials || !ordered || !ordered->packets || !viewport ||
-       ordered->bytes > ordered->capacity || (((uintptr_t)ordered->packets | ordered->bytes) & 31u) ||
-       !isfinite(origin_x) || !isfinite(origin_y))
+       ordered->bytes > ordered->capacity || (((uintptr_t)ordered->packets | ordered->bytes) & 31u))
         return -EINVAL;
     if(active)
         return -EBUSY;
-    for(unsigned i = 0; i < 4; ++i)
-        if(!isfinite(viewport[i]))
-            return -EINVAL;
     if(viewport[0] >= viewport[2] || viewport[1] >= viewport[3])
         return -EINVAL;
 

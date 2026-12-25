@@ -5,6 +5,10 @@ volatile unsigned checks, errors;
 #define CHECK(c) do { ++checks; if(!(c)) ++errors; } while(0)
 static unsigned allocations, renders, waits;
 static bool delayed;
+static unsigned elapsed;
+timer_val_t __dreamcast_get_ticks(void) {
+    return (timer_val_t){.secs=elapsed/1000,.ticks=(elapsed%1000)*12500};
+}
 static _Alignas(32) uint8_t texture[16384], packets[512], original[512];
 static _Alignas(32) struct { pvr_poly_hdr_t h; pvr_vertex_t v[3]; } mesh;
 
@@ -134,9 +138,12 @@ int main(void) {
     CHECK(dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui) == -EAGAIN);
     CHECK(ui.bytes == 96 && !memcmp(packets, original, sizeof(packets)));
     CHECK(dotr_practice_preview_retire(&p,true) == -EAGAIN && p.surface.vram);
+    elapsed = 101;
+    CHECK(dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui) == -ETIMEDOUT);
+    CHECK(ui.bytes==96 && p.surface.vram && !waits);
     delayed = false;
     CHECK(!dotr_practice_preview_finish(&p,&c,fog,&solid,NULL,&ui));
-    CHECK(renders == 1 && allocations == 1 && waits == 2 && ui.bytes == ui.capacity);
+    CHECK(renders == 1 && allocations == 1 && waits == 0 && ui.bytes == ui.capacity);
     CHECK(!memcmp(packets, original, 96));
     CHECK(!dotr_practice_preview_retire(&p,true) && !p.surface.vram);
     preview_done();

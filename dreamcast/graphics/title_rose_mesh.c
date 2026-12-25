@@ -75,8 +75,7 @@ int dotr_rose_pose(const dotr_rose_pair_t *pair, unsigned side,
                    const dotr_title_rose_input_t *s, dotr_rose_point_t points[6]) {
     if (!pair || !pair->ready || side>=2 || !s || !points) return -EINVAL;
     if (!(s->frame==-1 || (s->frame>=0 && s->frame<=200))) return -ERANGE;
-    if (!(s->scale[0]>0) || !__builtin_isfinite(s->scale[0]) ||
-        s->scale[0]!=s->scale[1] || s->scale[0]!=s->scale[2]) return -ENOTSUP;
+    if (!(s->scale[0]>0) || s->scale[0]!=s->scale[1] || s->scale[0]!=s->scale[2]) return -ENOTSUP;
     int angle = 0;
     if (s->frame>=0) {
         unsigned key = (unsigned)s->frame;
@@ -121,7 +120,7 @@ int dotr_rose_vertices(const dotr_rose_pair_t *pair, unsigned side,
     for (unsigned i=0; i<6; ++i) {
         const float *p = points[i].xyzw;
         float depth = 50.0f+p[2];
-        if (!(depth>=1 && depth<=512) || !__builtin_isfinite(p[0]) || !__builtin_isfinite(p[1]))
+        if (!(depth>=1 && depth<=512))
             return -ERANGE;
         float inv = 1.0f/depth;
         projected[i][0] = 320.0f-(camera->focal_x*p[0])*inv;

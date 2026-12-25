@@ -40,7 +40,7 @@ def emit(archive, output):
     directory_end = 8 + 8 * CARDS
     for card in range(CARDS):
         offset, size = struct.unpack_from("<II", data, 8 + 8 * card)
-        if (size != SECTOR or offset < directory_end or offset % SECTOR
+        if (size != SECTOR or offset != 8192 + card * SECTOR or offset < directory_end or offset % SECTOR
                 or offset > len(data) - size or offset in occupied):
             raise ValueError(f"card {card}: invalid or aliased cue range")
         occupied.add(offset)

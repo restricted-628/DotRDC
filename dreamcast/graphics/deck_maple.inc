@@ -48,7 +48,7 @@ static void hint_label(deck_writer_t *w, const char *label) {
             return;
         }
         const deck_cell_t c = deck_cell(windowFontGlyphs,37+glyph);
-        deck_tile(w,c,0,5,c.u1-c.u0,c.v1-c.v0,0xffffffffu,8);
+        deck_glyph(w,c,0,5,c.u1-c.u0,0xffffffffu);
         w->x += c.u1-c.u0+1;
     }
     w->x += 12;

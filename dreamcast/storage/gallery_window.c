@@ -9,6 +9,7 @@ _Static_assert(DOTR_GALLERY_WINDOW_COUNT == 2, "two-window replacement order");
 
 enum { invalid_window = 1u << DOTR_GALLERY_WINDOW_ROWS };
 
+#ifdef DOTR_TEST_ASSET_HASHES
 static inline uint32_t crc_byte(uint32_t crc, uint8_t byte) {
     static const uint32_t nibble[16] = {
         0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac,
@@ -37,6 +38,7 @@ uint32_t dotr_gallery_vram_crc32(const volatile uint32_t *row) {
     }
     return ~crc;
 }
+#endif
 
 static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
@@ -149,7 +151,7 @@ int dotr_gallery_finish(dotr_gallery_cache_t *cache, uint32_t ticket,
         return transferred;
     if((unsigned)transferred != count * DOTR_GALLERY_ROW_BYTES)
         return -EIO;
-    if(!cache->native_crc32) {
+    if(!cache->native_vq) {
         for(unsigned i = 0; i < count; ++i) {
             if(!valid_row(cache->data[slot] + i * DOTR_GALLERY_ROW_BYTES))
                 return -EIO;
@@ -168,6 +170,7 @@ int dotr_gallery_init_queued(dotr_gallery_cache_t *cache, size_t file_bytes) {
 
     cache->source = NULL;
     cache->read = NULL;
+    cache->native_vq = 0;
     cache->native_crc32 = NULL;
     cache->older = 0;
     cache->loading = 0;
@@ -183,11 +186,16 @@ int dotr_gallery_init_queued(dotr_gallery_cache_t *cache, size_t file_bytes) {
 
 int dotr_gallery_init_native_queued(dotr_gallery_cache_t *cache, size_t file_bytes,
                                      const uint32_t *checksums, size_t rows) {
-    if(!checksums || rows != DOTR_GALLERY_ROWS)
+#ifdef DOTR_TEST_ASSET_HASHES
+    if(!checksums) return -EINVAL;
+#endif
+    if(rows != DOTR_GALLERY_ROWS)
         return -EINVAL;
     int result = dotr_gallery_init_queued(cache, file_bytes);
-    if(!result)
+    if(!result) {
+        cache->native_vq = 1;
         cache->native_crc32 = checksums;
+    }
     return result;
 }
 
@@ -214,7 +222,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
                          dotr_gallery_row_t *result) {
     if(!cache || !cache->initialized || !result || row >= DOTR_GALLERY_ROWS)
         return -EINVAL;
-    if(cache->loading && !cache->native_crc32)
+    if(cache->loading && !cache->native_vq)
         return -EBUSY;
     if(cache->issued == UINT32_MAX)
         return -EOVERFLOW;
@@ -245,6 +253,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
     }
 
     const uint8_t *data = slot_data(cache, slot) + (row - first) * DOTR_GALLERY_ROW_BYTES;
+#ifdef DOTR_TEST_ASSET_HASHES
     if(cache->native_crc32) {
         unsigned verified = cache->slots[slot].verified;
         unsigned bit = 1u << (row - first);
@@ -258,6 +267,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
             cache->slots[slot].verified |= bit;
         }
     }
+#endif
     uint32_t ticket = ++cache->issued;
     ++cache->slots[slot].refs;
     if(!cache->single_rows) cache->older = slot ^ 1u;
@@ -271,7 +281,7 @@ int dotr_gallery_acquire(dotr_gallery_cache_t *cache, unsigned row,
 int dotr_gallery_release(dotr_gallery_cache_t *cache, uint32_t ticket) {
     if(!cache || !cache->initialized || !ticket)
         return -EINVAL;
-    if(cache->loading && !cache->native_crc32)
+    if(cache->loading && !cache->native_vq)
         return -EBUSY;
     for(unsigned i = 0; i < DOTR_GALLERY_LEASE_COUNT; ++i) {
         if(cache->leases[i].ticket == ticket) {
@@ -305,6 +315,7 @@ int dotr_gallery_close(dotr_gallery_cache_t *cache) {
         if(cache->slots[i].refs) return -EBUSY;
     cache->read = NULL;
     cache->source = NULL;
+    cache->native_vq = 0;
     cache->native_crc32 = NULL;
     cache->initialized = 0;
     memset(cache->slots, 0, sizeof(cache->slots));

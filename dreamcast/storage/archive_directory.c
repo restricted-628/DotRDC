@@ -1,6 +1,8 @@
 #include "dreamcast/archive_directory.h"
 #include "dreamcast/file_disc.h"
+#ifdef DOTR_TEST_ASSET_HASHES
 #include "sha256.h"
+#endif
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,14 +68,18 @@ static int directory(const char *path, unsigned bytes, unsigned count,
     int rc = -EIO;
     if (!dotr_disc_read_prefix(path, bytes, p.data, p.bytes)) goto end;
     rc = -EBADMSG;
+#ifdef DOTR_TEST_ASSET_HASHES
     if (sha) {
-        ovl_sha256_t h;
+        dotr_ram_sha256_t h;
         uint8_t actual[32];
-        ovl_sha256_init(&h);
-        ovl_sha256_update(&h, p.data, p.bytes);
-        ovl_sha256_final(&h, actual);
+        dotr_ram_sha256_init(&h);
+        dotr_ram_sha256_update(&h, p.data, p.bytes);
+        dotr_ram_sha256_final(&h, actual);
         if (memcmp(sha, actual, 32)) goto end;
     }
+#else
+    (void)sha;
+#endif
     if (ids || index) {
         struct kosdec_afs a;
         if (kosdec_afs_open(&a, read_at, &p, bytes) != KOSDEC_AFS_OK ||

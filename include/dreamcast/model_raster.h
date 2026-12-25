@@ -54,19 +54,15 @@ static inline bool dotr_model_prepare_fog(dotr_model_fog_t *out,
     dotr_model_fog_pair_t y = {0.0f, 0.0f};
     if (depth) {
         const float span = depth_range[1] - depth_range[0];
-        if (!__builtin_isfinite(span) || span == 0.0f)
+        if (span == 0.0f)
             return false;
         z = dotr_model_fog_pair(span, depth_range[1]);
-        if (!__builtin_isfinite(z.slope) || !__builtin_isfinite(z.offset))
-            return false;
     }
     if (height) {
         const float span = height_range[1] - height_range[0];
-        if (!__builtin_isfinite(span) || span == 0.0f)
+        if (span == 0.0f)
             return false;
         y = dotr_model_fog_pair(span, height_range[0]);
-        if (!__builtin_isfinite(y.slope) || !__builtin_isfinite(y.offset))
-            return false;
     }
     *out = (dotr_model_fog_t) {
         .height_slope = y.slope,

@@ -227,7 +227,7 @@ int dotr_battle_pool_close(void) {
 static int begin_span(dotr_field_packet_buffer_t *out,float x,float y,bool ripple) {
     if(pool.out) return -EBUSY;
     if(!out || !out->packets || out->bytes>out->capacity ||
-       (((uintptr_t)out->packets | out->bytes)&31) || !isfinite(x) || !isfinite(y))
+       (((uintptr_t)out->packets | out->bytes)&31))
         return -EINVAL;
     pool.out=out;
     pool.packets=(void *)((uint8_t *)out->packets+out->bytes);

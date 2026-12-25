@@ -36,31 +36,25 @@ static void lesson_camera(int side, float *polar) {
     float look[4] = {D_002910D0[0], player->cameraOrbit[1]*(3.1415927f/32768),
                      D_002910D0[2], 0};
     SzView_FreeRequest(-1,-1);
-    check(SzView_SetCP(0,D_002910C0) && SzView_SetLookSP(0,look));
-    check(polar[0]==50 && polar[2]==1.5706217288970947f);
-    for(int id=0x20; id<=0x22; ++id) {
-        DUEL_PLAYER(0)->duelistId=DUEL_PLAYER(1)->duelistId=id;
-        SzDuel_InitTurn(1,side);
-        const float *target=(const float *)SzView_GetCP(0);
-        check(target[0]==0 && target[1]==40 && target[2]==(side?-150:150));
-        check(polar[0]==200 && __builtin_fabsf(polar[1]-look[1])<.00001f);
-        check(__builtin_fabsf(polar[2]-3.1415927f/4)<.00001f);
-        check(!SzView_InqRequest(-1,-1));
+    /* Three lesson entries, a later turn and an ordinary duel. The
+     * first step runs under black; the reveal overlaps steps 2..32. */
+    for(int run=0; run<5; ++run) {
+        DUEL_PLAYER(0)->duelistId=DUEL_PLAYER(1)->duelistId=
+            run<3 ? 0x20+run : (run==3 ? 0x20 : 100);
         check(SzView_SetCP(0,D_002910C0) && SzView_SetLookSP(0,look));
+        SzDuel_InitTurn(run!=3,side);
+        check(polar[0]==50 && polar[2]==1.5706217288970947f);
+        for(int i=1; i<=32; ++i) {
+            check(SzView_InqRequest(-1,-1)!=NULL);
+            SzView_DoRequest(-1,-1);
+            const float *target = (const float *)SzView_GetCP(0);
+            const float t = i/32.0f;
+            check(target[0]==0 && target[1]==40*t && target[2]==(side?-150:150)*t);
+            check(polar[0]==50+150*t && __builtin_fabsf(polar[1]-look[1])<.00001f);
+            check(__builtin_fabsf(polar[2]-(look[2]+t*(3.1415927f/4-look[2])))<.00001f);
+        }
+        check(!SzView_InqRequest(-1,-1));
     }
-    /* A subsequent tutorial turn and a normal duel opening still pan. */
-    if(side) DUEL_PLAYER(1)->duelistId=100;
-    SzDuel_InitTurn(side,side);
-    for(int i=1; i<=32; ++i) {
-        check(SzView_InqRequest(-1,-1)!=NULL);
-        SzView_DoRequest(-1,-1);
-        const float *target = (const float *)SzView_GetCP(0);
-        const float t = i/32.0f;
-        check(target[0]==0 && target[1]==40*t && target[2]==(side?-150:150)*t);
-        check(polar[0]==50+150*t && __builtin_fabsf(polar[1]-look[1])<.00001f);
-        check(__builtin_fabsf(polar[2]-(look[2]+t*(3.1415927f/4-look[2])))<.00001f);
-    }
-    check(!SzView_InqRequest(-1,-1));
 }
 #ifdef DOTR_CAMERA_DISC
 extern int printf(const char *,...);
@@ -76,6 +70,36 @@ void SzMem_Free(s32 p) { check(p == (s32)storage); ++releases; }
 #endif
 __attribute__((noinline)) int camera_result(void) { return failures != 0; }
 int main(void) {
+    dotr_hand_clock_t hand = {0};
+    check(dotr_hand_ticks(&hand,0xfffffffeu,1)==1);
+    check(dotr_hand_ticks(&hand,1,0)==1);
+    check(dotr_hand_ticks(&hand,4,0)==2);
+    check(dotr_hand_ticks(&hand,8,0)==2);
+    check(dotr_hand_ticks(&hand,16,0)==2);
+    check(dotr_hand_ticks(&hand,20,1)==1);
+    check(dotr_hand_ticks(&hand,120,0)==1);
+    check(dotr_stone_zoom_sample(0,1)==0);
+    for(unsigned start=0;start<2;++start)
+    for(unsigned a=2;a<=8;++a)
+    for(unsigned b=2;b<=8;++b)
+    for(unsigned c=2;c<=8;++c) {
+        dotr_campaign_clock_t spin={.event=0x2724,.refresh=0xfffffffc,.half=start};
+        const unsigned gaps[]={a,b,c};
+        int angle=-32000, zoom=4096;
+        int previous=dotr_stone_spin_sample(angle,start);
+        int eye=dotr_stone_zoom_sample(zoom,start);
+        for(unsigned i=0;i<3;++i) {
+            int n=dotr_campaign_sample(&spin,spin.refresh+gaps[i],0x2724);
+            angle-=768*n;
+            zoom-=16*n;
+            int shown=dotr_stone_spin_sample(angle,spin.half);
+            int visible=dotr_stone_zoom_sample(zoom,spin.half);
+            check((uint16_t)(previous-shown)==384*gaps[i]);
+            check(eye-visible==8*gaps[i]);
+            previous=shown;
+            eye=visible;
+        }
+    }
     dotr_campaign_clock_t clock = {0};
     check(dotr_campaign_sample(&clock,0xfffffffeu,0x2724)==1);
     check(dotr_campaign_sample(&clock,1,0x2724)==1);

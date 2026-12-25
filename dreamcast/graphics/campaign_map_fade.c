@@ -62,7 +62,6 @@ int dotr_campaign_crop_prepare(dotr_campaign_map_frame_t *f, const size_t prefix
                 continue;
             }
             if(invert) continue;
-            if(!__builtin_isfinite(v.x) || !__builtin_isfinite(v.y)) return -ERANGE;
             if(v.x < left) left=v.x;
             if(v.x > right) right=v.x;
             if(v.y < top) top=v.y;

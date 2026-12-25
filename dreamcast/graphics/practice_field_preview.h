@@ -18,7 +18,7 @@ typedef struct {
     pvr_render_ticket_t ticket;
     int failure;
     unsigned state;
-    uint32_t stage_generation;
+    uint32_t stage_generation, issued_ms;
 } dotr_practice_preview_t;
 
 /* Call once after the window capture, while stage and HUD source loans
@@ -32,8 +32,8 @@ int dotr_practice_preview_capture(dotr_practice_preview_t *preview,
                                    dotr_practice_preview_capture_t *out);
 
 /* One zero-initialized target per replayable bank. Submit before the
- * display scene, when the frame is first shown. Wait for matching RTT
- * COMPLETE before sampling. Replaying that bank keeps the same pixels.
+ * display scene, when the frame is first shown. Retry -EAGAIN on the
+ * held draw and require matching RTT COMPLETE before sampling. Replaying that bank keeps the same pixels.
  * Supply the preceding render ticket unless all previous renders have
  * retired. The scene owner then applies its own vertex fog. */
 int dotr_practice_preview_render(dotr_practice_preview_t *preview,

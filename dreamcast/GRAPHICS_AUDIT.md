@@ -233,13 +233,24 @@ Run `python3 -B dreamcast/tests/check_hand_direct.py SDK FIRST_PRACTICE SH_CC`.
 The host check covers 854 names with three material variants each and all
 871 hand illustrations. It compares texture bytes, not timing or PVR output.
 
+## Stonehenge descent
+
+During the 0x2724 descent, sample the remaining half tick for camera height
+and spin together. Keep the script, cloud cues and effects on whole ticks.
+Fold the viewport into each rigid directional joint before the vertex walk,
+including meshes at the screen edge. As in the first port, read two rows
+ahead and reuse indexed projections. Keep homogeneous X/Y/W through clipping
+for the grass and sky, and keep point lights in view space. Check with
+`camera_startup.c`, `opening_strip.c` and `actor_work.c`.
+
 ## Practice board reveal and capture
 
 For matching lesson controllers 0x20–0x22, the first turn owns the
 reveal. Keep the loading bank black during the effect and file waits,
-set the cursor target and saved orbit before uncovering the board, and
-let the turn fade run once. Ordinary duel openings and later turns still
-queue their camera moves. Maple keeps cursor follow and scripted moves,
+queue the cursor target and saved orbit for 32 updates, and let the
+turn fade uncover that move once. The first update runs under black.
+Ordinary duel openings and later turns still use the same camera queue.
+Maple keeps cursor follow and scripted moves,
 without free orbit or zoom. See `camera_startup.c` and `viewer_transition.c`.
 
 On a terrain cache fill, prepare static models from the same inputs used
@@ -251,6 +262,9 @@ can still be used. Keep the pending draws through success or discard.
 Native deck editing uses the same reincarnation rule for input and the
 prompt, independent of unrelated file reads.
 
+The deal, turn and placement counters use elapsed refreshes (up to two
+animation steps per update). Input and requests still run once. A shrinking
+card stays in front until hand control releases it to the board.
 Only settled, fully opaque ARGB1555 board cards may
 use spare punch-through space. Keep fading cards, effects, the foreground
 hand and overflow on the ordered path. No extra list allocation. Check
@@ -335,7 +349,11 @@ On a native board the two leaders (30–31) load normally. A new face-down
 monster (20–29) keeps its slot and card, but the pending loader defers mesh,
 motion and texture reads until reveal, an explicit tutorial wait (e.g. lesson
 1 step 0x6D) or battle demand. Camera checks are passive. The five monster
-slots per side are independent: a scripted reveal can start several loads.
+slots per side are independent: a scripted wait requests its whole group
+in one tick. Lesson 1 also preloads the known pair (156, 21) during the
+explanation after step 0x31. These are private assets until the real 0x38
+booking matches slot, model and physical ID. Hand requests go first; only
+one speculative actor advances per captured frame.
 Spells and traps have card graphics but no board actor. A loaded monster
 remains resident when hidden again or off camera. Removal or replacement
 clears demand; unfinished reads and frame leases still retire normally.
@@ -449,11 +467,12 @@ use retires. Do not combine a 320-pitch page with 640-pitch history.
 For a diagnostic build, add `--pvr-trace` to `compile_c.py` with
 `--kos-base`. Rebuild the display object and relink the resident and
 its overlay set together. The display owner retains the last 96 windows
-of up to 60 committed native flips, split on bank kind or world mode.
-The game loop does not normally exit. Capture ends and prints once after
-180 committed mode-1 world flips (not a check of the tutorial controller).
-Earlier close or a native unsupported-scene stop also dumps the ring.
-No output during measurement. An early hard reset loses the trace.
+of up to 60 committed native flips, split on bank kind, world mode or
+Stonehenge descent (`reveal=1`). A checkpoint prints after 180 mode-1 flips;
+recording continues. Close or a native unsupported-scene stop dumps the
+remaining ring. A rejected world prepare/capture reports its last phase,
+status and VRAM pressure separately, without counting a flip. A hard reset
+can still lose undumped data.
 
 * Kinds 0–4 are empty, boot, title, loading and world. Owner time is
   world preparation (including retries) plus capture. Flip measures the

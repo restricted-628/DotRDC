@@ -105,7 +105,9 @@ static struct asset_file {
 } archives[] = {
     {"DATA/MODEL.AFS", -1, 0},
     {"DATA/MONSTER.AFS", -1, 0},
-    {"DATA/ACTORS.BIN", -1, 0}
+    {"DATA/ACTORS.BIN", -1, 0},
+    {"DATA/BOARDVQ.BIN", -1, 0},
+    {"DATA/PICTURE.VQ", -1, 0}
 };
 
 int dotr_asset_open(const char *relative) {

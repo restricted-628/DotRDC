@@ -72,11 +72,12 @@ static int read_input(stone_state_t *state, unsigned id) {
     if(!state->generation) {
         if(state->inputs[id])
             return 0;
-        state->inputs[id] = aligned_alloc(32, (extent->logical_bytes + 31u) & ~31u);
+        size_t capacity = dotr_model_input_capacity(extent, state->role <= POLYGON);
+        state->inputs[id] = aligned_alloc(32, capacity);
         if(!state->inputs[id])
             return -ENOMEM;
         const int status = dotr_model_begin(&state->reader, "DATA/MODEL.AFS", package_bytes,
-            extent, state->inputs[id], extent->logical_bytes, state->verify, &state->generation);
+            extent, state->inputs[id], capacity, state->verify, &state->generation);
         if(status < 0)
             return status == -EAGAIN ? -EIO : status;
     }
@@ -206,7 +207,12 @@ int dotr_campaign_stone_scene_poll(dotr_campaign_stone_scene_t *owner, uint32_t 
     const int status = available(state, medium);
     if(status != -EAGAIN)
         return status;
-    const int result = progress(state);
+    /* Bind completion isn't a device wait. Start the next body's read
+     * now, without polling an outstanding transfer twice. */
+    const unsigned model = state->model;
+    int result = progress(state);
+    if(result == -EAGAIN && state->model != model)
+        result = progress(state);
     if(result < 0 && result != -EAGAIN)
         state->failure = result;
     return result;

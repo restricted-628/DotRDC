@@ -9,6 +9,7 @@
 #include "dreamcast/game_clock.h"
 #ifdef DOTR_DREAMCAST_GAME
 int dotr_campaign_visual_ticks = 1;
+unsigned dotr_stone_half;
 #endif
 #include "dreamcast/save.h"
 #ifdef DOTR_DREAMCAST_CAMPAIGN_STARTER
@@ -891,6 +892,7 @@ void TkCamp_Act(void) {
     static dotr_campaign_clock_t visual_clock;
     dotr_campaign_visual_ticks = dotr_campaign_sample(&visual_clock, dotr_game_refresh_count(),
                                                       *(s16 *)(ctx + 0xC2));
+    dotr_stone_half = 0;
 #endif
     s16 temp_s1;
     s16 temp_s2;
@@ -2121,7 +2123,14 @@ block_623:
             campaignWork.cameraTarget[2] = 0.0f;
             *(s32 *)&campaignWork.cameraTarget[3] = 0;
             campaignWork.cameraEye[0] = (f32) campaignWork.cameraTarget[0];
+#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+            if (visual_clock.event == 0x2724 && campaignWork.eventStep == 5 && campaignWork.zoomMove == 2)
+                dotr_stone_half = visual_clock.half;
+            campaignWork.cameraEye[1] = 20.0f + campaignWork.cameraTarget[1] +
+                (1700.0f / 4096.0f) * dotr_stone_zoom_sample(campaignWork.zoom, dotr_stone_half);
+#else
             campaignWork.cameraEye[1] = (f32) (20.0f + campaignWork.cameraTarget[1] + ((1700.0f * (f32) campaignWork.zoom) / 4096.0f));
+#endif
             campaignWork.cameraEye[2] = (f32) (1.0f + campaignWork.cameraTarget[2]);
             campaignWork.cameraEye[3] = campaignWork.cameraTarget[3];
             campaignWork.stoneSpin = (s16) (campaignWork.stoneSpin - CAMP_DELTA(0x300));

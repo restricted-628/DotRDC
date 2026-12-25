@@ -40,7 +40,7 @@ int dotr_b023_bind(dotr_b023_material_t *m,const pvr_txr_surface_t *s,unsigned b
 
 int dotr_b023_packet(const dotr_b023_material_t *m,const dotr_battle_gust_quad_t *q,
                      float x,float y,dotr_b023_packet_t *out) {
-    if(!m || !q || !out || !isfinite(x) || !isfinite(y) || q->cell>=8 ||
+    if(!m || !q || !out || q->cell>=8 ||
        !q->depth24 || q->depth24>0xffffff || q->rgba[0]>128 || q->rgba[1]>128 ||
        q->rgba[2]>128) return -EINVAL;
     const float z=q->depth24*0x1p-24f;

@@ -75,8 +75,7 @@ int dotr_battle_sea_begin(dotr_battle_sea_t *sea, const dotr_battle_fields_t *ow
                           const dotr_scene_model_frame_t *frame,
                           dotr_sea_style_t style, float seconds) {
     extern int battleLoadedStage;
-    if(!sea || !frame || !work || !__builtin_isfinite(seconds) ||
-       (style != DOTR_SEA_FIVE_LAYERS && style != DOTR_SEA_WAVES)) return -EINVAL;
+    if(!sea || !frame || !work || (style != DOTR_SEA_FIVE_LAYERS && style != DOTR_SEA_WAVES)) return -EINVAL;
     if(sea->ready) return -EBUSY;
     if(battleLoadedStage != 4) return -ESTALE;
     dotr_scene_models_t models;

@@ -102,11 +102,11 @@ void pvr_mem_free(pvr_ptr_t p) {
     ++released;
 }
 static int verify(const void *p, size_t size, const uint8_t *digest) {
-    ovl_sha256_t h;
+    dotr_ram_sha256_t h;
     uint8_t actual[32];
-    ovl_sha256_init(&h);
-    ovl_sha256_update(&h, p, size);
-    ovl_sha256_final(&h, actual);
+    dotr_ram_sha256_init(&h);
+    dotr_ram_sha256_update(&h, p, size);
+    dotr_ram_sha256_final(&h, actual);
     ++cpu_checks;
     return !memcmp(actual, digest, 32);
 }

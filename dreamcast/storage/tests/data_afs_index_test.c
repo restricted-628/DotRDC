@@ -24,7 +24,12 @@ int dotr_disc_read_prefix(const char *path, unsigned bytes, void *dst, unsigned 
 
 int main(void) {
     unsigned total = 0, count = sizeof archives / sizeof *archives;
-    assert(!dotr_data_afs_mount() && reads == count);
+#ifdef DOTR_TEST_ASSET_HASHES
+    const unsigned expected_reads = count;
+#else
+    const unsigned expected_reads = 0;
+#endif
+    assert(!dotr_data_afs_mount() && reads == expected_reads);
     for (unsigned i = 0; i < count; ++i) {
         const struct data_archive *a = archives+i;
         FILE *file = fopen(a->path, "rb");
@@ -47,7 +52,7 @@ int main(void) {
         }
         fclose(file);
     }
-    assert(reads == count);
+    assert(reads == expected_reads);
     printf("%u archives, %u exact ranges, %u cold reads\n",count,total,reads);
 
     /* Force full-width storage against the same real directory. */
@@ -61,5 +66,7 @@ int main(void) {
     assert(!dotr_data_afs_resolve(a->path, a->bytes, 0x80000000u, r.bytes,
                                   (r.bytes+2047u) & ~2047u, &pos) && pos == r.offset);
     assert(dotr_archive_index(a->path, a->bytes, a->count, a->sha, 2, &index) < 0);
+#ifdef DOTR_TEST_ASSET_HASHES
     assert(dotr_archive_index(a->path, a->bytes, a->count, (uint8_t[32]){0}, 1, &index) < 0);
+#endif
 }

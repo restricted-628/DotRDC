@@ -5,6 +5,7 @@
 
 /* The comparison advances exactly one authored tick per call. */
 int dotr_campaign_visual_ticks = 1;
+unsigned dotr_stone_half;
 
 extern s8 campaignHelpFlag;
 extern u8 campaignCoord;

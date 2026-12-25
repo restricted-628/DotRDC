@@ -35,16 +35,23 @@ int main(int argc, char **argv) {
         assert(dotr_sectl_verify(card, payload, offset, bytes));
         assert(!dotr_sectl_verify(card, payload, offset + 2048, bytes));
         assert(!dotr_sectl_verify(card, payload, offset, bytes - 1));
+#ifdef DOTR_TEST_ASSET_HASHES
         payload[17] ^= 1;
         assert(!dotr_sectl_verify(card, payload, offset, bytes));
+#endif
     }
+#ifdef DOTR_TEST_ASSET_HASHES
     assert(!dotr_sectl_member(1000, &offset, &bytes) && mounts == 1);
     for (mode = 1; mode <= 2; ++mode) {
         assert(!dotr_sectl_mount() && !dotr_sectl_member(621, &offset, &bytes));
     }
     mode = 0;
     assert(dotr_sectl_mount() && dotr_sectl_member(621, &offset, &bytes));
+    puts("SECTL: 1000 ordinals and digest/corruption controls passed");
+#else
+    assert(!dotr_sectl_member(1000, &offset, &bytes) && !mounts);
+    puts("SECTL: 1000 fixed ordinals matched libAFS layout without directory reads");
+#endif
     fclose(file);
-    puts("SECTL: 1000 ordinal, digest, wrong-offset, short-size and corruption controls passed");
     return 0;
 }

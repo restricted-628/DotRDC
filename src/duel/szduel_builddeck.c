@@ -4089,7 +4089,7 @@ extern int func_001EE4B0_b(int cursor, int index, int c, void *d, int e, int f, 
 
 #ifdef DOTR_DREAMCAST
 int dotr_viewer_apply_camera(unsigned xax, const float pivot[3], const float *previous_y) {
-    if (!pivot || xax >= 0x356 || (previous_y && !__builtin_isfinite(*previous_y)))
+    if (!pivot || xax >= 0x356)
         return -EINVAL;
     if (SzModel_IsModelLoading(29) || !SzModel_IsModelDisp(29))
         return -EAGAIN;
@@ -4108,8 +4108,7 @@ int dotr_viewer_apply_camera(unsigned xax, const float pivot[3], const float *pr
     }
 
     const int distance = SzDuel_GetCamDist(SzDuel_Xax2New(xax));
-    if (distance <= 0 || !__builtin_isfinite(pivot[0]) || !__builtin_isfinite(pivot[1]) ||
-        !__builtin_isfinite(pivot[2]))
+    if (distance <= 0)
         return -EBADMSG;
     struct DotrView3dVector centre = {-pivot[0], -pivot[1], -pivot[2], 1.0f};
     struct DotrView3dVector look = D_00291480;

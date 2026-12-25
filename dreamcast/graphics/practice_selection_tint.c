@@ -69,8 +69,6 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
         if(!is_vertex(packets[i].command))
             continue;
         const float px = packets[i].vertex.x, py = packets[i].vertex.y;
-        if(!__builtin_isfinite(px) || !__builtin_isfinite(py))
-            return -ERANGE;
         if(px < min_x) min_x = px;
         if(py < min_y) min_y = py;
         if(px > max_x) max_x = px;
@@ -235,20 +233,30 @@ int dotr_practice_tint_prepare_actor(dotr_practice_tint_t *tint,
         return -EBUSY;
     if(!layer->coverage.bytes)
         return 0;
-    static const uint8_t nominal[] = {128, 128, 128, 128};
+    static const uint8_t neutral[] = {128, 128, 128};
     const dotr_duel_unit_filter_t *filter = &layer->filter;
-    /* Replay the texture over the source silhouette only for the opaque
-     * base composite. A fading or different base blend needs one coverage
-     * application per pixel, including at overlapping triangles. */
-    if(layer->depth != 0xfffff6u || filter->overlay_mode != 1 || !filter->overlay_raw_alpha ||
-       filter->composite_mode || memcmp(filter->composite_rgba, nominal, sizeof(nominal)))
+    const unsigned alpha = filter->composite_rgba[3];
+    const bool selected = filter->overlay_mode && filter->overlay_raw_alpha;
+    if(layer->depth != 0xfffff6u || (selected && filter->overlay_mode != 1) ||
+       filter->composite_mode || memcmp(filter->composite_rgba, neutral, sizeof neutral) ||
+       alpha > 128 || (alpha == 128 && !selected))
         return -ENOTSUP;
+    if(!alpha)
+        return 0;
 
-    uint8_t overlay[4];
-    memcpy(overlay, filter->overlay_rgb, 3);
-    overlay[3] = filter->overlay_alpha;
-    return prepare_crop(tint, layer->coverage.packets, layer->coverage.bytes, overlay,
-                        layer->fog_rgba, color_packets, capacity, true);
+    /* SzDuel ramps ctlRateM independently of the cursor highlight. Resolve
+     * the board-sized crop first, then apply opacity once per covered pixel
+     * using the same strict-depth replay as the campaign leader. */
+    uint8_t overlay[4] = {0};
+    if(selected) {
+        memcpy(overlay, filter->overlay_rgb, 3);
+        overlay[3] = filter->overlay_alpha;
+    }
+    int rc = prepare_crop(tint, layer->coverage.packets, layer->coverage.bytes, overlay,
+                          layer->fog_rgba, color_packets, capacity, true);
+    if(rc > 0 && alpha < 128)
+        tint->fade_alpha = (alpha * 255u + 64u) >> 7;
+    return rc;
 }
 
 static int submit_list(pvr_list_t list, const void *packets, size_t bytes) {

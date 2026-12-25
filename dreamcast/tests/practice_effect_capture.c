@@ -2,6 +2,9 @@
  * scheduler, geometry and display boundaries without a disc. */
 #define DOTR_DCO_STOCK_PILOT
 #define DOTR_DCO_SHARED_WINDOW
+#ifndef DOTR_SECTL_AFS
+#define DOTR_SECTL_AFS
+#endif
 #define DOTR_DREAMCAST_PRACTICE_CLASH
 #ifndef DOTR_TEST_CLASH_ONLY
 #define DOTR_DREAMCAST_PRACTICE_C513

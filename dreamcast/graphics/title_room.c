@@ -2,7 +2,6 @@
 #include "native_pvr.h"
 #include "title_media.h"
 #include "screen_quad.h"
-#include "model_digest.h"
 #include <dc/cdrom.h>
 #include <kos/thread.h>
 #include <kos/timer.h>
@@ -12,6 +11,17 @@
 #include <string.h>
 
 extern int32_t SzFile_DoRequestS(void);
+#ifdef DOTR_DC_BGM_CHECKPOINT
+#include "dreamcast/bgm.h"
+extern int *g_SDValue;
+#endif
+
+static void title_yield(void) {
+#ifdef DOTR_DC_BGM_CHECKPOINT
+    dotr_bgm_refill_due(g_SDValue);
+#endif
+    thd_pass();
+}
 
 typedef struct {
     dotr_title_media_t media;
@@ -71,14 +81,14 @@ static int prepare_media(bool roses) {
         uint32_t current=medium();
         if (room->open && current!=room->admitted) {
             int status=dotr_title_media_close(&room->media);
-            if (status==-EAGAIN) {SzFile_DoRequestS();thd_pass();continue;}
+            if (status==-EAGAIN) {SzFile_DoRequestS();title_yield();continue;}
             if (status<0) return status;
             room->open=false;
         }
         room->admitted=current;
         room->open=true;
-        int status=dotr_title_media_poll(&room->media,current,0,roses,dotr_model_sha256);
-        if (status==-EAGAIN) {SzFile_DoRequestS();thd_pass();continue;}
+        int status=dotr_title_media_poll(&room->media,current,0,roses,NULL);
+        if (status==-EAGAIN) {SzFile_DoRequestS();title_yield();continue;}
         if (current!=medium()) continue;
         return status;
     }
@@ -90,7 +100,7 @@ static int prepare_roses(const dotr_rose_frame_t *frame) {
     uint64_t start=timer_ms_gettime64();
     while ((status=dotr_rose_layers_poll(&room->media.roses))==-EAGAIN) {
         if (timer_ms_gettime64()-start>=5000) return -ETIMEDOUT;
-        thd_pass();
+        title_yield();
     }
     return status;
 }

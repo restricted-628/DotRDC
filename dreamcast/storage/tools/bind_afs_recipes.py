@@ -28,12 +28,14 @@ def stone_shades(stream, source, rows):
     if len(bodies) != 8:
         raise ValueError("expected opening slots 34..41")
     lines = ["/* Back-distance to a matching earlier vertex in this draw; zero shades normally. */"]
-    tables = []
+    tables, boxes = [], []
     for slot, skin in enumerate(bodies, 34):
         # Use original, authenticated offsets before AFS token replacement.
         match = rows[int(skin)][0]
         stream.seek(int(match[1]))
         data = stream.read(int(match[2]))
+        xyz = list(struct.iter_unpack('<14x3h', data))
+        boxes.append([op(axis) for op in (min, max) for axis in zip(*xyz)])
         last, back = {}, []
         for i, row in enumerate(struct.iter_unpack("<4H6h", data)):
             material, count, joint, weight, nx, ny, nz, *_ = row
@@ -53,6 +55,10 @@ def stone_shades(stream, source, rows):
         for i in range(0, len(back), 32):
             lines.append("    " + ",".join(map(str, back[i:i+32])) + ",")
         lines.append("};")
+    lines.append("static const int16_t stone_box[][6] = {")
+    for box in boxes:
+        lines.append("    {" + ",".join(map(str, box)) + "},")
+    lines.append("};")
     lines.append("static const uint8_t *const stone_shade_back[] = {" + ", ".join(tables) + "};")
     return "\n".join(lines) + "\n"
 
@@ -134,7 +140,27 @@ def index_header(archives):
                 stride = "sizeof(struct kosdec_afs_range)" if wide else "5"
                 lines += [f"static const struct dotr_afs_run runs{i}[] = {{" +
                           ",".join(f"{{{a},{b}}}" for a,b in runs) + "};",
-                          f"static uint8_t ranges{i}[{len(ordinals)} * {stride}];"]
+                          "#ifdef DOTR_TEST_ASSET_HASHES",
+                          f"static uint8_t ranges{i}[{len(ordinals)} * {stride}];",
+                          "#else", f"static uint8_t ranges{i}[] = {{"]
+                # Reuse the target's compact row ABI directly. No ordinal
+                # widening or separate table is needed in the fixed image.
+                packed = bytearray()
+                end = (8 + count * 8 + 2047) & ~2047
+                for k in ordinals:
+                    offset, length = struct.unpack_from("<II", directory, 8+8*k)
+                    if not length or offset % 2048 or offset < end or offset+length > size:
+                        raise ValueError(f"{name}: invalid AFS member {k}")
+                    end = offset + ((length+2047) & ~2047)
+                    if wide:
+                        packed.extend(struct.pack("<II", offset, length))
+                    else:
+                        if offset >> 11 >= 1 << 20:
+                            raise ValueError(f"{name}: sector outside compact layout")
+                        packed.extend(((offset >> 11) | ((length-1) << 20)).to_bytes(5, "little"))
+                for j in range(0, len(packed), 40):
+                    lines.append("    " + ",".join(map(str, packed[j:j+40])) + ",")
+                lines += ["};", "#endif"]
                 descriptors.append(prefix + f'{{runs{i}, {len(runs)}, {stride}, ranges{i}}}}},')
             else:
                 lines += [f"static const uint16_t ids{i}[] = {{" + ",".join(map(str, ordinals)) + "};",

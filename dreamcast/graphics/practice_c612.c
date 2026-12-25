@@ -55,7 +55,7 @@ int dotr_practice_c612_bind(dotr_practice_c612_materials_t *out,
 int dotr_practice_c612_begin(dotr_practice_c612_t *out, const dotr_practice_c612_materials_t *materials,
                               dotr_field_packet_buffer_t *span, float origin_x, float origin_y) {
     if(!out || !materials || !span || !span->packets || span->bytes > span->capacity ||
-       (((uintptr_t)span->packets | span->bytes | span->capacity) & 31u) || !isfinite(origin_x) || !isfinite(origin_y))
+       (((uintptr_t)span->packets | span->bytes | span->capacity) & 31u))
         return -EINVAL;
     if(active)
         return -EBUSY;
@@ -165,7 +165,7 @@ void dotr_practice_c612_sprite(enum dotr_c612_kind kind, const dotr_c612_sprite_
         return;
     }
     for(unsigned i = 0; i < 4; ++i) {
-        if(!(draw->w[i] >= FLT_MIN) || !isfinite(draw->w[i])) {
+        if(!(draw->w[i] >= FLT_MIN)) {
             out->error = -EBADMSG;
             return;
         }

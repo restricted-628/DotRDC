@@ -5,7 +5,8 @@
 static uint64_t trace_clock;
 static unsigned trace_logs;
 #define timer_us_gettime64() (trace_clock += 100)
-#define DOTR_TRACE_LOG(...) do { ++trace_logs; (void)t; } while(0)
+static void trace_log(const char *format, ...) { (void)format; ++trace_logs; }
+#define DOTR_TRACE_LOG trace_log
 #endif
 #include "../platform/kos_display.c"
 #include "../graphics/campaign_stone_textures.c"
@@ -16,6 +17,8 @@ volatile unsigned checks, failures, first;
 
 #ifdef DOTR_DC_PVR_TRACE
 static unsigned pressure_reads;
+static int vblank;
+int pvr_get_vbl_count(void) { return vblank; }
 static bool mismatched;
 int pvr_get_stats(pvr_stats_t *stat) {
     *stat = (pvr_stats_t){.reg_last_time = 11000, .rnd_last_time = 23000,
@@ -55,7 +58,13 @@ int pvr_wait_ready(void) { return 0; }
 int pvr_render_ticket_wait(const pvr_render_ticket_t *t, pvr_render_stage_t stage, unsigned ms) {
     CHECK(t->id && ms && (stage == PVR_RENDER_STAGE_DISPLAYED || stage == PVR_RENDER_STAGE_COMPLETE));
     if(timeout) { errno = ETIMEDOUT; return -1; }
-    if(stage == PVR_RENDER_STAGE_DISPLAYED) last_displayed = t->id;
+    if(stage == PVR_RENDER_STAGE_DISPLAYED) {
+        last_displayed = t->id;
+#ifdef DOTR_DC_PVR_TRACE
+        vblank += 2;
+        display_edge(PVR_EVENT_DISPLAY, t->id & 1u, NULL);
+#endif
+    }
     return 0;
 }
 void pvr_txr_surface_release(pvr_txr_surface_t *surface) { CHECK(!surface->vram); }
@@ -132,6 +141,12 @@ void thd_pass(void) { ++yields; }
 static bool accepts_mode(int mode) { return mode == 1; }
 static int delayed_prepare(int mode) {
     CHECK(mode == 1);
+#ifdef DOTR_DC_PVR_TRACE
+    if(steps == 3) {
+        dotr_trace_world_phase("actor-motion", 0);
+        return -ENODATA;
+    }
+#endif
     return ++steps < 3 ? -EAGAIN : 0;
 }
 static int delayed_capture(int mode, const void **out) {
@@ -154,6 +169,24 @@ static void test_resume(void) {
 #endif
     pending_world = (world_frame_t){0};
     recording = 0;
+#ifdef DOTR_DC_PVR_TRACE
+    CHECK(dotr_native_world_record(1) == -1 && errno == ENODATA && !recording);
+    CHECK(trace_logs == 1 && !strcmp(trace_phase,"actor-motion") && !display_trace.count);
+    trace_logs = pressure_reads = 0;
+    /* The owner clock wraps at 32 bits. Requests can span a trace window. */
+    trace_clock = UINT32_MAX - 150;
+    dotr_trace_file_submit(4096);
+    dotr_trace_file_retire(1);
+    dotr_trace_file_submit(2048);
+    dotr_trace_file_retire(-1);
+    dotr_trace_card_cache(3,5,1);
+    dotr_trace_card_cache(3,6,0);
+    CHECK(display_trace.files==2 && display_trace.file_bytes==6144);
+    CHECK(display_trace.file_us==100 && display_trace.gap_us==100 && display_trace.file_errors==1);
+    CHECK(display_trace.hand_id==3 && display_trace.field_id==6 && display_trace.picture_waits==1);
+    display_trace=(display_trace_t){0};
+    have_end=false;
+#endif
 }
 static void release(const void *frame) {
     CHECK(frame == &frames[releases & 1]);
@@ -203,6 +236,8 @@ static void test_flip_retirement(void) {
     CHECK(queued == 20);
 #ifdef DOTR_DC_PVR_TRACE
     CHECK(display_trace.count == 32 && display_trace.matched == 32);
+    CHECK(display_trace.max_gap==2 && display_trace.gaps[1]>=31);
+    CHECK(display_trace.vbl==(uint32_t)vblank && display_trace.buffer==(last.id&1u));
     CHECK(display_trace.ahead == 20 && display_trace.flip == 300 && display_trace.submit == 100);
     CHECK(display_trace.reg == 11 && display_trace.render == 23);
     CHECK(display_trace.vertex == 2048 && display_trace.overflow == 128);
@@ -257,8 +292,15 @@ static void test_flip_retirement(void) {
     trace_flip(0, 179);
     CHECK(trace_duel_flips == 180 && trace_logs == TRACE_ROWS + 3 && !trace_count);
     trace_flip(0, 180);
+    CHECK(display_trace.count == 1 && display_trace.flip == 180);
+    world_banks[0].mode = 11;
+    world_banks[0].revealing = 1;
+    trace_flip(0, 181);
+    world_banks[0].revealing = 0;
+    trace_flip(0, 182);
+    CHECK(trace_count == 2 && !display_trace.revealing && display_trace.count == 1);
     trace_dump();
-    CHECK(trace_duel_flips == 180 && trace_logs == TRACE_ROWS + 3 && !display_trace.count);
+    CHECK(trace_duel_flips == 181 && trace_logs == TRACE_ROWS + 6 && !display_trace.count);
 #endif
     CHECK(world_banks[0].frame == &frames[0] && pending_world.frame == &frames[1]);
 }

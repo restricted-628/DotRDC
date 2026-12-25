@@ -40,7 +40,7 @@ def check(disc, sdk, cc):
     args = [*flags, "-Wa,-I"+str(out), "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
             "-Wl,--wrap=aligned_alloc,--wrap=free", out/"resident.S", out/"samples.S",
             "dreamcast/storage/data_afs.c", "dreamcast/storage/archive_directory.c",
-            sha/"sha256.c", afs/"src/afs.c"]
+            "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c", afs/"src/afs.c"]
     for stem in ("src/battle/szbattle", "src/system/szfile", "dreamcast/tests/stage_camera"):
         obj = out/(Path(stem).name+".o")
         subprocess.run([*flags, "-DDOTR_DREAMCAST", "-DDOTR_DREAMCAST_GAME",

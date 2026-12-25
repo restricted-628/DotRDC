@@ -16,6 +16,7 @@ static _Alignas(32) unsigned char packets[3][8192];
 int SzModel_IsModelLoading(int slot) { return slot==(int)loading; }
 int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *view) {
     memset(view,0,sizeof(*view));
+    view->view=(dotr_model_view_t){.width=640,.height=448,.near_depth=1,.far_depth=512};
     return 0;
 }
 int dotr_szmodel_capture_scaled_draw(int slot,dotr_retained_draw_inputs_t *in,
@@ -38,7 +39,21 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,const dotr_prac
 int dotr_practice_model_project(const dotr_practice_model_state_t *state,
         const dotr_practice_draw_view_t *view,const float *pos,const int *rot,
         dotr_practice_model_work_t *w) {
-    CHECK(state->model==&binding[8] && view && w==&work);
+    unsigned slot=state->model->asset->slot;
+    if(slot==40 || slot==41) {
+        static dotr_model_vertex_t points[3];
+        static bool valid[3];
+        CHECK(state->homogeneous && !pos && !rot && w==&work);
+        ++placements[slot];
+        /* Two on-screen corners and one beyond the far plane. The old
+         * visible-run cut would discard this entire triangle. */
+        points[0]=(dotr_model_vertex_t){.screen={20000,60000,200}};
+        points[1]=(dotr_model_vertex_t){.screen={100000,60000,200}};
+        points[2]=(dotr_model_vertex_t){.screen={192000,60000,600}};
+        memset(valid,1,sizeof valid);
+        w->project=(retained_model_work_t){.vertices=points,.accepted=valid,.vertex_capacity=3};
+    } else
+        CHECK(state->model==&binding[8] && view && w==&work && !state->homogeneous);
     return 1;
 }
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
@@ -155,9 +170,34 @@ int main(void) {
     CHECK(dotr_scene_capture_map(&frame,&models)==-ESTALE && !frame.opaque.bytes);
     models.slots[34]=&binding[34];
     binding[61].list=PVR_LIST_TR_POLY;
+    static pvr_vertex_t corners[3]={{0},{0},{.v=1}};
+    static uint16_t indices[]={0,1,2};
+    pvr_chunk_cached_strip_t strip={.vertex_count=3,.state.diffuse_argb=0xcbffffff};
+    pvr_chunk_model_cache_t cache={.strip_count=1,.strips=&strip,.vertices=corners,
+                                    .source_indices=indices,.vertex_count=3};
+    pvr_poly_hdr_t water={0};
+    water.m0.list_type=PVR_LIST_TR_POLY;
+    const pvr_poly_hdr_t *materials[]={&water};
+    for(unsigned i=40;i<=41;++i) {
+        binding[i].mesh=(dotr_retained_field_mesh_t){&cache,3,NULL};
+        binding[i].materials=materials;
+    }
     map_fixture();
     CHECK(!dotr_scene_capture_map(&frame,&models));
-    CHECK(frame.ordered.bytes==32 && frame.opaque.bytes>64*32);
+    CHECK(placements[40]==1 && placements[41]==1);
+    CHECK(frame.ordered.bytes==(1+2*7)*32 && frame.opaque.bytes>64*32);
+    for(unsigned i=0;i<2;++i) {
+        const pvr_vertex_t *q=(const pvr_vertex_t *)frame.ordered.packets+2+7*i;
+        unsigned edges=0;
+        for(unsigned j=0;j<6;++j) {
+            CHECK((q[j].argb>>24)==0xcb && q[j].y>=116 && q[j].y<=316);
+            if(q[j].z<.002f) {
+                CHECK(q[j].z>=1.f/512 && q[j].v>0 && q[j].v<1);
+                ++edges;
+            }
+        }
+        CHECK(edges>=2);
+    }
     CHECK(samples[62]==1 && placements[62]==64);
     return scene_result();
 }

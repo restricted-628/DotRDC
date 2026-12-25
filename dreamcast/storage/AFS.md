@@ -57,24 +57,25 @@ driver releases the request. Check with `sh dreamcast/tests/check_asset_handles.
 Pass the writable capacity, not the allocation's neighbours. If the stored
 span fits, DMA includes its zero padding. Otherwise the one outstanding
 exact SzFile ticket borrows a shared sector for the tail. Both paths check
-padding and authenticate only the logical bytes. Board motion input keeps
+padding and expose only the logical bytes. Board motion input keeps
 the original in-place LZ4 offset and releases padding when the clip is trimmed.
 
 For Practice and Map Edit the AFS binder emits a stage read order, separate
 from model and texture indices. Decode the two largest geometry caches first,
 then walk the other caches in disc order, followed by the CPU and texture
 members together in disc order. Optional leaders follow the stage as before.
-The cursor advances only after a successful load, including verification.
-The shared large-model SHA-256 verifier processes 32 KiB per poll. When a
-texture follows a CPU member, Practice can start its VRAM transfer during
-verification, but cannot publish either member early.
+The host checks asset hashes when cooking and packaging. The game checks
+ranges, transfer lengths, ownership and retirement without hashing RAM or
+reading textures back from VRAM. Only standalone fixtures opt into
+`DOTR_TEST_ASSET_HASHES` to exercise corruption controls. VMU save checksums
+are part of the save format and remain in use.
 
 ### Opening texture bank
 
 `--narration-bank` with `--campaign-opening-assets` uses libOVL for all six
 textures in `UI/CAMNARR.PVR`. The generated bank directory lives in the
 resident; the original file is unchanged. Direct reads target the existing
-twiddled surfaces, with 32 KiB of digest work per poll. The opening owner
+twiddled surfaces without a verification pass. The opening owner
 holds the bank until the last visible replay retires. Partial departure
 panels and individual monster ranges stay on their selective readers.
 
@@ -92,8 +93,8 @@ with the SDK and SH simulator selected.
 
 For sparse files the same option reads only the chosen surface. One request
 covers contiguous bands of one MODEL.AFS or BATPAL image, one PRACPAL VQ
-window or one HANDBASE card. The original per-band checks still run on
-successive polls. Lesson palettes and unrelated actor data stay separate.
+window or one HANDBASE card. Lesson palettes and unrelated actor data
+stay separate.
 The ten arena plans need 126 texture requests instead of 257 for one load
 each. This excludes geometry and palette reads; the texture bytes are unchanged.
 
@@ -224,23 +225,22 @@ still return the first matching physical slot, even across wraparound.
 Run `sh dreamcast/tests/check_file_request_kind.sh SH_CC` to compare with
 the original full scan.
 
-With `--sectl-afs`, startup authenticates the four directory sectors of
-`SOUND/CARD/SECTL.AFS` before starting sound. libAFS opens that directory
-and resolves each card ID; the existing named-sector queue reads the selected
-2 KiB record and checks its per-card digest before publication. There is no
-generated sector table or MRG fallback in this profile.
+With `--sectl-afs`, the fixed layout selects one 2 KiB record by card ID
+after the four directory sectors of `SOUND/CARD/SECTL.AFS`. The host verifies
+all 1,000 records. There is no MRG fallback or overlay-ordinal conversion.
 
-The shared-window profile mounts the three module directories through libAFS.
-It admits exactly the original occupied slots (683 B, 78 C, one M), checks the
-same-link package sizes and rejects duplicate, missing or unexpected slots.
-The one 56 KiB execution window, package digest check and render loans are
-unchanged. Directory lookup does not load or execute a module.
+The shared window uses same-link package ranges (683 B, 78 C, one M).
+A cache miss queues the sector span through SzFile. On completion, validate
+and retain the package before releasing its input. Only common effects
+without resident cues chain a separate SECTL request. Clear discards late
+callbacks without reusing a pending slot. Loading does not invoke a body.
 
 The selected campaign/Practice build mounts seven more archives:
 `MODEL`, `MONSTER`, `CAMSTONE`, `CAMDIAL`, `POSTDIAL`, `CAMSTAT` and `STAGECAM`.
 The build authenticates the cooker headers and matches each extent to its
-AFS ordinal and sector within that member. On boot libAFS resolves only the
-needed ordinals from the authenticated directories. The existing CPU and
+AFS ordinal and sector within that member. Release builds initialize the compact
+index from these final directories at build time. A diagnostic build with
+`DOTR_TEST_ASSET_HASHES` instead reads the directories through libAFS. The existing CPU and
 direct-to-VRAM readers take the resulting ranges; no directory I/O is needed
 on a draw, even when two texture bands belong to one member. Loose textures
 retain their original file-relative reads.
@@ -253,10 +253,19 @@ obsolete completions. The extra light preset has no camera.
 The battle field recipes reuse the same `MODEL.AFS`. The generator checks
 the two merge groups, keeps slot 7 and the 74 selected field bodies, and
 skips the unbooked final grass body. Read the selected build's `data_afs`
-report for the retained rows (8 bytes per offset/length pair). Additional
-recipes can reuse a row. Overlays retain 762 offsets (3,048 bytes). The
-largest temporary directory prefix is 90,112 bytes for MONSTER and is freed
-at mount. These are source allocation sizes, not measured game peaks.
+report for the retained rows. Multiple recipes can share a row. Each
+compact row costs five bytes (20-bit sector and 20-bit length minus one);
+an archive with larger members uses eight-byte rows. This trades executable
+bytes for fewer startup reads, not a second in-memory index. The diagnostic
+path still needs up to 90,112 temporary bytes for the MONSTER directory.
+
+### Shared music input
+
+At executor attachment, resolve the current disc's ACX extents through
+ISO9660. Never bake physical disc addresses into the cue table. The owner
+requests aligned sectors directly into the 32 KiB cache. Only retired bytes
+inside the selected member reach ADX. STOP drains both producer and read;
+do not swap media under an attached executor.
 
 With `--compact-monsters`, build the SDK host tool first
 (`gmake -C "$KOS_BASE/utils/pvr-model-convert"`). Stage **both** generated

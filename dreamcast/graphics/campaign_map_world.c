@@ -26,7 +26,7 @@ const pvr_poly_hdr_t *dotr_campaign_map_vmu_header(void) {
 }
 
 int dotr_campaign_map_arm(unsigned bank, uint32_t medium, dotr_model_verify_t verify) {
-    if(bank >= 4 || !medium || !verify) return -EINVAL;
+    if(bank >= 4 || !medium) return -EINVAL;
     if(map.medium) return -EBUSY;
     pvr_poly_cxt_t base;
     pvr_poly_cxt_col(&base, PVR_LIST_OP_POLY);

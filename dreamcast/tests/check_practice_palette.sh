@@ -25,10 +25,10 @@ fi
     -ffunction-sections -fdata-sections -Iinclude -Idreamcast/storage -Idreamcast/graphics \
     -I"$recipes" -I"$headers" -Idreamcast/math -isystem "$KOS_BASE/addons/libsh4zam/upstream/include" \
     -I"$KOS_BASE/include" -I"$KOS_BASE/addons/include" \
-    -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$ovl" \
+    -I"$KOS_BASE/kernel/arch/dreamcast/include" -DDOTR_TEST_ASSET_HASHES -Idreamcast/tests/asset_checks -I"$ovl" \
     -Wa,-I"$headers" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     -Wl,--wrap=pvr_txr_surface_upload_part,--wrap=calloc,--wrap=free \
-    "$ovl/sha256.c" \
+    "dreamcast/tests/asset_checks/sha256.c" \
     "$@" dreamcast/tests/practice_palette.c dreamcast/graphics/duel_window_assets.c \
     dreamcast/graphics/model_texture_motion.c dreamcast/graphics/retained_field.c \
     dreamcast/graphics/duel_window_icon.c "$pvr/pvr_texture.c" "$pvr/pvr_texture_layout.c" \

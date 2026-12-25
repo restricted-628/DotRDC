@@ -214,6 +214,36 @@ typedef struct {
     s32 resource;
 } Entry_001F3910;
 
+#ifdef DOTR_DCO_SHARED_WINDOW
+static void package_ready(void *request, s32 ok);
+
+/* A cue can outlive an evicted package. Hold the same slot across the
+ * asynchronous load and chain SECTL only when the cue is not resident. */
+static s32 prepare_member(Entry_001F3910 *entry, unsigned slot) {
+    unsigned kind = entry->kind, card = entry->card;
+    int status = dotr_shared_effect_can_start(kind, card);
+    void *request;
+    if (status == -EAGAIN) {
+        dotr_effect_range_t range;
+        if (dotr_shared_effect_range(kind, card, &range) < 0) return 0;
+        request = dotr_file_queue_named_range(range.path, range.file_bytes, range.offset,
+                                              range.bytes, 0x800, package_ready, slot);
+    } else if (status < 0) {
+        return 0;
+    } else if (kind || entry->resource) {
+        entry->state = 2;
+        return (s32)entry;
+    } else {
+        request = queue_sectl(card, slot);
+    }
+    if (!request) return 0;
+    reads[slot].request = request;
+    reads[slot].discarded = 0;
+    entry->state = 1;
+    return (s32)entry;
+}
+#endif
+
 /* Loads the effect module for effect `card` of `kind` (0 common, 1 battle overlay, 2 monster overlay); returns
    where it sits, or 0. */
 s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
@@ -239,16 +269,14 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
 
 #ifdef DOTR_DCO_STOCK_PILOT
     if (!dotr_pilot_has_member(kind, card)) return 0;
-#ifdef DOTR_DCO_SHARED_WINDOW
-    /* Only the authored prepare route may do optical I/O. Entry and draw
-     * borrow a verified RAM record by selector. */
-    if (mode == 0 && dotr_shared_effect_prefetch(kind, card) < 0)
-        return 0;
-#endif
 #endif
     scan = MODULES_AS(Entry_001F3910);
     for (i = 0; i < 32L; i++, scan++) {
         if (scan->kind == kind && scan->card == card) {
+#ifdef DOTR_DCO_SHARED_WINDOW
+            if (!mode && (scan->state == 2 || scan->state == 3))
+                return prepare_member(scan, i);
+#endif
             if (scan->state == 2) {
                 return (s32)scan;
             }
@@ -293,11 +321,9 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
         entry->kind = kind;
         entry->card = card;
 #ifdef DOTR_DCO_SHARED_WINDOW
-        if (kind != 0) {
-            entry->state = 2;
-            return (s32)entry;
-        }
-#endif
+        entry->state = 0;
+        return prepare_member(entry, index);
+#else
         entry->state = 1;
 #ifdef DOTR_SECTL_AFS
         reads[index].discarded = 0;
@@ -314,6 +340,7 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
             0xC00, 0, (s32)path, 0, 0x800, card << 11, 0x800,
             (s32)lSzEffect_LoadSECtlCB, index);
         if (!reads[index].request) entry->state = 3;
+#endif
 #endif
 #else
 #ifdef DOTR_DREAMCAST
@@ -481,6 +508,32 @@ typedef struct Input_001F3E40 {
     u8 pad18[4];
     s32 index;
 } Input_001F3E40;
+
+#ifdef DOTR_DCO_SHARED_WINDOW
+static void package_ready(void *request, s32 ok) {
+    const Input_001F3E40 *input = request;
+    unsigned slot = input->index;
+    if (slot >= 32 || reads[slot].request != request) return;
+    reads[slot].request = NULL;
+    Entry_001F3910 *entry = &MODULES_AS(Entry_001F3910)[slot];
+    if (ok) {
+        if (!reads[slot].discarded)
+            ok = !dotr_shared_effect_publish(entry->kind, entry->card,
+                (const void *)input->value, input->offset & 0x7fffffffu,
+                input->length & 0x7fffffffu);
+        SzMem_Free(input->value);
+    }
+    if (reads[slot].discarded) return;
+    if (ok && (entry->kind || entry->resource)) {
+        entry->state = 2;
+        return;
+    }
+    if (ok && (reads[slot].request = queue_sectl(entry->card, slot))) return;
+    if (entry->resource) SzMem_Free(entry->resource);
+    entry->resource = 0;
+    entry->state = 0;
+}
+#endif
 
 /* An effect's sound-effect table has loaded (`ok`). */
 void lSzEffect_LoadSECtlCB(void *request, s32 ok) {

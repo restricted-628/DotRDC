@@ -21,13 +21,13 @@ overlay="$ovl"
 set -- -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -fdata-sections \
     -fno-strict-aliasing -D_arch_dreamcast -D_arch_sub_pristine -D__DREAMCAST__ \
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -Idreamcast/graphics \
-    -Idreamcast/storage -Idreamcast/math -I"$out" -I"$headers" -I"$overlay" -I"$KOS_BASE/include" \
+    -Idreamcast/storage -Idreamcast/math -I"$out" -I"$headers" -DDOTR_TEST_ASSET_HASHES -Idreamcast/tests/asset_checks -I"$overlay" -I"$KOS_BASE/include" \
     -I"$KOS_BASE/kernel/arch/dreamcast/include" -I"$KOS_BASE/addons/include"
 "$cc" "$@" -nostdlib -Wl,-e,_main,-Ttext,0x1000,--gc-sections \
     dreamcast/tests/field_card_direct.c dreamcast/graphics/duel_field_card_media.c \
     dreamcast/graphics/duel_card_cache.c dreamcast/graphics/duel_card_canvas.c \
     dreamcast/graphics/duel_large_card_io.c \
-    dreamcast/graphics/duel_large_card_canvas.c "$overlay/sha256.c" -lc -lgcc -o "$out/test.elf"
+    dreamcast/graphics/duel_large_card_canvas.c "dreamcast/tests/asset_checks/sha256.c" -lc -lgcc -o "$out/test.elf"
 bytes=$("${cc%gcc}nm" -S "$out/test.elf" | awk '$4=="_pack"{print "0x" $2}')
 test "$(wc -c < "$pack")" -eq "$((bytes))"
 cp "$pack" "$out/pack.bin"

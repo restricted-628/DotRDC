@@ -9,7 +9,7 @@ static dotr_battle_gust_capture_t *active;
 int dotr_battle_gust_begin(dotr_battle_gust_capture_t *s,dotr_battle_gust_quad_t *out,
                            size_t capacity,const float view[16],float lens) {
     if(active) return -EBUSY;
-    if(!s || !view || (!out && capacity) || !isfinite(lens) || lens<=0) return -EINVAL;
+    if(!s || !view || (!out && capacity) || lens<=0) return -EINVAL;
     *s=(dotr_battle_gust_capture_t){.out=out,.capacity=capacity,.lens_scale=lens/800.0f};
     memcpy(s->view,view,sizeof(s->view));
     active=s;

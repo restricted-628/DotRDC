@@ -13,7 +13,8 @@ set -- $board -ml -m4-single -Os -std=gnu17 -ffreestanding -ffunction-sections -
     -DDOTR_DREAMCAST -DDOTR_DREAMCAST_GAME -Iinclude -Isrc -I"$out" -Idreamcast/graphics \
     -Idreamcast/math -Idreamcast/storage -I"$KOS_BASE/include" \
     -I"$KOS_BASE/kernel/arch/dreamcast/include" -isystem "$KOS_BASE/addons/include"
-for file in src/battle/szeffect.c src/battle/szmodel.c dreamcast/graphics/practice_selection_tint.c \
+for file in src/duel/szduel_board.c dreamcast/tests/native_leader_fade.c \
+            src/battle/szeffect.c src/battle/szmodel.c dreamcast/graphics/practice_selection_tint.c \
             dreamcast/graphics/battle_flare.c dreamcast/graphics/battle_flare_pvr.c \
             dreamcast/graphics/practice_model_shot.c dreamcast/tests/native_model_shot.c; do
     "$cc" "$@" -c "$file" -o "$out/$(basename "$file" .c).o"
@@ -23,5 +24,5 @@ if "${cc%gcc}nm" "$out/szmodel.o" | grep -E ' _(SzModel_(Draw.*_Pipe|ShotTexture
 if "${cc%gcc}nm" "$out/test.elf" | grep -E ' _(sce(Gs|Vif)|RhBase_|SzModel_(Draw|ShotTexture)|ExSortPrim)'; then exit 1; fi
 "${cc%gcc}gdb" -nx -q -batch "$out/test.elf" -ex 'set endian little' -ex 'target sim' \
     -ex load -ex 'break *main' -ex 'break *shot_result' -ex run -ex 'set $r15=0xf0000' \
-    -ex continue -ex 'printf "checks=%u failures=%u\n", *(unsigned int*)&checks,*(unsigned int*)&failures' >"$out/run.log" 2>&1
+    -ex continue -ex 'printf "failed_line=%u\nchecks=%u failures=%u\n", *(unsigned int*)&failed_line,*(unsigned int*)&checks,*(unsigned int*)&failures' >"$out/run.log" 2>&1
 grep -E '^checks=[1-9][0-9]+ failures=0$' "$out/run.log"

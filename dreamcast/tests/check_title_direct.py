@@ -39,7 +39,7 @@ data.write_text(f'.section .rodata\n.balign 32\n.global _title\n_title:\n.incbin
                 f'.global _roses\n_roses:\n.incbin "{roses}"\n')
 guest = out / "test.elf"
 overlay = overlay_dir(sdk)
-sources = [overlay/"sha256.c", "dreamcast/tests/title_direct.c", "dreamcast/graphics/title_media.c",
+sources = ["-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c", "dreamcast/tests/title_direct.c", "dreamcast/graphics/title_media.c",
            "dreamcast/graphics/title_assets.c", "dreamcast/storage/model_range.c"]
 if pose:
     # Use the FTRV-capable simulator, not a build that treats FTRV as a nop.

@@ -17,8 +17,55 @@ void thd_pass(void) { check(0); }
 #define fprintf(...) ((void)0)
 #define snprintf(...) ((void)0)
 #define fs_open(...) (check(0), FILEHND_INVALID)
+#include "../platform/bgm_member.h"
+#define dotr_bgm_member_info(...) (-EIO)
 #include "../platform/kos_bgm.c"
 
+static unsigned pending_read, late_destroy, cancels;
+static size_t data_bytes;
+cdrom_request_t *gdrom_direct_read_sectors_dma_async(void *dst,uint32_t fad,size_t sectors,
+    gdrom_direct_sector_type_t mode,uint32_t timeout,gdrom_direct_result_t *result,
+    cdrom_request_callback_t cb,void *arg) {
+    check(!disc.request && !((uintptr_t)dst&31) && sectors && sectors*2048<=SPAN);
+    pending_read=1;
+    return (cdrom_request_t *)&pending_read;
+}
+int cdrom_request_get_status(const cdrom_request_t *r,cdrom_request_status_t *s) {
+    s->state=pending_read ? CDROM_REQUEST_RUNNING : CDROM_REQUEST_COMPLETE;
+    s->completed_bytes=s->data_bytes=data_bytes;
+    s->error=0;
+    return 0;
+}
+int cdrom_request_destroy(cdrom_request_t *r) { return late_destroy ? -1 : 0; }
+int cdrom_request_cancel(cdrom_request_t *r) { ++cancels; pending_read=0; return 0; }
+
+static void check_disc(void) {
+    const uint8_t *view;
+    size_t available;
+    music.member.offset=2048+16;
+    music.bytes=2048+SPAN+117;
+    check(disc_window(2064,&view,&available)==1);
+    check(disc_window(2064,&view,&available)==1);
+    data_bytes=SPAN;
+    pending_read=0;
+    late_destroy=1;
+    check(disc_window(2064,&view,&available)==1 && disc.request);
+    late_destroy=0;
+    check(!disc_window(2064,&view,&available) && available==SPAN-16 && view==music.cache+16);
+    check(disc_window(2048+SPAN,&view,&available)==1);
+    pending_read=0;
+    data_bytes=2048;
+    check(!disc_window(2048+SPAN,&view,&available) && available==117);
+    check(disc_start(2048)==1);
+    check(!disc_drain() && cancels==1 && !disc.request);
+}
+
+void *memcpy(void *dst, const void *src, size_t n) {
+    unsigned char *d=dst;
+    const unsigned char *s=src;
+    while(n--) *d++=*s++;
+    return dst;
+}
 void *memset(void *p, int byte, size_t n) {
     unsigned char *q=p;
     while(n--) *q++=(unsigned char)byte;
@@ -83,6 +130,7 @@ int kosdec_adx_compat_unbind(struct kosdec_adx_compat_service *s, unsigned slot)
 static int work[0x896];
 __attribute__((noinline)) int refill_result(void) { return failures!=0; }
 int main(void) {
+    check_disc();
     work[0]=1; work[1]=2;
     music.bound=music.requested=music.checked_started=1;
     music.target=music.status.source_gain=128;
@@ -140,6 +188,6 @@ int main(void) {
     dotr_bgm_refill_due(work);
     check(stops==1 && !closes && music.status.error==EIO && music.stop_pending);
     stop_error=0;
-    check(!dotr_bgm_stop() && stops==2 && closes==1 && !music.bound);
+    check(!dotr_bgm_stop() && stops==2 && !closes && !music.bound);
     return refill_result();
 }

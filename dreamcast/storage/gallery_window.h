@@ -46,7 +46,8 @@ typedef struct {
     _Alignas(32) uint8_t data[DOTR_GALLERY_WINDOW_COUNT][DOTR_GALLERY_WINDOW_BYTES];
     dotr_gallery_read_fn read;
     void *source;
-    const uint32_t *native_crc32;
+    unsigned native_vq;
+    const uint32_t *native_crc32; /* optional test-only oracle, not the file format */
     uint32_t issued, loading_ticket;
     unsigned older, loading, loading_rows;
     int initialized;
@@ -55,8 +56,10 @@ typedef struct {
     dotr_gallery_lease_t leases[DOTR_GALLERY_LEASE_COUNT];
 } dotr_gallery_cache_t;
 
-/* One retired, aligned PICTURE.VQ row, read as little-endian VRAM words. */
+#ifdef DOTR_TEST_ASSET_HASHES
+/* Test-only readback of a retired PICTURE.VQ row. */
 uint32_t dotr_gallery_vram_crc32(const volatile uint32_t *row);
+#endif
 
 /* Use one serialized game-thread owner and an immutable, retained PICTURE.MRG
  * source. On fresh storage initialize issued and initialized to zero. The

@@ -46,8 +46,7 @@ int dotr_homing_bind(dotr_homing_materials_t *out,const pvr_txr_surface_t *s,
 int dotr_homing_begin(dotr_homing_capture_t *s,dotr_field_packet_buffer_t *span,
                       const dotr_homing_materials_t *m,float x,float y) {
     if(!s || !m || !m->common || !m->numeral || !span || !span->packets ||
-       (((uintptr_t)span->packets|span->bytes)&31) || span->bytes>span->capacity ||
-       !isfinite(x) || !isfinite(y)) return -EINVAL;
+       (((uintptr_t)span->packets|span->bytes)&31) || span->bytes>span->capacity) return -EINVAL;
     if(active) return -EBUSY;
     s->span=span; s->materials=m; s->start=span->bytes; s->x=x; s->y=y;
     s->count=s->groups=s->numeral_tint=0; s->error=0; s->open=false; active=s;
@@ -122,7 +121,7 @@ void dotr_practice_homing_quad(unsigned mat,unsigned key,const dotr_homing_quad_
        (s->count+1)*DOTR_EFFECT_QUAD_BYTES>s->span->capacity-s->start) { s->error=-ENOSPC;return; }
     pvr_vertex_t *dst=(void *)((uint8_t*)s->span->packets+s->start+s->count*DOTR_EFFECT_QUAD_BYTES);
     for(unsigned i=0;i<4;i++) {
-        if(q->alpha[i]>128 || !(q->point[i].w>=FLT_MIN) || !isfinite(q->point[i].w)) {
+        if(q->alpha[i]>128 || !(q->point[i].w>=FLT_MIN)) {
             s->error=-EBADMSG; return;
         }
         dst[i]=(pvr_vertex_t){.flags=i==3?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,

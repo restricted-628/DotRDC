@@ -3,11 +3,10 @@
 #include "title_rose_light.h"
 
 typedef struct {
-    pvr_ptr_t target;
     pvr_txr_surface_t sprites[2];
     pvr_poly_hdr_t composite[2];
     dotr_rose_batch_t batch[2];
-    _Alignas(32) uint16_t samples[64*64];
+    _Alignas(32) uint8_t samples[2048]; /* geometry sector only */
     pvr_render_ticket_t ticket;
     unsigned state, pending, visible, valid, active, alpha;
     bool prepared;

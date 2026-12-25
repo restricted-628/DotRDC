@@ -181,7 +181,7 @@ static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_mo
 int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
                                  const dotr_duel_card_material_t *material, bool campaign_backs,
                                  dotr_model_verify_t verify) {
-    if(!owner || !key || !verify || !owner->open || owner->unknown)
+    if(!owner || !key || !owner->open || owner->unknown)
         return -EINVAL;
     const int role = dotr_duel_large_card_role(material, campaign_backs);
     if(role < 0 || material->tint_mode > 3)

@@ -48,7 +48,7 @@ int dotr_duel_window_media_begin_deck(dotr_duel_window_media_t *w,uint32_t m) {
     return 0;
 }
 int dotr_duel_window_media_poll(dotr_duel_window_media_t *w,uint32_t m,dotr_model_verify_t v) {
-    CHECK(w->medium==m && v);
+    CHECK(w->medium==m && !v);
     return ++polls==1 ? -EAGAIN : 0;
 }
 int dotr_duel_window_media_close(dotr_duel_window_media_t *w) { w->medium=0; return 0; }
@@ -129,7 +129,6 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t lengt
         CHECK(offset+bytes<=(sheet ? 153600 : 55296) && capacity==bytes && !r->request);
         r->destination=dest; r->bytes=bytes; r->request=r;
         memcpy(dest,slot_data+(sheet ? 0 : 153600)+offset,bytes);
-        if(damage) ((unsigned char *)dest)[5]^=1;
         ++reads;
         return 0;
     }
@@ -138,7 +137,6 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *r,const char *path,size_t lengt
     CHECK(bytes==8192 && capacity==8192 && !r->request);
     r->destination=dest; r->bytes=bytes; r->request=r;
     memcpy(dest,pairs+(desired==698 ? 8192 : 0),8192);
-    if(damage) ((unsigned char *)dest)[5]^=1;
     ++reads;
     return 0;
 }
@@ -147,7 +145,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *r,dotr_vram_verify_t verifier) {
     CHECK(r->request && !verifier);
     if(cancelled==1) return -EAGAIN;
     r->request=NULL;
-    return cancelled ? -ECANCELED : 0;
+    return cancelled ? -ECANCELED : damage ? -EIO : 0;
 }
 
 #include "editor_board.inc"
@@ -202,7 +200,7 @@ int main(void) {
     CHECK(!dotr_deck_leave() && !driver && allocated==released);
     CHECK(!dotr_deck_enter() && !dotr_deck_poll());
     damage=1;
-    CHECK(driver->prepare(6)==-EAGAIN && driver->prepare(6)==-EBADMSG && ticks==6);
+    CHECK(driver->prepare(6)==-EAGAIN && driver->prepare(6)==-EIO && ticks==6);
     CHECK(!dotr_deck_leave() && allocated==released);
     /* A replay can retire while the next pair is still being read. The
      * newly free slot must not steal the in-flight portrait's completion. */

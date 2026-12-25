@@ -51,7 +51,7 @@ subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "-DDOTR_SHARED_PACKET_HELPERS", "-DDOTR_SCENE_BANKS", "-DDOTR_NATIVE_TEXTURES",
                 "-Iinclude", "-Idreamcast/graphics", "-Idreamcast/storage", "-I", out,
                 "-I", sdk/"include", "-I", sdk/"kernel/arch/dreamcast/include", "-I", sdk/"addons/include",
-                "-I", overlay, "dreamcast/tests/hand_direct.c", overlay/"sha256.c",
+                "-I", overlay, "dreamcast/tests/hand_direct.c", "-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks", "dreamcast/tests/asset_checks/sha256.c",
                 *(Path("dreamcast/graphics")/(name+".c") for name in (
                     "duel_hand_media", "duel_card_cache", "duel_card_canvas", "duel_card_draw_pvr", "duel_field_card_media",
                     "duel_large_card_canvas", "duel_large_card_io")),

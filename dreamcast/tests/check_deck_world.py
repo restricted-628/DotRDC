@@ -41,7 +41,7 @@ subprocess.run([cc, "-ml", "-m4-single", "-ffreestanding", "-std=gnu17", "-Os",
                 "dreamcast/storage/gallery_window.c",
                 "dreamcast/graphics/editor_board.c", "dreamcast/graphics/slot_room.c", *options,
                 "-Wl,--wrap=dotr_practice_preview_capture,--wrap=dotr_practice_preview_render",
-                overlay/"sha256.c", data, "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
+                data, "-nostdlib", "-Wl,-e,_main,-Ttext,0x1000,--gc-sections",
                 "-Wl,--wrap=aligned_alloc,--wrap=free", "-lc", "-lgcc", "-o", guest], check=True)
 log = subprocess.check_output([cc[:-3]+"gdb", "-nx", "-q", "-batch", guest,
     "-ex", "set endian little", "-ex", "target sim", "-ex", "load",

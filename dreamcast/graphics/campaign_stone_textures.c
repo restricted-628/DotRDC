@@ -42,7 +42,7 @@ static int device_error(void) { return errno ? -errno : -EIO; }
 int dotr_campaign_stone_textures_begin(dotr_campaign_stone_textures_t *owner, uint32_t medium,
     unsigned bank, void *scratch, size_t capacity, dotr_model_verify_t verify) {
     if(!owner || !medium || bank >= 4 || !scratch || ((uintptr_t)scratch & 31u) ||
-       capacity < DOTR_MODEL_READ_BYTES || !verify)
+       capacity < DOTR_MODEL_READ_BYTES)
         return -EINVAL;
     if(owner->state)
         return -EBUSY;

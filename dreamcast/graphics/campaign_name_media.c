@@ -113,7 +113,7 @@ static int prepare(dotr_campaign_name_media_t *owner, dotr_model_verify_t verify
 
 int dotr_campaign_name_media_poll(dotr_campaign_name_media_t *owner, uint32_t medium,
                                    dotr_model_verify_t verify) {
-    if (!owner || !verify)
+    if (!owner)
         return -EINVAL;
     if (!owner->medium || owner->closing)
         return -ENOENT;

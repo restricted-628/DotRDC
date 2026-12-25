@@ -41,7 +41,8 @@ const dotr_practice_palette_t *dotr_practice_actor_select_palette(
     const dotr_practice_actor_slot_t *left, const dotr_practice_actor_slot_t *right,
     const dotr_practice_palette_t *profiles, size_t count);
 
-/* Poll outside SzFile's callback and service SzFile separately. Success
+/* Poll outside SzFile's callback and service SzFile separately. A poll
+ * may retire a member and queue the next one, never two writers. Success
  * verifies the body and initial surfaces. Board slots start with clip 0;
  * request the live pose mask before each new capture.
  * The caller publishes game slot data only after its draw bind succeeds. */

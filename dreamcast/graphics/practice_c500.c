@@ -104,7 +104,7 @@ void dotr_practice_c500_particle(enum dotr_c500_particle_kind kind, const dotr_c
     unsigned gain = 0;
     for(unsigned j = 0; j < 4; ++j) {
         const float w = draw->corners[j].raw_w;
-        if(!(w >= FLT_MIN) || !isfinite(w) || draw->gain[j] > 128) {
+        if(!(w >= FLT_MIN) || draw->gain[j] > 128) {
             out->error = -EBADMSG;
             return;
         }

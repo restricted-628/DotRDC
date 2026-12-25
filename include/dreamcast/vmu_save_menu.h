@@ -6,7 +6,6 @@
 enum dotr_vmu_save_stage {
     DOTR_VMU_SAVE_CLOSED,
     DOTR_VMU_SAVE_NO_VMU,
-    DOTR_VMU_SAVE_PICK_CARD,
     DOTR_VMU_SAVE_PICK_FILE,
     DOTR_VMU_SAVE_CHECKING,
     DOTR_VMU_SAVE_OVERWRITE,
@@ -19,7 +18,6 @@ enum dotr_vmu_save_stage {
 enum dotr_vmu_save_action {
     DOTR_VMU_SAVE_POLL,
     DOTR_VMU_SAVE_BEGIN,       /* The ordinary Save? prompt accepted Yes. */
-    DOTR_VMU_SAVE_SELECT_CARD,
     DOTR_VMU_SAVE_SELECT_FILE,
     DOTR_VMU_SAVE_OVERWRITE_YES,
     DOTR_VMU_SAVE_BACK,
@@ -29,7 +27,7 @@ enum dotr_vmu_save_action {
 
 struct dotr_vmu_save_input {
     enum dotr_vmu_save_action action;
-    uint32_t revision;          /* SELECT_CARD and SELECT_FILE only. */
+    uint32_t revision;          /* SELECT_FILE only. */
     dotr_vmu_picker_key_t key;  /* From the same copied view as revision. */
 };
 

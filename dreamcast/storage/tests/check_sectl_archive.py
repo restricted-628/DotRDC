@@ -21,10 +21,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         emit(args.archive, out / "sectl_afs.generated.h")
-        subprocess.run([args.cc, "-std=c17", "-Wall", "-Wextra", "-Werror",
-                        "-fsanitize=address,undefined", "-I" + str(out), "-Iinclude",
-                        "-I" + str(afs / "include"), "-I" + str(sha),
-                        "dreamcast/storage/tests/sectl_archive_test.c",
-                        "dreamcast/storage/sectl_archive.c", afs / "src/afs.c",
-                        sha / "sha256.c", "-o", out / "check"], cwd=ROOT, check=True)
-        subprocess.run([out / "check", args.archive.resolve()], check=True)
+        for flags in ([], ["-DDOTR_TEST_ASSET_HASHES", "-Idreamcast/tests/asset_checks",
+                           "dreamcast/tests/asset_checks/sha256.c", afs / "src/afs.c"]):
+            subprocess.run([args.cc, "-std=c17", "-Wall", "-Wextra", "-Werror",
+                            "-fsanitize=address,undefined", "-I" + str(out), "-Iinclude",
+                            "-I" + str(afs / "include"), "-I" + str(sha),
+                            "dreamcast/storage/tests/sectl_archive_test.c",
+                            "dreamcast/storage/sectl_archive.c", *flags, "-o", out / "check"],
+                           cwd=ROOT, check=True)
+            subprocess.run([out / "check", args.archive.resolve()], check=True)

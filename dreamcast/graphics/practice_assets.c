@@ -88,7 +88,7 @@ static void *allocate_input(size_t bytes) {
 
 static int begin_assets(dotr_practice_assets_t *owner, uint32_t medium,
                         dotr_model_verify_t verify, const int *leaders) {
-    if(!owner || !medium || !verify)
+    if(!owner || !medium)
         return -EINVAL;
     practice_state_t *state = owner->state;
     if(state) {
@@ -219,10 +219,10 @@ static int load_member(practice_state_t *state) {
     if(plan->kind == PRACTICE_SURFACE)
         return read_surface(state, member, plan);
     if(!state->read_generation) {
-        /* The wire cache is discarded after conversion. Only CPU members
-         * survive the transfer and need tightly sized allocations. */
+        /* The leader's raw geometry also retires on cache conversion. */
         size_t capacity = plan->kind == PRACTICE_CACHE ? plan->extent.stored_bytes
-                                                       : plan->extent.logical_bytes;
+            : dotr_model_input_capacity(&plan->extent, member == PRACTICE_LEADER_VERTEX ||
+                                                        member == PRACTICE_LEADER_POLYGON);
         state->staging = allocate_input(capacity);
         if(!state->staging)
             return -ENOMEM;
@@ -387,12 +387,13 @@ int dotr_practice_assets_poll(dotr_practice_assets_t *owner, uint32_t medium) {
     if(state->phase == READY)
         return 0;
 
-    const int result = load_member(state);
-    if(result < 0)
-        return result == -EAGAIN ? result : fail(state, result);
-    ++state->cursor;
-    if(state->cursor < state->member_limit)
-        return -EAGAIN;
+    /* Keep the single writer busy: issue the next member in the same
+     * pass as retirement. An actual outstanding transfer still yields. */
+    do {
+        const int result = load_member(state);
+        if(result < 0)
+            return result == -EAGAIN ? result : fail(state, result);
+    } while(++state->cursor < state->member_limit);
     const int binding = bind_models(state);
     if(binding < 0)
         return fail(state, binding);

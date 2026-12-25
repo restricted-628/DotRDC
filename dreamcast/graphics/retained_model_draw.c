@@ -46,13 +46,22 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
                           retained_model_work_t *work, dotr_model_draw_plan_t *selected) {
     work->surface.ready = false;
     const bool requested_point = instance->point_in_range && !instance->use_height_fog;
-    const dotr_model_draw_plan_t plan = dotr_model_plan_draw(instance->route, instance->volume_flags,
-                                                            instance->use_height_fog, requested_point);
+    dotr_model_draw_plan_t plan = dotr_model_plan_draw(instance->route, instance->volume_flags,
+                                                       instance->use_height_fog, requested_point);
     if(plan.method == DOTR_MODEL_NO_METHOD) {
         *selected = plan;
         return 0;
     }
 
+    /* The stone strip pass clips X,Y,W, not view coordinates. Fold the
+     * screen matrix into the rigid joint once, even at the frustum edge.
+     * View Z is projected W; height fog uses projected XYZW. Point
+     * lights still need the full view position and stay on their path. */
+    if(instance->stone_surface && instance->homogeneous && instance->rigid_joint &&
+       plan.projection == DOTR_MODEL_VIEW_SPACE && !requested_point) {
+        plan.method = dotr_model_select_method(0, instance->use_height_fog, 0);
+        plan.projection = DOTR_MODEL_PROJECT_JOINTS;
+    }
     const bool point = plan.method == DOTR_MODEL_POINT || plan.method == DOTR_MODEL_POINT_CLIPPED;
     const bool clipped = plan.method == DOTR_MODEL_POINT_CLIPPED ||
                          plan.method == DOTR_MODEL_DIRECT_CLIPPED ||
@@ -118,10 +127,18 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
             const dotr_surface_planes_t planes = {
                 view->width, view->height, view->near_depth + .01f, view->far_depth - .01f
             };
-            if(!dotr_model_rigid_surface(&method.directional, directional + instance->rigid_joint,
+            const dotr_model_joint_t *joint = directional + instance->rigid_joint;
+            int box = instance->stone_box && instance->stone_surface && !clipped ?
+                dotr_model_surface_box(joint, instance->stone_box, &planes) : 0;
+            if(box < 0) {
+                plan.method = DOTR_MODEL_NO_METHOD;
+                *selected = plan;
+                return 0;
+            }
+            if(!dotr_model_rigid_surface(&method.directional, joint,
                                      packed->skin, model->sample_count, packed->materials, work->vertices,
                                      instance->scene_saves_xmtrx, instance->stone_surface ? &planes : NULL,
-                                     (unsigned char *)work->accepted, &work->surface, instance->shade_back))
+                                     box > 0 ? NULL : (unsigned char *)work->accepted, &work->surface, instance->shade_back))
                 return -EDOM;
             if(!work->surface.ready)
                 memset(work->accepted, 1, model->sample_count * sizeof(*work->accepted));

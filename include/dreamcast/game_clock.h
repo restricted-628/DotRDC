@@ -8,6 +8,23 @@
 void dotr_game_clock_start(void);
 void dotr_game_present_queued(void);
 uint32_t dotr_game_refresh_count(void);
+/* The hand runs at 30 Hz. Only its interpolation counters catch up;
+ * never replay prompts, card requests or state transitions. */
+typedef struct {
+    uint32_t refresh;
+    unsigned half;
+} dotr_hand_clock_t;
+static inline int dotr_hand_ticks(dotr_hand_clock_t *clock, uint32_t now, int first) {
+    uint32_t fields = now - clock->refresh;
+    clock->refresh = now;
+    if(first || fields < 2 || fields > 60) {
+        clock->half = 0;
+        return 1;
+    }
+    fields += clock->half;
+    clock->half = fields & 1;
+    return fields >= 4 ? 2 : 1;
+}
 void dotr_mode_fade_sync(uint32_t refresh);
 void dotr_game_wait_before_present(unsigned periods);
 uint64_t dotr_game_elapsed_us(void);
