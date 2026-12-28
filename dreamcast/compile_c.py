@@ -75,7 +75,7 @@ def run():
                         help="use libOVL direct texture reads for the five opening plates")
     parser.add_argument("--compact-monsters", action="store_true",
                         help="cook actor LZ4, board VQ and arena strips; uses meshoptimizer v1.0 for board LOD "
-                             "when installed (DOTR_MESHOPTIMIZER; see storage/AFS.md)")
+                             "when installed (set DOTR_MESHOPTIMIZER to the source directory)")
     parser.add_argument("--campaign-map-models", action="store_true",
                         help="enter the retained campaign map after departure or on a saved campaign return")
     parser.add_argument("--practice-effect-assets", type=Path,

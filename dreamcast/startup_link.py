@@ -434,7 +434,7 @@ if __name__ == '__main__':
     p.add_argument('--entry',default='Main_Init')
     p.add_argument('--cc',default='sh-elf-gcc')
     p.add_argument('--kos-cc',help='attempt an actual unmodified game executable link (requires --entry main)')
-    p.add_argument('--stop-iface',type=Path,help='explicit snd_iface.o from tests/build_bgm_stop_control.sh')
+    p.add_argument('--stop-iface',type=Path,help='explicit snd_iface.o for a checked audio comparison')
     p.add_argument('--flycast-restart', action='store_true',
                    help='build the selected SDK stream provider for checked Flycast ADX and cloud SFX')
     p.add_argument('--stock-pilot',type=Path,help='sealed incomplete C400/C401 pilot artifact directory')

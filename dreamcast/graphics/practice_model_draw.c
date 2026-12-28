@@ -3,7 +3,7 @@
 #include "field_model_bounds.h"
 #include "model_draw_bounds.h"
 #include "model_palette.h"
-#include "practice_meadow.h"
+#include "model_vertex.h"
 #include "retained_skin.h"
 #include "dreamcast/matrix_math.h"
 
@@ -52,7 +52,7 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         if(!binding.spheres)
             return -EINVAL;
         binding.joint_count = exported_joints(asset);
-        samples = asset->skin.bytes / sizeof(dotr_meadow_vertex_t);
+        samples = asset->skin.bytes / sizeof(dotr_model_rigid_row_t);
     }
     memcpy(binding.source.root_center, binding.spheres->center, sizeof(binding.source.root_center));
     for(unsigned i = 0; i < sizeof(asset->motion) / sizeof(asset->motion[0]); ++i) {
@@ -162,9 +162,9 @@ int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     if(!asset || !asset->root || !((asset->slot >= 7 && asset->slot <= 19) ||
                                     (asset->slot >= 34 && asset->slot <= 65)))
         return -EINVAL;
-    _Static_assert(sizeof(dotr_meadow_vertex_t) ==
+    _Static_assert(sizeof(dotr_model_rigid_row_t) ==
         sizeof(dotr_packed_skin_row_t) + sizeof(dotr_model_influence_t), "rigid Compact stride");
-    const dotr_meadow_vertex_t *skin = asset->skin.data;
+    const dotr_model_rigid_row_t *skin = asset->skin.data;
     const size_t count = asset->skin.bytes / sizeof(*skin);
     const size_t nmat = asset->materials.bytes / sizeof(dotr_model_material_record_t);
     if(!skin || !count || asset->skin.bytes % sizeof(*skin)) return -EBADMSG;
@@ -278,7 +278,7 @@ static void prepare_draw_materials(dotr_practice_model_work_t *work, const dotr_
     }
     if(model->packed || model->sheet_phase == &arena_policy)
         return;
-    const dotr_meadow_vertex_t *skin = asset->skin.data;
+    const dotr_model_rigid_row_t *skin = asset->skin.data;
     for(size_t i = 0; i < model->mesh.projected_count; ++i) {
         work->samples[i] = (retained_sample_t){.influences = &skin[i].influence, .influence_count = 1,
                                               .material = &work->materials[skin[i].material]};

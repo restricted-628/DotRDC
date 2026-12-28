@@ -11,7 +11,7 @@ and pointing to this file. The licence texts below must stay with the code.
 | gt4-decomp (github.com/gustavocanepa/gt4-decomp, commit c2e6ef51) | MIT | a few Sony SDK and newlib functions |
 | newlib 1.9.0, inside gt4-decomp's newlib files | BSD-style, file by file | `__sfvwrite`, `strcasecmp`, `strncasecmp` |
 | newlib 1.9.0 source release (sourceware.org, md5-checked) | BSD-style; AT&T for strtod.c and dtoa.c | `__svfscanf` (stdio/vfscanf.c), `_strtod_r` (stdlib/strtod.c), `_dtoa_r` (stdlib/dtoa.c, func_00195480) |
-| Newlib 4.6.0.20260123, `newlib/libm/math/sf_atan.c` and `ef_pow.c` | SunPro permissive notice, retained in the source | Dreamcast float arctangent and power coefficient arrays in `src/sdk/lgcc.c` |
+| Newlib 4.6.0.20260123, `newlib/libm/math/sf_atan.c` and `ef_pow.c` | SunPro permissive notice, retained in the source | Dreamcast float arctangent and power coefficient arrays in `src/sdk/float_angle.inc` and `src/sdk/float_functions.inc` |
 
 The kfiv C library functions (`malloc`, `free`, `__sfvwrite`, `__sbprintf` and their helpers) are
 the ICO project's rebuilds of newlib; the newlib notices below are kept for them too.

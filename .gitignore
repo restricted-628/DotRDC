@@ -81,3 +81,11 @@ __pycache__/
 *.sfd
 *.adx
 *.acx
+
+# Local validation suites and profiling captures
+/dreamcast/tests/
+/dreamcast/storage/tests/
+/dreamcast/audio_budget/
+/dreamcast/budget/test_*.py
+/dreamcast/effects/test_*.py
+/dreamcast/effects/test_*.c
