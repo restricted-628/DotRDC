@@ -14,6 +14,10 @@
  * Keep the immutable rows in the leased asset, including for reflection. */
 static const dotr_field_mixed_t arena_policy = {.trim_display = true};
 
+static bool uses_skin_rows(const dotr_practice_model_draw_t *model) {
+    return model->packed || model->rigid_joint || model->sheet_phase == &arena_policy;
+}
+
 static size_t exported_joints(const dotr_practice_model_asset_t *asset) {
     size_t count = 1;
     for(unsigned i = 0; i < asset->node_count; ++i) {
@@ -139,11 +143,48 @@ static const dotr_model_node_sphere_t *field_spheres(const dotr_practice_model_a
     return spheres && count == asset->node_count ? spheres : NULL;
 }
 
+/* The leased field rows are immutable. Classify once at bind time so
+ * identical-joint placements can use a single scheduled span. Zero keeps
+ * the ordinary multi-joint path, including terrain with moving parts. */
+static int field_skin(const dotr_practice_model_asset_t *asset, uint16_t *joint) {
+    _Static_assert(sizeof(dotr_model_rigid_row_t) ==
+        sizeof(dotr_packed_skin_row_t) + sizeof(dotr_model_influence_t), "rigid Compact stride");
+    const dotr_model_rigid_row_t *skin = asset->skin.data;
+    const size_t count = asset->skin.bytes / sizeof(*skin);
+    const size_t nmat = asset->materials.bytes / sizeof(dotr_model_material_record_t);
+    if(!skin || !count || asset->skin.bytes % sizeof(*skin)) return -EBADMSG;
+    if(count > DOTR_WORLD_VERTICES) return -ENOSPC;
+    uint16_t common = skin[0].influence.joint;
+    for(size_t i = 0; i < count; ++i) {
+        if(skin[i].count != 1 || skin[i].influence.weight != 4096 || skin[i].material >= nmat)
+            return -EBADMSG;
+        if(skin[i].influence.joint != common)
+            common = 0;
+    }
+    *joint = 0;
+    if(common && asset->skeleton) {
+        for(unsigned i = 0; i < asset->node_count; ++i) {
+            if(asset->skeleton[i].joint == common) {
+                *joint = common;
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
 int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
                              const dotr_practice_model_asset_t *asset,
                              const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
                              const pvr_poly_hdr_t **materials, size_t strip_capacity) {
-    return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity, PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL, false);
+    if(!asset || !asset->skeleton) return -EINVAL;
+    uint16_t joint;
+    int status = field_skin(asset, &joint);
+    if(status < 0) return status;
+    status = bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
+                        PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL, false);
+    if(!status) out->rigid_joint = joint;
+    return status;
 }
 
 int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
@@ -162,28 +203,12 @@ int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     if(!asset || !asset->root || !((asset->slot >= 7 && asset->slot <= 19) ||
                                     (asset->slot >= 34 && asset->slot <= 65)))
         return -EINVAL;
-    _Static_assert(sizeof(dotr_model_rigid_row_t) ==
-        sizeof(dotr_packed_skin_row_t) + sizeof(dotr_model_influence_t), "rigid Compact stride");
-    const dotr_model_rigid_row_t *skin = asset->skin.data;
-    const size_t count = asset->skin.bytes / sizeof(*skin);
-    const size_t nmat = asset->materials.bytes / sizeof(dotr_model_material_record_t);
-    if(!skin || !count || asset->skin.bytes % sizeof(*skin)) return -EBADMSG;
-    if(count > DOTR_WORLD_VERTICES) return -ENOSPC;
-    uint16_t common = skin[0].influence.joint;
-    for(size_t i = 0; i < count; ++i) {
-        if(skin[i].count != 1 || skin[i].influence.weight != 4096 || skin[i].material >= nmat)
-            return -EBADMSG;
-        if(skin[i].influence.joint != common)
-            common = 0;
-    }
-    int status = bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
-                            PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
-    if(!status && common)
-        for(unsigned i = 0; i < asset->node_count; ++i)
-            if(asset->skeleton[i].joint == common) {
-                out->rigid_joint = common;
-                break;
-            }
+    uint16_t joint;
+    int status = field_skin(asset, &joint);
+    if(status < 0) return status;
+    status = bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
+                        PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
+    if(!status) out->rigid_joint = joint;
     return status;
 }
 
@@ -276,7 +301,7 @@ static void prepare_draw_materials(dotr_practice_model_work_t *work, const dotr_
         }
         out->alpha = record->alpha;
     }
-    if(model->packed || model->sheet_phase == &arena_policy)
+    if(uses_skin_rows(model))
         return;
     const dotr_model_rigid_row_t *skin = asset->skin.data;
     for(size_t i = 0; i < model->mesh.projected_count; ++i) {
@@ -313,7 +338,7 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
     }
 
     const size_t materials = model->asset->materials.bytes / sizeof(dotr_model_material_record_t);
-    if((!model->packed && model->sheet_phase != &arena_policy &&
+    if((!uses_skin_rows(model) &&
         (!work->samples || work->sample_capacity < model->mesh.projected_count)) ||
        !work->materials || !work->project.pose ||
        !work->project.vertices || !work->project.accepted || !work->project.joint_storage ||
@@ -479,9 +504,19 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     };
     dotr_model_draw_plan_t plan;
     int status;
-    if(model->packed || model->sheet_phase == &arena_policy) {
+    if(uses_skin_rows(model)) {
         retained_packed_model_t topology = model->packed ? model->packed->topology :
             (retained_packed_model_t){.model = drawable, .skin = asset->skin.data};
+        /* A surface needs undivided XYZW for clipping. Leave its schedule
+         * empty for the existing homogeneous surface kernel. The other
+         * field draws use the same cold first row and warm XMTRX as actors. */
+        retained_skin_run_t span;
+        if(model->rigid_joint && !state->homogeneous && !model->packed && model->sheet_phase != &arena_policy) {
+            _Static_assert(DOTR_WORLD_VERTICES <= UINT16_MAX, "field span count");
+            span = (retained_skin_run_t){.count = drawable.sample_count};
+            topology.runs = &span;
+            topology.run_count = 1;
+        }
         topology.materials = work->materials;
         status = retained_model_project_packed(&topology, &instance, &work->project, &plan);
     } else {
