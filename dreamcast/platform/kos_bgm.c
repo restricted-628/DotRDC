@@ -445,6 +445,7 @@ static void fail_cue(int *w, int track, int error) {
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 /* Output-only service must never postpone the next title/watchdog pass. */
 static uint32_t last_output_field;
+static uint64_t last_output_ms;
 #endif
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
 static int poll_checked_player(void) {
@@ -453,6 +454,9 @@ static int poll_checked_player(void) {
      * owner, keeping the monotonic watchdog independent of frame rate. */
     static uint32_t last_field;
     uint32_t field=dotr_game_refresh_count();
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+    const uint64_t started=timer_ms_gettime64();
+#endif
     int rc=field==last_field ? kosdec_adx_compat_exec_server(&music.service,&pass)
                              : kosdec_adx_compat_exec_vsync(&music.service,&pass);
     if(rc<0) return -1;
@@ -463,6 +467,7 @@ static int poll_checked_player(void) {
     }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     last_output_field=field;
+    last_output_ms=started;
 #endif
     return 0;
 }
@@ -479,11 +484,21 @@ void dotr_bgm_refill_due(int *w) {
        music.stop_pending || music.status.error || music.suspended ||
        dotr_game_refresh_count()==last_output_field)
         return;
+    /* Only the extra draw-time checkpoint is optional. Sampling both
+     * AICA cursors here can duplicate the normal watch a few ms later.
+     * Allow one quarter of a half-ring (85 ms at 24 kHz), measured from
+     * the start of the last successful pass. Long draws and file retries
+     * still service output even if the game tick has not advanced. */
+    const uint64_t now=timer_ms_gettime64();
+    const unsigned rate=music.status.rate;
+    if(rate && now-last_output_ms < (SOUND/4u)*250u/rate)
+        return;
     int worker=collect_bgm_worker();
     if(worker>0) return;
     if(worker==0) {
         if(kosdec_adx_player_service_output(&music.player)==0) {
             last_output_field=dotr_game_refresh_count();
+            last_output_ms=now;
             if(schedule_bgm_worker()==0) return;
         } else if(errno==EAGAIN) {
             /* A deferred poll leaves the next attempt due. A backend fault can
