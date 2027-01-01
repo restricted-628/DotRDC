@@ -758,10 +758,14 @@ int dotr_save_map_capture(dotr_battle_feedback_t *map) {
 static bool reserve_blur(void) {
     if(blur.unavailable) return false;
     if(blur.pages[0]) return true;
+    /* The next ordered pass can request a 256x256 16-bit effect
+     * texture while both feedback pages are live. Fragmented free space
+     * cannot hold that sheet. Keep room for another actor tint as well. */
+    enum { SHEET_BYTES = 256u * 256u * 2u };
     pvr_mem_pressure_t pressure;
     if(pvr_mem_get_pressure(&pressure) < 0 ||
-       pressure.available < 2u * BLUR_BYTES + 128u * 1024u ||
-       pressure.largest_payload < 2u * BLUR_BYTES) {
+       pressure.available < 2u * BLUR_BYTES + 2u * SHEET_BYTES ||
+       pressure.largest_payload < 2u * BLUR_BYTES + SHEET_BYTES + 32u) {
         blur.unavailable = true;
         return false;
     }
@@ -919,6 +923,7 @@ static int submit_world(const dotr_world_base_t *base,
         /* The existing TA reservation is shared. Leave the same overhead
          * margin as the scene and account for the two final fade quads. */
         size_t bytes = HISTORY_PACKETS * !!field.level + blend_blur * 5 * sizeof(pvr_vertex_t) +
+                       (letterbox ? sizeof(pvr_poly_hdr_t) + 8 * sizeof(pvr_vertex_t) : 0) +
                        4096 + fade_count * 5 * sizeof(pvr_vertex_t);
         for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
             if(bytes > (size_t)world_vertex_buffer_bytes ||
@@ -1033,7 +1038,9 @@ int dotr_native_world_submit_base(const dotr_world_base_t *base,
                                   const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],
                                   const dotr_fade_color_t *fades, size_t fade_count,
                                   unsigned blur_level, pvr_render_ticket_t *ticket) {
-    return submit_world(base, spans, fades, fade_count, blur_level, false, ticket);
+    /* The field and HUD use the same 448-line viewport as the campaign.
+     * Cover offscreen panel ornaments last, including in blur captures. */
+    return submit_world(base, spans, fades, fade_count, blur_level, base != NULL, ticket);
 }
 
 int dotr_native_world_submit_letterboxed(const dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT],

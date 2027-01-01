@@ -162,6 +162,21 @@ static int capture_trails(actor_capture_t *capture, int boundary) {
 }
 #endif
 
+/* Share the remaining board packet budget with units still to draw.
+ * The full topology can exhaust the opaque span even with plenty of
+ * VRAM. Choose the existing board mesh before projecting any vertices,
+ * so one unit never needs a second pose or texture tick. */
+static bool board_pressure(const actor_capture_t *capture,
+                           const dotr_practice_model_draw_t *draw) {
+    const dotr_practice_actor_frame_t *frame = capture->frame;
+    unsigned remaining = 1;
+    for(unsigned i = 0; i < DOTR_PRACTICE_ACTOR_COUNT; ++i)
+        if(frame->owner[i] && !(frame->visited & (1u << i)))
+            ++remaining;
+    const size_t available = capture->opaque.capacity - capture->opaque.bytes;
+    return remaining * (size_t)draw->opaque_packets > available / 32u;
+}
+
 static int emit_unit(void *context, unsigned slot, const float position[3],
                          const int rotation[3], uint32_t flags) {
     actor_capture_t *capture = context;
@@ -327,9 +342,12 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
     /* Pick topology after the animation clock chooses materials. Never
      * mutate a shared draw or substitute the board tier on another pass. */
     dotr_practice_model_draw_t distant;
-    bool reduced = draw->board_lod && dotr_board_distant(slot,
-        frame->battle || frame->map_leader || capture->private_fog,
-        capture->view->world_to_view, model.placement.position, position);
+    const bool board = position && !frame->battle && !frame->map_leader &&
+                       !capture->private_fog && slot >= 20 && slot <= 31;
+    const bool reduced = board && draw->board_lod &&
+        (dotr_board_distant(slot, false, capture->view->world_to_view,
+                            model.placement.position, position) ||
+         board_pressure(capture, model.model));
     if(reduced) {
         distant = *model.model;
         distant.mesh.actor = draw->board_lod;
