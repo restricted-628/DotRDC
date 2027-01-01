@@ -286,8 +286,11 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
     if(card == 603) family = 523;
 #endif
+    /* Each C620 invocation opens and closes its own span over the same
+     * prepared sheet. Preflight bounds the number of slots. */
     if(frame->single_card &&
-       (family != frame->single_card || (family != 500 && family != 612 && family != 523 && family != 604)))
+       (family != frame->single_card ||
+        (family != 500 && family != 612 && family != 523 && family != 604 && family != 620)))
         return -ENOTSUP;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(card == 513 || card == 514 || card == 531 || card == 532 || card == 613) {

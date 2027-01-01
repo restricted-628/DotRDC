@@ -863,10 +863,12 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
         if (family == 523 && (entry[i].target == 603 ? ++breakups > 1 : ++motes > 22))
             return -ENOTSUP;
         /* Ta_SetGravityEffect can reserve one move per unit on both sides.
-         * These slots advance through the same pass, but emit no packets. */
+         * These slots advance through the same pass, but emit no packets.
+         * C620 can overlap on four units and their leader before the
+         * summoning sequence waits for all five handles. */
         const unsigned draw_limit = family == DOTR_EFFECT_GRAVITY ? 22u :
                                     (family == 612 || family == 500 || family == 523) ? 24u :
-                                    (family == 513 || family == 604) ? 2u : 1u;
+                                    family == 620 ? 5u : (family == 513 || family == 604) ? 2u : 1u;
         if (++members > (family == 604 ? 24u : draw_limit))
             return -ENOTSUP;
         if (entry[i].kind == 1) {
