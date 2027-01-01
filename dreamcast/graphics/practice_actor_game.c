@@ -150,8 +150,11 @@ int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical) {
     if(board.omitted & bit)
         return -ENODATA;
     actor_admission_t *entry = malloc(sizeof(*entry));
-    if(!entry)
-        return -ENOMEM;
+    if(!entry) {
+        dotr_practice_actor_cache_clear();
+        entry = malloc(sizeof(*entry));
+        if(!entry) return -ENOMEM;
+    }
     *entry = (actor_admission_t){.assets.board = !dotr_campaign_leader_active(), .bit = bit, .xax = xax, .physical = physical};
     const int result = dotr_practice_actor_slot_begin(&entry->assets, slot, kind, xax, physical,
                                                      board.medium, board.verify);
@@ -389,6 +392,7 @@ int dotr_practice_actor_game_close(void) {
     const int drained = collect_retiring();
     if(drained < 0)
         return drained;
+    dotr_practice_actor_cache_clear();
     board.medium = 0;
     board.palette = NULL;
     board.verify = NULL;

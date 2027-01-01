@@ -9,6 +9,7 @@
 #endif
 
 #include <errno.h>
+#include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -115,6 +116,7 @@ typedef struct dotr_practice_actor_state {
 #ifdef DOTR_FIELD_ACTOR_PAGES
     field_actor_t *field;
 #endif
+    const void *recipe;
     dotr_model_reader_t reader;
     dotr_vram_read_t direct;
     actor_texture_t *pending_texture;
@@ -142,8 +144,74 @@ typedef struct dotr_practice_actor_state {
     bool reader_leased, cancel_requested;
 } actor_state_t;
 
+/* Only the game thread touches this list. Each entry owns a complete
+ * CPU allocation. Taking it removes it from the
+ * eviction list before it can be borrowed. The recipe is a static plan or
+ * page reference, never a pointer into a retiring actor or its page. */
+enum { REUSE_BYTES = 1024 * 1024, REUSE_COUNT = 48, PAGE_MEMBER = SURFACE_START };
+typedef struct {
+    const void *recipe;
+    uint32_t medium;
+    unsigned member;
+    dotr_practice_span_t span;
+    size_t charge;
+} retired_member_t;
+static retired_member_t retired[REUSE_COUNT];
+static unsigned retired_count;
+static size_t retired_bytes;
+
+static dotr_practice_span_t detach_member(unsigned i) {
+    dotr_practice_span_t span = retired[i].span;
+    retired_bytes -= retired[i].charge;
+    --retired_count;
+    memmove(retired + i, retired + i + 1, (retired_count - i) * sizeof(*retired));
+    return span;
+}
+
+void dotr_practice_actor_cache_clear(void) {
+    while(retired_count)
+        free((void *)detach_member(retired_count - 1).data);
+}
+
+static void *actor_alloc(size_t alignment, size_t bytes) {
+    void *p = aligned_alloc(alignment, bytes);
+    if(!p && retired_count) {
+        dotr_practice_actor_cache_clear();
+        p = aligned_alloc(alignment, bytes);
+    }
+    return p;
+}
+
+static dotr_practice_span_t take_member(const actor_state_t *state, unsigned member) {
+    if(state->recipe) {
+        for(unsigned i = retired_count; i; --i) {
+            const retired_member_t *r = &retired[i - 1];
+            if(r->recipe == state->recipe && r->medium == state->medium && r->member == member)
+                return detach_member(i - 1);
+        }
+    }
+    return (dotr_practice_span_t){0};
+}
+
+static void retire_member(const actor_state_t *state, unsigned member, dotr_practice_span_t span) {
+    if(!span.data) return;
+    /* Charge the actual block, including any compressed tail left behind
+     * when shrinking the allocation failed. */
+    size_t charge = state->recipe && !state->failure ? malloc_usable_size((void *)span.data) : 0;
+    if(!charge || charge > REUSE_BYTES) {
+        free((void *)span.data);
+        return;
+    }
+    /* Concurrent admissions can retire two copies of the same input. */
+    free((void *)take_member(state, member).data);
+    while(retired_count == REUSE_COUNT || retired_bytes + charge > REUSE_BYTES)
+        free((void *)detach_member(0).data);
+    retired[retired_count++] = (retired_member_t){state->recipe, state->medium, member, span, charge};
+    retired_bytes += charge;
+}
+
 /* Game-thread only. A short list of slots with immutable, fully decoded
- * clips avoids allocating a dictionary or retaining keys after last use.
+ * clips handles simultaneous borrowers before consulting the retired list.
  * Never share the reader, writer, pose clocks or blend state. */
 static actor_state_t *motion_owners;
 
@@ -186,8 +254,8 @@ static bool borrow_clip(actor_state_t *state, unsigned i, const dotr_model_exten
 }
 
 static void drop_clip(actor_state_t *state, unsigned i) {
-    const void *keys = state->resident[i].data;
-    if(!keys) return;
+    dotr_practice_span_t clip = state->resident[i];
+    if(!clip.data) return;
     state->resident[i] = (dotr_practice_span_t){0};
     state->resident_mask &= ~(1u << i);
     if(!state->resident_mask) {
@@ -198,8 +266,8 @@ static void drop_clip(actor_state_t *state, unsigned i) {
     }
     /* Aliasing is restricted to the same ordinal, including retiring slots. */
     for(actor_state_t *p = motion_owners; p; p = p->next_resident)
-        if(p->resident[i].data == keys) return;
-    free((void *)keys);
+        if(p->resident[i].data == clip.data) return;
+    retire_member(state, MOTION_START + i, clip);
 }
 
 static int failure(actor_state_t *state, int status) {
@@ -296,19 +364,33 @@ int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned s
                DOTR_ACTOR_SLOT_WARM : -EBUSY;
     }
 
-    actor_state_t *state = aligned_alloc(_Alignof(actor_state_t), sizeof(*state));
+    actor_state_t *state = actor_alloc(_Alignof(actor_state_t), sizeof(*state));
     if(!state)
         return -ENOMEM;
     memset(state, 0, sizeof(*state));
+    state->medium = medium;
+    state->verify = verify;
+    if(owner->board && !verify)
+        state->recipe = plan;
+    if(plan && plan->inline_bounds) {
+        state->view.body[DOTR_ACTOR_BOUNDS] = (dotr_practice_span_t){
+            plan->inline_bounds, sizeof(float) + sizeof(dotr_model_node_sphere_t) * plan->node_count
+        };
+    }
 #ifdef DOTR_FIELD_ACTOR_PAGES
     if(ref) {
-        state->field = aligned_alloc(32, sizeof(field_actor_t) + ref->range.stored_bytes);
+        if(owner->board && !verify)
+            state->recipe = ref;
+        state->field = (field_actor_t *)take_member(state, PAGE_MEMBER).data;
         if(!state->field) {
-            free(state);
-            return -ENOMEM;
+            state->field = actor_alloc(32, sizeof(field_actor_t) + ref->range.stored_bytes);
+            if(!state->field) {
+                free(state);
+                return -ENOMEM;
+            }
+            state->field->ref = ref;
+            state->field->plan = (dotr_practice_actor_plan_t){.xax = xax, .physical_id = physical_id};
         }
-        state->field->ref = ref;
-        state->field->plan = (dotr_practice_actor_plan_t){.xax = xax, .physical_id = physical_id};
         plan = &state->field->plan;
     }
 #endif
@@ -320,13 +402,6 @@ int dotr_practice_actor_slot_begin(dotr_practice_actor_slot_t *owner, unsigned s
 #endif
     if(owner->board)
         state->view.resident = state->resident;
-    if(plan->inline_bounds) {
-        state->view.body[DOTR_ACTOR_BOUNDS] = (dotr_practice_span_t){
-            plan->inline_bounds, sizeof(float) + sizeof(dotr_model_node_sphere_t) * plan->node_count
-        };
-    }
-    state->medium = medium;
-    state->verify = verify;
     owner->state = state;
     return 0;
 }
@@ -790,6 +865,21 @@ static int commit_member(actor_state_t *state, const void *data, size_t bytes,
 }
 
 #ifdef DOTR_FIELD_ACTOR_PAGES
+static int bind_page(actor_state_t *state) {
+    field_actor_t *field = state->field;
+    if(field->plan.program && field->plan.program->tracks_count) {
+        state->sheet = calloc(1,sizeof(*state->sheet));
+        if(!state->sheet) return failure(state,-ENOMEM);
+        int rc = dotr_actor_sheet_init(&state->sheet->state,state->sheet->cursors,field->plan.program);
+        if(rc < 0) return failure(state,rc);
+        state->view.sheet = &state->sheet->state;
+    }
+    state->view.body[DOTR_ACTOR_BOUNDS] = (dotr_practice_span_t){
+        field->plan.inline_bounds, sizeof(float) + field->plan.node_count * sizeof(dotr_model_node_sphere_t)
+    };
+    return 0;
+}
+
 static int poll_page(actor_state_t *state) {
     field_actor_t *field = state->field;
     if(!state->read_generation) {
@@ -814,17 +904,7 @@ static int poll_page(actor_state_t *state) {
     rc = dotr_actor_page_open(&field->plan, field->ref, data, bytes);
     if(rc < 0)
         return failure(state, rc);
-    if(field->plan.program && field->plan.program->tracks_count) {
-        state->sheet = calloc(1,sizeof(*state->sheet));
-        if(!state->sheet) return failure(state,-ENOMEM);
-        rc = dotr_actor_sheet_init(&state->sheet->state,state->sheet->cursors,field->plan.program);
-        if(rc < 0) return failure(state,rc);
-        state->view.sheet = &state->sheet->state;
-    }
-    state->view.body[DOTR_ACTOR_BOUNDS] = (dotr_practice_span_t){
-        field->plan.inline_bounds, sizeof(float) + field->plan.node_count * sizeof(dotr_model_node_sphere_t)
-    };
-    return -EAGAIN;
+    return bind_page(state);
 }
 #endif
 
@@ -858,6 +938,15 @@ static int poll_member(actor_state_t *state) {
             ++state->member;
             return -EAGAIN;
         }
+        dotr_practice_span_t cached = take_member(state, state->member);
+        if(cached.data) {
+            if(state->member < MOTION_START)
+                state->view.body[state->member] = cached;
+            else
+                publish_clip(state, state->member - MOTION_START, cached);
+            ++state->member;
+            return -EAGAIN;
+        }
         const dotr_model_extent_t *read_range = range;
         size_t offset = 0, allocation = (range->logical_bytes + 31u) & ~(size_t)31u;
 #ifdef DOTR_FIELD_LZ4
@@ -874,7 +963,7 @@ static int poll_member(actor_state_t *state) {
         if(offset || state->member <= DOTR_ACTOR_POLYGON ||
            (state->view.resident && state->member >= MOTION_START))
             allocation = offset + dotr_model_input_capacity(read_range, 1);
-        state->staging = aligned_alloc(32, allocation);
+        state->staging = actor_alloc(32, allocation);
         if(!state->staging)
             return failure(state, -ENOMEM);
         const int started = dotr_model_begin(&state->reader, dotr_actor_asset_path, dotr_actor_asset_bytes,
@@ -913,8 +1002,12 @@ int dotr_practice_actor_slot_poll(dotr_practice_actor_slot_t *owner, uint32_t me
     if(state->phase == READY)
         return 0;
 #ifdef DOTR_FIELD_ACTOR_PAGES
-    if(state->field && !state->field->plan.inline_bounds)
-        return poll_page(state);
+    if(state->field && !state->view.body[DOTR_ACTOR_BOUNDS].data) {
+        /* Cached pages own their inline bounds. Recreate mutable sheet
+         * cursors for this slot, just as for a newly opened page. */
+        int rc = state->field->plan.inline_bounds ? bind_page(state) : poll_page(state);
+        if(rc < 0) return rc;
+    }
 #endif
 
     const unsigned limit = SURFACE_START + state->view.plan->surface_count;
@@ -984,8 +1077,11 @@ int dotr_practice_actor_slot_motion(dotr_practice_actor_slot_t *owner, uint32_t 
         return state->phase == FAILED ? state->failure : -EBUSY;
     if(!mask || mask >= (1u << DOTR_ACTOR_MOTIONS))
         return -EINVAL;
-    if(state->staging)
-        return poll_member(state);
+    if(state->staging) {
+        unsigned pending = state->member;
+        int rc = poll_member(state);
+        if(rc != -EAGAIN || pending == state->member) return rc;
+    }
     if(mask == state->resident_mask)
         return 0;
 
@@ -994,9 +1090,52 @@ int dotr_practice_actor_slot_motion(dotr_practice_actor_slot_t *owner, uint32_t 
         if(!state->view.motion[__builtin_ctz(bits)].frames)
             return -ENODATA;
     dotr_practice_actor_slot_trim(owner, mask);
-    if(!missing) return 0;
-    state->member = MOTION_START + __builtin_ctz(missing);
-    return poll_member(state);
+    /* A resident or retired hit requires no additional service tick. */
+    for(; missing; missing &= missing - 1) {
+        unsigned member = MOTION_START + __builtin_ctz(missing);
+        state->member = member;
+        int rc = poll_member(state);
+        if(rc != -EAGAIN || state->member == member) return rc;
+    }
+    return 0;
+}
+
+/* Joint compaction rewrites both streams during mesh binding. Cache
+ * pristine inputs, never the live compacted pair. If a later allocation
+ * fails we can also restore both streams before retrying the whole bind. */
+static int bind_mesh(actor_state_t *state, const pvr_poly_cxt_t *base) {
+    if(!state->recipe)
+        return dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
+
+    dotr_practice_span_t *body = state->view.body;
+    dotr_practice_span_t saved[2] = {0};
+    for(unsigned i = 0; i < 2; ++i) {
+        dotr_practice_span_t src = body[DOTR_ACTOR_SKELETON + i];
+        if(!src.data || !src.bytes || src.bytes > REUSE_BYTES)
+            break;
+        void *copy = aligned_alloc(32, (src.bytes + 31u) & ~(size_t)31u);
+        if(!copy) break;
+        memcpy(copy, src.data, src.bytes);
+        saved[i] = (dotr_practice_span_t){copy, src.bytes};
+    }
+    if(!saved[1].data) {
+        free((void *)saved[0].data);
+        dotr_practice_actor_cache_clear();
+        return dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
+    }
+    int rc = dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
+    for(unsigned i = 0; i < 2; ++i) {
+        unsigned member = DOTR_ACTOR_SKELETON + i;
+        if(!rc) {
+            retire_member(state, member, saved[i]);
+        } else {
+            free((void *)body[member].data);
+            body[member] = saved[i];
+        }
+    }
+    if(rc != -ENOMEM) return rc;
+    dotr_practice_actor_cache_clear();
+    return dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
 }
 
 int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uint32_t medium,
@@ -1023,7 +1162,7 @@ int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uin
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     dotr_bgm_refill_loading(g_SDValue);
 #endif
-    const int result = dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
+    const int result = bind_mesh(state, base);
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     dotr_bgm_refill_loading(g_SDValue);
 #endif
@@ -1033,8 +1172,8 @@ int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uin
     /* The bound cache owns its corners and source-index map. The raw
      * Compact streams were staging inputs, so retire them before any
      * frame can borrow the mesh, skin and texture addresses. */
-    free((void *)state->view.body[DOTR_ACTOR_VERTEX].data);
-    free((void *)state->view.body[DOTR_ACTOR_POLYGON].data);
+    retire_member(state, DOTR_ACTOR_VERTEX, state->view.body[DOTR_ACTOR_VERTEX]);
+    retire_member(state, DOTR_ACTOR_POLYGON, state->view.body[DOTR_ACTOR_POLYGON]);
     state->view.body[DOTR_ACTOR_VERTEX] = (dotr_practice_span_t){0};
     state->view.body[DOTR_ACTOR_POLYGON] = (dotr_practice_span_t){0};
     return 0;
@@ -1248,9 +1387,13 @@ int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner) {
     free_texture(state->pending_texture);
     dotr_practice_actor_mesh_close(state->mesh);
     free(state->staging);
-    for(unsigned i = 0; i < DOTR_ACTOR_BODY_MEMBERS; ++i)
-        if(i != DOTR_ACTOR_BOUNDS || !state->view.plan->inline_bounds)
+    for(unsigned i = 0; i < DOTR_ACTOR_BODY_MEMBERS; ++i) {
+        if(i == DOTR_ACTOR_BOUNDS && state->view.plan->inline_bounds) continue;
+        if(i == DOTR_ACTOR_SKELETON || i == DOTR_ACTOR_SKIN)
             free((void *)state->view.body[i].data);
+        else
+            retire_member(state, i, state->view.body[i]);
+    }
     for(unsigned i = 0; i < DOTR_ACTOR_MOTIONS; ++i) {
         if(state->view.resident) drop_clip(state, i);
         else free((void *)state->view.motion[i].span.data);
@@ -1260,7 +1403,12 @@ int dotr_practice_actor_slot_close(dotr_practice_actor_slot_t *owner) {
     free(state->animation);
     free(state->sheet);
 #ifdef DOTR_FIELD_ACTOR_PAGES
-    free(state->field);
+    if(state->field && state->field->plan.inline_bounds)
+        retire_member(state, PAGE_MEMBER, (dotr_practice_span_t){
+            state->field, sizeof(field_actor_t) + state->field->ref->range.stored_bytes
+        });
+    else
+        free(state->field);
 #endif
     free(state);
     owner->state = NULL;

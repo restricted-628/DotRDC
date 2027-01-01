@@ -80,6 +80,9 @@ int dotr_practice_actor_slot_texture_preview(const dotr_practice_actor_slot_t *o
 /* A captured frame releases only after every bank replay has retired. */
 int dotr_practice_actor_slot_release(dotr_practice_actor_slot_t *owner, uint32_t lease);
 
+/* Release unowned board data after the last retiring slot drains. */
+void dotr_practice_actor_cache_clear(void);
+
 /* Stop acquisitions, cancel any pending read and retain the owner across
  * -EAGAIN until both the exact read and all frame loans are retired.
  * Close before PVR shutdown. */
