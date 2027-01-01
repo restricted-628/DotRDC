@@ -804,8 +804,11 @@ static int present_blur(unsigned page, pvr_render_ticket_t *ticket) {
     if(!writer.id || !writer.to_texture || writer.target != blur.pages[page] ||
        writer.width != W || writer.height != BLUR_ROWS || writer.stride != W)
         return -EIO;
-    if(pvr_render_ticket_wait(&writer, PVR_RENDER_STAGE_COMPLETE, 5000) < 0 ||
-       pvr_wait_ready() < 0) return world_device_error();
+    /* Once the writer starts, the second TA bank can register the copy
+     * while the PVR finishes the world. The driver serializes renders at
+     * TSP completion. Keep both pages through the display reader ticket. */
+    if(pvr_render_ticket_wait(&writer, PVR_RENDER_STAGE_RENDERING, 5000) < 0)
+        return world_device_error();
     pvr_scene_begin();
     if(pvr_list_begin(PVR_LIST_OP_POLY) < 0 || blur_quad(page, 0) < 0 ||
        pvr_list_finish() < 0 || dotr_pvr_enter_ordered_pass() < 0 ||
