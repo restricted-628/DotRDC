@@ -191,9 +191,13 @@ static int repeat_port(unsigned bank,unsigned cue,unsigned second,int once,
 #ifdef DOTR_DC_SFX_RING_WORKER
             if(s->stage || s->next_normal) return -1;
 #endif
-            if(!voices[i].used) continue;
-            if(target>=0 || voices[i].bank!=bank || voices[i].cue!=cue ||
-               !s->start_token || s->stopped || s->address!=sample->address)
+            /* Limit one and no exclusion group means a unique match
+             * outranks every idle or weaker port. Leave unrelated voices
+             * occupied until a selection actually needs their state. */
+            if(!voices[i].used || voices[i].bank!=bank || voices[i].cue!=cue)
+                continue;
+            if(target>=0 || !s->start_token || s->stopped || s->address!=sample->address ||
+               s->bank!=bank || s->frames!=sample->frames || s->format!=SND_CHANNEL_SAMPLE_ADPCM)
                 return -1;
             target=i;
         }

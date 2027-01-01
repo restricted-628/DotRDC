@@ -1,5 +1,6 @@
 #include "common.h"
 #include "dreamcast/effect_screen.h"
+#include "dreamcast/effect_quad.h"
 #include "dreamcast/effect_cell.h"
 
 #include "dreamcast/c605_flake.h"
@@ -247,15 +248,15 @@ static s32 func_01E00440_c605(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         }
         if (point->life < 0)
             continue;
-        unsigned visible = 0;
+        _Alignas(16) dotr_effect_quad_t points;
         dotr_c605_flame_t flame = {.u = e->u, .v = e->v, .gain = e->color.a};
         for (unsigned corner = 0; corner < 4; ++corner) {
-            Vec_b001_01E00A30 p = {point->x + dx[corner], point->y + dy[corner], point->z, 0};
-            if (dotr_effect_project_xy(&p, cam->view, &flame.x[corner], &flame.y[corner], NULL)) {
-                visible |= 1u << corner;
-            }
+            points[corner][0] = point->x + dx[corner];
+            points[corner][1] = point->y + dy[corner];
+            points[corner][2] = point->z;
         }
-        if (visible == 15)
+        dotr_geom_transform_points(points, cam->view, points, 4);
+        if (dotr_effect_quad_xy(points, flame.x, flame.y, NULL))
             dotr_practice_c605_flame(&flame);
     }
     e->cx += vel->x;
@@ -515,13 +516,10 @@ static s32 func_01E028C0_c605(Obj_c605_01E028C0 *o, Cam_c605_01E028C0 *cam, Spr_
         return 0;
     }
     dotr_c605_erase_t erase = {.rows = (s32)(spr->hh * (spr->h / 368.0f)), .gain = spr->color.a};
-    unsigned visible = 0;
-    for (unsigned i = 0; i < 4; ++i) {
-        if (dotr_effect_project_xy(&pts.v[i], cam->view, &erase.x[i], &erase.y[i], NULL)) {
-            visible |= 1u << i;
-        }
-    }
-    if (visible == 15)
+    _Static_assert(sizeof(pts.v[0]) == 4 * sizeof(float), "effect point stride");
+    _Alignas(16) dotr_effect_quad_t projected;
+    dotr_geom_transform_points(projected, cam->view, pts.v, 4);
+    if (dotr_effect_quad_xy(projected, erase.x, erase.y, NULL))
         dotr_practice_c605_card(lit ? (const void *)o->f90 : NULL, o, &erase);
     return 0;
 }

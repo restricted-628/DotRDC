@@ -1,4 +1,5 @@
 #include "battle_pool.h"
+#include "dreamcast/file_disc.h"
 #include "dreamcast/fp32.h"
 #include "ready_texture_read.h"
 #include "practice_effect_order.h"
@@ -39,7 +40,8 @@ static struct {
     const uint8_t *burst, *orbit;
     unsigned emitter, fountain, weather;
     uint32_t medium;
-    bool ready, smoke_ready, dark_ready;
+    bool ready, smoke_ready, dark_ready, destiny;
+    unsigned warming;
     dotr_field_packet_buffer_t *out;
     packet_t *packets;
     float x,y;
@@ -153,7 +155,11 @@ static int prepare_dark(void) {
     return rc;
 }
 
+static int service_destiny(uint32_t medium, unsigned needed);
+
 int dotr_battle_pool_service(uint32_t medium, unsigned needed) {
+    int warm=service_destiny(medium,needed);
+    if(warm || !needed) return warm;
     const unsigned card=((needed>>12)&1023u)-900u;
     if(needed && needed==dotr_battle_rain_mask(card)) return prepare_rain(medium,card);
     if(((needed>>12)&1023u)>=850 && ((needed>>12)&1023u)<900)
@@ -271,6 +277,50 @@ int dotr_battle_jitter_begin(dotr_field_packet_buffer_t *out,float x,float y) {
 #include "battle_weather.inc"
 #include "battle_rain.inc"
 #include "battle_c_scene.inc"
+
+void dotr_battle_hint_destiny(void) {
+    pool.destiny=true;
+}
+
+/* Borrow the existing sheet reader between the module request and the
+ * first draw. Only start work on idle frames. A real request can displace
+ * the hint, but must collect the one outstanding transfer before reuse. */
+static int service_destiny(uint32_t medium, unsigned needed) {
+    if(!pool.destiny) return 0;
+    if(!medium || (pool.medium && pool.medium!=medium)) return -ESTALE;
+    if(!pool.warming) {
+        const unsigned missing=c_surfaces(625)&~scene.ready;
+        if(needed || !missing) {
+            pool.destiny=false;
+            return 0;
+        }
+        if(pool.out || scene.read.request || scene.progress || !dotr_file_exact_idle()) return 0;
+        pool.medium=medium;
+        pool.warming=__builtin_ctz(missing);
+    }
+    const unsigned slot=pool.warming;
+    int rc=prepare_view(slot);
+    if(rc==-EAGAIN) {
+        /* A busy queue may have refused admission. No reader to collect. */
+        if(!scene.read.request && !scene.progress) {
+            pool.warming=0;
+            if(needed) pool.destiny=false;
+            return 0;
+        }
+        return needed ? rc : 0;
+    }
+    pool.warming=0;
+    if(rc<0) {
+        /* A retired speculative failure leaves the normal demand path
+         * responsible for retry and diagnosis. Never publish a partial. */
+        if(scene.read.request) return rc;
+        scene.progress=0;
+        if(scene.view[slot].vram) pvr_txr_surface_release(&scene.view[slot]);
+        scene.view[slot]=(pvr_txr_surface_t){0};
+    }
+    if(rc || needed) pool.destiny=false;
+    return 0;
+}
 
 void dotr_battle_particle_record(unsigned texture,unsigned blend,unsigned mode,
     unsigned frame,unsigned rotation,unsigned rgba,unsigned xy,unsigned depth,

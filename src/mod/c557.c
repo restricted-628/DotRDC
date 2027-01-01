@@ -1,5 +1,6 @@
 #include "common.h"
 #include "dreamcast/effect_screen.h"
+#include "dreamcast/effect_quad.h"
 #include "dreamcast/effect_cell.h"
 #include "dreamcast/c557_draw.h"
 
@@ -191,16 +192,7 @@ static s32 func_01E001A0_c557(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             .r = e->color.r, .g = e->color.g, .b = e->color.b,
             .gain = e->color.a, .cell = e->v / 16,
         };
-        unsigned visible = 0;
-        for (unsigned j = 0; j < 4; ++j) {
-            Vec_b001_01E00A30 point = {
-                j & 1 ? p->x + e->size : p->x - e->size,
-                j & 2 ? p->y - e->size : p->y + e->size,
-                p->z, 0,
-            };
-            visible |= project_leader_hit(&draw, j, &point, cam->view) << j;
-        }
-        if (visible == 15)
+        if (dotr_effect_square(cam->view, p->x, p->y, p->z, e->size, draw.x, draw.y, draw.w))
             submit_leader_hit_quad(kind, &draw);
     }
     e->cur = e->angle;
@@ -288,16 +280,7 @@ static s32 func_01E00D30_c557(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         dotr_c557_draw_t draw = {
             .r = sp->color.r, .g = sp->color.g, .b = sp->color.b, .gain = sp->color.a,
         };
-        unsigned visible = 0;
-        for (unsigned j = 0; j < 4; ++j) {
-            Vec_b013_01E010C0 point = {
-                j & 1 ? p->x + sp->r : p->x - sp->r,
-                j & 2 ? p->y - sp->r : p->y + sp->r,
-                p->z, 0,
-            };
-            visible |= project_leader_hit(&draw, j, &point, cam->view) << j;
-        }
-        if (visible == 15)
+        if (dotr_effect_square(cam->view, p->x, p->y, p->z, sp->r, draw.x, draw.y, draw.w))
             submit_leader_hit_quad(DOTR_C557_SPARK, &draw);
     }
     return 0;

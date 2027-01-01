@@ -206,6 +206,13 @@ static s32 prepare_member(Entry_001F3910 *entry, unsigned slot) {
         request = queue_sectl(card, slot);
     }
     if (!request) return 0;
+#ifdef DOTR_DREAMCAST_BATTLE_POOL
+    /* The camera lead-in for Destiny Draw starts with the module read. */
+    if (kind == 0 && card == 625) {
+        extern void dotr_battle_hint_destiny(void);
+        dotr_battle_hint_destiny();
+    }
+#endif
     reads[slot].request = request;
     reads[slot].discarded = 0;
     entry->state = 1;

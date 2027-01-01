@@ -1,5 +1,6 @@
 #include "common.h"
 #include "dreamcast/effect_screen.h"
+#include "dreamcast/effect_quad.h"
 #include "dreamcast/effect_cell.h"
 #include "dreamcast/effect_radial_projection.h"
 #include "dreamcast/effect_ring_edges.h"
@@ -598,23 +599,19 @@ static s32 func_01E01B10_c601(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         dotr_practice_c604_spark(NULL);
         return 0;
     }
-    for (unsigned i = 0; i < 60; ++i) {
-        Pt_b013_01E010C0 *point = &sp->pts[i];
-        func_001036A0(point, mode);
-        dotr_c604_spark_t spark = {.gain = sp->color.a};
-        unsigned visible = 0;
-        for (unsigned corner = 0; corner < 4; ++corner) {
-            Vec_b013_01E010C0 v = {
-                corner & 1 ? point->x + sp->r : point->x - sp->r,
-                corner & 2 ? point->y - sp->r : point->y + sp->r,
-                point->z, 0.0f,
-            };
-            if (dotr_effect_project_xy(&v, cam->view, &spark.x[corner], &spark.y[corner], NULL)) {
-                visible |= 1u << corner;
-            }
+    _Alignas(16) dotr_effect_quad_t points[4];
+    for (unsigned base = 0; base < 60; base += 4) {
+        for (unsigned i = 0; i < 4; ++i) {
+            Pt_b013_01E010C0 *point = &sp->pts[base + i];
+            func_001036A0(point, mode);
+            dotr_effect_square_points(points[i], point->x, point->y, point->z, sp->r);
         }
-        if (visible == 15)
-            dotr_practice_c604_spark(&spark);
+        dotr_geom_transform_points(points, cam->view, points, 16);
+        for (unsigned i = 0; i < 4; ++i) {
+            dotr_c604_spark_t spark = {.gain = sp->color.a};
+            if (dotr_effect_quad_xy(points[i], spark.x, spark.y, NULL))
+                dotr_practice_c604_spark(&spark);
+        }
     }
     return 0;
 }

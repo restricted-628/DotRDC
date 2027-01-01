@@ -1,11 +1,8 @@
 #include "common.h"
 #include "dreamcast/effect_screen.h"
+#include "dreamcast/effect_quad.h"
 #include "dreamcast/effect_cell.h"
 #include "dreamcast/c612_draw.h"
-
-static unsigned project_crush(dotr_c612_sprite_t *draw, unsigned corner, void *p, void *view) {
-    return dotr_effect_project_xy(p, view, &draw->x[corner], &draw->y[corner], &draw->w[corner]);
-}
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -133,16 +130,7 @@ static s32 func_01E00120_c612(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
         dotr_c612_sprite_t draw = {
             .gain = 32, .cell = (e->u - 128) / 32 + 4 * ((e->v - 192) / 32),
         };
-        unsigned visible = 0;
-        for (unsigned j = 0; j < 4; ++j) {
-            Vec_b001_01E00A30 corner = {
-                j & 1 ? p->x + e->size : p->x - e->size,
-                j & 2 ? p->y - e->size : p->y + e->size,
-                p->z, 0,
-            };
-            visible |= project_crush(&draw, j, &corner, cam->view) << j;
-        }
-        if (visible == 15)
+        if (dotr_effect_square(cam->view, p->x, p->y, p->z, e->size, draw.x, draw.y, draw.w))
             dotr_practice_c612_sprite(kind, &draw);
     }
     e->cur = e->angle;
@@ -217,16 +205,7 @@ static s32 func_01E00CB0_c612(s32 obj, Wave_b025_01E016F0 *w, Cam_b025_01E016F0 
             const f32 x = w->frame * (amp * w->tab[k]);
             const f32 y = w->frame * (amp * w->tab[(u8)(k + 1)]);
             dotr_c612_sprite_t draw = {.gain = w->bB};
-            unsigned visible = 0;
-            for (unsigned j = 0; j < 4; ++j) {
-                Vec4f p = {
-                    j & 1 ? x + w->size : x - w->size,
-                    j & 2 ? y - w->size : y + w->size,
-                    0, 0,
-                };
-                visible |= project_crush(&draw, j, &p, cam->view) << j;
-            }
-            if (visible == 15) {
+            if (dotr_effect_square(cam->view, x, y, 0, w->size, draw.x, draw.y, draw.w)) {
                 const f32 *depth = draw.w;
                 draw.order = func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f);
                 dotr_practice_c612_sprite(DOTR_C612_WAVE, &draw);

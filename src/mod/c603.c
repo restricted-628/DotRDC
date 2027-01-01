@@ -1,5 +1,5 @@
 #include "common.h"
-#include "dreamcast/effect_screen.h"
+#include "dreamcast/effect_quad.h"
 #include "dreamcast/c603_draw.h"
 #include "dreamcast/c605_card.h"
 
@@ -132,32 +132,35 @@ static s32 func_01E00120_c603(Obj_c602_01E01620 *o, Cam_c602_01E01620 *cam, Grid
     const s32 face = func_001D9F00(o, 1);
     dotr_practice_c603_card(face ? (const void *)(uintptr_t)o->f90 : NULL, o,
                             (g->flags >> 11) & 1);
+    /* Project four tiles per XMTRX loan. The explicit point transform reads
+     * XYZ and supplies W=1, including for this in-place 16-byte stride. */
+    enum { BATCH = 4 };
+    _Static_assert(DOTR_C603_COLUMNS % BATCH == 0, "whole batches");
+    _Alignas(16) dotr_effect_quad_t points[BATCH];
     for (unsigned r = 0; r < DOTR_C603_ROWS; ++r) {
-        for (unsigned c = 0; c < DOTR_C603_COLUMNS; ++c) {
-            g->u = c * 16;
-            g->v = r * 16;
-            g->col.a = g->alpha[r][c];
-            /* Erase writes even at gain zero. Only additive fragments
-             * are inert; retain the UV and colour state above. */
-            if (!g->col.a && !(g->flags & 0x800))
-                continue;
-            const Pt_c602_01E01620 *center = &g->pos[r][c];
-            dotr_c603_quad_t quad = {.u = g->u, .v = g->v, .gain = g->col.a};
-            unsigned accepted = 0;
-            for (unsigned i = 0; i < 4; ++i) {
-                Vec4f point = {
-                    center->x + (i & 1 ? g->half : -g->half),
-                    center->y + (i & 2 ? -g->half : g->half),
-                    center->z, 0.0f,
-                };
-                if (dotr_effect_project_xy(&point, cam->view, &quad.x[i], &quad.y[i], &quad.view_w[i])) {
-                    accepted |= 1u << i;
-                }
+        for (unsigned base = 0; base < DOTR_C603_COLUMNS; base += BATCH) {
+            for (unsigned tile = 0; tile < BATCH; ++tile) {
+                const Pt_c602_01E01620 *center = &g->pos[r][base + tile];
+                dotr_effect_square_points(points[tile], center->x, center->y, center->z, g->half);
             }
-            if (accepted == 15) {
-                const f32 *w = quad.view_w;
-                quad.order = func_001A23B0((w[0] + w[1] + w[2] + w[3]) / 4.0f);
-                dotr_practice_c603_quad(&quad);
+            dotr_geom_transform_points(points, cam->view, points, 4 * BATCH);
+            for (unsigned tile = 0; tile < BATCH; ++tile) {
+                const unsigned c = base + tile;
+                g->u = c * 16;
+                g->v = r * 16;
+                g->col.a = g->alpha[r][c];
+                /* A zero-gain erase still writes to the destination. */
+                if (!g->col.a && !(g->flags & 0x800))
+                    continue;
+                dotr_c603_quad_t quad;
+                quad.u = g->u;
+                quad.v = g->v;
+                quad.gain = g->col.a;
+                if (dotr_effect_quad_xy(points[tile], quad.x, quad.y, quad.view_w)) {
+                    const f32 *w = quad.view_w;
+                    quad.order = func_001A23B0((w[0] + w[1] + w[2] + w[3]) / 4.0f);
+                    dotr_practice_c603_quad(&quad);
+                }
             }
         }
     }

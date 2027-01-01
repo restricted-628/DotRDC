@@ -72,10 +72,8 @@ static int prepare(int mode) {
 #ifdef DOTR_DREAMCAST_BATTLE_POOL
         /* A cold read can yield. Do it before either owner ticks a body. */
         const unsigned needed = dotr_battle_pool_needed();
-        if(needed) {
-            status = dotr_battle_pool_service(owner->sources.medium, needed);
-            if(status) return status;
-        }
+        status = dotr_battle_pool_service(owner->sources.medium, needed);
+        if(status) return status;
 #endif
         /* Queue the immutable previous board before servicing the next
          * actor set. A motion retry sees scratch_frame cleared and reuses
