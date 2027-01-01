@@ -13,10 +13,11 @@ typedef struct {
 } dotr_model_joint_t;
 
 /* Decoded Compact influence. XYZ and normal retain source units.
- * Weights are unsigned with 4096 equal to unity. */
+ * Weights are signed with 4096 equal to unity. Some multi-joint rows
+ * end in a small negative correction (0xfff1 is -15). */
 typedef struct {
     uint16_t joint;
-    uint16_t weight;
+    int16_t weight;
     int16_t normal[3];
     int16_t xyz[3];
 } dotr_model_influence_t;

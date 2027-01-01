@@ -26,7 +26,9 @@ void dotr_model_alpha_accumulate(float sum[4], const float position[4],
     dotr_transform(local_to_screen, position, xyzw);
     const shz_vec4_t projected = shz_vec4_init(xyzw[0], xyzw[1], xyzw[2], xyzw[3]);
     const shz_vec4_t total = shz_vec4_init(sum[0], sum[1], sum[2], sum[3]);
-    const shz_vec4_t next = shz_vec4_add(total, shz_vec4_scale(projected, weight * (1.0f / 4096.0f)));
+    /* The raw Compact word can carry a negative final correction. */
+    const float factor = (int16_t)weight * (1.0f / 4096.0f);
+    const shz_vec4_t next = shz_vec4_add(total, shz_vec4_scale(projected, factor));
     sum[0] = next.x;
     sum[1] = next.y;
     sum[2] = next.z;
