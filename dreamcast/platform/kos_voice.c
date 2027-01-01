@@ -175,6 +175,36 @@ static int post_normal(unsigned i,int bank,const snd_channel_config_t *config) {
     return 1;
 }
 
+/* A single-copy, ungrouped one-shot can restart on its own managed
+ * port even if it just reached key-off. KOS checks the active port in
+ * START. No other voices, pending transitions or ARAM loans may be
+ * inferred from this shortcut. */
+static int repeat_port(unsigned bank,unsigned cue,unsigned second,int once,
+                       const struct dotr_device_sample *sample) {
+#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+    if(!once && cue==second && !group_stops && sample->policy[3]==0x10 &&
+       sample->loop_start==UINT32_MAX && sample->frames<=65534) {
+        int target=-1;
+        for(unsigned i=0;i<DOTR_SFX_PORTS;i++) {
+            const struct slot *s=&hw[i];
+            if(s->pending || s->lost) return -1;
+#ifdef DOTR_DC_SFX_RING_WORKER
+            if(s->stage || s->next_normal) return -1;
+#endif
+            if(!voices[i].used) continue;
+            if(target>=0 || voices[i].bank!=bank || voices[i].cue!=cue ||
+               !s->start_token || s->stopped || s->address!=sample->address)
+                return -1;
+            target=i;
+        }
+        return target;
+    }
+#else
+    (void)bank; (void)cue; (void)second; (void)once; (void)sample;
+#endif
+    return -1;
+}
+
 /* A late SAMPLE on an already settled voice is distinct from an
  * uncertain START/STOP. Leave that voice occupied until it qualifies. */
 static int refresh_voices(uint32_t *late, int selecting) {
@@ -410,9 +440,11 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
     struct dotr_device_sample a;
     int group;
     uint32_t late;
-    if(!refresh_voices(&late,1) || (!late && !stop_mask(group_stops)) ||
-       send || volume>255 || pan>127 ||
-       !dotr_sfx_device_pair(bank,cue,second,&group,&a)) return 0;
+    const int valid=!send && volume<=255 && pan<=127 &&
+        dotr_sfx_device_pair(bank,cue,second,&group,&a);
+    const int repeat=valid ? repeat_port(bank,cue,second,once,&a) : -1;
+    if(!refresh_voices(&late,repeat<0) || (!late && !stop_mask(group_stops)) ||
+       !valid) return 0;
     struct dotr_voice_plan plan=dotr_voice_choose(voices,bank,cue,a.policy,once);
     if(plan.target<0) return 0;
     if(late) {
