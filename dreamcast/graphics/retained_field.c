@@ -155,7 +155,7 @@ typedef struct {
 } atlas_mapping_t;
 
 static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_field_mesh_t *mesh,
-                      const dotr_model_vertex_t *vertices, const bool *visible,
+                      const dotr_model_vertex_t *vertices, const bool *visible, bool all_visible,
                       const pvr_poly_hdr_t *const *materials,
                       float viewport_y,
                       dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout,
@@ -236,13 +236,16 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
         dotr_field_packet_buffer_t *buffer = &writer->buffer;
         uint8_t *packets = buffer->packets;
         for(size_t begin = 0; begin < count;) {
-            if(!visible[indices[begin]]) {
-                ++begin;
-                continue;
+            size_t end = count;
+            if(!all_visible) {
+                if(!visible[indices[begin]]) {
+                    ++begin;
+                    continue;
+                }
+                end = begin + 1;
+                while(end < count && visible[indices[end]])
+                    ++end;
             }
-            size_t end = begin + 1;
-            while(end < count && visible[indices[end]])
-                ++end;
             const size_t next = end + (end < count);
             if(mixed && mixed->trim_display) {
                 /* Never split a run or increase its packet count. The
@@ -354,7 +357,7 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
 static int emit_bound(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, false, NULL, NULL);
+    return emit_lists(mesh, vertices, visible, false, materials, viewport_y, opaque, cutout, NULL, NULL, false, false, NULL, NULL);
 }
 
 /* A UV window change does not change the bound material. Keep the same
@@ -375,7 +378,7 @@ int dotr_actor_atlas_emit(const dotr_actor_atlas_t *atlas, const uint8_t views[2
     }
     const float scale = 1.0f / atlas->side;
     const atlas_mapping_t mapping = {atlas, views, scale, source->width * scale, source->height * scale};
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, NULL, NULL, NULL,
+    return emit_lists(mesh, vertices, visible, false, materials, viewport_y, opaque, NULL, NULL, NULL,
                       false, false, NULL, &mapping);
 }
 
@@ -388,7 +391,7 @@ int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
     /* Only measure if the full mesh might exceed the remaining span. */
     if(dotr_mesh_packets(mesh) > (ordered->capacity-ordered->bytes)/32u) {
         dotr_field_packet_buffer_t measure={ordered->packets,SIZE_MAX,0};
-        int rc=emit_lists(mesh,vertices,visible,materials,viewport_y,&measure,NULL,NULL,&style->mixed,
+        int rc=emit_lists(mesh,vertices,visible,false,materials,viewport_y,&measure,NULL,NULL,&style->mixed,
                           true,false,style,NULL);
         if(rc) return rc;
         if(measure.bytes>ordered->capacity-ordered->bytes) {
@@ -396,7 +399,7 @@ int dotr_retained_field_emit_trail(const dotr_retained_field_mesh_t *mesh,
             return -ENOSPC;
         }
     }
-    return emit_lists(mesh,vertices,visible,materials,viewport_y,ordered,NULL,NULL,&style->mixed,
+    return emit_lists(mesh,vertices,visible,false,materials,viewport_y,ordered,NULL,NULL,&style->mixed,
                       false,false,style,NULL);
 }
 
@@ -406,7 +409,7 @@ int dotr_retained_stage_emit_split(const dotr_retained_field_mesh_t *mesh,
                                   dotr_field_packet_buffer_t *opaque, dotr_field_packet_buffer_t *cutout) {
     if(!buffer_valid(opaque) || (cutout && !buffer_valid(cutout)))
         return -EINVAL;
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, NULL, NULL, false, true, NULL, NULL);
+    return emit_lists(mesh, vertices, visible, false, materials, viewport_y, opaque, cutout, NULL, NULL, false, true, NULL, NULL);
 }
 
 int dotr_retained_field_emit_mixed(const dotr_retained_field_mesh_t *mesh,
@@ -438,6 +441,11 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
            (i && s->end && (!mixed->sheets[i-1].end || s->first < mixed->sheets[i-1].end)))
             return -EINVAL;
     }
+    /* Dense actor schedules write every acceptance byte. Check them in
+     * order once instead of gathering a flag for every strip corner.
+     * Sparse board schedules pass no full counts and skip unused rows. */
+    const bool whole = full && mesh->projected_count &&
+        !memchr(visible, 0, mesh->projected_count * sizeof(*visible));
     /* A clipped run's parity vertex replaces a rejected corner. One
      * header per strip bounds the rest. Count exact visible packets only
      * if this bound threatens the split, without replaying the draw. */
@@ -452,8 +460,7 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
         dotr_field_packet_buffer_t op = *opaque, pt = *cutout, tr = *sorted;
         /* For a complete model, binding already counted these exact runs.
          * Only a visibility break, screen trim or inversion can alter them. */
-        if(full && !mixed->trim_display && !mixed->invert &&
-           !memchr(visible, 0, mesh->projected_count * sizeof(*visible))) {
+        if(whole && !mixed->trim_display && !mixed->invert) {
             op.bytes += 32u * full->opaque;
             pt.bytes += 32u * full->cutout;
             tr.bytes += 32u * full->blend;
@@ -463,7 +470,7 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
         } else {
             if(move_cutout) pt.capacity = SIZE_MAX;
             if(mixed->borrow_opaque) tr.capacity = SIZE_MAX;
-            int rc = emit_lists(mesh, vertices, visible, materials, viewport_y, &op, &pt, &tr, mixed, true, false, NULL, NULL);
+            int rc = emit_lists(mesh, vertices, visible, whole, materials, viewport_y, &op, &pt, &tr, mixed, true, false, NULL, NULL);
             if(rc < 0) return rc;
         }
         const size_t punch = pt.bytes > cutout->capacity ? pt.bytes - cutout->capacity : 0;
@@ -481,7 +488,8 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
             cutout->capacity += punch;
         }
     }
-    return emit_lists(mesh, vertices, visible, materials, viewport_y, opaque, cutout, sorted, mixed, false, false, NULL, NULL);
+    return emit_lists(mesh, vertices, visible, whole, materials, viewport_y,
+                      opaque, cutout, sorted, mixed, false, false, NULL, NULL);
 }
 
 int dotr_retained_field_emit(const dotr_retained_field_mesh_t *mesh,
