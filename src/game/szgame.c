@@ -1,12 +1,11 @@
 /* Game modes (the state machine above everything), the title screen, the debug menu, memory-card jobs (SzGame_*). */
 
 #include "common.h"
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
 #include "dreamcast/campaign_opening_mode.h"
 #include "dreamcast/campaign_opening_after.h"
 #include "dreamcast/campaign_continue_prompt.h"
 #endif
-#ifdef DOTR_DREAMCAST
 #include <errno.h>
 #include "dreamcast/scanout.h"
 #include "dreamcast/model_frame.h"
@@ -43,11 +42,10 @@ extern void thd_pass(void);
 
 extern int printf(const char *, ...);
 
-static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool use_indexed_decoder);
-static s32 lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder);
+static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool title_transition);
+static s32 lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool title_transition);
 #ifdef DOTR_DC_VMU_FILE_PICKER
 static bool load_pending;
-#endif
 #endif
 
 typedef struct Flags2C_001A6C80 {
@@ -196,118 +194,6 @@ void SzGame_Init(void) {
     *(s32 *)(data + 0x218) = 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-/* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
-
-struct DotrDigitEntry {
-    int unknown_00;
-    int words[4];
-};
-#ifdef DOTR_DREAMCAST
-#define func_001FEAB0_b SzMsg_GetInfo
-#define func_001FE880_b(x,y,words,flags) SzMsg_DrawGlass(x,y,(s32)(words),flags)
-#define func_001FE750_b(slot,x,y,flags,draw) SzMsg_DrawX(slot,x,y,flags,(s32)(draw))
-#define func_001FDFE0_b SzMsg_DrawRect_Pipe
-#else
-extern struct DotrDigitEntry *func_001FEAB0_b(int index);
-extern void func_001FE880_b(int a0, int a1, int *words, int a3);
-extern void func_001FE750_b(int a0, int a1, int a2, int a3, void (*draw)(void));
-extern void func_001FDFE0_b(void);
-#endif
-struct DotrDigitView {
-    unsigned char unknown_000[0x10];
-    unsigned int count[37];
-    int flag[37];
-    unsigned int value[37];
-    unsigned char radix[37];
-    unsigned char unknown_1f1[0x32];
-    unsigned char cursor;
-    unsigned char unknown_224[9];
-    unsigned char page : 3;
-};
-extern struct DotrDigitView D_00317250_1a6ff0;
-extern unsigned char D_002BE660_1a6ff0[];
-struct DotrDigitWords {
-    float x, y, z, w;
-};
-
-/* Draws the debug menu: 20 items per page, each with its current value as digits. */
-void SzGame_DrawMenu(void)
-{
-    struct DotrDigitView *view = &D_00317250_1a6ff0;
-    int first;
-    unsigned char *label;
-    int words[4];
-    int source[4];
-    int slot;
-    int digit;
-    struct DotrDigitEntry *low;
-    struct DotrDigitEntry *high;
-    int i;
-    unsigned int j;
-    int label_id;
-    int row;
-    struct DotrDigitEntry *entry;
-    int x;
-    int scale;
-    int y;
-    unsigned char *walk;
-
-    SzMsg_GetDefRect(source);
-    *(struct DotrDigitWords *)words = *(struct DotrDigitWords *)source;
-    low = func_001FEAB0_b(20);
-    high = func_001FEAB0_b(21);
-    first = D_00317250_1a6ff0.page * 20;
-    SzMsg_Init(0, RhBase_GetUserGsAddress());
-    label = &D_002BE660_1a6ff0[first];
-    for (i = 0, walk = label; i < 20; i++, walk++) {
-        if ((unsigned int)(first + i) < 29) {
-            SzMsg_LoadFont(i, *walk + 284, i < 10 ? 0 : 320, (i % 10 + 2) * 22);
-        }
-    }
-    SzMsg_LoadFont(i, 21, 0, 0);
-    SzMsg_LoadFont(i + 1, 24, 0, 22);
-    low->words[2] = 22;
-    high->words[2] = 22;
-    ExFlushTexture();
-    for (row = 0, y = 0; row < 20; row++, label++, y += 22) {
-        entry = func_001FEAB0_b(row);
-        if ((unsigned int)(first + row) < 29) {
-            label_id = *label;
-            if (view->cursor == row) {
-                words[2] = entry->words[2];
-                if (view->flag[label_id] != 0) {
-                    words[2] = (view->count[label_id] + 10) * 22;
-                }
-                func_001FE880_b(0, y, words, 0);
-            }
-            func_001FE750_b(row, 0, y, 0, func_001FDFE0_b);
-            if (view->flag[label_id] != 0) {
-                scale = 1;
-                x = 220;
-                for (j = 1; j < view->count[label_id]; j++) {
-                    scale *= view->radix[label_id];
-                }
-                for (j = 0; j < view->count[label_id]; j++) {
-                    digit = view->value[label_id] / scale % view->radix[label_id];
-                    slot = 20;
-                    if (digit < 10) {
-                        low->words[0] = digit * 22;
-                    } else {
-                        slot++;
-                        high->words[0] = (digit - 10) * 22;
-                    }
-                    func_001FE750_b(slot, x, y, 0, func_001FDFE0_b);
-                    x += 22;
-                    scale /= view->radix[label_id];
-                }
-            }
-        }
-        SzMsg_Free(row);
-    }
-}
-#endif
-
 typedef struct Flags_001A7380 {
     s8 reserved0 : 5;
     s8 enabled : 1;
@@ -347,9 +233,6 @@ extern u8 debugMenupage;
 
 /* Runs the debug menu: moves the cursor and page, changes the selected item's value, and starts what it names. (original: SzGame_ActMenu) */
 void SzGame_DEBUGMENU(void) {
-#ifndef DOTR_DREAMCAST
-    extern void func_0019B648();
-#endif
     extern s32 SzGame_ActMemCardProc();
     Menu_001A7380 *menu;
     u32 selectionIndex;
@@ -581,46 +464,11 @@ void SzGame_DEBUGMENU(void) {
                 }
                 return;
             case 17:
-#ifdef DOTR_DREAMCAST
                 /* The EE debug texture viewer loads into a fixed scratch
                  * address and binds GS textures there. No native viewer owns
                  * this mode. Reuse its normal refusal cue, without a read. */
                 if (SzPad_Check(0, 0, 0xC0) != 0)
                     SzSound_PlaySE(0, 6);
-#else
-                if (SzPad_Check(0, 0, 0xC0) != 0) {
-                    u8 *address;
-                    u8 *directory;
-                    File_001A7380 *loaded;
-                    address = (u8 *) 0x04000000;
-                    directory = SzFile_GetEnv((s32) D_002BE7D0);
-                    low = menu->values[17] % 100U;
-                    high = menu->values[17] / 100U;
-                    menu->secondAddress = 0;
-                    menu->firstAddress = 0;
-                    func_0019B648(filename, D_002BE7D5, (s32) directory, low);
-                    if ((loaded = (File_001A7380 *) SzFile_Read((s32) filename, (s32) address, -1)) != NULL) {
-                        menu->firstAddress = 0x04000000;
-                        RhText_BindAddress(menu->firstAddress);
-                        address = (u8 *) 0x04000000 + ((loaded->size + 63) & ~63);
-                    }
-                    if (high != 0) {
-                        func_0019B648(filename, D_002BE7D5, directory, high);
-                        if (SzFile_Read((s32) filename, (s32) address, -1) != 0) {
-                            menu->secondAddress = (s32) address;
-                            RhText_BindAddress(menu->secondAddress);
-                        }
-                    }
-                    if (menu->firstAddress != 0 || menu->secondAddress != 0) {
-                        SzSound_PlaySE(0, 4);
-                        SzGame_Push(item, 0);
-                        return;
-                    } else {
-                        SzSound_PlaySE(0, 6);
-                        return;
-                    }
-                }
-#endif
                 return;
             case 20:
                 menu->mode = *(s8 *) &menu->values[20];
@@ -700,27 +548,11 @@ void SzGame_DEBUGMENU(void) {
                 return;
             case 16:
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
-#ifdef DOTR_DREAMCAST
                     if (lSzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1, false) < 0)
                         printf("DotR: movie preview unavailable (%d)\n", errno);
-#else
-                    SzGame_PlayMovieNo(*(u32 *) (offset + (u32) menu + 0x138), 1, 1);
-#endif
                 }
                 return;
             case 33:
-#ifndef DOTR_NATIVE_TEXTURES
-                if (SzPad_Check(0, 0, 0xC0) != 0) {
-                    if (SzFile_InqRequestEx() == 0) {
-                        SzText_LoadMerge(menu->values[33], 1);
-                        SzSound_PlaySE(0, 4);
-                        return;
-                    } else {
-                        SzSound_PlaySE(0, 6);
-                        return;
-                    }
-                }
-#endif
                 return;
             case 34:
                 if (SzPad_Check(0, 0, 0xC0) != 0) {
@@ -778,18 +610,17 @@ s32 SzGame_SetMenuNum(s32 item, s32 value) {
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
     if (lSzGame_PlayMovieNo(movie, arg1, arg2, true) < 0)
         printf("DotR: movie %d unavailable (%d)\n", movie, errno);
 }
 
-static s32 lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+static s32 lSzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2, bool title_transition) {
     switch (movie) {
     case 0:
-    case 1: return lSzGame_PlayMovie(DOTR_MOVIE_OPENING, arg1, arg2, use_indexed_decoder);
-    case 2: return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_A, arg1, arg2, use_indexed_decoder);
-    case 3: return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_C, arg1, arg2, use_indexed_decoder);
+    case 1: return lSzGame_PlayMovie(DOTR_MOVIE_OPENING, arg1, arg2, title_transition);
+    case 2: return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_A, arg1, arg2, title_transition);
+    case 3: return lSzGame_PlayMovie(DOTR_MOVIE_ENDING_C, arg1, arg2, title_transition);
     default:
         errno = EINVAL;
         return -1;
@@ -812,7 +643,7 @@ s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
     return -1;
 }
 
-static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool use_indexed_decoder) {
+static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool title_transition) {
     const int admission = dotr_file_movie_enter();
     if (admission < 0) {
         errno = -admission;
@@ -820,7 +651,7 @@ static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool use
     }
     s32 result = -1;
     if (dotr_sound_movie_enter() == 0) {
-        result = dotr_movie_play_id(id, arg1, arg2, use_indexed_decoder);
+        result = dotr_movie_play_id(id, arg1, arg2, title_transition);
         const int movie_error = errno;
         dotr_sound_movie_leave();
         errno = movie_error;
@@ -828,101 +659,6 @@ static s32 lSzGame_PlayMovie(enum dotr_movie_id id, s32 arg1, s32 arg2, bool use
     dotr_file_movie_leave();
     return result;
 }
-#else
-void SzGame_PlayMovieNo(s32 movie, s32 arg1, s32 arg2) {
-    u8 *SzFile_GetEnv(u8 *);
-    void func_0019B648(void *, void *, ...);
-    u8 buf[128];
-
-    func_0019B648(buf, D_002BE809, SzFile_GetEnv(D_002BE80F), movieFileNames[movie]);
-    SzGame_PlayMovie(buf, arg1, arg2);
-}
-
-/* PS2 movie handoff. */
-s32 SzGame_PlayMovie(u8 *path, s32 arg1, s32 arg2) {
-    extern s32 movie_play();
-    extern s32 SzModel_GetModelNo(s32);
-    s32 i;
-    s32 result;
-    s32 flag = SzSound_IsStandby();
-
-    while (SzFile_InqRequestEx() != 0) {
-        SzFile_DoRequestS();
-    }
-    if (flag != 0) {
-        SD_StopAll();
-        SD_SuspendSoundSystem(1);
-        SzSound_Term();
-    }
-    for (i = 0; i < 10; i++) {
-        SzModel_Preset(i + 0x14, -1, SzModel_GetModelNo(i + 0x14));
-    }
-    RhBase_FlipBuffer();
-    RhBase_ResetGsEnv(1);
-    result = movie_play((s32)path, arg1, arg2);
-    sceGsSyncV(0);
-    RhBase_ResetGsEnv(0);
-    SzGame_ClearGsMem(10, 0, 0, 0, 0x400, 0x400);
-    if (flag != 0) {
-        SD_SuspendSoundSystem(0);
-        SzSound_Init();
-    }
-    return result;
-}
-#endif
-
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-typedef union {
-    u32 words[4];
-    u64 halves[2];
-    __int128 quad;
-} Packet_001A8520;
-
-/* Clears the GS frame buffer to colour (red, green, blue) through a DMA packet. */
-void SzGame_ClearGsMem(s64 psm, s32 red, s32 green, s64 blue, s64 width, s64 height) {
-#ifndef DOTR_DREAMCAST
-    s32 sceGsSetDefDrawEnv(void *, s64, s64, s64, s64, s64);
-    s32 sceGsSetDefClear(void *, s64, s64, s64, s64, s64, s32, s32, s64, s64, s64);
-    void sceDmaSend(s32, void *);
-#endif
-    Packet_001A8520 packet[20]
-#ifdef DOTR_DREAMCAST
-        = {0} /* Register constructors set individual bits in these words. */
-#endif
-        ;
-    s32 channel;
-    u8 *cursor;
-
-#ifndef DOTR_DREAMCAST
-    channel = sceDmaGetChan(2);
-#endif
-    cursor = (u8 *)packet;
-    *(u32 *)(cursor + 0) = 0x10000010;
-    *(u32 *)(cursor + 4) = 0;
-    *(u32 *)(cursor + 8) = 0;
-    *(u32 *)(cursor + 12) = 0;
-    *(u64 *)(cursor + 16) = 0x1000000000000008ULL;
-    *(u64 *)(cursor + 24) = 0xE;
-    cursor += 32;
-    cursor += sceGsSetDefDrawEnv(cursor, (s16)psm, (s16)width, (s16)height, 0, 0) * 16;
-    *(u64 *)(cursor + 0) = 0x1000000000008006ULL;
-    *(u64 *)(cursor + 8) = 0xE;
-    cursor += 16;
-    cursor += sceGsSetDefClear(cursor, 2, 0, 0, 0xFFF, 0xFFF, red, green, blue, 0, 0) * 16;
-    *(u32 *)(cursor + 0) = 0x70000000;
-    *(u32 *)(cursor + 4) = 0;
-    *(u32 *)(cursor + 8) = 0;
-    *(u32 *)(cursor + 12) = 0;
-#ifdef DOTR_DREAMCAST
-    dotr_submit_clear_packet(packet, (unsigned)(cursor + 16 - (u8 *)packet));
-#else
-    FlushCache(0);
-    sceGsSyncPath(0, 0);
-    sceDmaSend(channel, packet);
-    sceGsSyncPath(0, 0);
-#endif
-}
-#endif
 
 /* The auto-blur level. */
 s8 SzGame_InqAutoBlur(void) {
@@ -964,17 +700,6 @@ s32 SzGame_VSync(void) {
     gameState += 1;
     return 1;
 }
-
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-/* The GS horizontal-sync counter (hardware register 0x10000800). */
-s32 SzGame_GetHSyncCount(void) {
-#ifdef DOTR_DREAMCAST
-    return dotr_hsync_count();
-#else
-    return *(s32 *)T1_COUNT_ADDR;
-#endif
-}
-#endif
 
 /* Frames drawn so far. */
 s32 SzGame_GetFrameCount(void) {
@@ -1021,39 +746,23 @@ typedef struct {
 
 extern Tail_001A87C0 CurrentInputMenu;
 
-#ifdef DOTR_DREAMCAST
 static int native_board_requested;
 static int native_board_init;
 static bool native_practice_return_loading;
 static bool native_direct_stone_loading;
-#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && !defined(DOTR_NATIVE_TEXTURES)
-static bool opening_pictures_pending;
-
-static bool opening_pictures_ready(void) {
-    const int status = dotr_text_retire_opening_pictures();
-    if (status == -EAGAIN)
-        return false;
-    if (status)
-        dotr_native_unsupported("opening picture retirement");
-    return true;
-}
-#endif
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 static struct dotr_viewer_host *viewer_request, *viewer_parent;
 static unsigned viewer_xax;
 static bool viewer_loading;
-#endif
 #endif
 
 /* Fades out and switches to game mode `mode`, replacing the current one; `param` is passed to the new mode. */
 void SzGame_Goto(s32 mode, s32 param) {
     State_001A87C0 *state = (State_001A87C0 *)&gameState;
 
-#ifdef DOTR_DREAMCAST
     native_board_requested = 0;
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
     viewer_request = NULL;
-#endif
 #endif
     SzFade_Entry(0, 1, 1, 0, 60, 0);
     CurrentInputMenu.a = -2;
@@ -1084,11 +793,9 @@ void SzGame_Push(s32 mode, s32 param) {
     s8 *entry;
 
     if ((modeIndex + 1) < 8) {
-#ifdef DOTR_DREAMCAST
         native_board_requested = 0;
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
         viewer_request = NULL;
-#endif
 #endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->field_21F = -2;
@@ -1116,11 +823,9 @@ void SzGame_Pop(void) {
     State_001A8920 *state = (State_001A8920 *)&gameState;
 
     if ((modeIndex - 1) >= 0) {
-#ifdef DOTR_DREAMCAST
         native_board_requested = 0;
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
         viewer_request = NULL;
-#endif
 #endif
         SzFade_Entry(0, 1, 1, 0, 60, 0);
         state->state = -2;
@@ -1132,7 +837,7 @@ void SzGame_Pop(void) {
     }
 }
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 /* Keep the authored pre-fade sound request. Do not touch the model slots
  * until the outgoing deck's render and replay banks have drained. */
 int dotr_game_push_viewer(int card) {
@@ -1177,7 +882,6 @@ static int enter_viewer(void) { return dotr_viewer_enter(viewer_parent, viewer_x
 static int restore_deck(void) { return dotr_viewer_restore(viewer_parent); }
 #endif
 
-#ifdef DOTR_DREAMCAST
 void dotr_game_practice_transition(int replace_mode) {
     if (replace_mode)
         SzGame_Goto(1, 0);
@@ -1194,7 +898,6 @@ void dotr_game_push_duel(int keep_parent) {
     SzGame_Push(1, keep_parent);
     native_board_requested = DOTR_SETUP_DUEL;
 }
-#endif
 #endif
 
 struct DotrMovieOperationsStatePrefix {
@@ -1248,9 +951,7 @@ struct DotrMovieOperationsStatePrefix {
     } field_22f;
 };
 extern struct DotrMovieOperationsStatePrefix D_00317250_b;
-#ifdef DOTR_DREAMCAST
 static bool loading_clock_active;
-#endif
 
 /* Makes `mode` the current game mode, moving `depthChange` levels on the mode stack: ends the old mode, starts the
    new one. */
@@ -1259,7 +960,6 @@ void SzGame_SetMode(int mode, int depthChange)
     struct DotrMovieOperationsStatePrefix *state = &D_00317250_b;
     int flag = 1;
     unsigned int prior = state->bytes_1f9[state->field_222];
-#ifdef DOTR_DREAMCAST
     const int practice_from = SzGame_GetMode(1);
 #ifdef DOTR_DREAMCAST_FIRST_PRACTICE
 #if defined(DOTR_DREAMCAST_DECK_EDIT) && defined(DOTR_SCENE_BANKS)
@@ -1294,7 +994,11 @@ void SzGame_SetMode(int mode, int depthChange)
 #endif
     int board_request = 0;
     if (native_board_requested == DOTR_SETUP_FIRST_PRACTICE && mode == 1 &&
-        (practice_from == 11 || (practice_from == 1 && dotr_practice_mode_active())))
+        (practice_from == 11 ||
+#ifdef DOTR_BOOT_LESSON
+         (practice_from == -3 && depthChange == 1) ||
+#endif
+         (practice_from == 1 && dotr_practice_mode_active())))
         board_request = DOTR_SETUP_FIRST_PRACTICE;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
     /* Campaign battles and Help both release the map. Custom Duel
@@ -1332,13 +1036,10 @@ void SzGame_SetMode(int mode, int depthChange)
 #endif
     if (dotr_practice_mode_active())
         dotr_native_unsupported("practice slots still owned");
-#endif
     state->field_21e = state->bytes_1f1[state->field_222];
-#ifdef DOTR_DREAMCAST
     native_board_requested = 0;
     native_practice_return_loading = false;
     native_direct_stone_loading = false;
-#endif
     state->field_222 += depthChange;
     state->bytes_1f1[state->field_222] = mode;
     state->field_21f = mode;
@@ -1346,8 +1047,17 @@ void SzGame_SetMode(int mode, int depthChange)
         SzGame_ModeTerm(state->field_21e);
     else
         flag = 0;
+#ifdef DOTR_BOOT_LESSON
+    /* Terminate the real cold mode, never an uninitialized campaign.
+     * Loading reads the previous-mode latch, while Pop reads the stack.
+     * Both must describe the same campaign parent before duel setup. */
+    if (practice_from == -3 && board_request == DOTR_SETUP_FIRST_PRACTICE) {
+        state->bytes_1f1[0] = 11;
+        state->field_21e = 11;
+    }
+#endif
     SzGame_ComInit();
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE)
     if(return_to_deck) {
         viewer_wait(restore_deck, "deck return");
         viewer_parent = NULL;
@@ -1363,7 +1073,7 @@ void SzGame_SetMode(int mode, int depthChange)
         viewer_wait(dotr_slot_enter, "slot renderer entry");
 #endif
 #endif
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE) && \
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE) && \
     defined(DOTR_DREAMCAST_CAMPAIGN_OPENING) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
     if (practice_return) {
         int ready;
@@ -1376,19 +1086,15 @@ void SzGame_SetMode(int mode, int depthChange)
         native_practice_return_loading = true;
     }
 #endif
-#ifdef DOTR_DREAMCAST
     native_board_init = board_request;
-#endif
     if (prior == 0 || depthChange >= 0)
         SzGame_ModeInit(state->field_21f);
     else
         flag = 0;
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_DECK_EDIT) && defined(DOTR_SCENE_BANKS)
+#if defined(DOTR_DREAMCAST_DECK_EDIT) && defined(DOTR_SCENE_BANKS)
     dotr_menu_windows_end_switch();
 #endif
-#ifdef DOTR_DREAMCAST
     native_board_init = 0;
-#endif
     switch (mode) {
     case -3:
     case -2:
@@ -1406,9 +1112,7 @@ void SzGame_SetMode(int mode, int depthChange)
     state->field_22c.field_4 = 3;
     state->field_22e.field_4 = (signed char)flag;
     state->field_00c = 0;
-#ifdef DOTR_DREAMCAST
     loading_clock_active = false;
-#endif
     state->field_229 = 0;
     state->field_228 = 0;
     state->field_22c.field_2 = 1;
@@ -1478,7 +1182,6 @@ extern struct MovieUpdatePrefix D_00317250_1a8db0;
 extern char D_002BE80F_b[];
 extern char D_002BE809_b[];
 extern const char *D_0028FF10_b[];
-#ifdef DOTR_DREAMCAST
 #define func_002051C0_b SzDebug_SetHideFlag
 #define func_001E3850_b SzDuel_SetBusyFlag
 #define func_001FC9B0_b SzView_InitCamera
@@ -1492,54 +1195,13 @@ extern const char *D_0028FF10_b[];
 /* 1a8f40 sets only a0/a1. SetupDuel ignores a2 and passes its a3 to
  * LoadModule, whose fourth parameter is unused. */
 #define func_001DDD80_b(mode,map) SzDuel_SetupDuel(mode,map,0,NULL)
-#else
-extern char *func_00197548_1a8db0(const char *);
-extern char *func_001FFF90_b(const char *);
-extern void func_002051C0_b(int);
-extern void func_001E3850_b(int, int, int);
-extern void func_001FC9B0_b(int);
-extern void func_002009E0_b(int, int);
-extern void func_001E1E70_b(int, int, int, int);
-extern void func_001E1D70_b(int, int, int, int);
-extern void func_001E1C10_b(int, int, int, int);
-extern void func_00217590_b(int, int, int);
-extern void func_001C5D70_1a8db0(int);
-extern void func_001F30B0_b(int, int);
-extern void func_001DDD80_b(int, int);
-#endif
 
-#ifdef DOTR_DREAMCAST
 static void setup_duel(int stage, int request) {
-#ifdef DOTR_NATIVE_TEXTURES
     /* The board owner binds the HUD, backs and effect materials. */
     SzDuel_SetupDuel(1, stage, request, NULL);
     if (request == DOTR_SETUP_DUEL && !dotr_practice_mode_active())
         dotr_native_unsupported("native duel board not claimed");
-#else
-#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-    /* The full renderer cannot fall back to legacy pictures after the
-     * parent has retired. A partial lesson build may decline as before. */
-    if (request) {
-        SzDuel_SetupDuel(1, stage, request, NULL);
-        if (!dotr_practice_mode_active()) {
-            if (request == DOTR_SETUP_DUEL)
-                dotr_native_unsupported("native duel board not claimed");
-            SzText_LoadMerge(11, 0);
-            SzText_LoadMerge(12, 0);
-        }
-#ifndef DOTR_DREAMCAST_PRACTICE_CLASH
-        else
-            SzText_LoadMerge(12, 0);
-#endif
-        return;
-    }
-#endif
-    SzText_LoadMerge(11, 0);
-    SzText_LoadMerge(12, 0);
-    SzDuel_SetupDuel(1, stage, request, NULL);
-#endif
 }
-#endif
 
 /* Starts game mode `index` (title, duel, build deck, trade, campaign...). */
 void SzGame_ModeInit(int index)
@@ -1555,9 +1217,6 @@ void SzGame_ModeInit(int index)
         func_00217590_b(0, 0, 0);
         break;
     case 0:
-#ifndef DOTR_NATIVE_TEXTURES
-        func_002009E0_b(1, 0);
-#endif
         
     case 1:
         if (index == 1)
@@ -1565,22 +1224,13 @@ void SzGame_ModeInit(int index)
         else
             is_one = 0;
         SzData_SetRoseFlag(state->menu_nums[2]);
-#ifdef DOTR_DREAMCAST
         setup_duel(state->menu_nums[1], index == 1 ? native_board_init : 0);
-#else
-        func_002009E0_b(11, 0);
-        func_002009E0_b(12, 0);
-        func_001DDD80_b(1, state->menu_nums[1]);
-#endif
         SzDuel_SetPlayer(0, state->menu_nums[3] % 1000);
         SzDuel_SetPlayer(1, state->menu_nums[4] % 1000);
         SzDuel_Init(state->menu_nums[1], state->menu_nums[2], is_one);
         break;
 
     case 5: {
-#ifndef DOTR_NATIVE_TEXTURES
-        func_002009E0_b(12, 0);
-#endif
         SzModel_LoadMerge(1, 0, 0);
         SzModel_LoadMerge(2, state->menu_nums[index], 0);
         value_0 = SzData_GetCurrentDeck(0);
@@ -1611,7 +1261,7 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 7: {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE)
         if(viewer_parent)
             break;
 #endif
@@ -1638,44 +1288,16 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 36: {
-#ifndef DOTR_NATIVE_TEXTURES
-#ifdef DOTR_DREAMCAST
-        if (!dotr_native_display_active())
-            SzText_LoadMerge(11, 0);
-#else
-        func_002009E0_b(11, 0);
-#endif
-#endif
         lSzGame_InitMemCheck();
         break;
     }
     case 10: {
-#ifdef DOTR_DREAMCAST
         if (state->menu_nums[index] == 0)
             SzGame_PlayMovieNo(0, 1, 1);
         /* The native title and boot dialogs own their own UI textures. */
         if(dotr_native_display_active()) {
             if(dotr_native_title_release_legacy()<0) dotr_native_unsupported("title texture retirement");
         }
-#ifndef DOTR_NATIVE_TEXTURES
-        else {
-            func_002009E0_b(11, 0);
-            func_002009E0_b(15, 0);
-        }
-#endif
-#else
-        func_002009E0_b(11, 0);
-        func_002009E0_b(15, 0);
-        if (func_00197548_1a8db0(D_002BE80F_b) != 0 && state->menu_nums[index] == 0) {
-            char path[128];
-            int selected = D_00317250_1a8db0.byte_230;
-            char *directory = func_001FFF90_b(D_002BE80F_b);
-            func_0019B648(path, D_002BE809_b, directory, D_0028FF10_b[selected]);
-            SzGame_PlayMovie(path, 1, 1);
-            D_00317250_1a8db0.byte_230 =
-                (D_00317250_1a8db0.byte_230 + 1) % 2;
-        }
-#endif
         lSzGame_InitTitle(state->menu_nums[index]);
         SzModel_LoadMerge(5, 3, 1);
         func_00217590_b(0, 0, 0);
@@ -1685,10 +1307,7 @@ void SzGame_ModeInit(int index)
         SzData_SetRoseFlag(0);
         D_00317250_1a8db0.menu_nums[28] = 3;
         D_00317250_1a8db0.menu_nums[29] = 3;
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-#ifndef DOTR_NATIVE_TEXTURES
-        const int previous = SzGame_GetMode(-1);
-#endif
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         /* TkCamp_Init changes the menu number to 1; latch the actual
          * incoming entry for the duration of the loading screen. */
         native_direct_stone_loading = dotr_campaign_direct_stones(state->menu_nums[index]);
@@ -1709,36 +1328,9 @@ void SzGame_ModeInit(int index)
 #endif
 #endif
 #endif
-#ifdef DOTR_NATIVE_TEXTURES
         /* Preserve the set-14 model reset before TkCamp_Init. No legacy
          * picture callback can hold up the native scene. */
         dotr_text_prepare_native_opening();
-#else
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-        const bool native_opening = native_direct_stone_loading ||
-            (((previous == 10 && state->menu_nums[index] == 0) ||
-              (previous == 1 && native_practice_return_loading)) && dotr_campaign_opening_mode_selected());
-        opening_pictures_pending = false;
-        if (native_opening
-#ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
-            || entering_map
-#endif
-        ) {
-            /* Stone, face, card and window media are supplied by the
-             * retained scene. Reset models before TkCamp_Init books them. */
-            dotr_text_prepare_native_opening();
-            opening_pictures_pending = !opening_pictures_ready();
-        } else {
-#endif
-        func_002009E0_b(11, 0);
-        func_002009E0_b(16, 0);
-        func_002009E0_b(13, 0);
-            func_002009E0_b(14, 0);
-        func_002009E0_b(5, 1);
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
-        }
-#endif
-#endif
         SzDuel_Initialize();
         SzDuel_AddUnit(0, 3, 6, 0, 1);
         func_001E1E70_b(0, 0, 4, 1);
@@ -1755,7 +1347,7 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 13: {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_DECK_EDIT)
+#if defined(DOTR_DREAMCAST_DECK_EDIT)
         viewer_wait(dotr_editor_enter, "map editor entry");
 #else
         SzModel_LoadMerge(6, 0, 0);
@@ -1765,9 +1357,6 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 14: {
-#ifndef DOTR_NATIVE_TEXTURES
-        func_002009E0_b(13, 0);
-#endif
         ShFace_Init(1);
         break;
     }
@@ -1784,10 +1373,6 @@ void SzGame_ModeInit(int index)
         break;
     }
     case 18: {
-#ifndef DOTR_NATIVE_TEXTURES
-        func_002009E0_b(11, 0);
-        func_002009E0_b(0, 0);
-#endif
         break;
     }
     case 19: {
@@ -1826,158 +1411,12 @@ typedef struct Flags_001A9800 {
 
 extern Flags_001A9800 CurrentMode;
 
-
-
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-typedef struct Xyzf_001A9590 {
-    u64 x:16;
-    u64 y:16;
-    u64 z:24;
-    u64 f:8;
-} Xyzf_001A9590;
-
-typedef struct Sprite_001A9590 {
-    s16 kind;
-    s16 count;
-    s32 unk4;
-    s64 prim;
-    u8 r;
-    u8 g;
-    u8 b;
-    u8 a;
-    f32 q;
-    Xyzf_001A9590 v[2];
-} Sprite_001A9590;
-#pragma conditional_move off
-#pragma opt_propagation off
-#endif
-
-#ifdef DOTR_DREAMCAST
 bool dotr_duel_player_panels_mode_draw(void) {
     const u8 *state = (const u8 *)&gameState;
     return CurrentMode.state < 3 && state[0x228] == 0 && SzGame_GetMode(1) == 1;
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-/* Draws the current game mode. */
-void SzGame_ModeDraw(void) {
-    u8 *data = (u8 *)&gameState;
-    s64 mode;
-    Sprite_001A9590 sprite;
-    Sprite_001A9590 *s;
-
-    mode = SzGame_GetMode(1);
-    if (CurrentMode.state < 3) {
-        switch (data[0x228]) {
-        case 0:
-        switch (mode) {
-        case -1:
-            SzGame_DrawMenu();
-            break;
-        case 1:
-            SzDuel_DrawWindow();
-            break;
-        case 6:
-            SzDuel_DrawBuildDeck();
-            break;
-        case 7:
-            SzDuel_Draw3DView();
-            break;
-        case 8:
-            SzDuel_DrawTrade();
-            break;
-        case 9:
-            SzDuel_DrawCustomDuel();
-            break;
-        case 10:
-            lSzGame_DrawTitle();
-            break;
-        case 11:
-            ExDitherMatrixEz(1);
-            TkCamp_Draw();
-            break;
-        case 12:
-            ExDitherMatrixEz(1);
-            SzEvent_Draw();
-            break;
-        case 13:
-            SzDuel_DrawMapEdit();
-            break;
-        case 18:
-            SzDuel_DrawCardTest();
-            break;
-        case 14:
-            ShFace_Draw();
-            break;
-        case 15:
-            ShSlot_Draw();
-            break;
-        case 17:
-            (s = &sprite)->count = 6;
-            s->kind = 3;
-            s->prim = 0x441;
-            s->unk4 = 0;
-            sprite.r = data[0x20E];
-            sprite.g = data[0x20D];
-            sprite.b = data[0x20C];
-            sprite.a = data[0x20F];
-            sprite.q = 1.0f;
-            sprite.v[0].x = 0x6BF8;
-            sprite.v[0].y = 0x71F8;
-            sprite.v[0].z = 0xFFFFF8;
-            sprite.v[0].f = 0;
-            sprite.v[1].x = 0x93F8;
-            sprite.v[1].y = 0x8DF8;
-            sprite.v[1].z = 0xFFFFF8;
-            sprite.v[1].f = 0;
-            ExSortPrim(s, 0, 0);
-            if (*(void **)(data + 0x208) != NULL) {
-                lSzGame_TEXTURE_TEST(*(void **)(data + 0x208), 0, 0, 0);
-            }
-            if (*(void **)(data + 0x204) != NULL) {
-                lSzGame_TEXTURE_TEST(*(void **)(data + 0x204), *(s32 *)(data + 0x214), *(s32 *)(data + 0x218),
-                              ((struct { s8 b0:1; s8 rest:7; } *)(data + 0x22F))->b0);
-            }
-            break;
-        }
-            break;
-        }
-    }
-}
-#pragma opt_propagation reset
-#pragma conditional_move reset
-
-/* Draws what the current game mode puts over the 3D scene (dialogs, card join effects, campaign overlays). */
-void SzGame_ModeDrawAfter(void) {
-    u8 *data = (u8 *) &gameState;
-    s64 mode;
-
-    mode = SzGame_GetMode(1);
-    if (CurrentMode.state < 3) {
-        switch (data[0x228]) {
-        default:
-            return;
-        case 0:
-            switch (mode) {
-            case 1:
-                SzDuel_DrawJoinFade();
-                SzDuel_DrawJoinCard();
-                break;
-            case 11:
-                ExDitherMatrixEz(2);
-                TkCamp_Draw_After();
-                ShFace_Draw();
-                break;
-            }
-            SzDuel_DrawDialog();
-            break;
-        }
-    }
-}
-#endif
-
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
 int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
     u8 *data = (u8 *)&gameState;
     if(!out || SzGame_GetMode(1) != 11)
@@ -2005,49 +1444,6 @@ int dotr_game_opening_after(dotr_campaign_opening_after_t *out) {
 }
 #endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-typedef int DotrDrawWord;
-#ifdef DOTR_DREAMCAST
-/* EE long is a GS doubleword; SH-4 long is not. */
-typedef s64 DotrGsWord;
-typedef u64 DotrGsBits;
-#else
-typedef long DotrGsWord;
-typedef unsigned long DotrGsBits;
-#endif
-struct DotrCursorPacketHeader {
-    unsigned short unknown_00;
-    unsigned short unknown_02;
-    int unknown_04;
-    DotrGsWord unknown_08;
-};
-#ifdef DOTR_DREAMCAST
-#define func_00208D00_b ExGetAlphaVal
-#define func_002086D0_b ExAssignAlpha
-#define func_00207650_b(cur,p,ot,z) ExSortPrim_Pipe(cur,(s32)(p),ot,z)
-#else
-long func_00208D00_b(int index);
-int func_002086D0_b(struct DotrCursorPacketHeader *packet, long value);
-DotrDrawWord func_00207650_b(DotrDrawWord cursor, void *packet, int a1, int a2);
-#endif
-struct DotrCursorTex {
-    DotrGsWord word;
-};
-struct DotrCursorSlotUv {
-    unsigned short u : 14;
-    unsigned short v : 14;
-};
-struct DotrCursorSlotXyz {
-    DotrGsBits x : 16;
-    DotrGsBits y : 16;
-    DotrGsBits z : 24;
-    DotrGsBits f : 8;
-};
-struct DotrCursorSlotRectVertex {
-    DotrGsWord uv;
-    struct DotrCursorSlotXyz xyz;
-};
-#endif
 struct DotrModeLastView {
     unsigned char unknown_000[12];
     unsigned int counter;
@@ -2062,31 +1458,10 @@ struct DotrModeLastView {
     signed char unknown_22e_bits : 4;
     signed char enabled : 1;
 };
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-struct DotrModeLastPacket {
-    DotrGsWord header[2];
-    unsigned char colour[4];
-    float unknown_14;
-    struct DotrCursorSlotRectVertex vertex[2];
-    DotrGsWord unknown_38;
-    struct DotrCursorTex tex0;
-    struct DotrCursorTex tex1;
-    DotrGsWord unknown_50;
-};
-#ifdef DOTR_DREAMCAST
-_Static_assert(sizeof(struct DotrCursorPacketHeader)==16 &&
-               __builtin_offsetof(struct DotrModeLastPacket, vertex)==0x18 &&
-               sizeof(struct DotrCursorSlotRectVertex)==0x10 &&
-               __builtin_offsetof(struct DotrModeLastPacket, unknown_38)==0x38 &&
-               __builtin_offsetof(struct DotrModeLastPacket, tex1)==0x48 &&
-               sizeof(struct DotrModeLastPacket)==0x58, "mode last GS packet");
-#endif
-#endif
 struct DotrModeLastColour {
     unsigned char b[4];
 };
 extern struct DotrModeLastView D_00317250_1a98b0;
-#ifdef DOTR_DREAMCAST
 int dotr_game_boot_dialogs(dotr_card_popups_t *popups) {
 #ifdef DOTR_DREAMCAST_DECK_EDIT
     /* No loading art on a viewer Pop. Do not tick the paused deck while
@@ -2109,19 +1484,7 @@ int dotr_game_boot_dialogs(dotr_card_popups_t *popups) {
     *popups = (dotr_card_popups_t){0};
     return 0;
 }
-#endif
 extern struct DotrModeLastColour D_0028FF20;
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-extern char D_002BE815[];
-#ifdef DOTR_DREAMCAST
-#define func_001AAF60_b SzGame_GetMode
-#define func_001AF140_b(index) ((int *)SzDuel_GetWindowTexture(index))
-#else
-extern int func_001AAF60_b(int a);
-extern int *func_001AF140_b(int index);
-#endif
-#endif
-#ifdef DOTR_DREAMCAST
 static int loading_snapshot(dotr_loading_layer_t *layer) {
     const struct DotrModeLastView *view=&D_00317250_1a98b0;
     if(!layer) return -1;
@@ -2222,210 +1585,6 @@ void dotr_game_loading_advance(void) {
     struct DotrModeLastView *view=&D_00317250_1a98b0;
     if(view->mode<3 && view->busy) view->busy-=4;
 }
-#endif
-
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-/* Adds the packet words first..end to the draw packet (a helper of SzGame_ModeDrawLast). */
-static inline DotrDrawWord Cells(DotrDrawWord cursor, struct DotrModeLastPacket *packet, int *first, int end)
-{
-    int i;
-    for (i = *first; i < end; i++) {
-        int cy;
-        int row;
-        int cx;
-        cx = i % 35 * 18 + 5;
-        row = i / 35;
-        cy = row * 24 + 4;
-        if (row >= 8) {
-            cy += 48;
-        }
-        packet->vertex[0].xyz.x = (cx + 1728) << 4;
-        packet->vertex[0].xyz.y = (cy + 1824) << 4;
-        packet->vertex[1].xyz.x = (cx + 1746) << 4;
-        packet->vertex[1].xyz.y = (cy + 1848) << 4;
-        cursor = func_00207650_b(cursor, packet, 0, 0);
-    }
-    *first = i;
-    return cursor;
-}
-
-/* Draws the last layer of the frame: soft focus and the window fonts. */
-void SzGame_ModeDrawLast(void)
-{
-    struct DotrModeLastView *view = &D_00317250_1a98b0;
-    struct DotrModeLastColour colour;
-    int page;
-    unsigned int count;
-    struct DotrModeLastPacket packet;
-    int n;
-    int *texture;
-    int x;
-    int a;
-    int y;
-    int i;
-    DotrDrawWord cursor;
-    char *text;
-    unsigned char alpha;
-
-    func_001AAF60_b(1);
-    if (D_00317250_1a98b0.mode < 3 && view->busy == 0) {
-        return;
-    }
-    if (view->enabled) {
-        cursor = SzDuel_StartWindowSessionWithPalette_Pipe(RhBase_GetVifPacketArea(), 0);
-        SzDuel_SetWindowDefPrioZ(0xffffff);
-        texture = func_001AF140_b(6);
-        if (texture) {
-            count = view->counter;
-            page = count / 560 % 5;
-            n = count % 560;
-            x = (page < 3 ? 200 : 80) + page % 3 * 18;
-            y = page < 3 ? 136 : 128;
-            text = D_002BE815;
-            alpha = view->busy ? view->busy : (count < 128 ? count : 128);
-            colour = D_0028FF20;
-            a = view->alpha + 64;
-            a = a < 128 ? a : 128;
-            colour.b[3] = (alpha * a) >> 7;
-            ((struct DotrCursorPacketHeader *)packet.header)->unknown_02 = 38;
-            ((struct DotrCursorPacketHeader *)packet.header)->unknown_00 = 5;
-            ((struct DotrCursorPacketHeader *)packet.header)->unknown_08 = 0x42421;
-            ((struct DotrCursorPacketHeader *)packet.header)->unknown_04 = 0;
-            ((struct DotrCursorPacketHeader *)packet.header)->unknown_02 |= 0x800;
-            ExAssignTexture((struct DotrCursorPacketHeader *)packet.header, texture, 0);
-            func_002086D0_b((struct DotrCursorPacketHeader *)packet.header, func_00208D00_b(0));
-            ((struct DotrCursorSlotUv *)&packet.vertex[0].uv)->u = (x << 4) + 8;
-            ((struct DotrCursorSlotUv *)&packet.vertex[0].uv)->v = (y << 4) + 8;
-            ((struct DotrCursorSlotUv *)&packet.vertex[1].uv)->u = ((x + 18) << 4) + 8;
-            ((struct DotrCursorSlotUv *)&packet.vertex[1].uv)->v = ((y + 24) << 4) + 8;
-            packet.colour[0] = 128;
-            packet.colour[1] = 128;
-            packet.colour[2] = 128;
-            packet.colour[3] = alpha;
-            packet.unknown_14 = 1.0f;
-            packet.vertex[0].xyz.z = 0xffffff;
-            packet.vertex[0].xyz.f = 0;
-            packet.vertex[1].xyz.z = 0xffffff;
-            packet.vertex[1].xyz.f = 0;
-            i = 0;
-            cursor = Cells(cursor, &packet, &i, n);
-            if ((unsigned int)n < view->counter) {
-                page = (page + 4) % 5;
-                x = (page < 3 ? 200 : 80) + page % 3 * 18;
-                y = page < 3 ? 136 : 128;
-                ((struct DotrCursorSlotUv *)&packet.vertex[0].uv)->u = (x << 4) + 8;
-                ((struct DotrCursorSlotUv *)&packet.vertex[0].uv)->v = (y << 4) + 8;
-                ((struct DotrCursorSlotUv *)&packet.vertex[1].uv)->u = ((x + 18) << 4) + 8;
-                ((struct DotrCursorSlotUv *)&packet.vertex[1].uv)->v = ((y + 24) << 4) + 8;
-                cursor = Cells(cursor, &packet, &i, 560);
-            }
-            cursor = SzDuel_DrawWindow_Font_Pipe(cursor, 320, 212, 2, 3, func_0019BEF0(text), text, colour.b);
-            view->alpha += view->step * 4;
-            if (view->alpha <= 0 || view->alpha >= 128) {
-                view->step = -view->step;
-            }
-            if (view->busy) {
-                view->busy -= 4;
-            }
-            view->counter++;
-        }
-        RhBase_SetVifPacketArea(ExSortSoftFocus_Pipe(SzDuel_FinishWindowSession_Pipe(cursor), 0, 0, 0, 0, 12, 0));
-        
-
-        return;
-    }
-}
-
-typedef struct {
-    u16 loops;
-    u16 primitive;
-    u32 flags;
-    u64 registers;
-} Tag_001A9F50;
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 fog : 8;
-} Vertex_001A9F50;
-
-typedef struct {
-    Tag_001A9F50 tag;
-    u8 r, g, b, a;
-    f32 q;
-    f32 s0, t0;
-    Vertex_001A9F50 xyz0;
-    f32 s1, t1;
-    Vertex_001A9F50 xyz1;
-    u64 extra[4];
-} Sprite_001A9F50;
-
-/* Debug: loads TIM2 picture `tex` into GS memory and draws it centred at (posX, posY), at twice its size if `doubleSize`. */
-void lSzGame_TEXTURE_TEST(void *tex, s32 posX, s32 posY, s32 doubleSize) {
-    Sprite_001A9F50 sprite __attribute__((aligned(8)));
-    s32 centerX;
-    s32 centerY;
-    s32 halfWidth;
-    s32 halfHeight;
-    u16 width;
-    u16 height;
-    s32 gsAddress;
-    u16 textureWidth;
-    u16 textureHeight;
-#ifndef DOTR_DREAMCAST
-    extern s32 SzText_InitClutManage();
-#endif
-
-    width = *(u16 *)((u8 *)tex + 0x54);
-    height = *(u16 *)((u8 *)tex + 0x56);
-    centerX = posX + 0x800;
-    centerY = posY + 0x800;
-    halfWidth = width >> 1;
-    halfHeight = height >> 1;
-    if (doubleSize != 0) {
-        halfWidth *= 2;
-        halfHeight *= 2;
-    }
-    ExFlushTexture();
-    gsAddress = RhBase_GetUserGsAddress();
-    gsAddress += SzText_InitClutManage(gsAddress, 1);
-    SzText_Load((s32)tex, gsAddress, 0);
-    ExFlushTexture();
-    ((Tag_001A9F50 *)&sprite.tag)->primitive = 0x26;
-    ((Tag_001A9F50 *)&sprite.tag)->loops = 5;
-    ((Tag_001A9F50 *)&sprite.tag)->registers = 0x42421;
-    ((Tag_001A9F50 *)&sprite.tag)->flags = 0;
-    ExAssignAlpha(&sprite, ExGetAlphaVal(0));
-    ExAssignTexture(&sprite, tex, 0);
-    sprite.r = 0x80;
-    sprite.g = 0x80;
-    sprite.b = 0x80;
-    sprite.a = 0x80;
-    sprite.q = 1.0f;
-    textureWidth = 0x10;
-    textureHeight = 0x10;
-    while (width > textureWidth) {
-        textureWidth <<= 1;
-    }
-    while (height > textureHeight) {
-        textureHeight <<= 1;
-    }
-    sprite.s0 = 0.0f;
-    sprite.t0 = 0.0f;
-    sprite.s1 = (f32)width / (f32)textureWidth;
-    sprite.t1 = (f32)height / (f32)textureHeight;
-    sprite.xyz0.x = ((centerX - halfWidth) << 4) - 8;
-    sprite.xyz0.y = ((centerY - halfHeight) << 4) - 8;
-    sprite.xyz0.z = 0xFFFFF8;
-    sprite.xyz0.fog = 0;
-    sprite.xyz1.x = ((centerX + halfWidth) << 4) - 8;
-    sprite.xyz1.y = ((centerY + halfHeight) << 4) - 8;
-    sprite.xyz1.z = 0xFFFFF8;
-    sprite.xyz1.fog = 0;
-    ExSortPrim(&sprite, 0, 0);
-}
-#endif
 
 typedef struct {
     u8 unused0 : 4;
@@ -2473,13 +1632,8 @@ typedef struct {
     Toggle_001AA260 toggle;
 } State_001AA260;
 
-#ifdef DOTR_DREAMCAST
 #define func_00237730 TkCamp_Act
-#else
-void func_00237730(void);
-#endif
 
-#ifdef DOTR_DREAMCAST
 /* Only the asset owners are repeatable. Never re-enter ModeAct, advance
  * the loading animation or tick the sound sequencer within this slice. */
 static int poll_scene_assets(int (*poll)(void)) {
@@ -2521,7 +1675,6 @@ int dotr_game_campaign_step(void) {
     return dotr_campaign_map_step();
 }
 #endif
-#endif
 
 /* Runs one frame of the current game mode, then the models, camera, effects and fades they share. */
 void SzGame_ModeAct(void) {
@@ -2542,7 +1695,7 @@ void SzGame_ModeAct(void) {
         if (SzFile_InqRequestEx() != 0) {
             return;
         }
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_FIRST_PRACTICE)
+#if defined(DOTR_DREAMCAST_FIRST_PRACTICE)
 #ifdef DOTR_DREAMCAST_DECK_EDIT
         if(event == 6 || event == 8 || event == 9 || event == 13 || event == 15) {
             const int status = poll_scene_assets(dotr_deck_poll);
@@ -2562,7 +1715,6 @@ void SzGame_ModeAct(void) {
             viewer_loading = false;
         }
 #endif
-#ifdef DOTR_DREAMCAST
 #ifdef DOTR_DREAMCAST_CAMPAIGN_MAP
         if (event == 11) {
             const int status = poll_scene_assets(dotr_campaign_map_poll);
@@ -2579,16 +1731,8 @@ void SzGame_ModeAct(void) {
             if (status < 0)
                 dotr_native_unsupported("practice model readiness");
         }
-#endif
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_OPENING)
         if (event == 11) {
-#ifndef DOTR_NATIVE_TEXTURES
-            if (opening_pictures_pending) {
-                if (!opening_pictures_ready())
-                    return;
-                opening_pictures_pending = false;
-            }
-#endif
             const int stone_status = poll_scene_assets(dotr_campaign_opening_mode_poll);
             if (stone_status == -EAGAIN)
                 return;
@@ -2610,21 +1754,6 @@ void SzGame_ModeAct(void) {
         }
         switch (event) {
         case 1:
-#ifndef DOTR_NATIVE_TEXTURES
-#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
-            /* Phase 3 has published both HUD portraits and the VQ gallery. */
-            if (dotr_practice_mode_active()) {
-                const int status = dotr_text_prepare_native_practice();
-                if (status == -EAGAIN) return;
-                if (status) dotr_native_unsupported("practice picture retirement");
-                break;
-            }
-#endif
-            SzText_LoadMerge(4, 1);
-            SzText_LoadMerge(1, 0);
-            SzText_LoadMerge(2, 0);
-            SzText_LoadMerge(3, 0);
-#endif
             break;
         case 6:
         case 8:
@@ -2669,15 +1798,7 @@ void SzGame_ModeAct(void) {
         }
         SzEffect_ReqSE();
     }
-#ifdef DOTR_DREAMCAST
     dotr_szmodel_advance_all();
-#else
-    i = 0;
-    do {
-        SzModel_Motion(i);
-        i++;
-    } while (i < 0x54);
-#endif
     SzEffect_TrimModule();
     if (SzFade_IsDoing(1) != 0) {
         return;
@@ -2857,13 +1978,8 @@ struct DotrBgmGame {
     unsigned char unknown_144[8];
     int place;
 };
-#ifdef DOTR_DREAMCAST
 #define D_00317250_1aaaf0 (*(struct DotrBgmGame *)(void *)&gameState)
 #define func_00217A10_b SzSound_StopBGM
-#else
-extern struct DotrBgmGame D_00317250_1aaaf0;
-extern int func_00217A10_b(int n);
-#endif
 
 /* Asks for background music `n` (-2: the current mode's own music). */
 void SzGame_ReqBGM(int n, int b)
@@ -3099,22 +2215,10 @@ void SzGame_InitMemCardProc(s32 job) {
         ((Flags2E_001AAFA0 *)(data + 0x22E))->value = 2;
         break;
     case 1: {
-#ifndef DOTR_DREAMCAST
-        u8 path[128];
-
-        func_0019B648(path, D_002BE821, (s32)SzFile_GetEnv((s32)D_002BE7D0));
-        SzFile_ReadRequestParam(0, 0, (s32)path, GAME_DATA_COPY_ADDR, -1, 0, -1, 0, 0);
-#endif
         ((Flags2E_001AAFA0 *)(data + 0x22E))->value = 1;
         break;
     }
     case 2: {
-#ifndef DOTR_DREAMCAST
-        u8 path[128];
-
-        func_0019B648(path, D_002BE821, (s32)SzFile_GetEnv((s32)D_002BE7D0));
-        SzFile_ReadRequestParam(0, 0, (s32)path, GAME_DATA_COPY_ADDR, -1, 0, -1, 0, 0);
-#endif
         ((Flags2E_001AAFA0 *)(data + 0x22E))->value = 1;
         break;
     }
@@ -3458,7 +2562,7 @@ void dotr_game_vmu_presented(unsigned sequence) {
         (load_active && vmu_menu.load.stage == DOTR_VMU_LOAD_LOADING)))
         vmu_presented = true;
 }
-#elif defined(DOTR_DREAMCAST)
+#else
 /* Keep the existing display callback ABI without activating the picker. */
 int dotr_game_vmu_layer(dotr_vmu_layer_t *layer) {
     return layer ? 0 : -EINVAL;
@@ -4098,15 +3202,9 @@ struct DotrMovieOperationsStatePrefix_1ac700 {
     } field_22f;
 };
 extern struct DotrMovieOperationsStatePrefix_1ac700 D_00317250_1ac700;
-#ifdef DOTR_DREAMCAST
 #define func_001FCC70_b SzFade_Entry
 #define func_001AAAF0_1ac700 SzGame_ReqBGM
 #define func_00197548_b dotr_disc_env
-#else
-extern void func_001FCC70_b(int, int, int, int, int, int);
-extern void func_001AAAF0_1ac700(int, int);
-extern char *func_00197548_b(const char *label);
-#endif
 /* SzGame_Push written out, as lSzGame_ActTitle inlines it. */
 static inline void SzGame_Push_inline(int mode, int param)
 {
@@ -4218,57 +3316,6 @@ void lSzGame_ActTitle(void)
     }
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-/* Draws the title screen. */
-void lSzGame_DrawTitle(void) {
-    RhBase_SetVifPacketArea(lSzGame_DrawTitle_Pipe(RhBase_GetVifPacketArea()));
-}
-
-typedef struct {
-    u16 count;
-    u16 flags;
-    u32 reserved;
-    u64 registers;
-} Tag_001ACC80;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-} Color_001ACC80;
-
-typedef struct {
-    u64 u : 14;
-    u64 reserved0 : 2;
-    u64 v : 14;
-    u64 reserved1 : 34;
-} UV_001ACC80;
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 f : 8;
-} XYZ_001ACC80;
-
-typedef struct {
-    u64 uv;
-    XYZ_001ACC80 xyz;
-} Vertex_001ACC80;
-
-typedef struct {
-    u64 tag[2];
-    Color_001ACC80 color;
-    XYZ_001ACC80 xyz[2];
-    u64 reserved;
-} Rect_001ACC80;
-
-typedef struct {
-    u64 tag[2];
-    Color_001ACC80 color;
-    Vertex_001ACC80 vertex[4];
-} Texture_001ACC80;
-#endif
-
 typedef struct {
     s8 reserved : 1;
     s8 hidden : 1;
@@ -4285,7 +3332,6 @@ typedef struct {
     Flags_001ACC80 flags;
 } State_001ACC80;
 
-#ifdef DOTR_DREAMCAST
 int dotr_game_title_snapshot(dotr_title_state_t *out) {
     if(!out || SzGame_GetMode(1) != 10) return -1;
     if(D_00317250_1a98b0.enabled && (CurrentMode.state>=3 || D_00317250_1a98b0.busy))
@@ -4300,365 +3346,3 @@ int dotr_game_title_snapshot(dotr_title_state_t *out) {
     };
     return 1;
 }
-#endif
-
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-typedef union {
-    s64 value;
-    u8 edge[8];
-} Cuts_001ACC80;
-
-extern u8 D_0028FF28[];
-#pragma opt_strength_reduction off
-#pragma opt_propagation off
-
-/* Builds the title screen's draw packet at `packet`; returns the end of the packet. */
-s32 lSzGame_DrawTitle_Pipe(s32 packet) {
-    s32 y;
-    u16 x;
-#ifndef DOTR_DREAMCAST
-    extern s32 SzText_InitClutManage();
-#endif
-    extern s32 SzText_LoadRequest();
-    extern s32 ExSortPrim_Pipe();
-    s32 full;
-    State_001ACC80 *state;
-    s32 rowOffset;
-    s32 rowHeight;
-    u16 left;
-    u16 right;
-    s32 uvTop;
-    s32 uvBottom;
-    u16 top;
-    u8 *rowEdges;
-    s32 row;
-    s32 selectedY;
-    s32 images[2];
-    Cuts_001ACC80 cuts;
-    Rect_001ACC80 rect __attribute__((aligned(8)));
-    Texture_001ACC80 texture __attribute__((aligned(8)));
-    s32 length;
-    s32 resourceOffset;
-    s32 source;
-    s32 result;
-    s32 i;
-    s32 *image;
-
-    state = (State_001ACC80 *)&gameState;
-    resourceOffset = 0x37C0;
-    cuts = *(Cuts_001ACC80 *)D_0028FF28;
-    resourceOffset += SzText_InitClutManage(resourceOffset, 2);
-    image = images;
-    i = 0;
-    while (1) {
-        *image = SzText_LoadRequest(9, i);
-        image++;
-        i++;
-        if (i > 1) break;
-    }
-    source = SzText_DoRequest_Pipe(packet, 9, resourceOffset, &length);
-    SzText_FreeRequest(9, -1);
-    result = RhText_SetTextureFlush(source);
-    ((Tag_001ACC80 *)&texture.tag)->flags = 0x26;
-    ((Tag_001ACC80 *)&texture.tag)->count = 5;
-    ((Tag_001ACC80 *)&texture.tag)->registers = 0x42421;
-    ((Tag_001ACC80 *)&texture.tag)->reserved = 0;
-    ((Tag_001ACC80 *)&texture.tag)->flags |= 0x800;
-    texture.color.r = 0x80;
-    texture.color.g = 0x80;
-    texture.color.b = 0x80;
-    texture.color.a = 0x80;
-    texture.color.q = 1.0f;
-    texture.vertex[0].xyz.z = 0xFFFFF8;
-    texture.vertex[0].xyz.f = 0;
-    texture.vertex[1].xyz.z = 0xFFFFF8;
-    texture.vertex[1].xyz.f = 0;
-    ExAssignTexture(&texture, (void *)images[0], 0);
-    ((UV_001ACC80 *)&texture.vertex[0].uv)->u = 8;
-    ((UV_001ACC80 *)&texture.vertex[0].uv)->v = 8;
-    ((UV_001ACC80 *)&texture.vertex[1].uv)->u = 0x2808;
-    ((UV_001ACC80 *)&texture.vertex[1].uv)->v = 0x1C08;
-    texture.vertex[0].xyz.x = 0x6C00;
-    texture.vertex[0].xyz.y = 0x7200;
-    texture.vertex[1].xyz.x = 0x9400;
-    texture.vertex[1].xyz.y = 0x8E00;
-    result = ExSortPrim_Pipe(result, (s32)&texture, 0, 0);
-    ExAssignAlpha(&texture, ExGetAlphaVal(0));
-    ExAssignTexture(&texture, (void *)images[1], 0);
-    if (state->alpha < 0x80) {
-        s32 x = 0x800;
-        s32 y = 0x884;
-        texture.color.r = texture.color.g = state->shade;
-        texture.color.a = 0x80 - state->alpha;
-        texture.color.a = (texture.color.a * state->intensity) >> 7;
-        ((UV_001ACC80 *)&texture.vertex[0].uv)->u = 8;
-        ((UV_001ACC80 *)&texture.vertex[0].uv)->v = 0xC08;
-        ((UV_001ACC80 *)&texture.vertex[1].uv)->u = 0xB88;
-        ((UV_001ACC80 *)&texture.vertex[1].uv)->v = 0xD08;
-        texture.vertex[0].xyz.x = (x - 0x5C) << 4;
-        texture.vertex[0].xyz.y = y << 4;
-        texture.vertex[1].xyz.x = (0x5C + x) << 4;
-        texture.vertex[1].xyz.y = (y + 0x10) << 4;
-        result = ExSortPrim_Pipe(result, (s32)&texture, 0, 0);
-        if (state->flags.hidden != 0) {
-            return result;
-        }
-    }
-    ((Tag_001ACC80 *)&rect.tag)->flags = 6;
-    ((Tag_001ACC80 *)&rect.tag)->count = 3;
-    ((Tag_001ACC80 *)&rect.tag)->registers = 0x441;
-    ((Tag_001ACC80 *)&rect.tag)->reserved = 0;
-    ExAssignAlpha(&rect, ExGetAlphaVal(2));
-    rect.color.r = 0x80;
-    rect.color.g = 0x80;
-    rect.color.b = 0x80;
-    rect.color.a = (state->alpha * 0x60) >> 7;
-    rect.color.q = 1.0f;
-    rect.xyz[0].x = 0x6C00;
-    rect.xyz[0].y = 0x7200;
-    rect.xyz[0].z = 0xFFFFF8;
-    rect.xyz[0].f = 0;
-    rect.xyz[1].x = 0x9400;
-    rect.xyz[1].y = 0x8E00;
-    rect.xyz[1].z = 0xFFFFF8;
-    rect.xyz[1].f = 0;
-    result = ExSortPrim_Pipe(result, (s32)&rect, 0, 0);
-    full = 0x80;
-    {
-        s32 y = 0x740;
-        u16 offset;
-        s32 uvY = 0;
-        u16 y0;
-        u16 y1;
-        s32 index = 0;
-        s32 x = 0x800;
-        texture.color.a = state->alpha;
-        offset = index * 0x70;
-        y0 = y + offset;
-        y1 = offset + 0x30;
-        left = (x - 0x80) << 4;
-        right = (x + 0x80) << 4;
-        do {
-            if (state->selected == index) {
-                texture.color.b = 0x80;
-                texture.color.g = 0x80;
-                texture.color.r = 0x80;
-            } else {
-                texture.color.b = 0x40;
-                texture.color.g = 0x40;
-                texture.color.r = 0x40;
-            }
-            ((UV_001ACC80 *)&texture.vertex[0].uv)->u = 8;
-            ((UV_001ACC80 *)&texture.vertex[0].uv)->v = (uvY << 4) + 8;
-            ((UV_001ACC80 *)&texture.vertex[1].uv)->u = 0x1008;
-            ((UV_001ACC80 *)&texture.vertex[1].uv)->v = ((index + 1) * 0x300) + 8;
-            texture.vertex[0].xyz.x = left;
-            texture.vertex[0].xyz.y = y0 << 4;
-            texture.vertex[1].xyz.x = right;
-            texture.vertex[1].xyz.y = (y + y1) << 4;
-            result = ExSortPrim_Pipe(result, (s32)&texture, 0, 0);
-            y0 += 0x70;
-            y1 += 0x70;
-            index++;
-            uvY += 0x30;
-        } while (index < 4);
-    }
-    texture.color.b = full;
-    texture.color.g = 0x80;
-    texture.color.r = 0x80;
-    {
-        s32 y = state->selected * 0x70 - 0xA8;
-        result = lSzGame_DrawTitle_Rose_Pipe(result, 0x22, -0x9B, y, 0x20, 0x20, 50.0f);
-        result = lSzGame_DrawTitle_Rose_Pipe(result, 0x23, 0x9B, y, 0x20, 0x20, 50.0f);
-    }
-    rowOffset = 0;
-    row = 0;
-    selectedY = state->selected * 0x70 + 0x738;
-    rowEdges = cuts.edge;
-    do {
-        s32 columnOffset;
-        s32 uvY;
-        u16 y;
-        s32 column;
-        s32 uvHeight;
-        s32 columnWidth;
-        u16 bottom;
-        u8 *columnEdges;
-        s32 cx = 0x778;
-        uvY = rowEdges[4];
-        uvHeight = rowEdges[5] - uvY;
-        rowHeight = (1 == row) ? 0x40 - cuts.edge[5] * 2 : uvHeight;
-        uvTop = ((uvY + 0xD0) << 4) + 8;
-        columnOffset = 0;
-        uvBottom = ((uvY + 0xD0 + uvHeight) << 4) + 8;
-        column = 0;
-        y = selectedY + rowOffset;
-        columnEdges = cuts.edge;
-        top = y << 4;
-        bottom = (rowHeight + y) << 4;
-        do {
-            s32 uvX = columnEdges[0];
-            s32 uvWidth = columnEdges[1] - uvX;
-            columnWidth = (1 == column) ? 0x110 - cuts.edge[1] * 2 : uvWidth;
-            ((UV_001ACC80 *)&texture.vertex[0].uv)->u = (uvX << 4) + 8;
-            ((UV_001ACC80 *)&texture.vertex[0].uv)->v = uvTop;
-            ((UV_001ACC80 *)&texture.vertex[1].uv)->u = ((uvX + uvWidth) << 4) + 8;
-            ((UV_001ACC80 *)&texture.vertex[1].uv)->v = uvBottom;
-            x = cx + columnOffset;
-            texture.vertex[0].xyz.x = x << 4;
-            texture.vertex[0].xyz.y = top;
-            texture.vertex[1].xyz.x = (columnWidth + x) << 4;
-            texture.vertex[1].xyz.y = bottom;
-            result = ExSortPrim_Pipe(result, (s32)&texture, 0, 0);
-            column++;
-            columnOffset += columnWidth;
-            columnEdges++;
-        } while (column < 3);
-        rowOffset += rowHeight;
-        rowEdges++;
-        row++;
-    } while (row < 3);
-    {
-        s32 x = 0x752;
-        y = state->selected * 0x70 + 0x738;
-        ((UV_001ACC80 *)&texture.vertex[0].uv)->u = 0xDA8;
-        ((UV_001ACC80 *)&texture.vertex[0].uv)->v = 0xC08;
-        ((UV_001ACC80 *)&texture.vertex[1].uv)->u = 0x1008;
-        ((UV_001ACC80 *)&texture.vertex[1].uv)->v = 0x1008;
-        texture.vertex[0].xyz.x = x << 4;
-        texture.vertex[0].xyz.y = y << 4;
-        texture.vertex[1].xyz.x = (0x26 + x) << 4;
-        texture.vertex[1].xyz.y = (0x40 + y) << 4;
-        result = ExSortPrim_Pipe(result, (s32)&texture, 0, 0);
-    }
-    {
-        s32 x = 0x888;
-        s32 y = state->selected * 0x70 + 0x738;
-        ((UV_001ACC80 *)&texture.vertex[0].uv)->u = 0xD98;
-        ((UV_001ACC80 *)&texture.vertex[0].uv)->v = 0xC08;
-        ((UV_001ACC80 *)&texture.vertex[1].uv)->u = 0xFF8;
-        ((UV_001ACC80 *)&texture.vertex[1].uv)->v = 0x1008;
-        texture.vertex[0].xyz.x = (0x26 + x) << 4;
-        texture.vertex[0].xyz.y = y << 4;
-        texture.vertex[1].xyz.x = x << 4;
-        texture.vertex[1].xyz.y = (y + 0x40) << 4;
-        result = ExSortPrim_Pipe(result, (s32)&texture, 0, 0);
-    }
-    return result;
-}
-
-typedef struct {
-    u16 count;
-    u16 flags;
-    u32 padding;
-    u64 registers;
-} Tag_001AD670;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-} Color_001AD670;
-
-typedef struct {
-    u64 u : 14;
-    u64 pad0 : 2;
-    u64 v : 14;
-    u64 pad1 : 34;
-} UV_001AD670;
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 fog : 8;
-} Vertex_001AD670;
-
-typedef struct {
-    u64 tag[2];
-    Color_001AD670 color;
-    u64 uv0;
-    Vertex_001AD670 vertex0;
-    u64 uv1;
-    Vertex_001AD670 vertex1;
-    u64 test;
-    s64 texture0;
-    s64 texture1;
-    u64 clamp;
-} Packet_001AD670;
-
-typedef struct {
-    u8 pad00[0x40];
-    f32 eyeX;
-    f32 eyeY;
-    f32 eyeZ;
-    u8 pad4C[4];
-    f32 targetX;
-    f32 targetY;
-    f32 targetZ;
-    u8 pad5C[0x24];
-    s32 roll;
-    u8 pad84[0xC];
-} View_001AD670;
-
-/* Sets a sprite corner's texture coordinates. */
-static inline void set_uv_001AD670(UV_001AD670 *p, s32 u, s32 v) {
-    p->u = u;
-    p->v = v;
-}
-#pragma opt_propagation reset
-#pragma opt_strength_reduction reset
-
-/* Draws the title screen's rose model into a texture and puts it on screen. */
-s32 lSzGame_DrawTitle_Rose_Pipe(s32 packet, s32 id, s32 x, s32 y, s32 width, s32 height, f32 depth) {
-    extern u8 D_00317476;
-    extern s32 RhBase_AssignRenderFrame(s32, s32, s32);
-    View_001AD670 view;
-    Packet_001AD670 sprite __attribute__((aligned(8)));
-
-    ((Tag_001AD670 *)sprite.tag)->flags = 0x26;
-    ((Tag_001AD670 *)sprite.tag)->count = 5;
-    ((Tag_001AD670 *)sprite.tag)->registers = 0x42421;
-    ((Tag_001AD670 *)sprite.tag)->padding = 0;
-    ((Tag_001AD670 *)sprite.tag)->flags |= 0x800;
-    ExAssignAlpha(sprite.tag, 0x44 | ((s64)0x80 << 32));
-    sprite.color.r = 0x80;
-    sprite.color.g = 0x80;
-    sprite.color.b = 0x80;
-    sprite.color.a = D_00317476;
-    sprite.color.q = 1.0f;
-    sprite.vertex0.z = 0xFFFFF8;
-    sprite.vertex0.fog = 0;
-    sprite.vertex1.z = 0xFFFFF8;
-    sprite.vertex1.fog = 0;
-    RhView_GetCurView(&view);
-    if (RhView_PushStack() != 0) {
-        RhBase_AssignRenderFrame(0, 2, 0x32);
-        packet = (s32)RhBase_EnableRenderFrame((void *)packet);
-        packet = (s32)RhBase_ClearRenderFrame((u8 *)packet, 0);
-        view.eyeX = 0.0f;
-        view.eyeY = 0.0f;
-        view.eyeZ = -depth;
-        view.targetX = 0.0f;
-        view.targetY = 0.0f;
-        view.targetZ = 1.0f;
-        view.roll = 0;
-        RhView_SetClipZ(1.0f, 512.0f);
-        RhView_Modify(&view);
-        packet = SzModel_DrawWithOutCalc_Pipe(RhView_SendViewParameters(packet), id, 0, 0, 0, 0, 0);
-        RhBase_GetTextureInfoForRender(&sprite.texture0, &sprite.texture1);
-        packet = RhText_SetTextureFlush((s32)RhBase_DisableRenderFrame((void *)packet));
-        set_uv_001AD670((UV_001AD670 *)&sprite.uv0, 0, 0);
-        set_uv_001AD670((UV_001AD670 *)&sprite.uv1, 0x280 << 4, 0x1C0 << 4);
-        sprite.vertex0.x = (((x + 0x800) - (width >> 1)) << 4) - 8;
-        sprite.vertex0.y = (((y + 0x800) - (height >> 1)) << 4) - 8;
-        sprite.vertex1.x = (((x + 0x800) + (width >> 1)) << 4) - 8;
-        sprite.vertex1.y = (((y + 0x800) + (height >> 1)) << 4) - 8;
-        RhView_PopStack();
-        RhView_GetCurView(&view);
-        RhView_Modify(&view);
-        packet = ExSortPrim_Pipe(RhView_SendViewParameters(packet), (s32)&sprite, 0, 0);
-        RhBase_FreeRenderFrame();
-    }
-    return packet;
-}
-#endif

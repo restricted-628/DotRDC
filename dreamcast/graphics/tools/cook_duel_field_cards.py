@@ -23,8 +23,10 @@ def base_texture(indices, palette):
         for x in range(OUT_W):
             source_x = STEP * x + STEP // 2
             surface[twiddled(x, y % 64, 64) + (y // 64) * 4096] = palette[indices[source_y * WIDTH + source_x]]
-    # The runtime extends the final row after it applies all dynamic layers.
-    return struct.pack(f"<{len(surface)}H", *surface)
+    from field_edges import extend
+    image = bytearray(struct.pack(f"<{len(surface)}H", *surface))
+    extend(image)
+    return bytes(image)
 
 
 def cook(pack_dir):

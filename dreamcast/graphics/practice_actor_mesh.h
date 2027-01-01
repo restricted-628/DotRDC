@@ -18,6 +18,8 @@ const dotr_practice_model_draw_t *dotr_practice_actor_mesh_draw(const dotr_pract
 const dotr_practice_model_draw_t *dotr_practice_actor_mesh_animated_draw(const dotr_practice_actor_mesh_t *mesh);
 const dotr_practice_model_draw_t *dotr_practice_actor_mesh_phase(const dotr_practice_actor_mesh_t *mesh,
                                                                unsigned phase);
+/* Only pair with this mesh's board_lod, never the full strips. */
+const dotr_practice_actor_binding_t *dotr_practice_actor_board_skin(const dotr_practice_actor_mesh_t *mesh);
 void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh);
 
 #endif

@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
@@ -216,4 +215,3 @@ int dotr_model_motion_blend(const dotr_model_motion_tracks_t *first, float time0
             scale[i] = scale[i] * weight0 + right_scale[i] * weight1;
     return flags;
 }
-#endif

@@ -2,11 +2,9 @@
 
 #include "common.h"
 #ifndef DOTR_DC_SHZ_GEOMETRY
-#ifdef DOTR_DREAMCAST
 f32 gRhMath_adwSinTable[1025] = {
 #include "dreamcast/quarter_sine.inc"
 };
-#endif
 
 /* The cosine of an angle in the game's units (0x10000 = 360 degrees), from the table. */
 f32 RhMath_CosI(s32 angle) {
@@ -132,7 +130,7 @@ f32 RhMath_Sin(f32 angle) {
     return sign;
 }
 
-#endif /* Native phase entry points live in vu0_vectors.c. */
+#endif /* Native phase entry points live in sh4_vectors.c. */
 
 /* Heap-sorts `count` records of `size` bytes at `base` with `compare`. */
 void RhMath_HeapSortStruct(u8 *base, s32 count, s32 size, s32 (*compare)(u8 *, u8 *)) {

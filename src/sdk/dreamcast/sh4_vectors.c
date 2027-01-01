@@ -1,5 +1,5 @@
-/* Native SH-4 implementation of full-vector operations. The EE routines
- * load every input quadword before storing, including on in-place calls. */
+/* SH-4 vector operations support in-place calls. Load all input lanes
+ * before storing any result, including for packed operands. */
 #include "dreamcast/geom_transform.h"
 #include "dreamcast/native_math.h"
 #include "dreamcast/matrix_math.h"
@@ -55,7 +55,7 @@ static inline __attribute__((always_inline)) void store_shz_vector(void *dst, sh
         __builtin_memcpy(dst, &value, sizeof(value));
 }
 
-_Static_assert(sizeof(shz_vec4_t) == 4 * sizeof(float), "VU0 XYZW storage");
+_Static_assert(sizeof(shz_vec4_t) == 4 * sizeof(float), "four packed float lanes");
 
 #ifdef DOTR_DC_SHZ_GEOMETRY
 /* Some model and effect records are byte-packed, and a three-float input

@@ -1,9 +1,6 @@
 #include "common.h"
-#ifdef DOTR_C034_NATIVE
 #include "dreamcast/weather_draw.h"
-#endif
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static void func_01E00080_c034(void *raw_g);
 #define c034_01E00080 func_01E00080_c034
@@ -13,7 +10,6 @@ static void func_01E00610_c034(void *raw_ctx, void *handler);
 #define c034_01E00610 func_01E00610_c034
 static void func_01E00740_c034(void *raw_g, void *raw_s, void *raw_p, s32 mode);
 #define c034_01E00740 func_01E00740_c034
-#endif
 
 /* shape c034:01E00080, 132 insns: scene step: grey scene colour (alpha 0), 0xDDA 20; on the first frame the colour is
    picked by the scene's colour kind (0..9: white, white, green, blue, yellow, magenta, cyan, pink, purple, orange; else
@@ -36,15 +32,9 @@ typedef struct {
     s16 hDDA;
 } Scene_c034_01E00080;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00080_c034(void *raw_g) {
     Scene_c034_01E00080 *g = raw_g;
-#else
-static void func_01E00080_c034(Scene_c034_01E00080 *g) {
-#endif
-    DOTR_PS2_IMPORT(extern void c034_01E00290();)
-    DOTR_PS2_IMPORT(extern void c034_01E00610(Scene_c034_01E00080 *, void *);)
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     g->col[0] = 0x80;
     g->col[1] = 0x80;
@@ -100,19 +90,11 @@ typedef struct {
     s16 phase;
 } Fx_c034_01E00290;
 
-#ifdef DOTR_DREAMCAST_MODULE
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E00290_c034(void *raw_raw_g, void *raw_raw_o) {
     void *raw_g = raw_raw_g;
     void *raw_o = raw_raw_o;
-#else
-static s32 func_01E00290_c034(void *raw_g, void *raw_o) {
-#endif
     Game_c034_01E00290 *g = raw_g;
     Fx_c034_01E00290 *o = raw_o;
-#else
-static s32 func_01E00290_c034(Game_c034_01E00290 *g, Fx_c034_01E00290 *o) {
-#endif
     if (g->step < 0x12) {
         if (o->col[3] < 0xB0) {
             o->col[3] += 0x20;
@@ -148,16 +130,8 @@ typedef struct {
 
 typedef struct Slot_c034_01E00350 {
     u8 pad0[8];
-#ifdef DOTR_DREAMCAST_MODULE
     void (*draw)(void *, void *, void *, s32);
-#else
-    void (*draw)(void *, struct Slot_c034_01E00350 *, void *, s32);
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
     s32 (*fn)(void *, void *);
-#else
-    void (*fn)(void *, struct Slot_c034_01E00350 *);
-#endif
     u8 pad10[0xC];
     s16 used;
     u8 pad1E[6];
@@ -183,7 +157,6 @@ typedef struct {
     f32 tbl[91];
 } Ctx_c034_01E00350;
 
-DOTR_PS2_IMPORT(extern void c034_01E00080(Ctx_c034_01E00350 *, s32);)
 
 static s32 func_01E00350_c034(s32 arg0, s32 code) {
     Ctx_c034_01E00350 *g = (Ctx_c034_01E00350 *)arg0;
@@ -198,22 +171,11 @@ static s32 func_01E00350_c034(s32 arg0, s32 code) {
     extern void func_0020BC00(void *, void *);
     V4_c034_01E00350 a;
     V4_c034_01E00350 b;
-#ifdef DOTR_C034_NATIVE
     void *pkt = NULL;
-#else
-    u8 pkt[0x90];
-#endif
     s32 i;
     s32 k;
-#ifdef DOTR_DREAMCAST_MODULE
     void (*d)(void *, void *, void *, s32);
-#else
-    void (*d)(void *, Slot_c034_01E00350 *, void *, s32);
-#endif
 
-#ifndef DOTR_C034_NATIVE
-    g->ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         b.x = b.y = b.z = 0.0f;
         func_00195108(g, 0xF50);
@@ -224,11 +186,7 @@ static s32 func_01E00350_c034(s32 arg0, s32 code) {
         g->timer = 43;
         return 0;
     }
-#ifdef DOTR_DREAMCAST_MODULE
     c034_01E00080(g);
-#else
-    c034_01E00080(g, 0);
-#endif
     if (g->stage > 8) {
         for (i = 0; i < 10; i++) {
             if (g->slot[i].used != 0) {
@@ -302,16 +260,12 @@ typedef struct {
     Slot_c034_01E00610 *last;
 } Ctx_c034_01E00610;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00610_c034(void *raw_ctx, void *handler) {
     Ctx_c034_01E00610 *ctx = raw_ctx;
     s32 arg = (s32)handler;
-#else
-static void func_01E00610_c034(Ctx_c034_01E00610 *ctx, s32 arg) {
-#endif
-    DOTR_PS2_IMPORT(extern void c034_01E00740();)
+
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     s16 i;
     Slot_c034_01E00610 *s;
 
@@ -381,7 +335,6 @@ typedef struct {
     u8 trig[1];
 } Ctx_c034_01E00740;
 
-#ifdef DOTR_C034_NATIVE
 static void func_01E00740_c034(void *ctx, void *slot, void *unused, s32 mode) {
     Ctx_c034_01E00740 *g = ctx;
     Slot_c034_01E00740 *s = slot;
@@ -407,96 +360,3 @@ static void func_01E00740_c034(void *ctx, void *slot, void *unused, s32 mode) {
     }
     g->cur[3] = 8*(s->col[3]/9);
 }
-#else
-#ifdef DOTR_DREAMCAST_MODULE
-#ifdef DOTR_DREAMCAST_MODULE
-static void func_01E00740_c034(void *raw_raw_g, void *raw_raw_s, void *raw_raw_p, s32 mode) {
-    void *raw_g = raw_raw_g;
-    void *raw_s = raw_raw_s;
-    void *raw_p = raw_raw_p;
-#else
-static void func_01E00740_c034(void *raw_g, void *raw_s, void *raw_p, s32 mode) {
-#endif
-    Ctx_c034_01E00740 *g = raw_g;
-    Slot_c034_01E00740 *s = raw_s;
-    Pkt_c034_01E00740 *p = raw_p;
-#else
-static void func_01E00740_c034(Ctx_c034_01E00740 *g, Slot_c034_01E00740 *s, Pkt_c034_01E00740 *p, s32 mode) {
-#endif
-    extern s32 func_00107710(u8 *dstRgba, u8 *srcRgba);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
-    extern s32 func_001F5380(void);
-    DOTR_PS2_IMPORT(extern void func_00108950(void *, s32 *, s32, void *);)
-    extern s32 func_00205630(void *, void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    Vec4f q[4];
-    s16 a;
-    s16 b;
-    s32 j;
-    s32 k;
-    s32 n;
-    s32 a20;
-    f32 y;
-
-    a = 0;
-    b = 0;
-    if (mode == 0) {
-        p->count = 0x14;
-        p->tag = 8;
-        p->regs = 0x41414141;
-        p->pad = 0;
-        func_002086D0(p, ((u64)0x80 << 32) | 0x48);
-        func_00107710((void *)&p->v[0], g->cur);
-        func_00107710((void *)&p->v[1], g->cur);
-        func_00107710((void *)&p->v[2], g->cur);
-        func_00107710((void *)&p->v[3], g->cur);
-        p->v[0].q = p->v[1].q = p->v[2].q = p->v[3].q = 1.0f;
-        p->v[0].f = 0;
-        p->v[1].f = 0;
-        p->v[2].f = 0;
-        p->v[3].f = 0;
-        return;
-    }
-    for (k = 0; k < 9; k++) {
-        for (j = 0; j < 18; j++) {
-            a20 = a + 20;
-            q[0].x = (35.0f - 0.3888889f * (b + 10)) * dotr_table_angle16(g->trig, a20, 1);
-            q[0].z = (35.0f - 0.3888889f * (b + 10)) * dotr_table_angle16(g->trig, a20, 0);
-            q[2].x = (35.0f - 0.3888889f * b) * dotr_table_angle16(g->trig, a20, 1);
-            q[2].z = (35.0f - 0.3888889f * b) * dotr_table_angle16(g->trig, a20, 0);
-            q[1].x = (35.0f - 0.3888889f * (b + 10)) * dotr_table_angle16(g->trig, a, 1);
-            q[1].z = (35.0f - 0.3888889f * (b + 10)) * dotr_table_angle16(g->trig, a, 0);
-            q[3].x = (35.0f - 0.3888889f * b) * dotr_table_angle16(g->trig, a, 1);
-            q[3].z = (35.0f - 0.3888889f * b) * dotr_table_angle16(g->trig, a, 0);
-            y = 16.0f * dotr_table_angle16(g->trig, b + 10, 0);
-            q[0].y = y;
-            q[1].y = y;
-            y = 16.0f * dotr_table_angle16(g->trig, b, 0);
-            q[3].y = y;
-            q[2].y = y;
-            if ((func_001F5380() >> 8) == 0) {
-                g->turn = 90;
-            } else {
-                g->turn = -90;
-            }
-            dotr_rotate_row(&q[0], &g->turn, 1, g->trig);
-            dotr_rotate_row(&q[1], &g->turn, 1, g->trig);
-            dotr_rotate_row(&q[2], &g->turn, 1, g->trig);
-            dotr_rotate_row(&q[3], &g->turn, 1, g->trig);
-            g->cur[3] = (k + 1) * (s->col[3] / 9);
-            func_00107710((void *)&p->v[0], g->cur);
-            func_00107710((void *)&p->v[1], g->cur);
-            g->cur[3] = k * (s->col[3] / 9);
-            func_00107710((void *)&p->v[2], g->cur);
-            func_00107710((void *)&p->v[3], g->cur);
-            if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
-                for (n = 0; n < s->count; n++) {
-                    func_002075F0(p, g->ot, (u32)g->depth);
-                }
-            }
-            a += 20;
-        }
-        b += 10;
-    }
-}
-#endif

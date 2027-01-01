@@ -4,16 +4,12 @@
 
 /* The two linker names denote the very same two save images. Individual
  * routines use private typed views; none owns a second array. */
-#ifdef DOTR_DREAMCAST
 extern u8 dotr_profile_bytes[2 * 0xffa0];
 #define saveProfiles dotr_save_view
 #define saveProfiles_2 dotr_save_view2
 #define PROFILE_VIEW(type, name, bound) \
     _Static_assert(sizeof(type) == 1 || sizeof(type) == 0xffa0, "save side stride"); \
     static type *const name = (type *)(void *)dotr_profile_bytes
-#else
-#define PROFILE_VIEW(type, name, bound) extern type name bound
-#endif
 
 typedef struct Slot_00214290 {
     u32 value : 31;
@@ -1301,9 +1297,6 @@ static inline Player_00216040 *data_00216040(s32 player, void *base) {
 
 /* A random number. */
 static inline s64 random_value_00216040(void) {
-#ifndef DOTR_DREAMCAST
-    extern s64 func_0019A5C8();
-#endif
     return (s32)func_0019A5C8() & ~0x40000000LL;
 }
 
@@ -1569,7 +1562,6 @@ s32 SzData_ExchSpecial(s32 player, s32 card) {
         entry = specialCards;
         i = 0;
         do {
-#ifdef DOTR_DREAMCAST
             /* All 16 special entries name distinct cards. Ordinary decks
              * need no old-number translation for an unselected variant. */
             if (!state->replacements[i]) {
@@ -1577,20 +1569,15 @@ s32 SzData_ExchSpecial(s32 player, s32 card) {
                 ++entry;
                 continue;
             }
-#endif
             resolved = SzDuel_Xax2New(entry->card & 0x3FFF);
             if (resolved == card) {
                 replacement = state->replacements[i];
                 if (replacement != 0) {
-#ifdef DOTR_DREAMCAST
                     /* A save byte selects one of at most two alternate rows.
                      * A corrupt counter must not index the next record. */
                     if (replacement > (entry->card >> 14) || replacement > 2)
                         return card;
                     card = replacement == 1 ? entry->field_2 : entry->field_4;
-#else
-                    card = (&specialCards[i].card)[replacement];
-#endif
                 }
                 break;
             }

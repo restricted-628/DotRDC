@@ -12,14 +12,14 @@ enum dotr_movie_id {
 
 static inline const char *dotr_movie_path(enum dotr_movie_id id) {
     switch(id) {
-    case DOTR_MOVIE_OPENING: return "/cd/MOVIE/OPMV_US.AVI";
-    case DOTR_MOVIE_ENDING_A: return "/cd/MOVIE/EDMV_A5.AVI";
-    case DOTR_MOVIE_ENDING_C: return "/cd/MOVIE/EDMV_C5.AVI";
+    case DOTR_MOVIE_OPENING: return "/cd/MOVIE/OPMV_US.SFD";
+    case DOTR_MOVIE_ENDING_A: return "/cd/MOVIE/EDMV_A5.SFD";
+    case DOTR_MOVIE_ENDING_C: return "/cd/MOVIE/EDMV_C5.SFD";
     default: return NULL;
     }
 }
 
 int dotr_movie_play_id(enum dotr_movie_id id, int audio, int allow_skip,
-                       bool use_indexed_decoder);
+                       bool transition);
 
 #endif

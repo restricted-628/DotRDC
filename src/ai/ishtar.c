@@ -277,8 +277,8 @@ typedef struct {
    else at the nearest enemy it can beat. */
 void TaLogic_Ishtar_CommandBtlUnit(void *pTask, s32 fGoalFirst) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic005_GetNearUnit();)
+
+
     extern s32 TaLogic_Ishtar_GetWarnHideLvl(s32);
     extern void TaLogic005_CommandRoutineUnit(void *);
     Entry_00122270 *entry = pTask;
@@ -717,8 +717,7 @@ s32 TaLogic005_GetSummonPiece(s32 nSide, u8 sKind, void *pInput, s32 nMode) {
 
     extern s32 TaLogic_Ishtar_GetSommonPiecePreference();
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
 
     if (pInput == NULL) {
         return -1;
@@ -868,7 +867,7 @@ typedef struct Result_00123500 {
 
 /* The nearest free defence point a unit (record `pVarInfo`) on (nX, nZ) can reach, into `pPick`. */
 void TaLogic005_GetNearDefensePoint(s32 pVarInfo, s32 nX, s32 nZ, void *pPick) {
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2();)
+
     Result_00123500 *result = pPick;
     Nibbles_00123500 buffer[12];
     s32 j;
@@ -1345,42 +1344,7 @@ s32 TaLogic005_GetSpecialCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic005_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct {
@@ -1596,7 +1560,7 @@ typedef struct {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_Ishtar_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     extern s32 TaLogic_Ishtar_IsOpenUnit();
     s32 position;
     u8 upperX;
@@ -1763,7 +1727,7 @@ static inline u32 target_00125500(void *arg0, u8 which) {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Ishtar_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 sourceTarget;
     s32 count;
     s32 sourceY;
@@ -1961,9 +1925,8 @@ static inline s32 scoreLimit_00125B70(s32 unit) {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_Ishtar_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_00125B70 coords[12];
     s32 initial;
     s32 cell;
@@ -2189,30 +2152,7 @@ s32 TaLogic_Ishtar_IsOpenUnit(s32 nSide, s32 nID, void *pInfo) {
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic005_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 min_y;
-    s32 min_x;
-
-    min_y = nZ < gZ ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    min_x = nX < gX ? nX : gX;
-    gX = Max(gX, nX);
-    if ((gX - min_x) + (gZ - min_y) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        if (CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID) != 1) {
-            return 0;
-        }
-        return 1;
-    }
-    return 0;
-#endif
 }
 
 typedef struct State_00126940 {
@@ -2286,7 +2226,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_00126AB0;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 5's controller (duelistControllers[5]): the buttons it presses this frame. With an empty input
    queue it plans its next task and turns it into buttons, then plays the queue back one button per frame; after

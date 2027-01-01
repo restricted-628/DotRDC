@@ -5,20 +5,11 @@
  * queue markers in the shared sound work area for movie/exit barriers.
  * Pending entries are numbers, never filenames or transfer addresses. */
 #include "dreamcast/sound_state.h"
-#ifdef DOTR_NATIVE_SOUND_STATE
 #define BANK_ACTIVE (dotr_sound_state(g_SDValue)->bank_active)
 #define BANK_SLOT (dotr_sound_state(g_SDValue)->bank_slot)
-#else
-#define BANK_ACTIVE g_SDValue[0x82c]
-#define BANK_SLOT g_SDValue[0x82d]
-#endif
 
 static inline struct dotr_group_queue *group_queue(void) {
-#ifdef DOTR_NATIVE_SOUND_STATE
     return &dotr_sound_state(g_SDValue)->banks;
-#else
-    return (struct dotr_group_queue *)((u8 *)g_SDValue + 0x20c4);
-#endif
 }
 
 static inline int sound_groups_pending(void) {

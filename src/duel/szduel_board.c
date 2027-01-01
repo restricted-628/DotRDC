@@ -1,12 +1,10 @@
 /* The duel screen, part 8 of 12: the board squares, card records, unit requests, duel and map set-up. */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include <errno.h>
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
 #include "dreamcast/practice_model_groups.h"
-#endif
 
 /* Clears a board square's record. */
 void SzDuel_InitMapInfo(void *cell) {
@@ -221,9 +219,6 @@ CardConstInfo *SzDuel_GetCardConstInfo(s32 card) {
 
 /* Card record `index` of group `group`. */
 void *SzDuel_GetCardInfo(s32 group, s32 index) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetModelType();
-#endif
     s32 type;
     s32 offset;
 
@@ -276,13 +271,8 @@ void SzDuel_DoUnitRequest(void) {
     } while (z < 7);
 }
 
-#ifdef DOTR_DREAMCAST
 #define func_001AAF60_b(a) ((int)SzGame_GetMode((a)))
 #define func_001F2800_b SzModel_SetAlpha
-#else
-extern int func_001AAF60_b(int a);
-extern int func_001F2800_b(int index, int value);
-#endif
 
 /* Runs one board square's pending request. */
 void lSzDuel_DoUnitRequest(void *cell_v, int unknown)
@@ -502,9 +492,6 @@ s32 SzDuel_TrimUnitDir1(s32 x, s32 z) {
 
 /* Turns the unit on square (x, z) towards square (targetX, targetZ). */
 s32 SzDuel_TrimUnitDir2(s32 sx, s32 sz, s32 targetX, s32 targetZ) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     Unit *self;
     Unit *target;
     s32 x;
@@ -574,7 +561,6 @@ static inline u8 *lookup_001DDD80(s32 index) {
     return gSzDuel_CardConstInfo + index * 0x14;
 }
 
-#ifdef DOTR_DREAMCAST
 static const dotr_practice_mode_t *practice_owner;
 static int practice_active;
 static int practice_closing;
@@ -675,23 +661,13 @@ static int practice_claim(void) {
     practice_active = 1;
     return dotr_szmodel_prepare_practice_groups(models);
 }
-#endif
 
 /* Loads what a duel needs: the effects module, both leaders' models and the map's models. */
 void SzDuel_SetupDuel(s32 arg0, s32 arg1, s32 arg2, void *arg3) {
-#ifndef DOTR_DREAMCAST
-    s32 leader;
-    s32 side;
-    s32 modelBase;
-    u8 *info;
-#endif
 
-#ifdef DOTR_DREAMCAST
     if (practice_active)
         dotr_native_unsupported("practice slots still owned");
-#endif
     SzEffect_LoadModule(0, 0x26C, 0, arg3);
-#ifdef DOTR_DREAMCAST
     /* The board map includes both players' five saved maps. It is not the
      * terrain ID that D38 resolves later for an individual battle. */
     if (arg2 == DOTR_SETUP_DUEL) {
@@ -707,31 +683,13 @@ void SzDuel_SetupDuel(s32 arg0, s32 arg1, s32 arg2, void *arg3) {
         if (status != -ENOENT || practice_active)
             dotr_native_unsupported("practice model request");
     }
-#endif
     SzModel_LoadMerge(6, 0, 0);
     SzModel_LoadMerge(0, 0, 0);
-#ifdef DOTR_DREAMCAST
     for (int side = 0; side < 2; ++side) {
         const int model = duel_leader_model(side);
         if (model >= 0)
             SzModel_Load(side + 5, -1, model, 1);
     }
-#else
-    side = 0;
-    modelBase = 0;
-    do {
-        leader = SzData_GetLeader(side, SzData_GetCurrentDeck(side));
-        if (leader == 0x29F) {
-            leader = 0x3E7;
-        }
-        info = lookup_001DDD80(leader);
-        if (info != NULL) {
-            SzModel_Load(side + 5, -1, (*info & 0x1F) + modelBase, 1);
-        }
-        side += 1;
-        modelBase += 0x64;
-    } while (side < 2);
-#endif
 }
 
 extern u8 gSzDuel_MapData[][7][7];
@@ -746,9 +704,6 @@ void SzDuel_SetupMap(s32 map) {
     s32 y;
     s32 x;
     Maps_001DDE80 *maps;
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_SetField();
-#endif
 
     if (map >= 0 && map < 0x2E) {
         for (y = 0; y < 7; y++) {

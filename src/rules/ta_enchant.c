@@ -266,7 +266,6 @@ u8 TaEnc_GetEncID(s32 nCardNo) {
 
 /* The fusion result of cards `No1` and `No2`, or none. */
 u32 Fusion(s32 No1, s32 No2) {
-#ifdef DOTR_DREAMCAST
     extern const u16 dotr_fusion_start[], dotr_fusion_entry[];
     extern const u8 dotr_fusion_high[];
     if ((u32)No1 >= 1024 || (u32)No2 >= 1024) return 999;
@@ -284,30 +283,6 @@ u32 Fusion(s32 No1, s32 No2) {
         }
     }
     return 999;
-#else
-    s32 i;
-    u32 *entry;
-    u32 packed;
-    s32 temp;
-
-    if (No1 < No2) {
-        temp = No1;
-        No1 = No2;
-        No2 = temp;
-    }
-    entry = fusionTable;
-    i = 0;
-    do {
-        packed = *entry;
-        if ((No1 == (packed & 0x3FF)) &&
-            (No2 == ((packed & 0xFFC00) >> 10))) {
-            return (fusionTable[i] & 0x3FF00000) >> 20;
-        }
-        i++;
-        entry++;
-    } while (i < 0x67AC);
-    return 0x3E7U;
-#endif
 }
 
 /* The fusion result of unit (nSide, nID) with a wall card, or none. */

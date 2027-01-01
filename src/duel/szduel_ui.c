@@ -35,27 +35,10 @@ typedef struct Entry_001E3900 {
 } Entry_001E3900;
 
 /* The unit record SzDuel_SetCardBusyFlag writes, or NULL. */
-#ifndef DOTR_DREAMCAST
-static inline void *get_001E3900(void) {
-    extern void *SzDuel_GetCardInfo();
-    Entry_001E3900 *entry = SzDuel_GetCardInfo();
-    if (entry == NULL) {
-        return NULL;
-    }
-    if (entry->kind >= 0xB) {
-        return NULL;
-    }
-    return entry;
-}
-#endif
 
 /* Marks unit (side, unit)'s card busy or not. */
 s32 SzDuel_SetCardBusyFlag(s32 side, s32 unit, s32 on) {
-#ifdef DOTR_DREAMCAST
     Entry_001E3900 *entry = (void *)lSzDuel_GetUnit(side, unit);
-#else
-    Entry_001E3900 *entry = get_001E3900();
-#endif
     if (entry == NULL) {
         return 0;
     }
@@ -73,28 +56,10 @@ typedef struct Object_001E3990 {
 } Object_001E3990;
 
 /* The unit record SzDuel_SetCardColBusyFlag writes, or NULL. */
-#ifndef DOTR_DREAMCAST
-static inline void *check_001E3990(void) {
-    extern void *SzDuel_GetCardInfo();
-    Object_001E3990 *object = SzDuel_GetCardInfo();
-
-    if (object == NULL) {
-        return NULL;
-    }
-    if (object->type >= 11) {
-        return NULL;
-    }
-    return object;
-}
-#endif
 
 /* Marks unit (side, unit)'s card colour busy (fading) or not. */
 s32 SzDuel_SetCardColBusyFlag(s32 side, s32 unit, s32 on) {
-#ifdef DOTR_DREAMCAST
     Object_001E3990 *object = (void *)lSzDuel_GetUnit(side, unit);
-#else
-    Object_001E3990 *object = check_001E3990();
-#endif
 
     if (object == NULL) {
         return 0;
@@ -113,12 +78,7 @@ struct ObjectFields_001E3A20 {
 
 /* Marks unit (side, unit)'s model busy or not. */
 s32 SzDuel_SetModelBusyFlag(s32 side, s32 unit, s32 on) {
-#ifdef DOTR_DREAMCAST
     struct ObjectFields_001E3A20 *object = SzDuel_GetCardInfo(side, unit);
-#else
-    extern void *SzDuel_GetCardInfo();
-    struct ObjectFields_001E3A20 *object = SzDuel_GetCardInfo();
-#endif
 
     if (object == NULL) {
         object = NULL;
@@ -138,11 +98,7 @@ typedef struct Vec4_001E3AB0 {
 } Vec4_001E3AB0;
 
 /* Sets unit (side, unit)'s card position offset. */
-#ifdef DOTR_DREAMCAST
 s32 SzDuel_SetCardPos(s32 side, s32 unit, const void *pos) {
-#else
-s32 SzDuel_SetCardPos(s32 side, s32 unit, s32 pos) {
-#endif
     void *entry;
     Vec4_001E3AB0 *data;
 
@@ -172,31 +128,13 @@ typedef struct Object_001E3B50 {
 } Object_001E3B50;
 
 /* The unit record SzDuel_GetCardPos reads, or NULL. */
-#ifndef DOTR_DREAMCAST
-static inline void *get_001E3B50(void) {
-    extern void *SzDuel_GetCardInfo();
-    void *object = SzDuel_GetCardInfo();
-
-    if (object == NULL) {
-        return NULL;
-    }
-    if (((Object_001E3B50 *)object)->kind >= 11) {
-        return NULL;
-    }
-    return object;
-}
-#endif
 
 /* Unit (side, unit)'s card position offset into `out`. */
 s32 SzDuel_GetCardPos(s32 side, s32 unit, void *out) {
     Object_001E3B50 *object;
     Vec4_001E3B50 *position;
 
-#ifdef DOTR_DREAMCAST
     object = (void *)lSzDuel_GetUnit(side, unit);
-#else
-    object = get_001E3B50();
-#endif
     if (object == NULL) {
         return 0;
     }
@@ -244,31 +182,13 @@ typedef struct Vec4_001E3C90 {
 } Vec4_001E3C90;
 
 /* The unit record SzDuel_GetCardRot reads, or NULL. */
-#ifndef DOTR_DREAMCAST
-static inline void *lookup_001E3C90(void) {
-    extern void *SzDuel_GetCardInfo();
-    void *object = SzDuel_GetCardInfo();
-
-    if (object == NULL) {
-        return NULL;
-    }
-    if (((u8 *)object)[0x45] >= 0xB) {
-        return NULL;
-    }
-    return object;
-}
-#endif
 
 /* Unit (side, unit)'s card rotation into `out`. */
 s32 SzDuel_GetCardRot(s32 side, s32 unit, void *out) {
     void *temp_v0;
     void *var_v0;
 
-#ifdef DOTR_DREAMCAST
     var_v0 = (void *)lSzDuel_GetUnit(side, unit);
-#else
-    var_v0 = lookup_001E3C90();
-#endif
     if (var_v0 == NULL) {
         return 0;
     }
@@ -302,31 +222,13 @@ typedef struct Entry_001E3D30 {
 } Entry_001E3D30;
 
 /* The unit record SzDuel_SetCardScale writes, or NULL. */
-#ifndef DOTR_DREAMCAST
-static inline void *check_001E3D30(void) {
-    extern void *SzDuel_GetCardInfo();
-    Entry_001E3D30 *entry = SzDuel_GetCardInfo();
-
-    if (entry == NULL) {
-        return NULL;
-    }
-    if (entry->type >= 11) {
-        return NULL;
-    }
-    return entry;
-}
-#endif
 
 /* Sets unit (side, unit)'s card scale. */
 s32 SzDuel_SetCardScale(s32 side, s32 unit, s32 scale) {
     Entry_001E3D30 *entry;
     Object_001E3D30 *object;
 
-#ifdef DOTR_DREAMCAST
     entry = (void *)lSzDuel_GetUnit(side, unit);
-#else
-    entry = check_001E3D30();
-#endif
     if (entry == NULL) {
         return 0;
     }

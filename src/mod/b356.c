@@ -1,6 +1,5 @@
 #include "common.h"
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static s32 func_01E01030_b356(void *raw_ctx, void *raw_o);
 #define b356_01E01030 func_01E01030_b356
@@ -8,297 +7,8 @@ static s32 func_01E013A0_b356(void *raw_ctx, void *raw_o);
 #define b356_01E013A0 func_01E013A0_b356
 static s32 func_01E01E20_b356(void *raw_obj, void *handler, s32 arg2);
 #define b356_01E01E20 func_01E01E20_b356
-#endif
 
-#ifdef DOTR_BATTLE_NATIVE_JITTER
 #include "dreamcast/battle_jitter.h"
-#else
-/* shape b003:01E00080, 552 insns, 183 copies: the module's first function. Texture coordinates of a
-   sprite quad from a rectangle, in one of 8 corner orders (flips and quarter turns). Callers in the same
-   file rely on it leaving $a0 alone, so it must stay in their file. */
-
-typedef struct Rect_b003_01E00080 {
-    s16 x, y, w, h;
-} Rect_b003_01E00080;
-
-typedef struct Uv_b003_01E00080 {
-    u16 u : 14;
-    u16 pu : 2;
-    u16 v : 14;
-    u16 pv : 2;
-    u32 pad4;
-    u64 xyz;
-} Uv_b003_01E00080;
-
-typedef struct Pk_b003_01E00080 {
-    u8 pad0[0x18];
-    Uv_b003_01E00080 c[4];
-} Pk_b003_01E00080;
-
-
-/* static in its module (callers that include this file #define OVL_LOCAL static first) */
-
-static void func_01E00080_b356(Pk_b003_01E00080 *p, Rect_b003_01E00080 *r, s32 mode) {
-    if (mode == 0) {
-        p->c[0].u = (r->x) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[1].u = (r->x + r->w) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[2].u = (r->x) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-        p->c[3].u = (r->x + r->w) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-    } else if (mode == 1) {
-        p->c[3].u = (r->x) << 4;
-        p->c[3].v = (r->y) << 4;
-        p->c[2].u = (r->x + r->w) << 4;
-        p->c[2].v = (r->y) << 4;
-        p->c[1].u = (r->x) << 4;
-        p->c[1].v = (r->y + r->h) << 4;
-        p->c[0].u = (r->x + r->w) << 4;
-        p->c[0].v = (r->y + r->h) << 4;
-    } else if (mode == 2) {
-        p->c[1].u = (r->x) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[0].u = (r->x + r->w) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[3].u = (r->x) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-        p->c[2].u = (r->x + r->w) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-    } else if (mode == 3) {
-        p->c[2].u = (r->x) << 4;
-        p->c[2].v = (r->y) << 4;
-        p->c[3].u = (r->x + r->w) << 4;
-        p->c[3].v = (r->y) << 4;
-        p->c[0].u = (r->x) << 4;
-        p->c[0].v = (r->y + r->h) << 4;
-        p->c[1].u = (r->x + r->w) << 4;
-        p->c[1].v = (r->y + r->h) << 4;
-    } else if (mode == 4) {
-        p->c[1].u = (r->x) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[3].u = (r->x + r->w) << 4;
-        p->c[3].v = (r->y) << 4;
-        p->c[0].u = (r->x) << 4;
-        p->c[0].v = (r->y + r->h) << 4;
-        p->c[2].u = (r->x + r->w) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-    } else if (mode == 5) {
-        p->c[2].u = (r->x) << 4;
-        p->c[2].v = (r->y) << 4;
-        p->c[0].u = (r->x + r->w) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[3].u = (r->x) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-        p->c[1].u = (r->x + r->w) << 4;
-        p->c[1].v = (r->y + r->h) << 4;
-    } else if (mode == 6) {
-        p->c[3].u = (r->x) << 4;
-        p->c[3].v = (r->y) << 4;
-        p->c[1].u = (r->x + r->w) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[2].u = (r->x) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-        p->c[0].u = (r->x + r->w) << 4;
-        p->c[0].v = (r->y + r->h) << 4;
-    } else if (mode == 7) {
-        p->c[0].u = (r->x) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[2].u = (r->x + r->w) << 4;
-        p->c[2].v = (r->y) << 4;
-        p->c[1].u = (r->x) << 4;
-        p->c[1].v = (r->y + r->h) << 4;
-        p->c[3].u = (r->x + r->w) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-    }
-}
-
-/* OVL_WARM */
-/* z offset: in-place divide (fq = t; fq /= 20.0f;) puts the quotient in the dividend's register (chatA fix pass 16 Oct). */
-
-typedef struct {
-    f32 x, y, z, w;
-} Vec_b038_01E00920;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-} Col_b038_01E00920;
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 f : 8;
-} Xyz_b038_01E00920;
-
-typedef struct {
-    u64 st;
-    Xyz_b038_01E00920 p;
-} Vtx_b038_01E00920;
-
-typedef struct {
-    s16 tag;
-    u16 count;
-    s32 pad;
-    u64 regs;
-    Col_b038_01E00920 c;
-    Vtx_b038_01E00920 v[4];
-    u8 tail[0x30];
-} Pkt_b038_01E00920;
-
-typedef struct {
-    s32 rot[4];
-    s32 v[4];
-} Rot_b038_01E00920;
-
-typedef struct {
-    s8 x[100];
-    s8 y[80];
-    s8 z[1];
-} Tbl_b038_01E00920;
-
-typedef struct {
-    u8 pad00[8];
-    s16 base;
-    u8 pad0A[0x3E];
-    f32 size;
-    u8 pad4C[4];
-    s16 scale;
-    u8 pad52[8];
-    s16 spin;
-    s16 tilt;
-    u8 pad5E[2];
-    u8 col[1];
-} Anim_b038_01E00920;
-
-typedef struct {
-    u8 pad00[0x20];
-    f32 x, y, z;
-    u8 pad2C[0x54];
-    s32 target;
-    u8 pad84[4];
-    s32 texture;
-    u8 pad8C[8];
-    u8 b94[0x24];
-    s16 count;
-    u8 padBA[6];
-    s16 hC0;
-    u8 padC2[0x16];
-    u8 bD8[1];
-} Obj_b038_01E00920;
-
-extern void b356_01E00080(Pkt_b038_01E00920 *, void *, s32);
-
-static void func_01E00920_b356(DOTR_JITTER_PARAMS(Obj_b038_01E00920, Anim_b038_01E00920, Tbl_b038_01E00920)) {
-    DOTR_JITTER_VIEWS(Obj_b038_01E00920, Anim_b038_01E00920)
-    f32 fq;
-    extern u8 *func_00207500(void);
-    extern void func_00107740(void *, void *);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
-    extern f32 func_00205C40(void *);
-    extern void func_00108EF0(void *, void *, void *, void *);
-    extern s32 func_00108CE0(void *corners, f32 halfW, f32 halfH);
-    DOTR_PS2_IMPORT(extern void func_00109100(void *, void *, s32, void *);)
-    DOTR_PS2_IMPORT(extern void func_00108950(void *, void *, s32, void *);)
-    extern s32 func_00205630(void *, void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    Vec_b038_01E00920 quad[4];
-    Vec_b038_01E00920 d;
-    Vec_b038_01E00920 pos;
-    Vec_b038_01E00920 scale;
-    f32 depth __attribute__((aligned(16)));
-    f32 m[16];
-    Rot_b038_01E00920 r;
-    struct {
-        u64 pre;
-        Pkt_b038_01E00920 pk;
-    } buf;
-    Col_b038_01E00920 col;
-    s16 i;
-    Pkt_b038_01E00920 *p;
-    s16 blend;
-    s32 kind;
-    s32 h;
-    const s8 *t;
-
-    (s32)func_00207500();
-    p = &buf.pk;
-    p->count = 0x24;
-    p->tag = 9;
-    p->regs = ((u64)4 << 32) | 0x24242421;
-    p->pad = 0;
-    p->count |= 0x800;
-    blend = mode >> 4;
-    if (blend == 0) {
-        func_002086D0(p, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(p, ((u64)blend << 2) | ((u64)0x80 << 32) | 0x40);
-    }
-    func_00107740(&col, an->col);
-    p->c = col;
-    func_00208700(p, (void *)(o->texture), 1);
-    scale.x = 0.1f;
-    scale.y = 0.1f;
-    scale.z = 0.1f;
-    func_00205C40(&r);
-    r.rot[1] /= 180;
-    r.rot[1] = -r.rot[1];
-    r.rot[0] /= 180;
-    r.rot[0] = -r.rot[0];
-    r.rot[2] = an->tilt;
-    r.v[1] = an->spin;
-    pos.x = o->x;
-    pos.y = o->y;
-    pos.z = o->z;
-    func_00108EF0(m, &scale, 0, &pos);
-    DOTR_JITTER_UV(b356_01E00080, func_01E00080_b356, p, o->b94, o->hC0);
-    kind = mode & 0xF;
-    for (i = 0; i < o->count; i++) {
-        func_00108CE0(quad, an->size, an->size);
-        dotr_rotate_rows(quad, &r, 2, o->bD8);
-        dotr_rotate_rows(quad, &r, 1, o->bD8);
-        dotr_rotate_rows(quad, &r, 0, o->bD8);
-        t = DOTR_JITTER_AT(tbl, i);
-        h = i >> 1;
-        d.x = t[an->base] / 20.0f * (an->scale + h);
-        d.y = t[an->base + 100] / 20.0f * (an->scale + h);
-        d.z = 0.0f;
-        dotr_rotate_row(&d, r.v, 0, o->bD8);
-        quad[0].x += d.x;
-        quad[1].x += d.x;
-        quad[2].x += d.x;
-        quad[3].x += d.x;
-        quad[0].y += d.y;
-        quad[1].y += d.y;
-        quad[2].y += d.y;
-        quad[3].y += d.y;
-        fq = t[an->base + 180];
-        fq /= 20.0f;
-        d.z = fq * (an->scale + h);
-        quad[0].z += d.z;
-        quad[1].z += d.z;
-        quad[2].z += d.z;
-        quad[3].z += d.z;
-        if (kind == 0) {
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &depth) != 0) {
-                func_002075F0(p, o->target, (u32)depth);
-            }
-        } else if (kind == 1) {
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &depth) != 0) {
-                p->v[0].p.z = p->v[1].p.z = p->v[2].p.z = p->v[3].p.z = 0xFFFFFF;
-                func_002075F0(p, o->target, 0);
-            }
-        } else if (kind == 2) {
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &depth) != 0) {
-                func_002075F0(p, o->target, -1);
-            }
-        }
-    }
-}
-
-#endif
 
 /* shape b356:01E00E90, 103 insns: the module's spawn step (b448:01E01200 shape): ticks the timer; from frame 65 to 245 it
    spawns one b356:01E01030 effect at each of three joints, then one b356:01E013A0 effect at each joint with its index */
@@ -315,9 +25,8 @@ typedef struct {
 } Scene_b356_01E00E90;
 
 static void func_01E00E90_b356(Scene_b356_01E00E90 *s) {
-    DOTR_PS2_IMPORT(extern void b356_01E01030(void);)
-    DOTR_PS2_IMPORT(extern void b356_01E013A0(void);)
-    DOTR_PS2_IMPORT(extern s32 b356_01E01E20(Scene_b356_01E00E90 *, void *, s32);)
+
+
     extern s32 func_001F53A0(void);
     extern s32 func_001F5620(s32, s32, void *);
     s16 i;
@@ -382,14 +91,10 @@ typedef struct {
     u8 col[4];
 } Obj_b038_01E01090;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01030_b356(void *raw_ctx, void *raw_o) {
     Ctx_b038_01E01090 *ctx = raw_ctx;
     Obj_b038_01E01090 *o = raw_o;
-#else
-static s32 func_01E01030_b356(Ctx_b038_01E01090 *ctx, Obj_b038_01E01090 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     extern s32 func_001F5380(void);
     extern s32 func_001F53A0(void);
     extern s32 func_001F5F90(s32, void *);
@@ -494,14 +199,10 @@ typedef struct {
     u8 col[4];
 } Obj_b356_01E013A0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E013A0_b356(void *raw_ctx, void *raw_o) {
     Ctx_b356_01E013A0 *ctx = raw_ctx;
     Obj_b356_01E013A0 *o = raw_o;
-#else
-static s32 func_01E013A0_b356(Ctx_b356_01E013A0 *ctx, Obj_b356_01E013A0 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     extern s32 func_001F53A0(void);
     extern s32 func_001F5620(s32, s32, void *);
     f32 a[4];
@@ -642,21 +343,18 @@ static s32 func_01E01730_b356(s32 arg0, s32 id) {
     extern void func_00195108(void *, s32);
     extern void func_00107C10(f32 *table);
     extern u8 *func_00207500(void);
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001F9AD0(s32);
-#endif
     extern s32 func_001F9D30(s32);
     extern s32 func_001F53A0(void);
     extern s32 func_001F5380(void);
-    DOTR_PS2_IMPORT(extern s16 func_001F5560(s32, s32, s32);)
+
     extern s32 func_001F6160(s32 id, void *out);
     extern s32 func_00202BF0(s32, s32);
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
+
     extern void func_01E00E90_b356();
     extern void func_01E00920_b356();
-    DOTR_PS2_IMPORT(extern s32 func_01E01030_b356();)
-    DOTR_PS2_IMPORT(extern s32 func_01E013A0_b356();)
+
+
     Scene_b356_01E01730 *g = (Scene_b356_01E01730 *)arg0;
     s16 n;
     s32 rm[4];
@@ -666,10 +364,6 @@ static s32 func_01E01730_b356(s32 arg0, s32 id) {
     s16 k;
 
     n = 0;
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-    g->ot = (s32)func_00207500();
-    g->ot80 = (s32)func_00207500();
-#endif
     g->cam1 = (s32)func_001F9AD0(0);
     g->cam2 = func_001F9D30(0);
     if (id >= 0) {
@@ -685,15 +379,6 @@ static s32 func_01E01730_b356(s32 arg0, s32 id) {
         g->j[4] = dotr_effect_ref16(func_001F53A0(), 0x1F, 0);
         g->j[5] = dotr_effect_ref16(func_001F53A0(), 0x32, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-        for (i = 10; i < 16; i++) {
-            g->tex260[i] = func_00202BF0(4, i);
-        }
-        g->tex260[0] = func_00202BF0(4, 0);
-        for (i = 0; i < 2; i++) {
-            g->tex[i] = func_00202BF0(5, i);
-        }
-#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;
@@ -725,7 +410,6 @@ static s32 func_01E01730_b356(s32 arg0, s32 id) {
         if (g->fx[k].used != 0) {
             n++;
             if (g->fx[k].fn == (s32 (*)())func_01E01030_b356) {
-#ifdef DOTR_BATTLE_NATIVE_JITTER
                 g->px = g->fx[k].pos.x;
                 g->py = g->fx[k].pos.y;
                 g->pz = g->fx[k].pos.z;
@@ -733,46 +417,13 @@ static s32 func_01E01730_b356(s32 arg0, s32 id) {
                 g->py += 70.0f * dotr_table_angle16(g->crd, g->fx[k].h5C, 0);
                 dotr_spinning_node(&g->fx[k], g->crdD8, g->jit, g->px, g->py, g->pz,
                     g->fx[k].h56, 1, 0, 1, DOTR_JITTER_SMOKE);
-#else
-                dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
-                *(Vec4f *)g->u94.rm = *(Vec4f *)rm;
-                g->u94.rc.u = g->fx[k].h56 << 5;
-                g->u94.rc.v = 0;
-                g->u94.rc.w = 0x20;
-                g->u94.rc.h = 0x40;
-                g->hC0 = 0;
-                g->tex88 = g->tex[1];
-                g->hB8 = 1;
-                g->px = g->fx[k].pos.x;
-                g->py = g->fx[k].pos.y;
-                g->pz = g->fx[k].pos.z;
-                g->py -= 70.0f * dotr_table_angle16(g->crd, 0xE1, 0);
-                g->py += 70.0f * dotr_table_angle16(g->crd, g->fx[k].h5C, 0);
-                g->hBE = 0;
-                func_01E00920_b356(g, &g->fx[k], 0x20, g->jit);
-                g->hB8 = 0;
-#endif
             }
             if (g->fx[k].fn == (s32 (*)())func_01E013A0_b356) {
-#ifdef DOTR_BATTLE_NATIVE_JITTER
                 g->px = g->fx[k].pos.x;
                 g->py = g->fx[k].pos.y;
                 g->pz = g->fx[k].pos.z;
                 dotr_jitter_node(&g->fx[k], g->crdD8, g->jit, g->px, g->py, g->pz,
                     g->fx[k].h56, 1, 5, 0);
-#else
-                dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
-                *(Vec4f *)g->u94.rm = *(Vec4f *)rm2;
-                g->hC0 = 5;
-                g->tex88 = g->tex[0];
-                g->hB8 = 1;
-                g->px = g->fx[k].pos.x;
-                g->py = g->fx[k].pos.y;
-                g->pz = g->fx[k].pos.z;
-                g->hBE = 0;
-                func_01E00920_b356(g, &g->fx[k], 0x10, g->jit);
-                g->hB8 = 0;
-#endif
             }
         }
     }
@@ -827,15 +478,11 @@ typedef struct Obj_b038_01E01E10 {
     s16 fB2B0;
 } Obj_b038_01E01E10;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01E20_b356(void *raw_obj, void *handler, s32 arg2) {
     Obj_b038_01E01E10 *obj = raw_obj;
     s32 arg1 = (s32)handler;
-#else
-static s32 func_01E01E20_b356(Obj_b038_01E01E10 *obj, s32 arg1, s32 arg2) {
-#endif
     extern s32 func_001076F0(void *rgb, s8 r, s8 g, s8 b);
-    DOTR_PS2_IMPORT(extern void func_00106AB0(s16 *out, f32 *vec, s32 second);)
+
     extern void func_00195108(void *, s32);
     Slot_b038_01E01E10 *s = NULL;
     s16 i;
@@ -853,9 +500,6 @@ static s32 func_01E01E20_b356(Obj_b038_01E01E10 *obj, s32 arg1, s32 arg2) {
         s->c60[3] = obj->rgba[3];
         func_001076F0(s->c64, obj->rgba[0], obj->rgba[1], obj->rgba[2]);
         s->c64[3] = obj->rgba[3];
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-        func_00106AB0(s, obj->pos, 0);
-#endif
         s->pos[0] = obj->pos[0];
         s->pos[1] = obj->pos[1];
         s->pos[2] = obj->pos[2];

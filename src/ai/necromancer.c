@@ -3,7 +3,7 @@
 #include "common.h"
 #include "ai_calls.h"
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
+
 #pragma conditional_move off
 
 /* This duelist's move: picks the next unit to act, gives it a task and turns that into input `pInput`; returns 1
@@ -312,8 +312,8 @@ typedef struct {
    else at the nearest enemy it can beat. */
 void TaLogic006_CommandBtlUnit(void *pTask, s32 fGoalFirst) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic006_GetNearUnit();)
+
+
     Entry_001277C0 *entry = pTask;
     s32 side;
     s32 player;
@@ -406,7 +406,7 @@ typedef struct {
 void TaLogic006_CommandEfcMonster(void *pTask) {
     extern void TaLogic_InitIgnoreLst();
     extern s32 SzDuel_GetUnitCardNo();
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnit();)
+
     u8 scratch[0x70];
     Entry_00127B00 entries[0x17];
     s16 result_a;
@@ -744,42 +744,7 @@ s32 TaLogic006_GetSpecCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 nCa
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic006_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_00128720 {
@@ -919,44 +884,7 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic006_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 0);
-#else
-    Obj1_00128B50 *o1 = bCombo;
-    Obj2_00128B50 *o2 = pCardInfo;
-    s32 list[8];
-    s32 i;
-    u8 k;
-
-    for (i = 0; i < 5; i++) {
-        o1->slot[i] = 0xFF;
-    }
-    TaHand_GetNextHand(nSide, list);
-    if (o2 == NULL) {
-        return -1;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (i != o1->slot[0] && i != o1->slot[1]) {
-            if (o2->id == list[i] && TaHand_CanAffordSummonCost(nSide, list[i]) == 1) {
-                o1->slot[0] = i;
-            }
-        }
-    }
-    k = 1;
-    if ((TaHand_GetCardKind(list[o1->slot[0]]) >> 5) == 0) {
-        for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-            if (i != o1->slot[0] && i != o1->slot[1]) {
-                if (Ta_GetHandEnchant(list[o1->slot[0]], list[i]) >= 0 && (TaHand_GetCardKind(list[i]) >> 5) == 2) {
-                    if (list[i] != 0x31B && list[i] != 0x31C) {
-                        o1->slot[k] = i;
-                        k++;
-                    }
-                }
-            }
-        }
-    }
-    return 1;
-#endif
 }
 
 typedef struct Nibbles_00128D40 {
@@ -967,8 +895,8 @@ typedef struct Nibbles_00128D40 {
 /* The square side `nSide` summons a card of kind `sKind` to. */
 s32 TaLogic006_GetSummonPiece(s32 nSide, u8 sKind, void *pInput, s32 nMode) {
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
+
     s32 best;
     s32 bestCost;
     s32 candidate;
@@ -1133,7 +1061,7 @@ typedef struct {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_Necromancer_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     extern s32 TaLogic_Necromancer_IsOpenUnit();
     s32 position;
     u8 upperX;
@@ -1272,7 +1200,7 @@ typedef struct Result_00129700 {
 /* The task of reviving a monster from the graveyard (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's
    first-choice task). */
 s32 TaLogic_Necromancer_GetMinimumTask_ReviveMission(UnitTask *pTask, s32 nSide, s32 pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     Coord_00129700 positions[12];
     s32 i;
     Coord_00129700 *p;
@@ -1438,7 +1366,7 @@ typedef struct {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Necromancer_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     Input_00129D00 *in = pTask;
     Output_00129D00 *out = pInput;
     s32 sourcePosition;
@@ -1596,9 +1524,8 @@ static inline u32 maxX_0012A2E0(void *unit, s32 side, u8 coord) {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_Necromancer_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_0012A2E0 coords[12];
     s32 initial;
     s32 cell;
@@ -1779,7 +1706,7 @@ s32 TaLogic_Necromancer_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void 
     u32 yPosition;
     Source_0012AAC0 *source = pTask;
     Action_0012AAC0 *action = pInput;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
 
     mode = fFirst & 0xFF;
     xPosition = target_0012AAC0(pTask, mode);
@@ -2047,34 +1974,7 @@ static inline s32 max_0012B730(s32 a, s32 b) {
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic006_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 min_y;
-    s32 min_x;
-    s32 result;
-    s32 status;
-
-    min_y = nZ < gZ ? nZ : gZ;
-    gZ = max_0012B730(gZ, nZ);
-    min_x = nX < gX ? nX : gX;
-    gX = max_0012B730(gX, nX);
-    if ((gX - min_x) + (gZ - min_y) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        status = CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID);
-        result = 1;
-        if (status != 1) {
-            return 0;
-        }
-        return result;
-    }
-    return 0;
-#endif
 }
 
 typedef struct {

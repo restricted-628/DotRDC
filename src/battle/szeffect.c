@@ -9,7 +9,6 @@ typedef struct Table_001F3700 {
 } Table_001F3700;
 
 extern Table_001F3700 effectKindTable[3]; /* original: gSzEffect_aEffFuncTbl */
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_entry.h"
 #ifdef DOTR_SECTL_AFS
 #include "dreamcast/file_disc.h"
@@ -87,37 +86,9 @@ static DotrEffectEntry select_play(s32 group,s32 card,const void *image,int mode
 #define SLOTS_AS(T) ((T *)(void *)dotrEffectState.slots)
 #define STATE_AS(T) (*(T *)(void *)&dotrEffectState)
 #define DISPATCH_AS(T) ((T *)(void *)effectKindTable)
-#else
-extern s8 effectState; /* original: gSzEffect_el */
-#define EE_STATE_DECL(declaration) declaration
-#define MODULES_AS(T) effectState_2
-#define EFFECT_FILE_WORD(p) (p)
-#define SLOTS_AS(T) D_0031BC50
-#define STATE_AS(T) effectState_2
-#define DISPATCH_AS(T) effectKindTable_2
-#endif
 
 /* Clears the effect slots and sets the default black-out, fog and light values for duels, battles and monsters. */
 void SzEffect_Init(void) {
-#ifndef DOTR_DREAMCAST
-    s32 i;
-    s32 *values;
-    s32 *count;
-    Table_001F3700 *table;
-
-    table = effectKindTable;
-    i = 0;
-    do {
-        values = table->values;
-        count = &table->count;
-        table->count = 0;
-        while (*values++ != 0) {
-            (*count)++;
-        }
-        i++;
-        table++;
-    } while (i < 3);
-#endif
     RhMem_FillMemory((s8 *)&effectState, 0, 0x354);
     SzEffect_Clear();
     SzEffect_SetBlackOutForMonster(0x80);
@@ -167,9 +138,7 @@ void SzEffect_Clear(void) {
 #endif
     }
     for (i = 0; (s64)i < 32; i++, entry++) {
-#ifdef DOTR_DREAMCAST
         if (reads[i].request) reads[i].discarded=1;
-#endif
         entry->state = 0;
         if (entry->handle != 0) {
             SzMem_Free(entry->handle);
@@ -180,7 +149,7 @@ void SzEffect_Clear(void) {
     state->pending = 0;
     state->group = -1;
     state->entry = -1;
-#if defined(DOTR_DREAMCAST) && !defined(DOTR_DCO_STOCK_PILOT)
+#if !defined(DOTR_DCO_STOCK_PILOT)
     loaded_play=NULL;
 #endif
 }
@@ -252,9 +221,6 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
     extern char D_002CFBB0[];
     extern char D_002CFBC6[];
     extern void lSzEffect_LoadOverlayCB();
-#ifndef DOTR_DREAMCAST
-    extern s32 func_0019B648();
-#endif
     extern s32 SzFile_ReadRequestParam();
     Entry_001F3910 *entries = MODULES_AS(Entry_001F3910);
     s32 count;
@@ -292,9 +258,7 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
 
     entry = entries;
     for (index = 0; index < 32L; index++, entry++) {
-#ifdef DOTR_DREAMCAST
         if (reads[index].request) continue;
-#endif
         if (entry->state == 0) {
             break;
         }
@@ -343,11 +307,7 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
 #endif
 #endif
 #else
-#ifdef DOTR_DREAMCAST
         destination = (s32)module_blocks[index];
-#else
-        destination = (s64)(s32)(0x01EE0000 + (s64)index * 0x8000);
-#endif
         letter = '?';
         if (entry->resource != 0) {
             SzMem_Free(entry->resource);
@@ -374,15 +334,10 @@ s32 SzEffect_LoadModule(s32 kind, s32 card, s32 mode, void *unused) {
                 }
                 offset = file << 15;
             }
-#ifdef DOTR_DREAMCAST
             reads[index].discarded=0;
             reads[index].request=(void *)SzFile_ReadRequestParam(0x800,0,(s32)path,(s32)destination,0x8000,
                                               offset,0x8000,(s32)lSzEffect_LoadOverlayCB,index);
             if (!reads[index].request) {
-#else
-            if (SzFile_ReadRequestParam(0x800, 0, EFFECT_FILE_WORD(path), EFFECT_FILE_WORD(destination), 0x8000,
-                             offset, 0x8000, EFFECT_FILE_WORD(lSzEffect_LoadOverlayCB), index) == 0) {
-#endif
                 return 0;
             }
             entry->kind = kind;
@@ -423,11 +378,7 @@ typedef struct Entry_001F3CB0 {
 void lSzEffect_LoadOverlayCB(void *request, s32 ok) {
     extern s32 func_0019C100();
     extern s32 SzFile_ReadRequestParam();
-#ifdef DOTR_DREAMCAST
     extern char D_002CFBC6[];
-#else
-    extern u8 D_002CFBC6[];
-#endif
     extern u8 D_002CFBCB[];
     extern u8 D_002CFBCF[];
     EE_STATE_DECL(extern Entry_001F3CB0 effectState_2[];)
@@ -437,19 +388,13 @@ void lSzEffect_LoadOverlayCB(void *request, s32 ok) {
     s32 size;
 
     obj = request;
-#ifdef DOTR_DREAMCAST
     if ((u32)obj->f1C>=32 || reads[obj->f1C].request!=request) return;
     reads[obj->f1C].request=NULL;
     if (reads[obj->f1C].discarded) return; /* module_blocks is not heap memory */
-#endif
     entry = &MODULES_AS(Entry_001F3CB0)[obj->f1C];
     if (ok != 0) {
-#ifdef DOTR_DREAMCAST
         if ((void *)obj->f14 != module_blocks[obj->f1C] ||
             !dotr_effect_for_image(entry->sub,entry->big,(void *)obj->f14,0)) {
-#else
-        if (func_0019C100(obj->f14, D_002CFBCB, 3) != 0) {
-#endif
             if (obj->hi != 0) {
                 SzMem_Free(obj->f14);
             }
@@ -465,22 +410,16 @@ void lSzEffect_LoadOverlayCB(void *request, s32 ok) {
     }
     entry->h2 = (s16)obj->value;
     if (entry->sub == 0) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+#if defined(DOTR_SECTL_AFS)
         reads[obj->f1C].request = queue_sectl(entry->big, obj->f1C);
         if (!reads[obj->f1C].request)
             entry->state = 0;
 #else
         size = entry->big << 11;
-#ifdef DOTR_DREAMCAST
         func_0019B648((char *)sp50, (const char *)D_002CFBCF, SzFile_GetEnv((s32)D_002CFBC6));
-#else
-        func_0019B648(sp50, D_002CFBCF, (s32)SzFile_GetEnv((s32)D_002CFBC6));
-#endif
         request = (void *)SzFile_ReadRequestParam(0xC00, 0, EFFECT_FILE_WORD(sp50), 0, 0x800, size, 0x800, EFFECT_FILE_WORD(lSzEffect_LoadSECtlCB),
                                      (s64)obj->f1C);
-#ifdef DOTR_DREAMCAST
         reads[obj->f1C].request=request;
-#endif
         if (request == NULL) {
             entry->state = 3;
         }
@@ -498,7 +437,7 @@ typedef struct Entry_001F3E40 {
 } Entry_001F3E40;
 
 typedef struct Input_001F3E40 {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+#if defined(DOTR_SECTL_AFS)
     u8 pad00[0x0C];
     u32 offset, length;
 #else
@@ -539,7 +478,6 @@ static void package_ready(void *request, s32 ok) {
 void lSzEffect_LoadSECtlCB(void *request, s32 ok) {
     EE_STATE_DECL(extern Entry_001F3E40 effectState_2[];)
     Input_001F3E40 *input = request;
-#ifdef DOTR_DREAMCAST
     if ((u32)input->index>=32 || reads[input->index].request!=request) return;
     reads[input->index].request=NULL;
     if (reads[input->index].discarded) {
@@ -548,10 +486,9 @@ void lSzEffect_LoadSECtlCB(void *request, s32 ok) {
         if (ok && input->value) SzMem_Free(input->value);
         return;
     }
-#endif
     Entry_001F3E40 *entry = &MODULES_AS(Entry_001F3E40)[input->index];
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_SECTL_AFS)
+#if defined(DOTR_SECTL_AFS)
     /* This is the original cue-record key, not a DCo@ member number.
        SzFile frees failed requests; only a successful read transfers a buffer. */
     const Entry_001F3910 *key = &MODULES_AS(Entry_001F3910)[input->index];
@@ -647,9 +584,6 @@ static inline Link_001F3F20 *find_001F3F20(s32 source, s32 target) {
 /* Plays the sound effects the running effects ask for at this frame. */
 void SzEffect_ReqSE(void) {
     EE_STATE_DECL(extern Entry_001F3F20 D_0031BC50[];)
-#ifndef DOTR_DREAMCAST
-    extern s32 SzGame_GetFrameSpeed();
-#endif
     Entry_001F3F20 *entry;
     s32 i;
     s32 j;
@@ -932,7 +866,7 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
          * These slots advance through the same pass, but emit no packets. */
         const unsigned draw_limit = family == DOTR_EFFECT_GRAVITY ? 22u :
                                     (family == 612 || family == 500 || family == 523) ? 24u :
-                                    family == 513 ? 2u : 1u;
+                                    (family == 513 || family == 604) ? 2u : 1u;
         if (++members > (family == 604 ? 24u : draw_limit))
             return -ENOTSUP;
         if (entry[i].kind == 1) {
@@ -968,12 +902,6 @@ void SzEffect_Draw(s32 group) {
     EE_STATE_DECL(extern Entry_001F40D0 D_0031BC50[];)
     EE_STATE_DECL(extern Table_001F40D0 effectKindTable_2[];)
     extern void iFlushCache(s32);
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetAnim(s32);
-    extern s32 SzModel_GetAnimParam(s32, s32);
-    extern s32 SzModel_GetAnimDir(s32);
-    extern void SzView_ReqCamera(s32, s32, s32, u16, s32, void *);
-#endif
     Entry_001F40D0 *entry;
     Link_001F40D0 *link;
     Link_001F40D0 *links;
@@ -1085,45 +1013,22 @@ void SzEffect_Draw(s32 group) {
             data = (void *)SzModel_GetOverlayM(SzDuel_GetUnitModelID(entry->motion >> 8, entry->motion & 0xFF));
             break;
         }
-#ifdef DOTR_DREAMCAST
         int from_model = data != NULL;
-#endif
         if (data == NULL) {
             link = find_001F40D0(entry->source, entry->target);
             if (link == NULL || link->status != 2) {
                 continue;
             }
-#ifdef DOTR_DREAMCAST
             data = module_blocks[link - links];
-#else
-            data = (void *)(0x1EE0000 + (long)(link - links) * 0x8000);
-#endif
         }
         state = &STATE_AS(State_001F40D0);
         target = entry->target;
         source = entry->source;
-#ifdef DOTR_DREAMCAST
         DotrEffectEntry play = select_play(source,target,data,from_model);
         if (!play) continue;
-#else
-        if (state->group != source || state->entry != target) {
-            RhMem_CopyMemory16((void *)OVERLAY_ADDR, data, 0x800);
-            iFlushCache(0);
-            mwOverlayInit(OVERLAY_ADDR, *(s32 *)(OVERLAY_ADDR + 0x1C) - OVERLAY_ADDR);
-            state->group = source;
-            state->entry = target;
-        }
-#endif
         SzEffect_SetTarget(entry->model);
         SzEffect_SetFrom(entry->motion);
-#ifdef DOTR_DREAMCAST
         entry->result = result = play(work_for_slot(source,i),flags);
-#else
-        if (entry->source != 1) {
-            addr = (void *)base;
-        }
-        entry->result = result = DISPATCH_AS(Table_001F40D0)[entry->source].plays[entry->target](addr, flags);
-#endif
 #endif
         entry->time++;
         if (entry->source == 1) {
@@ -1378,11 +1283,7 @@ s32 SzEffect_EntryCallback(s32 kind, s32 card, s32 mode, s32 from, s32 target, s
     }
     return -1;
 #else
-#ifdef DOTR_DREAMCAST
     if (!dotr_effect_valid_selector(kind,card)) {
-#else
-    if (card < 0 || card >= D_00292FF8[kind * 3]) {
-#endif
         return -1;
     }
     if (kind == 1 && SzEffect_IsUse2(1, -1) != 0) {
@@ -1396,52 +1297,25 @@ s32 SzEffect_EntryCallback(s32 kind, s32 card, s32 mode, s32 from, s32 target, s
         source = (void *)SzModel_GetOverlayM(SzDuel_GetUnitModelID(target >> 8, target & 0xFF));
         break;
     }
-#ifdef DOTR_DREAMCAST
     int from_model = source != NULL;
-#endif
     if (source == 0) {
-#ifdef DOTR_DREAMCAST
         s32 allocation = SzEffect_LoadModule(kind, card, 1, NULL);
-#else
-        s32 allocation = SzEffect_LoadModule(kind, card, 1);
-#endif
         if (allocation == 0) {
             return -1;
         }
-#ifdef DOTR_DREAMCAST
         source = module_blocks[((u8 *)allocation-buffer)/8];
-#else
-        source = (void *)(((s64)(((u8 *)allocation - buffer) >> 3) << 15) + 0x01EE0000);
-#endif
     }
     index = 0;
     do {
         destination = (void *)CAMPAIGN_WORK_ADDR;
         if (slot->state == 0) {
             Cache_001F4900 *cache = &STATE_AS(Cache_001F4900);
-#ifdef DOTR_DREAMCAST
             DotrEffectEntry play = select_play(kind,card,source,from_model);
             if (!play) return -1;
-#else
-            if (effectRelated1 != kind || cache->entry != card) {
-                RhMem_CopyMemory16((void *)OVERLAY_ADDR, (void *)source, 0x800);
-                iFlushCache(0);
-                mwOverlayInit(OVERLAY_ADDR, *(s32 *)(OVERLAY_ADDR + 0x1C) + 0xFE200000);
-                cache->group = kind;
-                cache->entry = card;
-            }
-#endif
             SzEffect_SetTarget(from);
             SzEffect_SetFrom(target);
             RhGeom_PushMatrix(0);
-#ifdef DOTR_DREAMCAST
             result = play(work_for_slot(kind,index),mode);
-#else
-            if (kind != 1) {
-                destination = (void *)(((s64)index << 15) + 0x01E10000);
-            }
-            result = DISPATCH_AS(Dispatch_001F4900)[kind].handlers[card](destination, mode);
-#endif
             RhGeom_PopMatrix();
             slot->state = 1;
             slot->group = kind;
@@ -1818,11 +1692,7 @@ void SzEffect_SetTarget(s32 unit) {
 }
 
 /* The target unit of effect slot `slot`. */
-#ifdef DOTR_DREAMCAST
 s32 SzEffect_GetTarget(void) {
-#else
-s32 SzEffect_GetTarget(u8 slot) {
-#endif
     return effectTarget;
 }
 
@@ -1832,11 +1702,7 @@ void SzEffect_SetFrom(s32 unit) {
 }
 
 /* The starting unit of effect slot `slot`. */
-#ifdef DOTR_DREAMCAST
 s32 SzEffect_GetFrom(void) {
-#else
-s32 SzEffect_GetFrom(u8 slot) {
-#endif
     return effectSource;
 }
 
@@ -1923,11 +1789,7 @@ s32 SzEffect_SetRefID2(s32 unit, s32 ref, s32 id) {
 }
 
 /* Initialize the output vector before looking up the effect unit and reference. */
-#ifdef DOTR_DREAMCAST
 s32 SzEffect_GetRef2(s32 unit, s32 ref, void *out) {
-#else
-s32 SzEffect_GetRef2(s32 unit, s32 ref, s32 out) {
-#endif
     extern s32 SzDuel_GetUnitModelID(s32, s32);
     s32 hi = unit >> 8;
     s32 lo = unit & 0xFF;
@@ -1981,9 +1843,6 @@ void SzEffect_SetMaxOT(s32 level) {
 /* Sets the deepest draw-order level of unit `unit`'s model. */
 s32 SzEffect_SetMaxOT2(s32 unit, s32 level) {
     s32 SzDuel_GetUnitModelID(s32, s32);
-#ifndef DOTR_DREAMCAST
-    s32 SzModel_SetMaxOT(s32, s32);
-#endif
     s32 row;
     s32 column;
 
@@ -2000,17 +1859,11 @@ s32 SzEffect_SetMaxOT2(s32 unit, s32 level) {
 }
 
 /* An effect target's bounding radius. */
-#ifdef DOTR_DREAMCAST
 /* Retail tail-jumps to the model-radius query, passing its float back to
  * the overlay. A void wrapper drops that result on the native ABI. */
 f32 SzEffect_GetRadius(void) {
     return SzEffect_GetRadius2(effectTarget);
 }
-#else
-void SzEffect_GetRadius(void) {
-    SzEffect_GetRadius2(effectTarget);
-}
-#endif
 
 /* The bounding radius of unit `unit`'s model. */
 f32 SzEffect_GetRadius2(s32 unit) {
@@ -2033,9 +1886,6 @@ f32 SzEffect_GetRadius2(s32 unit) {
 /* The camera distance used to show unit `unit`'s monster. */
 s32 SzEffect_GetCamDist2(s32 unit) {
     extern s32 SzDuel_GetUnitModelID(s32, s32);
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetModelNo(s32);
-#endif
     s32 hi;
     s32 lo;
 
@@ -2127,11 +1977,7 @@ s32 SzEffect_GetCardRequest2(s32 unit) {
 }
 
 /* Sets unit `unit`'s card position offset. */
-#ifdef DOTR_DREAMCAST
 s32 SzEffect_SetCardPos2(s32 unit, const void *pos) {
-#else
-s32 SzEffect_SetCardPos2(s32 unit, s32 pos) {
-#endif
     s32 slot;
     s32 side;
 
@@ -2471,9 +2317,6 @@ s32 SzEffect_SetModelFilterX(s32 id, s32 mode, s32 value) {
 
 /* The animation of unit `id`'s model ((side << 8) | unit). */
 s32 SzEffect_GetAnim2(s32 id) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetAnim(s32);
-#endif
     s32 side;
     s32 slot;
 
@@ -2707,9 +2550,6 @@ void SzEffect_SetIntensityForBattle(s32 value) {
 
 /* Sets the light intensity of model slot `index` for the current scene. */
 s32 SzEffect_SetIntensity(s32 index, s32 values) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetModelType(s32);
-#endif
     s32 i;
 
     i = 0;
@@ -2723,9 +2563,6 @@ s32 SzEffect_SetIntensity(s32 index, s32 values) {
 
 /* Sets the overall intensity of model slot `index`. */
 void SzEffect_SetIntensityOnly(s32 index, f32 fparg0) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetModelType(s32);
-#endif
     s32 i;
 
     i = 0;
@@ -2778,7 +2615,6 @@ s32 SzEffect_GetPlayMotion(s32 flag) {
     return SzDuel_GetPlayMotion(attackerSide, attackerUnit, defenderSide, defenderUnit, x, y, flag);
 }
 
-#if defined(DOTR_DREAMCAST)
 #include "dreamcast/model_shot.h"
 #include <errno.h>
 
@@ -2833,7 +2669,6 @@ static int record_model_shot(s32 slot, s32 filter, s32 word, s32 bits, s32 pre, 
     __builtin_memcpy((void *)bits, (const u8 *)&key + 8, 8);
     return 1;
 }
-#endif
 
 /* Renders unit `id`'s model into a texture. */
 s32 SzEffect_ModelShotTexture2(s32 id, s32 arg1, s32 arg2, s32 arg3) {
@@ -2860,12 +2695,7 @@ s32 SzEffect_ModelShotTextureWithFunc2(s32 id, s32 arg1, s32 arg2, s32 arg3, s32
     if (id < 0) {
         return 0;
     }
-#if defined(DOTR_DREAMCAST)
     return record_model_shot(id, arg1, arg2, arg3, arg4, arg5);
-#else
-    SzModel_ShotTextureWithFunc(id, arg1, arg2, arg3, arg4, arg5);
-    return 1;
-#endif
 }
 
 #include "effect_motion_blur.inc"
@@ -2899,10 +2729,6 @@ s32 SzEffect_SetModelPause2(s32 id, s64 on) {
 
 /* Pauses (`on`) or resumes every model of kind `type`. */
 s32 SzEffect_SetModelPauseForType(s32 type, s32 on) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzModel_GetModelType(s32);
-    extern s32 SzModel_SetPauseFlag(s32, s32);
-#endif
     s32 i;
 
     i = 0;
@@ -2954,7 +2780,6 @@ s32 SzView_Init(void) {
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 /* The retail loops advance modules by eight bytes and active slots by 24.
  * Check the packed views used to cross between loading, dispatch and queries. */
 #define CHECK_STRIDE(T, n) _Static_assert(sizeof(T) == (n), #T " stride")
@@ -2987,4 +2812,3 @@ _Static_assert(__builtin_offsetof(Entry_001F3790, handle) == 4 &&
                __builtin_offsetof(Entry_001F40D0, result) == 16 &&
                __builtin_offsetof(State_001F3790, group) == 0x340,
                "effect manager cross-view offsets");
-#endif

@@ -3,7 +3,7 @@
 #include "common.h"
 #include "ai_calls.h"
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
+
 #pragma conditional_move off
 
 /* This duelist's move: picks the next unit to act, gives it a task and turns that into input `pInput`; returns 1
@@ -287,8 +287,8 @@ typedef struct {
    else at the nearest enemy it can beat. */
 void TaLogic008_CommandBtlUnit(void *pTask, s32 fGoalFirst) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic008_GetNearUnit();)
+
+
     extern s32 SzDuel_GetUnitCardNo();
     Entry_00131B30 *entry = pTask;
     s32 side;
@@ -432,7 +432,7 @@ s32 TaLogic008_GetNextInvadePoint(s32 pVarInfo, s32 nX, s32 nZ) {
     s32 owner;
     s32 i;
     Nibbles_00131F80 *p;
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
+
     extern s32 TaUtil_GetUnitAP2();
 
     result = -1;
@@ -734,42 +734,7 @@ s32 TaLogic008_GetSpecCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 nCa
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic008_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_00132D00 {
@@ -909,44 +874,7 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic008_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 0);
-#else
-    Obj1_00133130 *o1 = bCombo;
-    Obj2_00133130 *o2 = pCardInfo;
-    s32 list[8];
-    s32 i;
-    u8 k;
-
-    for (i = 0; i < 5; i++) {
-        o1->slot[i] = 0xFF;
-    }
-    TaHand_GetNextHand(nSide, list);
-    if (o2 == NULL) {
-        return -1;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (i != o1->slot[0] && i != o1->slot[1]) {
-            if (o2->id == list[i] && TaHand_CanAffordSummonCost(nSide, list[i]) == 1) {
-                o1->slot[0] = i;
-            }
-        }
-    }
-    k = 1;
-    if ((TaHand_GetCardKind(list[o1->slot[0]]) >> 5) == 0) {
-        for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-            if (i != o1->slot[0] && i != o1->slot[1]) {
-                if (Ta_GetHandEnchant(list[o1->slot[0]], list[i]) >= 0 && (TaHand_GetCardKind(list[i]) >> 5) == 2) {
-                    if (list[i] != 0x31B && list[i] != 0x31C) {
-                        o1->slot[k] = i;
-                        k++;
-                    }
-                }
-            }
-        }
-    }
-    return 1;
-#endif
 }
 
 typedef struct Nibbles_00133320 {
@@ -968,8 +896,7 @@ s32 TaLogic008_GetSummonPiece(s32 nSide, u8 sKind, void *pInput, s32 nMode) {
     Nibbles_00133320 *p;
 
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
 
     if (pInput == NULL) {
         return -1;
@@ -1097,7 +1024,7 @@ typedef struct {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_LabyrinthRuler_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     extern s32 TaLogic_LabyrinthRuler_IsOpenUnit();
     s32 position;
     u8 upperX;
@@ -1250,7 +1177,7 @@ static inline u32 destination_00133BE0(void *input, s32 mode) {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_LabyrinthRuler_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     Position_00133BE0 positions[12];
     s32 start;
     s32 unitInfo;
@@ -1419,8 +1346,8 @@ typedef struct Result_001341C0 {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_LabyrinthRuler_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Position_001341C0 positions[12];
     s32 start;
     s32 count;

@@ -2,15 +2,10 @@
 
 #include "common.h"
 #include "ai_calls.h"
-#ifdef DOTR_DREAMCAST
 /* Neither mission reads the caller's fifth argument; Revive's output
  * is passed through an integer address in the recovered definition. */
 #define ai_dark_trap(t,s,out,first,lvl) ((void)(lvl), TaLogic_DarknessRuler_GetMinimumTask_TrapMission(t,s,out,first))
 #define ai_dark_revive(t,s,out,first,lvl) ((void)(lvl), TaLogic_DarknessRuler_GetMinimumTask_ReviveMission(t,s,AI_WORD(out),first))
-#else
-#define ai_dark_trap TaLogic_DarknessRuler_GetMinimumTask_TrapMission
-#define ai_dark_revive TaLogic_DarknessRuler_GetMinimumTask_ReviveMission
-#endif
 
 typedef struct {
     u8 pad0[0x1A1];
@@ -22,8 +17,8 @@ typedef struct {
 /* This duelist's move: picks the next unit to act, gives it a task and turns that into input `pInput`; returns 1
    when it set one. */
 s32 TaLogic_DarknessRuler_GetMinimumTask(void *pCtl, void *pInput, s32 wCursorPos) {
-    AI_PS2_DECL(extern s32 TaLogic_DarknessRuler_GetMinimumTask_ReviveMission(UnitTask *, s32, void *, u8, u8);)
-    AI_PS2_DECL(extern s32 TaLogic_DarknessRuler_GetMinimumTask_TrapMission(void *, s32, void *, u8, u8);)
+
+
     UnitTask *tasks = pCtl;
     Ai_0012BB70 *ai = pCtl;
     s32 side;
@@ -329,8 +324,8 @@ typedef struct Entry_0012C7F0 {
    else at the nearest enemy it can beat within 2 squares (5 with `bActive`); else it pushes in. */
 void TaLogic007_CommandBtlUnit(void *pTask, s32 fGoalFirst, s32 bActive) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic007_GetNearUnit();)
+
+
     Command_0012C7F0 *command = pTask;
 
     if (SzDuel_GetUnit(command->position >> 8, command->position & 0xFF) != 0) {
@@ -473,7 +468,7 @@ static inline void update_state_0012CBE0(void *arg0, u16 flags, s32 position) {
 void TaLogic007_CommandEfcMonster(void *pTask, s32 fGoalFirst) {
     extern s32 SzDuel_GetUnitCardNo();
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnit();)
+
     u8 buffer[0x70];
     Entry_0012CBE0 entries[23];
     s16 count;
@@ -656,7 +651,7 @@ typedef struct Work_0012D270 {
 s32 TaLogic_DarknessRuler_GetMinimumTask_Summon(s32 wUnit, s32 nSide, s32 pInput, s32 nMode) {
     extern s32 TaLogic_GetUnitNum();
     extern s32 TaLogic_GetNearCard2();
-    AI_PS2_DECL(extern s64 TaLogic_DarknessRuler_GetWarnHideLvl();)
+
     Work_0012D270 work;
     s32 packed;
     s32 x;
@@ -924,42 +919,7 @@ s32 TaLogic007_GetSpecCardPlay(s32 nSide, s32 *bCombo, void *pCardInfo, void *nC
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic007_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_0012DDE0 {
@@ -1141,8 +1101,8 @@ typedef struct Nibbles_0012E3F0 {
 /* The square side `nSide` summons a card of kind `sKind` to. */
 s32 TaLogic007_GetSummonPiece(s32 nSide, s32 sKind, void *pInput, s32 nMode) {
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
+
     s32 best;
     s32 bestCost;
     s32 nearest;
@@ -1330,8 +1290,7 @@ s32 TaLogic_DarknessRuler_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, 
     s32 best;
     s32 i;
     Nibbles_0012E820 *p;
-    AI_PS2_DECL(extern s32 TaLogic_DarknessRuler_IsOpenUnit(s32, s32, void *, u8);)
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
 
     target = SzDuel_GetUnitLoc(pTask->ownerId >> 8, pTask->ownerId & 0xFF);
     p = nibbles;
@@ -1455,7 +1414,7 @@ typedef struct Result_0012ED70 {
 /* The task of reviving a monster from the graveyard (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's
    first-choice task). */
 s32 TaLogic_DarknessRuler_GetMinimumTask_ReviveMission(UnitTask *pTask, s32 nSide, s32 pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     Coord_0012ED70 positions[12];
     s32 i;
     Coord_0012ED70 *p;
@@ -1630,7 +1589,7 @@ static inline u32 target_0012F350(void *arg0, u8 which) {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_DarknessRuler_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, s32 nMode) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 sourceTarget;
     s32 count;
     s32 sourceY;
@@ -1802,9 +1761,8 @@ static inline u32 destination_0012F930(void *unit, s32 side) {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_DarknessRuler_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind, u8 nMode) {
-    AI_PS2_DECL(extern s32 TaLogic_DarknessRuler_IsOpenUnit(s32, s32, void *, u8);)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
-    AI_PS2_DECL(extern void TaLogic_GetRoot(s32, s32, void *, s32, s32, s32, s32, s32, u8);)
+
+
     s32 count;
     s32 position;
     Point_0012F930 points[12];
@@ -2031,7 +1989,7 @@ s32 TaLogic_DarknessRuler_GetMinimumTask_TrapMission(void *pTask, s32 nSide, voi
     u32 yPosition;
     Source_00130120 *source = pTask;
     Action_00130120 *action = pInput;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
 
     mode = fFirst & 0xFF;
     xPosition = target_00130120(pTask, mode);
@@ -2117,7 +2075,7 @@ s32 TaLogic_DarknessRuler_GetMinimumTask_TrapMission(void *pTask, s32 nSide, voi
 
 /* The graveyard card side `nSide` can revive now ((side << 16) | index), or -1. */
 s32 TaLogic007_IsRevivePlay(s32 nSide) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount();)
+
     s32 i;
     s32 entry;
     CardConstInfo *state;
@@ -2244,30 +2202,7 @@ s32 TaLogic_DarknessRuler_IsOpenUnit(s32 nSide, s32 nID, void *pInfo, s32 nMode)
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic007_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ,
                   s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 min_y;
-    s32 min_x;
-
-    min_y = nZ < gZ ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    min_x = nX < gX ? nX : gX;
-    gX = Max(gX, nX);
-    if ((gX - min_x) + (gZ - min_y) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        if (CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID) != 1) {
-            return 0;
-        }
-        return 1;
-    }
-    return 0;
-#endif
 }
 
 /* Whether this duelist plays in its attacking mode this turn. */
@@ -2341,7 +2276,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_00130E90;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 7's controller (duelistControllers[7]): the buttons it presses this frame. With an empty input
    queue it plans its next task and turns it into buttons, then plays the queue back one button per frame; after

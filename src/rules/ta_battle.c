@@ -686,17 +686,10 @@ s32 Do_ChkEncMatch(u32 nSide, s32 nID, s32 nEncCardNo) {
     return ((equipMatchTable + (offset >> 3))[row] >> (offset % 8)) & 1;
 }
 
-#ifdef DOTR_DREAMCAST
 #define func_001E1030_b SzDuel_GetUnitCardNo
 #define func_001E0B70_b SzDuel_GetUnitEffect
 #define func_002503B0_b Ta_SetUnitCurseRest
 #define func_001E15E0_b SzDuel_SetUnitSpellRest
-#else
-extern int func_001E1030_b(int a, int b);
-extern unsigned *func_001E0B70_b(int a, int b, int n);
-extern void func_002503B0_b(int a, int b, unsigned char n);
-extern int func_001E15E0_b(int a, int b, int value);
-#endif
 /* Applies one kind of equip result (power-ups, life points, status). */
 static inline int apply_kind_00248460(int a, int b, int c, int d, int total, int id)
 {

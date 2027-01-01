@@ -1,10 +1,8 @@
 /* The camera (SzView_*), part 1 of 2: create, act, fog and lights, requests, look vectors. */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/practice_light_state.h"
 #include "dreamcast/title_rose.h"
-#endif
 
 /* Creates view `view` (only view 0 exists). */
 s32 SzView_Create(s32 view) {
@@ -23,7 +21,7 @@ s32 SzView_Create(s32 view) {
     return 1;
 }
 
-typedef __int128 DotrBlockWord128;
+typedef dotr_quadword DotrBlockWord128;
 struct DotrBlockQuad {
     unsigned char unknown_bytes[4];
 };
@@ -144,11 +142,7 @@ int lSzView_InitVars(int index)
     b->x = 2000.0f;
     b->y = 4000.0f;
     for (i = 0; i < 10; i++) {
-#ifdef DOTR_DREAMCAST
         SzView_SetFogColor(index, i, 0);
-#else
-        func_001F9170_b(index, i, 0);
-#endif
     }
     lSzView_CalcRel(index);
     lSzView_CalcLook(index);
@@ -203,7 +197,7 @@ typedef struct State_001F7790 {
 } State_001F7790;
 
 typedef struct Reset_001F7790 {
-    __int128 value;
+    dotr_quadword value;
 } Reset_001F7790;
 
 extern Reset_001F7790 D_00293050;
@@ -212,10 +206,6 @@ extern s32 nCurLight;
 
 /* Runs view `view` for a frame: its camera requests (moves, turns, shakes), then its matrices. */
 s32 SzView_Act(s32 view) {
-#ifndef DOTR_DREAMCAST
-    extern u32 SzPad_GetPressInfo();
-    extern s32 SzModel_GetModelType();
-#endif
     s32 activeMenu;
     s64 mode2;
 
@@ -540,7 +530,6 @@ typedef struct Render_001F8A30 {
 #pragma conditional_move reset
 
 /* Sends view `view`'s matrices and screen settings to the renderer. */
-#ifdef DOTR_DREAMCAST
 int dotr_game_title_rose_camera(dotr_title_rose_camera_t *out) {
     const Object_001F8A30 *object = (const Object_001F8A30 *)views[0];
     if (!object || !out) return 0;
@@ -560,9 +549,6 @@ int dotr_game_title_rose_unlit(void) {
 
 int dotr_apply_game_view(int view) {
     const s32 packet=0;
-#else
-s32 SzView_Set_Pipe(s32 packet, s32 view) {
-#endif
     Render_001F8A30 render;
     Object_001F8A30 *object;
 
@@ -583,11 +569,7 @@ s32 SzView_Set_Pipe(s32 packet, s32 view) {
     render.vector50 = object->vector10;
     render.flags80 = object->flags40;
     RhView_Set(&render);
-#ifdef DOTR_DREAMCAST
     return 1;
-#else
-    return RhView_SendViewParameters(packet);
-#endif
 }
 
 typedef struct {
@@ -604,7 +586,6 @@ typedef struct {
     u16 maskB;         /* 0x8AE */
 } Object_001F8B50;
 
-#ifdef DOTR_DREAMCAST
 int dotr_szview_capture_practice_light(dotr_practice_light_state_t *out, int set,
                                        float fog_gain, int model_fog) {
     const u8 *state = (const u8 *)views[0];
@@ -665,120 +646,7 @@ int dotr_szview_capture_practice_light(dotr_practice_light_state_t *out, int set
     *out = result;
     return 1;
 }
-#endif
 
-#ifndef DOTR_DREAMCAST
-/* Sends the fog of setting set `set` of view `view` for depth `depth`. */
-void *SzView_SetFog_Pipe(void *packet, s32 view, s32 set, f32 depth) {
-    Object_001F8B50 *obj;
-    Color_001F8B50 color;
-    f32 *posA;
-    f32 *posB;
-    u32 idxA;
-    u32 idxB;
-    s32 scale;
-
-    if ((view < 0) || (view > 0)) {
-        return packet;
-    }
-    obj = (Object_001F8B50 *) views[view];
-    if (obj == NULL) {
-        return packet;
-    }
-    if ((set < 0) || (set >= 10)) {
-        return packet;
-    }
-    posA = obj->posA[set];
-    posB = obj->posB[set];
-    idxB = set;
-    idxA = set;
-    if (set != 9) {
-        if (!(obj->maskA & (1 << idxA))) {
-            posA = obj->posA[9];
-            idxA = 9;
-        }
-        if (!(obj->maskB & (1 << set))) {
-            posB = obj->posB[9];
-            idxB = 9;
-        }
-        if (idxA == 9 && idxB == 9) {
-            set = 9;
-        }
-    }
-    if ((obj->maskA & (1 << idxA)) || (obj->maskB & (1 << idxB))) {
-        color = obj->color[set];
-        scale = (u32)(128.0f * depth) & 0xFF;
-        color.c[2] = (color.c[2] * scale) >> 7;
-        color.c[1] = (color.c[1] * scale) >> 7;
-        color.c[0] = (color.c[0] * scale) >> 7;
-        packet = RhBase_SetFogColor(packet, &color);
-        packet = RhVu1Mac_SetFogParameterEx(packet, posA[0], posA[1], posB[0], posB[1]);
-    }
-    return packet;
-}
-
-/* Sends the lights of setting set `set` (0..9; 9 is the default) of view `view`: its directional and point lights. */
-s32 SzView_SetLight_Pipe(s32 packet, s32 view, s32 set) {
-    u32 sp70[4];
-    u8 *straight;
-    u8 *point;
-    s32 straightSet;
-    s32 pointSet;
-    u8 *state;
-
-    if ((view < 0) || (view > 0)) {
-        return packet;
-    }
-    state = (u8 *)views[view];
-    if (state == NULL) {
-        return packet;
-    }
-    if ((set < 0) || (set >= 0xA)) {
-        return packet;
-    }
-    straight = state + (set * 0x90) + 0x60;
-    point = state + (set * 0x30) + 0x600;
-    pointSet = set;
-    straightSet = set;
-    if (set != 9) {
-        if (!(*(u16 *)(state + 0x8A8) & (1 << set))) {
-            straight = state + 0x570;
-            straightSet = 9;
-        }
-        if (!(*(u16 *)(state + 0x8AA) & (1 << set)) ||
-            (*(u16 *)(state + 0x8AE) & (1 << set))) {
-            point = state + 0x7B0;
-            pointSet = 9;
-        }
-    }
-    RhVu1Mac_SetStraightLightToVu1_Ex(0, NULL, NULL, -1);
-    if (*(u16 *)(state + 0x8A8) & (1 << straightSet)) {
-        *(s32 *)(straight + 0x2C) = 0;
-        RhGeom_MulMatrixVector(sp70, NULL, straight + 0x20);
-        RhVu1Mac_SetStraightLightToVu1_Ex(0, straight, sp70, 0);
-        *(s32 *)(straight + 0x5C) = 0;
-        RhGeom_MulMatrixVector(sp70, NULL, straight + 0x50);
-        RhVu1Mac_SetStraightLightToVu1_Ex(0, straight + 0x30, sp70, 1);
-        *(s32 *)(straight + 0x8C) = 0;
-        RhGeom_MulMatrixVector(sp70, NULL, straight + 0x80);
-        RhVu1Mac_SetStraightLightToVu1_Ex(0, straight + 0x60, sp70, 2);
-    }
-    packet = RhVu1Mac_SetStraightLightToVu1_Ex(packet, NULL, NULL, -1);
-    if (*(u16 *)(state + 0x8AA) & (1 << pointSet)) {
-        RhGeom_MulMatrixVector(sp70, NULL, point + 0x10);
-        sp70[3] = 0x3F800000;
-        return RhVu1Mac_SetPointLightToVu1(packet, point, sp70,
-                             *(f32 *)(point + 0x20),
-                             *(f32 *)(point + 0x24),
-                             *(f32 *)(point + 0x28));
-    }
-    {
-        f32 zero = 0.0f;
-        return RhVu1Mac_SetPointLightToVu1(packet, NULL, NULL, zero, zero, zero);
-    }
-}
-
-#endif
 typedef struct Vec4_001F8F80 {
     f32 x, y, z, w;
 } Vec4_001F8F80;
@@ -1049,11 +917,7 @@ typedef struct {
     Vec4_001F95E0 result;
 } Entry_001F95E0;
 
-#ifdef DOTR_DREAMCAST
 extern f32 identityMatrix[4]; /* gSzView_vecUnit is (0, 0, 1, 0). */
-#else
-extern f32 identityMatrix[4][4]; /* original: gSzView_vecUnit */
-#endif
 
 /* Sets the direction of directional light `light` of setting set `set` of view `view`. */
 s32 SzView_SetStraightLightDirection(s32 view, s32 set, s32 light, void *dir) {
@@ -1103,7 +967,7 @@ s32 SzView_InqStraightLight(s32 view, s32 set) {
 }
 
 typedef struct {
-    __int128 data[9];
+    dotr_quadword data[9];
 } Block_001F9770;
 
 /* Sets the three directional lights of setting set `set` of view `view` from `values`; 0 turns them off, 1 keeps
@@ -1157,7 +1021,7 @@ s32 SzView_InqPointLight(s32 view, s32 set) {
 }
 
 typedef struct {
-    __int128 rows[3];
+    dotr_quadword rows[3];
 } Matrix_001F9940;
 
 typedef struct {
@@ -1184,13 +1048,9 @@ s32 SzView_SetPointLight(s32 view, s32 set, s32 values) {
     }
     if (values != 0) {
         if (values != 1) {
-#ifdef DOTR_DREAMCAST
             /* Callers have different C tags for these same three quadwords. */
             _Static_assert(sizeof(Matrix_001F9940)==48, "point light payload");
             __builtin_memcpy(&object->matrices[set], (const void *)values, 48);
-#else
-            object->matrices[set] = *(Matrix_001F9940 *)values;
-#endif
             *(f32 *)((u8 *)&object->matrices[set] + 0x1C) = 1.0f;
         }
         object->flags |= 1 << set;
@@ -1235,25 +1095,10 @@ s32 SzView_SetScreenDistance(s32 view, f32 fparg0) {
 }
 
 /* View `view`'s camera position in spherical form (distance, heading, pitch). */
-#ifdef DOTR_DREAMCAST
 Vec4f *SzView_GetSP(s32 view) {
     if (view != 0 || !views[0]) return NULL;
     return (Vec4f *)((u8 *)views[0] + 0x20);
 }
-#else
-s32 SzView_GetSP(s32 view) {
-    s32 state;
-
-    if (view < 0 || view > 0) {
-        return 0;
-    }
-    state = views[view];
-    if (state == 0) {
-        return 0;
-    }
-    return state + 0x20;
-}
-#endif
 
 typedef struct Vec4_001F9B20 {
     f32 x, y, z, w;
@@ -1566,10 +1411,8 @@ typedef struct Slot_001FA220 {
     Value_001FA220 from;
     Value_001FA220 to;
 } Slot_001FA220;
-#ifdef DOTR_DREAMCAST
 _Static_assert(sizeof(Slot_001FA220) == 0x30, "camera request stride");
 extern Slot_001FA220 cameraRequests[];
-#endif
 
 /* Sets a view's field of view. */
 static inline s32 setFov_001FA220(s32 index, s32 fov) {
@@ -1643,10 +1486,6 @@ static inline s32 setTarget_001FA220(s32 index, Vec4_001F9B20 *target) {
 
 /* Runs the camera requests of `owner` on view `target`: moves, turns, zooms and shakes over their frames. */
 void SzView_DoRequest(s32 owner, s32 target) {
-#ifndef DOTR_DREAMCAST
-    extern Slot_001FA220 cameraRequests[];
-    extern s32 SzGame_GetFrameSpeed();
-#endif
     Slot_001FA220 *slot;
     s32 delta;
     s32 i;
@@ -1736,9 +1575,6 @@ typedef struct Entry_001FA6F0 {
     u8 pad_04[0x2C];
 } Entry_001FA6F0;
 
-#ifndef DOTR_DREAMCAST
-extern Entry_001FA6F0 cameraRequests[]; /* original: gSzView_CameraReq */
-#endif
 
 /* The first running camera request of `owner` on `target` (-1 for any), or NULL. */
 void *SzView_InqRequest(s32 owner, s32 target) {
@@ -1768,9 +1604,6 @@ typedef struct Entry_001FA770 {
     u8 padding[0x2C];
 } Entry_001FA770;
 
-#ifndef DOTR_DREAMCAST
-extern struct Entry_001FA6F0 cameraRequests[]; /* original: gSzView_CameraReq */
-#endif
 
 /* Pauses (`on`) or resumes the camera requests of `owner` on `target` (-1 for any). Returns whether any matched. */
 s32 SzView_PauseRequest(s32 owner, s32 target, s32 on) {
@@ -1978,25 +1811,10 @@ s32 SzView_ReqCamera(s32 owner, s32 target, s32 type, s32 count, s32 value, void
 }
 
 /* View `view`'s relative (orbit) camera position. */
-#ifdef DOTR_DREAMCAST
 Vec4f *SzView_GetRel(s32 view) {
     if (view != 0 || !views[0]) return NULL;
     return (Vec4f *)(views[0] + 0x10);
 }
-#else
-s32 SzView_GetRel(s32 view) {
-    s32 state;
-
-    if (view < 0 || view > 0) {
-        return 0;
-    }
-    state = views[view];
-    if (state == 0) {
-        return 0;
-    }
-    return state + 0x10;
-}
-#endif
 
 typedef struct Vec4_001FAD60 {
     f32 x;
@@ -2033,11 +1851,7 @@ s32 SzView_SetRelSP(s32 view, void *src) {
         return 0;
     }
     camera->rotation = *(Vec4_001FAD60 *)src;
-#ifdef DOTR_DREAMCAST
     RhGeom_NormalizeVector(&camera->rotation.x);
-#else
-    RhGeom_NormalizeVector(&camera->rotation);
-#endif
     camera->direction.x = camera->position.x - (((Vec4_001FAD60 *)src)->x * camera->polar.x);
     camera->direction.y = camera->position.y - (((Vec4_001FAD60 *)src)->y * camera->polar.x);
     camera->direction.z = camera->position.z - (((Vec4_001FAD60 *)src)->z * camera->polar.x);
@@ -2083,9 +1897,6 @@ static inline f32 angleToFixed_001FAFB0(f32 angle) {
 
 /* View `view`'s look direction into `out`. */
 s32 SzView_GetLookVector(s32 view, s32 outVec) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     s32 *out = (s32 *)outVec;
     f32 *angles;
 
@@ -2114,9 +1925,6 @@ typedef struct {
 
 /* Radians to the game's fixed angle units. */
 static inline s32 fixed_angle_001FB0B0(f32 radians) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     return func_001A22C0((32768.0f * radians) / 3.1415927f);
 }
 
@@ -2139,11 +1947,7 @@ static inline s32 angles_001FB0B0(s32 index, s32 *angles) {
 }
 
 /* View `view`'s look matrix into `out`. */
-#ifdef DOTR_DREAMCAST
 s32 SzView_GetLookMatrix(s32 view, void *out) {
-#else
-s32 SzView_GetLookMatrix(s32 view, s32 out) {
-#endif
     s32 angles[4];
 
     if (out == 0) {
@@ -2192,11 +1996,7 @@ s32 SzView_GetLookMatrixWithRoll(s32 view, s32 out) {
     }
     RhGeom_GetRotXYZMatrix((void *)out, angles);
     RhGeom_GetRotXYZMatrix(matrix, &translation);
-#ifdef DOTR_DREAMCAST
     RhGeom_MulMatrix((void *)out, matrix);
-#else
-    RhGeom_MulMatrix(out, matrix);
-#endif
     return 1;
 }
 

@@ -2,7 +2,6 @@
 
 #include "common.h"
 
-#ifdef DOTR_DREAMCAST
 /* Alternate spellings used by the recovered range search. */
 #define func_001E0700 SzDuel_GetUnitKind
 #define func_001E0830 SzDuel_GetUnitAttr
@@ -17,10 +16,6 @@
 #define func_002509E0 TaUtil_GetUnitAP
 #define func_00250B40 TaUtil_GetUnitDP
 #define func_0027C670 TaLogic_GetUnitCtlLstLen
-#define RULE_PS2_DECL(decl)
-#else
-#define RULE_PS2_DECL(decl) decl
-#endif
 
 #define B310_ATTACK(kind, last)                                                              \
     if (Ta_IsLDRangeAvilityWithLocation(arg0, arg1, arg2, arg3, 0xB) != 0) {                                  \
@@ -226,11 +221,7 @@ void Swap(s32 *Buf, s32 i, s32 j) {
 
 /* Whether trap unit (nTrapSide, nTrapID) goes off against unit (nSide, nID) on square (nX, nZ). */
 s32 TaTrapA_IsTrapAct(s32 nTrapSide, s32 nTrapID, s32 nSide, s32 nID, s32 nX, s32 nZ) {
-#ifdef DOTR_DREAMCAST
     switch (SzDuel_GetUnitKindOfs(nTrapSide,nTrapID)) {
-#else
-    switch (SzDuel_GetUnitKindOfs()) {
-#endif
     case 0:
     case 1:
     case 2:
@@ -302,28 +293,11 @@ s32 ConvUnitIDtoFlagList_OFF(u32 FlagLst, s32 nSide, s32 nID) {
 
 /* A mask of the low `bit` bits (2^bit - 1). */
 s32 Ta_ConvBitLengthToNumericLength(s32 bit) {
-#ifdef DOTR_DREAMCAST
     /* The EE sums powers of two and converts each sum with a signed,
      * saturating double-to-int helper. Negative widths never enter its loop. */
     if (bit <= 0) return 0;
     if (bit >= 31) return 0x7fffffff;
     return (s32)((1u << bit) - 1);
-#else
-    extern s32 func_001A2858(s32, s32);
-    extern s32 func_001A2EB0(s32);
-    extern s32 func_001A2F68(s32);
-    s32 temp_s0;
-    s32 var_s0;
-    s32 i;
-
-    i = 0;
-    var_s0 = 0;
-    for (; i < bit; i++) {
-        temp_s0 = func_001A6BE8(0x4000000000000000LL, func_001A2EB0(i));
-        var_s0 = func_001A2F68(func_001A2858(func_001A2EB0(var_s0), temp_s0));
-    }
-    return var_s0;
-#endif
 }
 
 /* The units of side `sSide` as seen from side `rSide`, into `wUnitLst`; returns how many. */
@@ -400,13 +374,9 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
         list[i] = 0xFFFF;
     }
     func_0024C910(rSide, sSide, (s16 *)list);
-#ifdef DOTR_DREAMCAST
     /* The range cases only advance p; none rewrites the candidate list. */
     const s32 rangeCount = func_0027C670(list);
 #define RANGE_COUNT rangeCount
-#else
-#define RANGE_COUNT func_0027C670(list)
-#endif
     switch (sRange) {
     case 22:
         for (i = 0; i < RANGE_COUNT; i++) {
@@ -874,11 +844,7 @@ s32 SearchUnitByRange(s32 nX, s32 nZ, s32 rSide, s32 sSide, s32 sKey, s32 sRange
                     }
                     break;
                 case 0x1C: {
-#ifdef DOTR_DREAMCAST
 #define func_001E1030 SzDuel_GetUnitCardNo
-#else
-                    extern s32 func_001E1030();
-#endif
 
                     side = card >> 8;
                     idx = card & 0xFF;
@@ -1543,11 +1509,7 @@ s32 Ta_GetUnitAgreeWithVarInfo(void *vInfo, s32 eOwner, s32 cSide, s32 cKey) {
     } else {
         var_a0 = (*(u8 *)((u8 *)vInfo + 0x44) == 0) ? 1 : 0;
     }
-#ifdef DOTR_DREAMCAST
     sideMatch = Ta_SideMatch(var_a0,eOwner,cSide);
-#else
-    sideMatch = Ta_SideMatch(var_a0);
-#endif
     switch (cKey) {
     case 21:
         if (*(u8 *)((u8 *)vInfo + 0x3F) == 1) {
@@ -1762,14 +1724,8 @@ s32 Ta_GetAPPlusDP(s32 nSide, s32 nID) {
 struct DotrStateEntry8 {
     int unknown_words[2];
 };
-#ifdef DOTR_DREAMCAST
 #define func_001E1030_b SzDuel_GetUnitCardNo
 #define func_00250740_b Ta_GetUnitEffect
-#else
-int func_001E1030_b(int a, int b);
-struct DotrStateEntry8 *func_00250740_b(int a, int b, int n);
-extern int func_001E1030_b(int a, int b);
-#endif
 
 /* Destroys unit (a, b): experience, the graveyard, the board. */
 int Ta_DelUnit(int a, int b)
@@ -1790,11 +1746,7 @@ int Ta_DelUnit(int a, int b)
 struct DotrStateEntry8_24f430 {
     int unknown_words[2];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00250740_24f430 Ta_GetUnitEffect
-#else
-struct DotrStateEntry8_24f430 *func_00250740_24f430(int a, int b, int n);
-#endif
 
 /* Destroys unit (a, b) (turn owner's experience). */
 int Ta_DelUnit2(int a, int b)
@@ -1883,17 +1835,11 @@ struct jp_8cf7 {
     unsigned int dwID;
     unsigned int dwParam;
 };
-#ifdef DOTR_DREAMCAST
 /* The three alternate EE linker spellings in this routine are direct
    calls to the ordinary field, spell-rest and effect-record functions. */
 #define SzDuel_SetField_b SzDuel_SetField
 #define SzDuel_GetUnitSpellRest_b SzDuel_GetUnitSpellRest
 #define Ta_GetUnitEffect_b Ta_GetUnitEffect
-#else
-extern int SzDuel_SetField_b(int x, int y, int value);
-extern int SzDuel_GetUnitSpellRest_b(int a, int b);
-extern struct jp_8cf7 *Ta_GetUnitEffect_b(int a, int b, int n);
-#endif
 #define MAXI(a, b) ((a) < (b) ? (b) : (a))
 #define MINI(a, b) ((b) < (a) ? (b) : (a))
 
@@ -2016,11 +1962,9 @@ int Ta_Do_MoveEfc(int nSide, int nID, int nX, int nZ, void *eInfo_v)
 }
 #undef MAXI
 #undef MINI
-#ifdef DOTR_DREAMCAST
 #undef SzDuel_SetField_b
 #undef SzDuel_GetUnitSpellRest_b
 #undef Ta_GetUnitEffect_b
-#endif
 
 /* Whether unit (nSide, nID) is caught by a virus effect, adding it to `eInfo`. */
 s32 Ta_IsVirus(s32 nSide, s32 nID, s32 eInfo) {
@@ -2116,7 +2060,7 @@ s32 Ta_IsVirusAll(void *eInfo) {
 
 /* Whether side `nSide`'s graveyard holds card `cNo` (by key `sKey`). */
 s32 Ta_IsGraveEntryHit(s32 nSide, s32 cNo, s32 sKey) {
-    RULE_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     s32 card;
 
     if (SzDuel_GetGraveCount(nSide) < cNo) {
@@ -2141,10 +2085,8 @@ s32 Ta_IsGraveEntryHit(s32 nSide, s32 cNo, s32 sKey) {
 
 /* Fades unit (nSide, nID) in or out (`Flip`) in `Mode`. */
 void Ta_UnitFade(s32 nSide, s32 nID, s32 Flip, s32 Mode, s32 fCM) {
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlModeC();)
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlModeM();)
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoalC();)
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoalM();)
+
+
     extern s32 SzDuel_GetUnitCtlRateC();
     extern s32 SzDuel_GetUnitCtlRateM();
     s32 unitCtlRateC;
@@ -2238,7 +2180,7 @@ s32 Ta_IsUnitControl2(void *pVarInfo) {
 /* Sets unit (nSide, nID)'s curse turns to `bRest` (keeps the longer one). */
 void Ta_SetUnitCurseRest(s32 nSide, s32 nID, s32 bRest) {
     /* called unprototyped: the byte goes out zero-extended, not as s8 */
-    RULE_PS2_DECL(s32 SzDuel_SetUnitCurseRest();)
+
     u8 value = bRest;
 
     if (value > 0) {
@@ -2309,7 +2251,7 @@ s32 Ta_GetReincarnation(s32 nSide, s32 cNo) {
 /* The level of the card reincarnation gives for a card of level `SourceCost`: usually up to 10 below it, now and
    then 1..10 above it (more often the higher the best leader rank of side `nSide`'s decks 0 and 1). */
 s32 Ta_GetRecycleRequestLvl(s32 nSide, s32 SourceCost) {
-    RULE_PS2_DECL(extern s32 SzData_GetRank();)
+
     s32 i;
     s32 id;
     s32 max;
@@ -2406,7 +2348,7 @@ s32 TaUtil_IsUnitLeader(void *pVarInfo) {
 
 /* How many cards of kind `nType` side `nSide`'s graveyard holds. */
 s32 TaUtil_GetGraveCardNum(s32 nSide, s32 nType) {
-    RULE_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     s32 i;
     s32 count;
 
@@ -2572,17 +2514,10 @@ struct jp_8d5b_251060 {
     unsigned short fAlternate : 1;
     unsigned char abPasswd[8];
 };
-#ifdef DOTR_DREAMCAST
 #define func_001DEE50_b SzDuel_GetGraveCount
 #define func_001DD0E0_251060(a) ((struct jp_8d5b_251060 *)SzDuel_GetCardConstInfo((a)))
 #define func_001DE740_b SzDuel_InqDestinyFlag
 #define func_00215D30_b(a,b) ((int)SzData_GetRank((a), (b)))
-#else
-extern int func_001DEE50_b(int index);
-extern struct jp_8d5b_251060 *func_001DD0E0_251060(int id);
-extern int func_001DE740_b(int index);
-extern int func_00215D30_b(int side, int id);
-#endif
 
 /* Sets up the slot machine's reels for side `nSide` from its deck and graveyard into `pSlotOrder_v`. */
 int TaSlot_SetSlotInitialDat(int nSide, void *pSlotOrder_v)
@@ -2722,28 +2657,6 @@ s32 TaSlot_SetReelData(s32 count, u16 *src, void *dst) {
 
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
-#ifndef DOTR_DREAMCAST
-struct jp_8d5b {
-    unsigned char bKind;
-    unsigned char bKindOfs;
-    unsigned char bAttr : 4;
-    unsigned char bLevel : 4;
-    unsigned char bDeckCost;
-    unsigned short wEffIdx;
-    unsigned short wEffNo;
-    unsigned short wAP : 13;
-    unsigned short fPermanent : 1;
-    unsigned short fGetPasswd : 1;
-    unsigned short fGetRecycle : 1;
-    unsigned short wDP : 13;
-    unsigned short fGetSlot : 1;
-    unsigned short fGetFever : 1;
-    unsigned short fAlternate : 1;
-    unsigned char abPasswd[8];
-};
-struct DotrStateEntry20;
-struct DotrStateEntry20 *func_001DD0E0_b(int id);
-#endif
 
 /* The slot machine's fever bonus for card `nCardNo`. */
 int TaSlot_GetFeverGain(unsigned short nCardNo)
@@ -2751,11 +2664,7 @@ int TaSlot_GetFeverGain(unsigned short nCardNo)
     int i;
     int Count;
     unsigned short wCardNo[854];
-#ifdef DOTR_DREAMCAST
     const CardConstInfo *pConstInfo;
-#else
-    struct jp_8d5b *pConstInfo;
-#endif
 
     switch (nCardNo) {
     case 60: return 87;
@@ -2776,14 +2685,9 @@ int TaSlot_GetFeverGain(unsigned short nCardNo)
         if (i == 700) continue;
         if (i == 733) continue;
         if (i == 811) continue;
-#ifdef DOTR_DREAMCAST
         /* 251634 calls the board lookup; 251644..50 tests byte 0xb bit 6. */
         pConstInfo = SzDuel_GetCardConstInfo(i);
         if (pConstInfo != NULL && (pConstInfo->dpWithFlags & 0x4000)) {
-#else
-        pConstInfo = (struct jp_8d5b *)func_001DD0E0_b(i);
-        if (pConstInfo != 0 && pConstInfo->fGetFever) {
-#endif
             wCardNo[Count++] = i;
         }
     }
@@ -2795,10 +2699,10 @@ int TaSlot_GetFeverGain(unsigned short nCardNo)
 
 /* Turns unit (nSide, nID)'s card face up (`Flip`) with its open motion. */
 void TaUtil_DoOpen(s32 nSide, s32 nID, s32 Flip) {
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoal();)
+
     extern s32 SzDuel_GetUnitCtlRateC();
     extern s32 SzDuel_GetUnitCtlRateM();
-    RULE_PS2_DECL(extern void SzDuel_SetUnitStatus(s32, s32, s32, s32);)
+
 
     if (Flip == 1) {
         SzDuel_SetUnitCtlGoal(nSide, nID, 0x80);

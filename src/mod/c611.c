@@ -1,8 +1,6 @@
 #include "common.h"
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
 #include "dreamcast/c611_draw.h"
 #define DOTR_C611_FRAME 1
-#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -77,37 +75,6 @@ static inline void b000_01E00400_tag(Pk_b000_01E00400 *p, s32 size, s32 flags, u
     p->pad4 = 0;
 }
 
-#ifndef DOTR_C611_FRAME
-static s32 func_01E00120_c611(s32 arg0, Src_b000_01E00400 *c) {
-    Pk_b000_01E00400 pk;
-
-    b000_01E00400_tag((Pk_b000_01E00400 *)(u32)&pk, 5, 4, 0x44441);
-    func_002086D0((Pk_b000_01E00400 *)(u32)&pk, ((u64)0x80 << 32) | 0x48);
-    pk.r = c->r;
-    pk.g = c->g;
-    pk.b = c->b;
-    pk.a = c->a;
-    pk.q = 1.0f;
-    pk.v[0].x = 0x6000;
-    pk.v[0].y = 0x7000;
-    pk.v[0].z = 0xFFFFFF;
-    pk.v[0].fog = 0;
-    pk.v[1].x = 0xA000;
-    pk.v[1].y = 0x7000;
-    pk.v[1].z = 0xFFFFFF;
-    pk.v[1].fog = 0;
-    pk.v[2].x = 0x6000;
-    pk.v[2].y = 0x9000;
-    pk.v[2].z = 0xFFFFFF;
-    pk.v[2].fog = 0;
-    pk.v[3].x = 0xA000;
-    pk.v[3].y = 0x9000;
-    pk.v[3].z = 0xFFFFFF;
-    pk.v[3].fog = 0;
-    func_002075F0((void *)&pk, arg0, 0);
-    return 0;
-}
-#endif
 
 /* shape b025:01E016F0, 509 insns, 17 copies: draws a cloud of sprite quads whose offsets follow a wave table: per point,
    amplitude from |tab[i]| / 10, x/y/z from tab[k], tab[k+1], tab[k+2] (or their absolute values, or 0, per
@@ -162,246 +129,6 @@ typedef struct {
     f32 view[1];
 } Cam_b025_01E016F0;
 
-#ifndef DOTR_C611_FRAME
-static s32 func_01E00280_c611(s32 obj, Wave_b025_01E016F0 *w, Cam_b025_01E016F0 *cam) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00195070(s32);
-    Vec4f pos;
-    f32 depth[4];
-    Pk_b025_01E016F0 pk __attribute__((aligned(8)));
-    s32 i;
-    s32 k;
-    f32 amp;
-    f32 x;
-    f32 y;
-    f32 z;
-
-    if (w->frame > 0) {
-        ((Pk_b025_01E016F0 *)(s32)&pk)->flags = 0x24;
-        ((Pk_b025_01E016F0 *)(s32)&pk)->size = 9;
-        ((Pk_b025_01E016F0 *)(s32)&pk)->regs = ((u64)4 << 32) | 0x24242421;
-        ((Pk_b025_01E016F0 *)(s32)&pk)->pad4 = 0;
-        if (func_00104520(w->flags, 0xC) != 0) {
-            func_002086D0(&pk, ((u64)0x80 << 32) | 0x44);
-        } else if (func_00104520(w->flags, 0xB) != 0) {
-            func_002086D0(&pk, ((u64)0x80 << 32) | 0x88);
-        } else if (func_00104520(w->flags, 0xA) != 0) {
-            func_002086D0(&pk, ((u64)0x80 << 32) | 0x42);
-        } else {
-            func_002086D0(&pk, ((u64)0x80 << 32) | 0x48);
-        }
-        pk.r = w->bA;
-        pk.g = w->b9;
-        pk.b = w->b8;
-        pk.a = w->bB;
-        pk.q = 1.0f;
-        ((Pk_b025_01E016F0 *)(s32)&pk)->flags |= 0x800;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[0].uv)->u = w->u * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[0].uv)->v = w->v * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[1].uv)->u = w->u * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[1].uv)->v = (w->v + w->h - 1) * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[2].uv)->u = (w->u + w->w - 1) * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[2].uv)->v = w->v * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[3].uv)->u = (w->u + w->w - 1) * 16;
-        ((UV_b025_01E016F0 *)(s32)&pk.v[3].uv)->v = (w->v + w->h - 1) * 16;
-        for (i = 0; i < w->count; i++) {
-            k = (u8)(w->phase + i);
-            amp = w->amp * (0.1f * func_00195070(w->tab[i]));
-            if (w->flags & 0x08000000) {
-                x = 0.0f;
-            } else if (w->flags & 0x01000000) {
-                x = w->frame * (amp * func_00195070(w->tab[(u8)k]));
-            } else {
-                x = w->frame * (amp * w->tab[(u8)k]);
-            }
-            if (w->flags & 0x10000000) {
-                y = 0.0f;
-            } else if (w->flags & 0x02000000) {
-                y = w->frame * (amp * func_00195070(w->tab[(u8)(k + 1)]));
-            } else {
-                y = w->frame * (amp * w->tab[(u8)(k + 1)]);
-            }
-            if (w->flags & 0x20000000) {
-                z = 0.0f;
-            } else if (w->flags & 0x04000000) {
-                z = w->frame * (amp * func_00195070(w->tab[(u8)(k + 2)]));
-            } else {
-                z = w->frame * (amp * w->tab[(u8)(k + 2)]);
-            }
-            pos.x = x - w->size;
-            pos.y = y + w->size;
-            pos.z = z;
-            if (func_00205440(&pos, cam->view, &pk.v[0].p, &depth[0]) != 0) {
-                w->flags |= 0x100000;
-            }
-            pos.x = x + w->size;
-            pos.y = y + w->size;
-            if (func_00205440(&pos, cam->view, &pk.v[1].p, &depth[1]) != 0) {
-                w->flags |= 0x200000;
-            }
-            pos.x = x - w->size;
-            pos.y = y - w->size;
-            if (func_00205440(&pos, cam->view, &pk.v[2].p, &depth[2]) != 0) {
-                w->flags |= 0x400000;
-            }
-            pos.x = x + w->size;
-            pos.y = y - w->size;
-            if (func_00205440(&pos, cam->view, &pk.v[3].p, &depth[3]) != 0) {
-                w->flags |= 0x800000;
-            }
-            func_00208700(&pk, w->texture, 0);
-            if (func_00104520(w->flags, 0x13) != 0) {
-                pk.v[0].p.z = pk.v[1].p.z = pk.v[2].p.z = pk.v[3].p.z = 0xFFFFFF;
-                func_002075F0(&pk, obj, 0);
-            } else if (func_00104520(w->flags, 0x14) != 0 && func_00104520(w->flags, 0x15) != 0 &&
-                       func_00104520(w->flags, 0x16) != 0 && func_00104520(w->flags, 0x17) != 0) {
-                func_002075F0(&pk, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-            w->flags &= 0xFF0FFFFF;
-        }
-    }
-    w->frame++;
-    return 0;
-}
-
-/* shape c611:01E00A80, 369 insns, 2 copies (LkSortSlash): b000:01E03420's sprite quad for a slash: blend by flags 11/10,
-   colour into the four vertices, UVs from the integer or float rectangle; the two lower corners slide in y toward
-   -10 x the slash's scale at 4 x the scale a frame; one matrix from the slash's rotation, each corner projected
-   (flags 20..23 when on screen); flag 19 draws it at the far z, else all four on screen draw at their mean depth */
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-    union {
-        struct {
-            f32 s, t;
-        } st;
-        struct {
-            u64 u : 14;
-            u64 pad0 : 2;
-            u64 v : 14;
-            u64 pad1 : 34;
-        } uv;
-    } tc;
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 f : 8;
-} Vtx_c611_01E00A80;
-
-typedef struct {
-    u64 u : 14;
-    u64 pad0 : 2;
-    u64 v : 14;
-    u64 pad1 : 34;
-} UV_c611_01E00A80;
-
-typedef struct {
-    s16 tag;
-    u16 count;
-    s32 pad;
-    u64 regs;
-    Vtx_c611_01E00A80 v[4];
-    u8 tail[0x20];
-} Pkt_c611_01E00A80;
-
-typedef struct {
-    void *texture;
-    s32 flags;
-    Src_b000_01E00100 color;
-    f32 scale;
-    union {
-        struct {
-            s16 u, v, w, h;
-        } i;
-        struct {
-            f32 s, t, w, h;
-        } f;
-    } rect;
-    Vec4f p[4];
-    Vec4f rot[1];
-} Slash_c611_01E00A80;
-
-typedef struct {
-    u8 pad[0x30];
-    f32 view[1];
-} Cam_c611_01E00A80;
-
-static s32 func_01E00A80_c611(s32 obj, Slash_c611_01E00A80 *spr, Cam_c611_01E00A80 *cam) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00103540(f32 *p, f32 target, f32 step);
-    Vec4f out;
-    f32 m[16];
-    f32 depth[4];
-    f32 step;
-    Pkt_c611_01E00A80 pkt;
-
-    ((Pkt_c611_01E00A80 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c611_01E00A80 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c611_01E00A80 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_c611_01E00A80 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(spr->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(spr->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    func_01E00080_c611((Vtx_b000_01E00100 *)&pkt, &spr->color);
-    if (func_00104520(spr->flags, 0) != 0) {
-        ((Pkt_c611_01E00A80 *)(s32)&pkt)->count |= 0x800;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[0].tc)->u = spr->rect.i.u * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[0].tc)->v = spr->rect.i.v * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[1].tc)->u = (spr->rect.i.u + spr->rect.i.w - 1) * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[1].tc)->v = spr->rect.i.v * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[2].tc)->u = spr->rect.i.u * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[2].tc)->v = (spr->rect.i.v + spr->rect.i.h - 1) * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[3].tc)->u = (spr->rect.i.u + spr->rect.i.w - 1) * 16;
-        ((UV_c611_01E00A80 *)(s32)&pkt.v[3].tc)->v = (spr->rect.i.v + spr->rect.i.h - 1) * 16;
-    } else {
-        pkt.v[0].tc.st.s = spr->rect.f.s;
-        pkt.v[0].tc.st.t = spr->rect.f.t;
-        pkt.v[1].tc.st.s = spr->rect.f.s + spr->rect.f.w;
-        pkt.v[1].tc.st.t = spr->rect.f.t;
-        pkt.v[2].tc.st.s = spr->rect.f.s;
-        pkt.v[2].tc.st.t = spr->rect.f.t + spr->rect.f.h;
-        pkt.v[3].tc.st.s = spr->rect.f.s + spr->rect.f.w;
-        pkt.v[3].tc.st.t = spr->rect.f.t + spr->rect.f.h;
-    }
-    func_00103540(&spr->p[2].y, -10.0f * spr->scale, 4.0f * spr->scale);
-    step = 4.0f * spr->scale;
-    func_00103540(&spr->p[3].y, -10.0f * spr->scale, step);
-    func_0020C630(m, spr->rot);
-    func_0020CDD0(&out, m, &spr->p[0]);
-    if (func_00205440(&out, cam->view, &pkt.v[0].tc + 1, &depth[0]) != 0) {
-        spr->flags |= 0x100000;
-    }
-    func_0020CDD0(&out, m, &spr->p[1]);
-    if (func_00205440(&out, cam->view, &pkt.v[1].tc + 1, &depth[1]) != 0) {
-        spr->flags |= 0x200000;
-    }
-    func_0020CDD0(&out, m, &spr->p[2]);
-    if (func_00205440(&out, cam->view, &pkt.v[2].tc + 1, &depth[2]) != 0) {
-        spr->flags |= 0x400000;
-    }
-    func_0020CDD0(&out, m, &spr->p[3]);
-    if (func_00205440(&out, cam->view, &pkt.v[3].tc + 1, &depth[3]) != 0) {
-        spr->flags |= 0x800000;
-    }
-    func_00208700(&pkt, spr->texture, 0);
-    if (func_00104520(spr->flags, 0x13) != 0) {
-        pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-        func_002075F0(&pkt, obj, 0);
-    } else if (func_00104520(spr->flags, 0x14) != 0 && func_00104520(spr->flags, 0x15) != 0 &&
-               func_00104520(spr->flags, 0x16) != 0 && func_00104520(spr->flags, 0x17) != 0) {
-        func_002075F0(&pkt, obj, func_001A23B0((depth[3] + (depth[2] + (depth[0] + depth[1]))) / 4.0f));
-    }
-    spr->flags &= 0xFF0FFFFF;
-    return 0;
-}
-#endif
 
 /* shape c611:01E01050 (c611), 207 insns, 1 copy: the c611 scene manager: on a code (>= 0) clears the scene (0x2A0),
    sets up the slash (texture 15, rect 0x8E,0 0x22x0x40, corners = 20 x the module table, z turn -0x3000), a 256-entry
@@ -446,9 +173,6 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
     extern void func_00103890(void *);
     extern s32 func_00103260(s32 *out, s32 id);
     extern s32 func_00103920(void *object, f32 x, f32 y);
-#ifndef DOTR_DREAMCAST_MODULE
-    extern s32 func_00103470(void *, s32, s32);
-#endif
     extern Tbl_c611_01E01050 D_01E01400_c611;
     s32 tex __attribute__((aligned(16)));
     Tbl_c611_01E01050 tbl;
@@ -456,11 +180,7 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
     s32 i;
     void *texp;
 
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
     ot = 0;
-#else
-    ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x2A0);
         func_00103890(g);
@@ -471,11 +191,7 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
         g->t = 0;
         g->col.b = g->col.g = g->col.r = 0x80;
         g->col.a = 0xFF;
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
         tex = 0; /* The render bank holds both views of texture 15. */
-#else
-        func_00103260(&tex, 15);
-#endif
         g->sl.flags = 0x80001;
         g->sl.u = 0x8E;
         g->sl.v = 0;
@@ -524,7 +240,6 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
     g->sl.color.r = g->w.bA = func_0019A5C8() % 255;
     g->sl.color.g = g->w.b9 = func_0019A5C8() % 255;
     g->sl.color.b = g->w.b8 = func_0019A5C8() % 255;
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C611_NATIVE)
     dotr_c611_draw_t d = {
         .red=g->sl.color.r,.green=g->sl.color.g,.blue=g->sl.color.b,
         .table=g->w.tab,.phase=g->w.phase,.size=g->w.size,.amplitude=g->w.amp,
@@ -551,16 +266,6 @@ static s32 func_01E01050_c611(s32 arg0, s32 code) {
         }
     }
     dotr_practice_c611_frame(&d);
-#else
-    if (g->t >= 5) {
-        func_01E00120_c611(ot, &g->col);
-        func_00103470(&g->col.a, 0, 8);
-        func_00103470(&g->sl.color.a, 0, 8);
-        func_01E00280_c611(ot, &g->w, (Cam_b025_01E016F0 *)g);
-        func_00103470(&g->w.bB, 0, 8);
-    }
-    func_01E00A80_c611(ot, (Slash_c611_01E00A80 *)&g->sl, (Cam_c611_01E00A80 *)g->cam2);
-#endif
     g->t++;
     if (--g->timer <= 0) {
         return 8;

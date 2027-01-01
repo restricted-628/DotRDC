@@ -46,27 +46,16 @@ static void IW_MAGIC_DRAW(void *scene, void *animation, void *packet, s32 mode) 
     MagicPacketIW *p=packet;
     f32 m[16], scale[4]={1,1,1,0}, center[4]={g->center[0],g->center[1],g->center[2],0};
     s16 blend=(s16)(mode >> 4);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_mesh_begin(p,DOTR_MESH_LIT);
     dotr_mesh_blend(p,blend ? dotr_mesh_operation(blend) : DOTR_MESH_DARK);
     dotr_mesh_surface(p,7,1);
     dotr_b_mesh_wrap(p,2);
     GT4_IN_RGBA(p,a->outer,1);
     GT4_IN_RGBA(p,a->inner,2);
-#else
-    p->count=12; p->flags=0x34; p->pad=0; p->regs=0x421421421421ULL;
-    ExAssignAlpha(p,0x8000000040ULL | (blend ? (u64)blend << 2 : 2));
-    GT4_IN_RGBA(p,a->outer,1);
-    GT4_IN_RGBA(p,a->inner,2);
-    ExAssignTexture(p,g->texture,1);
-#endif
     S_I_P_IN(m,scale,a->rotation,center);
 
     for (int sector=0;sector<36;++sector) {
         Vec4f point[4];
-#ifndef DOTR_BATTLE_NATIVE_SCENE
-        f32 depth[4];
-#endif
         for (int edge=0;edge<2;++edge) {
             s16 angle=(s16)(a->angle+(sector+edge)*10);
             f32 x=SIN_COS_INRAD((s32)g->sine,angle,1), z=SIN_COS_INRAD((s32)g->sine,angle,0);
@@ -74,21 +63,6 @@ static void IW_MAGIC_DRAW(void *scene, void *animation, void *packet, s32 mode) 
             point[edge]=(Vec4f){outer*x,a->height,outer*z,1};
             point[edge+2]=(Vec4f){a->radius*x,0,a->radius*z,1};
         }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_b_mesh_ring(p,point,m,g->v,g->height,g->repeats,1);
-#else
-        int i=0;
-        while (i<4 && Ex3d_RotTransPers(&point[i],m,p->vertex[i].xyz,&depth[i])) ++i;
-        if (i!=4) continue;
-        ExAssignClamp(p,0xfbULL|((u64)g->u<<14)|((u64)g->v<<24)|((u64)(g->v+g->height-1)<<34));
-        for (i=0;i<4;++i) {
-            p->vertex[i].xyz[7]=0;
-            p->vertex[i].q=1.0f/depth[i];
-            p->vertex[i].s=((i&1) ? 0.25f : 0.0f)/depth[i];
-            p->vertex[i].t=((f32)(i<2 ? g->v : g->v+g->height)/256.0f)/depth[i];
-        }
-        for (int n=0;n<=g->repeats;++n)
-            ExSortPrim(p,g->ot,func_001A23B0((depth[0]+depth[1]+depth[2]+depth[3])/4.0f));
-#endif
     }
 }

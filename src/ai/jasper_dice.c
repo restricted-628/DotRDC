@@ -1,13 +1,11 @@
 /* Computer AI of Jasper Dice Tudor (duelist 17, duelistController17). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "rules/exodia_count.h"
-#endif
 #include "ai_calls.h"
 #include "ai_duel_calls.h"
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
+
 #pragma conditional_move off
 
 /* This duelist's move: picks the next unit to act, gives it a task and turns that into input `pInput`; returns 1
@@ -957,42 +955,7 @@ void TaLogic017_SortSwap(s32 *list, s32 i, s32 j) {
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic017_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_001564E0 {
@@ -1129,46 +1092,7 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic017_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 1);
-#else
-    Obj1_00156910 *o1 = bCombo;
-    Obj2_00156910 *o2 = pCardInfo;
-    s32 list[8];
-    s32 i;
-    u8 k;
-
-    for (i = 0; i < 5; i++) {
-        o1->slot[i] = 0xFF;
-    }
-    TaHand_GetNextHand(nSide, list);
-    if (o2 == NULL) {
-        return -1;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (i != o1->slot[0] && i != o1->slot[1]) {
-            if (o2->id == list[i] && TaHand_CanAffordSummonCost(nSide, list[i]) == 1) {
-                o1->slot[0] = i;
-            }
-        }
-    }
-    k = 1;
-    if ((TaHand_GetCardKind(list[o1->slot[0]]) >> 5) == 0) {
-        for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-            if (i != o1->slot[0] && i != o1->slot[1]) {
-                if (Ta_GetHandEnchant(list[o1->slot[0]], list[i]) >= 0 && (TaHand_GetCardKind(list[i]) >> 5) == 2) {
-                    if (list[i] != 0x31B && list[i] != 0x31C) {
-                        o1->slot[k] = i;
-                        k++;
-                        o2->f38 += (s16)TaEnc_GetEncScore(list[i]);
-                        o2->f3A += (s16)TaEnc_GetEncScore(list[i]);
-                    }
-                }
-            }
-        }
-    }
-    return 1;
-#endif
 }
 
 struct DotrLogic017SummonBlock {
@@ -1189,7 +1113,7 @@ static inline int empty_line(int c)
     int i;
     for (i = 0; i < 7; i++) {
         int pos = TaLogic017_GetLine(i, c);
-        if ((AI_BIND(func_001E36E0_b,SzDuel_GetMapUnit)(pos & 0xFF, pos >> 8) == 0 ? 1 : 0) == 1) {
+        if ((SzDuel_GetMapUnit(pos & 0xFF, pos >> 8) == 0 ? 1 : 0) == 1) {
             return TaLogic017_GetLine(i, c);
         }
     }
@@ -1221,13 +1145,13 @@ int TaLogic017_GetSummonPiece(int nSide, int sKind, void *pInput, int nMode)
     far = block->unknown_3e >> 5;
     if (TaLogic017_IsExzParts(block->unknown_3c) == 1) {
         if (loc == 0x403) {
-            return AI_BIND(func_00156EA0_b,ai_empty_exodia)(nSide);
+            return ai_empty_exodia(nSide);
         }
         return -1;
     }
     if (block->unknown_3c == 821 || block->unknown_3c == 824) {
         if (loc == 0x403) {
-            return AI_BIND(func_00156F70_b,ai_empty_trap)(nSide);
+            return ai_empty_trap(nSide);
         }
         return -1;
     }
@@ -1350,7 +1274,7 @@ static inline s32 closer_00156FC0(Position_00156FC0 *best, Position_00156FC0 *cu
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_JasperDice_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 sourcePosition;
     s32 targetPosition;
     s32 count;
@@ -1494,7 +1418,7 @@ s32 TaLogic_JasperDice_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, voi
     s32 i;
     Nibbles_00157480 *p;
     extern s32 TaLogic_JasperDice_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
 
     target = SzDuel_GetUnitLoc(pTask->ownerId >> 8, pTask->ownerId & 0xFF);
     p = nibbles;
@@ -1653,10 +1577,8 @@ static inline u32 maxX_00157A50(void *unit, s32 side, u8 coord) {
    task). */
 s32 TaLogic_JasperDice_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind, u8 nMode) {
     extern s32 TaLogic_JasperDice_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_00157A50 coords[12];
     s32 initial;
     s32 cell;
@@ -1959,43 +1881,7 @@ s32 TaLogic017_IsSetTrap(s32 nSide) {
 /* How many Exodia limbs side `nSide` has ready on its summon squares (0..4; 0 unless its leader is Exodia's
    head). Only the matching PS2 source leaves found[] uncleared. */
 s32 TaLogic017_IsExzodia(s32 nSide) {
-#ifdef DOTR_DREAMCAST
     return dotr_exodia_count(nSide, 0);
-#else
-    extern s32 SzDuel_GetUnitCardNo();
-    extern s32 SzDuel_GetUnitCurseRest();
-    extern s32 SzDuel_GetUnitSpellRest();
-    s32 i;
-    s32 count;
-    s32 j;
-    s32 type;
-    s32 v;
-    s32 found[4];
-
-    count = 0;
-    if (SzDuel_GetUnitCardNo(nSide, 0) == 0x3A) {
-        for (i = 0; i < 4; i++) {
-            for (j = 0; j < 8; j++) {
-                v = Ta_GetSommonPiecePreference(nSide, j);
-                if (SzDuel_GetMapUnit(v & 0xFF, v >> 8) != 0) {
-                    v = SzDuel_GetMapUnitID(v & 0xFF, v >> 8);
-                    if (v >= 0) {
-                        type = SzDuel_GetUnitCardNo(v >> 8, v & 0xFF);
-                        if (type == Ta_GetExzodiaPartsCardNo(i) &&
-                            SzDuel_GetUnitCurseRest(v >> 8, v & 0xFF) == 0 &&
-                            SzDuel_GetUnitSpellRest(v >> 8, v & 0xFF) == 0 &&
-                            (v >> 8) == nSide) {
-                            found[i] = 1;
-                        }
-                    }
-                }
-            }
-            count += found[i];
-        }
-        return count;
-    }
-    return 0;
-#endif
 }
 
 typedef struct {

@@ -12,19 +12,11 @@ s32 SzDuel_GetUnit(s32 side, s32 unit) {
 }
 
 /* Puts card `card` on board square (x, z) as a new unit of side `side` (`leader` for the deck leader). */
-#ifdef DOTR_DREAMCAST
 void *SzDuel_AddUnit(s32 side, s32 x, s32 z, s32 card, s32 leader) {
-#else
-void SzDuel_AddUnit(s32 side, s32 x, s32 z, s32 card, s32 leader) {
-#endif
     u8 buffer[0x60];
 
     SzDuel_InitCardInfo(buffer, card);
-#ifdef DOTR_DREAMCAST
     return (void *)SzDuel_AddUnit2(side, x, z, buffer, leader);
-#else
-    SzDuel_AddUnit2(side, x, z, buffer, leader);
-#endif
 }
 
 /* Two floats: the leader abilities are copied 8 bytes at a time through the float registers (needed for the
@@ -47,11 +39,7 @@ extern DuelPlayer D_00317490_b[];
 extern Vec4f D_002915D0;
 extern Vec4i D_002915E0;
 extern Vec4f D_002915F0;
-#ifdef DOTR_DREAMCAST
 #define func_001F1A00_b SzModel_SetAnimDir
-#else
-extern int func_001F1A00_b(int index, int value);
-#endif
 /* A free card request record, cleared. */
 static inline CardRequest *free_object(void)
 {

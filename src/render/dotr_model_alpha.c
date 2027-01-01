@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
@@ -76,4 +75,3 @@ int dotr_model_alpha_finish(dotr_model_alpha_vertex_t *out, const dotr_model_alp
     *out = result;
     return 1;
 }
-#endif

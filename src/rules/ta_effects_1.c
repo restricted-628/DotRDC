@@ -15,9 +15,9 @@ typedef struct Result_00252440 {
 /* Opens (turns face up) the card on square (x, y) in `phase`: its magic, trap or effect runs, into `pDat`. */
 s32 Ta_Open(s32 x, s32 y, void *pDat, s32 phase) {
     extern s32 SzDuel_GetUnitOpenRate();
-    RULE_PS2_DECL(extern s32 Ta_Manage_ActEfc();)
+
     extern s32 Ta_Do_Magic();
-    RULE_PS2_DECL(extern s32 Ta_DelUnit();)
+
     s32 type;
     u32 *info;
     s32 pos;
@@ -311,9 +311,9 @@ typedef struct Result_00252EC0 {
 
 /* Runs the magic card on square (x, y) in `phase`: its targets, effect and destruction, into `info`. */
 s32 Ta_Do_Magic(s32 x, s32 y, void *arg2, u8 *tail, s32 phase, u32 *info) {
-    RULE_PS2_DECL(extern void Ta_DelUnit(s32, s32);)
+
     extern s32 SzDuel_GetUnitCardNo(s32, s32);
-    RULE_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     Result_00252EC0 *res = arg2;
     s32 list[49];
     s32 got[3];
@@ -1251,7 +1251,7 @@ void Ta_GetCeremSacrifice(s32 *Buf, s32 Obj) {
 
 /* Runs the effect script of effect `eInfo` (with work area `pTemp`) step `ID`; returns when it has finished. */
 s32 Ta_Manage_Effect(u32 *eInfo, u16 *pTemp, s32 ID) {
-    RULE_PS2_DECL(extern void SzDuel_SetUnitStatus(s32, s32, s32, s32);)
+
     extern s32 Ta_Eff_002();
     extern s32 Ta_Eff_009_DirectDamage();
     extern s32 Ta_Eff_032();
@@ -1578,14 +1578,10 @@ typedef struct State_00255AC0 {
 
 /* Loads the effect module of function `nFunc` for an effect script. */
 s32 TaEffect_LoadModule(void *Temp, s16 nFunc) {
-    RULE_PS2_DECL(extern s32 SzEffect_LoadModule(s32, s16, s32);)
+
     State_00255AC0 *state = Temp;
 
-#ifdef DOTR_DREAMCAST
     if (SzEffect_LoadModule(0, nFunc, 0, NULL) != 0) {
-#else
-    if (SzEffect_LoadModule(0, nFunc, 0) != 0) {
-#endif
         state->entries[state->count] = nFunc;
         state->count++;
         return 1;
@@ -1873,7 +1869,7 @@ typedef struct State_002560C0 {
    turns cards face up. (original: Ta_Eff_000) */
 s32 Ta_Eff_000_SetSpellbind(void *eInfo, void *Temp, s32 ID) {
     extern s32 TaUtil_GetObjSideNum();
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitSpellRest();)
+
     s32 effect[4];
     Context_002560C0 *context = eInfo;
     State_002560C0 *state = Temp;
@@ -2026,17 +2022,10 @@ struct jp_69942 {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_b TaEffect_LoadModule
 #define func_00260740_b(a) TaView_ReqStdCompleteView(((u8)(a)))
 #define func_00260A70_b(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
 #define func_002614C0_b(a,b,c) TaView_ReqFocusCamera2(((u8)(a)), (b), (c))
-#else
-extern int func_00255AC0_b(struct jp_69942 *q, int id);
-extern void func_00260740_b(unsigned char who);
-extern void func_00260A70_b(struct jp_69942 *Temp, unsigned char b);
-extern void func_002614C0_b(unsigned char b, int cell, int value);
-#endif
 #define E002_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define E002_MAX(a, b) ((b) < (a) ? (a) : (b))
 #define E002_NEAR(x, y) \
@@ -2145,7 +2134,7 @@ int Ta_Eff_002(void *eInfo_v, void *Temp_v, int ID)
                 }
                 break;
             }
-            
+
 
             stored = Ta_Do_Effect(pCall, Temp);
             if (stored >= 0) {
@@ -2350,8 +2339,8 @@ typedef struct Card_00256D80 {
 /* Effect script 001, step `ID`: its camera, fades and effect module; it puts a card on the board, uses the
    graveyard, turns cards face up. (original: Ta_Eff_001) */
 s32 Ta_Eff_001_Revive(void *eInfo, void *Temp, s32 ID) {
-    RULE_PS2_DECL(extern s32 SzDuel_GetGraveCount();)
-    RULE_PS2_DECL(extern void *SzDuel_AddUnit();)
+
+
     s32 packet[4];
     s32 *p;
     Command_00256D80 *command = eInfo;

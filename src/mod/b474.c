@@ -3,57 +3,7 @@
 /* shape b474:01E00080 (b474), 1375 insns, 1 copy: b474 module main: bursts from the joint to the target draw a
    rippling 17x17 strip mesh with puffs, rings and waves */
 
-#ifdef DOTR_BATTLE_NATIVE_RIPPLE
 #include "dreamcast/battle_ripple.h"
-#else
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 f : 8;
-} Xyz_b474_01E00080;
-
-typedef struct {
-    u16 u : 14;
-    u16 pu : 2;
-    u16 v : 14;
-    u16 pv : 2;
-    u32 pad;
-} Uv_b474_01E00080;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-} Rgbaq_b474_01E00080;
-
-typedef struct {
-    u16 size;
-    u16 flags;
-    s32 pad4;
-    u64 regs;
-    Rgbaq_b474_01E00080 c;
-    Uv_b474_01E00080 uv0;
-    Xyz_b474_01E00080 p0;
-    Uv_b474_01E00080 uv1;
-    Xyz_b474_01E00080 p1;
-    u8 tail[0x20];
-} Spr_b474_01E00080;
-
-typedef struct {
-    Rgbaq_b474_01E00080 c;
-    f32 s, t;
-    Xyz_b474_01E00080 p;
-} Tv_b474_01E00080;
-
-typedef struct {
-    u16 size;
-    u16 flags;
-    s32 pad4;
-    u64 regs;
-    Tv_b474_01E00080 v[4];
-    u8 tail[0x20];
-} Tex_b474_01E00080;
-#endif
 
 typedef struct {
     u8 on;
@@ -119,16 +69,10 @@ typedef struct {
 
 static s32 func_01E00080_b474(s32 arg0, s32 code) {
     Scene_b474_01E00080 *g = (Scene_b474_01E00080 *)arg0;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    extern u8 *func_00207500(void);
-#endif
     extern void func_00195108(void *, s32);
     extern s32 func_001F53A0(void);
     extern s32 func_001F5380(void);
     extern s32 func_00100D00(s32);
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    extern s32 func_00202BF0(s32, s32);
-#endif
     extern s32 func_001F5F90(s32, void *);
     extern s32 func_001F5560(s32, s32, s32);
     extern s32 func_0019A5C8(void);
@@ -137,30 +81,15 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
     extern void func_00205CA0(void *);
     extern s32 func_001F5620(s32, s32, void *);
     extern void func_00187B18(void *v0, void *v1, void *v2);
-    DOTR_PS2_IMPORT(extern void func_00100E40(void *matrix, f32 *vector);)
+
     extern void func_00101080(void *, f32);
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    extern s64 func_00208D00(s32 mode);
-    extern s32 func_002086D0(void *, s64);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
-    extern s32 func_00208CB0(void *, s64);
-#endif
     extern void func_0020EB40(void *);
     extern void func_0020BBB0(void *);
     extern void func_0020BC00(void *, void *);
     extern void func_00187B60(void *, void *, void *);
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    extern s32 func_00205630(void *, void *, void *, void *, f32 *);
-    extern s32 func_00100BA0(void *, void *, void *, void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-#endif
     extern void func_00187B48(void *, void *, f32);
     extern void func_00187B00(void *, void *, void *);
     extern void func_001878E0(void *, void *, void *);
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    extern u8 D_0030FF00[];
-    s32 ot;
-#endif
     s32 ret;
     s32 i;
     s32 j;
@@ -177,13 +106,6 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
     f32 s;
     f32 h;
     f32 w;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    f32 u0;
-    f32 u1;
-    f32 t0;
-    f32 t1;
-    f32 depth;
-#endif
     Vec4f *pd;
     f32 m[4][4];
     f32 m2[4][4];
@@ -191,26 +113,14 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
     Vec4f cn[2];
     Vec4f out[2];
     Vec4f v;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    Spr_b474_01E00080 spr __attribute__((aligned(8)));
-    Tex_b474_01E00080 pk __attribute__((aligned(8)));
-#endif
 
     ret = 0;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x3E50);
         g->t = 0;
         g->unitA = func_001F53A0();
         g->unitB = func_001F5380();
         g->obj = func_00100D00(g->unitA);
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-        g->tex[0] = func_00202BF0(5, 0);
-        g->tex[1] = func_00202BF0(5, 1);
-        g->tex[2] = func_00202BF0(5, 2);
-#endif
         g->m0 = func_001F5560(g->unitA, 0x29, 1);
         func_001F5F90(g->unitB, &g->tgt);
         for (i = 0; i < 17; i++) {
@@ -256,15 +166,6 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
         }
     }
 
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    ((Tex_b474_01E00080 *)(s32)&pk)->flags = 0x34;
-    ((Tex_b474_01E00080 *)(s32)&pk)->size = 0xC;
-    ((Tex_b474_01E00080 *)(s32)&pk)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Tex_b474_01E00080 *)(s32)&pk)->pad4 = 0;
-    func_00208700(&pk, (void *)(g->tex[0]), 1);
-    func_002086D0(&pk, func_00208D00(0));
-    func_00208CB0(&pk, 0);
-#endif
     for (i = 0; i < 1; i++) {
         if (g->burst[i].on == 0) {
             continue;
@@ -290,45 +191,7 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
             }
         }
         w = -1.0f * (g->burst[i].t % 16) / 16.0f;
-#ifdef DOTR_BATTLE_NATIVE_RIPPLE
         dotr_ripple_grid(g->grid, m, w, DOTR_RIPPLE_RGBA(0x6C, 0xFF, 0x80, 255));
-#else
-        for (k = 0; k < 16; k++) {
-            u0 = (f32)(k % 16) / 16.0f + w;
-            u1 = (f32)(k % 16 + 1) / 16.0f;
-            alpha = (16 - k) * 255 >> 4;
-            pk.v[0].c.r = 0x6C;
-            pk.v[0].c.g = 0xFF;
-            pk.v[0].c.b = 0x80;
-            pk.v[0].c.a = alpha;
-            pk.v[0].c.q = 1.0f;
-            pk.v[1].c = pk.v[0].c;
-            alpha = (16 - (k + 1)) * 255 >> 4;
-            (void)alpha;
-            pk.v[2].c.r = 0x6C;
-            pk.v[2].c.g = 0xFF;
-            pk.v[2].c.b = 0x80;
-            pk.v[2].c.a = alpha;
-            pk.v[2].c.q = 1.0f;
-            pk.v[3].c = pk.v[2].c;
-            for (j = 0; j < 16; j++) {
-                t0 = (f32)(j % 16) / 16.0f;
-                t1 = (f32)(j % 16 + 1) / 16.0f;
-                pk.v[0].s = u0;
-                pk.v[0].t = t0;
-                pk.v[1].s = u0;
-                pk.v[1].t = t1;
-                pk.v[2].s = u1 + w;
-                pk.v[2].t = t0;
-                pk.v[3].s = u1 + w;
-                pk.v[3].t = t1;
-                if (func_00100BA0(&g->grid[k][j], &g->grid[k][j + 1], &g->grid[k + 1][j], &g->grid[k + 1][j + 1], m,
-                                  &pk, &depth) == 1) {
-                    func_002075F0(&pk, ot, (u32)depth);
-                }
-            }
-        }
-#endif
         n = g->burst[i].n;
         g->burst[i].n++;
         if (g->burst[i].n >= 32) {
@@ -358,16 +221,6 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
         }
     }
 
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    ((Spr_b474_01E00080 *)(s32)&spr)->flags = 0x26;
-    ((Spr_b474_01E00080 *)(s32)&spr)->size = 5;
-    ((Spr_b474_01E00080 *)(s32)&spr)->regs = 0x42421;
-    ((Spr_b474_01E00080 *)(s32)&spr)->pad4 = 0;
-    ((Spr_b474_01E00080 *)(s32)&spr)->flags |= 0x800;
-    func_002086D0(&spr, func_00208D00(1));
-    func_00208700(&spr, (void *)(g->tex[1]), 1);
-    func_00208CB0(&spr, 5);
-#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -389,35 +242,16 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
                 func_001878E0(&cn[0], m3, &cn[0]);
                 func_001878E0(&cn[1], m3, &cn[1]);
                 alpha = (32 - g->puff[i][j][k].t) * 64 >> 5;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-                spr.c.r = 0x6C;
-                spr.c.g = 0xFF;
-                spr.c.b = 0x80;
-                spr.c.a = alpha;
-                spr.c.q = 1.0f;
-#endif
                 s = 0.2f + 0.8f * g->puff[i][j][k].t / 32.0f;
                 for (q = 0; q < 4; q++) {
                     x = g->puff[i][j][k].c[q] % 4 * 32;
                     y = (g->puff[i][j][k].c[q] >> 2) * 32;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-                    ((Uv_b474_01E00080 *)(s32)&spr.uv0)->u = x << 4;
-                    ((Uv_b474_01E00080 *)(s32)&spr.uv0)->v = y << 4;
-                    ((Uv_b474_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
-                    ((Uv_b474_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
-#endif
                     func_00187B48(&v, &g->puff[i][j][k].v[q], s);
                     func_00187B00(&v, &v, &g->puff[i][j][k].p);
                     func_00187B00(&out[0], &cn[0], &v);
                     func_00187B00(&out[1], &cn[1], (void *)&v);
-#ifdef DOTR_BATTLE_NATIVE_RIPPLE
                     dotr_ripple_sprite(out, m, x, y, DOTR_RIPPLE_PUFF,
                                        DOTR_RIPPLE_RGBA(0x6C, 0xFF, 0x80, alpha));
-#else
-                    if (func_00205630((void *)out, DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
-                        func_002075F0(&spr, ot, (u32)depth);
-                    }
-#endif
                 }
                 g->puff[i][j][k].t++;
                 if (g->puff[i][j][k].t > 32) {
@@ -427,16 +261,6 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
         }
     }
 
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    ((Spr_b474_01E00080 *)(s32)&spr)->flags = 0x26;
-    ((Spr_b474_01E00080 *)(s32)&spr)->size = 5;
-    ((Spr_b474_01E00080 *)(s32)&spr)->regs = 0x42421;
-    ((Spr_b474_01E00080 *)(s32)&spr)->pad4 = 0;
-    ((Spr_b474_01E00080 *)(s32)&spr)->flags |= 0x800;
-    func_002086D0(&spr, func_00208D00(1));
-    dotr_assign_texture_word(&spr, g->tex[2], 1);
-    func_00208CB0(&spr, 5);
-#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -456,35 +280,16 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
         func_001878E0(&cn[0], m3, &cn[0]);
         func_001878E0(&cn[1], m3, &cn[1]);
         alpha = (64 - g->ring[i].t) << 6 >> 6;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-        spr.c.r = 0xC8;
-        spr.c.g = 0xFF;
-        spr.c.b = 0xDC;
-        spr.c.a = alpha;
-        spr.c.q = 1.0f;
-#endif
         s = 0.2f + 0.8f * func_00100D50(g->ring[i].t, 0x40, 1);
         for (q = 0; q < 16; q++) {
             x = g->ring[i].c[q] % 4 * 32;
             y = (g->ring[i].c[q] >> 2) * 32;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-            ((Uv_b474_01E00080 *)(s32)&spr.uv0)->u = x << 4;
-            ((Uv_b474_01E00080 *)(s32)&spr.uv0)->v = y << 4;
-            ((Uv_b474_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
-            ((Uv_b474_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
-#endif
             func_00187B48(&v, &g->ring[i].v[q], s);
             func_00187B00(&v, &v, &g->ring[i].p);
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
-#ifdef DOTR_BATTLE_NATIVE_RIPPLE
             dotr_ripple_sprite(out, m, x, y, DOTR_RIPPLE_SPARK,
                                DOTR_RIPPLE_RGBA(0xC8, 0xFF, 0xDC, alpha));
-#else
-            if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
-                func_002075F0(&spr, ot, (u32)depth);
-            }
-#endif
         }
         g->ring[i].t++;
         if (g->ring[i].t > 64) {
@@ -492,16 +297,6 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
         }
     }
 
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-    ((Spr_b474_01E00080 *)(s32)&spr)->flags = 0x26;
-    ((Spr_b474_01E00080 *)(s32)&spr)->size = 5;
-    ((Spr_b474_01E00080 *)(s32)&spr)->regs = 0x42421;
-    ((Spr_b474_01E00080 *)(s32)&spr)->pad4 = 0;
-    ((Spr_b474_01E00080 *)(s32)&spr)->flags |= 0x800;
-    func_002086D0(&spr, func_00208D00(1));
-    dotr_assign_texture_word(&spr, g->tex[2], 1);
-    func_00208CB0(&spr, 5);
-#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -521,54 +316,23 @@ static s32 func_01E00080_b474(s32 arg0, s32 code) {
         func_001878E0(&cn[0], m3, &cn[0]);
         func_001878E0(&cn[1], m3, &cn[1]);
         alpha = (134 - g->wave[i].t) * 48 / 134;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-        spr.c.r = 0x82;
-        spr.c.g = 0xFF;
-        spr.c.b = 0x96;
-        spr.c.a = alpha;
-        spr.c.q = 1.0f;
-#endif
         s = 0.2f + 0.8f * func_00100D50(g->wave[i].t, 0x86, 1);
         q = 0;
         h = 50.0f * (g->wave[i].t / 134.0f);
         for (; q < 128; q++) {
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-            dotr_assign_texture_word(&spr, g->tex[1], 1);
-#endif
             x = g->wave[i].c[q] % 4 * 32;
             y = (g->wave[i].c[q] >> 2) * 32;
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-            ((Uv_b474_01E00080 *)(s32)&spr.uv0)->u = x << 4;
-            ((Uv_b474_01E00080 *)(s32)&spr.uv0)->v = y << 4;
-            ((Uv_b474_01E00080 *)(s32)&spr.uv1)->u = (x + 32) << 4;
-            ((Uv_b474_01E00080 *)(s32)&spr.uv1)->v = (y + 32) << 4;
-#endif
             func_00187B48(&v, &g->wave[i].v[q], s);
             func_00187B00(&v, &v, &g->tgt);
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
-#ifdef DOTR_BATTLE_NATIVE_RIPPLE
             dotr_ripple_sprite(out, m, x, y, DOTR_RIPPLE_PUFF,
                                DOTR_RIPPLE_RGBA(0x82, 0xFF, 0x96, alpha));
-#else
-            if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
-                func_002075F0(&spr, ot, (u32)depth);
-            }
-#endif
-#ifndef DOTR_BATTLE_NATIVE_RIPPLE
-            dotr_assign_texture_word(&spr, g->tex[2], 1);
-#endif
             v.y += h;
             func_00187B00(&out[0], &cn[0], &v);
             func_00187B00(&out[1], &cn[1], (void *)&v);
-#ifdef DOTR_BATTLE_NATIVE_RIPPLE
             dotr_ripple_sprite(out, m, x, y, DOTR_RIPPLE_SPARK,
                                DOTR_RIPPLE_RGBA(0x82, 0xFF, 0x96, alpha));
-#else
-            if (func_00205630(DOTR_EFFECT_PTR(out), DOTR_EFFECT_PTR(D_0030FF00), DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(&spr), &depth) == 1) {
-                func_002075F0(&spr, ot, (u32)depth);
-            }
-#endif
         }
         g->wave[i].t++;
         if (g->wave[i].t > 134) {

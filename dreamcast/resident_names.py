@@ -2,12 +2,6 @@
 from pathlib import Path
 import re
 
-if __package__:
-    from .core_sources import ps2_sources
-else:
-    from core_sources import ps2_sources
-
-
 # Match the two retail inventories before substituting a native provider.
 VECTOR_NAMES = {
     "sceVu0AddVector": "dotr_vec4_add",
@@ -29,15 +23,14 @@ def bindings(root: Path):
     symbols = {(name, int(addr, 16)) for name, addr in re.findall(
         r"^(\w+) = 0x([0-9a-fA-F]+);\s*// type:func\b",
         read("config/symbol_addrs.txt"), re.M)}
-    # Do not expose the EE-only legacy prototype block, nor give a static
-    # function an external definition. Inconclusive spellings stay pending.
-    header = read("include/functions.h").split("#ifndef __GNUC_MINOR__", 1)[0]
+    # Only bind native prototypes with a matching resident definition.
+    header = read("include/functions.h")
     header += "\n" + read("include/dreamcast/native_math.h")
     declared = set(re.findall(r"^\w[\w *]*?\b(\w+)\([^;{}]*\);", header, re.M))
     definition = re.compile(r"^(?!static\b|extern\b)\w[\w *]*?\b(\w+)\([^;{}]*\)\s*\{", re.M)
     defined = set()
     sources = {p.relative_to(root) for p in (root / "src").rglob("*.c")}
-    for rel in sources - ps2_sources(sources):
+    for rel in sources:
         path = root / rel
         if path.parent != root / "src/mod":
             source = path.read_text()

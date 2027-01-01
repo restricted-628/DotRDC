@@ -4,7 +4,6 @@
 #include "ai_calls.h"
 #include "ai_duel_calls.h"
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/game_clock.h"
 #define AI_TIME_EXPIRED(retail) dotr_ai_time_expired()
 
@@ -86,9 +85,6 @@ selected:
     SzDuel_InitCardInfo(info, hand[choice]);
     return 1;
 }
-#else
-#define AI_TIME_EXPIRED(retail) retail
-#endif
 
 typedef struct Entry_00275D00 {
     u16 id;
@@ -476,7 +472,6 @@ s32 TaLogic_GetQueueXY_Move1(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ)
 }
 
 /* The computer opponent's task entry for unit `OwnerID`. */
-#ifdef DOTR_DREAMCAST
 s32 TaLogic_GetActionUnitFromOwnerID(const void *tasks, s32 OwnerID) {
     for (int i=0; i<22; ++i) {
         u16 id;
@@ -485,20 +480,6 @@ s32 TaLogic_GetActionUnitFromOwnerID(const void *tasks, s32 OwnerID) {
     }
     return -1;
 }
-#else
-s32 TaLogic_GetActionUnitFromOwnerID(u16 *pCtl, s32 OwnerID) {
-    s32 i = 0;
-
-    do {
-        if (OwnerID == *pCtl) {
-            return i;
-        }
-        i++;
-        pCtl += 8;
-    } while (i < 0x16);
-    return -1;
-}
-#endif
 
 struct jp_9a533;
 extern struct jp_9a533 *func_001DF540_b(int a, int b);
@@ -522,16 +503,16 @@ int TaLogic_GetUnitWarning(int nX, int nZ, int nOwnerID, unsigned char bWarnRang
     for (i = 0; i < 22; i++) {
         wUnitLst[i] = 0xffff;
     }
-    pVarInfo = AI_BIND(func_001DF540_b,ai_unit_address)(nOwnerID >> 8, nOwnerID & 0xff);
+    pVarInfo = ai_unit_address(nOwnerID >> 8, nOwnerID & 0xff);
     TaLogic_GetUnitCtlLst(Ta_IsUnitControl2(pVarInfo) == 0 ? 1 : 0, wUnitLst, 29, fView);
     Danger = 0;
     AI_FOR_UNITS(i, 0, wUnitLst) {
-        if (AI_BIND(func_001DF540_b,ai_unit_address)(wUnitLst[i] >> 8, wUnitLst[i] & 0xff) != 0) {
+        if (ai_unit_address(wUnitLst[i] >> 8, wUnitLst[i] & 0xff) != 0) {
             Loc = SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xff);
             Dist = (HI(nX, Loc & 0xff) - LO(nX, Loc & 0xff)) + (HI(nZ, Loc >> 8) - LO(nZ, Loc >> 8));
             if (Dist <= bWarnRange && Dist > 0) {
                 if (Dist < bWarnRange && Dist > 0) {
-                    v1 = AI_BIND(func_00278510_b,ai_can_win)(pVarInfo, wUnitLst[i], bWarnLvl, Loc & 0xff, Loc >> 8, fView);
+                    v1 = ai_can_win(pVarInfo, wUnitLst[i], bWarnLvl, Loc & 0xff, Loc >> 8, fView);
                     if (v1 > 0) {
                         v1 = 0;
                     } else {
@@ -557,7 +538,6 @@ typedef struct {
 } Data_00276EC0;
 
 /* The cheapest "do nothing" task: the unit stays where it is. */
-#ifdef DOTR_DREAMCAST
 void TaLogic_GetMinimumTask_DoNone(const void *arg0, s32 side, void *arg2) {
     u8 *dest=arg2;
     u16 id, position;
@@ -570,18 +550,6 @@ void TaLogic_GetMinimumTask_DoNone(const void *arg0, s32 side, void *arg2) {
     __builtin_memcpy(dest+4,&position,2);
     dest[16]=2;
 }
-#else
-void TaLogic_GetMinimumTask_DoNone(u16 *arg0, s32 arg1, void *arg2) {
-    Data_00276EC0 *dest = arg2;
-    u16 temp_v0;
-
-    dest->field_0 = *arg0;
-    dest->field_2 = 6;
-    temp_v0 = *arg0;
-    dest->field_4 = SzDuel_GetUnitLoc((s32) temp_v0 >> 8, temp_v0 & 0xFF);
-    dest->field_10 = 2;
-}
-#endif
 
 typedef struct {
     u16 position;
@@ -620,7 +588,7 @@ s32 TaLogic_GetNearCard2(void *pVarInfo, s32 nX, s32 nZ, s32 nSide, s32 bChase, 
     state = 0;
     for (i = 1; i <= (u8)bChase; i++) {
         state = TaLogic_GetNearUnitL2(state, AI_WORD(pVarInfo), nX, nZ, nSide, (u8)i, fView, bWarnLvl, AI_WORD(slots), AI_WORD(&a), AI_WORD(&c), AI_WORD(&b), AI_WORD(work));
-        result = AI_BIND(func_00277160_b,TaLogic_GetNearUnitL3)(pVarInfo, nX, nZ, slots, bChase, sKind, fOpen, fDef, fView, bWarnLvl, a);
+        result = TaLogic_GetNearUnitL3(pVarInfo, nX, nZ, slots, bChase, sKind, fOpen, fDef, fView, bWarnLvl, a);
         if (result >= 0) {
             return result;
         }
@@ -635,7 +603,7 @@ s32 TaLogic_GetNearCard2(void *pVarInfo, s32 nX, s32 nZ, s32 nSide, s32 bChase, 
 s32 TaLogic_GetNearUnitL2(s32 pTree, s32 pVarInfo, s32 nX, s32 nZ,
                    s32 nSide, s32 bChase, s32 fView, s32 bWarnLvl,
                    s32 nUnitLst, s32 wUnitNum, s32 wSize, s32 wNodeCount, s32 wIgnoreLst) {
-    AI_PS2_DECL(extern u8 *TaLogic_GetNearUnitPickUpTree();)
+
 
     return (s32)TaLogic_GetNearUnitPickUpTree(AI_PTR(pTree), 0, pVarInfo, nX, nZ, nSide, bChase, fView,
                    (u16) bWarnLvl, 0, AI_PTR((s64) wSize), AI_PTR((s64) wNodeCount),
@@ -675,7 +643,7 @@ int TaLogic_GetNearUnitL3(void *pVarInfo_v, int nX, int nZ, void *nUnitLst_v, un
     wUnit = 0xFFFF;
     wLoc = wUnit;
     for (i = 0; i < wUnitNum; i++) {
-        if (AI_BIND(func_001DF540_277160,ai_unit_address)(ID_277160(p->nUnitID)) != 0) {
+        if (ai_unit_address(ID_277160(p->nUnitID)) != 0) {
             Loc = SzDuel_GetUnitLoc(ID_277160(p->nUnitID));
             if ((MAX(Loc & 0xFF, nX) - MIN(Loc & 0xFF, nX)) + (MAX(Loc >> 8, nZ) - MIN(Loc >> 8, nZ)) <= bChase
                 && TaLogic_IsStatusMatch(SzDuel_GetUnitStatus(ID_277160(p->nUnitID), 2), fOpen) == 1
@@ -689,8 +657,8 @@ int TaLogic_GetNearUnitL3(void *pVarInfo_v, int nX, int nZ, void *nUnitLst_v, un
                         wLoc = Loc;
                         bChase = Dist;
                     } else if (Dist == bMin) {
-                        v1 = AI_BIND(func_00278510_277160,ai_can_win)(pVarInfo, p->nUnitID, bWarnLvl, Loc & 0xFF, Loc >> 8, fView);
-                        v2 = AI_BIND(func_00278510_277160,ai_can_win)(pVarInfo, wUnit, bWarnLvl, wLoc & 0xFF, wLoc >> 8, fView);
+                        v1 = ai_can_win(pVarInfo, p->nUnitID, bWarnLvl, Loc & 0xFF, Loc >> 8, fView);
+                        v2 = ai_can_win(pVarInfo, wUnit, bWarnLvl, wLoc & 0xFF, wLoc >> 8, fView);
                         if ((v1 > 0 && v2 > 0 && v1 > v2) || (v1 > 0 && v2 <= 0)) {
                         wUnit = p->nUnitID;
                         bMin = (MAX(Loc & 0xFF, nX) - MIN(Loc & 0xFF, nX)) + (MAX(Loc >> 8, nZ) - MIN(Loc >> 8, nZ));
@@ -861,7 +829,7 @@ u8 *TaLogic_GetNearUnitPickUpTree(u8 *node, s32 parent, s32 card, s32 x, s32 y,
     s32 allocated;
 
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_RootTreeAloc();)
+
 
     reach = GetMoveRange(card, x, y);
     if (card == 0) {
@@ -1122,7 +1090,7 @@ typedef struct {
 s32 TaLogic_IsUnitWin2(s32 pVarInfo, s32 Unit2, s32 nX, s32 nZ) {
     extern s32 TaUtil_GetUnitDP2(s32, s32, s32);
     extern s32 TaUtil_GetUnitAP2();
-    AI_PS2_DECL(extern s32 TaLogic_GetActOfs(void *, void *);)
+
     Obj_00278250 *obj = (Obj_00278250 *)pVarInfo;
     s32 mine;
     s32 theirs;
@@ -1191,7 +1159,7 @@ s32 TaLogic_IsUnitWin5(s32 pVarInfo, s32 nEnemyID, s32 bWarnLvl, s32 nX, s32 nZ,
     extern s32 TaLogic_IsUnitWin3();
     extern s32 TaUtil_GetUnitAP2();
     extern s32 TaUtil_GetUnitDP2();
-    AI_PS2_DECL(extern s32 TaLogic_GetActOfs();)
+
     s32 damage;
     s32 defense;
     s32 item;
@@ -1365,20 +1333,11 @@ s32 TaLogic_GetHandFusion(s32 nRoot, s32 nHeap) {
 
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
-#ifdef DOTR_DREAMCAST
 /* These three linker aliases name the same resident functions. Preserve
  * the original caller's halfword conversion for the second fusion card. */
 #define ai_hand_fusion(a,b) TaLogic_GetHandFusion((u16)(a),(u16)(b))
 #define ai_tree_alloc TaLogic_TreeAloc
 #define ai_tree_init(tree,root,combo,order) TaLogic_InitTree(tree,(u16)(root),AI_WORD(combo),(u8)(order))
-#else
-extern int TaLogic_GetHandFusion_b(unsigned short a, unsigned short b);
-extern struct TreeTag *TaLogic_TreeAloc_b(unsigned short *wSize, unsigned short *wCount);
-extern void TaLogic_InitTree_b(struct TreeTag *pTree, unsigned short nRoot, unsigned char *pCombo, unsigned char nOrder);
-#define ai_hand_fusion TaLogic_GetHandFusion_b
-#define ai_tree_alloc TaLogic_TreeAloc_b
-#define ai_tree_init TaLogic_InitTree_b
-#endif
 
 /* Builds the tree of hand combinations side `nSide` can make from root `pRoot`. */
 void * TaLogic_GetFusionTree(int nSide, struct TreeTag *p_fTree, unsigned char nOrder, unsigned short pRoot, unsigned char *pCombo, unsigned short *wSize, unsigned short *wCount)
@@ -1535,7 +1494,7 @@ u16 *TaLogic_GetFusionRes(u16 *p_fTree) {
 /* The best equip to use for side `nSide` from the tree, kept in `pKeep` (`nKeepDepth` deep). */
 s32 TaLogic_GetEnchantQue(s32 nSide, u16 *p_fTree, void **pKeep, s32 nKeepDepth) {
     extern s32 TaLogic_IsKeepEnchant();
-    AI_PS2_DECL(extern s32 TaEnc_GetEncScore();)
+
     s32 entries[8];
     u32 totalHigh;
     u32 totalLow;
@@ -1633,7 +1592,7 @@ s32 TaLogic_IsKeepEnchant(void *pKeep, s32 nEncCardNo, s32 nObjCardNo) {
 /* The path for unit (nSide, nID) from (nX, nZ) to goal (gX, gZ), into `pMovePiece`. */
 void TaLogic_GetRoot(s32 nSide, s32 nID, s32 pMovePiece, s32 nX,
                    s32 nZ, s32 gX, s32 gZ, s32 gUnitID, u8 bAbort) {
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, s32, u8);)
+
 
     TaLogic_GetRoot2(SzDuel_GetUnit(nSide, nID), pMovePiece, nX, nZ,
                   gX, gZ, gUnitID, bAbort);
@@ -1927,7 +1886,7 @@ s32 TaLogic_GetInvadeRoot(s32 nSide, s32 nID, s32 pMovePiece, s32 nX, s32 nZ,
 /* The attack path for a unit (record `pVarInfo`) from (nX, nZ) to (gX, gZ), into `pMovePiece`. */
 s32 TaLogic_GetInvadeRoot2(s32 pVarInfo, s32 pMovePiece, s32 nX, s32 nZ, s32 gX, s32 gZ, s32 gUnitID, s32 fView, u8 bAbort, u16 bWarnLvl) {
     extern s32 GetMoveRange(s32, s32, s32);
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRootTree2(s32, s32, s32, s32, s32, s32, s32, u8, u8 *, s32 *, s32, u16, s32, s16 *, s16 *, void *);)
+
     extern void TaLogic_InitIgnoreLst();
     u8 scratch[0x6A];
     s16 x;
@@ -2390,7 +2349,7 @@ typedef struct {
 
 /* Whether a unit (record `pVarInfo`) on (nX, nZ) has an open path to (gX, gZ). */
 s32 TaLogic_IsRootOpen2(s32 pVarInfo, s32 nX, s32 nZ, s32 gSide, s32 gID, s32 gX, s32 gZ, u8 bAbort) {
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, void *, s32, s32, s32, s32, u16, u8);)
+
     Nibbles_0027B290 entries[12];
     s32 i;
     s32 pos;
@@ -2420,12 +2379,8 @@ typedef struct Entry_0027B360 {
 } Entry_0027B360;
 
 /* The computer opponent's unit that can attack its goal right now. */
-#ifdef DOTR_DREAMCAST
 s32 TaLogic_GetAtkUnitNow(s32 arg0, u16 *arg1, void *arg2) {
     _Static_assert(sizeof(Entry_0027B360)==16, "AI task record stride");
-#else
-s32 TaLogic_GetAtkUnitNow(s32 arg0, u16 *arg1, u16 *arg2) {
-#endif
     u16 cards[22];
     s32 count;
     s32 found;
@@ -2656,7 +2611,7 @@ s32 TaLogic_IsAttackedNow(s32 nSide, s32 nID, s32 fView) {
     extern s32 TaLogic_IsPassRoot();
     extern s32 SzDuel_GetUnitCurseRest();
     extern s32 SzDuel_GetUnitSpellRest();
-    AI_PS2_DECL(extern void TaLogic_GetUnitCtlLst();)
+
 
     if (SzDuel_GetUnit(nSide, nID) == 0) {
         return 0;
@@ -2724,7 +2679,7 @@ s32 TaLogic_IsAttackedNow2(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 fView) {
     extern s32 TaLogic_IsPassRoot();
     extern s32 SzDuel_GetUnitCurseRest();
     extern s32 SzDuel_GetUnitSpellRest();
-    AI_PS2_DECL(extern void TaLogic_GetUnitCtlLst();)
+
 
     if (SzDuel_GetUnit(nSide, nID) == 0) {
         return 0;
@@ -3023,7 +2978,7 @@ s32 TaLogic_GetLandChange(s32 pVarInfo, s32 nX, s32 nZ, s32 bFieldKind, s32 bCng
                 }
             }
             if (count >= bestCount && minCount < count) {
-                cost = AI_BIND(func_002792C0,ai_route_cost)(pVarInfo, entries, nX, nZ, i, x, 0, 30);
+                cost = ai_route_cost(pVarInfo, entries, nX, nZ, i, x, 0, 30);
                 if (cost < bestCost) {
                     bestCost = cost;
                     bestCount = count;
@@ -3078,20 +3033,20 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
     int tempAP;
     int bKind;
 
-    if (AI_BIND(func_001DF540_b_2,ai_unit_address)(pTask->wUnit >> 8, pTask->wUnit & 0xFF) == 0) {
+    if (ai_unit_address(pTask->wUnit >> 8, pTask->wUnit & 0xFF) == 0) {
         return 0;
     }
-    nCardNo = AI_BIND(func_001E1030_b,SzDuel_GetUnitCardNo)(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
+    nCardNo = SzDuel_GetUnitCardNo(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
     nSide = Ta_IsUnitControl(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
     for (i = 0; i < 22; i++) {
         nUnitLst[i].nUnitID = 0xFFFF;
         nUnitLst[i].bDist = 0xFF;
         wUnitLst[i] = 0xFFFF;
     }
-    AI_BIND(func_0027E770_b,ai_init_ignore)(wIgnoreLst);
-    switch (AI_BIND(func_00249580_b,TaEnc_GetEncID)(nCardNo & 0xFFFF)) {
+    ai_init_ignore(wIgnoreLst);
+    switch (TaEnc_GetEncID(nCardNo & 0xFFFF)) {
     case 3:
-        if (AI_BIND(func_0027D720_b,TaLogic_CommandGunnerUnit)(pTask, bIsView) == 1) {
+        if (TaLogic_CommandGunnerUnit(pTask, bIsView) == 1) {
             bKind = SzDuel_GetUnitKind(((pTask->dwGoal >> 16) & 0xFFFF) >> 8, (pTask->dwGoal >> 16) & 0xFF);
             if (bKind >> 5 == 0 && (bKind & 0x1F) != 14) {
                 return 1;
@@ -3103,14 +3058,14 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
         Unit = -1;
         TaUtil_GetUnitLst(nSide, 1, wUnitLst);
         AI_FOR_UNITS(i, 0, wUnitLst) {
-            if (AI_BIND(func_001E1580_b,SzDuel_GetUnitCurseRest)(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) == 0xFF) {
+            if (SzDuel_GetUnitCurseRest(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) == 0xFF) {
                 if (TaUtil_GetUnitAP(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF, SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) & 0xFF, SzDuel_GetUnitLoc(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) >> 8) > -1) {
                     Unit = wUnitLst[i];
                 }
             }
         }
         if (Unit > 0) {
-            
+
 
             j = Unit << 16;
             pTask->wPurpose = 0x9FF;
@@ -3139,7 +3094,7 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
         }
         TaLogic_GetUnitCtlLst2(nSide, wUnitLst, 52, 1, 1);
         AI_FOR_UNITS(i, 0, wUnitLst) {
-            if (AI_BIND(func_001E1580_b,SzDuel_GetUnitCurseRest)(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) > -1) {
+            if (SzDuel_GetUnitCurseRest(wUnitLst[i] >> 8, wUnitLst[i] & 0xFF) > -1) {
                 R2 = wUnitLst[i];
             }
         }
@@ -3153,7 +3108,7 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
     default:
         nSide = Ta_GetCurrentSide(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
         Loc = SzDuel_GetUnitLoc(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
-        pVarInfo = AI_BIND(func_001DF540_b_2,ai_unit_address)(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
+        pVarInfo = ai_unit_address(pTask->wUnit >> 8, pTask->wUnit & 0xFF);
         wUnitNum = 0;
         wNodeCount = 0;
         wSize = 0;
@@ -3163,7 +3118,7 @@ int TaLogic_CommandEncUnit(void *pTask_v, unsigned char bChaseRange, unsigned ch
                 wUnitLst[N4] = 0xFFFF;
             }
             F = 0;
-            pTree = AI_BIND(func_002770E0_b,ai_near_tree)(pTree, pVarInfo, Loc & 0xFF, Loc >> 8, nSide, i, bIsView, WarLvl, nUnitLst, &wUnitNum, &wSize, &wNodeCount, wIgnoreLst);
+            pTree = ai_near_tree(pTree, pVarInfo, Loc & 0xFF, Loc >> 8, nSide, i, bIsView, WarLvl, nUnitLst, &wUnitNum, &wSize, &wNodeCount, wIgnoreLst);
             for (j = 0; j < 22; j++) {
                 if (Do_ChkEncMatch(nUnitLst[j].nUnitID >> 8, nUnitLst[j].nUnitID & 0xFF, nCardNo) == 1) {
                     wUnitLst[F] = nUnitLst[j].nUnitID;
@@ -3219,7 +3174,7 @@ static inline u32 target_half_0027D020(void *src) {
 /* The cheapest task for an equip mission. */
 s32 TaLogic_GetMinimumTask_EncMission(void *arg0, s32 arg1, void *arg2, u8 arg3,
                   s32 arg4, s32 cost, s32 arg6, u8 arg7) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     Position_0027D020 positions[12];
     s32 origin;
     s32 destination;
@@ -3333,11 +3288,7 @@ s32 TaLogic_GetMinimumTask_EncMission(void *arg0, s32 arg1, void *arg2, u8 arg3,
 }
 
 /* Gives a ranged (gunner) unit its task: the strongest enemy in reach. */
-#ifdef DOTR_DREAMCAST
 s32 TaLogic_CommandGunnerUnit(void *pTask, s32 fView) {
-#else
-s32 TaLogic_CommandGunnerUnit(UnitTask *pTask, s32 fView) {
-#endif
     u16 candidates[22];
     s32 side;
     s32 target;
@@ -3345,12 +3296,8 @@ s32 TaLogic_CommandGunnerUnit(UnitTask *pTask, s32 fView) {
     u16 *p;
     u16 position;
 
-#ifdef DOTR_DREAMCAST
     /* The unit ID is the common first halfword of all controller task views. */
     __builtin_memcpy(&position, pTask, sizeof(position));
-#else
-    position = pTask->ownerId;
-#endif
     side = Ta_GetCurrentSide((s32) position >> 8, position & 0xFF);
     p = candidates;
     i = 0;
@@ -3358,18 +3305,10 @@ s32 TaLogic_CommandGunnerUnit(UnitTask *pTask, s32 fView) {
         i += 1;
         *p++ = 0xFFFF;
     } while (i < 22);
-#ifdef DOTR_DREAMCAST
     __builtin_memcpy(&position, pTask, sizeof(position));
-#else
-    position = pTask->ownerId;
-#endif
     switch (SzDuel_GetUnitKind((s32) position >> 8, position & 0xFF) >> 5) {
     case 0:
-#ifdef DOTR_DREAMCAST
         __builtin_memcpy(&position, pTask, sizeof(position));
-#else
-        position = pTask->ownerId;
-#endif
         if (SzDuel_GetUnitStatus((s32) position >> 8, position & 0xFF, 4) != 0) {
             return 0;
         }
@@ -3390,34 +3329,13 @@ struct jp_7b52 {
     unsigned int dwTo;
     unsigned int dwPar;
 };
-#ifdef DOTR_DREAMCAST
 #define ai_trap_decision Ta_IsTrapBInDecideOperation2
-#else
-extern int func_0026B1F0_b(int nSide, int nID, int stDefense, int IsView);
-#define ai_trap_decision func_0026B1F0_b
-#endif
 
 /* What happens if a unit moves to square (x, y): traps and standing effects that react. */
 int TaLogic_GetActionReaction(int row, int column, int x, int y, unsigned char n, int last)
 {
-#ifdef DOTR_DREAMCAST
     s32 trap_words[4]={-1,-1,-1,-1};
     int r;
-#else
-    struct jp_7b52 out;
-    unsigned int *p;
-    int r;
-
-    out.eNO = -1;
-    
-
-    p = &out.dwFrom;
-    *p = -1;
-    p = &out.dwTo;
-    *p = -1;
-    p = &out.dwPar;
-    *p = -1;
-#endif
     switch (n) {
     case 4:
         r = ai_trap_decision(row, column, 1, last);
@@ -3443,17 +3361,10 @@ int TaLogic_GetActionReaction(int row, int column, int x, int y, unsigned char n
         if (r < 0) {
             break;
         }
-#ifdef DOTR_DREAMCAST
         if ((Chk_TrapA(row,column,r & 0xff,r >> 8,trap_words,((last & 0xff)+1)<<16) & 0xff)!=1) {
             break;
         }
         switch (trap_words[0]) {
-#else
-        if ((Chk_TrapA(row, column, r & 0xff, r >> 8, &out, ((last & 0xff) + 1) << 16) & 0xff) != 1) {
-            break;
-        }
-        switch (out.eNO) {
-#endif
         case 113:
             return 1;
         case 44:
@@ -3481,7 +3392,7 @@ int TaLogic_GetActionReaction(int row, int column, int x, int y, unsigned char n
 
 /* The card with the highest attack in a graveyard (side `sSide` as seen by `nSide`). */
 s32 TaLogic_GetMaxAPGraveCard(s32 nSide, s32 sSide) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     s32 best;
     s32 index;
     s32 owner;
@@ -3521,7 +3432,7 @@ s32 TaLogic_GetMaxAPGraveCard(s32 nSide, s32 sSide) {
 
 /* A graveyard card of kind `bEntry` after screen position `Screen`. */
 s32 TaLogic_GetGraveEntryAfterScreen(s32 nSide, s32 bEntry, s32 Screen) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     u8 count;
     s32 i;
     s32 mode;
@@ -3555,7 +3466,7 @@ s32 TaLogic_GetGraveEntryAfterScreen(s32 nSide, s32 bEntry, s32 Screen) {
 
 /* How many copies of card `nCardNo` a graveyard holds. */
 s32 TaLogic_GetGraveCardCount(s32 nSide, s32 sSide, s32 nCardNo) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount();)
+
     extern s32 SzDuel_InqGrave();
     s32 i;
     u8 count;
@@ -3583,7 +3494,7 @@ s32 TaLogic_GetNearUnit(s32 pTask, s32 pTree, s32 pVarInfo, s32 nX, s32 nZ,
                   s32 eSide, s32 bDist, s32 WarnLvl, s32 nUnitLst, u16 wUnitNum,
                   s32 wSize, s32 wNodeCount, s32 bChase, s32 fView,
                   s32 Powerful, s32 wIgnoreLst) {
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnitL3();)
+
     extern s32 TaLogic_IsUnitWin5();
     extern s32 TaLogic_IsUnitWin4();
     extern s32 SzDuel_GetUnitCurseRest();

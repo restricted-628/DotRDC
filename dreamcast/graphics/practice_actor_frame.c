@@ -161,7 +161,7 @@ static int capture_trails(actor_capture_t *capture, int boundary) {
 }
 #endif
 
-static int capture_unit(void *context, unsigned slot, const float position[3],
+static int emit_unit(void *context, unsigned slot, const float position[3],
                          const int rotation[3], uint32_t flags) {
     actor_capture_t *capture = context;
     dotr_practice_actor_frame_t *frame = capture->frame;
@@ -288,6 +288,20 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
         p[2] = model.placement.position[2] + position[2];
     }
 #endif
+    /* RTT preserves the original opacity on the first two solid units.
+     * Mixed geometry keeps its native lists. For a plain fade, use the
+     * first port's reveal; the game already owns scale/rise for other modes. */
+    if(position && !frame->battle && !frame->map_leader && !capture->private_fog &&
+       alpha < 128 && !filter.composite_mode && !memcmp(filter.composite_rgba, nominal, 3) &&
+       (draw->blend_packets || draw->has_cutout || frame->count >= DOTR_PRACTICE_ACTOR_TINTS)) {
+        if(dotr_szmodel_reveal_mode(slot) == 1) {
+            const float t = (float)alpha * (1.0f / 128.0f);
+            model.placement.position[1] -= 24.0f * (1.0f - t);
+            for(unsigned axis = 0; axis < 3; ++axis)
+                model.placement.scale[axis] *= 0.45f + 0.55f * t;
+        }
+        filter.composite_rgba[3] = 128;
+    }
     if(frame->map_leader && alpha != 128) {
         if(alpha > 128 || filter.composite_mode || (filter.overlay_mode && filter.overlay_raw_alpha) ||
            memcmp(filter.composite_rgba, nominal, 3))
@@ -309,6 +323,7 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     if(reduced) {
         distant = *model.model;
         distant.mesh.actor = draw->board_lod;
+        distant.packed = dotr_practice_actor_board_skin(mesh);
         model.model = &distant;
     }
     dotr_field_packet_buffer_t *target = &capture->opaque;
@@ -416,6 +431,37 @@ static int capture_unit(void *context, unsigned slot, const float position[3],
     }
     return dotr_practice_opaque_append_split(&model, capture->view, position, rotation,
         capture->work, 16.0f, target, cutout);
+}
+
+/* Each model appends independently. Retain any acquired lease until frame
+ * retirement even if we roll back the unsent tail of the packet lists. */
+static int capture_unit(void *context, unsigned slot, const float position[3],
+                        const int rotation[3], uint32_t flags) {
+    actor_capture_t *capture = context;
+    dotr_practice_actor_frame_t *frame = capture->frame;
+    if(frame->battle || frame->map_leader || capture->private_fog)
+        return emit_unit(context, slot, position, rotation, flags);
+    if(dotr_practice_actor_omitted(slot)) return 0;
+    const dotr_field_packet_buffer_t opaque = capture->opaque, cutout = capture->cutout,
+        sorted = capture->sorted, ordered = frame->ordered;
+    const unsigned count = frame->count;
+    const size_t capacity = count ? frame->layer[0].coverage.capacity : 0;
+#ifdef DOTR_BOARD_SHADOWS
+    const unsigned contacts = frame->contact_count;
+#endif
+    int result = emit_unit(context, slot, position, rotation, flags);
+    if(result >= 0 || result == -EAGAIN || result == -ESTALE) return result;
+    capture->opaque = opaque;
+    capture->cutout = cutout;
+    capture->sorted = sorted;
+    frame->ordered = ordered;
+    frame->count = count;
+    if(count) frame->layer[0].coverage.capacity = capacity;
+#ifdef DOTR_BOARD_SHADOWS
+    frame->contact_count = contacts;
+#endif
+    dotr_practice_actor_draw_error(slot, result);
+    return 0;
 }
 
 static bool buffers_disjoint(const dotr_field_packet_buffer_t *opaque,

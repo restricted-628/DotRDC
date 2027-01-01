@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
@@ -228,4 +227,3 @@ int dotr_model_pose_volume(const dotr_model_pose_t *pose, const dotr_model_pose_
     }
     return flags;
 }
-#endif

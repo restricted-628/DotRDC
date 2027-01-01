@@ -3,7 +3,7 @@
 #include "common.h"
 #include "ai_calls.h"
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
+
 #pragma conditional_move off
 
 /* This duelist's move: picks the next unit to act, gives it a task and turns that into input `pInput`; returns 1
@@ -296,8 +296,8 @@ typedef struct {
    else at the nearest enemy it can beat. */
 void TaLogic011_CommandBtlUnit(void *pTask, s32 fGoalFirst) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic011_GetNearUnit();)
+
+
     Entry_0013E7B0 *entry = pTask;
     s32 side;
     s32 player;
@@ -942,8 +942,8 @@ typedef struct Nibbles_0013FEB0 {
 /* The square side `nSide` summons a card of kind `sKind` to. */
 s32 TaLogic011_GetSummonPiece(s32 nSide, s32 sKind, void *pInput, s32 nMode) {
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2(s32, s32, s32, s32, s32, s32, s32, s32, u8, u16);)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
+
     s32 bestPosition;
     s32 bestScore;
     Nibbles_0013FEB0 path[12];
@@ -1118,8 +1118,8 @@ typedef struct {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_Tea_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning(s32, s32, s32, s32, s32, u8);)
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
+
     extern s32 TaLogic_Tea_IsOpenUnit();
     s32 position;
     u8 upperX;
@@ -1274,7 +1274,7 @@ static inline u32 target_00140830(void *src, u8 mode) {
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Tea_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
     extern s32 TaLogic_Tea_IsOpenUnit();
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 sourcePosition;
     s32 count;
     s32 sourceY;
@@ -1469,9 +1469,7 @@ s32 TaLogic_Tea_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput,
     s32 count;
     Coord_00140E10 coords[12];
     extern s32 TaLogic_Tea_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
 
     {
         s32 bestCost;
@@ -1644,7 +1642,7 @@ s32 TaLogic_Tea_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void *pInput,
     u32 yPosition;
     Source_001415F0 *source = pTask;
     Action_001415F0 *action = pInput;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
 
     mode = fFirst & 0xFF;
     xPosition = target_001415F0(pTask, mode);
@@ -1808,30 +1806,7 @@ s32 TaLogic_Tea_IsOpenUnit(s32 nSide, s32 nID) {
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic011_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ,
                   s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 min_y;
-    s32 min_x;
-
-    min_y = nZ < gZ ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    min_x = nX < gX ? nX : gX;
-    gX = Max(gX, nX);
-    if ((gX - min_x) + (gZ - min_y) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        if (CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID) != 1) {
-            return 0;
-        }
-        return 1;
-    }
-    return 0;
-#endif
 }
 
 /* Whether side `nSide` should use the binding chain now (a dangerous enemy in reach, none of its own). */
@@ -1866,7 +1841,7 @@ s32 TaLogic011_IsUseBindChain(s32 nSide) {
 /* Whether side `nSide` should use the life hourglass now (enough life points, strong graveyard monsters, free
    squares). */
 s32 TaLogic011_IsUseLifeHourGlass(s32 nSide) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     u8 slots;
     u32 side;
     s32 i;

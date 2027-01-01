@@ -14,11 +14,6 @@
 #include <dc/cdrom.h>
 #include <stdlib.h>
 
-#ifdef DOTR_TEST_ASSET_HASHES
-#include "practice_gallery_crc.inc"
-#else
-#define gallery_native_crc32 NULL
-#endif
 static const uint8_t faces[][32]={
 #include "deck_faces.inc"
 };
@@ -126,9 +121,6 @@ static int prepare_portrait(frame_t *f,unsigned index,int row) {
         p->first=-1;
         dotr_model_extent_t extent={.offset=(first/2)*FACE_BYTES,
             .logical_bytes=FACE_BYTES,.stored_bytes=FACE_BYTES};
-#ifdef DOTR_TEST_ASSET_HASHES
-        memcpy(extent.sha256,faces[first/2],32);
-#endif
         int rc=dotr_ready_texture_step(&scene->read,"/cd/UI/DECKFACE.PVR",
                 sizeof(faces)/sizeof(*faces)*FACE_BYTES,&extent,&p->surface,0);
         if(rc) return rc;
@@ -164,7 +156,7 @@ static int prepare(int mode) {
             if(rc) return rc;
         }
         if(mode==15) {
-            if((rc=dotr_slot_prepare(scene->slot,&f->slot,gallery_native_crc32))) return rc;
+            if((rc=dotr_slot_prepare(scene->slot,&f->slot))) return rc;
         } else for(unsigned i=0;i<6;++i) {
             int row=f->bank.view.custom.players[i/3].portraits[i%3];
             if((rc=prepare_portrait(f,i,row))) return rc;
@@ -187,7 +179,7 @@ static int prepare(int mode) {
     }
     if(mode==6 && dotr_deck_portrait_visible(&f->bank.view.deck) &&
        (rc=prepare_portrait(f,0,f->bank.view.deck.portrait_row))) return rc;
-    if((rc=dotr_gallery_bank_prepare_art(&f->bank,gallery_native_crc32,&f->pictures))) return rc;
+    if((rc=dotr_gallery_bank_prepare_art(&f->bank,&f->pictures))) return rc;
     pvr_render_ticket_t prior;
     if((rc=dotr_native_world_preceding_ticket(&prior))) return rc;
     if(prior.id) {

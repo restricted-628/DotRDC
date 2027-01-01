@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
@@ -105,4 +104,3 @@ void dotr_model_to_view(float out[16], const float parent[16],
     }
 #endif
 }
-#endif

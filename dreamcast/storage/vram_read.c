@@ -86,7 +86,7 @@ int dotr_vram_read_range_begin(dotr_vram_read_t *read, const char *path,
     return error;
 }
 
-int dotr_vram_read_poll(dotr_vram_read_t *read, dotr_vram_verify_t verify) {
+int dotr_vram_read_poll(dotr_vram_read_t *read) {
     if(!read || !read->request)
         return -EINVAL;
     cdrom_request_status_t status;
@@ -106,9 +106,7 @@ int dotr_vram_read_poll(dotr_vram_read_t *read, dotr_vram_verify_t verify) {
             status.io_completed_bytes != bytes)
         error = status.error ? -status.error : -EIO;
     else {
-        error = verify ? verify(read->destination) : 0;
-        if(!error)
-            error = file_extent(read->fd, read->file_bytes);
+        error = file_extent(read->fd, read->file_bytes);
     }
 
 #ifdef DOTR_DATA_AFS

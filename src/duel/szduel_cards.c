@@ -1,7 +1,6 @@
 /* The duel screen, part 7 of 12: hand actions, turns, card sessions, card nodes, card drawing and cursors. Starts where it does for the compiler (see README, How the files are split). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/practice_mode.h"
 #include "dreamcast/afterimage_draw.h"
@@ -9,7 +8,6 @@
 #include "dreamcast/c605_card.h"
 #include "dreamcast/duel_leader_base.h"
 #include <errno.h>
-#endif
 
 /* Fills side `side`'s hand at the start of its turn: lays out the cards it holds and, if `draw`, draws up to five
    (with the destiny draw). */
@@ -119,9 +117,6 @@ static inline u8 *lookup_001D8080(s32 index) {
 
 /* Frees a card draw record. */
 static inline void releaseModel_001D8080(u8 *model) {
-#ifndef DOTR_DREAMCAST
-    extern void SzDuel_ClearDrawCard();
-#endif
 
     if (model != NULL) {
         SzDuel_ClearDrawCard(model);
@@ -226,7 +221,7 @@ typedef struct Item_001D82C0 {
 } Item_001D82C0;
 
 typedef struct Copy90_001D82C0 {
-    __int128 words[9];
+    dotr_quadword words[9];
 } Copy90_001D82C0;
 
 typedef struct Node_001D82C0 {
@@ -265,9 +260,6 @@ typedef struct State_001D82C0 {
 
 /* A free card request record, cleared. */
 static inline Model_001D82C0 *get_model_001D82C0(void) {
-#ifndef DOTR_DREAMCAST
-    extern void SzDuel_ClearDrawCard();
-#endif
     Model_001D82C0 *model = (Model_001D82C0 *)cardRequests;
     s32 count = 0;
     do {
@@ -284,9 +276,6 @@ static inline Model_001D82C0 *get_model_001D82C0(void) {
 /* Lines up side `side`'s picked hand cards for a fusion combo. */
 s32 lSzDuel_InitHandCombo(s32 side) {
     extern void *SzDuel_GetCardInfo();
-#ifndef DOTR_DREAMCAST
-    extern void SzDuel_ClearDrawCard();
-#endif
     State_001D82C0 *state = (State_001D82C0 *)duelState.b;
     s32 next;
     Item_001D82C0 *copy;
@@ -451,9 +440,6 @@ static inline Slot_001D8880 *lookup_001D8880(s32 index) {
 
 /* Dims the hand cards whose level is above side `side`'s summon power (`dim` = 0 lights them all). */
 s32 lSzDuel_InitHandDark(s32 side, s32 dim) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_GetPlayer();
-#endif
     s32 i;
     Slot_001D8880 *slot;
     Model_001D8880 *model;
@@ -576,9 +562,6 @@ static inline Slot_001D89F0 *lookupSlot_001D89F0(s32 index) {
 
 /* A free card request record, cleared. */
 static inline Model_001D89F0 *allocateModel_001D89F0(void) {
-#ifndef DOTR_DREAMCAST
-    extern void SzDuel_ClearDrawCard();
-#endif
     Model_001D89F0 *candidate;
     s32 i;
 
@@ -668,9 +651,6 @@ typedef struct Index_001D8CD0 {
 
 /* A free card request record, cleared. */
 static inline u8 *allocate_001D8CD0(void) {
-#ifndef DOTR_DREAMCAST
-    extern void SzDuel_ClearDrawCard();
-#endif
     u8 *p = cardRequests;
     s32 i = 0;
 
@@ -792,44 +772,19 @@ void lSzDuel_LockCamera(s32 frames, s32 x, s32 z) {
     SzView_ReqCamera(0, 0, 4, frames & 0xFFFF, 0, look);
 }
 
-typedef struct {
-    f32 x;
-    f32 y;
-    f32 z;
-    f32 w;
-} Vec4_001D91B0;
-
-/* Turns the camera between board squares (x0, z0) and (x1, z1) over `frames` frames. */
+/* Center the clash without changing the turn player's board heading.
+ * At exactly 0x4000 the view loses its horizontal direction, while the
+ * burning card still uses the requested heading to face the screen. */
 void lSzDuel_LockCamera2(s32 frames, s32 column0, s32 row0, s32 column1, s32 row1) {
-    Vec4_001D91B0 saved;
-    f32 pos[4];
+    const DuelPlayer *player = DUEL_PLAYER(duelState.s.turnOwner);
+    s32 orbit[4] = {150, player->cameraOrbit[1], 0x3ff0, player->cameraOrbit[3]};
     f32 camera[4];
-    u8 *p;
-    s32 x0;
-    s32 z0;
-    s32 x1;
-    s32 z1;
-    s32 angle;
-    u8 *cur;
+    f32 pos[4] = {(column0 + column1 - 6) * 25.f, (f32)player->cursorHeight,
+                  (row0 + row1 - 6) * 25.f, 0.f};
 
-    p = duelState.b + duelState.s.turnOwner * 0x350;
-    saved = *(Vec4_001D91B0 *)(p + 0x1D0);
-    x0 = (s32)(f32)((column0 - 3) * 50);
-    z0 = (s32)(f32)((row0 - 3) * 50);
-    x1 = (s32)(f32)((column1 - 3) * 50);
-    z1 = (s32)(f32)((row1 - 3) * 50);
-    angle = (s32)(65536.0f * (func_001A6C18((f32)(z1 - z0), (f32)(x1 - x0)) / 6.2831855f));
-    *(s32 *)(p + 0x1D0) = 0x96;
-    *(s32 *)(p + 0x1D4) = (((angle + 0x80) >> 8) << 8) + 0x4000;
-    *(s32 *)(p + 0x1D8) = 0x4000;
-    cur = duelState.b + duelState.s.turnOwner * 0x350;
-    SzView_IV2V(cur + 0x1D0, camera);
-    pos[0] = (f32)((x0 + x1) >> 1);
-    pos[2] = (f32)((z0 + z1) >> 1);
-    pos[1] = (f32)*(s8 *)(cur + 0x345);
+    SzView_IV2V(orbit, camera);
     SzView_ReqCamera(0, 0, 3, (u16)frames, 0, pos);
-    SzView_ReqCamera(0, 0, 4, frames & 0xFFFF, 0, camera);
-    *(Vec4_001D91B0 *)(p + 0x1D0) = saved;
+    SzView_ReqCamera(0, 0, 4, (u16)frames, 0, camera);
 }
 
 typedef struct {
@@ -856,9 +811,6 @@ s32 lSzDuel_IsUnitHide(void *unit) {
     Card_001D9420 *card = unit;
     s32 target;
     s32 bits;
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_GetPlayer();
-#endif
 
     result = 0;
     if (card != NULL) {
@@ -970,11 +922,9 @@ void SzDuel_InitTurn(s32 unused, s32 side) {
     pos[0] = (f32)x;
     pos[2] = (f32)z;
     pos[1] = (f32)cur->y;
-#ifdef DOTR_DREAMCAST
     /* The first lesson step runs under black, then the 32-step turn
      * reveal and camera move overlap. Queue the complete target vector. */
     pos[3] = 1.0f;
-#endif
     SzView_ReqCamera(0, 0, 3, 0x20, 0, pos);
     SzView_ReqCamera(0, 0, 4, 0x20, 0, saved);
     p->active = 1;
@@ -988,196 +938,15 @@ void SzDuel_InitTurn(s32 unused, s32 side) {
 
 /* Starts drawing cards (palette 2). */
 void SzDuel_StartCardSession(void) {
-#ifdef DOTR_DREAMCAST
     dotr_overlay_card_start();
-#else
-    RhBase_SetVifPacketArea(SzDuel_StartCardSession_Pipe(RhBase_GetVifPacketArea()));
-#endif
 }
 
-#if !defined(DOTR_DREAMCAST)
-/* Starts drawing cards with palette 2. */
-s32 SzDuel_StartCardSession_Pipe(s32 packet) {
-    return SzDuel_StartCardSessionWithPalette_Pipe(packet, 2);
-}
-
-typedef struct {
-    s8 low : 5;
-    s8 bit5 : 1;
-    s8 high : 2;
-} Flags_001D9A30;
-
-/* Starts drawing cards: a render frame for them, the card font and textures in GS memory. */
-s32 SzDuel_StartCardSessionWithPalette_Pipe(s32 packet, s32 palette) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzText_InitClutManage();
-#endif
-    extern s32 SzText_LoadRequest();
-#ifndef DOTR_DREAMCAST
-    extern s32 *SzMsg_GetInfo(s32);
-#endif
-#ifndef DOTR_DREAMCAST
-    extern s32 RhBase_EnableRenderFrame();
-#endif
-#ifndef DOTR_DREAMCAST
-    extern s32 RhBase_ClearRenderFrame();
-#endif
-#ifndef DOTR_DREAMCAST
-    extern s32 RhBase_DisableRenderFrame();
-#endif
-    u8 *base = duelState.b;
-    s32 sprite;
-    s32 length;
-    s32 i;
-    s32 result;
-
-    RhBase_AssignRenderFrame(3, 2, 0x32);
-#ifdef DOTR_DREAMCAST
-    packet = (s32)RhBase_EnableRenderFrame((void *)packet);
-#else
-    packet = RhBase_EnableRenderFrame(packet);
-#endif
-#ifdef DOTR_DREAMCAST
-    packet = (s32)RhBase_ClearRenderFrame((u8 *)packet, 0);
-#else
-    packet = RhBase_ClearRenderFrame(packet, 0);
-#endif
-#ifdef DOTR_DREAMCAST
-    sprite = (s32)RhBase_DisableRenderFrame((void *)packet);
-#else
-    sprite = RhBase_DisableRenderFrame(packet);
-#endif
-    packet = RhBase_GetUserGsAddress();
-    packet += SzText_InitClutManage(packet, 2);
-    sprite = SzMsg_Init_Pipe(sprite, palette, packet, &length);
-    i = 0;
-    packet += length;
-    do {
-        *(s32 *)(base + i * 4 + 0x6A0) = 0;
-        i++;
-    } while (i < 9);
-    *(s32 *)(base + 0x6B0) = SzText_LoadRequest(3, 4);
-    *(s32 *)(base + 0x6B4) = SzText_LoadRequest(3, 5);
-    *(s32 *)(base + 0x6B8) = SzText_LoadRequest(3, 6);
-    sprite = SzText_DoRequest_Pipe(sprite, 3, packet, &length);
-    packet += length;
-    SzText_FreeRequest(3, -1);
-    *(s32 *)(base + 0xC80) = packet;
-    packet += SzText_InitClutManage(packet, 1);
-    *(s32 *)(base + 0x6A0) = SzText_LoadRequest(3, 0);
-    sprite = SzText_DoRequest_Pipe(sprite, 3, packet, &length);
-    packet += length;
-    SzText_FreeRequest(3, 0);
-    {
-        s32 *info;
-
-        sprite = SzMsg_LoadFont_Pipe(sprite, 0, 0x15, 0, 0);
-        info = SzMsg_GetInfo(0);
-        info[3] = 0x16;
-        sprite = SzMsg_LoadFont_Pipe(sprite, 1, 0xA1, 0, 0x16);
-        result = RhText_SetTextureFlush(SzMsg_LoadFont_Pipe(sprite, 2, 0xA2, 0, 0x2C));
-    }
-    *(s32 *)(base + 0xC7C) = packet;
-    *(s32 *)(base + 0xC54) = 0;
-    ((Flags_001D9A30 *)(base + 0xD64))->bit5 = 0;
-    return result;
-}
-
-typedef struct {
-    u8 pad000[0x6A0];
-    s32 slots[8];
-    s32 count;
-} State_001D9C40;
-
-/* Loads card texture `index` (0..3 card frames, 8 the back) if it is not loaded yet. */
-s32 lSzDuel_SetupCardTexture(s32 packet, s32 index) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzText_InitClutManage();
-#endif
-    extern s32 SzText_LoadRequest();
-    extern s32 D_00317B30[];
-    extern s32 D_00318110;
-    State_001D9C40 *state;
-    s32 value;
-    s32 i;
-
-    state = (State_001D9C40 *)duelState.b;
-    value = D_00318110;
-    if (D_00317B30[index] != 0) {
-        return packet;
-    }
-    if (index >= 0 && index < 4) {
-        i = 0;
-        while (1) {
-            state->slots[i] = 0;
-            i++;
-            if (i > 3) {
-                break;
-            }
-        }
-        state->count = 0;
-        value += SzText_InitClutManage(value, 1);
-        state->slots[index] = SzText_LoadRequest(3, index);
-        packet = SzText_DoRequest_Pipe(packet, 3, value, NULL);
-        SzText_FreeRequest(3, index);
-        packet = RhText_SetTextureFlush(packet);
-    } else if (index == 8) {
-        i = 0;
-        while (1) {
-            state->slots[i] = 0;
-            i++;
-            if (i > 3) {
-                break;
-            }
-        }
-        value += SzText_InitClutManage(value, 1);
-        state->slots[index] = SzText_LoadRequest(9, 0);
-        packet = SzText_DoRequest_Pipe(packet, 9, value, NULL);
-        SzText_FreeRequest(9, 0);
-        packet = RhText_SetTextureFlush(packet);
-    }
-    return packet;
-}
-#endif
 
 /* Ends drawing cards. */
 void SzDuel_FinishCardSession(void) {
-#ifdef DOTR_DREAMCAST
     dotr_overlay_card_finish();
-#else
-    RhBase_SetVifPacketArea(SzDuel_FinishCardSession_Pipe(RhBase_GetVifPacketArea()));
-#endif
 }
 
-#if !defined(DOTR_DREAMCAST)
-/* Ends drawing cards and frees their render frame and fonts. */
-s32 SzDuel_FinishCardSession_Pipe(s32 packet) {
-    extern s32 ExClampMode_Pipe();
-    s32 out2;
-    s32 out1;
-
-    RhBase_FreeRenderFrame();
-    out1 = RhBase_SetZBufferMode(packet, 0);
-    out2 = ExClampMode_Pipe(out1, ExGetRegVal(0, 4));
-    SzMsg_Free(0);
-    SzMsg_Free(1);
-    SzMsg_Free(2);
-    return out2;
-}
-
-/* Ends drawing cards, keeping the z-buffer mode. */
-s32 SzDuel_FinishCardSessionX_Pipe(s32 packet) {
-    extern s32 ExClampMode_Pipe();
-    s32 out;
-
-    RhBase_FreeRenderFrame();
-    out = ExClampMode_Pipe(packet, ExGetRegVal(0, 4));
-    SzMsg_Free(0);
-    SzMsg_Free(1);
-    SzMsg_Free(2);
-    return out;
-}
-#endif
 
 /* Sets the depth cards are drawn at. */
 void SzDuel_SetCardDefPrioZ(s32 z) {
@@ -1189,15 +958,9 @@ void SzDuel_SetWindowDefPrioZ(s32 z) {
     duelState.s.depth = z;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_BOOT_REFERENCE)
-/* The GS memory free after the card textures. */
-s32 SzDuel_GetUserGsAddress(void) {
-    return GSUserAddress;
-}
-#endif
 
 typedef union {
-    __int128 q;
+    dotr_quadword q;
     s32 i[4];
     f32 f[4];
 } Vec_001D9F00;
@@ -1252,35 +1015,17 @@ extern Vec_001D9F00 D_00291580;
 
 /* Builds the 3D card `card` (its corners on screen) for drawing; `withShadow` adds its shadow node. Returns 0 if
    off screen. */
-#ifdef DOTR_DREAMCAST
 int dotr_duel_card_world(void *card, int withShadow) {
-#else
-s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
-#endif
     Vec_001D9F00 point;
     Vec_001D9F00 transformed;
-    __int128 matrix[4];
-    __int128 projection[4];
-#ifndef DOTR_DREAMCAST
-    u8 *state = duelState.b;
-    s32 mode;
-#endif
+    dotr_quadword matrix[4];
+    dotr_quadword projection[4];
     Object_001D9F00 *object = card;
-#ifndef DOTR_DREAMCAST
-    s32 i;
-    s32 offset;
-    extern s64 SzDuel_GetCardNodeUnit();
-    extern s64 Ex3d_NodeL2V(void *, s32, void *, s32, s32, s32, s32);
-#endif
 
     point = D_00291540;
-#ifndef DOTR_DREAMCAST
-    mode = withShadow ? 15 : -1;
-    RhGeom_PushMatrix(0);
-#endif
     if (object->control80.bytes.flags.split) {
-        __int128 rotationMatrix[4];
-        __int128 translationMatrix[4];
+        dotr_quadword rotationMatrix[4];
+        dotr_quadword translationMatrix[4];
         Vec_001D9F00 position;
         Vec_001D9F00 height;
         void *orientation;
@@ -1297,7 +1042,7 @@ s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
         RhGeom_GetScaleRotXYZTransMatrix(matrix, orientation, &position, NULL);
         RhGeom_MulMatrixRev((s32)matrix, (s32)translationMatrix);
     } else {
-        __int128 rotationMatrix[4];
+        dotr_quadword rotationMatrix[4];
         Vec_001D9F00 position;
         Vec_001D9F00 height;
         void *orientation;
@@ -1313,44 +1058,15 @@ s32 SzDuel_GetCardNode(void *card, s32 withShadow) {
         RhGeom_MulMatrixRev((s32)matrix, (s32)rotationMatrix);
     }
     RhView_GetWorldViewMatrix(projection);
-#ifdef DOTR_DREAMCAST
     RhGeom_MulMatrix(projection, matrix);
-#else
-    RhGeom_MulMatrix((s32)projection, matrix);
-#endif
     RhGeom_MulMatrixVector(&point, projection, &point);
-#ifndef DOTR_DREAMCAST
-    object->field4A = 0x35;
-    object->field48 = 0;
-    object->field50 = 0;
-    object->field4C = 0;
-    ExAssignAlpha(&object->field48, 0x8000000044LL);
-    if (object->control80.bytes.flags.mode) {
-        ExAssignClamp(&object->field48, 0x5C00040000ALL);
-    } else {
-        ExAssignClamp(&object->field48, 0x2D0001E000ALL);
-    }
-#endif
     object->count82.value = (s16)SzDuel_GetCardNodeUnit(object->control80.bytes.flags.mode, object->vertices);
-#ifdef DOTR_DREAMCAST
     Ex3d_NodeL2V(projection, object->count82.value, object->vertices, 0, NULL, -1, NULL);
     if (withShadow)
         object->count82.value = dotr_card_clip(object->count82.value, object->vertices, (void *)object->field7C);
     if (object->count82.value < 3)
         return 0;
-#else
-    object->count82.value = (s16)Ex3d_NodeL2V(projection, object->count82.value, object->vertices, object->control80.count.value, object->field7C, mode, 0);
-#endif
     Ex3d_GetViewVectorForNode(NULL, object->count82.value, object->vertices, transformed.f);
-#ifndef DOTR_DREAMCAST
-    Ex3d_NodeV2S(NULL, object->count82.value, object->vertices);
-    if (*(s32 *)(state + 0xC54) != 0) {
-        for (i = 0, offset = 0; i < object->count82.value; i++, offset += 0x30) {
-            ((Packet_001D9F00 *)(object->vertices + offset + 0x10))->color = *(u32 *)(state + 0xC54);
-        }
-    }
-    RhGeom_PopMatrix();
-#endif
     return RhGeom_InnerProduct(transformed.f, point.f) <= 0.0f ? 0 : 1;
 }
 
@@ -1398,72 +1114,23 @@ typedef struct {
 } Vertex_001DA2B0;
 
 /* Builds card `card` as a flat card on screen at (x, y); `large` draws the big version. */
-#ifdef DOTR_DREAMCAST
 int dotr_duel_card_screen(void *card, int large, float fparg0, float fparg1) {
-#else
-s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 fparg0, f32 fparg1) {
-#endif
     Object_001DA2B0 *object;
     void *temp_s1;
-#ifndef DOTR_DREAMCAST
-    u8 *global;
-#endif
 
     object = card;
-#ifndef DOTR_DREAMCAST
-    global = duelState.b;
-#endif
     temp_s1 = (object->field80.bytes.flags.flag6 == 0) ? NULL : ((u8 *) object + 0x30);
-#ifndef DOTR_DREAMCAST
-    object->field4A = 0x35;
-    object->field48 = 0;
-    object->field50 = 0;
-    object->field4C = 0;
-    ExAssignAlpha(&object->field48, ((s64) 0x80 << 32) | 0x44);
-    if (object->field80.bytes.flags.flag4 != 0) {
-        ExAssignClamp(&object->field48, ((s64) 0x5C0 << 32) | 0x40000A);
-    } else {
-        ExAssignClamp(&object->field48, ((s64) 0x2D0 << 32) | 0x1E000A);
-    }
-#endif
     object->field82.count = (s16) SzDuel_GetCardNodeUnitOnScreen(
             object->field80.bytes.flags.flag4,
             fparg0,
             fparg1,
             object->vertices,
             temp_s1);
-#ifdef DOTR_DREAMCAST
     if (large)
         object->field82.count = dotr_card_clip(object->field82.count, object->vertices, (void *)object->field7C);
-#else
-    if (large != 0) {
-#ifndef DOTR_DREAMCAST
-        extern s32 Ex3d_ViewClip();
-#endif
-        object->field82.count = (s16) Ex3d_ViewClip(
-                object->field82.count,
-                object->vertices,
-                object->field80.bits.count,
-                object->field7C,
-                0xF);
-    }
-    {
-        extern void Ex3d_NodeV2S();
-        Ex3d_NodeV2S(NULL,
-            object->field82.count,
-            object->vertices);
-    }
-    if (*(s32 *) (global + 0xC54) != 0) {
-        s32 i;
-        for (i = 0; i < object->field82.count; i++) {
-            ((Vertex_001DA2B0 *) object->vertices)[i].color = *(s32 *) (global + 0xC54);
-        }
-    }
-#endif
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 /* Keep the controller's vertex stride and priority field. Native effect
  * capture consumes the clipped view positions just like ordinary cards. */
 static void prepare_module_card(Object_001DA2B0 *node) {
@@ -1488,7 +1155,6 @@ s32 SzDuel_GetCardNodeOnScreen(void *card, s32 large, f32 x, f32 y) {
     prepare_module_card(card);
     return status;
 }
-#endif
 
 /* The corners of a card shape (`mode` picks small, large, or the shadow) into `dst`. */
 s32 SzDuel_GetCardNodeUnit(s32 mode, void *dst) {
@@ -1647,13 +1313,8 @@ s32 SzDuel_GetCardNodeUnitOnScreen(s32 large, f32 x, f32 y, void *vertices, void
 }
 
 /* Draws card `card` as described by `draw`. */
-#ifdef DOTR_DREAMCAST
 void SzDuel_SetupCard(void *card, void *draw) {
     dotr_overlay_card_setup(card, draw);
-#else
-void SzDuel_SetupCard(s32 card, s32 draw) {
-    RhBase_SetVifPacketArea(SzDuel_SetupCard_Pipe(RhBase_GetVifPacketArea(), card, (Draw_001DA7F0 *)draw));
-#endif
 }
 
 typedef struct {
@@ -1755,38 +1416,6 @@ typedef struct {
     CardFlags_001DA7F0 flags;
 } Card_001DA7F0;
 
-#if !defined(DOTR_DREAMCAST)
-extern Entry_001DA7F0 D_0028FF30[2][10];
-extern Entry_001DA7F0 duelAttrIcons[]; /* original: gSzDuel_Attr */
-extern Entry_001DA7F0 duelIcons[]; /* original: gSzDuel_Icon */
-extern Layout_001DA7F0 D_002BED50[];
-extern u16 D_002BED52[][16];
-extern u16 D_002BED54[][16];
-extern u16 D_002BED56[][16];
-extern u16 D_002BED5C[][16];
-extern u16 D_002BED5E[][16];
-extern u16 D_002BED60[][16];
-extern u16 D_002BED62[][16];
-extern u16 D_002BED68[][16];
-extern u16 D_002BED6A[][16];
-extern char gSzDuel_aicolMsg[];
-
-/* Fills a card sprite from its texture entry at (x, y), w x h. */
-static inline void SetSprite_001DA7F0(Sprite_001DA7F0 *p, Entry_001DA7F0 *e, s32 x, s32 y, s32 w, s32 h) {
-    ((UV_001DA7F0 *)&p->uv0)->u = (e->u0 << 4) + 8;
-    ((UV_001DA7F0 *)&p->uv0)->v = (e->v0 << 4) + 8;
-    ((UV_001DA7F0 *)&p->uv1)->u = (e->u1 << 4) + 8;
-    ((UV_001DA7F0 *)&p->uv1)->v = (e->v1 << 4) + 8;
-    p->xyz0.x = x << 4;
-    p->xyz0.y = y << 4;
-    p->xyz0.z = 0xFFFFFF;
-    p->xyz0.f = 0;
-    p->xyz1.x = (x + w) << 4;
-    p->xyz1.y = (y + h) << 4;
-    p->xyz1.z = 0xFFFFFF;
-    p->xyz1.f = 0;
-}
-#endif
 
 struct Draw_001DA7F0_s {
     u8 pad0[0x44];
@@ -1801,7 +1430,6 @@ struct Draw_001DA7F0_s {
     u8 unused83b : 2;
 };
 
-#ifdef DOTR_DREAMCAST
 static enum dotr_duel_card_face card_face_route(const Card_001DA7F0 *card, s32 mode) {
     if (!card)
         return DOTR_CARD_BLANK;
@@ -1813,308 +1441,7 @@ static enum dotr_duel_card_face card_face_route(const Card_001DA7F0 *card, s32 m
         return DOTR_CARD_CONCEALED;
     return card->id >= 0x356 || card->id == 0x29F ? DOTR_CARD_BLANK : DOTR_CARD_FACE;
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST)
-/* Renders card `arg1` into its texture: frame, picture, name, attribute, level, attack and defence (or its back). */
-s32 SzDuel_SetupCard_Pipe(s32 arg0, s32 arg1, Draw_001DA7F0 *arg2) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzGame_GetMode();
-#endif
-#ifndef DOTR_DREAMCAST
-    extern s32 *SzMsg_GetInfo(s32);
-#endif
-    extern s32 ExSortPrim_Pipe(s32 arg0, s32 arg1, s32 arg2, s32 arg3);
-    Game_001DA7F0 *game;
-    s32 sx;
-    s32 sy;
-    s32 mode;
-    s32 picSize;
-    s32 width;
-    s32 fade;
-    s32 kind;
-    Entry_001DA7F0 *frameEntry;
-    Entry_001DA7F0 *attrEntry;
-    s32 level;
-    s32 cardId;
-    u16 starY;
-    s32 large;
-    s32 starW;
-    s32 frame;
-    s32 back;
-    s32 hide;
-    s32 digitW;
-    s32 height;
-    Entry_001DA7F0 *entry;
-    s32 out;
-    s32 tex;
-    s32 attr;
-    s32 p1;
-    u8 p2;
-    s8 alt;
-    s32 altw;
-    s32 atk;
-    s32 def;
-    s32 i;
-    s32 n;
-    s32 exch;
-    s32 w;
-    f32 scale;
-    s32 *digits;
-    s32 div;
-    Layout_001DA7F0 *lay;
-    Sprite_001DA7F0 sprite __attribute__((aligned(8)));
-    Solid_001DA7F0 solid __attribute__((aligned(8)));
-
-    game = (Game_001DA7F0 *)duelState.b;
-    sx = 0x6C0;
-    sy = 0x720;
-    mode = SzGame_GetMode(1);
-    if (arg1 != 0) {
-        cardId = ((Card_001DA7F0 *)arg1)->id;
-    } else {
-        cardId = -1;
-    }
-    picSize = 0x60;
-    width = 0x78;
-    frame = 0x20;
-    digitW = 0x14;
-    starW = 8;
-    height = 0xB4;
-    large = 0;
-    fade = 0;
-    back = 0;
-    hide = 0;
-    if (!arg2) {
-        return (s32)arg2;
-    }
-    if (arg2->large) {
-        picSize = 0xC0;
-        large = 1;
-        frame = 0x1F;
-        digitW = 0x16;
-        starW = 0x10;
-        height = 0x170;
-        width = 0x100;
-    }
-    if (arg2->blend != 0) {
-        if (arg2->a != 0) {
-            fade = 1;
-        }
-    }
-    ((Tag_001DA7F0 *)sprite.tag)->prim = 0x26;
-    ((Tag_001DA7F0 *)sprite.tag)->count = 5;
-    ((Tag_001DA7F0 *)sprite.tag)->regs = 0x42421;
-    ((Tag_001DA7F0 *)sprite.tag)->flags = 0;
-    ((Tag_001DA7F0 *)sprite.tag)->prim |= 0x800;
-    ExAssignAlpha(sprite.tag, 0x44 | ((s64)0x80 << 32));
-    sprite.r = 0x80;
-    sprite.g = 0x80;
-    sprite.b = 0x80;
-    sprite.a = 0x80;
-    sprite.q = 1.0f;
-    arg0 = (s32)RhBase_EnableRenderFrame((void *)arg0);
-    if (game->flags.card != arg2->large) {
-        arg0 = (s32)RhBase_ClearRenderFrame((u8 *)arg0, 0);
-        game->flags.card = arg2->large;
-    }
-#ifdef DOTR_DREAMCAST
-    const enum dotr_duel_card_face face = card_face_route((const Card_001DA7F0 *)arg1, mode);
-    back = face == DOTR_CARD_BACK;
-    hide = face == DOTR_CARD_CONCEALED;
-    if (face == DOTR_CARD_BLANK)
-        cardId = -1;
-#else
-    if (cardId >= 0x356) {
-        if (((Card_001DA7F0 *)arg1)->owner <= 1) {
-            back = 1;
-        } else {
-            cardId = -1;
-        }
-    }
-    if (cardId == 0x29F) {
-        cardId = -1;
-    }
-    if (SzGame_GetMenuNum(0x1E) != 0 && mode == 1 && arg1 != 0) {
-        hide = lSzDuel_IsUnitHide((void *)arg1);
-    }
-#endif
-    if (back) {
-        entry = &D_0028FF30[large][((Card_001DA7F0 *)arg1)->owner + 8];
-        arg0 = lSzDuel_SetupCardTexture(arg0, 8);
-        ExAssignTexture(&sprite, (void *)game->slots[8], 0);
-        SetSprite_001DA7F0(&sprite, entry, sx, sy, width, height);
-        out = ExSortPrim_Pipe(arg0, (s32)&sprite, 0, 0);
-    } else if (hide) {
-        entry = &D_0028FF30[large][((Card_001DA7F0 *)arg1)->owner + 8];
-        tex = lSzDuel_SetupCardTexture(arg0, entry->tex);
-        ExAssignTexture(&sprite, (void *)game->slots[entry->tex], 0);
-        SetSprite_001DA7F0(&sprite, entry, sx, sy, width, height);
-        out = ExSortPrim_Pipe(tex, (s32)&sprite, 0, 0);
-    } else if (cardId >= 0) {
-        kind = ((Card_001DA7F0 *)arg1)->kind >> 5;
-        attr = SzDuel_Kind2Attr(kind, ((Card_001DA7F0 *)arg1)->attr);
-        entry = &D_0028FF30[large][kind];
-        frameEntry = &duelIcons[frame];
-        attrEntry = &duelAttrIcons[attr];
-        level = SzDuel_GetUnitLevel2((void *)arg1, 0);
-        altw = ((Card_001DA7F0 *)arg1)->flags.alt;
-        alt = altw;
-        p1 = (u8)(altw ? ((Card_001DA7F0 *)arg1)->atk1 : ((Card_001DA7F0 *)arg1)->atk0);
-        p2 = alt ? ((Card_001DA7F0 *)arg1)->def1 : ((Card_001DA7F0 *)arg1)->def0;
-        atk = Ta_GetParamOfs(arg1, p1, p2, 1);
-        def = Ta_GetParamOfs(arg1, p1, p2, 0);
-        atk += SzDuel_GetUnitAP2((void *)arg1, 0);
-        def += SzDuel_GetUnitDP2((void *)arg1, 0);
-        atk = ((atk > 0 ? atk : 0) < 9999) ? (atk > 0 ? atk : 0) : 9999;
-        def = ((def > 0 ? def : 0) < 9999) ? (def > 0 ? def : 0) : 9999;
-        if (kind == 0 && SzDuel_GetUnitConstEffect2((void *)arg1, 0) != NULL) {
-            entry = &D_0028FF30[large][6];
-        }
-        if (arg2->large) {
-            arg0 = RhText_SetTextureFlush(SzMsg_LoadFont_Pipe(arg0, 9, SzDuel_GetMsgName(cardId), 0, 0xC6));
-        }
-        arg0 = lSzDuel_SetupCardTexture(arg0, entry->tex);
-        ExAssignTexture(&sprite, (void *)game->slots[entry->tex], 0);
-        ((UV_001DA7F0 *)&sprite.uv0)->u = (entry->u0 << 4) + 8;
-        ((UV_001DA7F0 *)&sprite.uv0)->v = (entry->v0 << 4) + 8;
-        ((UV_001DA7F0 *)&sprite.uv1)->u = (entry->u1 << 4) + 8;
-        ((UV_001DA7F0 *)&sprite.uv1)->v = (entry->v1 << 4) + 8;
-        sprite.xyz0.x = sx << 4;
-        sprite.xyz0.y = sy << 4;
-        sprite.xyz0.z = 0xFFFFFF;
-        sprite.xyz0.f = 0;
-        sprite.xyz1.x = (sx + width) << 4;
-        sprite.xyz1.y = (sy + height) << 4;
-        sprite.xyz1.z = 0xFFFFFF;
-        sprite.xyz1.f = 0;
-        arg0 = ExSortPrim_Pipe(arg0, (s32)&sprite, 0, 0);
-        ExAssignTexture(&sprite, (void *)game->slots[frameEntry->tex], 0);
-        ((UV_001DA7F0 *)&sprite.uv0)->u = (frameEntry->u0 << 4) + 8;
-        ((UV_001DA7F0 *)&sprite.uv0)->v = (frameEntry->v0 << 4) + 8;
-        ((UV_001DA7F0 *)&sprite.uv1)->u = (frameEntry->u1 << 4) + 8;
-        ((UV_001DA7F0 *)&sprite.uv1)->v = (frameEntry->v1 << 4) + 8;
-        i = 0;
-        if (i < level) {
-            do {
-                starY = sy + starW;
-                n = 11 - i;
-                sprite.xyz0.x = (sx + starW * n + D_002BED50[large].stars.x + (u16)(large * n)) << 4;
-                sprite.xyz0.y = (sy + D_002BED50[large].stars.y) << 4;
-                sprite.xyz0.z = 0xFFFFFF;
-                sprite.xyz0.f = 0;
-                sprite.xyz1.x = (sx + starW * (n + 1) + D_002BED50[large].stars.x + (u16)(large * n)) << 4;
-                sprite.xyz1.y = (starY + D_002BED50[large].stars.y) << 4;
-                sprite.xyz1.z = 0xFFFFFF;
-                sprite.xyz1.f = 0;
-                arg0 = ExSortPrim_Pipe(arg0, (s32)&sprite, 0, 0);
-                i++;
-            } while (i < level);
-        }
-        exch = SzData_ExchSpecial(((Card_001DA7F0 *)arg1)->owner, cardId);
-        if (exch != cardId && SzText_GetReadyItem(1, exch) == NULL) {
-            exch = cardId;
-        }
-        out = lSzDuel_DrawWindow_PicItem_Pipe(arg0, exch, D_002BED5C[large][0], D_002BED5E[large][0], picSize, picSize, 0xFFFFFF);
-        if (arg2->large) {
-            ExAssignTexture(&sprite, (void *)game->slots[attrEntry->tex], 0);
-            ((UV_001DA7F0 *)&sprite.uv0)->u = (attrEntry->u0 << 4) + 8;
-            ((UV_001DA7F0 *)&sprite.uv0)->v = (attrEntry->v0 << 4) + 8;
-            ((UV_001DA7F0 *)&sprite.uv1)->u = (attrEntry->u1 << 4) + 8;
-            ((UV_001DA7F0 *)&sprite.uv1)->v = (attrEntry->v1 << 4) + 8;
-            sprite.xyz0.x = (sx + D_002BED54[large][0]) << 4;
-            sprite.xyz0.y = (sy + D_002BED56[large][0]) << 4;
-            sprite.xyz0.z = 0xFFFFFF;
-            sprite.xyz0.f = 0;
-            sprite.xyz1.x = (sx + 0x18 + D_002BED54[large][0]) << 4;
-            sprite.xyz1.y = (sy + 0x18 + D_002BED56[large][0]) << 4;
-            sprite.xyz1.z = 0xFFFFFF;
-            sprite.xyz1.f = 0;
-            out = ExSortPrim_Pipe(out, (s32)&sprite, 0, 0);
-            w = ((s32 *)SzMsg_GetInfo(9))[3];
-            if ((s32)(w >= 0xC1) != 0) {
-                scale = 192.0f / (f32)w;
-            } else {
-                scale = 1.0f;
-            }
-            out = SzMsg_DrawRatioX_Pipe(out, 9, D_002BED50[large].name.x, D_002BED52[large][0], scale, 1.0f, (s32)gSzDuel_aicolMsg, (void (*)(void))SzMsg_DrawRect_Pipe);
-            SzMsg_Free(9);
-        }
-        if (kind == 0) {
-            extern s32 Ta_GetParamOfs(s32 arg0, s32 arg1, s32 arg2, s32 arg3);
-            extern void *SzText_GetReadyItem(s32 arg0, s32 arg1);
-            w = ((s32 *)SzMsg_GetInfo(1))[3];
-            if (w > 22) {
-                scale = 22.0f / (f32)w;
-            } else {
-                scale = 1.0f;
-            }
-            out = SzMsg_DrawRatioX_Pipe(out, 1, D_002BED60[large][0], D_002BED62[large][0], scale, 1.0f, (s32)gSzDuel_aicolMsg, (void (*)(void))SzMsg_DrawRect_Pipe);
-            digits = SzMsg_GetInfo(0);
-            div = 1;
-            lay = &D_002BED50[large];
-            i = 0;
-            do {
-                digits[1] = (atk / div % 10) * 22;
-                out = SzMsg_DrawX_Pipe(out, 0, lay->atk.x + digitW * (4 - i), lay->atk.y, (s32)gSzDuel_aicolMsg, (s32)SzMsg_DrawRect_Pipe);
-                div *= 10;
-                if (atk < div) {
-                    break;
-                }
-                i++;
-            } while (i < 4);
-            w = ((s32 *)SzMsg_GetInfo(2))[3];
-            if (w > 22) {
-                scale = 22.0f / (f32)w;
-            } else {
-                scale = 1.0f;
-            }
-            out = SzMsg_DrawRatioX_Pipe(out, 2, D_002BED68[large][0], D_002BED6A[large][0], scale, 1.0f, (s32)gSzDuel_aicolMsg, (void (*)(void))SzMsg_DrawRect_Pipe);
-            digits = SzMsg_GetInfo(0);
-            div = 1;
-            i = 0;
-            do {
-                digits[1] = (def / div % 10) * 22;
-                out = SzMsg_DrawX_Pipe(out, 0, lay->def.x + digitW * (4 - i), lay->def.y, (s32)gSzDuel_aicolMsg, (s32)SzMsg_DrawRect_Pipe);
-                div *= 10;
-                if (def < div) {
-                    break;
-                }
-                i++;
-            } while (i < 4);
-        }
-    } else {
-        entry = &D_0028FF30[large][7];
-        tex = lSzDuel_SetupCardTexture(arg0, entry->tex);
-        ExAssignTexture(&sprite, (void *)game->slots[entry->tex], 0);
-        SetSprite_001DA7F0(&sprite, entry, sx, sy, width, height);
-        out = ExSortPrim_Pipe(tex, (s32)&sprite, 0, 0);
-    }
-    if (fade) {
-        ((Tag_001DA7F0 *)solid.tag)->prim = 6;
-        ((Tag_001DA7F0 *)solid.tag)->count = 3;
-        ((Tag_001DA7F0 *)solid.tag)->regs = 0x441;
-        ((Tag_001DA7F0 *)solid.tag)->flags = 0;
-        ExAssignAlpha(solid.tag, ExGetAlphaVal(arg2->blend));
-        solid.r = arg2->r;
-        solid.g = arg2->g;
-        solid.b = arg2->b;
-        solid.a = arg2->a;
-        solid.q = 1.0f;
-        solid.xyz0.x = 0x6C00;
-        solid.xyz0.y = 0x7200;
-        solid.xyz0.z = 0xFFFFFF;
-        solid.xyz0.f = 0;
-        solid.xyz1.x = 0x8000;
-        solid.xyz1.y = 0x8E00;
-        solid.xyz1.z = 0xFFFFFF;
-        solid.xyz1.f = 0;
-        out = (s32)RhBase_MaskFBuffer((void *)ExSortPrim_Pipe((s32)RhBase_MaskFBuffer((void *)RhBase_SetZBufferMode(out, 0), 0xFF000000), (s32)&solid, 0, 0), 0);
-    }
-    RhBase_GetTextureInfoForRender((u8 *)arg2 + 0x60, (u8 *)arg2 + 0x68);
-    return RhText_SetTextureFlush((s32)RhBase_DisableRenderFrame((void *)out));
-}
-#endif
 
 typedef struct Packet_001DBC40 {
     u8 pad00[0x18];
@@ -2140,7 +1467,6 @@ typedef struct Data_001DBC40 {
     s16 unused : 4;
 } Data_001DBC40;
 
-#ifdef DOTR_DREAMCAST
 typedef struct {
     f32 position[4];
     u32 reserved, priority;
@@ -2175,9 +1501,9 @@ static int capture_card_material(const Card_001DA7F0 *card, const Draw_001DA7F0 
     out->name = SzDuel_GetMsgName(card->id);
     out->attribute = SzDuel_Kind2Attr(type, card->attr);
     const int level = SzDuel_GetUnitLevel2((void *)card, 0);
-    if (level < 0 || level > 12)
-        return -ERANGE;
-    out->level = level;
+    /* SzDuel_GetUnitLevel2 caps levels at 12. A missing record gives -1:
+     * the original star loop emits nothing, but the face is still valid. */
+    out->level = level > 0 ? level : 0;
     if (type == 0) {
         if (SzDuel_GetUnitConstEffect2((void *)card, 0) != NULL)
             out->skin = 6;
@@ -2210,11 +1536,28 @@ static unsigned card_rgba8(unsigned value) {
     return value < 128 ? (value * 255u + 64u) >> 7 : 255;
 }
 
+/* A rejected projection has not published a draw or acquired media.
+ * Remember the first instance of each fault for reporting after flip. */
+static struct { int id, corner; unsigned depth; } card_skip[2];
+static unsigned card_skip_pending, card_skip_seen;
+
+static int skip_board_card(const Card_001DA7F0 *card, int corner, float depth) {
+    const unsigned kind = corner >= 0;
+    if (!(card_skip_seen & (1u << kind))) {
+        card_skip[kind].id = card ? card->id : -1;
+        card_skip[kind].corner = corner;
+        __builtin_memcpy(&card_skip[kind].depth, &depth, sizeof(depth));
+        card_skip_seen |= 1u << kind;
+        card_skip_pending |= 1u << kind;
+    }
+    return 0;
+}
+
 /* Project the clipped polygon once, directly into ordered PVR corners.
  * The original card has one uniform color and UVs in 512-unit space.
  * Keep signed off-screen positions and the actual reciprocal camera depth. */
 static int capture_view_card(const void *source, const void *node, dotr_duel_card_draw_t *out,
-                             bool allow_update) {
+                             bool allow_update, bool board) {
     if (!node || !out)
         return -EINVAL;
     const Data_001DBC40 *data = node;
@@ -2225,7 +1568,7 @@ static int capture_view_card(const void *source, const void *node, dotr_duel_car
         return -EBADMSG;
     dotr_card_lens_t lens;
     if (!dotr_rhview_card_lens(&lens))
-        return -ERANGE;
+        return board ? skip_board_card(source, -1, 0.0f) : -ERANGE;
     dotr_duel_card_draw_t next = {.count = count};
     const dotr_card_vertex_t *vertices = (const void *)data->packets;
     const bool update = allow_update && data->update;
@@ -2236,7 +1579,7 @@ static int capture_view_card(const void *source, const void *node, dotr_duel_car
         const dotr_card_vertex_t *v = &vertices[i];
         const float z = v->position[2];
         if (!(z > 0.0f))
-            return -ERANGE;
+            return board ? skip_board_card(source, i, z) : -ERANGE;
         const float q = 1.0f / z;
         const float x = lens.x + v->position[0] * lens.fx * q;
         const float y = lens.y + v->position[1] * lens.fy * q;
@@ -2296,11 +1639,25 @@ static int capture_module_card(const void *source, const void *node, dotr_duel_c
 }
 
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_view_card(source, node, out, true);
+    return capture_view_card(source, node, out, true, false);
+}
+
+int dotr_duel_capture_board_card(const void *source, const void *node, dotr_duel_card_draw_t *out) {
+    return capture_view_card(source, node, out, true, true);
+}
+
+void dotr_duel_report_card_skip(void) {
+    extern int printf(const char *, ...);
+    while (card_skip_pending) {
+        const unsigned i = __builtin_ctz(card_skip_pending);
+        printf("DotR board card skipped: %s id=%d corner=%d depth=%08x\n",
+               i ? "depth" : "lens", card_skip[i].id, card_skip[i].corner, card_skip[i].depth);
+        card_skip_pending &= card_skip_pending - 1;
+    }
 }
 
 int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_card_draw_t *out) {
-    return capture_view_card(source, node, out, false);
+    return capture_view_card(source, node, out, false, false);
 }
 
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out) {
@@ -2488,30 +1845,10 @@ int dotr_duel_capture_popup_cards(dotr_duel_card_draw_t cards[5]) {
     }
     return count;
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST)
-/* Renders card `card` as described by `draw` (SzDuel_SetupCard_Pipe). */
-s32 SzDuel_SetupCard2_Pipe(s32 packet, s32 card, void *draw) {
-    s32 i;
-    Data_001DBC40 *data = draw;
-
-    packet = SzDuel_SetupCard_Pipe(packet, card, draw);
-    if (data->update) {
-        for (i = 0; i < data->count; i++) {
-            data->packets[i].red = data->red;
-            data->packets[i].green = data->green;
-            data->packets[i].blue = data->blue;
-            data->packets[i].alpha = data->alpha;
-        }
-    }
-    return packet;
-}
-#endif
 
 /* Draws a card node. */
 void SzDuel_DrawCard(s32 node) {
-#ifdef DOTR_DREAMCAST
     const Data_001DBC40 *data = (const void *)node;
     unsigned depth = 0xffffff;
     if(data && data->packets && data->count >= 3 && data->count <= DOTR_CARD_CORNERS) {
@@ -2522,311 +1859,20 @@ void SzDuel_DrawCard(s32 node) {
                 depth = 0; /* Reject mixed depths at the uniform-depth anchor. */
     }
     dotr_overlay_card_draw(data, depth);
-#else
-    RhBase_SetVifPacketArea(SzDuel_DrawCard_Pipe(RhBase_GetVifPacketArea(), node));
-#endif
 }
 
-#if !defined(DOTR_DREAMCAST)
-typedef struct {
-    u8 pad_00[0x48];
-    u8 data[0x30];
-    s32 value;
-    u8 pad_7C[6];
-    s16 index : 12;
-    s16 unused : 4;
-} Params_001DBD30;
 
-/* Draws a card node built by SzDuel_GetCardNode. */
-s32 SzDuel_DrawCard_Pipe(s32 packet, s32 node) {
-    Params_001DBD30 *params = (Params_001DBD30 *)node;
-
-    return ExSortNode_Pipe(packet, params->data, params->index,
-                        params->value, 0, 0);
-}
-#endif
-
-#if !defined(DOTR_DREAMCAST)
-typedef struct Vertex_001DBD50 {
-    f32 x, y, z;
-    u8 pad0C[0xC];
-    u8 r, g, b, a;
-    f32 q;
-    u8 pad20[0x10];
-} Vertex_001DBD50;
-
-typedef struct Prim_001DBD50 {
-    u16 flags;
-    u16 kind;
-    u32 pad;
-    u64 value;
-    u64 alpha;
-    u64 tex0;
-    u64 tex1;
-    u64 clamp;
-} Prim_001DBD50;
-
-/* Fills a primitive header. */
-static inline void initPrim_001DBD50(s32 kind, void *prim) {
-    ((Prim_001DBD50 *)prim)->kind = kind;
-    ((Prim_001DBD50 *)prim)->flags = 0;
-    ((Prim_001DBD50 *)prim)->value = 0;
-    ((Prim_001DBD50 *)prim)->pad = 0;
-}
-
-/* Draws a square cursor at `position`, w x h, in `color`, pulsing unless `still`. */
-s32 SzDuel_DrawCursor_Pipe(s32 packet, f32 *position, f32 width, f32 height,
-                   s32 alpha, u8 *color, s32 still) {
-    void *scratchpad = (void *)SCRATCHPAD_ADDR;
-    Vertex_001DBD50 *vertices = (Vertex_001DBD50 *)((u8 *)scratchpad + 0x2000);
-    s32 repeats = 2;
-    s32 count;
-    s32 original = packet;
-    Prim_001DBD50 prim;
-    u8 *end;
-
-    packet = ExSetAnchor_Pipe(packet);
-    do {
-        vertices[0].r = 0x80;
-        vertices[0].g = 0x80;
-        vertices[0].b = 0x80;
-        vertices[0].a = 0x80;
-        if (color != NULL) {
-            vertices[0].r = color[2];
-            vertices[0].g = color[1];
-            vertices[0].b = color[0];
-            vertices[0].a = color[3];
-        }
-        vertices[0].q = 1.0f;
-        vertices[0].x = position[0] - width;
-        vertices[0].y = position[1];
-        vertices[0].z = position[2] - height;
-        vertices[1].x = position[0] + width;
-        vertices[1].y = position[1];
-        vertices[1].z = position[2] - height;
-        vertices[2].x = position[0] + width;
-        vertices[2].y = position[1];
-        vertices[2].z = position[2] + height;
-        vertices[3].x = position[0] - width;
-        vertices[3].y = position[1];
-        vertices[3].z = position[2] + height;
-        vertices[4].x = position[0] - width;
-        vertices[4].y = position[1];
-        vertices[4].z = position[2] - height;
-        count = Ex3d_NodeL2V(0, 5, vertices, 0xAA, scratchpad, 0, 0);
-        Ex3d_NodeV2S(NULL, count, vertices);
-        if (still != 0) {
-            initPrim_001DBD50(5, &prim);
-        } else {
-            initPrim_001DBD50(0x402, &prim);
-        }
-        if (vertices[0].a < 0xFF) {
-            ExAssignAlpha(&prim, ExGetAlphaVal(alpha));
-        }
-        packet = ExSortNode_Pipe(packet, &prim, count, (s32)vertices, 0, 0);
-        if (still != 0 || repeats-- <= 0) {
-            break;
-        }
-        width -= 0.2f;
-        height -= 0.2f;
-    } while (1);
-    end = ExGetMyOT();
-    return ExSortAnchor_Pipe(packet, original, (s32)end, Ex3d_GetSampleZ(position, 0.0f));
-}
-
-typedef struct Primitive_001DBFE0 {
-    u16 mode;
-    u16 flags;
-    s32 reserved;
-    s64 state;
-    s64 extra[4];
-} Primitive_001DBFE0;
-
-/* Fills a primitive header. */
-static inline void init_001DBFE0(void *prim, s32 flags) {
-    ((u16 *)prim)[1] = flags;
-    ((u16 *)prim)[0] = 0;
-    ((s64 *)prim)[1] = 0;
-    ((s32 *)prim)[1] = 0;
-}
-
-/* Draws the 3D box cursor around a board square at `position`, in `color` (or the default), with its top if
-   `withTop`. */
-s32 SzDuel_DrawBoxCursor_Pipe(s32 packet, f32 *position, u8 *color, s32 withTop) {
-    Primitive_001DBFE0 prim;
-    f32 temp_f20;
-    f32 height = 35.0f;
-    f32 half_width = 24.0f;
-    s32 pipe;
-    s32 pipe2;
-    s32 nodeL2V;
-    s32 nodeL2V2;
-    s32 nodeL2V3;
-    s32 nodeL2V3In;
-    s32 pipe3;
-
-    *(u8 *)(SCRATCHPAD_ADDR + 0x2018) = 0;
-    *(u8 *)(SCRATCHPAD_ADDR + 0x2019) = 0;
-    *(u8 *)(SCRATCHPAD_ADDR + 0x201A) = 0;
-    *(u8 *)(SCRATCHPAD_ADDR + 0x201B) = 0xFF;
-    if (color != NULL) {
-        *(u8 *)(SCRATCHPAD_ADDR + 0x2018) = color[2];
-        *(u8 *)(SCRATCHPAD_ADDR + 0x2019) = color[1];
-        *(u8 *)(SCRATCHPAD_ADDR + 0x201A) = color[0];
-        *(u8 *)(SCRATCHPAD_ADDR + 0x201B) = color[3];
-    }
-    *(s32 *)(SCRATCHPAD_ADDR + 0x201C) = 0x3F800000;
-    if (withTop != 0) {
-        init_001DBFE0(&prim, 5);
-    } else {
-        init_001DBFE0(&prim, 2);
-    }
-    if (*(u8 *)(SCRATCHPAD_ADDR + 0x201B) != 0xFF) {
-        ExAssignAlpha(&prim, 0x48 | ((s64)0x80 << 32));
-    }
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2000) = position[0] - half_width;
-    temp_f20 = -height;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2004) = position[1] - height;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2008) = position[2] - half_width;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2030) = position[0] - half_width;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2034) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2038) = position[2] - half_width;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2060) = position[0] + half_width;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2064) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2068) = position[2] - half_width;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2090) = position[0] + half_width;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2094) = position[1] - height;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2098) = position[2] - half_width;
-    nodeL2V = Ex3d_NodeL2V(0, 4, (void *)(SCRATCHPAD_ADDR + 0x2000), 0xAA, (void *)SCRATCHPAD_ADDR, 0, 0);
-    Ex3d_NodeV2S(NULL, nodeL2V, (void *)(SCRATCHPAD_ADDR + 0x2000));
-    pipe = ExSortNode_Pipe(packet, &prim, nodeL2V, 0x70002000, 0, 0);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2000) = (position[0] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2004) = (position[1] - height);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2008) = (position[2] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2030) = (position[0] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2034) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2038) = (position[2] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2060) = (position[0] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2064) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2068) = (position[2] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2090) = (position[0] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2094) = (position[1] - height);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2098) = (position[2] + half_width);
-    nodeL2V2 = Ex3d_NodeL2V(0, 4, (void *)(SCRATCHPAD_ADDR + 0x2000), 0xAA, (void *)SCRATCHPAD_ADDR, 0, 0);
-    Ex3d_NodeV2S(NULL, nodeL2V2, (void *)(SCRATCHPAD_ADDR + 0x2000));
-    pipe3 = ExSortNode_Pipe(pipe, &prim, nodeL2V2, 0x70002000, 0, 0);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2000) = (position[0] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2004) = (position[1] - height);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2008) = (position[2] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2030) = (position[0] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2034) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2038) = (position[2] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2060) = (position[0] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2064) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2068) = (position[2] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2090) = (position[0] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2094) = (position[1] - height);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2098) = (position[2] + half_width);
-    nodeL2V3 = Ex3d_NodeL2V(0, 4, (void *)(SCRATCHPAD_ADDR + 0x2000), 0xAA, (void *)SCRATCHPAD_ADDR, 0, 0);
-    Ex3d_NodeV2S(NULL, nodeL2V3, (void *)(SCRATCHPAD_ADDR + 0x2000));
-    pipe2 = ExSortNode_Pipe(pipe3, &prim, nodeL2V3, 0x70002000, 0, 0);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2000) = (position[0] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2004) = (position[1] - height);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2008) = (position[2] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2030) = (position[0] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2034) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2038) = (position[2] - half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2060) = (position[0] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2064) = temp_f20;
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2068) = (position[2] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2090) = (position[0] + half_width);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2094) = (position[1] - height);
-    *(f32 *)(SCRATCHPAD_ADDR + 0x2098) = (position[2] + half_width);
-    nodeL2V3In = Ex3d_NodeL2V(0, 4, (void *)(SCRATCHPAD_ADDR + 0x2000), 0xAA, (void *)SCRATCHPAD_ADDR, 0, 0);
-    Ex3d_NodeV2S(NULL, nodeL2V3In, (void *)(SCRATCHPAD_ADDR + 0x2000));
-    return ExSortNode_Pipe(pipe2, &prim, nodeL2V3In, 0x70002000, 0, 0);
-}
-
-#ifdef DOTR_DREAMCAST
-#define func_001DCD00_b SzDuel_GetMapInfo
-#else
-MapInfo *func_001DCD00_b(int x, int y);
-#endif
-
-/* Draws the line between the two halves of the board. */
-int SzDuel_DrawLine_Pipe(int cursor)
-{
-    int x;
-    int y;
-    MapInfo *cell;
-    float pos[4];
-    float dx;
-    float dz;
-    Bgra c0;
-    Bgra c1;
-
-    if (SzModel_GetDrawFlag(0) == 0) {
-        return cursor;
-    }
-    for (y = 0; y < 7; y++) {
-        for (x = 0; x < 7; x++) {
-            cell = func_001DCD00_b(x, y);
-            c0 = cell->Highlight;
-            c1 = cell->BorderOutline;
-            c0.r = (c0.r * cell->mapAlpha) >> 7;
-            c0.g = (c0.g * cell->mapAlpha) >> 7;
-            c0.b = (c0.b * cell->mapAlpha) >> 7;
-            c1.r = (c1.r * cell->mapAlpha) >> 7;
-            c1.g = (c1.g * cell->mapAlpha) >> 7;
-            c1.b = (c1.b * cell->mapAlpha) >> 7;
-            pos[0] = (x - 3) * 50;
-            pos[2] = (y - 3) * 50;
-            pos[1] = -0.2f;
-            if (c0.a != 0) {
-                dz = dx = 24.0f;
-                cursor = SzDuel_DrawCursor_Pipe(cursor, pos, dx, dz, cell->SelectionHighlightType, &c0.b, 1);
-            }
-            pos[1] = -0.1f;
-            if (c1.a != 0) {
-                dz = dx = 24.0f;
-                cursor = SzDuel_DrawCursor_Pipe(cursor, pos, dx, dz, 1, &c1.b, 0);
-            }
-        }
-    }
-    return cursor;
-}
-#endif
 
 typedef union {
-    __int128 q[4];
+    dotr_quadword q[4];
     f32 v[4][4];
 } Points_001DC790;
 
-#if !defined(DOTR_DREAMCAST)
-typedef struct {
-    f32 x, y, z;
-    u8 padC[0xC];
-    u8 red, green, blue, alpha;
-    f32 q, u, v;
-    u8 pad28[8];
-} Vertex_001DC790;
-
-typedef union {
-    __int128 raw;
-    u8 bytes[48];
-} Packet_001DC790;
-
-typedef struct {
-    u8 pad000[0x6A0];
-    void *textures[1];
-} Gfx_001DC790;
-#endif
 
 extern Points_001DC790 D_00291590;
 extern u8 leaderBaseIcons[]; /* original: gSzDuel_Base */
 extern u8 DeckLeaderRoseSize;
 
-#ifdef DOTR_DREAMCAST
 int dotr_duel_capture_leader_base(unsigned side, const float position[3], uint8_t alpha,
                                  bool outline, dotr_duel_leader_base_t *out) {
     if(side > 1 || !position || !out)
@@ -2867,126 +1913,3 @@ int dotr_duel_capture_leader_base(unsigned side, const float position[3], uint8_
     *out = result;
     return 1;
 }
-#endif
-
-#if !defined(DOTR_DREAMCAST)
-/* Draws the base under side `side`'s leader at `position`, with alpha `alpha` and an outline if `outline`. */
-s32 SzDuel_DrawLeaderBase_Pipe(s32 out, s32 side, f32 *position, s32 baseAlpha, s32 outline) {
-    s16 *type;
-    s64 *bits;
-    s32 *data;
-    Points_001DC790 points;
-    f32 rotation[4];
-    Points_001DC790 matrix;
-    Packet_001DC790 packet;
-    Gfx_001DC790 *textures = (Gfx_001DC790 *)duelState.b;
-    f32 u;
-    u8 *entry;
-    f32 scale;
-    s32 count;
-    Unit *card;
-    MapInfo *info;
-    u8 intensity;
-
-    card = (Unit *)SzDuel_GetUnit(side, 0);
-    scale = 16.666666f;
-    scale = (scale * DeckLeaderRoseSize) / 128.0f;
-    points = D_00291590;
-    points.v[0][0] = scale;
-    points.v[0][2] = scale;
-    points.v[1][0] = scale;
-    points.v[1][2] = -scale;
-    points.v[2][0] = -scale;
-    points.v[2][2] = -scale;
-    points.v[3][0] = -scale;
-    points.v[3][2] = scale;
-    if (side != 0) {
-        u = 0.5f;
-    } else {
-        u = 0.0f;
-    }
-    entry = &leaderBaseIcons[side * 10];
-    intensity = 0x80;
-    if (card == NULL) {
-        return out;
-    }
-    if (card->cardModel != 0) {
-        return out;
-    } else {
-        info = SzDuel_GetMapInfo(card->locCol, card->locRow);
-        if (card->status.fCardBusy == 0 && card->modelStatusFlags.fCardColBusy == 0) {
-            intensity = info->mapAlpha;
-        }
-        SzModel_GetRot(card->modelId, rotation);
-        rotation[2] = 0;
-        rotation[0] = 0;
-        RhGeom_GetRotXYZMatrix(&matrix, rotation);
-        RhGeom_PushMatrix((s32)&matrix);
-        RhGeom_MulMatrixVectorArray(&points, 0, &points, 4);
-        RhGeom_PopMatrix();
-        *(s16 *)((s32)&packet + 2) = 0x35;
-        type = (s16 *)((s32)&packet + 2);
-        bits = (s64 *)((s32)&packet + 8);
-        data = (s32 *)((s32)&packet + 4);
-        *(s16 *)(s32)&packet = 0;
-        *(s64 *)((s32)&packet + 8) = 0;
-        *(s32 *)((s32)&packet + 4) = 0;
-        ExAssignAlpha(&packet, 0x8000000044LL);
-        ExAssignTexture(&packet, textures->textures[entry[0]], 1);
-        {
-            s32 first;
-            u32 i = 0;
-            Vertex_001DC790 *vertex = (Vertex_001DC790 *)(SCRATCHPAD_ADDR + 0x2000);
-            f32 *p = points.v[0];
-            intensity = (u8)intensity;
-            do {
-                first = 1;
-                vertex->red = vertex->green = vertex->blue = (card->CardHighlight * intensity) >> 7;
-                vertex->alpha = baseAlpha;
-                vertex->q = 1.0f;
-                if (i > 1U) {
-                    first = 0;
-                }
-                vertex->u = u + (first ? 0.0f : 0.5f);
-                vertex->v = (i == 0 || i == 3) ? 0.0f : 1.0f;
-                i++;
-                vertex->x = position[0] + p[0];
-                vertex->y = position[1] + p[1];
-                vertex->z = position[2] + p[2];
-                p += 4;
-                vertex++;
-            } while ((s32)i < 4);
-            count = Ex3d_NodeL2V(0, i, (void *)(SCRATCHPAD_ADDR + 0x2000), 0xAA, (void *)SCRATCHPAD_ADDR, 0xF, 0);
-            Ex3d_NodeV2S(0, count, (void *)(SCRATCHPAD_ADDR + 0x2000));
-            out = ExSortNode_Pipe(out, &packet, count, 0x70002000, 0, 0);
-            if (outline != 0) {
-                Vertex_001DC790 *vertex2;
-                s32 j;
-                *type = 0x402;
-                *(s16 *)(s32)&packet = 0;
-                *bits = 0;
-                *data = 0;
-                ExAssignAlpha(&packet, 0x8000000048LL);
-                *(u8 *)(SCRATCHPAD_ADDR + 0x2018) = (info->BorderOutline.r * intensity) >> 7;
-                *(u8 *)(SCRATCHPAD_ADDR + 0x2019) = (info->BorderOutline.g * intensity) >> 7;
-                *(u8 *)(SCRATCHPAD_ADDR + 0x201A) = (info->BorderOutline.b * intensity) >> 7;
-                *(u8 *)(SCRATCHPAD_ADDR + 0x201B) = baseAlpha;
-                *(f32 *)(SCRATCHPAD_ADDR + 0x201C) = 1.0f;
-                vertex2 = (Vertex_001DC790 *)(SCRATCHPAD_ADDR + 0x2000);
-                j = 0;
-                do {
-                    vertex2->x = position[0] + points.v[j % 4][0];
-                    vertex2->y = position[1] + points.v[j % 4][1];
-                    vertex2->z = position[2] + points.v[j % 4][2];
-                    j++;
-                    vertex2++;
-                } while (j < 5);
-                count = Ex3d_NodeL2V(0, j, (void *)(SCRATCHPAD_ADDR + 0x2000), 0xAA, (void *)SCRATCHPAD_ADDR, 0xF, 0);
-                Ex3d_NodeV2S(0, count, (void *)(SCRATCHPAD_ADDR + 0x2000));
-                out = ExSortNode_Pipe(out, &packet, count, 0x70002000, 0, 0);
-            }
-        }
-    }
-    return out;
-}
-#endif

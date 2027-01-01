@@ -378,7 +378,6 @@ s32 INIT_OBJ(s32 work, s32 arg1, s32 count, s32 noReuse) {
 }
 
 /* Stores a float vector as integers into the first or (`second`) the second half of `out`. */
-#ifdef DOTR_DREAMCAST
 void PV_IN_(void *packet, const void *vector, s32 second) {
     u8 *dst = (u8 *)packet + (second ? 8 : 0);
     const u8 *src = vector;
@@ -392,21 +391,6 @@ void PV_IN_(void *packet, const void *vector, s32 second) {
         __builtin_memcpy(dst + 2*i, &packed, sizeof(packed));
     }
 }
-#else
-void PV_IN_(s16 *out, f32 *vec, s32 second) {
-    if (second == 0) {
-        out[0] = func_001A22C0(vec[0]);
-        out[1] = func_001A22C0(vec[1]);
-        out[2] = func_001A22C0(vec[2]);
-        out[3] = func_001A22C0(vec[3]);
-    } else {
-        out[4] = func_001A22C0(vec[0]);
-        out[5] = func_001A22C0(vec[1]);
-        out[6] = func_001A22C0(vec[2]);
-        out[7] = func_001A22C0(vec[3]);
-    }
-}
-#endif
 
 /* dst += src (3 floats). */
 void POS_POS(void *dstVec, void *srcVec) {
@@ -707,12 +691,8 @@ s32 MODEL_SCL_OFF_1(s32 id, f32 step) {
 /* Grows a scale value by `amount`, up to its limit. */
 static inline void add_limited_00107510(f32 *value, f32 amount) {
     *value += amount;
-#ifdef DOTR_DREAMCAST
     /* 0.1f is the first binary32 value above the binary64 threshold. */
     if (*value >= 0.1f) {
-#else
-    if (*value > 0.1) {
-#endif
         *value = 0.1f;
     }
 }
@@ -824,7 +804,6 @@ static inline Rgbaq_00107790 rgbaq_00107790(u8 *color) {
 }
 
 /* Sets the colour of a textured quad's corners: all (`which` 0), the top two (1) or the bottom two (2). */
-#ifdef DOTR_DREAMCAST
 /* Overlay packet views need not have the alignment of a native u64.
  * The two GS layouts share a 16-byte header but not a vertex stride. */
 static s32 set_quad_rgba(void *prim, const void *color, s32 which, unsigned stride) {
@@ -844,25 +823,6 @@ s32 GT4_IN_RGBA(void *prim, const void *rgba, s32 which) {
     _Static_assert(__builtin_offsetof(Packet_00107790,v)==16 && sizeof(Vertex_00107790)==24, "GT4 layout");
     return set_quad_rgba(prim,rgba,which,sizeof(Vertex_00107790));
 }
-#else
-s32 GT4_IN_RGBA(void *prim, u8 *color, s32 which) {
-    Packet_00107790 *packet = prim;
-
-    if (which == 0) {
-        packet->v[0].rgbaq = rgbaq_00107790(color);
-        packet->v[1].rgbaq = rgbaq_00107790(color);
-        packet->v[2].rgbaq = rgbaq_00107790(color);
-        packet->v[3].rgbaq = rgbaq_00107790(color);
-    } else if (which == 1) {
-        packet->v[0].rgbaq = rgbaq_00107790(color);
-        packet->v[1].rgbaq = rgbaq_00107790(color);
-    } else if (which == 2) {
-        packet->v[2].rgbaq = rgbaq_00107790(color);
-        packet->v[3].rgbaq = rgbaq_00107790(color);
-    }
-    return 0;
-}
-#endif
 
 typedef struct {
     u8 r;
@@ -895,30 +855,10 @@ static inline Rgbaq_00107990 rgbaq_00107990(u8 *color) {
 }
 
 /* Sets the colour of a flat quad's corners: all (`which` 0), the top two (1) or the bottom two (2). */
-#ifdef DOTR_DREAMCAST
 s32 G4_IN_RGBA(void *prim, const void *rgba, s32 which) {
     _Static_assert(__builtin_offsetof(Packet_00107990,v)==16 && sizeof(Vertex_00107990)==16, "G4 layout");
     return set_quad_rgba(prim,rgba,which,sizeof(Vertex_00107990));
 }
-#else
-s32 G4_IN_RGBA(void *prim, u8 *color, s32 which) {
-    Packet_00107990 *packet = prim;
-
-    if (which == 0) {
-        packet->v[0].rgbaq = rgbaq_00107990(color);
-        packet->v[1].rgbaq = rgbaq_00107990(color);
-        packet->v[2].rgbaq = rgbaq_00107990(color);
-        packet->v[3].rgbaq = rgbaq_00107990(color);
-    } else if (which == 1) {
-        packet->v[0].rgbaq = rgbaq_00107990(color);
-        packet->v[1].rgbaq = rgbaq_00107990(color);
-    } else if (which == 2) {
-        packet->v[2].rgbaq = rgbaq_00107990(color);
-        packet->v[3].rgbaq = rgbaq_00107990(color);
-    }
-    return 0;
-}
-#endif
 
 /* The x and z distances from a card (its position plus offset) to a point. */
 void CARD_X_Z_IN_(f32 *outX, f32 *outZ, void *card, void *point) {
@@ -934,7 +874,6 @@ void CARD_X_Z_IN_(f32 *outX, f32 *outZ, void *card, void *point) {
 }
 
 /* Fills a sine table for 0..90 degrees. */
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__)
 /* Exact binary32 results of the original degree loop in round-to-nearest. */
 static const f32 effect_sine_by_degree[91] = {
@@ -979,18 +918,6 @@ void dotr_init_sine_storage(void *storage) {
 void SIN_IN_PSYS(f32 *table) {
     dotr_init_sine_storage(table);
 }
-#else
-void SIN_IN_PSYS(f32 *table) {
-    s16 i;
-    f32 *dst;
-
-    dst = table;
-    for (i = 0; i < 91; i++) {
-        *dst = func_001A6A88((3.1415927f * (f32)i) / 180.0f);
-        dst++;
-    }
-}
-#endif
 
 /* Fills `count` sine and cosine entries, `step` degrees apart (and one step ahead), for a particle system. */
 void SIN_IN_PSYS2(void *table, s32 step, s32 count) {
@@ -1105,21 +1032,14 @@ s32 OBJ_GsRGB_RGB_IN_DATA(u8 *out, s32 kind, s16 index) {
 }
 
 /* The sine (`cosine` 0) or cosine of `degrees` from a 0..90 degree sine table. */
-#ifdef DOTR_DREAMCAST
 static f32 dotr_read_sine(s32 base, int index) {
     f32 value;
     __builtin_memcpy(&value, (const u8 *)base + index * sizeof(value), sizeof(value));
     return value;
 }
 #define DOTR_LOOKUP_SINE(i) dotr_read_sine(tableIn, (i))
-#else
-#define DOTR_LOOKUP_SINE(i) (*(table += (i)))
-#endif
 f32 SIN_COS_INRAD(s32 tableIn, s32 degrees, s32 cosine) {
     f32 result;
-#ifndef DOTR_DREAMCAST
-    f32 *table = (f32 *)tableIn;
-#endif
 
     if (cosine == 0) {
         if ((s16)degrees >= 360) {
@@ -1293,7 +1213,6 @@ union DotrMatrixAngles {
     struct DotrPaintVector f;
     int i[4];
 };
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize ("Os", "fp-contract=off")
@@ -1354,45 +1273,6 @@ int MATRIX_XYZ_ININ33(void *row_v, void *v_v, int axis, int unit) {
 
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
-#endif
-#else
-extern float func_00108030_b(int unit, short angle, int cosine);
-#define S_108950(a) func_00108030_b(unit, (a), 0)
-#define C_108950(a) func_00108030_b(unit, (a), 1)
-
-/* Transforms one vector by the rotation of `axis`. */
-int MATRIX_XYZ_ININ33(void *row_v, void *v_v, int axis, int unit)
-{
-    struct DotrPaintVector * row = row_v;
-    struct DotrPaintVector * v = v_v;
-    union DotrMatrixAngles rot = *(union DotrMatrixAngles *)v;
-    struct DotrPaintVector out;
-    int a;
-
-    if (axis == 0) {
-        a = rot.i[1];
-        out.x = row->x * C_108950(a) + row->z * -S_108950(a);
-        out.y = row->y;
-        out.z = row->x * S_108950(a) + row->z * C_108950(a);
-        *row = out;
-    }
-    if (axis == 1) {
-        out.x = row->x;
-        out.y = row->y * C_108950(rot.i[0]) + row->z * S_108950(rot.i[0]);
-        out.z = row->y * -S_108950(rot.i[0]) + row->z * C_108950(rot.i[0]);
-        *row = out;
-    }
-    if (axis == 2) {
-        a = rot.i[2];
-        out.x = row->x * C_108950(a) + row->y * S_108950(a);
-        out.y = row->x * -S_108950(a) + row->y * C_108950(a);
-        out.z = row->z;
-        *row = out;
-    }
-    return 0;
-}
-#undef S_108950
-#undef C_108950
 #endif
 
 typedef struct Vec4_00108BE0 {
@@ -1547,12 +1427,7 @@ typedef struct {
 } Matrix_00108EF0;
 
 /* Builds an object's matrix: world-to-screen times its scale, rotation and position. */
-#ifdef DOTR_DREAMCAST
 void S_I_P_IN(void *outMatrix, void *scale, void *rot, void *pos) {
-#else
-void S_I_P_IN(void *outMatrix, s32 scale, s32 rot, s32 pos) {
-    extern void RhGeom_GetScaleRotXYZTransMatrix(void *, s32, s32, s32);
-#endif
 #ifndef DOTR_DC_FUSED_TRS
     Matrix_00108EF0 local;
 #endif
@@ -1568,28 +1443,7 @@ void S_I_P_IN(void *outMatrix, s32 scale, s32 rot, s32 pos) {
 #endif
 }
 
-#include "projected_quad.inc"
 
-#ifndef DOTR_DREAMCAST
-typedef struct Color_00109050 {
-    u64 low : 32;
-    u64 rgb : 24;
-    u64 high : 8;
-} Color_00109050;
-
-/* Projects a white line's corners and sorts it into the draw list. */
-s32 PAINT_PIRM_LG2(s32 corners, void *prim, s32 count, s32 ot) {
-    f32 result[4];
-
-    if (Ex3d_RotTransPersAuto((void *)corners, (void *)SCRATCHPAD_ADDR, (void *)count, (void *)prim, result) != 0) {
-        ((Color_00109050 *)((u8 *)prim + 0x18))->rgb = 0xFFFFFF;
-        ((Color_00109050 *)((u8 *)prim + 0x28))->rgb = 0xFFFFFF;
-        ExSortPrim(prim, ot, 0);
-    }
-    return 0;
-}
-
-#endif
 
 typedef struct Vec4_00109100 {
     f32 x;
@@ -1599,7 +1453,6 @@ typedef struct Vec4_00109100 {
 } Vec4_00109100;
 
 /* Transforms a matrix's four rows by the rotation of `axis`. */
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("Os", "fp-contract=off")))
 #endif
@@ -1619,82 +1472,6 @@ s32 MATRIX_XYZ_ININ_4(u8 *matrix, void *vec, s32 axis, s32 unit) {
             rotation = dotr_paint_rotation(unit, angle);
         dotr_paint_rotate_row((void *)(matrix + i * sizeof(struct DotrPaintVector)), axis, rotation);
     }
-    return 0;
-}
-#else
-s32 MATRIX_XYZ_ININ_4(u8 *matrix, void *vec, s32 axis, s32 unit) {
-    Vec4_00109100 v = *(Vec4_00109100 *)vec;
-
-    MATRIX_XYZ_ININ33(matrix, &v, axis, unit);
-    MATRIX_XYZ_ININ33(matrix + 0x10, &v, axis, unit);
-    MATRIX_XYZ_ININ33(matrix + 0x20, &v, axis, unit);
-    MATRIX_XYZ_ININ33(matrix + 0x30, &v, axis, unit);
-    return 0;
-}
-
-#endif
-
-/* Sets up a two-colour line primitive from colours `c0` and `c1`. */
-s32 PAINT__2G_SET_IN(void *prim, void *c0, void *c1) {
-    *(s16 *)((u8 *)prim + 2) = 0x11;
-    *(s16 *)prim = 4;
-    *(s64 *)((u8 *)prim + 8) = 0x4141;
-    *(s32 *)((u8 *)prim + 4) = 0;
-    ExAssignAlpha(prim, 0x48 | ((s64)0x80 << 32));
-    ((u8 *)prim)[0x10] = ((u8 *)c0)[0];
-    ((u8 *)prim)[0x11] = ((u8 *)c0)[1];
-    ((u8 *)prim)[0x12] = ((u8 *)c0)[2];
-    ((u8 *)prim)[0x13] = ((u8 *)c0)[3];
-    ((u8 *)prim)[0x20] = ((u8 *)c1)[0];
-    ((u8 *)prim)[0x21] = ((u8 *)c1)[1];
-    ((u8 *)prim)[0x22] = ((u8 *)c1)[2];
-    ((u8 *)prim)[0x23] = ((u8 *)c1)[3];
-    *(s32 *)((u8 *)prim + 0x24) = 0x3F800000;
-    *(s32 *)((u8 *)prim + 0x14) = 0x3F800000;
-    ((u8 *)prim)[0x1F] = 0;
-    ((u8 *)prim)[0x2F] = 0;
-    return 0;
-}
-
-typedef struct Packet_00109270 {
-    s16 count;
-    u16 flags;
-    s32 reserved;
-    s64 registers;
-} Packet_00109270;
-
-/* Sets up a textured quad primitive. */
-s32 PAINT__GT4_SET_IN(void *prim) {
-    Packet_00109270 *packet = prim;
-
-    packet->flags = 0x34;
-    packet->count = 0xC;
-    packet->registers = 0x421421421421LL;
-    packet->reserved = 0;
-    packet->flags |= 0x800;
-    ExAssignAlpha(prim, 0x8000000048LL);
-    return 0;
-}
-
-/* Sets up a flat quad primitive, normal (`additive` 0) or additive blend. */
-s32 PAINT__G4_SET_IN(void *prim, s32 additive) {
-    *(s16 *)((u8 *)prim + 2) = 0x14;
-    *(s16 *)prim = 8;
-    *(s64 *)((u8 *)prim + 8) = 0x41414141;
-    *(s32 *)((u8 *)prim + 4) = 0;
-    if (additive == 0) {
-        ExAssignAlpha(prim, 0x48 | ((s64)0x80 << 32));
-    } else {
-        ExAssignAlpha(prim, 0x42 | ((s64)0x80 << 32));
-    }
-    *(s32 *)((u8 *)prim + 0x44) = 0;
-    *(s32 *)((u8 *)prim + 0x34) = 0;
-    *(s32 *)((u8 *)prim + 0x24) = 0;
-    *(s32 *)((u8 *)prim + 0x14) = 0;
-    *(s8 *)((u8 *)prim + 0x1F) = 0;
-    *(s8 *)((u8 *)prim + 0x2F) = 0;
-    *(s8 *)((u8 *)prim + 0x3F) = 0;
-    *(s8 *)((u8 *)prim + 0x4F) = 0;
     return 0;
 }
 

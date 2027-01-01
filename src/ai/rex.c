@@ -3,7 +3,7 @@
 #include "common.h"
 #include "ai_calls.h"
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
+
 #pragma conditional_move off
 
 /* This duelist's move: picks the next unit to act, gives it a task and turns that into input `pInput`; returns 1
@@ -289,9 +289,9 @@ typedef struct {
 /* Orders a fighting unit (task `pTask`): straight at the enemy leader when `fGoalFirst` and the path is open,
    else at the nearest enemy it can beat. */
 void TaLogic_Rex_CommandBtlUnit(void *pTask, s32 fGoalFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
+
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic003_GetNearUnit();)
+
     Entry_001188F0 *entry = pTask;
     s32 side;
     s32 player;
@@ -689,8 +689,8 @@ static inline s32 direction_00119520(s32 player) {
 s32 TaLogic003_GetSummonPiece(s32 nSide, s32 sKind, void *pInput) {
     extern s32 TaLogic_Rex_GetSommonPiecePreference();
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
+
     Nibbles_00119520 path[12];
     s32 init;
     Nibbles_00119520 *p;
@@ -914,42 +914,7 @@ s32 TaLogic_Rex_IsHandPlay(s32 nSide, void *pInput) {
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic003_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_00119F30 {
@@ -1146,7 +1111,7 @@ typedef struct {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_Rex_GetMinimumTask_RunMission(u16 *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     s32 position;
     u8 upperX;
     u8 flag;
@@ -1325,7 +1290,7 @@ static inline s32 penalty_0011AA70(s32 object) {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Rex_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 sourceTarget;
     s32 count;
     s32 sourceY;
@@ -1532,7 +1497,7 @@ static inline void fallback_0011B0E0(Input_0011B0E0 *input, Output_0011B0E0 *out
 
 /* The task of setting a trap (task `pTask`), into `pInput`. */
 s32 TaLogic_Rex_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     Position_0011B0E0 positions[12];
     Position_0011B0E0 *position;
     Input_0011B0E0 *input = pTask;
@@ -1673,8 +1638,8 @@ static inline s32 option_0011B680(s32 card) {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_Rex_GetMinimumTask_MoveMission(u32 *pTask, s32 nSide, u16 *pInput, u8 fFirst, u8 nKind) {
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
-    AI_PS2_DECL(extern void TaLogic_GetRoot(s32, s32, void *, s32, s32, s32, s32, s32, u8);)
+
+
     Position_0011B680 positions[12];
     s32 y;
     s32 bestScore;
@@ -1817,7 +1782,7 @@ s32 TaLogic_Rex_GetMinimumTask_MoveMission(u32 *pTask, s32 nSide, u16 *pInput, u
                         ((Output_0011B680 *)pInput)->value = TaLogic_Rex_IsOpenUnit(((Input_0011B680 *)pTask)->position >> 8, ((Input_0011B680 *)pTask)->position & 0xFF, pTask);
                     }
                     TaLogic003_InitRogicControl(pTask, fFirst);
-                
+
             }
         }
     }
@@ -1867,30 +1832,7 @@ s32 TaLogic_Rex_IsOpenUnit(s32 nSide, s32 nID, u32 *pInfo) {
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic003_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 minY;
-    s32 minX;
-
-    minY = nZ < gZ ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    minX = nX < gX ? nX : gX;
-    gX = Max(gX, nX);
-    if ((gX - minX) + (gZ - minY) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        if (CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID) != 1) {
-            return 0;
-        }
-        return 1;
-    }
-    return 0;
-#endif
 }
 
 typedef struct {

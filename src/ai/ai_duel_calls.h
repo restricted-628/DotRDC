@@ -1,9 +1,6 @@
 #ifndef DOTR_AI_DUEL_CALLS_H
 #define DOTR_AI_DUEL_CALLS_H
-/* The matching build links alternate caller-local declarations by retail
- * address. Native calls use the definition's ABI, never the EE address. */
-#ifdef DOTR_DREAMCAST
-#define AI_BIND(ee,native) native
+/* Native adapters for game AI calls. */
 static inline void *ai_unit_address(s32 side, s32 id) {
     return AI_PTR(SzDuel_GetUnit(side,id));
 }
@@ -61,7 +58,4 @@ static inline s32 ai_invade_cost(void *info, void *cells, s32 x, s32 z,
         s32 gx, s32 gz, s32 id, s32 view, u8 abort, u16 warn) {
     return TaLogic_GetInvadeRoot2(AI_WORD(info),AI_WORD(cells),x,z,gx,gz,id,view,abort,warn);
 }
-#else
-#define AI_BIND(ee,native) ee
-#endif
 #endif

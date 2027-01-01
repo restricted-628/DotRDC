@@ -1,0 +1,427 @@
+diff --git a/addons/libkosdec/libADX/include/kosdec/adx_player.h b/addons/libkosdec/libADX/include/kosdec/adx_player.h
+index bdd0abb11..7206b5103 100644
+--- a/addons/libkosdec/libADX/include/kosdec/adx_player.h
++++ b/addons/libkosdec/libADX/include/kosdec/adx_player.h
+@@ -164,7 +164,7 @@ struct kosdec_adx_player {
+     struct kosdec_adx_player_error diagnostic;
+     kosdec_adx_player_error_callback error_callback;
+     void *error_context;
+-    bool error_pending;
++    bool error_pending, compat_borrowed_producer;
+     struct kosdec_adx_filter_settings filter_settings;
+     uint32_t *retained_offsets;
+     struct snd_retained_pcm *retained_pcm;
+@@ -193,7 +193,7 @@ struct kosdec_adx_player {
+     uint32_t linked_reload_sectors;
+     bool linked_reload_clamp;
+     bool ordinary_reprime_pending;
+-    bool ordinary_stereo, ordinary_mono_clock;
++    bool ordinary_stereo, ordinary_mono_clock, ordinary_linear_volume;
+     struct snd_ordinary_pcm16 *ordinary_pcm;
+     struct kosdec_adx_flycast_pause *flycast_pause;
+     uint64_t flycast_stopped_epoch;
+@@ -702,6 +702,12 @@ int kosdec_adx_player_stop(struct kosdec_adx_player *, uint32_t timeout_ms);
+    Any failure after binding requires checked stop before releasing the
+    source. Normal provider lifetimes still apply. No allocation is released. */
+ int kosdec_adx_compat_player_reprime(struct kosdec_adx_player *, struct kosdec_adx_stream *);
++/* Checked ordinary stereo, with hard stereo pans. Stage a native linear
++   byte per channel before cold START or during a held re-prime; while
++   playing apply both through checked TL. EAGAIN posts neither channel;
++   partial or terminal failure requires checked STOP. */
++int kosdec_adx_compat_player_set_linear_volume(struct kosdec_adx_player *,
++    unsigned left, unsigned right);
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/addons/libkosdec/libADX/include/kosdec/adx_stream.h b/addons/libkosdec/libADX/include/kosdec/adx_stream.h
+index fb1b603e0..6ef2f1bc1 100644
+--- a/addons/libkosdec/libADX/include/kosdec/adx_stream.h
++++ b/addons/libkosdec/libADX/include/kosdec/adx_stream.h
+@@ -22,7 +22,7 @@ struct kosdec_adx_input_result {
+ typedef struct kosdec_adx_input_result (*kosdec_adx_read_at)(
+     void *context, uint32_t offset, uint8_t *dst, size_t capacity);
+ struct kosdec_adx_stream {
+-    uint32_t magic;
++    uint32_t magic, initial_trim;
+     struct kosdec_adx_decoder decoder;
+     kosdec_adx_read_at read_at;
+     void *context;
+@@ -49,6 +49,14 @@ struct kosdec_adx_stream_result {
+    Same admitted formats and carried full-block history policy as memory reader. */
+ void kosdec_adx_stream_init(struct kosdec_adx_stream *, kosdec_adx_read_at,
+                           void *context, uint32_t input_bytes, bool repeat);
++/* Configure an optional one-time startup trim on a pristine, unbound
++   repeating stream. DONE stages the count without reading input. The
++   decoder consumes those leading PCM frames before returning or filtering
++   any samples, preserving predictor history. The count must be at or
++   before the first loop start, checked when the header is parsed.
++   The trim never repeats on rewind. A fresh binding needs a fresh init
++   and explicit trim; cancelled/partial/started streams reject changes. */
++enum kosdec_adx_status kosdec_adx_stream_set_initial_trim(struct kosdec_adx_stream *, uint32_t frames);
+ void kosdec_adx_stream_pause(struct kosdec_adx_stream *, bool paused);
+ void kosdec_adx_stream_release_loop(struct kosdec_adx_stream *);
+ void kosdec_adx_stream_cancel(struct kosdec_adx_stream *);
+diff --git a/addons/libkosdec/libADX/src/player.c b/addons/libkosdec/libADX/src/player.c
+index e89523309..205e1c4ad 100644
+--- a/addons/libkosdec/libADX/src/player.c
++++ b/addons/libkosdec/libADX/src/player.c
+@@ -2,6 +2,7 @@
+ /* Original application-owned PCM stream adapter; shared Audio stays in KOS. */
+ #include <kosdec/adx_player.h>
+ #include <kosdec/adx_compat_service.h>
++#include <kosdec/adx_borrowed_producer.h>
+ #include "adx_loader_internal.h"
+ #include "adx_recovery_internal.h"
+ #include "adx_service_internal.h"
+@@ -44,6 +45,9 @@ static int flycast_discard(struct kosdec_adx_player *, int32_t, int32_t *);
+ #if defined(MEDIA_ADX_RETAINED_GAIN) || defined(MEDIA_ADX_RETAINED_START_TL) || defined(MEDIA_ADX_ORDINARY_TL)
+ #include "adx_gain_internal.h"
+ #endif
++#ifdef MEDIA_ADX_ORDINARY_TL
++#include "snd_aica_linear_volume.h"
++#endif
+ #include "adx_pitch.h"
+ #include <kos/timer.h>
+ #include <kos/thread.h>
+@@ -111,7 +115,7 @@ static int signed_pan(unsigned pan) {
+     return pan < 128 ? -(int)((127 - pan) / 8) : (int)((pan - 128) / 8);
+ }
+ static int wake_producer(struct kosdec_adx_player *p) {
+-    if(p->compat_phased || kosdec_adx_service_get_state(&p->producer).status >= KOSDEC_ADX_DONE)
++    if(p->compat_phased || p->compat_borrowed_producer || kosdec_adx_service_get_state(&p->producer).status >= KOSDEC_ADX_DONE)
+         return 0;
+     if(fiber_service_wake(p->worker) == 0) return 0;
+     /* Natural decoder exit may race this wake while published PCM or a closed
+@@ -190,6 +194,45 @@ static uint64_t input_progress(const struct kosdec_adx_pipe *pipe) {
+     return 0;
+ }
+ 
++int kosdec_adx_compat_player_use_borrowed_producer(struct kosdec_adx_player *p) {
++    if(check_carrier() < 0) return -1;
++    if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_READY)
++        return bad();
++    if(p->shared) return busy();
++    if(!p->compat_service || p->compat_phased || !p->source_bound ||
++       !p->producer.pipe.stream || p->producer.pipe.stream->linked)
++        return unsupported();
++    if(p->compat_service->servicing)
++        return busy();
++    const size_t sound_frames = p->memory.sound_bytes / 2;
++    if(p->memory.capacity < sound_frames + sound_frames / 2)
++        return unsupported();
++    p->compat_borrowed_producer = true;
++    return 0;
++}
++
++enum kosdec_adx_status kosdec_adx_compat_player_produce_borrowed(
++    struct kosdec_adx_player *p) {
++    if(!valid(p) || !p->compat_borrowed_producer || !p->source_bound ||
++       !p->compat_service || p->compat_service->servicing ||
++       (p->info.state != KOSDEC_ADX_PLAYER_PREFILL &&
++        p->info.state != KOSDEC_ADX_PLAYER_PLAYING))
++        return KOSDEC_ADX_BAD_ARGUMENT;
++
++    /* The direct decoder publishes at most one 32-frame group per step.
++       A batch covers one 24 kHz cue's game-service interval and is capped
++       at 1024 PCM frames before returning to the executor. */
++    const uint32_t limit = __atomic_load_n(&p->compat_prefill_frames,__ATOMIC_ACQUIRE);
++    for(unsigned group = 0; group < 32; ++group) {
++        struct kosdec_adx_stream_result result =
++            media_adx_service_step_limited(&p->producer,limit,!limit,false);
++        if(result.status != KOSDEC_ADX_MORE ||
++           kosdec_adx_service_get_state(&p->producer).paused)
++            return result.status;
++    }
++    return KOSDEC_ADX_MORE;
++}
++
+ static void decode(fiber_service_t *self, void *data) {
+     struct kosdec_adx_player *p = data;
+     const bool compat = p->compat_service != NULL;
+@@ -260,7 +303,7 @@ int kosdec_adx_player_bind_worker(struct kosdec_adx_player *p, struct kosdec_adx
+     if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_READY || p->compat_phased ||
+        !slot || !slot->service || slot->stack != p->memory.stack ||
+        slot->bytes != p->memory.stack_bytes) return bad();
+-    if(slot->owner || p->shared) return busy();
++    if(slot->owner || p->shared || p->compat_borrowed_producer) return busy();
+     p->shared = slot;
+     slot->owner = p;
+     return 0;
+@@ -328,7 +371,7 @@ static int start_source(struct kosdec_adx_player *p) {
+         p->worker = p->shared->service;
+         __atomic_store_n(&p->shared->job,p,__ATOMIC_RELEASE);
+     }
+-    else if(!p->compat_phased) {
++    else if(!p->compat_phased && !p->compat_borrowed_producer) {
+         p->executor = fiber_service_executor_create();
+         if(!p->executor) return failed(p,errno);
+         p->worker = fiber_service_add(p->executor,p->memory.stack,p->memory.stack_bytes,decode,p);
+@@ -947,7 +990,7 @@ static bool phased_source(const struct kosdec_adx_pipe *pipe) {
+ 
+ static void cancel_producer(struct kosdec_adx_player *p) {
+     kosdec_adx_service_request_cancel(&p->producer);
+-    if(p->compat_phased)
++    if(p->compat_phased || p->compat_borrowed_producer)
+         (void)kosdec_adx_service_step(&p->producer);
+ }
+ 
+@@ -1452,7 +1495,7 @@ int kosdec_adx_compat_player_enable_flycast_pause(struct kosdec_adx_player *p) {
+     if(!valid(p)) return bad();
+ #ifdef MEDIA_ADX_FLYCAST_PAUSE
+     const uint32_t ring = p->memory.sound_bytes / 2;
+-    if((!p->ordinary_stereo && !p->ordinary_mono_clock) ||
++    if((!p->ordinary_stereo && !p->ordinary_mono_clock) || p->ordinary_linear_volume ||
+        !p->compat_service || p->compat_service->servicing ||
+        p->info.state != KOSDEC_ADX_PLAYER_READY || !p->source_bound ||
+        p->compat_phased || (p->time_uses_vsync && !p->compat_service->use_vsync_clock) ||
+@@ -1521,6 +1564,18 @@ static uint32_t initial_pitch_rate(const struct kosdec_adx_player *p,
+     return pitch;
+ }
+ 
++#ifdef MEDIA_ADX_ORDINARY_TL
++static int stage_ordinary_gain(struct kosdec_adx_player *p) {
++    if(p->ordinary_linear_volume)
++        return snd_ordinary_pcm16_set_tl(p->ordinary_pcm,
++            snd_aica_linear_to_tl(p->output.channel[0].volume),
++            snd_aica_linear_to_tl(p->output.channel[1].volume));
++    if(p->compat_initial_attenuation)
++        return snd_ordinary_pcm16_set_tl(p->ordinary_pcm,p->compat_initial_tl,p->compat_initial_tl);
++    return 0;
++}
++#endif
++
+ #ifdef MEDIA_ADX_FLYCAST_RESTART
+ static int restart_checked_output(struct kosdec_adx_player *p, uint32_t rate) {
+     uint64_t now = timer_ms_gettime64();
+@@ -1534,8 +1589,7 @@ static int restart_checked_output(struct kosdec_adx_player *p, uint32_t rate) {
+     snd_stream_config_t config = p->output;
+     config.sample_rate = rate;
+ #ifdef MEDIA_ADX_ORDINARY_TL
+-    if(p->compat_initial_attenuation &&
+-       snd_ordinary_pcm16_set_tl(p->ordinary_pcm,p->compat_initial_tl,p->compat_initial_tl) < 0)
++    if(stage_ordinary_gain(p) < 0)
+         return -1;
+ #endif
+     bool attempted;
+@@ -1582,8 +1636,7 @@ static int start_output(struct kosdec_adx_player *p, uint32_t start_rate) {
+                 return -1;
+             p->ordinary_unstarted = true;
+ #ifdef MEDIA_ADX_ORDINARY_TL
+-            if(p->compat_initial_attenuation &&
+-               snd_ordinary_pcm16_set_tl(p->ordinary_pcm,p->compat_initial_tl,p->compat_initial_tl) < 0)
++            if(stage_ordinary_gain(p) < 0)
+                 return -1;
+ #endif
+ #ifdef MEDIA_ADX_FLYCAST_PAUSE
+@@ -1771,11 +1824,15 @@ static int poll_player(struct kosdec_adx_player *p) {
+         /* The compatibility gate describes preparation. The native refill
+            still needs its startup PCM window to avoid an internal gap. */
+         size_t startup_frames = sound_frames;
++        /* A game-tick producer can resume only after a new owner turn.
++           Keep one real ready half for the first checked refill. */
++        if(p->compat_borrowed_producer)
++            startup_frames += sound_frames / 2;
+ #ifdef MEDIA_ADX_ORDINARY_STEREO
+         /* Keep a decoded ring in reserve when the first START is above
+            88.2 kHz. Compatibility PREP readiness still uses its own gate. */
+         if((p->ordinary_stereo || p->ordinary_mono_clock) && start_rate > 88200)
+-            startup_frames += sound_frames;
++            startup_frames = sound_frames * 2;
+ #endif
+         if(r.queued_frames < startup_frames) {
+             if(!source_done) return prefill_wait(p);
+@@ -2240,7 +2297,9 @@ static int compat_detach(void *context) {
+         return busy();
+     p->compat_service = NULL;
+     p->compat_phased = false;
++    p->compat_borrowed_producer = false;
+     p->ordinary_stereo = false;
++    p->ordinary_linear_volume = false;
+     if(!p->ordinary_pcm) p->ordinary_mono_clock = false;
+     p->compat_ready_start = false;
+     p->compat_decode_ended = false;
+@@ -2513,7 +2572,7 @@ int kosdec_adx_compat_player_enable_initial_attenuation(struct kosdec_adx_player
+ #ifdef MEDIA_ADX_ORDINARY_TL
+     supported = supported || p->ordinary_stereo || p->ordinary_mono_clock;
+ #endif
+-    if(!p->compat_service || !supported) return unsupported();
++    if(!p->compat_service || !supported || p->ordinary_linear_volume) return unsupported();
+     if(p->compat_service->servicing) return busy();
+     if(p->info.state != KOSDEC_ADX_PLAYER_READY || !p->source_bound) return bad();
+     p->compat_initial_attenuation = true;
+@@ -2799,11 +2858,45 @@ int kosdec_adx_compat_player_set_live_transpose(struct kosdec_adx_player *p,
+     return update_output_rate(p,rate);
+ }
+ 
++int kosdec_adx_compat_player_set_linear_volume(struct kosdec_adx_player *p,
++    unsigned left, unsigned right) {
++    if(!valid(p) || left > UINT8_MAX || right > UINT8_MAX) return bad();
++#ifdef MEDIA_ADX_ORDINARY_TL
++    if(!p->compat_service || !p->ordinary_stereo || p->compat_initial_attenuation ||
++       p->flycast_pause_enabled || p->requested_pan[0] != KOSDEC_ADX_PAN_AUTO ||
++       p->requested_pan[1] != KOSDEC_ADX_PAN_AUTO)
++        return unsupported();
++    if(p->compat_service->servicing) return busy();
++    switch(p->info.state) {
++    case KOSDEC_ADX_PLAYER_READY:
++    case KOSDEC_ADX_PLAYER_PREFILL:
++    case KOSDEC_ADX_PLAYER_STOPPED:
++        break;
++    case KOSDEC_ADX_PLAYER_PLAYING:
++    case KOSDEC_ADX_PLAYER_SOURCE_END:
++        if(!p->ordinary_linear_volume) return unsupported();
++        if(snd_ordinary_pcm16_set_tl(p->ordinary_pcm,
++                                    snd_aica_linear_to_tl((uint8_t)left),
++                                    snd_aica_linear_to_tl((uint8_t)right)) < 0)
++            return errno == EAGAIN ? -1 : failed(p,errno);
++        break;
++    default:
++        return busy();
++    }
++    p->output.channel[0].volume = (uint8_t)left;
++    p->output.channel[1].volume = (uint8_t)right;
++    p->ordinary_linear_volume = true;
++    return 0;
++#else
++    return unsupported();
++#endif
++}
++
+ int kosdec_adx_player_set_output(struct kosdec_adx_player *p,
+     unsigned lv, unsigned rv, unsigned lp, unsigned rp) {
+     if(!valid(p) || lv > 255 || rv > 255 || lp > 255 || rp > 255 ||
+        p->info.state >= KOSDEC_ADX_PLAYER_FAILED) return bad();
+-    if(p->retained_offsets || p->ordinary_pcm) return unsupported();
++    if(p->retained_offsets || p->ordinary_pcm || p->ordinary_linear_volume) return unsupported();
+     snd_stream_config_t config = p->output;
+     config.channel[0].volume = (uint8_t)lv; config.channel[1].volume = (uint8_t)rv;
+     config.channel[0].pan = (uint8_t)lp; config.channel[1].pan = (uint8_t)rp;
+@@ -2819,7 +2912,7 @@ int kosdec_adx_player_set_output(struct kosdec_adx_player *p,
+ int kosdec_adx_player_set_pan(struct kosdec_adx_player *p, unsigned channel, int pan) {
+     if(!valid(p) || channel > 1 || (pan != KOSDEC_ADX_PAN_AUTO && (pan < -15 || pan > 15)) ||
+        p->info.state >= KOSDEC_ADX_PLAYER_FAILED) return bad();
+-    if(p->retained_offsets || p->ordinary_pcm) return unsupported();
++    if(p->retained_offsets || p->ordinary_pcm || p->ordinary_linear_volume) return unsupported();
+     snd_stream_config_t config = p->output;
+     config.channel[channel].pan = output_pan(pan,channel,p->info.channels);
+     if(has_output(p) &&
+diff --git a/addons/libkosdec/libADX/src/stream.c b/addons/libkosdec/libADX/src/stream.c
+index 69691f78c..cb24003b1 100644
+--- a/addons/libkosdec/libADX/src/stream.c
++++ b/addons/libkosdec/libADX/src/stream.c
+@@ -19,6 +19,15 @@ void kosdec_adx_stream_init(struct kosdec_adx_stream *s, kosdec_adx_read_at read
+     s->input_bytes = bytes; s->repeat = repeat;
+     if(!read_at) s->terminal = KOSDEC_ADX_BAD_ARGUMENT;
+ }
++enum kosdec_adx_status kosdec_adx_stream_set_initial_trim(struct kosdec_adx_stream *s,
++                                                        uint32_t frames) {
++    if(!valid(s) || s->prepared || s->seeking || s->terminal || s->staged_error ||
++       s->byte_position || s->input_count || frames > KOSDEC_ADX_MAX_FRAMES)
++        return KOSDEC_ADX_BAD_ARGUMENT;
++    if(frames && (!s->repeat || s->linked)) return KOSDEC_ADX_UNSUPPORTED;
++    s->initial_trim = frames;
++    return KOSDEC_ADX_DONE;
++}
+ void kosdec_adx_stream_pause(struct kosdec_adx_stream *s, bool paused) {
+     if(valid(s) && !s->terminal) s->paused = paused;
+ }
+@@ -31,7 +40,7 @@ void kosdec_adx_stream_cancel(struct kosdec_adx_stream *s) {
+ enum kosdec_adx_status kosdec_adx_stream_set_linked(struct kosdec_adx_stream *s,bool enabled) {
+     if(!valid(s) || s->terminal || s->byte_position || s->input_count || s->seeking)
+         return KOSDEC_ADX_BAD_ARGUMENT;
+-    if(enabled && s->repeat) return KOSDEC_ADX_UNSUPPORTED;
++    if(enabled && (s->repeat || s->initial_trim)) return KOSDEC_ADX_UNSUPPORTED;
+     s->linked=s->follow_links=enabled;
+     s->link_released=false;
+     return KOSDEC_ADX_DONE;
+@@ -186,9 +195,12 @@ static struct kosdec_adx_stream_result read_step(
+             if(body_end + s->segment_start + 18u > s->input_bytes) {
+                 result.status = KOSDEC_ADX_TRUNCATED; goto terminal;
+             }
+-            if(s->repeat && !d->loop.present) {
++            if((s->repeat || s->initial_trim) && !d->loop.present) {
+                 result.status = KOSDEC_ADX_UNSUPPORTED; goto terminal;
+             }
++            if(s->initial_trim > d->loop.start_frame) {
++                result.status = KOSDEC_ADX_BAD_ARGUMENT; goto terminal;
++            }
+             if(s->linked) {
+                 if(d->loop.present || (s->linked_entries &&
+                    (s->linked_rate!=d->sample_rate || s->linked_channels!=d->channels))) {
+@@ -224,7 +236,7 @@ static struct kosdec_adx_stream_result read_step(
+         }
+     /* A split group or one crossing a loop end needs its unfiltered tail
+        even if the caller releases the loop before the next read. */
+-    direct = capacity >= 32 && !s->seeking &&
++    direct = capacity >= 32 && !s->seeking && !s->initial_trim &&
+         (s->repeat ? d->loop.end_frame : d->total_frames) - s->source_frame >= 32;
+     int16_t *decoded = direct ? output : s->pcm;
+     for(unsigned ch = 0; ch < d->channels; ++ch) {
+@@ -239,6 +251,14 @@ emit:;
+     uint32_t endpoint = s->repeat ? d->loop.end_frame : d->total_frames;
+     size_t frames = s->cache_frames - s->cache_position;
+     if(frames > endpoint - s->source_frame) frames = endpoint - s->source_frame;
++    if(s->initial_trim) {
++        size_t skip = s->initial_trim < frames ? s->initial_trim : frames;
++        s->initial_trim -= (uint32_t)skip;
++        s->cache_position += (unsigned)skip;
++        s->source_frame += (uint32_t)skip;
++        frames -= skip;
++        if(!frames) return result;
++    }
+     if(frames > capacity) frames = capacity;
+     if(!direct)
+         memcpy(output, s->pcm + s->cache_position * d->channels,
+diff --git a/addons/libkosdec/libADX/tests/stream.c b/addons/libkosdec/libADX/tests/stream.c
+index 423fa67b2..1fbeb89af 100644
+--- a/addons/libkosdec/libADX/tests/stream.c
++++ b/addons/libkosdec/libADX/tests/stream.c
+@@ -44,13 +44,16 @@ int main(void) {
+     for(unsigned v=0;v<6;++v)for(unsigned ch=1;ch<=2;++ch)
+     for(unsigned f=0;f<sizeof(fragments)/sizeof(fragments[0]);++f)for(unsigned c=0;c<3;++c)
+     for(unsigned h=0;h<2;++h)for(unsigned wait=0;wait<2;++wait)
+-    for(unsigned version=3;version<=4;++version) {
++    for(unsigned version=3;version<=4;++version)
++    for(unsigned trim_enabled=0;trim_enabled<2;++trim_enabled) {
+         unsigned header=version==4 && h==0 ? 62 : headers[h];
+         ++cases;size_t n;
+         uint8_t *data=stream_version(version,header,564,ch,vectors[v].start,vectors[v].end,&n);
+         struct provider p={data,n,fragments[f],0,wait?2u:0u,0,0,0};
+         struct kosdec_adx_stream s;kosdec_adx_stream_init(&s,read_at,&p,(uint32_t)n,true);
+-        size_t at=0;enum kosdec_adx_status status=KOSDEC_ADX_MORE;
++        const unsigned trim = trim_enabled ? vectors[v].start / 2 : 0;
++        CHECK(kosdec_adx_stream_set_initial_trim(&s,trim)==KOSDEC_ADX_DONE && !p.calls);
++        size_t at=trim;enum kosdec_adx_status status=KOSDEC_ADX_MORE;
+         for(unsigned call=0;call<20000;++call) {
+             if(s.wraps==2)kosdec_adx_stream_release_loop(&s);
+             unsigned before=p.calls;
+@@ -69,7 +72,7 @@ int main(void) {
+                 CHECK(at+i<131);if(at+i<131)CHECK(pcm[i*ch+channel]==vectors[v].pcm[channel][at+i]);
+             }
+             for(size_t i=z.frames*ch;i<66;++i)CHECK(pcm[i]==0x5a5a);
+-            at+=z.frames;CHECK(s.returned_frames==at);
++            at+=z.frames;CHECK(s.returned_frames==at-trim);
+             if(z.status>=KOSDEC_ADX_DONE){status=z.status;break;}
+         }
+         CHECK(status==KOSDEC_ADX_DONE && s.wraps==2 && s.source_frame==65);
+@@ -79,6 +82,20 @@ int main(void) {
+     }
+     size_t n;uint8_t *data=stream(50,18,2,32,61,&n);
+     struct provider p={data,n,1,0,0,0,0,0};struct kosdec_adx_stream s;
++    kosdec_adx_stream_init(&s,read_at,&p,(uint32_t)n,false);
++    CHECK(kosdec_adx_stream_set_initial_trim(&s,16)==KOSDEC_ADX_UNSUPPORTED);
++    kosdec_adx_stream_init(&s,read_at,&p,(uint32_t)n,true);
++    CHECK(kosdec_adx_stream_set_initial_trim(&s,33)==KOSDEC_ADX_DONE);
++    CHECK(drain(&s)==KOSDEC_ADX_BAD_ARGUMENT && !s.returned_frames);
++    kosdec_adx_stream_init(&s,read_at,&p,(uint32_t)n,true);
++    CHECK(kosdec_adx_stream_set_initial_trim(&s,16)==KOSDEC_ADX_DONE);
++    int16_t first[64];
++    while(!s.decoder.block_used)
++        CHECK(kosdec_adx_stream_read(&s,first,32).status<KOSDEC_ADX_DONE);
++    CHECK(kosdec_adx_stream_set_initial_trim(&s,0)==KOSDEC_ADX_BAD_ARGUMENT && !s.returned_frames);
++    unsigned calls_before_cancel=p.calls;
++    kosdec_adx_stream_cancel(&s);
++    CHECK(drain(&s)==KOSDEC_ADX_CANCELLED && p.calls==calls_before_cancel);
+     for(unsigned release=0;release<=61;++release) {
+         kosdec_adx_stream_init(&s,read_at,&p,(uint32_t)n,true);size_t at=0;
+         for(unsigned i=0;i<1000;++i) {

@@ -89,3 +89,8 @@ __pycache__/
 /dreamcast/budget/test_*.py
 /dreamcast/effects/test_*.py
 /dreamcast/effects/test_*.c
+
+# Xcast generated disc files and private settings
+/Disc/
+/xcast/local.json
+/.xcast-local/

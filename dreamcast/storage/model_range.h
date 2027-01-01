@@ -21,9 +21,6 @@ typedef struct {
 /* Only the offline-indexed resident tables use these locators. On-disc
  * ACTORS pages and the reader ABI always retain full wire extents. */
 #ifdef DOTR_COMPACT_INDEX
-#ifdef DOTR_TEST_ASSET_HASHES
-#error Diagnostic readers require the full generated digest tables
-#endif
 typedef struct { uint32_t offset, logical_bytes, stored_bytes; } dotr_locator_t;
 #define DOTR_RANGE_PTR(row) (&(const dotr_model_extent_t){ \
     (row).offset, (row).logical_bytes, (row).stored_bytes, {0} })

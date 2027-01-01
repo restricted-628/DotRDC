@@ -161,11 +161,7 @@ void TaTuto_DrawTrapArea(void *pCtlIn, s32 bDifIn, s32 nX, s32 nZ) {
         for (i = 0; i <= 6; i++) {
             for (j = 0; j <= 6; j++) {
                 if ((MAX_0027F700(nX, i) - MIN_0027F700(nX, i)) + (MAX_0027F700(nZ, j) - MIN_0027F700(nZ, j)) < 2) {
-#ifdef DOTR_DREAMCAST
                     SzDuel_SetMapColor(i, j, 0, (s32)pRGBA, 1);
-#else
-                    SzDuel_SetMapColor(i, j, 0, pRGBA, 1);
-#endif
                 }
             }
         }
@@ -177,9 +173,6 @@ void TaTuto_DrawTrapArea(void *pCtlIn, s32 bDifIn, s32 nX, s32 nZ) {
 
 /* Whether side `nSide` is playing a tutorial duel. */
 s32 TaTuto_IsTuto(s32 nSide) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_GetPlayer();
-#endif
     s32 var_s0;
 
     var_s0 = 0;

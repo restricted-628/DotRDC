@@ -295,8 +295,8 @@ typedef struct {
    else at the nearest enemy it can beat. */
 void TaLogic_Keith_CommandBtlUnit(void *pTask, s32 fGoalFirst) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic004_GetNearUnit();)
+
+
     Entry_0011D110 *entry = pTask;
     s32 side;
     s32 player;
@@ -415,7 +415,7 @@ typedef struct Nibbles_0011D4E0 {
 
 /* Tries square `value` as a goal: keeps it in `pick` when the path is shorter than the best so far. */
 static inline void try_0011D4E0(s32 pVarInfo, s32 nX, s32 nZ, Pick_0011D4E0 *pick, Nibbles_0011D4E0 *entries, s32 value) {
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
     s32 score;
     s32 cost;
 
@@ -608,7 +608,7 @@ void TaLogic_Keith_CommandEfcMonster(void *pTask, s32 fGoalFirst) {
     u16 packed;
     extern void TaLogic_InitIgnoreLst();
     extern s32 SzDuel_GetUnitCardNo();
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnit();)
+
 
     packed = data->position;
     if ((available = SzDuel_GetUnit((s32) packed >> 8, packed & 0xFF)) != 0) {
@@ -865,8 +865,7 @@ s32 TaLogic004_GetSummonPiece(s32 nSide, u8 sKind, void *pInput) {
 
     extern s32 TaLogic_Keith_GetSommonPiecePreference();
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
 
     if (pInput == NULL) {
         return -1;
@@ -1390,7 +1389,7 @@ typedef struct {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_Keith_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
     extern s32 TaLogic_Keith_IsOpenUnit();
     s32 position;
     u8 upperX;
@@ -1557,7 +1556,7 @@ static inline u32 target_0011FAE0(void *arg0, u8 which) {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Keith_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot();)
+
     s32 sourceTarget;
     s32 count;
     s32 pathResult;
@@ -1761,7 +1760,7 @@ static inline void output_00120150(Input_00120150 *src, Output_00120150 *out, s3
 
 /* The task of setting a trap (task `pTask`), into `pInput`. */
 s32 TaLogic_Keith_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     Position_00120150 positions[12];
     s32 start;
     Input_00120150 *src = pTask;
@@ -1917,9 +1916,8 @@ static inline s32 option_001206F0(s32 card) {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_Keith_GetMinimumTask_MoveMission(u32 *pTask, s32 nSide, u16 *pInput, u8 fFirst, u8 nKind) {
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning(s32, s32, s32, s32, s32, s32);)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
-    AI_PS2_DECL(extern void TaLogic_GetRoot(s32, s32, void *, s32, s32, s32, s32, s32, u8);)
+
+
     Position_001206F0 positions[12];
     s32 y;
     s32 bestScore;
@@ -2062,7 +2060,7 @@ s32 TaLogic_Keith_GetMinimumTask_MoveMission(u32 *pTask, s32 nSide, u16 *pInput,
                         ((Output_001206F0 *)pInput)->value = TaLogic_Keith_IsOpenUnit(((Input_001206F0 *)pTask)->position >> 8, ((Input_001206F0 *)pTask)->position & 0xFF, pTask);
                     }
                     TaLogic004_InitRogicControl(pTask, fFirst);
-                
+
             }
         }
     }
@@ -2214,7 +2212,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_00121630;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 4's controller (duelistControllers[4]): the buttons it presses this frame. With an empty input
    queue it plans its next task and turns it into buttons, then plays the queue back one button per frame; after

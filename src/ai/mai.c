@@ -4,7 +4,6 @@
 #include "ai_calls.h"
 #include "ai_duel_calls.h"
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 typedef struct {
     u8 pad0[0x1A1];
@@ -304,9 +303,9 @@ typedef struct {
 /* Orders a fighting unit (task `pTask`): straight at its goal when the path is open, else the nearest enemy it can
    beat. */
 void TaLogic013_CommandBtlUnit(void *pTask) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
+
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic013_GetNearUnit();)
+
     Entry_001474F0 *entry = pTask;
     s32 side;
     s32 player;
@@ -416,9 +415,9 @@ static inline s32 other_00147830(s32 side) {
 
 /* Orders a unit (task `pTask`) to push into the opponent's side of the board. */
 void TaLogic013_CommandInvadeUnit(void *pTask) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
+
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnit();)
+
     Entry_00147830 *entry = pTask;
     s32 side;
     s32 player;
@@ -545,7 +544,7 @@ void TaLogic013_CommandSpellUnit(void *pTask, int nMode)
     int cell;
 
     side = Ta_IsUnitControl(order->position >> 8, order->position & 0xff);
-    p = AI_BIND(func_00250740_b,Ta_GetUnitEffect)(order->position >> 8, order->position & 0xff, 0);
+    p = Ta_GetUnitEffect(order->position >> 8, order->position & 0xff, 0);
     here = SzDuel_GetUnitLoc(order->position >> 8, order->position & 0xff);
     if (p == 0) {
         order->unknown_04 = 0x5ff;
@@ -937,42 +936,7 @@ s32 TaLogic013_GetSpecCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 nCa
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic013_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_00148B60 {
@@ -1114,46 +1078,7 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic013_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 1);
-#else
-    Obj1_00148F80 *o1 = bCombo;
-    Obj2_00148F80 *o2 = pCardInfo;
-    s32 list[8];
-    s32 i;
-    u8 k;
-
-    for (i = 0; i < 5; i++) {
-        o1->slot[i] = 0xFF;
-    }
-    TaHand_GetNextHand(nSide, list);
-    if (o2 == NULL) {
-        return -1;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (i != o1->slot[0] && i != o1->slot[1]) {
-            if (o2->id == list[i] && TaHand_CanAffordSummonCost(nSide, list[i]) == 1) {
-                o1->slot[0] = i;
-            }
-        }
-    }
-    k = 1;
-    if ((TaHand_GetCardKind(list[o1->slot[0]]) >> 5) == 0) {
-        for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-            if (i != o1->slot[0] && i != o1->slot[1]) {
-                if (Ta_GetHandEnchant(list[o1->slot[0]], list[i]) >= 0 && (TaHand_GetCardKind(list[i]) >> 5) == 2) {
-                    if (list[i] != 0x31B && list[i] != 0x31C) {
-                        o1->slot[k] = i;
-                        k++;
-                        o2->f38 += (s16)TaEnc_GetEncScore(list[i]);
-                        o2->f3A += (s16)TaEnc_GetEncScore(list[i]);
-                    }
-                }
-            }
-        }
-    }
-    return 1;
-#endif
 }
 
 typedef struct Nibbles_001491B0 {
@@ -1195,8 +1120,7 @@ s32 TaLogic013_GetSummonPiece(s32 nSide, u8 sKind, void *pInput, s32 nMode) {
 
     extern s32 TaLogic_IsUnitWin4();
     extern s32 SzDuel_Kind2Type();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(void *, void *, s32, s32, s32, s32, u16, u8);)
+
 
     if (pInput == NULL) {
         return -1;
@@ -1348,7 +1272,7 @@ s32 TaLogic_Mai_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInp
     s32 i;
     Nibbles_00149690 *p;
     extern s32 TaLogic_Mai_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
 
     target = SzDuel_GetUnitLoc(pTask->ownerId >> 8, pTask->ownerId & 0xFF);
     p = nibbles;
@@ -1501,8 +1425,8 @@ static inline u32 target_00149C60(void *src, u8 side) {
 s32 TaLogic_Mai_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
     extern s32 TaLogic_Mai_IsOpenUnit();
     extern s32 GetMoveRange();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
+
     Input_00149C60 *input = pTask;
     Output_00149C60 *output = pInput;
     s32 targetPosition;
@@ -1673,9 +1597,8 @@ static inline u32 maxX_0014A240(void *unit, s32 side, u8 coord) {
    task). */
 s32 TaLogic_Mai_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
     extern s32 TaLogic_Mai_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_0014A240 coords[12];
     s32 initial;
     s32 cell;
@@ -1976,27 +1899,7 @@ static inline s32 check_0014B140(s32 status) {
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic013_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 min_y;
-    s32 min_x;
-
-    min_y = nZ < gZ ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    min_x = nX < gX ? nX : gX;
-    gX = Max(gX, nX);
-    if ((gX - min_x) + (gZ - min_y) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        return check_0014B140(CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID));
-    }
-    return 0;
-#endif
 }
 
 /* Whether side `nSide` can play ritual card `nCardNo` now (it has the units to give up). */
@@ -2034,11 +1937,7 @@ s32 TaLogic_Mai_GetWarnHideLvl(s32 nSide) {
 
 /* Whether the unit passed through in a0/a1 (side, unit; SzDuel_GetUnitCardNo is called without arguments) is an
    invader card (0x111, 0x1E or 0xB). */
-#ifdef DOTR_DREAMCAST
 s32 TaLogic013_IsUnitInvader(s32 nSide,s32 nID) {
-#else
-s32 TaLogic013_IsUnitInvader(void) {
-#endif
     s32 value;
 
     value = AI_CARD_NO(nSide,nID);
@@ -2056,7 +1955,7 @@ extern unsigned char func_0014ACA0_b(int, int, int);
    opponent's. */
 int TaLogic013_IsUseHarpySweaper(int nSide, int nX, int nZ)
 {
-    if (AI_BIND(func_0014ACA0_b,ai_mai_active)(nSide, nX, nZ) == 0) {
+    if (ai_mai_active(nSide, nX, nZ) == 0) {
         return 0;
     }
     if (SearchUnitByRange(nX, nZ, nSide, 1, 30, 18) != 0) {
@@ -2067,7 +1966,7 @@ int TaLogic013_IsUseHarpySweaper(int nSide, int nX, int nZ)
 
 /* Whether side `nSide` should use a revive card now. */
 s32 TaLogic013_IsUseRevive(s32 nSide) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     s32 i;
 
     if (SzDuel_GetUnitMonsterCount(nSide) >= 5) {

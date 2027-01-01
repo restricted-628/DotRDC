@@ -81,11 +81,7 @@ u8 SzDuel_GetMapMovable(s32 x, s32 y) {
     return cell->MapMovable;
 }
 
-#ifdef DOTR_DREAMCAST
 #define func_001E36E0_b(a,b) ((Unit *)(u32)SzDuel_GetMapUnit((a), (b)))
-#else
-Unit *func_001E36E0_b(int x, int y);
-#endif
 /* Sets a square's summon-enable mark. */
 static inline void set_17(int x, int y, int value)
 {
@@ -169,9 +165,6 @@ static inline s32 get_walk_001E27D0(s32 x, s32 y, MapInfo *p) {
 /* Works out where a unit of side `side` on (x, z) can walk within `limit` squares (or along the given path),
    marking each square's distance. */
 void lSzDuel_CalcMapMovable(s32 pathOnly, s32 isLeader, s32 side, s32 startX, s32 z, s32 limit, s32 extra, u8 *pathX, u8 *pathZ, s32 count) {
-#ifndef DOTR_DREAMCAST
-    extern void TaLogic_DoGetShortRoot();
-#endif
     u8 buffer0[0x40];
     u8 buffer1[0x40];
     s32 x;

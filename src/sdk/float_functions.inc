@@ -172,17 +172,58 @@ f32 func_001A4948(f32 x, f32 y) {
 }
 
 /* newlib __ieee754_powf: `x` to the power `y`. */
-#ifdef DOTR_DREAMCAST
 /* Keep the recovered scalbnf behavior, including its denormal policy,
  * alongside the float math consumers, independent of PS2 stdio assembly. */
-#include "newlib_float_scale.inc"
+/* newlib copysignf: `fparg0` with the sign of `fparg1`. */
+f32 func_0019B4B8(f32 fparg0, f32 fparg1) {
+    u32 gw0;
+    u32 gw4;
+
+    do { fshape gf_u; gf_u.value = (fparg0); (gw0) = gf_u.word; } while (0);
+    do { fshape gf_u; gf_u.value = (fparg1); (gw4) = gf_u.word; } while (0);
+    do { fshape sf_u; sf_u.word = (((gw0 & 0x7FFFFFFF) | (gw4 & 0x80000000))); (fparg0) = sf_u.value; } while (0);
+    return fparg0;
+}
+
+/* newlib scalbnf: `x` times 2^`n`. */
+f32 func_0019B4F8(f32 x, s32 n) {
+    s32 k, ix;
+    u32 hx;
+
+    do { fshape gf_u; gf_u.value = (x); (ix) = gf_u.word; } while (0);
+    hx = ix & 0x7fffffff;
+    k = hx >> 23;
+    if (hx < 0x00800000L)
+        return x;
+    if (!1)
+        return x + x;
+    if (0) {
+        x *= (f32)33554434.0;
+        do { fshape gf_u; gf_u.value = (x); (ix) = gf_u.word; } while (0);
+        k = ((ix & 0x7f800000) >> 23) - 25;
+        if (n < -50000) return (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 * x;
+    }
+    k = k + n;
+    if (k > (0x7fffffffL >> 23)) return (f32)1000000052826398082833850564608.0 * func_0019B4B8((f32)1000000052826398082833850564608.0, x);
+    if (k > 0) {
+        do { fshape sf_u; sf_u.word = ((ix & 0x807fffff) | (k << 23)); (x) = sf_u.value; } while (0);
+        return x;
+    }
+    if (k < 1) {
+        if (n > 50000)
+            return (f32)1000000052826398082833850564608.0 * func_0019B4B8((f32)1000000052826398082833850564608.0, x);
+        else return (f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625 * func_0019B4B8((f32)0.0000000000000000000000000000010000000501908508838625516658847262427045785883927332161891232686912189819850027561187744140625, x);
+    }
+    k += 25;
+    do { fshape sf_u; sf_u.word = ((ix & 0x807fffff) | (k << 23)); (x) = sf_u.value; } while (0);
+    return x * (f32)0.0000000298023241640521519002504646778106689453125;
+}
 /* Newlib libm/math/ef_pow.c; same SunPro permissive notice as sf_atan.c
  * below. The retail constant for folded overflow is maximum finite. */
 f32 D_002BE128[]={1.0f,1.5f};
 f32 D_002BE130[]={0.0f,5.84960938e-01f};
 f32 D_002BE138[]={0.0f,1.56322085e-06f};
 f32 D_002BE1AC=0x1.fffffep127f;
-#endif
 f32 func_001A4B18(f32 x, f32 y) {
     f32 z, ax, z_h, z_l, p_h, p_l;
     f32 y1, t1, t2, r, s, t, u, v, w;

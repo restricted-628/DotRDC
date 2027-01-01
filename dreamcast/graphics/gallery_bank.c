@@ -269,11 +269,8 @@ int dotr_gallery_bank_freeze_deck(dotr_gallery_bank_t *bank,
     return capture_bank(bank,6,owner,medium,48,true);
 }
 
-int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,const uint32_t *checksums,
+int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,
                                   dotr_picture_frame_t *cache) {
-#ifdef DOTR_TEST_ASSET_HASHES
-    if(!checksums) return -EINVAL;
-#endif
     if(!bank || (bank->mode!=6 && bank->mode!=8) || !cache) return -EINVAL;
     dotr_deck_art_t *art=&bank->art;
     if(art->frame ? art->frame!=cache : cache->count!=0) return -EBUSY;
@@ -283,7 +280,7 @@ int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,const uint32_t *chec
                                        i ? &f->rewards[i-1] : &f->picture;
         if(!p->extent || p->left>=640 || p->left+p->extent<=0 || (art->ready&(1u<<i))) continue;
         art->frame=cache;
-        int rc=dotr_picture_read(cache,p->row,checksums,&art->pins[i]);
+        int rc=dotr_picture_read(cache,p->row,&art->pins[i]);
         if(rc) return rc;
         art->ready|=1u<<i;
     }

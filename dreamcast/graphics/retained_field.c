@@ -19,15 +19,27 @@ int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
     return 0;
 }
 
-static void write_vertex(pvr_vertex_t *packet, const dotr_retained_field_mesh_t *mesh,
-                         size_t index, uint32_t strip_color, const dotr_model_vertex_t *projection,
-                         float viewport_y, unsigned flags) {
+static inline __attribute__((always_inline)) void pack_vertex(pvr_vertex_t *packet,
+        const dotr_model_vertex_t *projection, float viewport_y, unsigned flags,
+        float u, float v, uint32_t offset) {
     /* RGBA bytes form ABGR on SH-4. Exchange red and blue in one
      * aligned word; leave green and alpha in their original lanes. */
     typedef uint32_t __attribute__((may_alias)) rgba_word_t;
     _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0, "aligned projected color");
     const uint32_t color = *(const rgba_word_t *)projection->rgba;
     const uint32_t swap = (color ^ (color >> 16)) & 0xffu;
+    *packet = (pvr_vertex_t){
+        .flags = flags, .x = projection->screen[0],
+        .y = projection->screen[1] + viewport_y, .z = projection->q,
+        .u = u, .v = v,
+        .argb = color ^ swap ^ (swap << 16),
+        .oargb = (offset & 0x00ffffffu) | (uint32_t)(255u - projection->fog) << 24,
+    };
+}
+
+static void write_vertex(pvr_vertex_t *packet, const dotr_retained_field_mesh_t *mesh,
+                         size_t index, uint32_t strip_color, const dotr_model_vertex_t *projection,
+                         float viewport_y, unsigned flags) {
     float u, v;
     uint32_t offset;
     if(mesh->actor) {
@@ -40,13 +52,26 @@ static void write_vertex(pvr_vertex_t *packet, const dotr_retained_field_mesh_t 
         v = base->v;
         offset = base->oargb;
     }
-    *packet = (pvr_vertex_t){
-        .flags = flags, .x = projection->screen[0],
-        .y = projection->screen[1] + viewport_y, .z = projection->q,
-        .u = u, .v = v,
-        .argb = color ^ swap ^ (swap << 16),
-        .oargb = (offset & 0x00ffffffu) | (uint32_t)(255u - projection->fog) << 24,
-    };
+    pack_vertex(packet, projection, viewport_y, flags, u, v, offset);
+}
+
+/* Once a plain actor run has passed clipping and capacity checks, advance
+ * its TA destination directly. Odd runs need one copy of the first vertex
+ * to retain winding. The final real corner alone ends the strip. */
+static void write_actor_run(pvr_vertex_t *dst, const dotr_actor_geometry_t *actor,
+        const dotr_model_vertex_t *vertices, size_t first, size_t count,
+        size_t parity, float viewport_y, uint32_t strip_color) {
+    const uint16_t *indices = actor->indices + first;
+    const dotr_actor_uv_t *uv = actor->uv + first;
+    const uint32_t *offsets = actor->offsets;
+    pvr_vertex_t *out = dst + parity;
+    for(size_t i = 0; i < count; ++i) {
+        const uint32_t rgb = offsets ? offsets[first+i] : strip_color;
+        pack_vertex(out+i, vertices + indices[i], viewport_y, PVR_CMD_VERTEX,
+                    uv[i].u, uv[i].v, rgb);
+    }
+    if(parity) *dst = *out;
+    out[count-1].flags = PVR_CMD_VERTEX_EOL;
 }
 
 static bool frame_valid(const dotr_retained_field_mesh_t *mesh,
@@ -271,6 +296,14 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
                         memcpy(packets + buffer->bytes, header, sizeof(*header));
                     buffer->bytes += sizeof(*header);
                     writer->active = header;
+                }
+                if(mesh->actor && !modulate && !blend && !style && !moving &&
+                   (!mixed || !mixed->additive)) {
+                    write_actor_run((void *)(packets + buffer->bytes), mesh->actor, vertices,
+                                    first + begin, end - begin, parity, viewport_y, strip_color);
+                    buffer->bytes += (end - begin + parity) * sizeof(pvr_vertex_t);
+                    begin = next;
+                    continue;
                 }
                 for(size_t corner = begin - parity; corner < end; ++corner) {
                     const size_t source = corner < begin ? begin : corner;

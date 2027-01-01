@@ -1,9 +1,7 @@
 /* Effect helpers, part 3 of 4 of one original Konami file: Lk* counters, vectors, coordinates, UV assignment. */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
-#endif
 
 /* Asks for the second effect texture set (category 4) into `out`. */
 s32 LkInitTex2(s32 *out, s32 id) {
@@ -76,7 +74,6 @@ s32 LkIncrFLOAT(f32 *p, f32 target, f32 step) {
 }
 
 /* Steps the three values of `values` up by `step` towards `target`; 0 once all got there. */
-#ifdef DOTR_DREAMCAST
 s32 LkIncrVec(void *record, f32 target, f32 step) {
     f32 xyz[3];
     f32 limit = target - step;
@@ -93,36 +90,6 @@ s32 LkIncrVec(void *record, f32 target, f32 step) {
     __builtin_memcpy(record, xyz, sizeof(xyz));
     return advanced;
 }
-#else
-s32 LkIncrVec(f32 *values, f32 target, f32 step) {
-    f32 limit = target - step;
-    s32 flags = 0;
-
-    if (values[0] <= limit) {
-        values[0] += step;
-        flags |= 1;
-    } else {
-        values[0] = target;
-        flags &= ~1;
-    }
-    if (values[1] <= limit) {
-        values[1] += step;
-        flags |= 2;
-    } else {
-        values[1] = target;
-        flags &= ~2;
-    }
-    if (values[2] <= limit) {
-        values[2] += step;
-        flags |= 4;
-    } else {
-        values[2] = target;
-        flags &= ~4;
-    }
-    return flags;
-}
-
-#endif
 
 /* Steps byte `p` down by `step` towards `target`; 0 once it got there. */
 s32 LkDecrBYTE(u8 *p, u8 target, s32 step) {
@@ -256,25 +223,16 @@ void LkGetCenter(void *first, void *second, void *destination) {
 }
 
 /* The angle of a 2D vector, turned by 90 degrees. */
-#ifdef DOTR_DREAMCAST
 s32 LkSetAngleXY_m90(void *vec) {
-#else
-void LkSetAngleXY_m90(void *vec) {
-#endif
     f32 *vector = vec;
 
-#ifdef DOTR_DREAMCAST
     /* The EE epilogue leaves the converter result in v0 for C525. */
     return
-#endif
     func_001A22C0(90.0f + (360.0f / (6.2831855f / func_001A6C18(vector[1], vector[0]))));
 }
 
 /* The screen angle (0..0xFFFF) from world point `to` to world point `from`, projected through the object's matrix. */
 s32 LkSetAngleW2S(u8 *object, s32 from, s32 to) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     u16 point1[4];
     u16 point2[4];
     f32 depth;
@@ -430,23 +388,15 @@ s32 LkVec2RotXY(f32 *vec, s32 *rot) {
 }
 
 /* The rotation matrix that points along `vec` into `out`. */
-#ifdef DOTR_DREAMCAST
 s32 LkVec2Mat(const void *vec, void *out) {
-#else
-s32 LkVec2Mat(Vec4f *vec, void *out) {
-#endif
     Vec4f sp20;
     Vec4f sp30;
     Vec4f sp40;
     void RhGeom_GetRotVectorMatrix();
 
-#ifdef DOTR_DREAMCAST
     __builtin_memcpy(&sp20, vec, sizeof(sp20));
     /* Only xyz enters the rotation. Do not propagate an uninitialized fourth lane. */
     sp30.w = 0.0f;
-#else
-    sp20 = *vec;
-#endif
     RhGeom_NormalizeVector(&sp20.x);
     sp30.z = 0.0f;
     sp30.x = 0.0f;
@@ -485,9 +435,6 @@ s32 LkRegulateRotBorder(s32 a, s32 b) {
 s32 LkChangeAxisY(void *origin, void *target, void *rotation) {
     f32 *from = origin, *to = target;
     s32 *rot = rotation;
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     f32 x;
     f32 y;
     f32 z;
@@ -504,9 +451,6 @@ s32 LkChangeAxisY(void *origin, void *target, void *rotation) {
 
 /* The game angle of a 2D direction. */
 static inline s32 angle_00103EC0(f32 a, f32 b) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     return func_001A22C0(65536.0f * (func_001A6C18(a, b) / 6.2831855f)) % 65536;
 }
 
@@ -611,7 +555,6 @@ s32 LkGetRandVec(void *out, f32 length) {
 }
 
 /* Moves `pos` a 1/`steps` part of the way to `target` (all the way for 0). */
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("Os", "fp-contract=off")))
 #endif
@@ -634,33 +577,6 @@ void LkOBJ_TransitVector(void *pos, const void *target, s32 steps) {
         }
     }
 }
-#else
-void LkOBJ_TransitVector(f32 *pos, f32 *target, s32 steps) {
-    f32 x;
-    f32 y;
-    f32 z;
-
-    if (steps != 0) {
-        x = target[0];
-        y = target[1];
-        z = target[2];
-        x -= pos[0];
-        y -= pos[1];
-        z -= pos[2];
-        x /= (f32)steps;
-        pos[0] += x;
-        y /= (f32)steps;
-        pos[1] += y;
-        z /= (f32)steps;
-        pos[2] += z;
-    } else {
-        pos[0] = target[0];
-        pos[1] = target[1];
-        pos[2] = target[2];
-    }
-}
-
-#endif
 /* Whether bit `bit` of `flags` is set. */
 s32 LkCheckFlag(s32 flags, s32 bit) {
     return !(flags & (1 << bit)) ? 0 : 1;
@@ -946,7 +862,6 @@ typedef struct State_00105260 {
     s16 rewind;
 } State_00105260;
 
-#ifdef DOTR_DREAMCAST
 /* No UV packet or unused ST lanes. Compute the shared divisor once. */
 static int step_uv(s16 *u, s16 *v, int w, int h, int x, int y, int tw, int th,
                    unsigned flags, int frame) {
@@ -1010,9 +925,7 @@ int dotr_effect_step_particle(void *emitter, unsigned index) {
 int dotr_effect_step_respawn(void *emitter, unsigned index) {
     return step_particle(emitter, index, 4);
 }
-#endif
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/c_mesh.h"
 
 /* Both fixed and fractional animation tracks resolve before the clock
@@ -1100,7 +1013,6 @@ void dotr_mesh_particle(void *p,void *state,unsigned index) {
         }
     }
 }
-#endif
 
 /* Whether a state flag bit is set. */
 static inline s32 flag_00105260(State_00105260 *s, s32 bit) {
@@ -1265,9 +1177,6 @@ s32 LkAssignFrameST(void *anim) {
     f32 y_ratio;
     f32 inverse;
     f32 packed_x;
-#ifndef DOTR_DREAMCAST
-    s32 func_001A22C0(f32);
-#endif
 
     if (v->x == 0.0f) {
         x_ratio = 0.0f;

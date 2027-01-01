@@ -6,7 +6,6 @@
 struct data_archive {
     const char *path;
     unsigned bytes, count, keep;
-    uint8_t sha[32];
     struct dotr_afs_index index;
 };
 #define DOTR_AFS_PACKED_INDEX
@@ -14,14 +13,6 @@ struct data_archive {
 static int mounted;
 
 int dotr_data_afs_mount(void) {
-    mounted = 0;
-#ifdef DOTR_TEST_ASSET_HASHES
-    for (unsigned i = 0; i < sizeof(archives)/sizeof(*archives); ++i) {
-        const struct data_archive *a = archives+i;
-        int rc = dotr_archive_index(a->path, a->bytes, a->count, a->sha, a->keep, &a->index);
-        if (rc < 0) return rc;
-    }
-#endif
     /* Release offsets are cooked from the sealed, final archive. Each
      * actual read still checks the file size and bounds of its slice. */
     mounted = 1;

@@ -33,15 +33,15 @@ int dotr_picture_open_count(dotr_picture_frame_t *frame, unsigned capacity);
 /* On ENOENT acquire the same row from the prepared file, call upload, then
  * release its live Storage lease on return, including errors. */
 int dotr_picture_acquire(dotr_picture_frame_t *frame, unsigned row,
-                         dotr_picture_binding_t *binding);
+                        dotr_picture_binding_t *binding);
 int dotr_picture_upload(dotr_picture_frame_t *frame, unsigned row,
                         const void *aligned_source, size_t bytes,
-                        dotr_picture_binding_t *binding);
+                       dotr_picture_binding_t *binding);
 /* Deck art is already hardware VQ. Retry the same row on -EAGAIN; on
  * shutdown drain its writer before discarding any prepared frame pins.
  * Unlike the PVR wrappers these return negative errno directly. */
 int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
-                      const uint32_t *checksums, dotr_picture_binding_t *binding);
+                      dotr_picture_binding_t *binding);
 int dotr_picture_cancel(dotr_picture_frame_t *frame);
 /* The display owner may discard prepared pins until it begins the scene.
  * Begin only after pvr_wait_ready. It owns the sole PVR scene and list calls. */

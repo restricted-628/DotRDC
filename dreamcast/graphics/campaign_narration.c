@@ -162,7 +162,7 @@ static int cancel_read(dotr_campaign_narration_t *owner) {
     if(!owner->reader.request)
         return 0;
     dotr_vram_read_cancel(&owner->reader);
-    return dotr_vram_read_poll(&owner->reader,NULL)==-EAGAIN ? -EAGAIN : 0;
+    return dotr_vram_read_poll(&owner->reader)==-EAGAIN ? -EAGAIN : 0;
 }
 
 #if !defined(DOTR_NARRATION_BANK) || defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)

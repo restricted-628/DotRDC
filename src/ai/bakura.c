@@ -446,9 +446,9 @@ typedef struct {
 /* Orders a fighting unit (task `pTask`): straight at its goal when the path is open, else the nearest enemy it can
    beat. */
 void TaLogic018_CommandBtlUnit(void *pTask) {
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
+
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic018_GetNearUnit();)
+
     Entry_00159D00 *entry = pTask;
     s32 side;
     s32 player;
@@ -807,42 +807,7 @@ s32 TaLogic018_GetSpecCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 nCa
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic018_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 extern int func_002493A0_b(int index);
@@ -895,9 +860,9 @@ int TaLogic018_SetComboQue(int nSide, unsigned char *bCombo, void *pCardInfo)
         do {
             q = &list[j];
             if (Ta_GetHandEnchant(id, *q) >= 0 && TaHand_GetCardKind(*q) >> 5 == 2 && (v = *q) != 795 && v != 796) {
-                if (SzDuel_GetUnitAP2(block, 0) + AI_BIND(func_002493A0_b,ai_enc_score_word)(v) < 1400) {
-                    block->unknown_38 += (short)AI_BIND(func_002493A0_b,ai_enc_score_word)(*q);
-                    block->unknown_3a += (short)AI_BIND(func_002493A0_b,ai_enc_score_word)(*q);
+                if (SzDuel_GetUnitAP2(block, 0) + ai_enc_score_word(v) < 1400) {
+                    block->unknown_38 += (short)ai_enc_score_word(*q);
+                    block->unknown_3a += (short)ai_enc_score_word(*q);
                     bCombo[n + 6] = j;
                     n++;
                 } else {
@@ -925,46 +890,7 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic018_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 1);
-#else
-    Obj1_0015AD00 *o1 = bCombo;
-    Obj2_0015AD00 *o2 = pCardInfo;
-    s32 list[8];
-    s32 i;
-    u8 k;
-
-    for (i = 0; i < 5; i++) {
-        o1->slot[i] = 0xFF;
-    }
-    TaHand_GetNextHand(nSide, list);
-    if (o2 == NULL) {
-        return -1;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (i != o1->slot[0] && i != o1->slot[1]) {
-            if (o2->id == list[i] && TaHand_CanAffordSummonCost(nSide, list[i]) == 1) {
-                o1->slot[0] = i;
-            }
-        }
-    }
-    k = 1;
-    if ((TaHand_GetCardKind(list[o1->slot[0]]) >> 5) == 0) {
-        for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-            if (i != o1->slot[0] && i != o1->slot[1]) {
-                if (Ta_GetHandEnchant(list[o1->slot[0]], list[i]) >= 0 && (TaHand_GetCardKind(list[i]) >> 5) == 2) {
-                    if (list[i] != 0x31B && list[i] != 0x31C) {
-                        o1->slot[k] = i;
-                        k++;
-                        o2->f38 += (s16)TaEnc_GetEncScore(list[i]);
-                        o2->f3A += (s16)TaEnc_GetEncScore(list[i]);
-                    }
-                }
-            }
-        }
-    }
-    return 1;
-#endif
 }
 
 typedef struct {
@@ -980,8 +906,8 @@ typedef struct {
 /* The square side `nSide` summons a card of kind `sKind` to. */
 s32 TaLogic018_GetSummonPiece(s32 nSide, s32 sKind, void *pInput, s32 nMode) {
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2(s32, void *, s32, s32, s32, s32, s32, s32, u8, u16);)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, void *, s32, s32, s32, s32, u16, u8);)
+
+
     Card_0015AF30 *card = pInput;
     Nibbles_0015AF30 entries[12];
     s32 id;
@@ -1091,7 +1017,7 @@ s32 TaLogic_Bakura_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *p
     s32 i;
     Nibbles_0015B250 *p;
     extern s32 TaLogic_Bakura_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
 
     target = SzDuel_GetUnitLoc(pTask->ownerId >> 8, pTask->ownerId & 0xFF);
     p = nibbles;
@@ -1239,7 +1165,7 @@ static inline u32 target_0015B820(Input_0015B820 *input, u8 mode) {
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Bakura_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
     extern s32 TaLogic_Bakura_IsOpenUnit();
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 source;
     s32 count;
     s32 source_y;
@@ -1435,9 +1361,8 @@ static inline u32 maxX_0015BE00(void *unit, s32 side, u8 coord) {
    task). */
 s32 TaLogic_Bakura_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
     extern s32 TaLogic_Bakura_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_0015BE00 coords[12];
     s32 initial;
     s32 cell;
@@ -1632,7 +1557,7 @@ s32 TaLogic_Bakura_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void *pInp
     u32 yPosition;
     Source_0015C670 *source = pTask;
     Action_0015C670 *action = pInput;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
 
     mode = fFirst & 0xFF;
     xPosition = target_0015C670(pTask, mode);
@@ -1793,28 +1718,7 @@ s32 TaLogic_Bakura_IsOpenUnit(s32 nSide, s32 nID) {
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic018_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 minY;
-    s32 minX;
-
-    minY = (nZ < gZ) ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    minX = (nX < gX) ? nX : gX;
-    gX = Max(gX, nX);
-
-    if (((gX - minX) + (gZ - minY)) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        return (CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID) != 1) ? 0 : 1;
-    }
-    return 0;
-#endif
 }
 
 /* Whether side `nSide` can play ritual card `nCardNo` now (it has the units to give up). */
@@ -1875,7 +1779,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_0015D180;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 18's controller (duelistControllers[18]): the buttons it presses this frame. With an empty
    input queue it plans its next task and turns it into buttons, then plays the queue back one button per frame;

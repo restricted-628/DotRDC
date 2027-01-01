@@ -1,7 +1,5 @@
 #include "common.h"
-#ifdef DOTR_C404_NATIVE
 #include "dreamcast/map_effect_draw.h"
-#endif
 
 /* shape c404:01E00080 (c404), 329 insns, 1 copy: whole-module draw: code >= 0 clears 64 slots of 8 sprite quads; else
    from tick 13 to 67 fills slot t % 64 with 8 random cells and offsets, then draws every live slot growing and fading
@@ -57,7 +55,6 @@ typedef struct {
     Slot_c404_01E00080 slot[64];
 } Ctx_c404_01E00080;
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* Exact authored alpha for slot ages 0 through 64. Spawn sets age zero
  * and the slot is retired before an age above 64 reaches this draw. */
 static const u8 c404_fade_alpha[65] = {
@@ -67,17 +64,16 @@ static const u8 c404_fade_alpha[65] = {
     127, 127, 126, 125, 124, 122, 120, 118, 115, 112, 109, 106, 102, 98, 94, 90,
     85, 81, 76, 71, 65, 60, 54, 48, 43, 37, 31, 24, 18, 12, 6, 0,
 };
-#endif
 
 static s32 func_01E00080_c404(s32 arg0, s32 code) {
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void *func_00202BF0(s32, s32);)
+
     extern Pos_c404_01E00080 D_00298BA0[];
     extern u8 D_0030FF00[];
     extern void func_00205CA0(void *);
     extern void func_00101080(void *, f32);
     extern f32 func_00100D50(s32, s32, s32);
-    DOTR_PS2_IMPORT(extern void func_00187B48(f32, void *, void *);)
+
     extern void func_00187B00(void *, void *, void *);
     extern void func_001878E0(void *, void *, void *);
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
@@ -107,17 +103,9 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
     Ctx_c404_01E00080 *g = (Ctx_c404_01E00080 *)arg0;
 
     ret = 0;
-#ifndef DOTR_C404_NATIVE
-    ot = ExGetMyOT();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x2420);
         g->t = 0;
-#ifndef DOTR_C404_NATIVE
-        g->tex0 = (void *)func_00202BF0(8, 0x18);
-        g->tex1 = (void *)func_00202BF0(8, 0x19);
-        g->tex2 = (void *)func_00202BF0(8, 0x1A);
-#endif
         g->pos = D_00298BA0[code].pos;
         g->pos.y += 5.0f;
         for (i = 0; i < 64; i++) {
@@ -133,24 +121,10 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
         g->slot[n].t = 0;
         for (i = 0; i < 8; i++) {
             g->slot[n].kind[i] = (func_0019A5C8() >> 23) % 8;
-#ifdef DOTR_DREAMCAST_MODULE
             GSet_RandVector(&g->slot[n].pos[i], 0.7f);
-#else
-            func_00101080(0.7f, &g->slot[n].pos[i]);
-#endif
             g->slot[n].pos[i].y *= 0.5f;
         }
     }
-#ifndef DOTR_C404_NATIVE
-    ((Spr_c404_01E00080 *)(s32)&pk)->flags = 0x26;
-    ((Spr_c404_01E00080 *)(s32)&pk)->size = 5;
-    ((Spr_c404_01E00080 *)(s32)&pk)->regs = 0x42421;
-    ((Spr_c404_01E00080 *)(s32)&pk)->pad4 = 0;
-    ((Spr_c404_01E00080 *)(s32)&pk)->flags |= 0x800;
-    func_002086D0(&pk, func_00208D00(0));
-    func_00208700(&pk, g->tex1, 1);
-    func_00208CB0(&pk, 5);
-#endif
     func_0020EB40(m);
     func_0020BBB0(m2);
     func_0020BC00(m, m2);
@@ -167,45 +141,14 @@ static s32 func_01E00080_c404(s32 arg0, s32 code) {
             v[1].w = 1.0f;
             func_001878E0(&v[0], m3, &v[0]);
             func_001878E0(&v[1], m3, &v[1]);
-#ifdef DOTR_DREAMCAST_MODULE
             al = c404_fade_alpha[g->slot[i].t];
-#else
-            al = (u32)(128.0f * func_0020B550((g->slot[i].t << 15) >> 6));
-#endif
-#ifndef DOTR_C404_NATIVE
-            pk.r = 0x9E;
-            pk.g = 0x8A;
-            pk.b = 0x50;
-            pk.a = al;
-            pk.q = 1.0f;
-#endif
             f = func_00100D50(g->slot[i].t, 0x40, 1);
             for (l = 0; l < 8; l++) {
-#ifndef DOTR_C404_NATIVE
-                u = g->slot[i].kind[l] % 4;
-                w = g->slot[i].kind[l] / 4;
-                x = u * 32;
-                y = w * 32;
-                ((Uv_c404_01E00080 *)(s32)&pk.uv0)->u = x << 4;
-                ((Uv_c404_01E00080 *)(s32)&pk.uv0)->v = y << 4;
-                ((Uv_c404_01E00080 *)(s32)&pk.uv1)->u = (x + 32) << 4;
-                ((Uv_c404_01E00080 *)(s32)&pk.uv1)->v = (y + 32) << 4;
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
                 dotr_vec4_scale(&c, &g->slot[i].pos[l], f);
-#else
-                func_00187B48(f, &c, &g->slot[i].pos[l]);
-#endif
                 func_00187B00(&c, &c, &g->pos);
                 func_00187B00(&out[0], &v[0], &c);
                 func_00187B00(&out[1], &v[1], (Vec4f *)&c);
-#ifdef DOTR_C404_NATIVE
                 dotr_map_c404_glow(m,out,g->slot[i].kind[l],al);
-#else
-                if (func_00205630(out, D_0030FF00, m, &pk, &depth) == 1) {
-                    func_002075F0(&pk, (s32)(ot), 0);
-                }
-#endif
             }
             g->slot[i].t++;
             if (g->slot[i].t > 64) {

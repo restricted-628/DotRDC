@@ -10,8 +10,7 @@ import struct
 import subprocess
 import tempfile
 from resident_names import emit
-from core_sources import (PS2_BOOT_SOURCES, PS2_DEVICE_SOURCES, PS2_LIBC_SOURCES,
-                          PS2_VU_SOURCES, ps2_movie_sources, ps2_sources, pvr_archive)
+from core_sources import check_native_sources, pvr_archive
 from native_components import build as build_native_components, renderer_flags
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,16 +38,14 @@ def run():
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pvr-trace", action="store_true",
                         help="log per-scene display timing and VRAM pressure (diagnostic only)")
-    parser.add_argument("--tm2x-port",type=Path,
+    parser.add_argument("--sfd-port",type=Path,
                         help="matched KOSdec bundle (stage/ and link-support/dreamcast/)")
     parser.add_argument("--movie-assets",type=Path,
                         help="full output directory from prepare_movies.py")
-    parser.add_argument("--native-movies", action="store_true",
-                        help="use 640x448 movies with the KOSdec X32-stride player")
     parser.add_argument("--sections", action="store_true",
                         help="split game functions and data for a reachability or executable link")
-    parser.add_argument("--stock-overlay-pilot", action="store_true",
-                        help="experimental non-playable C400/C401 split build; never retain module bodies in the resident")
+    parser.add_argument("--boot-lesson", type=int, choices=(1, 2, 3),
+                        help="diagnostic boot through the normal Practice request, without the opening")
     parser.add_argument("--shared-overlay-window", action="store_true",
                         help="compile the split resident for the full shared-window catalogue")
     parser.add_argument("--sectl-afs", type=Path,
@@ -104,7 +101,7 @@ def run():
     parser.add_argument("--checked-bgm-restart",action="store_true",
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
-                        help="share the game executor between ADX and LZ4 jobs (implied by --tm2x-port)")
+                        help="share the game executor between ADX and LZ4 jobs (implied by --sfd-port)")
     parser.add_argument("--flycast-bank-reuse",action="store_true",
                         help="enable same-owner monster SFB reload on the qualified Flycast mixer")
     parser.add_argument("--flycast-monster-pool",action="store_true",
@@ -123,11 +120,9 @@ def run():
         parser.error("--pvr-trace requires --kos-base")
     if args.development_services and not args.kos_base:
         parser.error("--development-services requires --kos-base")
-    if bool(args.tm2x_port) != bool(args.movie_assets):
-        parser.error("--tm2x-port and --movie-assets must be selected together")
-    if args.native_movies and not args.tm2x_port:
-        parser.error("--native-movies requires --tm2x-port and --movie-assets")
-    if args.tm2x_port:
+    if bool(args.sfd_port) != bool(args.movie_assets):
+        parser.error("--sfd-port and --movie-assets must be selected together")
+    if args.sfd_port:
         args.shared_media_executor = True
         args.checked_bgm_restart = True
     if bool(args.adx_bgm) != bool(args.bgm_volumes):
@@ -145,10 +140,10 @@ def run():
                            args.flycast_monster_pool and args.flycast_cloud_sfx):
         parser.error("full audio requires --sectl-afs, --shared-media-executor, "
                      "--flycast-monster-pool and --flycast-cloud-sfx")
-    if args.stock_overlay_pilot and not (args.sections and args.kos_base and args.effect_modules):
-        parser.error("--stock-overlay-pilot requires --sections, --kos-base and --effect-modules")
-    if args.shared_overlay_window and not (args.stock_overlay_pilot and args.sectl_afs):
-        parser.error("--shared-overlay-window requires --stock-overlay-pilot and --sectl-afs")
+    if args.shared_overlay_window and not (args.sections and args.kos_base and args.effect_modules and args.sectl_afs):
+        parser.error("--shared-overlay-window requires --sections, --kos-base, --effect-modules and --sectl-afs")
+    if args.boot_lesson and not args.first_practice_assets:
+        parser.error("--boot-lesson requires --first-practice-assets")
     if args.first_practice_assets and not args.campaign_opening_assets:
         parser.error("--first-practice-assets requires the native opening profile")
     if args.board_shadows and not args.first_practice_assets:
@@ -171,8 +166,8 @@ def run():
         args.vmu_file_picker = bool(args.kos_base and args.native_assets)
     if args.vmu_file_picker and not (args.kos_base and args.native_assets):
         parser.error("--vmu-file-picker requires --kos-base and --native-assets with the VMU text pack")
-    if args.checked_bgm_restart and not (args.adx_bgm and args.tm2x_port):
-        parser.error("--checked-bgm-restart requires --adx-bgm and --tm2x-port")
+    if args.checked_bgm_restart and not (args.adx_bgm and args.sfd_port):
+        parser.error("--checked-bgm-restart requires --adx-bgm and --sfd-port")
     if args.shared_media_executor and not (args.kos_base and args.checked_bgm_restart):
         parser.error("--shared-media-executor requires --kos-base and --checked-bgm-restart")
     media_workers = ("media_executor", "adx_buffered_input") if args.shared_media_executor else ()
@@ -217,7 +212,7 @@ def run():
         if not args.kos_base:
             parser.error("--adx-bgm requires --kos-base")
         acx,adxlib,acxlib=(p.resolve() for p in args.adx_bgm)
-        adx=args.kos_base/"addons/libkosdec/libADX"
+        adx=(args.sfd_port.resolve()/"libADX" if args.sfd_port else args.kos_base/"addons/libKOSdec/libADX")
         headers=[p for base in (adx,acx) for p in sorted((base/"include/kosdec").glob("*.h"))]
         if not all(p.is_file() for p in (acx/"include/kosdec/acx.h",adx/"include/kosdec/adx_player.h",adxlib,acxlib)):
             parser.error("missing ADX/ACX headers or archives")
@@ -225,11 +220,11 @@ def run():
                    archives={str(p):hashlib.sha256(p.read_bytes()).hexdigest()
                    for p in (adxlib,acxlib)},headers={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in headers})
     movie=None
-    if args.tm2x_port:
-        if not music: parser.error("--tm2x-port requires --kos-base and --adx-bgm")
-        port=args.tm2x_port.resolve()
+    if args.sfd_port:
+        if not music: parser.error("--sfd-port requires --kos-base and --adx-bgm")
+        port=args.sfd_port.resolve()
         from prepare_movies import disc_assets
-        movie_assets = disc_assets(args.movie_assets, native=args.native_movies)
+        movie_assets = disc_assets(args.movie_assets)
         stage=port/"stage"
         libs=stage/"lib/dreamcast"
         support=port/"link-support/dreamcast"
@@ -250,32 +245,19 @@ def run():
                 if not bundled.is_file() or not selected.is_file() or digest(bundled)!=digest(selected):
                     parser.error(f"checked BGM requires the selected KOS ADX header: {name}")
         movie_headers = {}
-        for lib in ("libTM2X", "libDuck"):
-            base = args.kos_base.resolve()/"addons/libkosdec"/lib/"include/kosdec"
+        for lib in ("libSFD",):
+            base = args.kos_base.resolve()/"addons/libKOSdec"/lib/"include/kosdec"
             for header in sorted(base.glob("*.h")):
                 bundled = stage/"include/kosdec"/header.name
                 if not bundled.is_file() or digest(bundled) != digest(header):
                     parser.error(f"movie bundle does not match {lib}: {header.name}")
                 movie_headers[str(bundled)] = digest(bundled)
-        if args.native_movies:
-            stride_header = stage/"include/kosdec/tm2x_stride.h"
-            if not stride_header.is_file():
-                parser.error("--native-movies requires libTM2X with tm2x_stride.h")
-            movie_headers[str(stride_header)] = digest(stride_header)
-        movie=dict(object="kos_tm2x.o",native=args.native_movies,archives={str(p):digest(p) for p in
-                   (libs/"libTM2X.a",libs/"libDuck.a",support/"libsh4zam.a",support/"libkallisti.a")},
+        movie=dict(object="kos_sfd.o",profile="mpeg2-640x448-adx",archives={str(p):digest(p) for p in
+                   (libs/"libSFD.a",support/"libsh4zam.a",support/"libkallisti.a")},
                    headers=movie_headers)
     all_sources = {p.relative_to(ROOT) for p in (ROOT / "src").rglob("*.c")}
-    excluded_ps2_vu = sorted(all_sources & PS2_VU_SOURCES)
-    # The Sony player contains direct EE DMAC/IPU register accesses even in
-    # units which compile successfully as SH-4 C. Never offer it as a provider.
-    excluded_ps2_movie = ps2_movie_sources(all_sources)
-    sources = sorted(all_sources - ps2_sources(all_sources))
-    if args.shared_overlay_window:
-        sources = [p for p in sources if p.parts[1] != "mod"]
-    elif args.stock_overlay_pilot:
-        from effects.build_pilot_members import PAIR
-        sources = [p for p in sources if p.parts[1] != "mod" or p.stem in PAIR]
+    check_native_sources(ROOT)
+    sources = sorted(p for p in all_sources if not args.shared_overlay_window or p.parts[1] != "mod")
     if not sources:
         raise SystemExit("no game source found")
     out = ROOT / "build" / "dreamcast"
@@ -292,7 +274,7 @@ def run():
             from bgm_volumes import emit as index_bgm
             profiles = set()
             audio = index_bgm(acx, args.bgm_volumes, dest, full=full_audio, profiles=profiles)
-            music["fixed_adx_24000_500"] = full_audio and profiles == {(24000, 500)}
+            music["profiles"] = sorted(profiles)
             if args.sfx_banks:
                 from audio_inputs import sound_banks
                 audio.update(sound_banks(args.sfx_banks, partial=args.partial_audio))
@@ -323,7 +305,7 @@ def run():
             native_scene["objects"].extend((reader.name, "archive_directory.o"))
             native_scene["archives"][str(libafs)] = hashlib.sha256(libafs.read_bytes()).hexdigest()
             for name in ("Makefile", "src/afs.c", "include/kosdec/afs.h"):
-                rel = "addons/libkosdec/libAFS/" + name
+                rel = "addons/libKOSdec/libAFS/" + name
                 native_scene["sdk_sha256"][rel] = hashlib.sha256((args.kos_base / rel).read_bytes()).hexdigest()
             native_scene["disc_asset_sha256"][sectl["path"]] = sectl["sha256"]
             native_sources.extend((ROOT / "dreamcast/effects/sectl_afs.py", generated_sectl,
@@ -338,23 +320,20 @@ def run():
             native_sources.extend((ROOT/"dreamcast/audio_inputs.py", ROOT/"dreamcast/bgm_volumes.py", dest/"bgm_volumes.generated.h",
                                    ROOT/"dreamcast/platform/bgm_member.h", ROOT/"dreamcast/platform/bgm_disc.inc"))
         backends = ("kos_disc", "kos_hsync", "kos_display", "kos_boot_services", "kos_pad", "kos_sfx", "kos_voice")
-        backends += (("kos_bgm",) if music else ()) + (("kos_tm2x",) if movie else ()) + media_workers
+        backends += (("kos_bgm",) if music else ()) + (("kos_sfd",) if movie else ()) + media_workers
         for backend in backends:
-            media_backend = backend in (*media_workers, "kos_bgm", "kos_tm2x")
+            media_backend = backend in (*media_workers, "kos_bgm", "kos_sfd")
             boot_flags = ["-DDOTR_DC_DEVELOPMENT_SERVICES"] if args.development_services else ["-fdata-sections"]
             subprocess.run([cc, "-ml", "-m4-single", "-std=gnu17", "-O2", "-ffunction-sections",
                             *(boot_flags if backend == "kos_boot_services" else []),
                             *(["-DDOTR_BOARD_SHADOWS"] if args.board_shadows and backend=="kos_display" else []),
-                            *(["-DDOTR_DC_TM2X"] if movie and backend=="kos_display" else []),
-                            *(["-DDOTR_DC_TM2X_NATIVE"] if args.native_movies and backend=="kos_tm2x" else []),
+                            *(["-DDOTR_DC_SFD"] if movie and backend=="kos_display" else []),
                             *(["-DDOTR_DC_BGM_CHECKPOINT"] if args.shared_media_executor and backend=="kos_display" else []),
                             *(["-DDOTR_DC_PVR_TRACE", "-isystem", str(sh4zam_headers.resolve()),
                                *(["-DNDEBUG"] if release_renderer else [])]
                               if args.pvr_trace and backend=="kos_display" else []),
                             *(["-I"+str(dest), "-DDOTR_DC_ADX_BGM", "-DDOTR_DC_SFX_BANKS",
                                "-DDOTR_DC_SFX_VOICES"] if backend=="kos_bgm" else []),
-                            *(["-DDOTR_DC_FIXED_ADX_24000_500"]
-                              if backend=="kos_bgm" and music["fixed_adx_24000_500"] else []),
                             *(["-DDOTR_DC_VMU_FILE_PICKER"]
                               if args.vmu_file_picker and backend == "kos_display" else []),
                             *((monster_flags or ["-DDOTR_DC_FLYCAST_BANK_REUSE"])
@@ -401,7 +380,7 @@ def run():
         subprocess.run([cc, *compile_flags, "-c", str(dest/"disc_map.c"), "-o", str(dest/"disc_map.o")],
                        cwd=ROOT, check=True)
         from screen_data import emit as screen_data
-        screen_data(args.effect_elf, dest / "screen_data.S", native=True)
+        screen_data(dest / "screen_data.S")
         subprocess.run([cc, "-ml", "-m4-single", "-c", str(dest/"screen_data.S"), "-o", str(dest/"screen_data.o")], check=True)
         from resident_data import RESIDENT_SOURCES, emit as resident_data
         resident_data(args.effect_elf, dest / "resident_data.S", native=True)
@@ -416,17 +395,14 @@ def run():
         flags = resident_flags(compile_flags, args.shared_overlay_window)
         flags.extend(renderer_flags(path, release_renderer))
         if sh4zam_headers and path.as_posix() in (
-                "src/render/rhgeom.c", "src/sdk/dreamcast/vu0_vectors.c", "src/render/dotr_model_pose.c",
+                "src/render/rhgeom.c", "src/sdk/dreamcast/sh4_vectors.c", "src/render/dotr_model_pose.c",
                 "src/render/ex3d_clip.c", "src/render/dotr_model_alpha.c", "src/render/rhmath.c",
-                "src/render/dotr_model_placement.c", "src/battle/szmodel.c", "src/render/rhmodelcpu.c"):
+                "src/render/dotr_model_placement.c", "src/battle/szmodel.c"):
             flags.append("-DDOTR_DC_SHZ_GEOMETRY")
             if path.name == "dotr_model_pose.c":
                 flags.extend(("-isystem", str(sh4zam_headers.resolve())))
                 if release_renderer:
                     flags.append("-DNDEBUG")
-        if native_textures and path.as_posix() in (
-                "src/system/sztext.c", "src/game/szgame.c", "src/campaign/tkcamp.c"):
-            flags.append("-DDOTR_NATIVE_TEXTURES")
         if sh4zam_headers and path.as_posix() == "src/sdk/dreamcast/numeric.c":
             flags.extend(("-DDOTR_DC_SHZ_TRIG", "-isystem", str(sh4zam_headers.resolve())))
             if release_renderer:
@@ -445,10 +421,12 @@ def run():
                           "-I"+str(args.kos_base/"kernel/arch/dreamcast/include"),
                           "-D_arch_dreamcast", "-D_arch_sub_pristine", "-D__DREAMCAST__"))
         if path.as_posix() in (
-                "src/sdk/dreamcast/vu0_vectors.c", "src/render/dotr_model_alpha.c"):
+                "src/sdk/dreamcast/sh4_vectors.c", "src/render/dotr_model_alpha.c"):
             if sh4zam_headers is not None:
                 flags.extend(("-isystem", str(sh4zam_headers.resolve())))
-        if args.stock_overlay_pilot and path.as_posix() in (
+        if args.boot_lesson and path.as_posix() in ("src/core/main.c", "src/game/szgame.c"):
+            flags.append(f"-DDOTR_BOOT_LESSON={args.boot_lesson}")
+        if args.shared_overlay_window and path.as_posix() in (
                 "src/battle/szeffect.c", "src/campaign/tkcamp.c"):
             flags.extend(("-DDOTR_DCO_STOCK_PILOT", "-Idreamcast/effects"))
         if args.shared_overlay_window and path.as_posix() in (
@@ -513,7 +491,7 @@ def run():
         if path.as_posix() in ("src/battle/szmodel.c", "src/battle/szbattle.c",
                               "src/duel/szduel_act.c", "src/duel/szduel_window.c"):
             flags.append("-I" + str(dest))
-        if movie and path.as_posix() == "src/sound/sdrpc.c":
+        if movie and path.as_posix() == "src/sound/aica_stream.c":
             flags.append("-DDOTR_DC_WIDE_SOUND_STREAM")
         if music and sound_unit:
             flags.append("-DDOTR_DC_ADX_BGM")
@@ -594,10 +572,8 @@ def run():
               (row["entry"] or "").startswith("dotr_play_") for row in rows), flush=True)
     if args.kos_base:
         inputs.extend(ROOT/"dreamcast/platform"/(worker+".c") for worker in media_workers)
-        if movie: inputs.append(ROOT/"dreamcast/platform/kos_tm2x.c")
+        if movie: inputs.append(ROOT/"dreamcast/platform/kos_sfd.c")
         if music: inputs.append(ROOT/"dreamcast/platform/kos_bgm.c")
-        if music and music["fixed_adx_24000_500"]:
-            inputs.append(ROOT/"dreamcast/platform/bgm_fixed_setup.inc")
         if args.pvr_trace: inputs.append(ROOT/"dreamcast/platform/pvr_trace.h")
         inputs.append(ROOT/"dreamcast/platform/kos_pad.c")
         inputs.append(ROOT/"dreamcast/platform/kos_sfx.c")
@@ -623,7 +599,7 @@ def run():
                                    if args.kos_base else None,
                   kos_boot_sha256=hashlib.sha256((dest/"kos_boot_services.o").read_bytes()).hexdigest()
                                   if args.kos_base else None,
-                  kos_pad="kos_pad.o" if args.kos_base else None, adx_bgm=music,tm2x_movie=movie,
+                  kos_pad="kos_pad.o" if args.kos_base else None, adx_bgm=music,sfd_movie=movie,
                   shared_media_executor={worker+".o": hashlib.sha256(
                       (dest/(worker+".o")).read_bytes()).hexdigest() for worker in media_workers},
                   kos_sfx="kos_sfx.o" if args.kos_base else None,
@@ -640,14 +616,9 @@ def run():
                                                    text=True).strip() if args.kos_base else None,
                   disc_map_sha256=hashlib.sha256((dest/"disc_map.c").read_bytes()).hexdigest()
                                   if entries is not None else None,
-                  stock_overlay_pilot=args.stock_overlay_pilot,
+                  boot_lesson=args.boot_lesson,
                   shared_overlay_window=args.shared_overlay_window,
                   sectl_afs=sectl,
-                  ps2_boot_excluded=sorted(p.as_posix() for p in all_sources & PS2_BOOT_SOURCES),
-                  ps2_libc_excluded=sorted(p.as_posix() for p in all_sources & PS2_LIBC_SOURCES),
-                  ps2_vu_excluded=[p.as_posix() for p in excluded_ps2_vu],
-                  ps2_movie_excluded=sorted(p.as_posix() for p in excluded_ps2_movie),
-                  ps2_devices_excluded=sorted(p.as_posix() for p in all_sources & PS2_DEVICE_SOURCES),
                   module_tables=module_tables, totals=totals, units=rows)
     (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(totals, flush=True)

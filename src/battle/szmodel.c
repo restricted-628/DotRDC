@@ -1,7 +1,6 @@
 /* The 3D model system (84 model slots; SzModel_*). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/model_draw_inputs.h"
@@ -30,22 +29,8 @@
 #define MODEL_FREE_PTR(p) SzMem_Free((s32)(p))
 #define MODEL_LOG func_00199B50
 #define MODEL_COMPARE strcmp
-#define MODEL_EE_DECL(...)
-#else
-#define MODEL_LOG scePrintf
-#define MODEL_COMPARE func_0019BC90
-#define MODEL_READ SzFile_ReadRequest
-#define MODEL_RANGE(owner,path,addr,size,offset,length,cb,arg) \
-    SzFile_ReadRequestParam(owner,0,(s32)path,addr,size,offset,length,(s32)cb,arg)
-#define MODEL_ENV getenv
-#define MODEL_FILE_ENV func_001FFF90_b
-#define MODEL_FREE_PTR SzMem_Free
-#define MODEL_EE_DECL(...) __VA_ARGS__
-#define MODEL_PACK_DEST(ee_addr) (ee_addr)
-#endif
 
 #include "model_blur_layout.h"
-#ifdef DOTR_DREAMCAST
 #include "model_blur_pool.inc"
 #include "model_trail_capture.inc"
 static u32 order_hints[(0x54 + 31) / 32];
@@ -54,55 +39,21 @@ static unsigned map_set;
 static int map_owns(int slot) {
     return map_owner && (unsigned)slot - DOTR_MAP_FIRST < 40;
 }
-#else
-typedef struct Entry_001E7A60 {
-    u8 padding[0x68];
-    s32 id : 27;
-    u32 flags : 5;
-    u32 padding_6C;
-} Entry_001E7A60;
-
-extern Entry_001E7A60 motionBlurs[]; /* original: gSzModel_aBlur */
-#endif
 extern s32 motionBlurMode; /* original: gSzModel_nBlurMode */
-#ifndef DOTR_DREAMCAST
-extern s32 modelUsePackedFiles; /* original: gSzModel_fPacking */
-extern u8 D_002CF9D0[];
-extern u8 D_002CF9D5[];
-#endif
 
 /* Clears the 84 model slots, the blur and packing settings. */
 s32 SzModel_Init(void) {
-    MODEL_EE_DECL(extern u8 *getenv();)
+
     s32 i;
-#ifdef DOTR_DREAMCAST
     if (map_owner || dotr_szmodel_battle_stage() >= 0)
         return 0;
-#endif
-#ifndef DOTR_DREAMCAST
-    Entry_001E7A60 *entry;
-    s32 j;
-#endif
 
     for (i = 0; i < 0x54; i++) {
         modelSlots[i] = NULL;
     }
-#ifdef DOTR_DREAMCAST
     reset_model_blurs();
     order_hints[0] = order_hints[1] = order_hints[2] = 0;
-#else
-    entry = motionBlurs;
-    for (j = 0; j < 0x20; j++) {
-        entry->id = -1;
-        entry++;
-    }
-#endif
     motionBlurMode = 0;
-#ifndef DOTR_DREAMCAST
-    if (MODEL_ENV(D_002CF9D0) != NULL || MODEL_ENV(D_002CF9D5) != NULL) {
-        modelUsePackedFiles = 1;
-    }
-#endif
     return 1;
 }
 
@@ -147,10 +98,8 @@ s32 SzModel_Create(s32 index) {
     if (index < 0 || index >= 0x54) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     /* Completion addresses its owner by slot, not by object pointer. */
     if (modelSlots[index] != NULL) return 0;
-#endif
     if ((obj = (ObjInit_001E7B20 *)SzMem_Alloc(0x210)) == NULL) {
         return 0;
     }
@@ -232,7 +181,7 @@ s32 lSzModel_Clean(s32 index) {
 /* Frees model slot `index` and its model. */
 s32 SzModel_Destroy(s32 index) {
     s32 lSzModel_FreeModel(s32);
-    MODEL_EE_DECL(void SzMem_Free(void *);)
+
     Obj_0031ABB0 *obj;
     Obj_0031ABB0 **slot;
 
@@ -259,7 +208,6 @@ typedef struct {
     s8 unused4 : 4;
 } Flags_001E7E70;
 
-#ifdef DOTR_DREAMCAST
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
 /* A tutorial wait can precede the scripted reveal. Remember that demand
  * for this booking only; the ordinary loader still owns all I/O. */
@@ -270,7 +218,25 @@ void dotr_szmodel_request_board_actor(int slot) {
         board_requests |= 1u << (slot - 20);
 }
 
+int dotr_szmodel_actor_priority(int slot) {
+    if (slot == DOTR_SUMMON_SLOT) return 1;
+    const Unit *unit = (const Unit *)SzDuel_GetUnit(-1, slot);
+    if (!unit) return 3;
+    /* Same pair the duel camera tracks. Never dereference a stale target. */
+    if (unit == *(Unit **)(duelState.b + 0x6c8) || unit == *(Unit **)(duelState.b + 0x6cc))
+        return 1;
+    return unit->status.fOpen || unit->status.fOpenF || unit->SomeStatusBitfield.nOpenFlip > 0 ||
+           (board_requests & (1u << (slot-20))) ? 2 : 3;
+}
+
+unsigned dotr_szmodel_reveal_mode(int slot) {
+    const Unit *unit = (const Unit *)SzDuel_GetUnit(-1, slot);
+    return unit ? unit->ctlModeM : 0;
+}
+
 int dotr_szmodel_board_wanted(int slot, const Unit *unit) {
+    if (dotr_practice_mode_active() && dotr_lesson_pair(SzDuel_GetPlayer(0), SzDuel_GetPlayer(1)))
+        return unit->slot >= 1 && unit->slot <= 5;
     /* A face-down card can have ctlGoalM=128 with no actual fade. */
     return slot < 20 || slot >= 30 || unit->status.fOpen || unit->status.fOpenF ||
            unit->SomeStatusBitfield.nOpenFlip > 0 || unit->ctlRateM ||
@@ -288,14 +254,12 @@ int dotr_szmodel_next_pending(int first) {
     }
     return -1;
 }
-#endif
 
 /* Whether a model slot is still loading. */
 static inline s64 busy_001E7E70(Obj_0031ABB0 *obj) {
     return (s64) ((u64) obj->lv[0x2C] << 60) >> 63;
 }
 
-#ifdef DOTR_DREAMCAST
 static unsigned viewer_claim; /* XAX + 1, including card zero */
 static const void *battle_owner;
 static unsigned battle_stage;
@@ -308,16 +272,13 @@ static float viewer_pivot[3];
 static int viewer_owns(int slot) {
     return viewer_claim && (slot == 29 || (slot >= 34 && slot < 74));
 }
-#endif
 
 /* Frees model slot `index`'s model (waiting for its load) and books what it will hold: `kind` and `number`. */
 s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
     Obj_0031ABB0 *obj;
 
-#ifdef DOTR_DREAMCAST
     if (viewer_owns(index) || battle_owns(index) || map_owns(index))
         return 0;
-#endif
 
     if ((index < 0) || (index >= 0x54)) {
         return 0;
@@ -331,7 +292,7 @@ s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
             SzFile_DoRequestS();
         }
     }
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+#if defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
     if (dotr_practice_actor_game_owns(index)) {
         if (!lSzModel_FreeModel(index))
             return 0;
@@ -343,7 +304,7 @@ s32 SzModel_Preset(s32 index, s32 kind, s32 number) {
         *(s8 *) ((u8 *) obj + 0x1F3) = (s8) kind;
     }
     *(s16 *) ((u8 *) obj + 0x1F4) = (s16) number;
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+#if defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
     if (index >= 20 && index < 30)
         board_requests &= ~(1u << (index - 20));
 #endif
@@ -372,24 +333,18 @@ typedef struct {
     s8 unused4 : 4;
 } Flags_001E7F70;
 
-#ifdef DOTR_DREAMCAST
 static int title_state_status = -ENOENT;
 static void title_state_complete(void *request, int ok);
-#endif
 
 /* Loads model group `group` set `set` (stage, leaders, monsters...) from the merged model file into its slots. */
-#ifdef DOTR_DREAMCAST
 static s32 load_model_merge(s32 group, s32 set, s32 force,
                             int (*native_begin)(void *), void *context) {
-#else
-s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
-#endif
     s32 *start;
     s32 value;
     s32 id;
     Sources_001E7F70 sources;
     extern s32 SzFile_ReadRequestParam();
-    MODEL_EE_DECL(extern s32 SzModel_GetModelNo();)
+
     extern s32 modelFileOffsets[];
     extern s32 D_00292A54[];
     extern File_001E7F70 modelGroupInfo[];
@@ -414,27 +369,17 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     Table_001E7F70 counts;
     Table_001E7F70 starts;
     u8 *path;
-#ifndef DOTR_DREAMCAST
-    u8 name[128];
-#endif
-#ifdef DOTR_DREAMCAST
     extern const File_001E7F70 dotr_model_groups[7];
     const File_001E7F70 *info;
-#else
-    File_001E7F70 *info;
-#endif
     s16 *commonSource;
     s32 i;
 
-#ifdef DOTR_DREAMCAST
     if (viewer_claim || battle_owner || map_owner)
         return native_begin ? -EBUSY : 0;
-#endif
     if (group < 0 || group >= 7) {
         return 0;
     }
 
-#ifdef DOTR_DREAMCAST
     const int title_state = group == 5 && set == 3 && force == 1;
     if (title_state && title_state_status == -EAGAIN)
         return 1; /* The existing request already owns this group. */
@@ -449,34 +394,11 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
         case 6: sources.values[group] = (s16 *)(gSzDuel_FieldData + 20 * set); break;
         default: sources.values[group] = (s16 *)(gSzDuel_EventData + 80 * set); break;
     }
-#else
-    sources = D_00292BE0;
-    sources.values[0] = (s16 *)&gSzDuel_DuelData[set * 10];
-    sources.values[1] = &gSzDuel_RingData[set];
-    sources.values[2] = (s16 *)&gSzDuel_StageData[24 * set];
-    commonSource = (s16 *)&gSzDuel_EventData[set * 80];
-    sources.values[3] = commonSource;
-    sources.values[4] = commonSource;
-    sources.values[5] = commonSource;
-    sources.values[6] = (s16 *)&gSzDuel_FieldData[set * 20];
-#endif
     types = D_00292C10;
     counts = D_00292C40;
     starts = D_00292C70;
-#ifdef DOTR_DREAMCAST
     info = &dotr_model_groups[group];
     fileIndex = set + info->base;
-#else
-    fileIndex = set + *(u16 *)((u8 *)D_00292BA4 + group * 8);
-#endif
-#ifndef DOTR_DREAMCAST
-    offset = modelFileOffsets[fileIndex];
-    length = D_00292A54[fileIndex] - offset;
-    info = &modelGroupInfo[group];
-    file = info->file;
-    path = name;
-    func_0019B648(path, D_002CF9DD, (s32)SzFile_GetEnv((s32)D_002CF9F0));
-#endif
     if (4 != group) {
         if (SzText_GetItem(0, 0) != NULL) {
             SzText_Free(0, 0);
@@ -592,7 +514,6 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
             SzModel_Preset(starts.values[group] + i, -1, sources.values[group][i]);
             i++;
         }
-#ifdef DOTR_DREAMCAST
         /* The native owner is polled by the mode gate, so these newly
          * booked slots stay hidden rather than occupying a SzFile busy bit. */
         if (native_begin)
@@ -610,7 +531,6 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
             if (status)
                 return 0;
         } else
-#endif
         if (MODEL_RANGE(group,path,file,length,offset,length,lSzModel_LoadMergeCB,fileIndex) == 0) {
             return 0;
         }
@@ -627,7 +547,6 @@ s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 s32 SzModel_LoadMerge(s32 group, s32 set, s32 force) {
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
     /* Reservations enter load_model_merge directly. An ordinary merge
@@ -730,7 +649,6 @@ void dotr_szmodel_retire_practice_groups(void) {
     }
     board_reserved = BOARD_FREE;
 }
-#endif
 
 struct DotrMergeRecord {
     char unknown_00[0x14];
@@ -768,7 +686,6 @@ extern struct DotrMergeOffsets D_00292E80;
 extern unsigned short gSzModel_awIgnore[];
 extern struct DotrMergeObject *D_0031ABB0_b[];
 
-#ifdef DOTR_DREAMCAST
 /* One queue-owned allocation backs several interior model addresses. A
  * callback holds one reference while binding and transfers one to each slot.
  * 84 distinct slot owners plus the currently serviced request is the maximum
@@ -834,47 +751,13 @@ void dotr_model_merge_finish(void *request, int ok, s32 (*bind)(s32, void *)) {
     }
     if (owner) merge_release(owner);
 }
-#endif
 
 /* A merged model file has loaded: binds each model it holds to its slot. */
 void lSzModel_LoadMergeCB(void *req_v, int ok)
 {
-#ifdef DOTR_DREAMCAST
     dotr_model_merge_finish(req_v, ok, lSzModel_BindModelByAddr);
-#else
-    struct DotrMergeRecord * req = req_v;
-    int user = req->user;
-    struct DotrMergeTable first = D_00292CA0;
-    struct DotrMergeTable count = D_00292D40;
-    struct DotrMergeTable limit = D_00292DE0;
-    struct DotrMergeOffsets offs = D_00292E80;
-    int j;
-    struct DotrMergeObject *p;
-
-    if (!ok) {
-        for (j = 0; j < count.v[user]; j++) {
-            p = D_0031ABB0_b[first.v[user] + j];
-            if (p) {
-                p->bits.bit_3 = 0;
-            }
-        }
-        return;
-    }
-    for (j = 0; j < count.v[user]; j++) {
-        p = D_0031ABB0_b[first.v[user] + j];
-        if (p) {
-            p->bits.bit_3 = 0;
-            if (p->number < gSzModel_awIgnore[p->kind] && j < limit.v[user] && *(int *)(req->data + offs.v[user][j]) == 0x304852) {
-                p->bits.bit_0 = 0;
-                lSzModel_Clean(first.v[user] + j);
-                lSzModel_BindModelByAddr(first.v[user] + j, req->data + offs.v[user][j]);
-            }
-        }
-    }
-#endif
 }
 
-#ifdef DOTR_DREAMCAST
 static int title_state_bound(void) {
     return merge_slot_owner[34] && merge_slot_owner[35] == merge_slot_owner[34] &&
            SzModel_GetModelType(34) == 7 && SzModel_GetModelNo(34) == 300 &&
@@ -897,7 +780,6 @@ static void title_state_complete(void *request, int ok) {
     lSzModel_LoadMergeCB(request, ok);
     title_state_status = ok && title_state_bound() ? 0 : status;
 }
-#endif
 
 typedef struct {
     Obj_0031ABB0 shared;
@@ -929,47 +811,20 @@ extern u8 D_002CFA0A[];
 extern u8 D_002CFA17[];
 extern u8 D_002CFA1D[];
 
-#ifdef DOTR_DREAMCAST
 #include "model_file_dc.inc"
-#endif
 
 /* Loads model `number` of `kind` into slot `index` (`packed` reads it from the packed file). */
 s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
-#ifndef DOTR_DREAMCAST
-    u8 format[128];
-    u8 path[128];
-    Table_001E8780 slots;
-    Table_001E8780 starts;
-#endif
     Fields_001E8780 *obj;
-#ifndef DOTR_DREAMCAST
-    s32 slot;
-    s32 base;
-    u8 *root;
-#endif
     s32 value;
-#ifndef DOTR_DREAMCAST
-    s32 id;
-    s32 group;
-    s32 index;
-    s32 start;
-    s32 size;
-    s32 card;
-    s32 leader;
-    s32 kind;
-    s32 tableIndex;
-#endif
 
-    MODEL_EE_DECL(extern void func_0019B648();)
 
     value = number;
     if (slotIndex < 0 || slotIndex >= 0x54) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     if (viewer_owns(slotIndex) || battle_owns(slotIndex) || map_owns(slotIndex))
         return 0;
-#endif
     obj = (Fields_001E8780 *)modelSlots[slotIndex];
     if (obj == NULL) {
         return 0;
@@ -979,7 +834,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
             SzFile_DoRequestS();
         }
     }
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+#if defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
     if (dotr_practice_actor_game_owns(slotIndex)) {
         /* A replacement must be booked through Preset and drained first. */
         if (!packed || (modelKind >= 0 && modelKind != obj->kind) ||
@@ -995,15 +850,17 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
          * Never retry an unclaimed actor as a 1 MiB pack or loose RH0. */
         const int kind = modelKind < 0 ? obj->kind : modelKind;
         const int xax = value < 0 ? obj->value : value;
-        /* Consume the matching Preset even on refusal. lMain_LoadModel
-         * otherwise resubmits the same unavailable model every frame. */
-        if (kind == obj->kind && xax == obj->value)
-            obj->loading = 0;
         const int summon = slotIndex == DOTR_SUMMON_SLOT && kind == 6 && xax == DOTR_SUMMON_XAX;
-        if (!packed || (kind != 4 && kind != 5 && !summon) || (unsigned)xax >= gSzModel_awIgnore[kind])
+        if (!packed || (kind != 4 && kind != 5 && !summon))
             return 0;
-        const int id = model_physical_id(xax);
-        if ((unsigned)id >= 0x2ab || dotr_practice_actor_game_claim(slotIndex, kind, xax, id) < 0)
+        const int id = (unsigned)xax < gSzModel_awIgnore[kind] ? model_physical_id(xax) : -1;
+        const int status = (unsigned)id < 0x2ab ?
+            dotr_practice_actor_game_claim(slotIndex, kind, xax, id) : -ERANGE;
+        /* Preset owns the pending bit. A temporary refusal must stay visible
+         * to lMain_LoadModel; a declined optional model completes as a card. */
+        if (status == -EBUSY || status == -EAGAIN)
+            return 0;
+        if (status < 0 && dotr_practice_actor_omit(slotIndex, id, status) < 0)
             return 0;
         obj->state = -1;
         obj->kind = kind;
@@ -1012,9 +869,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
         return 1;
     }
 #endif
-#ifdef DOTR_DREAMCAST
     if ((unsigned)(modelKind < 0 ? obj->kind : modelKind) >= 9) return 0;
-#endif
     obj->state = -1;
     if (modelKind >= 0) {
         obj->kind = modelKind;
@@ -1028,74 +883,7 @@ s32 SzModel_Load(s32 slotIndex, s32 modelKind, s32 number, s32 packed) {
     if (value < 0 || value >= gSzModel_awIgnore[obj->kind]) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     return load_model_file(slotIndex, obj->kind, value, packed);
-#else
-    base = modelFolderNames[obj->kind];
-    if (packed != 0 && modelUsePackedFiles != 0) {
-        if (MODEL_ENV((s32)D_002CF9D5) != NULL) {
-            root = SzFile_GetEnv((s32)D_002CF9F0);
-            kind = obj->kind;
-            card = 0;
-            leader = 0;
-            if (kind == 4) {
-                goto card_kind;
-            }
-            if (kind == 5) {
-                goto card_kind;
-            }
-            if (kind == 6) {
-            card_kind:
-                card = 1;
-            }
-            if (kind == 1) {
-                leader = 1;
-            }
-            if (card) {
-                if (value == 0x2E1) {
-                    id = 0x29F;
-                } else {
-                    id = SzDuel_Xax2New(value);
-                }
-                if (id < 0x2AB) {
-                    slot = obj->kind - 4;
-                    slots = D_00292F20;
-                    starts = D_00292F30;
-                    func_0019B648(path, D_002CF9F5, root);
-                    if (lSzModel_LoadModelPack(slotIndex, path, MODEL_PACK_DEST(starts.values[slot] + ((slotIndex - slots.values[slot]) << 20)), 0x100000, id << 20, 0x100000)) {
-                        return 1;
-                    }
-                }
-                return 0;
-            } else if (leader) {
-                group = value / 100;
-                index = value % 100;
-                if (group >= 0 && group < 2 && index >= 0 && index < 21) {
-                    tableIndex = index + (group != 0 ? 0x3C : 0x27);
-                    start = modelFileOffsets[tableIndex];
-                    size = D_00292A54[tableIndex] - start;
-                    func_0019B648(path, D_002CF9DD, root);
-                    if (lSzModel_LoadModelPack(slotIndex, path, MODEL_PACK_DEST((s32)((s64)group * 0xA000 + 0x010AA800)), size, start, size)) {
-                        return 1;
-                    }
-                }
-                return 0;
-            }
-        }
-        func_0019B648(format, D_002CFA0A, SzFile_GetEnv((s32)D_002CFA17), base, base);
-        func_0019B648(path, format, value, value);
-        if (lSzModel_LoadModelPack(slotIndex, path, 0, -1, 0, -1) == 0) {
-            return 0;
-        }
-    } else {
-        func_0019B648(format, D_002CFA1D, SzFile_GetEnv((s32)D_002CFA17), base, base);
-        func_0019B648(path, format, value, value);
-        if (lSzModel_LoadModel(slotIndex, path) == 0) {
-            return 0;
-        }
-    }
-    return 1;
-#endif
 }
 
 struct DotrModelLoadHeader {
@@ -1141,7 +929,6 @@ extern char D_002CFA2A[];
 extern char *func_001FFF90_b(const char *label);
 extern void func_001F3910_b(int a, int b, int c);
 
-#ifdef DOTR_DREAMCAST
 _Static_assert(__builtin_offsetof(struct DotrModelLoadObject, pos) == 0x90, "loaded root center");
 _Static_assert(__builtin_offsetof(struct DotrModelLoadObject, radius) == 0x1E4, "loaded root radius");
 _Static_assert(__builtin_offsetof(struct DotrModelLoadObject, scale) == 0x1E8, "loaded radius scale");
@@ -1597,24 +1384,29 @@ int dotr_szmodel_publish_practice_actor(int slot, unsigned xax,
                                         const dotr_model_node_sphere_t *root,
                                         size_t nodes, const float pivot[3],
                                         const uint32_t frame_counts[8]) {
-    if (slot < 20 || slot > DOTR_SUMMON_SLOT || !pivot || nodes < 2 || nodes > 255 ||
-        !dotr_practice_actor_game_owns(slot) || !modelSlots[slot])
-        return 0;
+    if (slot < 20 || slot > DOTR_SUMMON_SLOT) return -ERANGE;
+    if (!pivot || !root || !frame_counts) return -EINVAL;
+    if (nodes < 2 || nodes > 255) return -EOVERFLOW;
+    if (!dotr_practice_actor_game_owns(slot)) return -ENOENT;
+    if (!modelSlots[slot]) return -ENODEV;
     struct DotrModelLoadObject *obj = (void *)modelSlots[slot];
     const int summon = slot == DOTR_SUMMON_SLOT && obj->kind == 6 && xax == DOTR_SUMMON_XAX;
-    if ((obj->kind != 4 && obj->kind != 5 && !summon) || obj->id != xax || obj->base || !frame_counts[0])
-        return 0;
-    if (!lSzModel_Clean(slot) || !dotr_szmodel_publish_retained_bounds(slot, root) ||
-        !dotr_szmodel_set_retained_motion(slot, frame_counts))
-        return 0;
+    if (obj->kind != 4 && obj->kind != 5 && !summon) return -ENOTSUP;
+    if (obj->id != xax) return -ESTALE;
+    if (obj->base) return -EEXIST;
+    if (!frame_counts[0]) return -ENODATA;
+    if (!lSzModel_Clean(slot)) return -EIO;
+    if (!dotr_szmodel_publish_retained_bounds(slot, root)) return -EBADMSG;
+    if (!dotr_szmodel_set_retained_motion(slot, frame_counts)) return -EDOM;
     __builtin_memcpy(actor_pivot[slot - 20], pivot, sizeof(actor_pivot[0]));
     obj->level = (s8)nodes;
     obj->loaded_id = obj->id;
     obj->look = gSzDuel_Camera[AlternateCardIds[obj->id]] & 0x3fff;
     obj->loading = 0;
     obj->index = slot;
-    SzEffect_LoadModule(1, obj->id, 0, NULL);
-    return 1;
+    if (!SzEffect_LoadModule(1, obj->id, 0, NULL))
+        dotr_practice_actor_effect_missing(slot, obj->id);
+    return 0;
 }
 
 /* Only called on a held board slot. The center uses traversal node 1;
@@ -1690,7 +1482,6 @@ void dotr_szmodel_retire_practice_actor(int slot) {
     SzModel_CancelMotionBlur(slot);
 }
 #endif
-#endif
 
 /* A model file has loaded into slot `index`: sets up its nodes, textures and animations. */
 void lSzModel_LoadCB(int index)
@@ -1705,7 +1496,7 @@ void lSzModel_LoadCB(int index)
     obj->loading = 0;
     if (obj->base == 0) return;
     obj->index = index;
-    
+
 
     if (obj->kind != 4) if (obj->kind != 5) if (obj->kind != 6) goto skip;
     {
@@ -1717,19 +1508,8 @@ skip:
     obj->node = node;
     obj->level = obj->desc->flags >> 6;
     lSzModel_GetGNode(index, -1, &obj->desc->gnode_flag);
-#ifdef DOTR_DREAMCAST
     const f32 center[3] = {node->x, node->y, node->z};
     dotr_szmodel_set_load_bounds(obj, center, node->radius);
-#else
-    obj->pos[0] = node->x;
-    obj->pos[1] = node->y;
-    obj->pos[2] = node->z;
-    obj->pos[3] = 1.0f;
-    obj->radius = node->radius;
-    obj->scale = 40.0f / obj->radius;
-    if (obj->scale > 1.0f) obj->scale = 1.0f;
-    if (obj->scale < 0.3f) obj->scale = 0.3f;
-#endif
     if (obj->heads[obj->motion[0]] == 0) {
         obj->motion[0] = 0;
         for (i = 0; i < 8; i++) {
@@ -1746,16 +1526,12 @@ skip:
     }
     if (obj->kind != 4) if (obj->kind != 5) if (obj->kind != 6) return;
     {
-#ifndef DOTR_DREAMCAST
-        MODEL_FILE_ENV(D_002CFA17_1e8bf0);
-        MODEL_FILE_ENV(D_002CFA2A);
-#endif
         ((struct DotrModelLoadHeader *)obj->base)->flags &= ~0x400;
-#ifdef DOTR_DREAMCAST
-        SzEffect_LoadModule(1, obj->id, 0, NULL);
-#else
-        func_001F3910_b(1, obj->id, 0);
+        if (!SzEffect_LoadModule(1, obj->id, 0, NULL)) {
+#ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
+            dotr_practice_actor_effect_missing(index, obj->id);
 #endif
+        }
     }
 }
 
@@ -1796,7 +1572,6 @@ void lSzModel_LoadCameraCB(void *request, s32 arg1) {
 
     index = req->bits & 0x7F;
     second = req->bits & 0x80;
-#ifdef DOTR_DREAMCAST
     obj = index < 84 ? (Obj_001E8E90 *)modelSlots[index] : NULL;
     if (!obj || !obj->sub || (arg1 && (!req->res ||
         dotr_model_read_span(request) < sizeof(*req->res) || !req->res->count))) {
@@ -1804,19 +1579,6 @@ void lSzModel_LoadCameraCB(void *request, s32 arg1) {
         if (!obj) return;
         arg1 = 0;
     }
-#else
-    if (index < 0 || index >= 0x54) {
-        return;
-    }
-    obj = (Obj_001E8E90 *)modelSlots[index];
-    if (obj == NULL) {
-        return;
-    }
-    if (obj->sub == NULL) {
-        SzMem_Free((s32)req->res);
-        arg1 = 0;
-    }
-#endif
     if (arg1 == 0) {
         if (second) {
             obj->res1 = NULL;
@@ -1873,18 +1635,10 @@ s32 SzModel_BindTextureFile(s32 index) {
     entry = (Entry_001E8FA0 *)(table + 0x10);
     for (; i < count; i++, entry++) {
         if (entry->data != 0) {
-#ifdef DOTR_DREAMCAST
             /* This member passed model_pack_span before any relocation. */
             entry->data = (u32)base + (u32)entry->data;
             rh2_bind_validated((u32 *)entry->data);
             if (entry->additional) entry->additional = (u32)base + (u32)entry->additional;
-#else
-            entry->data = *(s32 *)&obj->pad040[0xF8] + entry->data;
-            RhText_BindAddress(entry->data);
-            if (entry->additional != 0) {
-                entry->additional = *(s32 *)&obj->pad040[0xF8] + entry->additional;
-            }
-#endif
             entry->resolved = 0;
         }
     }
@@ -1943,7 +1697,6 @@ struct DotrResourceQueueRecord *func_001FEC70_b(int type, char *name, int unknow
 /* Loads model slot `index`'s texture file. */
 int SzModel_LoadTextureFile(int index)
 {
-#ifdef DOTR_DREAMCAST
     if ((unsigned)index >= 84 || !modelSlots[index]) return 0;
     struct DotrObjPackView *view = (void *)modelSlots[index];
     struct DotrLoadObject *obj = (void *)view;
@@ -1969,55 +1722,6 @@ int SzModel_LoadTextureFile(int index)
         MODEL_READ(index, path, 0, -1, lSzModel_LoadTexAnimFileCB, row);
     }
     return 1;
-#else
-    char format[128];
-    char name[128];
-    char anim[128];
-    struct DotrLoadObject *obj;
-    struct DotrObjPackView *view;
-    struct DotrObjPackTable *table;
-    struct DotrObjPackEntry *entry;
-    char *base;
-    int number;
-    int count;
-    int i;
-    char *kind;
-    
-
-    if (index < 0 || index >= 84) {
-        return 0;
-    }
-    obj = D_0031ABB0_1e90b0[index];
-    if (obj == 0) {
-        return 0;
-    }
-    base = MODEL_FILE_ENV(D_002CFA17_1e90b0);
-    number = obj->number;
-    view = (struct DotrObjPackView *)obj;
-    if (view->base == 0) {
-        return 1;
-    }
-    if (view->desc->unknown_2c == 0) {
-        return 1;
-    }
-    kind = D_00292480_1e90b0[obj->kind];
-    table = (struct DotrObjPackTable *)(view->base + view->desc->unknown_28);
-    count = table->count;
-    entry = table->entries;
-    func_0019B648(format, D_002CFA30, base, kind);
-    for (i = 0; i < count; i++) {
-        func_0019B648(name, format, number, &entry[i]);
-        func_0019B9D0(name, D_002CFA3A);
-        func_0019B648(anim, format, number, &entry[i]);
-        func_0019B9D0(anim, D_002CFA3F);
-        entry[i].a = 0;
-        entry[i].c = 0;
-        entry[i].d = 0;
-        func_001FEC70_b(index, name, 0, -1, lSzModel_LoadTextureFileCB, ((unsigned int)(DotrObjectWord)entry & 0x3ffffff) | ((i & 0x3f) << 26));
-        func_001FEC70_b(index, anim, 0, -1, lSzModel_LoadTexAnimFileCB, ((unsigned int)(DotrObjectWord)entry & 0x3ffffff) | ((i & 0x3f) << 26));
-    }
-    return 1;
-#endif
 }
 
 typedef struct Object_001E9280 {
@@ -2027,7 +1731,6 @@ typedef struct Object_001E9280 {
     s32 packed;
 } Object_001E9280;
 
-#ifdef DOTR_DREAMCAST
 static void model_texture_complete(u32 *r, int ok) {
     if (!ok) return; /* Failed transfer: still owned by the queue. */
     s32 *dest = (s32 *)r[7];
@@ -2037,24 +1740,10 @@ static void model_texture_complete(u32 *r, int ok) {
     }
     *dest = (s32)r[5];
 }
-#endif
 
 /* A texture file has loaded (`ok`): binds it. */
 void lSzModel_LoadTextureFileCB(void *request, s32 ok) {
-#ifdef DOTR_DREAMCAST
     model_texture_complete(request, ok);
-#else
-    Object_001E9280 *object = request;
-    s32 packed = object->packed;
-    s32 *entry = (s32 *)(packed & 0x03FFFFFF);
-
-    packed >>= 26;
-    if (ok != 0) {
-        entry = (s32 *)((u8 *)entry + packed * 0x10);
-        *entry = object->value;
-        RhText_BindAddress(*entry);
-    }
-#endif
 }
 
 typedef struct Slot_001E92C0 {
@@ -2068,31 +1757,24 @@ typedef struct State_001E92C0 {
     u8 unk00[8];
     signed int length : 31;
     unsigned int flag : 1;
-#ifdef DOTR_DREAMCAST
     u8 unk0C[4];
     signed int transferred : 31;
     unsigned int sector : 1;
-#else
-    u8 unk0C[8];
-#endif
     u8 *data;
     u8 unk18[4];
     s32 packed;
 } State_001E92C0;
 
-#ifdef DOTR_DREAMCAST
 static u8 *model_texanim_span(s32 key, const u8 *text, u32 length);
-#endif
 
 /* A texture animation file has loaded (`ok`): converts it. */
 void lSzModel_LoadTexAnimFileCB(void *request, s32 ok) {
-    MODEL_EE_DECL(void SzMem_Free(u8 *);)
+
     Slot_001E92C0 *slot;
     u8 *buffer;
     s32 index;
     State_001E92C0 *state = request;
 
-#ifdef DOTR_DREAMCAST
     slot = (Slot_001E92C0 *)state->packed;
     /* The file queue owns a failed request. On success this callback owns
      * the payload, including when the companion texture did not load. */
@@ -2101,20 +1783,6 @@ void lSzModel_LoadTexAnimFileCB(void *request, s32 ok) {
     if (slot) slot->data = state->transferred > 0 && state->transferred <= state->length ?
         model_texanim_span(slot->key, buffer, (u32)state->transferred) : NULL;
     if (buffer) MODEL_FREE_PTR(buffer);
-#else
-    slot = (Slot_001E92C0 *)(state->packed & 0x3FFFFFF);
-    index = state->packed >> 26;
-    if (ok != 0) {
-        slot += index;
-        slot->data = state->data;
-        buffer = slot->data;
-        if (buffer != NULL) {
-            buffer[state->length - 1] = 0;
-            slot->data = lSzModel_TexAnimConv(slot->key, buffer);
-            MODEL_FREE_PTR(buffer);
-        }
-    }
-#endif
 }
 
 typedef union B3_001E9340 {
@@ -2186,7 +1854,7 @@ extern char *texAnimModeNames[]; /* original: apchMode */
 
 /* All four animation formats use only %d and %[^:]. Use Newlib's
  * integer scanner on SH-4 so loose scripts don't pull in strtod. */
-#if defined(DOTR_DREAMCAST) && defined(__sh__)
+#if defined(__sh__)
 extern int siscanf(const char *, const char *, ...);
 #define TEXANIM_SCAN siscanf
 #else
@@ -2194,7 +1862,6 @@ extern int siscanf(const char *, const char *, ...);
 #endif
 
 /* Converts a texture animation text file into the game's table (its key words: mode, frames, loops...). */
-#ifdef DOTR_DREAMCAST
 /* Split CR/LF records in the actual request span. Ignore padding past NUL.
  * Bound each scanset before handing the line to the retail format strings. */
 static const u8 *texanim_line(const u8 **at, const u8 *end, u32 *length) {
@@ -2220,9 +1887,6 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
 static u8 *model_texanim_span(s32 out, const u8 *text, u32 length) {
     const u8 *at = text, *row, *end;
     u32 rowlen;
-#else
-u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
-#endif
     char buf[0x400];
     char name[0x80];
     char flags[0x80];
@@ -2258,7 +1922,6 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
     Hdr_001E9340 *hdr;
 
     line = buf;
-#ifdef DOTR_DREAMCAST
     if (!out || !text || !length) return NULL;
     end = text + length;
     hdr = (Hdr_001E9340 *)((u8 *)out + 0x10);
@@ -2270,31 +1933,8 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
     }
     if (!count || !(entries = (Entry_001E9340 *)SzMem_Alloc(count * sizeof(*entries)))) return NULL;
     at = text;
-#else
-    hdr = (Hdr_001E9340 *)(out + 0x10);
-    p = line;
-    count = 0;
-    tok = func_0019D430((char *)text, D_002CFA72);
-    while (tok != NULL) {
-        if (*(u8 *)tok != '#') {
-            func_0019BDD8(p, tok);
-            p += func_0019BEF0(tok) + 1;
-            count++;
-        }
-        tok = func_0019D430(NULL, D_002CFA72);
-    }
-    entries = count > 0 ? (Entry_001E9340 *)SzMem_Alloc(count * 24) : NULL;
-    if (entries == NULL) {
-        e = (Entry_001E9340 *)text;
-        e->last = 1;
-        e->lo = 0;
-        e->hi = 0;
-        return 0;
-    }
-#endif
     e = entries;
     for (i = 0; i < count; i++) {
-#ifdef DOTR_DREAMCAST
         row = texanim_line(&at,end,&rowlen);
         if (!row) break;
         __builtin_memcpy(buf,row,rowlen);
@@ -2302,7 +1942,6 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
         *e = (Entry_001E9340){0};
         name[0] = 0;
         size[0] = '1'; size[1] = 0; /* SHOT records have no grid field. */
-#endif
         e->last = 1;
         e->lo = 0;
         e->hi = 0;
@@ -2444,26 +2083,19 @@ u8 *lSzModel_TexAnimConv(s32 out, u8 *text) {
         e->x14 = 0;
         e++;
     next:
-#ifndef DOTR_DREAMCAST
-        line += func_0019BEF0(line) + 1;
-#else
         ;
-#endif
     }
-#ifdef DOTR_DREAMCAST
     if (e == entries) {
         MODEL_FREE_PTR(entries);
         return NULL;
     }
     e[-1].last = 1;
-#endif
     return (u8 *)entries;
 }
 #undef TEXANIM_SCAN
 
 /* Loads model slot `index`'s two effect texture files. */
 s32 SzModel_LoadEffectTextureFile(s32 index) {
-#ifdef DOTR_DREAMCAST
     if ((unsigned)index >= 84 || !modelSlots[index]) return 0;
     struct DotrLoadObject *obj = (void *)modelSlots[index];
     if (!obj->unknown_138) return 1;
@@ -2485,347 +2117,13 @@ s32 SzModel_LoadEffectTextureFile(s32 index) {
         MODEL_READ(index, path, 0, -1, lSzModel_LoadEffectTextureFileCB, &obj->parts[i]);
     }
     return 1;
-#else
-    extern u8 D_002CFA17[];
-    extern u8 D_002CFB4F[];
-    extern u8 D_002CFB64[];
-    extern s32 modelFolderNames[];
-    MODEL_EE_DECL(extern void func_0019B648();)
-    extern s32 SzFile_ReadRequest();
-    u8 buf1[0x80];
-    u8 buf2[0x80];
-    s32 s0;
-    s32 s1;
-    u8 *obj;
-    s32 s4;
-
-    if (index < 0 || index >= 0x54) {
-        return 0;
-    }
-    obj = (u8 *)modelSlots[index];
-    if (obj == NULL) {
-        return 0;
-    }
-    s0 = (s32)SzFile_GetEnv((s32)D_002CFA17);
-    s1 = *(s16 *)(obj + 0x1F4);
-    if (*(s32 *)(obj + 0x138) == 0) {
-        return 1;
-    }
-    s4 = modelFolderNames[*(s8 *)(obj + 0x1F3)];
-    *(s32 *)(obj + 0x140) = 0;
-    func_0019B648(buf1, D_002CFB4F, s0, s4);
-    func_0019B648(buf2, buf1, s1, s1);
-    MODEL_READ(index, buf2, 0, -1, lSzModel_LoadEffectTextureFileCB, (s32)(obj + 0x140));
-    func_0019B648(buf1, D_002CFB64, s0, s4);
-    s0 = 0;
-    do {
-        *(s32 *)(obj + 0x144) = 0;
-        func_0019B648(buf2, buf1, s1, s1, s0);
-        MODEL_READ(index, buf2, 0, -1, lSzModel_LoadEffectTextureFileCB, (s32)(obj + 0x144));
-        s0 += 1;
-        obj += 4;
-    } while (s0 < 8);
-    return 1;
-#endif
 }
 
 /* An effect texture file has loaded (`ok`): binds it. */
 void lSzModel_LoadEffectTextureFileCB(void *request, s32 ok) {
-#ifdef DOTR_DREAMCAST
     model_texture_complete(request, ok);
-#else
-    s32 *dest;
-
-    dest = *(s32 **)((u8 *)request + 0x1C);
-    if (ok != 0) {
-        *dest = *(s32 *)((u8 *)request + 0x14);
-        RhText_BindAddress(*dest);
-    }
-#endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
-typedef struct {
-    s32 id;
-    s32 unused;
-    s32 enabled;
-    s32 count;
-} Entry_001EA2A0;
-
-typedef struct {
-    u8 unused[0x28];
-    s32 offset;
-    s32 present;
-} Header_001EA2A0;
-
-/* Loads a model's textures into GS memory at `current` (and its texture animation's current frame). */
-s32 SzModel_LoadTexture_Pipe(s32 current, s32 object, void *data, s32 *size) {
-    MODEL_EE_DECL(extern s32 SzText_InitClutManage();)
-    s32 cursor;
-    s32 count;
-    s32 index;
-    Entry_001EA2A0 *entry;
-    s32 base;
-    s32 entry_size;
-    s32 *table;
-    Header_001EA2A0 *header;
-
-    if (size != NULL) {
-        *size = 0;
-    }
-    if (data == NULL) {
-        return current;
-    }
-    header = (Header_001EA2A0 *)((u8 *)data + 0x10);
-    if (header->present == 0) {
-        return current;
-    }
-    table = (s32 *)((u8 *)data + header->offset);
-    count = *table;
-    entry = (Entry_001EA2A0 *)((u8 *)table + 0x10);
-    base = cursor = RhBase_GetUserGsAddress();
-    cursor += SzText_InitClutManage(cursor, 2);
-    for (index = 0; index < count; index++, entry++) {
-        if (entry->id != 0) {
-            current = SzText_Load_Pipe(current, entry->id, cursor, (s32)&entry_size);
-            if (entry->enabled != 0 && SzModel_GetPauseFlag(object) == 0 && SzModel_GetStoneFlag(object) == 0) {
-                current = SzModel_LoadTexAnim_Pipe(current, object, cursor, entry);
-                entry->count++;
-            }
-            cursor += entry_size;
-        }
-    }
-    if (size != NULL) {
-        *size = cursor - base;
-    }
-    return RhText_SetTextureFlush(current);
-}
-
-typedef int DotrTexAnimWord;
-#ifdef DOTR_DREAMCAST
-typedef u64 DotrTexAnimLong;
-#else
-typedef unsigned long DotrTexAnimLong;
-#endif
-struct DotrTexAnimTexture {
-    char unknown_00[0x40];
-    unsigned short psm;         
-    unsigned short unknown_42;
-    unsigned short width;       
-};
-struct DotrTexAnimHead {
-    char unknown_00[16];
-    struct DotrTexAnimTexture tex;
-};
-struct DotrTexAnimEntry {
-    unsigned char last : 1;     
-    unsigned char count : 1;    
-    unsigned char type : 3;     
-    unsigned char mode : 3;     
-    unsigned char mask;         
-    unsigned char cols : 4;     
-    unsigned char rows : 4;
-    union {
-        signed char cell;       
-        struct {
-            signed char dir : 2;
-            signed char pos : 6;
-        } swing;                
-        struct {
-            unsigned char on : 1;
-        } gate;                 
-    } u3;                       
-    union {
-        struct {
-            unsigned short a, b;
-        } h;
-        struct {
-            unsigned short a;
-            unsigned char limit, time;
-        } b;
-    } u4;                       
-    unsigned short w, h;        
-    unsigned short sx, sy;      
-    unsigned short dx, dy;      
-    int counter;                
-};
-struct DotrTexAnimRecord {
-    struct DotrTexAnimHead *head;
-    int unknown_4;
-    struct DotrTexAnimEntry *entries;
-};
-extern int func_001F13F0_b(int index);
-
-/* Loads the current frame of a model's texture animation. */
-int SzModel_LoadTexAnim_Pipe(int cursor, int index, int position, void *record_v)
-{
-    struct DotrTexAnimRecord * record = record_v;
-    struct DotrTexAnimEntry *e;
-    DotrTexAnimLong *p = (DotrTexAnimLong *)cursor;
-    DotrTexAnimLong *start;
-    struct DotrTexAnimTexture *tex;
-    int n;
-    int step;
-    int last;
-    int cells;
-    int anim;
-    unsigned int frame;
-    int cell;
-
-    tex = &record->head->tex;
-    e = record->entries;
-    n = tex->width >> 6;
-    start = p;
-    n = (n > 1) ? n : 1;
-    step = SzModel_GetPauseFlag(index) ? 0 : 1;
-    for (last = 0; !last; e++) {
-        cells = e->cols * e->rows;
-#ifdef DOTR_DREAMCAST
-        anim = SzModel_GetAnim(index);
-#else
-        anim = func_001F13F0_b(index);
-#endif
-        frame = func_001A23B0(SzModel_GetAnimFrame(index));
-        cell = 0;
-        if (e->count) {
-            frame = e->counter;
-            e->counter = frame + step;
-        }
-        if (e->last) {
-            last = 1;
-        }
-        if (cells == 0) {
-            continue;
-        }
-#ifdef DOTR_DREAMCAST
-        if (!(e->mask & (1u << ((u32)anim & 31)))) {
-#else
-        if (!(e->mask & (1 << anim))) {
-#endif
-            continue;
-        }
-        if (e->type == 0 || e->type == 2) {
-            cells++;
-        }
-        switch (e->type) {
-        case 0:
-        case 1:
-        {
-            unsigned short span = e->u4.h.a;
-            cell = e->u3.cell;
-            if (step && frame && frame % span == 0) {
-                cell = (cell + 1) % cells;
-                e->u3.cell = cell;
-            }
-            break;
-        }
-        case 2:
-        case 3: {
-            unsigned short span;
-            int dir = e->u3.swing.dir;
-            if (dir > 0) {
-                span = e->u4.h.a;
-            } else {
-                span = e->u4.h.b;
-            }
-            cell = e->u3.swing.pos;
-            if (step && frame && frame % span == 0) {
-                cell += dir;
-                cell = ((cell > 0 ? cell : 0) < cells - 1) ? (cell > 0 ? cell : 0) : cells - 1;
-                e->u3.swing.pos = cell;
-                if (cell <= 0 || cell >= cells - 1) {
-                    e->u3.swing.dir = -e->u3.swing.dir;
-                    e->counter = 1;
-                }
-            }
-            break;
-        }
-        case 6:
-            if (e->u3.gate.on) {
-                e->u4.b.time += step;
-                if (e->u4.b.time < e->u4.b.limit) {
-                    break;
-                }
-                e->u3.gate.on = 0;
-                continue;
-            }
-            if (frame % e->u4.h.a) {
-                continue;
-            }
-            if (step && e->u4.b.limit) {
-                e->u3.gate.on = 1;
-                e->u4.b.time = 0;
-            }
-            break;
-        case 5:
-            if (e->u3.gate.on) {
-                if (frame == e->u4.h.a) {
-                    break;
-                }
-                e->u4.b.time += step;
-                if (e->u4.b.time < e->u4.b.limit) {
-                    break;
-                }
-                e->u3.gate.on = 0;
-                continue;
-            }
-            if (frame != e->u4.h.a) {
-                continue;
-            }
-            if (step && e->u4.b.limit) {
-                e->u3.gate.on = 1;
-                e->u4.b.time = 0;
-            }
-            break;
-        case 4:
-            if (frame < e->u4.h.a) {
-                continue;
-            }
-            if (frame > e->u4.h.b) {
-                continue;
-            }
-            break;
-        }
-        if (e->type == 0 || e->type == 2) {
-            if (cell == 0) {
-                continue;
-            }
-            cell--;
-        }
-        if (e->sx == e->dx && e->sy == e->dy) {
-            if (cell == 0) {
-                continue;
-            }
-        }
-        if (e->mode == 2 || e->mode == 3) {
-            cell = -cell;
-        }
-        p[1] = 0;
-        p[0] = 0;
-        ((unsigned char *)p)[3] = 0x10;
-        p[2] = 0x1000000000008004;
-        p[3] = 0xe;
-        p[4] = (DotrTexAnimLong)position | ((DotrTexAnimLong)n << 16) | ((DotrTexAnimLong)tex->psm << 24) | ((DotrTexAnimLong)position << 32) |
-               ((DotrTexAnimLong)n << 48) | ((DotrTexAnimLong)tex->psm << 56);
-        p[5] = 0x50;
-        p[6] = (DotrTexAnimLong)(e->sx + e->w * (cell % e->cols)) | ((DotrTexAnimLong)(e->sy + e->h * (cell / e->cols)) << 16) |
-               ((DotrTexAnimLong)e->dx << 32) | ((DotrTexAnimLong)e->dy << 48);
-        p[7] = 0x51;
-        p[8] = (DotrTexAnimLong)e->w | ((DotrTexAnimLong)e->h << 32);
-        p[9] = 0x52;
-        p[10] = 2;
-        p[11] = 0x53;
-        p += 12;
-    }
-    if (p != start) {
-        unsigned short q = ((p - start) >> 1) - 1;
-        *(unsigned short *)start = q;
-        ((int *)start)[2] = 0x11000000;
-        ((int *)start)[3] = q | 0x51000000;
-    }
-    return (DotrTexAnimWord)p;
-}
-#endif
 
 /* Debug viewer controls for one object slot: the pad drives animation, camera, light and fog settings
    depending on the viewer page (func_00205150). */
@@ -2909,8 +2207,8 @@ extern s32 nEffCur2;
 /* Debug: the model viewer for model slot `index`: moves, turns, scales and colours it, steps its motions, effects
    and camera with the pads. */
 s32 SzModel_Act(s32 index) {
-    MODEL_EE_DECL(extern s32 func_001EDCB0();)
-    MODEL_EE_DECL(extern s32 func_001FECB0();)
+
+
     s64 mode;
     DbgObj_001EAA60 *obj;
     s32 page;
@@ -3189,9 +2487,6 @@ s32 SzModel_Act(s32 index) {
         }
         if (page == 3) {
             Digits4_001EAA60 dig;
-#ifndef DOTR_DREAMCAST
-            char path[0x80];
-#endif
 
             sub = index - 0x1E;
             num = obj->num;
@@ -3252,12 +2547,7 @@ s32 SzModel_Act(s32 index) {
                 if (snd >= 0) {
                     func_001F4CB0(snd);
                 }
-#ifdef DOTR_DREAMCAST
                 dotr_file_queue_camera_number(num,lSzModel_LoadCameraCB,index);
-#else
-                func_0019B648(path, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
-                func_001FECB0(0x400, 1, (s32)path, 0, -1, 0, -1, (s32)lSzModel_LoadCameraCB, index);
-#endif
             }
             if (PAD_001EAA60(2, 0x5000) != 0) {
                 if (PAD_001EAA60(2, 0x1000) != 0) {
@@ -3302,9 +2592,6 @@ s32 SzModel_Act(s32 index) {
         }
         if (page == 4) {
             Digits4_001EAA60 dig2;
-#ifndef DOTR_DREAMCAST
-            char path2[0x80];
-#endif
             s32 num;
             s32 i;
             s32 flag;
@@ -3356,12 +2643,7 @@ s32 SzModel_Act(s32 index) {
                 func_001F4E50(0, 0x3D);
                 func_001F4E50(0, 0x3E);
                 func_001F4E50(0, 0x3F);
-#ifdef DOTR_DREAMCAST
                 dotr_file_queue_camera_number(num,lSzModel_LoadCameraCB,index);
-#else
-                func_0019B648(path2, D_002CFB7D, func_001FFF90((s32)D_002CFA17_2), num, num);
-                func_001FECB0(0x400, 1, (s32)path2, 0, -1, 0, -1, (s32)lSzModel_LoadCameraCB, index);
-#endif
             }
             if (PAD_001EAA60(2, 0x5000) != 0) {
                 if (PAD_001EAA60(2, 0x1000) != 0) {
@@ -3784,7 +3066,6 @@ typedef struct {
     Flags_001ED4A0 options;
 } Fields_001ED4A0;
 
-#ifdef DOTR_DREAMCAST
 static u8 retained_motion_masks[0x54];
 
 int dotr_szmodel_set_retained_motion(int slot, const uint32_t frame_counts[8]) {
@@ -3820,55 +3101,25 @@ static int dotr_szmodel_clip_ready(const Obj_0031ABB0 *obj, int clip, int mask) 
         return 0;
     return mask < 0 ? obj->slots[clip] != NULL : (mask & (1u << clip)) != 0;
 }
-#endif
 
 /* Advances model slot `index`'s animation by one game frame (speed, blending, loops, the end of a one-shot
    motion). */
-#ifdef DOTR_DREAMCAST
 static s32 step_motion(s32 index, Obj_0031ABB0 *obj, f32 ticks)
-#else
-s32 SzModel_Motion(s32 index)
-#endif
 {
     Fields_001ED4A0 *fields;
-#ifndef DOTR_DREAMCAST
-    Obj_0031ABB0 *obj;
-#endif
     Animation_001ED4A0 *animation;
     Animation_001ED4A0 *previous;
     s8 *current_slot;
     s8 *previous_slot;
     s8 *next_slot;
-#ifndef DOTR_DREAMCAST
-    f32 ticks;
-    MODEL_EE_DECL(extern s32 SzGame_GetFrameSpeed();)
-
-    if (index < 0 || index >= 0x54) {
-        return 0;
-    }
-    obj = modelSlots[index];
-    if (obj == NULL) {
-        return 0;
-    }
-#endif
     fields = (Fields_001ED4A0 *)obj;
     animation = (Animation_001ED4A0 *)&obj->slots[8];
     previous = (Animation_001ED4A0 *)&obj->slots[11];
     current_slot = &obj->lv[0];
     previous_slot = &obj->lv[1];
     next_slot = &obj->lv[3];
-#ifndef DOTR_DREAMCAST
-    ticks = (f32)SzGame_GetFrameSpeed();
-    if (fields->status < 0) {
-        return 0;
-    }
-#endif
-#ifdef DOTR_DREAMCAST
     const int clip_mask = dotr_szmodel_motion_mask(index, obj);
     if (clip_mask < 0 && ((s32 *)obj)[0x138 / 4] == 0) {
-#else
-    if (((s32 *)obj)[0x138 / 4] == 0) {
-#endif
         return 0;
     }
     if (fields->flags.b3) {
@@ -3881,11 +3132,7 @@ s32 SzModel_Motion(s32 index)
         return 1;
     }
 
-#ifdef DOTR_DREAMCAST
     if (dotr_szmodel_clip_ready(obj, *previous_slot, clip_mask)) {
-#else
-    if (*previous_slot >= 0 && obj->slots[*previous_slot] != NULL) {
-#endif
         f32 end = dotr_u32_float(obj->vals[*previous_slot]) - 1.0f;
         f32 advance = previous->speed * ticks;
         s32 direction = fields->control.direction;
@@ -3922,11 +3169,7 @@ s32 SzModel_Motion(s32 index)
         previous->blend = 1.0f - animation->blend;
     }
 
-#ifdef DOTR_DREAMCAST
     if (dotr_szmodel_clip_ready(obj, *current_slot, clip_mask)) {
-#else
-    if (obj->slots[*current_slot] != NULL) {
-#endif
         f32 end = dotr_u32_float(obj->vals[*current_slot]) - 1.0f;
         f32 advance = animation->speed * ticks;
         if (fields->control.direction != 0) {
@@ -3991,7 +3234,6 @@ s32 SzModel_Motion(s32 index)
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 /* No callbacks in step_motion: all slots see the same game-frame clock.
  * A retained Compact clip can be live without a legacy model pointer. */
 static inline int motion_bound(const Obj_0031ABB0 *obj) {
@@ -4012,7 +3254,6 @@ void dotr_szmodel_advance_all(void) {
             step_motion(i, obj, ticks);
     }
 }
-#endif
 
 struct DotrObjectVector3 {
     float x, y, z;
@@ -4072,7 +3313,7 @@ struct DotrObject {
     int unknown_170;
     unsigned char unknown_174[4];
     int unknown_178[8];
-    
+
 
     struct DotrObjectVector3 unknown_198[2];
     unsigned short unknown_1b0[8];
@@ -4196,11 +3437,7 @@ int SzModel_ReqSE(int channel, int index)
     if (cue != 0) {
 #endif
         kind = p->unknown_1e0[0];
-#ifdef DOTR_DREAMCAST
         previous = SzGame_GetFrameSpeed();
-#else
-        previous = func_001A8760_b();
-#endif
         now = p->unknown_198[0].y;
         if (*(int *)&p->unknown_1e8[4] >= 0) {
             kind = 2;
@@ -4226,129 +3463,7 @@ int SzModel_ReqSE(int channel, int index)
     return 0;
 }
 
-#ifndef DOTR_DREAMCAST
-typedef struct {
-    f32 x, y, z;
-} Vec3_001EDCB0;
 
-typedef struct {
-    u8 r, g, b, a;
-} Color_001EDCB0;
-
-typedef struct {
-    u8 unused : 3;
-    u8 mode : 2;
-    u8 unused2 : 2;
-    s8 enabled : 1;
-} Flags_001EDCB0;
-
-typedef struct {
-    u8 mode : 2;
-    u8 unused : 6;
-} ObjFlags_001EDCB0;
-
-typedef struct {
-    u8 pad00[0x40];
-    Vec3_001EDCB0 position[2];
-    s8 lv[2];
-    Color_001EDCB0 color0, color1;
-    s16 duration;
-    s16 counter;
-    u8 pad66[2];
-    s32 owner : 27;
-    u32 unused : 5;
-    u8 pad6C[4];
-} Entry_001EDCB0;
-
-/* Starts a motion blur trail on model slot `index` for `duration` frames, fading from colour0 to colour1. */
-s32 SzModel_ReqMotionBlur(s32 index, s16 duration, s32 mode, void *color0, void *color1, s32 enabled) {
-    extern Entry_001EDCB0 D_0031AD70[];
-    Obj_0031ABB0 *obj;
-    Entry_001EDCB0 *entry;
-    s32 i;
-    s32 j;
-
-    obj = modelSlots[index];
-    if (obj == NULL) {
-        return 0;
-    }
-    if (*(s8 *)((u8 *)obj + 0x1F3) != 4 && *(s8 *)((u8 *)obj + 0x1F3) != 5) {
-        return 0;
-    }
-    i = 1;
-    entry = D_0031AD70;
-    for (; i < 32; i++, entry++) {
-        if (entry->owner < 0) {
-            u8 *source;
-            u8 *destination;
-            j = 0;
-            source = (u8 *)obj;
-            destination = (u8 *)entry;
-            do {
-                *(Vec3_001EDCB0 *)(destination + 0x40) = *(Vec3_001EDCB0 *)(source + 0x198);
-                entry->lv[j] = obj->lv[j];
-                source += sizeof(Vec3_001EDCB0);
-                destination += sizeof(Vec3_001EDCB0);
-                j++;
-            } while (j < 2);
-            RhMem_CopyMemory16(entry, obj, 4);
-            if (color0 != NULL) {
-                entry->color0 = *(Color_001EDCB0 *)color0;
-            } else {
-                entry->color0 = *(Color_001EDCB0 *)&obj->pad040[0xEC];
-                entry->color1.a = 0x80;
-            }
-            if (color1 != NULL) {
-                entry->color1 = *(Color_001EDCB0 *)color1;
-            } else {
-                entry->color1 = *(Color_001EDCB0 *)&obj->pad040[0xEC];
-                entry->color1.a = 0;
-            }
-            ((Flags_001EDCB0 *)((u8 *)entry + 0x6B))->mode = mode >= 0
-                ? mode
-                : (mode = ((ObjFlags_001EDCB0 *)((u8 *)obj + 0x1F8))->mode);
-            entry->duration = duration;
-            entry->counter = 0;
-            ((Flags_001EDCB0 *)((u8 *)entry + 0x6B))->enabled = enabled;
-            entry->owner = index;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-typedef struct Entry_001EDF20 {
-    u8 padding[0x68];
-    s32 id : 27;
-    u32 flags : 5;
-    u32 padding_6C;
-} Entry_001EDF20;
-
-extern Entry_001EDF20 D_0031AD70[];
-
-/* Stops model slot `index`'s motion blur (-1: every model's). */
-void SzModel_CancelMotionBlur(s32 index) {
-    s32 i;
-    Entry_001EDF20 *entry;
-    s32 entryIndex;
-
-    i = 1;
-    entry = D_0031AD70;
-    do {
-        entryIndex = entry->id;
-        if (entryIndex >= 0) {
-            if (index < 0 || entryIndex == index) {
-                entry->id = -1;
-            }
-        }
-        i += 1;
-        entry++;
-    } while (i < 0x20);
-}
-
-#endif
-
-#ifdef DOTR_DREAMCAST
 int dotr_game_title_rose(unsigned side, dotr_title_rose_input_t *out) {
     if (side >= 2 || !out) return -1;
     int slot = 34 + (int)side;
@@ -4385,130 +3500,11 @@ int dotr_game_title_rose(unsigned side, dotr_title_rose_input_t *out) {
         return 0;
     return 1;
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
-/* Draws the motion blur trails of model `index` (-1: all). */
-void SzModel_DrawMotionBlur(s32 index) {
-    RhBase_SetVifPacketArea(SzModel_DrawMotionBlur_Pipe(RhBase_GetVifPacketArea(), index));
-}
 
-#include "model_blur_draw.inc"
-
-/* Sets the draw cache function used by the model drawing. */
-void SzModel_SetDrawCache(s32 cache) {
-    modelDrawCache = cache;
-}
-
-/* Draws model slot `index`, moved by `pos`, `rot` and `scale` if given (texture-animated kinds draw through their
-   own function). */
-s32 SzModel_Draw_Pipe(s32 packet, s32 index, s32 pos, s32 rot, s32 scale, s32 header, s32 flags) {
-    Obj_0031ABB0 *obj;
-    s8 kind;
-    void *data;
-    void (*callback)(void) = NULL;
-
-    if ((index < 0) || (index >= 0x54)) {
-        return packet;
-    }
-    obj = modelSlots[index];
-    if (obj == NULL) {
-        return packet;
-    }
-    if (*(s32 *)((u8 *)obj + 0x138) == 0) {
-        return packet;
-    }
-    data = *(void **)((u8 *)obj + 0x13C);
-    if (data == NULL) {
-        return packet;
-    }
-    kind = *(s8 *)((u8 *)obj + 0x1F3);
-    if ((kind == 4) || (kind == 5U) || (kind == 6)) {
-        if (*(s32 *)((u8 *)data + 0x1C) != 0) {
-            callback = (void (*)(void))lSzModel_Draw_DefFunc;
-        }
-    }
-    return SzModel_DrawWithFunc_Pipe(packet, index, pos, rot, scale, header, flags, callback, 0);
-}
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 fog : 8;
-} Xyzf_001EE570;
-
-typedef struct {
-    u16 count;
-    u16 kind;
-    u32 flags;
-    u64 regs;
-} Header_001EE570;
-
-typedef struct {
-    u64 dmatag;
-    Header_001EE570 header;
-    u8 r;
-    u8 g;
-    u8 b;
-    u8 a;
-    f32 q;
-    f32 s0;
-    f32 t0;
-    Xyzf_001EE570 v0;
-    f32 s1;
-    f32 t1;
-    Xyzf_001EE570 v1;
-    u64 extra[3];
-} Packet_001EE570;
-
-/* The default per-model draw callback: copies the frame buffer into a texture and draws it back masked. */
-#ifdef DOTR_DREAMCAST
-s32 lSzModel_Draw_DefFunc(s32 cursor) {
-#else
-void lSzModel_Draw_DefFunc(s32 cursor) {
-#endif
-    extern s32 ExFrameBuffer2Texture_Pipe();
-    MODEL_EE_DECL(extern s32 RhBase_MaskFBuffer();)
-    Packet_001EE570 packet;
-
-    ((Header_001EE570 *)&packet.header)->kind = 0x26;
-    ((Header_001EE570 *)&packet.header)->count = 5;
-    ((Header_001EE570 *)&packet.header)->regs = 0x42421;
-    ((Header_001EE570 *)&packet.header)->flags = 0;
-    packet.r = 0x80;
-    packet.g = 0x80;
-    packet.b = 0x80;
-    packet.a = 0x80;
-    packet.q = 1.0f;
-    packet.v0.x = 0x6BF8;
-    packet.v0.y = 0x71F8;
-    packet.v0.z = 0xFFFFFF;
-    packet.v0.fog = 0;
-    packet.v1.x = 0x93F8;
-    packet.v1.y = 0x8DF8;
-    packet.v1.z = 0xFFFFFF;
-    packet.v1.fog = 0;
-    packet.s0 = 0.0f;
-    packet.t0 = 0.0f;
-    packet.s1 = 0.625f;
-    packet.t1 = 0.875f;
-#ifdef DOTR_DREAMCAST
-    cursor = RhText_SetTextureFlush(cursor);
-    cursor = ExFrameBuffer2Texture_Pipe(cursor, -1, 0, &packet.extra[1], &packet.extra[2]);
-    cursor = (s32)RhBase_MaskFBuffer((void *)RhText_SetTextureFlush(cursor), 0xFF000000);
-    cursor = ExSortPrim_Pipe(RhBase_SetZBufferMode(cursor, 0), (s32)(&packet.dmatag + 1), 0, 0);
-    return (s32)RhBase_MaskFBuffer((void *)RhBase_SetZBufferMode(cursor, 1), 0);
-#else
-    RhBase_MaskFBuffer(RhBase_SetZBufferMode(ExSortPrim_Pipe(RhBase_SetZBufferMode(RhBase_MaskFBuffer(RhText_SetTextureFlush(ExFrameBuffer2Texture_Pipe(RhText_SetTextureFlush(cursor), -1, 0, &packet.extra[1], &packet.extra[2])), 0xFF000000), 0), (s32)(&packet.dmatag + 1), 0, 0), 1), 0);
-#endif
-}
-
-#endif
-
-typedef union { __int128 q; f32 f[4]; } Vector_001EE6C0;
-typedef union { __int128 q[4]; f32 f[16]; } Matrix_001EE6C0;
-typedef union { __int128 q[9]; u8 bytes[0x90]; } Effect_001EE6C0;
+typedef union { dotr_quadword q; f32 f[4]; } Vector_001EE6C0;
+typedef union { dotr_quadword q[4]; f32 f[16]; } Matrix_001EE6C0;
+typedef union { dotr_quadword q[9]; u8 bytes[0x90]; } Effect_001EE6C0;
 typedef struct {
     s8 b0:1, b1:1, b2:1, b3:1, b4:1, b5:1, b6:1, b7:1;
 } ObjectFlags_001EE6C0;
@@ -4536,12 +3532,9 @@ typedef struct {
     s32 depth;
     f32 values[4];
     u8 pad40[0x10];
-#ifdef DOTR_DREAMCAST
     Vector_001EE6C0 previous_view_center;
-#endif
 } Model_001EE6C0;
 
-#ifdef DOTR_DREAMCAST
 _Static_assert(__builtin_offsetof(Model_001EE6C0, previous_view_center) == 0x50,
                "RhModel_Draw previous-center argument");
 
@@ -4656,7 +3649,6 @@ int dotr_szmodel_capture_motion(int slot, dotr_model_motion_state_t *out) {
     *out = dotr_szmodel_motion(obj, -1);
     return 1;
 }
-#endif
 typedef struct {
     u16 count, type;
     s32 pad04;
@@ -4696,7 +3688,6 @@ typedef struct {
 extern Vector_001EE6C0 D_00292FD0;
 extern Vector_001EE6C0 D_00292FE0;
 
-#ifdef DOTR_DREAMCAST
 static f32 dotr_szmodel_radius_scale(const f32 scale[3]) {
     f32 maximum = scale[0];
     const f32 vertical = 1.0638298f * scale[1];
@@ -4879,7 +3870,6 @@ int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
     dotr_szmodel_placement_inputs(out, slot, obj, &transform, dotr_szmodel_radius_scale(transform.scale.f));
     return 1;
 }
-#endif
 
 /* Missing fields in the shared Obj_0031ABB0 declaration, accessed by casts:
  * needs shared field: modelSlots +0x080 f32[4]
@@ -4907,521 +3897,6 @@ int dotr_szmodel_capture_placement(int slot, dotr_model_placement_t *out,
  * needs shared field: modelSlots +0x20C ObjectFlags_001EE6C0
  */
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
-/* Absolute value. */
-static inline f32 abs_001EE6C0(f32 x) {
-    return (x >= 0.0f) ? x : -x;
-}
-#pragma global_optimizer off
-
-/* Draws model slot `index` with draw callback `func`: its transform (plus `pos`, `rot`, `scaleIn`), lights, fog,
-   textures and render frame. */
-s32 SzModel_DrawWithFunc_Pipe(s32 out, s32 index, s32 pos, s32 rot, s32 scaleIn,
-                 s32 headerIn, s32 flags, void (*func)(void), s32 arg_sp0) {
-    Matrix_001EE6C0 matrix;
-    Vector_001EE6C0 origin;
-    Vector_001EE6C0 offset;
-    Transform_001EE6C0 transform;
-    Effect_001EE6C0 effect0;
-    Model_001EE6C0 model;
-    Vector_001EE6C0 position;
-    Effect_001EE6C0 effect1;
-    Primitive_001EE6C0 primitive;
-    s32 overlay;
-    s32 enabled;
-    Obj_0031ABB0 *obj;
-    f32 scale;
-    f32 scaledY;
-    u32 depth;
-    void *packet;
-    s32 k;
-    s32 draw;
-    s32 i;
-    u8 *p;
-    Flags_001EE6C0 *fl;
-    Flags_001EE6C0 *f0;
-    f32 *sx;
-    f32 *sy;
-    f32 *sz;
-    PrimitiveFlags_001EE6C0 *pflags;
-    Xyzf_001EE6C0 *pv0;
-    Xyzf_001EE6C0 *pv1;
-    Xyzf_001EE6C0 *sv0;
-    Xyzf_001EE6C0 *sv1;
-    Sprite_001EE6C0 sprite __attribute__((aligned(8)));
-
-    origin = D_00292FD0;
-    offset = D_00292FE0;
-    enabled = 1;
-    overlay = 0;
-    draw = 0;
-    if (!(SzEffect_IsUse2(0, -1) & 1) && !(SzEffect_IsUse2(1, -1) & 1) &&
-        !(SzEffect_IsUse2(2, -1) & 1)) {
-        enabled = 0;
-    }
-    if (headerIn) {
-        Header_001EE6C0 *header = (Header_001EE6C0 *)headerIn;
-        header->type = 7;
-        header->count = 0;
-        header->tag = 0;
-        header->pad04 = 0;
-    }
-    if (index < 0 || index >= 0x54) {
-        return out;
-    }
-    obj = modelSlots[index];
-    if (obj == NULL) {
-        return out;
-    }
-    if (*(s8 *)((u8 *)obj + 0x1F2) < 0) {
-        return out;
-    }
-    if (*(s32 *)((u8 *)obj + 0x138) == 0) {
-        return out;
-    }
-    if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b3) {
-        return out;
-    }
-    if (!((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b1) {
-        return out;
-    }
-#ifdef DOTR_DREAMCAST
-    if (headerIn == 0 && dotr_szmodel_suppress_base_draw((const u8 *)obj)) {
-        return out;
-    }
-#else
-    if (headerIn == 0) {
-        s32 type;
-        if (obj->pad040[0xEF] == 0) {
-            return out;
-        }
-        type = *(s8 *)((u8 *)obj + 0x1F3);
-        if (type != 4 && type != 5 && type != 6) {
-            if (abs_001EE6C0(*(f32 *)((u8 *)obj + 0x128)) <= 0.000001f) {
-                return out;
-            }
-            if (abs_001EE6C0(*(f32 *)((u8 *)obj + 0x120)) <= 0.000001f &&
-                abs_001EE6C0(*(f32 *)((u8 *)obj + 0x124)) <= 0.000001f) {
-                return out;
-            }
-        }
-    }
-#endif
-    RhMem_CopyMemory16(&transform, obj, 4);
-    if (0 != pos) {
-        transform.position.f[0] += ((f32 *)pos)[0];
-        transform.position.f[1] += ((f32 *)pos)[1];
-        transform.position.f[2] += ((f32 *)pos)[2];
-    }
-    if (rot != 0) {
-        transform.rotation[0] += ((s32 *)rot)[0];
-        transform.rotation[1] += ((s32 *)rot)[1];
-        transform.rotation[2] += ((s32 *)rot)[2];
-    }
-    if (0 != scaleIn) {
-        transform.scale.f[0] *= ((f32 *)scaleIn)[0];
-        transform.scale.f[1] *= ((f32 *)scaleIn)[1];
-        transform.scale.f[2] *= ((f32 *)scaleIn)[2];
-    }
-    sx = &transform.scale.f[0];
-    sy = &transform.scale.f[1];
-    sz = &transform.scale.f[2];
-#ifdef DOTR_DREAMCAST
-    scale = dotr_szmodel_radius_scale(transform.scale.f);
-#else
-    scale = *sx;
-    scaledY = 1.0638298f * *sy;
-    scale = (scale > scaledY) ? scale : scaledY;
-    if (scale < *sz) {
-        scale = *sz;
-    }
-#endif
-    if (abs_001EE6C0(scale) <= 0.000001f) {
-        return out;
-    }
-    if (((TextureFlags_001EE6C0 *)((u8 *)obj + 0x1F8))->overlay && obj->pad040[0xF3]) {
-        overlay = 1;
-    }
-    if (headerIn || overlay || motionBlurMode || ((TextureFlags_001EE6C0 *)((u8 *)obj + 0x1F8))->base ||
-        obj->pad040[0xEE] != 0x80 || obj->pad040[0xED] != 0x80 ||
-        obj->pad040[0xEC] != 0x80 || obj->pad040[0xEF] != 0x80) {
-        if (enabled) {
-            draw = RhBase_AssignRenderFrame(0, 2, 0x32);
-        } else {
-            draw = RhBase_AssignRenderFrame(0, 0xA, 0x31);
-        }
-    }
-    if (draw) {
-        if (motionBlurMode != 1) {
-            modelDrawCache = 0;
-        }
-        out = (s32)RhBase_EnableRenderFrame((void *)out);
-        out = (s32)RhBase_ClearRenderFrame((u8 *)out, 0);
-        if (enabled && RhView_PushStack()) {
-            RhView_GetCurView(&effect0);
-            RhView_SetClipZ(1.0f, 1024.0f);
-            RhView_Modify(&effect0);
-            out = RhView_SendViewParameters(out);
-        }
-        if (func) {
-            out = ((s32 (*)(s32))func)(out);
-        }
-    }
-    out = SzView_SetLight_Pipe((s32)SzView_SetFog_Pipe((void *)out, 0, *(s8 *)((u8 *)obj + 0x1F3),
-                        *(f32 *)((u8 *)obj + 0x128)), 0, *(s8 *)((u8 *)obj + 0x1F3));
-    if (modelDrawCache != *(s32 *)((u8 *)obj + 0x138)) {
-        s32 result;
-        out = SzModel_LoadTexture_Pipe(out, index, *(void **)((u8 *)obj + 0x138), &result);
-        modelDrawCache = *(s32 *)((u8 *)obj + 0x138);
-    }
-    {
-#ifdef DOTR_DREAMCAST
-        const dotr_model_motion_state_t motion = dotr_szmodel_motion(obj, -1);
-        RhMem_FillMemory4(&model, 0, 0x18);
-        model.model = *(s32 *)((u8 *)obj + 0x138);
-        if (motion.kind != DOTR_MODEL_REST) {
-            model.flags0.b2 = 1;
-            model.flags0.b4 = 1;
-            model.slot0 = obj->slots[motion.clip[0]];
-            model.value0 = motion.frame[0];
-            model.value2 = motion.weight[0];
-        }
-        if (motion.kind == DOTR_MODEL_BLEND) {
-            model.flags0.b3 = 1;
-            model.slot1 = obj->slots[motion.clip[1]];
-            model.value1 = motion.frame[1];
-            model.value3 = motion.weight[1];
-        }
-#else
-        s8 *lv = &obj->lv[0];
-        s8 *lvNext = &obj->lv[1];
-        f32 *slotpos = (f32 *)&obj->slots[8];
-        f32 *slotpos2 = (f32 *)&obj->slots[11];
-        RhMem_FillMemory4(&model, 0, 0x18);
-        model.model = *(s32 *)((u8 *)obj + 0x138);
-        if (*(ObjSlot_0031ABB0 **)((*lv << 2) + (u32)obj + 0x178) != NULL) {
-            ((Flags_001EE6C0 *)&model.flags0)->b2 = 1;
-            ((Flags_001EE6C0 *)&model.flags0)->b4 = 1;
-            model.slot0 = *(ObjSlot_0031ABB0 **)((*lv << 2) + (u32)obj + 0x178);
-            model.value0 = slotpos[1];
-            model.value2 = slotpos[2];
-            if (*lvNext >= 0 && *lvNext != *lv && *(ObjSlot_0031ABB0 **)((*lvNext << 2) + (u32)obj + 0x178) != NULL) {
-                ((Flags_001EE6C0 *)&model.flags0)->b3 = 1;
-                model.slot1 = *(ObjSlot_0031ABB0 **)((*lvNext << 2) + (u32)obj + 0x178);
-                model.value1 = slotpos2[1];
-                model.value3 = slotpos2[2];
-            }
-        }
-#endif
-    }
-    if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b7) {
-        model.flags0.b1 = SzView_IsFogZ(0, *(s8 *)((u8 *)obj + 0x1F3));
-        model.flags1.b2 = SzView_IsFogY(0, *(s8 *)((u8 *)obj + 0x1F3));
-    }
-    fl = &model.flags1;
-    if (!fl->b2 && SzView_InqPointLight(0, *(s8 *)((u8 *)obj + 0x1F3))) {
-        model.flags0.b0 = 1;
-    }
-    fl->b3 = 1;
-    f0 = (Flags_001EE6C0 *)&model.flags0;
-    f0->b7 = 1;
-    model.values[0] = *(f32 *)((u8 *)obj + 0x120) * *(f32 *)((u8 *)obj + 0x128);
-    model.values[1] = *(f32 *)((u8 *)obj + 0x124) * *(f32 *)((u8 *)obj + 0x128);
-    model.values[2] = 1.0f;
-    if (*(s8 *)((u8 *)obj + 0x1F3) == 4 || *(s8 *)((u8 *)obj + 0x1F3) == 5 ||
-        *(s8 *)((u8 *)obj + 0x1F3) == 6) {
-        GetAnyCoordinateInit();
-        if (*(u8 *)((u8 *)obj + 0x1FE) &&
-            ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b6) {
-            BookingGetAnyCoordinate(1);
-            if (0 == motionBlurMode) {
-                if (*(u8 *)((u8 *)obj + 0x1F0) < 0xFF) {
-                    BookingGetAnyCoordinate(*(u8 *)((u8 *)obj + 0x1F0));
-                }
-                *(u16 *)((u8 *)obj + 0x1F0) &= 0x7FFF;
-                i = 0;
-                p = (u8 *)obj;
-                do {
-                    if (*(u8 *)(p + 0x1B0) < 0xFF) {
-                        BookingGetAnyCoordinate(*(u8 *)(0x1B0 + p));
-                    }
-                    *(u16 *)(p + 0x1B0) &= 0x7FFF;
-                    p += 2;
-                    i++;
-                } while (i < 8);
-            }
-#ifdef DOTR_DREAMCAST
-            if (dotr_szmodel_has_previous_center((const u8 *)obj)) {
-                RhGeom_PushMatrix(0);
-                RhGeom_MulMatrixVector(&model.previous_view_center, NULL, (u8 *)obj + 0x80);
-                fl->b4 = 1;
-                RhGeom_PopMatrix();
-            }
-#else
-            if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5) {
-                RhGeom_PushMatrix(0);
-                *(Vec4f *)&position = *(Vec4f *)((u8 *)obj + 0x80);
-                RhGeom_MulMatrixVector(&position, NULL, &position);
-                fl->b4 = 1;
-                RhGeom_PopMatrix();
-            }
-#endif
-            ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5 = 0;
-        }
-    }
-    RhGeom_PushMatrix(0);
-#ifdef DOTR_DREAMCAST
-    dotr_model_placement_t placement;
-    f32 parent[16];
-    dotr_szmodel_placement_inputs(&placement, index, obj, &transform, scale);
-    *(f32 *)(*(u8 **)((u8 *)obj + 0x134) + 0x3C) = placement.root_radius;
-    RhGeom_GetMatrix(parent);
-    dotr_model_to_view(matrix.f, parent, &placement);
-    RhGeom_SetMatrix(&matrix);
-#else
-    *(f32 *)(*(u8 **)((u8 *)obj + 0x134) + 0x3C) =
-        *(f32 *)((u8 *)obj + 0x1E4) * scale;
-#endif
-    if (*(s8 *)((u8 *)obj + 0x1F3) == 4 || *(s8 *)((u8 *)obj + 0x1F3) == 5 || *(s8 *)((u8 *)obj + 0x1F3) == 6) {
-#ifndef DOTR_DREAMCAST
-        s32 bounds;
-        bounds = lSzModel_GetGNode(index, 1, NULL);
-        if (bounds) {
-            f32 denominator;
-            f32 *o1 = &origin.f[1];
-            f32 *o2 = &origin.f[2];
-            denominator = *(f32 *)(*(u8 **)((u8 *)obj + 0x13C) + 0x54);
-            origin.f[0] = *(f32 *)((u8 *)bounds + 0x20) / denominator;
-            *o1 = *(f32 *)((u8 *)bounds + 0x24) / denominator;
-            *o2 = *(f32 *)((u8 *)bounds + 0x28) / denominator;
-            offset.f[0] = origin.f[0];
-            offset.f[1] = *o1;
-            offset.f[2] = *o2;
-            origin.f[0] *= -1.0f;
-            *o1 *= -1.0f;
-            *o2 *= -1.0f;
-        }
-        if (*(u8 *)((u8 *)obj + 0x1FF)) {
-            f32 blend = (f32)(u32)*(u8 *)((u8 *)obj + 0x1FF) / 32.0f;
-            f32 factor;
-            f32 remainder;
-            factor = 1.0f + (*(f32 *)((u8 *)obj + 0x1E8) - 1.0f) * blend;
-            *(f32 *)(*(u8 **)((u8 *)obj + 0x134) + 0x3C) *= factor;
-            remainder = 1.0f - blend;
-            *sx *= factor;
-            *sy *= factor;
-            *sz *= factor;
-            offset.f[0] *= remainder;
-            offset.f[2] *= remainder;
-        }
-        RhGeom_ScaleRotXYZTransMatrix(0, 0, (s32 *)&transform.extra, transform.position.f);
-        RhGeom_GetScaleRotXYZTransMatrix(&matrix, (f32 *)&transform.scale, transform.rotation, offset.f);
-        RhGeom_MulMatrix(0, &matrix);
-        RhGeom_GetTransMatrix(&matrix, origin.f);
-        RhGeom_MulMatrix(0, &matrix);
-#endif
-        packet = RhModel_Draw((void *)out, &model);
-        if (*(u8 *)((u8 *)obj + 0x1FE) &&
-            ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b6) {
-            if (f0->b2 && GetAnyCoordinate(1, &matrix)) {
-                *(f32 *)((u8 *)obj + 0x80) = matrix.f[12];
-                *(f32 *)((u8 *)obj + 0x84) = matrix.f[13];
-                *(f32 *)((u8 *)obj + 0x88) = matrix.f[14];
-                *(f32 *)((u8 *)obj + 0x8C) = 1.0f;
-            } else {
-                RhView_GetWorldViewMatrix(&matrix);
-                RhGeom_InvertMatrix(&matrix, &matrix);
-                RhGeom_MulMatrixRev(0, (s32)&matrix);
-                RhGeom_MulMatrixVector(&obj->pad040[0x40], NULL, &obj->pad040[0x50]);
-            }
-            if (!motionBlurMode && f0->b2) {
-                if (*(u8 *)((u8 *)obj + 0x1F0) < 0xFF &&
-                    GetAnyCoordinate(*(u8 *)((u8 *)obj + 0x1F0), obj->pad040)) {
-                    *(u16 *)((u8 *)obj + 0x1F0) |= 0x8000;
-                }
-                k = 0;
-                i = (s32)obj;
-                p = (u8 *)obj;
-                do {
-                    if (*(u8 *)(i + 0x1B0) < 0xFF &&
-                        GetAnyCoordinate(*(u8 *)(i + 0x1B0), &matrix)) {
-                        *(u16 *)(0x1B0 + i) |= 0x8000;
-                        *(f32 *)(p + 0xA0) = matrix.f[12];
-                        *(f32 *)(p + 0xA4) = matrix.f[13];
-                        *(f32 *)(0xA8 + p) = matrix.f[14];
-                        *(f32 *)(0xAC + p) = 1.0f;
-                    }
-                    k++;
-                    i += 2;
-                    p += 0x10;
-                } while (k < 8);
-            }
-            ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5 = 1;
-        }
-    } else {
-#ifndef DOTR_DREAMCAST
-        RhGeom_ScaleRotXYZTransMatrix(0, 0, (s32 *)&transform.extra, transform.position.f);
-        RhGeom_GetScaleRotXYZTransMatrix(&matrix, (f32 *)&transform.scale, transform.rotation, NULL);
-        RhGeom_MulMatrix(0, &matrix);
-#endif
-        packet = RhModel_Draw((void *)out, &model);
-        if (((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b6) {
-            RhView_GetWorldViewMatrix(&matrix);
-            RhGeom_InvertMatrix(&matrix, &matrix);
-            RhGeom_MulMatrixRev(0, (s32)&matrix);
-            RhGeom_MulMatrixVector(&obj->pad040[0x40], NULL, &obj->pad040[0x50]);
-            ((ObjectFlags_001EE6C0 *)((u8 *)obj + 0x20C))->b5 = 1;
-        }
-    }
-    RhGeom_PopMatrix();
-    *(s32 *)&model.depth = depth = Ex3d_GetSampleZ(&obj->pad040[0x40], 0.0f);
-    if (flags && !(flags & 0x80000000)) {
-        *(s32 *)flags = *(s32 *)&model.depth;
-        if (draw == 0 && *(s32 *)(*(u8 **)((u8 *)obj + 0x13C) + 0x1C) == 0) {
-            *(s32 *)flags = 0;
-        }
-    }
-    if (draw != 0) {
-        if (0x80000000 & flags) {
-            depth = flags & 0x7FFFFFFF;
-        }
-        if (overlay) {
-            ((Header_001EE6C0 *)&sprite.header)->type = 6;
-            ((Header_001EE6C0 *)&sprite.header)->count = 3;
-            ((Header_001EE6C0 *)&sprite.header)->tag = 0x441;
-            ((Header_001EE6C0 *)&sprite.header)->pad04 = 0;
-            ExAssignAlpha(&sprite, ExGetAlphaVal(((TextureFlags_001EE6C0 *)((u8 *)obj + 0x1F8))->overlay));
-            sprite.r = obj->pad040[0xF2];
-            sprite.g = obj->pad040[0xF1];
-            sprite.b = obj->pad040[0xF0];
-            sprite.a = func_001A23B0((f32)(u32)obj->pad040[0xF3] *
-                                         *(f32 *)((u8 *)obj + 0x128));
-            sprite.q = 1.0f;
-            (sv0 = (Xyzf_001EE6C0 *)&sprite.v0)->x = 0x6C00;
-            sprite.v0.y = 0x7200;
-            sv0->z = 0xFFFFFF;
-            sprite.v0.fog = 0;
-            (sv1 = (Xyzf_001EE6C0 *)&sprite.v1)->x = 0x9400;
-            sprite.v1.y = 0x8E00;
-            sv1->z = 0xFFFFFF;
-            sprite.v1.fog = 0;
-            packet = RhBase_MaskFBuffer((void *)ExSortPrim_Pipe((s32)RhBase_MaskFBuffer(packet, 0xFF000000), (s32)&sprite, 0, 0), 0);
-        }
-        if (arg_sp0) {
-            packet = ((void *(*)(void *))arg_sp0)(packet);
-        }
-        ((Header_001EE6C0 *)&primitive.header)->type = 0x26;
-        ((Header_001EE6C0 *)&primitive.header)->count = 5;
-        ((Header_001EE6C0 *)&primitive.header)->tag = 0x42421;
-        ((Header_001EE6C0 *)&primitive.header)->pad04 = 0;
-        ExAssignAlpha(&primitive, ExGetAlphaVal(((TextureFlags_001EE6C0 *)((u8 *)obj + 0x1F8))->base));
-        primitive.r = obj->pad040[0xEE];
-        primitive.g = obj->pad040[0xED];
-        primitive.b = obj->pad040[0xEC];
-        primitive.a = obj->pad040[0xEF];
-        primitive.q = 1.0f;
-        (pv0 = (Xyzf_001EE6C0 *)&primitive.v0)->x = 0x6BF8;
-        primitive.v0.y = 0x71F8;
-        pv0->z = depth;
-        primitive.v0.fog = 0;
-        (pv1 = (Xyzf_001EE6C0 *)&primitive.v1)->x = 0x93F8;
-        primitive.v1.y = 0x8DF8;
-        pv1->z = depth;
-        primitive.v1.fog = 0;
-        primitive.s0 = 0.0f;
-        primitive.t0 = 0.0f;
-        primitive.s1 = 0.625f;
-        primitive.t1 = 0.875f;
-        pflags = (PrimitiveFlags_001EE6C0 *)&primitive.extra[2];
-        RhBase_GetTextureInfoForRender(&primitive.extra[1], pflags);
-        pflags->flag = pflags->type = 0;
-        packet = (void *)RhText_SetTextureFlush((s32)RhBase_DisableRenderFrame(packet));
-        if (enabled && RhView_PopStack()) {
-            RhView_GetCurView(&effect1);
-            RhView_Modify(&effect1);
-            packet = (void *)RhView_SendViewParameters((s32)packet);
-        }
-        RhBase_FreeRenderFrame();
-        if (headerIn != 0) {
-            *(Primitive_001EE6C0 *)headerIn = primitive;
-        } else {
-            packet = ExDitherMode_Pipe((void *)RhBase_SetZBufferMode(ExSortPrim_Pipe(RhBase_SetZBufferMode((s32)ExDitherMode_Pipe(packet, 0), 0), (s32)&primitive, 0, 0), 1), 1);
-        }
-        if (1 != motionBlurMode) {
-            modelDrawCache = 0;
-        }
-    }
-    return (s32)packet;
-}
-
-struct DotrExSortVec {
-    float x, y, z, w;
-};
-extern int D_0031BB00_1ef8a0;
-extern long func_00208680_b(int, int);
-extern int func_002084D0_b(int, long);
-extern int func_00207500_b(void);
-#pragma global_optimizer reset
-
-/* Draws model slot `index` sorted by depth (with its motion blur), between anchors. */
-int SzModel_ExSort_Pipe(int cursor, int index, int c, int d, int e, int f, int g)
-{
-    struct DotrExSortVec position;
-    int chain;
-    int depth;
-    int packet;
-    int out;
-    float dz;
-    float z;
-    int result;
-
-    modelDrawCache = 0;
-    out = ExDitherMatrixEz_Pipe(ExSetAnchor_Pipe(cursor), 2);
-    if (D_0031BB00_1ef8a0 == 0) {
-        out = SzModel_DrawMotionBlur_Pipe(RhBase_SetZBufferMode(out, 0), index);
-    }
-    out = RhBase_SetZBufferMode(SzModel_Draw_Pipe(RhBase_SetZBufferMode(out, 1), index, c, d, e, f, g), 0);
-    out = ExDitherMatrixEz_Pipe(out, 3);
-#ifdef DOTR_DREAMCAST
-    packet = ExClampMode_Pipe(out, ExGetRegVal(0, 4));
-#else
-    packet = func_002084D0_b(out, func_00208680_b(0, 4));
-#endif
-    if (SzModel_GetCenter(index, &position) != 0) {
-        depth = SzModel_GetMaxOT(index);
-        dz = 0.0f;
-        if (depth < 0) {
-            depth = 0;
-        }
-        if (D_0031BB00_1ef8a0 == 2) {
-            dz = SzModel_GetRadius(index) / 2.0f;
-        }
-        z = Ex3d_GetSampleW(&position, dz);
-#ifdef DOTR_DREAMCAST
-        chain = (s32)ExGetMyOT();
-#else
-        chain = func_00207500_b();
-#endif
-        depth = z < (float)depth ? depth : func_001A23B0(z);
-        result = ExSortAnchor_Pipe(packet, cursor, chain, depth);
-    } else {
-        return cursor;
-    }
-    return result;
-}
-
-/* Draws model slot `index` with its matrices left as they are (calculation turned off for this draw). */
-s32 SzModel_DrawWithOutCalc_Pipe(s32 packet, s32 index, s32 pos, s32 rot, s32 scale, s32 header, s32 flags) {
-    s32 saved;
-
-    saved = SzModel_GetCalcFlag(index);
-    SzModel_SetCalcFlag(index, 0);
-    packet = SzModel_Draw_Pipe(packet, index, pos, rot, scale, header, flags);
-    SzModel_SetCalcFlag(index, saved);
-    return packet;
-}
-
-#endif
 
 /* Finds node `node` of model slot `index`'s node tree; the tree's depth through `maxDepth`. */
 s32 lSzModel_GetGNode(s32 index, s32 node, s32 *maxDepth) {
@@ -5441,10 +3916,8 @@ s32 lSzModel_GetGNode(s32 index, s32 node, s32 *maxDepth) {
         *maxDepth = 1;
     }
     root = *(s32 *)((u8 *)obj + 0x134);
-#ifdef DOTR_DREAMCAST
     if (!root)
         return 0; /* Compact owners have no relocatable RH0 tree. */
-#endif
     return lSzModel_TraceGNode(node, root, root, &count, 0, maxDepth, 0);
 }
 
@@ -5497,64 +3970,6 @@ s32 lSzModel_TraceGNode(s32 target, s32 base, s32 node, s32 *index,
     return 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MODEL_REFERENCE)
-/* Renders model `index` into a texture (SzModel_ShotTextureWithFunc_Pipe). */
-void SzModel_ShotTextureWithFunc(s32 index, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5) {
-    RhBase_SetVifPacketArea(SzModel_ShotTextureWithFunc_Pipe(RhBase_GetVifPacketArea(), index, arg1, arg2, arg3, arg4, arg5));
-}
-
-typedef struct Bits_001EFDC0 {
-    u64 low : 5;
-    u64 flag : 1;
-    u64 kind : 3;
-    u64 rest : 55;
-} Bits_001EFDC0;
-
-typedef struct Word_001EFDC0 {
-    u64 value;
-} Word_001EFDC0;
-
-typedef struct Info_001EFDC0 {
-    u64 head;
-    u8 data[0x40];
-    Word_001EFDC0 word;
-    Bits_001EFDC0 bits;
-} Info_001EFDC0;
-
-/* Renders model slot `index` into a texture of `size`, with draw callback `func` if given; the texture's words
-   through outWord / outBits. */
-s32 SzModel_ShotTextureWithFunc_Pipe(s32 packet, s32 index, s32 size, s32 outWord, s32 outBits, s32 func, s32 funcArg) {
-    extern s32 SzModel_DrawWithFunc_Pipe();
-    extern s32 ExClampMode_Pipe();
-    Info_001EFDC0 info;
-    s32 saved;
-    s32 ret;
-
-    saved = SzModel_GetCalcFlag(index);
-    modelDrawCache = 0;
-    packet = ExDitherMatrixEz_Pipe(packet, 2);
-    packet = RhBase_SetZBufferMode(packet, 1);
-    SzModel_SetCalcFlag(index, 0);
-    if (func != 0 || funcArg != 0) {
-        packet = SzModel_DrawWithFunc_Pipe(packet, index, 0, 0, 0, (s32)info.data, 0, (void (*)(void))func, funcArg);
-    } else {
-        packet = SzModel_Draw_Pipe(packet, index, 0, 0, 0, (s32)info.data, 0);
-    }
-    SzModel_SetCalcFlag(index, saved);
-    ret = ExClampMode_Pipe(ExDitherMatrixEz_Pipe(RhBase_SetZBufferMode(packet, 0), 3), ExGetRegVal(0, 4));
-    info.bits.flag = info.bits.kind = size;
-#ifdef DOTR_DREAMCAST
-    _Static_assert(sizeof(info.word)==8 && sizeof(info.bits)==8, "snapshot packet fields");
-    __builtin_memcpy((void *)outWord, &info.word, sizeof(info.word));
-    __builtin_memcpy((void *)outBits, &info.bits, sizeof(info.bits));
-#else
-    *(Word_001EFDC0 *)outWord = info.word;
-    *(Bits_001EFDC0 *)outBits = info.bits;
-#endif
-    return ret;
-}
-
-#endif
 
 typedef struct Flags_001EFF70 {
     s64 loaded : 1;
@@ -5565,10 +3980,8 @@ typedef struct Flags_001EFF70 {
 
 /* Starts loading model file `path` into model slot `index`. */
 s32 lSzModel_LoadModel(s32 index, void *path) {
-#ifdef DOTR_DREAMCAST
     if (battle_owns(index) || map_owns(index)) return 0;
-#endif
-    MODEL_EE_DECL(extern void lSzModel_FreeModel(s32);)
+
     extern void lSzModel_LoadModelCB();
     extern s32 SzFile_ReadRequest();
     Obj_0031ABB0 *obj;
@@ -5588,9 +4001,7 @@ s32 lSzModel_LoadModel(s32 index, void *path) {
     if (MODEL_READ(index, path, 0, -1, lSzModel_LoadModelCB, index) != 0) {
         ((Flags_001EFF70 *)&obj->lv[0x2C])->pending = 1;
     }
-#ifdef DOTR_DREAMCAST
     else return 0; /* The queue retained neither the path nor a callback. */
-#endif
     return 1;
 }
 
@@ -5603,11 +4014,9 @@ typedef struct {
 
 /* Starts loading part of packed model file `path` into model slot `index`. */
 s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 offset, s32 readSize) {
-#ifdef DOTR_DREAMCAST
     if (battle_owns(index) || map_owns(index)) return 0;
-#endif
-    MODEL_EE_DECL(extern void lSzModel_FreeModel(s32);)
-    MODEL_EE_DECL(extern s32 lSzModel_LoadModelPackCB();)
+
+
     extern s32 SzFile_ReadRequestParam();
     Obj_001F0060 *obj;
 
@@ -5626,9 +4035,7 @@ s32 lSzModel_LoadModelPack(s32 index, void *path, s32 address, s32 size, s32 off
     if (MODEL_RANGE(index,path,address,size,offset,readSize,lSzModel_LoadModelPackCB,index) != 0) {
         obj->bit3 = 1;
     }
-#ifdef DOTR_DREAMCAST
     else return 0;
-#endif
     return 1;
 }
 
@@ -5655,7 +4062,7 @@ typedef struct Request_001F01A0 {
 
 /* A model file has loaded (`ok`): binds it, then loads its textures, effect textures and motions. */
 void lSzModel_LoadModelCB(void *request, s32 ok) {
-    MODEL_EE_DECL(extern void func_0019B648();)
+
     extern void lSzModel_LoadCB(s32);
     extern s32 modelFolderNames[];
     extern u8 D_002CFA17[];
@@ -5664,18 +4071,11 @@ void lSzModel_LoadModelCB(void *request, s32 ok) {
     Fields_001F01A0 *obj;
 
     index = ((Request_001F01A0 *)request)->index;
-#ifdef DOTR_DREAMCAST
     obj = (unsigned)index < 84 ? (Fields_001F01A0 *)modelSlots[index] : NULL;
     if (ok && (!obj || !model_body_span(((u32 **)request)[5], dotr_model_read_span(request), 0))) {
         dotr_model_discard_payload(request);
         ok = 0;
     }
-#else
-    if (index < 0 || index >= 0x54) {
-        return;
-    }
-    obj = (Fields_001F01A0 *)modelSlots[index];
-#endif
     if (obj != NULL) {
         if (ok == 0) {
             obj->busy = 0;
@@ -5687,51 +4087,12 @@ void lSzModel_LoadModelCB(void *request, s32 ok) {
         obj->header[1] = 0;
         RhModel_BindAddress(obj->header);
         SzModel_LoadTextureFile(index);
-#ifdef DOTR_DREAMCAST
         if (obj->kind >= 4 && obj->kind <= 6) {
             queue_model_motions(index, obj->kind, obj->value, 8);
             SzModel_LoadEffectTextureFile(index);
         } else if (obj->kind == 0 || obj->kind == 3 || obj->kind == 7) {
             queue_model_motions(index, obj->kind, obj->value, 1);
         }
-#else
-        switch (obj->kind) {
-        case 4:
-        case 5:
-        case 6: {
-            u8 format[128];
-            u8 path[128];
-            s32 value;
-            s32 base;
-            s32 i;
-
-            value = obj->value;
-            base = modelFolderNames[obj->kind];
-            func_0019B648(format, D_002CFB94, SzFile_GetEnv((s32)D_002CFA17), base, base);
-            for (i = 0; i < 8; i++) {
-                func_0019B648(path, format, value, value, i + 0x61);
-                lSzModel_LoadMotion(index, i, (s32)path);
-            }
-            SzModel_LoadEffectTextureFile(index);
-            break;
-        }
-        case 0:
-        case 3:
-        case 7: {
-            u8 format[128];
-            u8 path[128];
-            s32 value;
-            s32 base;
-
-            value = obj->value;
-            base = modelFolderNames[obj->kind];
-            func_0019B648(format, D_002CFB94, SzFile_GetEnv((s32)D_002CFA17), base, base);
-            func_0019B648(path, format, value, value, 0x61);
-            lSzModel_LoadMotion(index, 0, (s32)path);
-            break;
-        }
-        }
-#endif
         SzFile_EntryGroup(index, (s32)lSzModel_LoadCB);
     }
 }
@@ -5755,12 +4116,8 @@ typedef struct Request_001F0390 {
 } Request_001F0390;
 
 /* A packed model has loaded (`ok`): binds it, or falls back to the single model file. */
-#ifdef DOTR_DREAMCAST
 void lSzModel_LoadModelPackCB(void *request, s32 ok) {
-#else
-void lSzModel_LoadModelPackCB(s32 request, s32 ok) {
-#endif
-    MODEL_EE_DECL(extern void func_0019B648();)
+
     extern void lSzModel_LoadModelCB();
     extern s32 SzFile_ReadRequest();
     extern s32 modelFolderNames[];
@@ -5773,33 +4130,15 @@ void lSzModel_LoadModelPackCB(s32 request, s32 ok) {
     s32 base;
 
     index = ((Request_001F0390 *)request)->index;
-#ifdef DOTR_DREAMCAST
     obj = (unsigned)index < 84 ? (Fields_001F0390 *)modelSlots[index] : NULL;
     ok = dotr_model_accept_pack((void *)request, ok, obj != NULL);
     if (!obj) return;
-#else
-    if (index < 0 || index >= 0x54) {
-        return;
-    }
-    obj = (Fields_001F0390 *)modelSlots[index];
-#endif
     if (obj != NULL) {
-#ifndef DOTR_DREAMCAST
-        if (ok != 0 && *((Request_001F0390 *)request)->header != 0x304852) {
-            ok = 0;
-        }
-#endif
         if (ok == 0) {
-#ifdef DOTR_DREAMCAST
             if (!model_file_name((char *)path, sizeof(path), obj->kind, obj->value, 0)) {
                 obj->busy = 0;
                 return;
             }
-#else
-            base = modelFolderNames[obj->kind];
-            func_0019B648(format, D_002CFA1D, SzFile_GetEnv((s32)D_002CFA17), base, base);
-            func_0019B648(path, format, obj->value, obj->value);
-#endif
             obj->loaded = 1;
             request = MODEL_READ(index, path, 0, -1, lSzModel_LoadModelCB, index);
             obj->busy = (request != 0) ? 1 : 0;
@@ -5857,11 +4196,7 @@ s32 lSzModel_BindModelByAddr(s32 index, void *address) {
         *(u8 **)((u8 *)obj + 0x164) = NULL;
     }
     if (*(s32 *)(*(u8 **)&obj->pad040[0xF8] + 4) & 0x200) {
-#ifdef DOTR_DREAMCAST
         rh2_bind_validated((u32 *)motionData);
-#else
-        RhText_BindAddress((s32) motionData);
-#endif
         *(u8 **)((u8 *)obj + 0x140) = motionData;
         motionData += *(s32 *)(motionData + 8);
     } else {
@@ -5877,11 +4212,7 @@ s32 lSzModel_BindModelByAddr(s32 index, void *address) {
     cur = obj;
     do {
         if (*(s32 *)(*(u8 **)&obj->pad040[0xF8] + 4) & (1 << (i + 0xB))) {
-#ifdef DOTR_DREAMCAST
             rh2_bind_validated((u32 *)motionData);
-#else
-            RhText_BindAddress((s32) motionData);
-#endif
             *(u8 **)((u8 *)cur + 0x144) = motionData;
             motionData += *(s32 *)(motionData + 8);
         } else {
@@ -5911,7 +4242,7 @@ s32 lSzModel_BindModelByAddr(s32 index, void *address) {
 
 /* Starts loading motion file `path` into motion slot `motion` (0..7) of model slot `index`. */
 s32 lSzModel_LoadMotion(s32 index, s32 motion, s32 path) {
-    MODEL_EE_DECL(extern void SzFile_ReadRequest();)
+
 
     if (index < 0 || index >= 0x54) {
         return 0;
@@ -5945,14 +4276,12 @@ void lSzModel_LoadMotionCB(void *request, s32 ok) {
     v = a->f1C;
     idx = v >> 8;
     sub = v & 0xFF;
-#ifdef DOTR_DREAMCAST
     if (!ok) return; /* Failed transfer: the queue still owns the payload. */
     if ((unsigned)idx >= 84 || sub >= 8 || !modelSlots[idx] ||
         !model_motion_span((const u32 *)a->f14, dotr_model_read_span(request))) {
         dotr_model_discard_payload(request);
         return;
     }
-#endif
     if (idx < 0 || idx >= 0x54) {
         return;
     }
@@ -5997,10 +4326,8 @@ s32 lSzModel_FreeModel(s32 index) {
     u8 *data;
     Obj_0031ABB0 *obj;
 
-#ifdef DOTR_DREAMCAST
     if (viewer_owns(index) || battle_owns(index) || map_owns(index))
         return 0;
-#endif
     if (index < 0 || index >= 0x54) {
         return 0;
     }
@@ -6008,25 +4335,18 @@ s32 lSzModel_FreeModel(s32 index) {
     if (obj == NULL) {
         return 0;
     }
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
-    if (dotr_practice_actor_game_owns(index))
+#if defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (dotr_practice_actor_game_owns(index) || dotr_practice_actor_omitted(index))
         return dotr_practice_actor_game_release(index) == 0;
 #endif
     data = (u8 *)read_001F08D0(obj, 0x138);
-#ifdef DOTR_DREAMCAST
     /* A queued first read has a live callback but no bound data yet. */
     if (busy_001F08D0(obj)) return 0;
     retire_opening_stone(index);
     retire_board_slot(index);
-#endif
     if (data == NULL) {
         return 1;
     }
-#ifndef DOTR_DREAMCAST
-    if (busy_001F08D0(obj)) {
-        return 0;
-    }
-#endif
 
     if (*(s32 *)(data + 4) != 0) {
         s32 i;
@@ -6138,34 +4458,16 @@ s32 lSzModel_FreeModel(s32 index) {
     if (owns_001F08D0(obj)) {
         SzMem_Free((s32)(u8 *)read_001F08D0(obj, 0x138));
     }
-#ifdef DOTR_DREAMCAST
     clear_001F08D0(obj, 0x138);
     merge_detach(index);
     SzModel_CancelMotionBlur(index);
-#else
-    {
-        s32 n;
-        Entry_001EDF20 *entry;
-
-        n = 1;
-        entry = D_0031AD70;
-        clear_001F08D0(obj, 0x138);
-        do {
-            if (entry->id >= 0 && (index < 0 || entry->id == index)) {
-                entry->id = -1;
-            }
-            n++;
-            entry++;
-        } while (n < 0x20);
-    }
-#endif
     return 1;
 }
 #pragma global_optimizer reset
 
 /* Frees motion slot `motion` (0..7) of model slot `index`. */
 s32 lSzModel_FreeMotion(s32 index, s32 motion) {
-    MODEL_EE_DECL(void SzMem_Free(void *);)
+
     Obj_0031ABB0 *obj;
     ObjSlot_0031ABB0 *slot;
 
@@ -6416,7 +4718,7 @@ s32 SzModel_IsModelLoading(s32 index) {
     Obj_0031ABB0 *obj;
     s32 ret;
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+#if defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
     if (dotr_practice_actor_game_owns(index))
         return dotr_practice_actor_game_loading(index);
 #endif
@@ -6524,11 +4826,7 @@ s32 SzModel_SetAnimParam(s32 index, s32 anim, s32 which) {
     if (obj == NULL) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     if (!dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    if (obj->slots[anim] == NULL) {
-#endif
         return 0;
     }
 
@@ -6573,11 +4871,7 @@ s32 SzModel_SetAnimIntrParam(s32 index, s32 anim, s32 frames) {
     previous = (Vec3_001F1560 *)&obj->slots[11];
     current_slot = &obj->lv[0];
     previous_slot = &obj->lv[1];
-#ifdef DOTR_DREAMCAST
     if (dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    if (obj->slots[anim] != NULL) {
-#endif
         last_frame = dotr_u32_float(obj->vals[anim]) - 1.0f;
         *previous = *current;
         *previous_slot = *current_slot;
@@ -6672,11 +4966,7 @@ s32 SzModel_SetAnimDirect(s32 index, s32 anim) {
     state = (f32 *)&obj->slots[8];
     next = &obj->lv[1];
     selected = &obj->lv[0];
-#ifdef DOTR_DREAMCAST
     if (dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    if (obj->slots[anim] != NULL) {
-#endif
         value = dotr_u32_float(obj->vals[anim]);
         start = value - 1.0f;
         *next = -1;
@@ -6777,14 +5067,7 @@ s32 SzModel_SetAnimSpeedParam(s32 index, s32 which, f32 value) {
         return 0;
     }
     slot = obj->lv[which];
-#ifdef DOTR_DREAMCAST
     if (!dotr_szmodel_clip_ready(obj, slot, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    if (slot < 0) {
-        return 0;
-    }
-    if (obj->slots[slot] == NULL) {
-#endif
         return 0;
     }
     view->m[which][0] = value;
@@ -6819,14 +5102,7 @@ f32 SzModel_GetAnimFrameParam(s32 index, s32 which) {
         return -1.0f;
     }
     slot = obj->lv[which];
-#ifdef DOTR_DREAMCAST
     if (!dotr_szmodel_clip_ready(obj, slot, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    if (slot < 0) {
-        return -1.0f;
-    }
-    if (obj->slots[slot] == NULL) {
-#endif
         return -1.0f;
     }
     return view->m[which][0];
@@ -6857,17 +5133,9 @@ s32 SzModel_SetAnimFrameParam(s32 index, s32 which, f32 value) {
     if (obj == NULL) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     if ((unsigned)which >= 4) return 0;
     slot = obj->lv[which];
     if (!dotr_szmodel_clip_ready(obj, slot, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    slot = obj->lv[which];
-    if (slot < 0) {
-        return 0;
-    }
-    if (obj->slots[slot] == NULL) {
-#endif
         return 0;
     }
     maximum = dotr_u32_float(obj->vals[slot]) - 1.0f;
@@ -6883,7 +5151,7 @@ s32 SzModel_SetAnimFrameParam(s32 index, s32 which, f32 value) {
 
 /* How many frames animation `anim` of model slot `index` has (-1: the current one). */
 s32 SzModel_GetAnimFrameMax(s32 index, s32 anim) {
-    MODEL_EE_DECL(extern s32 SzModel_GetAnimParam();)
+
     Obj_0031ABB0 *obj;
 
     if (index < 0 || index >= 0x54) {
@@ -6899,11 +5167,7 @@ s32 SzModel_GetAnimFrameMax(s32 index, s32 anim) {
     if (obj == NULL) {
         return -1;
     }
-#ifdef DOTR_DREAMCAST
     if (!dotr_szmodel_clip_ready(obj, anim, dotr_szmodel_motion_mask(index, obj))) {
-#else
-    if (obj->slots[anim] == NULL) {
-#endif
         return -1;
     }
     return obj->vals[anim] - 1;
@@ -7056,7 +5320,6 @@ s32 SzModel_GetCenterOfs(s32 index, f32 *out) {
     if ((s32)*(u8 *)((u8 *)obj + 0x1FE) <= 0) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
     if (index >= 20 && index <= DOTR_SUMMON_SLOT && dotr_practice_actor_game_owns(index)) {
         if (!out)
@@ -7075,7 +5338,6 @@ s32 SzModel_GetCenterOfs(s32 index, f32 *out) {
     }
     if (!*(const void *const *)((const u8 *)obj + 0x134))
         return 0;
-#endif
     sp3C = 0;
     if ((index < 0) || (index >= 0x54)) {
         traceGNode = 0;
@@ -7303,7 +5565,6 @@ s32 SzModel_SetFilter(s32 index, s32 filterMode, void *color) {
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 bool dotr_szmodel_capture_unit_filter(int slot, dotr_duel_unit_filter_t *out) {
     if (!out || slot < 0 || slot >= 0x54 || !modelSlots[slot])
         return false;
@@ -7326,7 +5587,6 @@ bool dotr_szmodel_capture_unit_filter(int slot, dotr_duel_unit_filter_t *out) {
     };
     return true;
 }
-#endif
 
 /* The model number loaded in slot `index`. */
 s16 SzModel_GetModelNo(s32 index) {
@@ -7563,11 +5823,7 @@ typedef struct {
 } Vec4_001F2EC0;
 
 /* Copy the selected model reference vector to the caller on success. */
-#ifdef DOTR_DREAMCAST
 s32 SzModel_GetRef(s32 index, s32 ref, void *out) {
-#else
-s32 SzModel_GetRef(s32 index, s32 ref, s32 out) {
-#endif
     Obj_0031ABB0 *obj;
 
     if (index < 0 || index >= 0x54) {
@@ -7605,14 +5861,11 @@ s32 SzModel_SetMaxOT(s32 index, s16 value) {
         return 0;
     }
     *(s16 *)((u8 *)obj + 0x20A) = value;
-#ifdef DOTR_DREAMCAST
     if (value)
         order_hints[index / 32] |= 1u << (index % 32);
-#endif
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 void dotr_szmodel_clear_order_hints(void) {
     for (unsigned word = 0; word < sizeof(order_hints) / sizeof(*order_hints); ++word) {
         u32 bits = order_hints[word];
@@ -7626,7 +5879,6 @@ void dotr_szmodel_clear_order_hints(void) {
         }
     }
 }
-#endif
 
 /* Model slot `index`'s deepest draw-order level. */
 s32 SzModel_GetMaxOT(s32 index) {
@@ -7901,11 +6153,7 @@ int SzModel_SetStoneRatio(int index, int value)
             words = (unsigned short *)((char *)node + info->unknown_08 + 96) + p->unknown_200;
             left = level - p->unknown_200 + 1;
             while (left-- != 0) {
-#ifdef DOTR_DREAMCAST
                 *words = SzColor_CLUT2SEP(*words, 6, 1.0f);
-#else
-                *words = func_00241A00_b(1.0f, *words, 6);
-#endif
                 words++;
             }
         }

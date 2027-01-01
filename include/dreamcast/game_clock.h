@@ -26,7 +26,7 @@ static inline int dotr_hand_ticks(dotr_hand_clock_t *clock, uint32_t now, int fi
     return fields >= 4 ? 2 : 1;
 }
 void dotr_mode_fade_sync(uint32_t refresh);
-void dotr_game_wait_before_present(unsigned periods);
+void dotr_game_wait_before_present(void);
 uint64_t dotr_game_elapsed_us(void);
 #define DOTR_NTSC_DEADLINE_US(units) ((((units)+1)*572+8)/9)
 enum {
@@ -34,10 +34,6 @@ enum {
     DOTR_GAME_SLOW_US = DOTR_NTSC_DEADLINE_US(540),
     DOTR_AI_BUDGET_US = DOTR_NTSC_DEADLINE_US(12000)
 };
-static inline int dotr_game_wait_expired(unsigned periods) {
-    uint64_t limit = periods == 1 ? DOTR_GAME_PERIOD_US : DOTR_NTSC_DEADLINE_US((uint64_t)520*periods);
-    return dotr_game_elapsed_us() >= limit;
-}
 static inline int dotr_game_frame_ticks(void) {
     return dotr_game_elapsed_us() >= DOTR_GAME_SLOW_US ? 2 : 1;
 }

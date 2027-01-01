@@ -146,7 +146,7 @@ int dotr_title_media_close(dotr_title_media_t *o) {
 #endif
     if(o->direct.request) {
         dotr_vram_read_cancel(&o->direct);
-        if(dotr_vram_read_poll(&o->direct,NULL)==-EAGAIN) return -EAGAIN;
+        if(dotr_vram_read_poll(&o->direct)==-EAGAIN) return -EAGAIN;
     }
     if(o->reader.destination) {
         if(o->reader.leased) {

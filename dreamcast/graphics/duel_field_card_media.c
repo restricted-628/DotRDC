@@ -137,10 +137,9 @@ int dotr_duel_field_base_step(dotr_vram_read_t *read, pvr_txr_surface_t *surface
     const dotr_model_extent_t *extent = &duel_field_ranges[duel_field_roles[role]];
     if(extent->logical_bytes != DOTR_FIELD_CARD_WORDS * sizeof(uint16_t))
         return -EBADMSG;
-    int status = dotr_ready_texture_step(read, "/cd/UI/DUELFLD.PVR", DUEL_FIELD_FILE_BYTES,
-                                         extent, surface, 0);
-    if(!status) dotr_duel_field_card_extend_vram(surface->vram);
-    return status;
+    /* The host extends the untinted edge. Dynamic layers still finish in RAM. */
+    return dotr_ready_texture_step(read, "/cd/UI/DUELFLD.PVR", DUEL_FIELD_FILE_BYTES,
+                                   extent, surface, 0);
 }
 
 static int load_direct(dotr_duel_field_card_media_t *owner, unsigned role) {

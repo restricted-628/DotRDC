@@ -2,11 +2,7 @@
 
 #include "common.h"
 #include "rule_calls.h"
-#ifdef DOTR_DREAMCAST
 #define func_00260740_b(a) TaView_ReqStdCompleteView(((u8)(a)))
-#else
-extern void func_00260740_b(unsigned char who);
-#endif
 
 typedef struct State_0025B900 {
     u16 alpha;
@@ -1380,8 +1376,8 @@ typedef struct {
 /* Effect script 031, step `ID`: its camera, fades and effect module; it moves units. */
 s32 Ta_Eff_031(void *eInfo, void *Temp, s32 ID) {
     extern s32 SzDuel_GetUnitCtlRateM();
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoalM();)
-    RULE_PS2_DECL(extern s32 Ta_Do_Effect(s32 *, void *);)
+
+
     s32 request[4];
     s32 *data = request;
     Command_0025E200 *command = eInfo;
@@ -1544,17 +1540,10 @@ struct jp_69942_25e710 {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_25e710 TaEffect_LoadModule
 #define func_00260AF0_b(a,b,c,d) TaView_ReqFocusCamera(((u8)(a)), (b), (c), (d))
 #define func_00260A70_25e710(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
 #define func_001DFD50_b SzDuel_MoveUnit
-#else
-extern int func_00255AC0_25e710(struct jp_69942_25e710 *q, int id);
-extern void func_00260AF0_b(unsigned char who, int packed, int add, int value);
-extern void func_00260A70_25e710(struct jp_69942_25e710 *Temp, unsigned char b);
-extern void func_001DFD50_b(int a, int b, int c, int d);
-#endif
 
 /* Effect script 032, step `ID`: its camera, fades and effect module; it moves units. */
 int Ta_Eff_032(void *eInfo_v, void *Temp_v, int ID)
@@ -1838,7 +1827,7 @@ typedef struct State_0025EF40 {
 /* Effect script 035, step `ID`: its camera, fades and effect module; it destroys units, changes life points, moves
    units, changes the field. */
 s32 Ta_Eff_035(s32 eInfo, void *Temp, s32 ID) {
-    RULE_PS2_DECL(extern void TaEffect_LoadModule(void *, s32);)
+
     extern void TaView_ReqStdCompleteView(s32);
     extern void TaView_RestoreOriginalView(void *, s32);
     s32 command[4];
@@ -2253,8 +2242,7 @@ s32 Ta_IsFinishFade(void) {
 
 /* Puts the normal animation speeds back after an effect. */
 void TaEff_RestoreStdRate(s32 nSide, s32 nID) {
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoalM();)
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoalC();)
+
 
     SzDuel_SetUnitCtlModeC(nSide, nID, 1);
     if (SzDuel_GetUnitStatus(nSide, nID, 4) != 0 || nID == 0) {
@@ -2799,7 +2787,7 @@ void TaView_ReqFocusCamera2(s32 nSpeed, s32 nLoc, s32 nFocus) {
     f32 sp40[4];
     f32 sp50[4];
     f32 sp60[4];
-    
+
 
     SzView_FreeRequest(0, 0);
     SzDuel_CalcUnitPos(nLoc & 0xFF, nLoc >> 8, 0, &sp40);
@@ -3231,7 +3219,7 @@ typedef struct State_00262190 {
 /* Applies attack effect `eID` (with `eParam`) of the attacker on the defender, into `pDat`. */
 s32 Do_AtkEfc(u32 eID, u32 eParam, void *pDat, s32 nSide_Do, s32 ID_Do,
                   s32 nSide_Done, s32 ID_Done, s32 fAtkSide) {
-    RULE_PS2_DECL(extern s32 SzDuel_SetField();)
+
 
     switch (eID >> 8) {
     case 4:
@@ -3449,8 +3437,8 @@ s32 Ta_Eff_100(void *eInfo, void *Temp, s32 ID) {
     extern s32 SzDuel_GetUnitCtlRateM();
     extern s32 SzDuel_GetUnitCtlGoalM();
     extern s32 SzDuel_GetUnitCardNo();
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlModeC();)
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitCtlGoalC();)
+
+
     s32 scratch[4];
     s32 *command = scratch;
     State_00262BE0 *state = Temp;
@@ -3624,15 +3612,9 @@ struct jp_69942 {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_b TaEffect_LoadModule
 #define func_00260AF0_b_2(a,b,c,d) TaView_ReqFocusCamera(((u8)(a)), (b), (c), (d))
 #define func_00260A70_b(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
-#else
-extern int func_00255AC0_b(struct jp_69942 *q, int id);
-extern void func_00260AF0_b_2(unsigned char who, int packed, int add, int value);
-extern void func_00260A70_b(struct jp_69942 *Temp, unsigned char b);
-#endif
 
 /* Effect script 064, step `ID`: its camera, fades and effect module; it changes attack or defence. */
 int Ta_Eff_064(void *eInfo_v, void *Temp_v, int ID)
@@ -3893,7 +3875,7 @@ struct ActEfcKind_00263930_s {
 s32 Ta_Manage_ActEfc(ActEfcInfo_00263930 *eInfo, s32 nSide, s32 nID, s32 eSide, s32 eID, s32 nX, s32 nZ,
                      ActEfcEffect_00263930 *Effect, ActEfcKind_00263930 *pInfo, u8 bHeap)
 {
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitDelayCount();)
+
     extern s32 SzDuel_GetUnitCardNo();
     s32 i;
     s32 temp;

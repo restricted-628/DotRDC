@@ -45,6 +45,9 @@ typedef struct {
     uint32_t medium, back_generation;
     unsigned requests_count, next_request, phase, pending_count;
     int failure;
+    /* A second simultaneous damage/defeat draw has its own field offset.
+     * This belongs to the pending capture only, never to a replay bank. */
+    dotr_duel_effect_cards_t second_clash;
 } dotr_practice_card_frame_t;
 
 /* Run once at the original DrawAllCard slot after applying the game view.

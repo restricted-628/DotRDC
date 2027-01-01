@@ -23,7 +23,7 @@ def renderer_flags(path, release):
         return flags
     if path.parts[:2] == ("dreamcast", "math") or path.as_posix() in (
             "src/render/dotr_model_placement.c", "src/render/dotr_model_alpha.c",
-            "src/sdk/dreamcast/vu0_vectors.c"):
+            "src/sdk/dreamcast/sh4_vectors.c"):
         return ["-DNDEBUG"]
     return []
 
@@ -373,6 +373,10 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 raise ValueError(f"first practice conflicts with selected disc file: {name}")
             disc[name] = sha256
         generated.extend(practice_headers)
+        from graphics.tools import field_edges
+        field_pack = field_edges.prepare(first_practice, dest)
+        disc[field_edges.NAME] = digest(field_pack)
+        generated.extend([Path("dreamcast/graphics/tools/field_edges.py"), field_pack])
         generated.extend(deck_inputs(root, dest, original_disc, digest, disc))
         generated.extend(hand_inputs(first_practice, dest, digest, disc))
         generated.extend(field_inputs(first_practice, dest, digest, disc))
@@ -577,7 +581,7 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         flags.extend(["-DDOTR_COMPACT_INDEX", "-I"+str(dest/"compact-index")])
     if data_catalog:
         flags.extend(["-DDOTR_DATA_AFS", "-I"+str(dest/"afs-recipes"),
-                      "-I"+str(sdk/"addons/libkosdec/libAFS/include")])
+                      "-I"+str(sdk/"addons/libKOSdec/libAFS/include")])
         if "DATA/MONSTER.AFS" in data_catalog:
             flags.append("-DDOTR_AFS_VIEWER_RECIPE")
         if first_practice is not None:

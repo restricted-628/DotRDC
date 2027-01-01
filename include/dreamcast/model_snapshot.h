@@ -1,7 +1,6 @@
 #ifndef DOTR_MODEL_SNAPSHOT_H
 #define DOTR_MODEL_SNAPSHOT_H
 
-#ifdef DOTR_DREAMCAST
 /* A camera belongs to the live overlay, not a later PVR submission. Record
  * while it is active, then restore it even on a clipped or refused draw. */
 static inline s32 dotr_unit_model_hooks(s32 unit, s32 size, void *tex0, void *tex1,
@@ -24,8 +23,4 @@ static inline s32 dotr_unit_model_post_shot(s32 unit, s32 size, void *tex0,
 }
 #define DOTR_MODEL_RESULT void *
 #define DOTR_MODEL_FINISH(cursor) return (cursor)
-#else
-#define DOTR_MODEL_RESULT void
-#define DOTR_MODEL_FINISH(cursor) (cursor)
-#endif
 #endif

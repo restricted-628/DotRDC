@@ -281,6 +281,8 @@ HUD_TEXTURES = {
 }
 # Match the archive to the SDK, not just to a list of known hashes.
 SH4DER_BY_SDK = {
+    "c1cfe58632b74534e5edd5796114dfe83567788e":
+        "1803d1c557df027e960a5c9dc07a4b267e6cd546b0b2164f29f2a73ac6e81680",
     "97a997f67e49d92a1d8e9a81ea5cdc2061a588bb":
         "701140e8ab3111e3aefabfb7293730822a05a580022f125643e5284f4e78e4a9",
     "f10518f5c36b2fd1a0bc12ec337c3b2d252c86e9":
@@ -380,11 +382,9 @@ def member_flags(member):
 
 
 def validate_projection_workspace(member, source):
-    # Keep the recovered token only for the synchronous temporary-output
-    # argument. Reject offsets, stores, escaped addresses and new consumers.
+    # Projectors own their output and may not use a global scratch buffer.
     source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
-    allowed = r"\bfunc_00205(?:630|8D0)\((?:(?!SCRATCHPAD_ADDR)[^,;\n])*,\s*(?:\(void \*\)SCRATCHPAD_ADDR|DOTR_EFFECT_PTR\(\(void \*\)SCRATCHPAD_ADDR\)),"
-    if re.search(r"\bSCRATCHPAD_ADDR\b", re.sub(allowed, "", source)):
+    if re.search(r"\bSCRATCHPAD_ADDR\b", source):
         raise ValueError(f"unclassified overlay scratch use: {member}")
 
 

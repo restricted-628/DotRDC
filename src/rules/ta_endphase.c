@@ -1,15 +1,37 @@
 /* Card rules: the end phase (Ta_Do_EndPhase). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #define func_001E1E10_b SzDuel_GetUnitOpenRate
 #define func_001E1030_b SzDuel_GetUnitCardNo
-#define func_00260AF0_b(a,b,c,d) TaView_ReqFocusCamera(((u8)(a)), (b), (c), (d))
-#else
-extern int func_001E1E10_b(int a, int b);
-extern int func_001E1030_b(int a, int b);
-extern void func_00260AF0_b(unsigned char who, int packed, int add, int value);
-#endif
+
+/* Keep the battle zoom on the same side of the field for both subjects.
+ * Other card effects can still request a head-on view of a model. */
+static void focus_clash(u8 frames, s32 owner, s32 focus, s32 tile_focus) {
+    const s32 side = owner >> 8, slot = owner & 0xff;
+    s32 orbit[4] = {0};
+    f32 look[4], position[4];
+
+    SzView_FreeRequest(0, 0);
+    const int model = SzEffect_IsModelStandby2(owner) &&
+        (slot == 0 || SzDuel_GetUnitStatus(side, slot, 4)) &&
+        SzDuel_GetUnitCtlRateM(side, slot) > 0;
+    if (model) {
+        TaView_SetModelFrontView(orbit, owner, focus);
+    } else {
+        const s32 loc = SzDuel_GetUnitLoc(side, slot);
+        SzDuel_CalcUnitPos(loc & 0xff, loc >> 8, 0, position);
+        Ta_GetStdFocusView(orbit, tile_focus);
+    }
+    orbit[1] = DUEL_PLAYER(SzDuel_GetTurnOwner())->cameraOrbit[1];
+    SzView_IV2V(orbit, look);
+    if (model) {
+        look[0] += SzEffect_GetRadius2(owner);
+        SzView_ReqCamera(0, 0, 7, frames, SzDuel_GetUnitModelID(side, slot), NULL);
+    } else {
+        SzView_ReqCamera(0, 0, 3, frames, 0, position);
+    }
+    SzView_ReqCamera(0, 0, 4, frames, 0, look);
+}
 
 /* Runs the end of a turn: curse and spell turns count down, into `res`. */
 s32 Ta_Do_EndPhase(s32 phase, s32 *res) {
@@ -17,12 +39,6 @@ s32 Ta_Do_EndPhase(s32 phase, s32 *res) {
     extern s32 SzDuel_GetUnitCurseRest();
     extern s32 SzDuel_GetUnitCurseFlag();
     extern s32 SzDuel_GetUnitCardNo();
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_SetUnitCurseRest();
-    extern s32 SzDuel_SetUnitSpellRest();
-    extern s32 SzDuel_GetTurnFirst();
-    extern s32 SzDuel_GetTurnCount();
-#endif
     s32 row;
     s32 a;
     s32 v;
@@ -190,11 +206,7 @@ s32 Ta_Do_EndPhase(s32 phase, s32 *res) {
 
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
-#ifdef DOTR_DREAMCAST
 #define func_001DEE50_b SzDuel_GetGraveCount
-#else
-extern int func_001DEE50_b(int index);
-#endif
 
 /* Ends the duel for side `nSide` by condition `bCond`: experience and results. */
 int Ta_Do_DuelEnd(int nSide, unsigned char bCond)
@@ -472,9 +484,6 @@ typedef struct Command_002738B0 {
 /* Effect script 113, step `ID`: its camera, fades and effect module; it destroys units, binds units with a spell,
    turns cards face up. */
 s32 Ta_Eff_113(void *eInfo, void *Temp, s32 ID) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_SetUnitSpellRest();
-#endif
     Command_002738B0 command;
     Command_002738B0 *cmd = &command;
     Masks_002738B0 *masks = eInfo;
@@ -650,15 +659,9 @@ struct jp_69942_273e60 {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_273e60 TaEffect_LoadModule
 #define func_00260A70_273e60(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
 #define func_001E1CB0_b SzDuel_GetUnitCtlRateC
-#else
-extern int func_00255AC0_273e60(struct jp_69942_273e60 *q, int id);
-extern void func_00260A70_273e60(struct jp_69942_273e60 *Temp, unsigned char b);
-extern int func_001E1CB0_b(int a, int b);
-#endif
 
 /* Effect script BTL_000, step `ID`: its camera, fades and effect module; it changes attack or defence, changes
    life points. (original: Ta_Eff_BTL_000) */
@@ -690,7 +693,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
         }
         func_00255AC0_273e60(Temp, 604);
         func_00255AC0_273e60(Temp, 605);
-        func_00260AF0_b(0, eInfo->dwFrom, 300, 280);
+        focus_clash(0, eInfo->dwFrom, 300, 280);
         Temp->wCount_1 = 128;
         return 1;
     }
@@ -699,7 +702,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
         if (Temp->wCamTime++ == 0) {
             SzSound_PlaySE(0, 39);
             SzGame_SetAutoBlur(6);
-            func_00260AF0_b(12, eInfo->dwFrom, 100, 180);
+            focus_clash(12, eInfo->dwFrom, 100, 180);
             return 1;
         }
         if (Temp->wCamTime >= 12) {
@@ -710,7 +713,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
                 if (func_001E1CB0_b(eInfo->dwFrom >> 8, eInfo->dwFrom & 0xFF) == 128) {
                     if (SzEffect_IsModelStandby2(eInfo->dwFrom) != 0) {
                         SzGame_SetAutoBlur(0);
-                        func_00260AF0_b(0, eInfo->dwTo << 8, 300, 280);
+                        focus_clash(0, eInfo->dwTo << 8, 300, 280);
                         Temp->wCamTime = 0;
                         Temp->bCamLvl++;
                     }
@@ -722,7 +725,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
         if (Temp->wCamTime++ == 0) {
             SzSound_PlaySE(0, 39);
             SzGame_SetAutoBlur(6);
-            func_00260AF0_b(12, eInfo->dwTo << 8, 100, 180);
+            focus_clash(12, eInfo->dwTo << 8, 100, 180);
             return 1;
         }
         if (Temp->wCamTime >= 12) {
@@ -918,17 +921,10 @@ struct jp_69942 {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_b TaEffect_LoadModule
 #define func_00260A70_b(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
 #define func_002503B0_b Ta_SetUnitCurseRest
 #define func_001DE2A0_b(side) ((void)(side), SzDuel_GetOption3DBattle())
-#else
-extern int func_00255AC0_b(struct jp_69942 *q, int id);
-extern void func_00260A70_b(struct jp_69942 *Temp, unsigned char b);
-extern void func_002503B0_b(int a, int b, unsigned char n);
-extern int func_001DE2A0_b(int side);
-#endif
 
 /* Effect script BTL_001, step `ID`: its camera, fades and effect module; it destroys units, changes attack or
    defence, changes life points. */
@@ -957,7 +953,7 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
         }
         func_00255AC0_b(Temp, 604);
         func_00255AC0_b(Temp, 605);
-        func_00260AF0_b(0, (unsigned short)eInfo->dwFrom, 300, 280);
+        focus_clash(0, (unsigned short)eInfo->dwFrom, 300, 280);
         return 1;
     }
     switch (Temp->bCamLvl) {
@@ -965,7 +961,7 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
         if (Temp->wCamTime++ == 0) {
             SzSound_PlaySE(0, 39);
             SzGame_SetAutoBlur(6);
-            func_00260AF0_b(12, (unsigned short)eInfo->dwFrom, 100, 180);
+            focus_clash(12, (unsigned short)eInfo->dwFrom, 100, 180);
             return 1;
         }
         if (Temp->wCamTime >= 12) {
@@ -976,7 +972,7 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
                 if (func_001E1CB0_b((eInfo->dwFrom & 0xFFFF) >> 8, eInfo->dwFrom & 0xFF) == 128) {
                     if (SzEffect_IsModelStandby2((unsigned short)eInfo->dwFrom) != 0) {
                         SzGame_SetAutoBlur(0);
-                        func_00260AF0_b(0, (unsigned short)eInfo->dwTo, 300, 280);
+                        focus_clash(0, (unsigned short)eInfo->dwTo, 300, 280);
                         Temp->wCamTime = 0;
                         Temp->bCamLvl++;
                     }
@@ -988,7 +984,7 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
         if (Temp->wCamTime++ == 0) {
             SzSound_PlaySE(0, 39);
             SzGame_SetAutoBlur(6);
-            func_00260AF0_b(12, (unsigned short)eInfo->dwTo, 100, 180);
+            focus_clash(12, (unsigned short)eInfo->dwTo, 100, 180);
             return 1;
         }
         if (Temp->wCamTime >= 12) {
@@ -1187,7 +1183,7 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
         if ((eInfo->dwPar >> 25) != 0) {
             if (((eInfo->dwPar >> 26) & 1) == 1 && ((eInfo->dwPar >> 19) & 1) == 0) {
                 func_002503B0_b((eInfo->dwFrom & 0xFFFF) >> 8, eInfo->dwFrom & 0xFF, 1);
-                func_00260AF0_b(0, (unsigned short)eInfo->dwFrom, 180, 180);
+                focus_clash(0, (unsigned short)eInfo->dwFrom, 180, 180);
                 SzDuel_OpenMsgPopup(0, -120, 80, 264);
                 pCall->eNO = 500;
                 pCall->dwFrom = 0;
@@ -1201,7 +1197,7 @@ int Ta_Eff_BTL_001(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwFrom = 0;
                 pCall->dwTo = (unsigned short)eInfo->dwTo;
                 pCall->dwPar = 0;
-                func_00260AF0_b(0, (unsigned short)eInfo->dwTo, 180, 180);
+                focus_clash(0, (unsigned short)eInfo->dwTo, 180, 180);
                 Temp->eID[0] = Ta_Do_Effect(pCall, Temp);
             }
             Temp->wLvl = 5;

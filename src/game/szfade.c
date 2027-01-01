@@ -1,13 +1,11 @@
 /* Screen fades (SzFade_*). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/native_scene.h"
 #include "dreamcast/game_clock.h"
 #include <stdbool.h>
 static u32 mode_fade_start[2];
 static bool mode_fade_started[2];
-#endif
 
 /* Clears the two fades. */
 void SzFade_Init(void) {
@@ -50,9 +48,7 @@ s32 SzFade_Entry(s32 fade, s32 toColor, u8 step, u8 start, u8 length, void *colo
     entry->hi = length;
     entry->flag = 0;
     entry->pad7b = 0;
-#ifdef DOTR_DREAMCAST
     mode_fade_started[fade] = false;
-#endif
     ((Flags_001FCC70 *)entry->pad8)->flag = 0;
     if (color != 0) {
         *(Color_001FCC70 *)entry->pad0 = *(Color_001FCC70 *)color;
@@ -90,7 +86,6 @@ typedef struct {
     s8 unused : 7;
 } Flags_001FCDE0;
 
-#ifdef DOTR_DREAMCAST
 /* Mode changes use slot 0 going out and slot 1 coming in. In particular
  * ModeAct waits on slot 1 before running the next scene. Do not count
  * refreshes spent paused on the loading screen against the reveal. */
@@ -129,36 +124,22 @@ int dotr_fade_covers_screen(void) {
     }
     return 0;
 }
-#endif
 
 /* Draws fade `fade` at its current level and advances it. */
 s32 SzFade_Disp(s32 fade) {
     u8 color[4];
     Entry_0031C050 *entry;
     s32 next;
-#ifndef DOTR_DREAMCAST
-    u8 amount;
-#endif
 
     /* SzFade_DispAll visits exactly the two fade slots. */
     entry = &fadeSlots[fade];
     if (entry->flag != 0) {
         return 0;
     }
-#ifndef DOTR_DREAMCAST
-    amount = entry->lo;
-    if (!(*(u8 *)((u8 *)entry + 7) & 0x3F)) {
-        amount = entry->hi - amount;
-    }
-#endif
     color[2] = entry->pad0[2];
     color[1] = entry->pad0[1];
     color[0] = entry->pad0[0];
-#ifdef DOTR_DREAMCAST
     color[3] = fade_opacity(entry);
-#else
-    color[3] = (entry->pad0[3] * (amount & 0xFF)) / entry->hi;
-#endif
     SzFade_Draw(0, (s32)color, 0xFFFFFF);
     if (entry->lo >= entry->hi) {
         if (entry->pad7b != 0) {
@@ -177,7 +158,6 @@ s32 SzFade_Disp(s32 fade) {
 
 /* Draws a full-screen rectangle in colour `color` with alpha mode `alpha` at depth `z`. */
 void SzFade_Draw(s32 alpha, s32 color, s32 z) {
-#ifdef DOTR_DREAMCAST
     const u8 *source=(const u8 *)color;
     /* SzFade_Disp supplies its local RGBA and the fixed full-screen mode. */
     (void)alpha;
@@ -185,72 +165,8 @@ void SzFade_Draw(s32 alpha, s32 color, s32 z) {
     dotr_fade_color_t fade={.red=source[2],.green=source[1],.blue=source[0],.opacity=source[3]};
     if(dotr_native_fade(&fade)<0)
         dotr_native_unsupported("fade material or layer order");
-#else
-    RhBase_SetVifPacketArea(SzFade_Draw_Pipe(RhBase_GetVifPacketArea(), alpha, color, z));
-#endif
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_FADE_REFERENCE)
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 reserved : 8;
-} Vertex_001FCF90;
-
-typedef struct {
-    u16 count;
-    u16 flags;
-    u32 reserved;
-    u64 registers;
-} Header_001FCF90;
-
-typedef struct {
-    u64 tag[2];
-    u8 color[4];
-    f32 q;
-    Vertex_001FCF90 vertices[2];
-#ifdef DOTR_DREAMCAST
-    /* ExAssignAlpha writes data[count] at +0x28 after the two vertices. */
-    u64 alpha_register;
-#endif
-} Packet_001FCF90;
-#ifdef DOTR_DREAMCAST
-_Static_assert(sizeof(Packet_001FCF90)==0x30 &&
-               __builtin_offsetof(Packet_001FCF90, alpha_register)==0x28,
-               "fade source packet including alpha register");
-#endif
-
-/* Fills a GIF tag. */
-static inline void init_001FCF90(void *tag) {
-    ((Header_001FCF90 *)tag)->flags = 6;
-    ((Header_001FCF90 *)tag)->count = 3;
-    ((Header_001FCF90 *)tag)->registers = 0x441;
-    ((Header_001FCF90 *)tag)->reserved = 0;
-}
-
-/* Draws a full-screen rectangle in colour `color` with alpha mode `alpha` at depth `z`. */
-s32 SzFade_Draw_Pipe(s32 cursor, s32 alpha, s32 color, s32 z) {
-    Packet_001FCF90 packet;
-
-    init_001FCF90((Header_001FCF90 *)packet.tag);
-    ExAssignAlpha(&packet, ExGetAlphaVal(alpha));
-    packet.color[0] = ((u8 *)color)[2];
-    packet.color[1] = ((u8 *)color)[1];
-    packet.color[2] = ((u8 *)color)[0];
-    packet.color[3] = ((u8 *)color)[3];
-    packet.q = 1.0f;
-    packet.vertices[0].x = 0x6C00;
-    packet.vertices[0].y = 0x7200;
-    packet.vertices[0].z = (u32)z;
-    packet.vertices[0].reserved = 0;
-    packet.vertices[1].x = 0x9400;
-    packet.vertices[1].y = 0x8E00;
-    packet.vertices[1].z = (u32)z;
-    packet.vertices[1].reserved = 0;
-    return ExSortPrim_Pipe(cursor, (s32)&packet, 0, 0);
-}
-#endif
 
 /* Makes fade `fade` stop by itself when it is done. */
 s32 SzFade_SetKillFlag(s32 fade) {
@@ -283,9 +199,7 @@ s32 SzFade_SetPauseFlag(s32 fade, s64 on) {
     if (temp_a2->flag != 0) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     if(on) mode_fade_started[fade] = false;
-#endif
     ((Flags_001FD130 *) temp_a2->pad8)->enabled = (s8) on;
     return 1;
 }

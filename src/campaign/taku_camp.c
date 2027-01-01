@@ -3,14 +3,13 @@
 #include "common.h"
 #include "campaign.h"
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_draw.h"
 #include "dreamcast/campaign_clock.h"
 #ifdef DOTR_DC_BGM_CHECKPOINT
 #include "dreamcast/bgm.h"
 #endif
 #include "dreamcast/campaign_dialogue.h"
-#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_TEST_MAP_REFERENCE)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
 #define NATIVE_MAP_SCRIPT
 #include "dreamcast/campaign_map_script.h"
 #include "dreamcast/campaign_speaker.h"
@@ -22,7 +21,6 @@
 #include "dreamcast/campaign_starter.h"
 #include "dreamcast/campaign_continue_prompt.h"
 #include <errno.h>
-#define CAMP_EE(...)
 #define CAMP_WORD(p) ((s32)(p))
 #define CAMP_STORAGE(name) __asm__("_" #name)
 #define CAMP_PLACE_SLOTS(type,place) (((type *)(void *)campaignPlaces)[place].slots)
@@ -35,8 +33,6 @@
 #define func_00228940_b Taku_Ship_init
 #define func_00228660_b Taku_RouteMarks_init
 #define func_00228F50_b Taku_Focus_move1
-#define func_001D9EF0 SzDuel_GetUserGsAddress
-#define func_00209E50 RhBase_GetUserGsAddress
 #define func_001AEFC0 SzDuel_StartWindowSession_Pipe
 #define func_001AF140 SzDuel_GetWindowTexture
 #define func_00202BF0 SzText_LoadRequest
@@ -67,13 +63,6 @@
 #define func_001FE7D0_b(p,i,x,y,c,f) SzMsg_DrawX_Pipe(p,i,x,y,(s32)(c),(s32)(f))
 #define SzMsg_DrawRect_Pipe_b SzMsg_DrawRect_Pipe
 #define SzMsg_DrawRatioX_Pipe_b(p,i,x,y,s,t,c,f) SzMsg_DrawRatioX_Pipe(p,i,x,y,s,t,(s32)(c),(void (*)(void))(f))
-#else
-#define CAMP_EE(...) __VA_ARGS__
-#define CAMP_WORD(p) (p)
-#define CAMP_STORAGE(name)
-#define CAMP_PLACE_SLOTS(type,place) (campaignPlaces_2[place].slots)
-#define CAMP_FLOW Taku_Flow2_set
-#endif
 
 struct DotrCampSystemSpot {
     float x;
@@ -107,12 +96,8 @@ struct DotrCampSystemList {
 };
 extern struct DotrCampSystemList campaignRoutes[2][16]; /* original: root_no */
 extern int campaignAct2Lock; /* original: ACT2_Rock */
-CAMP_EE(extern int func_00229140_b(int a, int b, int limit);)
-CAMP_EE(extern int func_002294B0_b(int side, int pick);)
-CAMP_EE(extern void func_00217980_b(int n, int b);)
-CAMP_EE(extern void func_00228940_b(int a, int b);)
-CAMP_EE(extern void func_00228660_b(int side, int row, int value, short *list, int count);)
-CAMP_EE(extern int func_00228F50_b(int side, int row);)
+
+
 #define COPY(K) n = spot[K].n; for (i = 0; i < n; i++) { buf[i] = spot[K].list[sd][i]; }
 #define FLOATS campaignWork.cameraTarget[0] = campaignWork.shipPos[0]; campaignWork.cameraTarget[2] = campaignWork.shipPos[2];
 #define NAG(C, K, F) case C: COPY(K) CAMP_FLOW(side, K, buf, n, F); break;
@@ -124,7 +109,7 @@ CAMP_EE(extern int func_00228F50_b(int side, int row);)
    events. */
 void Taku_Camp_System(void)
 {
-    CAMP_EE(extern void Taku_Flow2_set(int side, int row, short *list, int count, int flag);)
+
     struct DotrCampSystemBoard *b = &D_00299E10_b;
     int side = b->b0;
     short sd;
@@ -548,14 +533,12 @@ struct DotrGlideSpot_228150 {
 };
 extern struct DotrGlideBoard D_00299E10_228150 CAMP_STORAGE(campaignState);
 extern struct DotrGlideSpot_228150 D_00298BA0_228150[] CAMP_STORAGE(campaignPlaces);
-#ifdef DOTR_DREAMCAST
 _Static_assert(sizeof(struct DotrGlideSpot_228150) == 0x34 &&
                __builtin_offsetof(struct DotrGlideSpot_228150, marks) == 0x26 &&
                __builtin_offsetof(struct DotrGlideBoard, wins) == 0x3e &&
                __builtin_offsetof(struct DotrGlideBoard, ticks) == 0xc2 &&
                __builtin_offsetof(struct DotrGlideBoard, streak) == 0xca,
                "campaign score and place-mark layouts");
-#endif
 /* Whether the campaign result counts towards the place's score. */
 static inline short may_score(struct DotrGlideBoard *board)
 {
@@ -656,7 +639,7 @@ typedef struct {
 
 /* Sets up the next flow (nagare) of the campaign for `player` on `side`: the places it opens. (original: Taku_Nagare2_set) */
 void Taku_Flow2_set(s16 player, s16 side, s16 *items, s16 count) {
-    CAMP_EE(extern Side_00228460 campaignPlaces_2[];)
+
     CampaignWork *work;
     s16 i;
 
@@ -712,7 +695,7 @@ extern s8 LastPlayedArena;
 
 /* Sets up the route marks (dodai) between campaign places for `player` on `side`. (original: Taku_Dodai_Root_init) */
 void Taku_RouteMarks_init(s16 player, s16 side, s8 state, s16 *items, s16 count) {
-    CAMP_EE(extern Side_00228660 campaignPlaces_2[];)
+
     CampaignWork *work = &campaignWork;
     s8 *status = &campaignState;
     s16 i;
@@ -1131,213 +1114,14 @@ s32 Taku_Focus_move_winlose(s32 won, s16 place) {
     return 0;
 }
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-/* Draws the campaign map's 2D parts: place marks, routes, the cursor, the ship and the windows. */
-void *Taku_Camp_2D(s32 packet) {
-    extern u8 te_data[];
-    extern u8 D_002964C6[];
-    extern u8 D_002964EC[];
-    extern s32 campaignTextures[];
-    extern s32 window_TextureAddr_UIElements;
-    extern s16 CutSceneNumber;
-    CAMP_EE(extern s32 func_00202BF0();)
-    CAMP_EE(extern s32 func_00202E00();)
-    CAMP_EE(extern s32 func_00217CB0();)
-    s32 *cards = campaignTextures;
-    u8 *state = (u8 *)&campaignState;
-    s32 sp7C;
-    s32 temp_s2;
-    s16 var_s3;
-    s32 temp_s4;
-    s32 var_s0;
-    s32 temp_s5;
-    u16 temp_v1;
-    s32 result;
-
-    temp_s2 = func_001D9EF0();
-    sp7C = func_00209E50();
-    var_s3 = 0;
-    temp_s4 = func_001AEFC0(packet);
-    campaignTextures[0] = func_001AF140(7);
-    window_TextureAddr_UIElements = func_001AF140(6);
-    switch (CutSceneNumber) {                           /* irregular */
-    case 0x2B0C:
-        cards[2] = func_00202BF0(8, 0);
-        cards[3] = func_00202BF0(8, 1);
-        cards[4] = (s32) cards[2];
-        cards[5] = (s32) cards[3];
-        var_s3 = 8;
-        break;
-    case 0x2B72:
-        cards[2] = func_00202BF0(8, 3);
-        cards[3] = (s32) cards[2];
-        cards[4] = func_00202BF0(8, 2);
-        cards[5] = (s32) cards[4];
-        var_s3 = 8;
-        break;
-    case 0x2B86:
-        cards[2] = func_00202BF0(8, 5);
-        cards[3] = (s32) cards[2];
-        cards[4] = func_00202BF0(8, 4);
-        cards[5] = (s32) cards[4];
-        var_s3 = 8;
-        break;
-    case 0x2B88:
-        cards[2] = func_00202BF0(8, 6);
-        cards[3] = func_00202BF0(8, 7);
-        cards[4] = (s32) cards[2];
-        cards[5] = (s32) cards[3];
-        var_s3 = 8;
-        break;
-    case 0x2B8A:
-        cards[2] = func_00202BF0(8, 8);
-        cards[3] = (s32) cards[2];
-        cards[4] = (s32) cards[2];
-        cards[5] = (s32) cards[2];
-        var_s3 = 8;
-        break;
-    case 0x2BAE:
-        cards[2] = func_00202BF0(8, 10);
-        cards[3] = func_00202BF0(8, 12);
-        cards[4] = func_00202BF0(8, 9);
-        cards[5] = func_00202BF0(8, 11);
-        var_s3 = 8;
-        break;
-    case 0x2F7A:
-        cards[2] = func_00202BF0(8, 14);
-        cards[3] = func_00202BF0(8, 16);
-        cards[4] = func_00202BF0(8, 13);
-        cards[5] = func_00202BF0(8, 15);
-        var_s3 = 8;
-        break;
-    }
-    campaignWork.unk5436 = 0;
-    if ((*(s16 *)(state + 0xC2) >= 0x2724) && (*(s16 *)(state + 0xC2) < 0x2738) && (campaignWork.talkPage >= 3)) {
-        cards[6] = func_00202BF0(8, 20);
-        cards[7] = func_00202BF0(8, 22);
-        cards[8] = func_00202BF0(8, 19);
-        cards[9] = func_00202BF0(8, 18);
-        cards[10] = func_00202BF0(8, 21);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if ((*(s16 *)(state + 0xC2) >= 0x2738) && (*(s16 *)(state + 0xC2) < 0x276B)) {
-        cards[6] = func_00202BF0(8, 17);
-        cards[7] = func_00202BF0(8, 18);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if ((*(s16 *)(state + 0xC2) == 0x2AF8) ||
-        (*(s16 *)(state + 0xC2) == 0x2EE0)) {
-        cards[6] = func_00202BF0(8, 17);
-        cards[7] = func_00202BF0(8, 18);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if ((*(s16 *)(state + 0xC2) >= 0x2B84) && (*(s16 *)(state + 0xC2) < 0x2B86)) {
-        cards[6] = func_00202BF0(8, 20);
-        cards[7] = func_00202BF0(8, 19);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if (*(s16 *)(state + 0xC2) == 0x2B8C) {
-        cards[6] = func_00202BF0(8, 22);
-        cards[7] = func_00202BF0(8, 19);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if ((*(s16 *)(state + 0xC2) >= 0x2B98) && (*(s16 *)(state + 0xC2) < 0x2B9B)) {
-        cards[6] = func_00202BF0(8, 18);
-        cards[7] = func_00202BF0(8, 23);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if (*(s16 *)(state + 0xC2) == 0x2BAC) {
-        cards[6] = func_00202BF0(8, 18);
-        cards[7] = func_00202BF0(8, 23);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if ((*(s16 *)(state + 0xC2) >= 0x2F62) && (*(s16 *)(state + 0xC2) < 0x2F65)) {
-        cards[6] = func_00202BF0(8, 18);
-        cards[7] = func_00202BF0(8, 23);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if (*(s16 *)(state + 0xC2) == 0x2F76) {
-        cards[6] = func_00202BF0(8, 18);
-        cards[7] = func_00202BF0(8, 23);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if (*(s16 *)(state + 0xC2) == 0x2F78) {
-        cards[6] = func_00202BF0(8, 18);
-        campaignWork.unk5436 = 1;
-        var_s3 = 8;
-    }
-    if (var_s3) {
-        temp_s2 += func_00202E00(temp_s2, 2);
-        temp_s5 = (s16)var_s3;
-        packet = func_00202B00(temp_s4, temp_s5, temp_s2, &sp7C);
-        var_s0 = 0;
-        while (1) {
-            func_00202D60(temp_s5, var_s0);
-            var_s0++;
-            if (var_s0 > 23) break;
-        }
-        temp_s4 = func_0020F290(packet);
-    }
-    result = (s32)func_002351A0((void *)temp_s4);
-    if ((campaignWork.unk5374 == 0) && (campaignWork.unk5481 != 0) &&
-        (func_001F5240(-1, -1) == 0) && (campaignWork.routesIdle != 0) &&
-        (campaignWork.placesReached == 0)) {
-        temp_v1 = campaignWork.unk0004;
-        if (temp_v1 == 0) {
-            result = func_00217CB0(result, te_data, campaignWork.cursorX, campaignWork.cursorY);
-        } else if (temp_v1 == 1) {
-            result = func_00217CB0(result, D_002964C6, campaignWork.cursorX, campaignWork.cursorY);
-        } else {
-            result = func_00217CB0(result, D_002964C6, campaignWork.cursorX, campaignWork.cursorY);
-            result = func_00217CB0(result, D_002964EC, campaignWork.cursorX, campaignWork.cursorY);
-        }
-    }
-    if (*(s16 *)(state + 0xC2) >= 0x2710) {
-        result = func_00224E40(func_0022F3C0(result));
-    }
-    result = func_002347D0(result);
-    result = func_002354A0(result);
-    result = func_00236C50(result);
-    if (campaignWork.iconUnderCursor == 3) {
-        result = Taku_Camp_Help_Window(result);
-    }
-    result = Taku_Camp_CINEMA_CUT(result, 0);
-    result = func_002311D0(result);
-    if (campaignWork.unk53B4 != 0 || campaignWork.unk53B5 != 0) {
-#ifdef DOTR_DREAMCAST
-        result = Taku_Camp_TEXT_WHO(result);
-#else
-        result = Taku_Camp_TEXT_WHO_b(result, campaignWork.talkSpeaker);
-#endif
-    }
-#ifdef DOTR_DREAMCAST
-    /* Retail supplies only the packet at 0x229fdc. All four authored
-     * speaker choices replace the prompt coordinates in BUTTON_WAIT. */
-    return (void *)Taku_DECK_CARD_DISP(SzDuel_FinishWindowSession_Pipe(
-            Taku_Camp_BUTTON_WAIT(result, 0, 0, 0)));
-#else
-    return (void *)func_0022A140(func_001AF110(Taku_Camp_BUTTON_WAIT_b(result)));
-#endif
-}
-#endif
 
 typedef union {
-    __int128 value;
+    dotr_quadword value;
     s32 axis[4];
 } Rotation_0022A020;
 
 extern Rotation_0022A020 D_0029ABB0;
 
-#ifdef DOTR_DREAMCAST
 int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) {
     if (!draw)
         return -EINVAL;
@@ -1357,48 +1141,10 @@ int dotr_campaign_capture_stone(dotr_campaign_stone_draw_t draw, void *context) 
     return 0;
 }
 
-#ifdef DOTR_TEST_MAP_REFERENCE
-static int legacy_stone_model(void *context, unsigned slot, const int rotation[3]) {
-    s32 *packet = context;
-    *packet = SzModel_Draw_Pipe(*packet, slot, 0, (s32)rotation, 0, 0, 0);
-    return 0;
-}
-
-s32 Taku_Camp_STONE(s32 packet) {
-    dotr_campaign_capture_stone(legacy_stone_model, &packet);
-    return packet;
-}
-#endif
-#else
-/* Draws the stone in the middle of the campaign map, turning. (original: Taku_Camp_STON) */
-s32 Taku_Camp_STONE(s32 packet) {
-    Rotation_0022A020 rotation;
-    CampaignWork *state = &campaignWork;
-    s16 i;
-
-    rotation = D_0029ABB0;
-    rotation.axis[1] = campaignWork.stoneSpin;
-    for (i = 0; i <= 9; i++) {
-        switch (state->cameraMode) {
-        case 1:
-            packet = SzModel_Draw_Pipe(packet, i + 0x22, 0, (s32)&rotation, 0, 0, 0);
-            break;
-        default:
-            packet = SzModel_Draw_Pipe(packet, i + 0x22, 0, 0, 0, 0, 0);
-            break;
-        }
-    }
-    for (i = 0; i < 2; i++) {
-        SzModel_SetDrawFlag(i + 0x1E, 0);
-    }
-    return packet;
-}
-#endif
 
 extern s16 CutSceneNumber;
 
 /* Draws the campaign's deck-card display. */
-#ifdef DOTR_DREAMCAST
 static void starter_slide_tick(CampaignWork *state, CampaignWork *progress, s16 index) {
     if (state->eventWindowState < 2) {
         state->deckShowDone = 0;
@@ -1445,18 +1191,8 @@ static void starter_slide_tick(CampaignWork *state, CampaignWork *progress, s16 
 }
 static s32 campaign_starter_draw(s32 packetIn, dotr_campaign_starter_frame_t *native,
                                  const dotr_campaign_starter_offer_t *offer) {
-#else
-s32 Taku_DECK_CARD_DISP(s32 packetIn) {
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-    s32 texture[24];
-    s32 draw[36];
-#endif
     CampaignWork *progress; /* walks 2 bytes per card, so progress->deckCardSlide[0] is deckCardSlide[i] */
     s32 index;
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-    s32 packet;
-#endif
     CampaignWork *state = &campaignWork;
     s16 i;
     s16 id;
@@ -1464,35 +1200,10 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
     s16 slot;
     s8 *context = &campaignState;
 
-    CAMP_EE(extern s32 SzDuel_StartCardSession_Pipe();)
-    CAMP_EE(extern void SzDuel_ClearDrawCard();)
 
     if (CutSceneNumber >= 0x2756 &&
         *(s16 *)(context + 0xC2) < 0x2761 &&
         state->deckShowPhase < 4) {
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-#ifdef DOTR_DREAMCAST
-        packet = packetIn;
-        if (!native) {
-            /* a0 still contains the incoming cursor at the retail 0x22a1a4 JAL. */
-            packet = SzDuel_StartCardSession_Pipe(packetIn);
-        }
-#else
-        packet = SzDuel_StartCardSession_Pipe();
-#endif
-#ifdef DOTR_DREAMCAST
-        if (!native) {
-#endif
-        SzDuel_SetCardDefPrioZ(0xFFFFF8);
-        SzDuel_ClearDrawCard(draw);
-        draw[12] = 0x3EF00000;
-        draw[13] = 0x3EFA6F4E;
-        draw[14] = 0x3F800000;
-        draw[15] = 0;
-#ifdef DOTR_DREAMCAST
-        }
-#endif
-#endif
         i = 0;
         progress = state;
         for (; (index = i) < 3; i++) {
@@ -1541,7 +1252,6 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                     break;
                 }
             }
-#ifdef DOTR_DREAMCAST
             if (native) {
                 id = offer->rows[slot];
                 const float x = -10.0f + offset + (progress->deckCardSlide[0] * 640 / 100 - 640);
@@ -1552,69 +1262,8 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
                 native->slots[index] = slot;
                 native->decks[index] = offer->decks[slot];
             }
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-#ifdef DOTR_DREAMCAST
-            else {
-#endif
-            id = *(s16 *)&state->deckChoiceCards[slot];
-            SzDuel_GetCardNodeOnScreen(draw, 0,
-                         -10.0f + (f32)offset +
-                             (f32)(progress->deckCardSlide[0] * 640 / 100 - 640),
-                         10.0f);
-            SzDuel_InitCardInfo(texture, id);
-            packet = SzDuel_DrawCard_Pipe(SzDuel_SetupCard2_Pipe(packet, (s32)texture, draw), (s32)draw);
-#ifdef DOTR_DREAMCAST
-                starter_slide_tick(state, progress, index);
-            }
-#else
-            if (state->eventWindowState < 2) {
-                state->deckShowDone = 0;
-            }
-            if (state->eventWindowState == 2 && state->deckShowPhase == 0) {
-                progress->deckCardSlide[0] += 18;
-                if (0 < progress->deckCardSlide[0] &&
-                    state->deckShowSound[index] == 0) {
-                    SzSound_PlaySE(0, 9);
-                    state->deckShowSound[index] = 1;
-                }
-                if (progress->deckCardSlide[0] >= 100) {
-                    state->deckShowDone = i;
-                    progress->deckCardSlide[0] = 100;
-                    if (index == 2) {
-                        state->deckShowPhase = 1;
-                    }
-                }
-            } else if (state->eventWindowState == 2) {
-                progress->deckCardSlide[0] = 100;
-            } else if (state->eventWindowState >= 3) {
-                if (index == 2) {
-                    if (state->deckShowPhase == 3) {
-                        progress->deckCardSlide[0] -= 6;
-                        if (progress->deckCardSlide[0] <= 0) {
-                            progress->deckCardSlide[0] = 0;
-                            if (state->deckShowPhase < 4) {
-                                state->deckShowPhase = 4;
-                            }
-                        }
-                    } else {
-                        progress->deckCardSlide[0] = 100;
-                    }
-                } else {
-                    progress->deckCardSlide[0] += 6;
-                    if (progress->deckCardSlide[0] >= 400) {
-                        progress->deckCardSlide[0] = 400;
-                        if (state->deckShowPhase < 3) {
-                            state->deckShowPhase = 3;
-                        }
-                    }
-                }
-            }
-#endif
-#endif
             progress = (CampaignWork *)((u8 *)progress + 2);
         }
-#ifdef DOTR_DREAMCAST
         if (native) {
             for (s16 slot_index = 0; slot_index < DOTR_STARTER_CARDS; ++slot_index) {
                 CampaignWork *card_progress = (void *)((u8 *)state + 2 * slot_index);
@@ -1623,20 +1272,10 @@ s32 Taku_DECK_CARD_DISP(s32 packetIn) {
             native->count = DOTR_STARTER_CARDS;
             return 0;
         }
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-        packetIn = SzDuel_FinishCardSessionX_Pipe(packet);
-#endif
     }
     return packetIn;
 }
 
-#ifdef DOTR_DREAMCAST
-#ifdef DOTR_TEST_MAP_REFERENCE
-s32 Taku_DECK_CARD_DISP(s32 packetIn) {
-    return campaign_starter_draw(packetIn, NULL, NULL);
-}
-#endif
 
 int dotr_campaign_starter_offer(dotr_campaign_starter_offer_t *out) {
     if (!out)
@@ -1677,7 +1316,6 @@ int dotr_campaign_starter_capture(dotr_campaign_starter_frame_t *out) {
         *out = frame;
     return status;
 }
-#endif
 
 
 typedef struct Item_0022A710 {
@@ -1700,7 +1338,6 @@ extern s16 D_00298DEE;
 extern Item_0022A710 D_00298E10;
 
 /* Draws the campaign map in 3D: the ground, the castles, the leaders' models. */
-#if defined(DOTR_DREAMCAST) && !defined(DOTR_TEST_MAP_REFERENCE)
 #define NATIVE_MAP_CAPTURE
 static int capture_markers(dotr_campaign_map_draw_t draw, void *context);
 static int capture_ship(dotr_campaign_map_draw_t draw, void *context, s16 side, s16 route, s16 model);
@@ -1715,12 +1352,7 @@ static int capture_ship(dotr_campaign_map_draw_t draw, void *context, s16 side, 
 int dotr_campaign_capture_map(dotr_campaign_map_draw_t draw, void *context) {
     if (!draw || (unsigned)campaignWork.shipTo > 4)
         return -EINVAL;
-#else
-#define MAP_POSITION(p) CAMP_WORD(p)
-#define MAP_MODEL(slot, pos, rot) packet = SzModel_Draw_Pipe(packet, slot, pos, rot, 0, 0, 0)
-s32 Taku_Camp_3D(s32 packet) {
-#endif
-    CAMP_EE(extern s32 SzModel_Draw_Pipe();)
+
     extern f32 campaignPlaces_2[] CAMP_STORAGE(campaignPlaces);
     s16 side;
     s16 choice;
@@ -1999,10 +1631,8 @@ struct DotrLeaderModelRot {
 struct DotrLeaderModelScale {
     float x, y, z, w;
 };
-CAMP_EE(extern int func_001A22C0_b(float value);)
-CAMP_EE(extern void *func_001F9AD0_b(int index);)
-CAMP_EE(extern int func_001F2AD0_b(int index, int value);)
-CAMP_EE(extern int func_001F2800_b(int index, int value);)
+
+
 #define DOTR_LEADER_N campaignWork.routes[a][b].count
 #ifdef NATIVE_MAP_CAPTURE
 /* The authored heading probes two points ahead even on the last segment.
@@ -2432,7 +2062,7 @@ struct DotrGlideList {
 };
 extern struct DotrGlideSpot D_00298BA0_22c570[] CAMP_STORAGE(campaignPlaces);
 extern struct DotrGlideList D_00299020_22c570[2][16] CAMP_STORAGE(campaignRoutes);
-CAMP_EE(int func_001EE4B0_b(int cursor, int index, struct DotrGlideVector3 *position, void *d, int e, int f, int g);)
+
 
 /* Draws the place markers (bou: poles) on the campaign map. (original: Taku_Camp_3D_BOU) */
 #ifdef NATIVE_MAP_CAPTURE
@@ -2509,7 +2139,7 @@ int Taku_Camp_3D_POLE(int cursor)
                     } else if (state == 3) {
                         kind = 3;
                     } else {
-                        
+
                         kind = 0;
                     }
                     break;
@@ -2617,7 +2247,7 @@ static int capture_ship(dotr_campaign_map_draw_t draw, void *context, s16 arg1, 
 #else
 s32 Taku_Camp_3D_SHIP(s32 packet, s16 arg1, s16 arg2, s16 arg3) {
 #endif
-    CAMP_EE(extern s32 func_001A22C0(f32);)
+
     extern s16 D_00299066[][16][38];
     /* The routes as rows of 129 floats (a CampaignRoute is 0x204 bytes), as the original reads them:
        xData[a][b][i] is routes[a][b].x[i], zData the .z, countData[a][b][0] the .count. */
@@ -2736,13 +2366,9 @@ s32 Taku_Camp_TEXT_PICK(void) {
     s16 temp_a0_2;
     s8 temp_a0_3;
     s16 temp_a0_4;
-#ifdef DOTR_DREAMCAST
     /* Retail sign-extends the page byte, not the message halfword, before
      * comparing it with 0x8fc..0x8ff (0x22eb64..0x22eb90). */
     s32 temp_a0_5;
-#else
-    s8 temp_a0_5;
-#endif
     s8 temp_v1_4;
     s16 temp_v1_5;
     s16 temp_a0_6;
@@ -3665,13 +3291,9 @@ typedef struct State_0022F1C0 {
 extern State_0022F1C0 D_0029ABC0;
 
 /* Draws the "press a button" (botan mati) prompt. (original: Taku_Camp_BOTAN_MATI) */
-#ifdef DOTR_DREAMCAST
 static s32 campaign_button_wait(s32 packet, s32 arg1, s16 arg2, s16 arg3,
                                  dotr_duel_window_icon_t *native) {
-#else
-s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
-#endif
-    CAMP_EE(extern s32 Taku_Obj_Set(s32, void *, s16, s16);)
+
     s8 *slide = &campaignState;
     State_0022F1C0 local;
     s32 flag;
@@ -3715,7 +3337,6 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
         flag = 0;
     }
     if ((campaignWork.talkStep == 4 || campaignWork.eventPictureState == 2) && flag != 0) {
-#ifdef DOTR_DREAMCAST
         if (native) {
             /* Blink the Maple A on the script clock, not on bank replays. */
             if (!(*(u8 *)&campaignWork.unk53B2 & 16))
@@ -3724,24 +3345,11 @@ s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
                     .width = 16, .height = 16,
                 };
         }
-#ifdef DOTR_TEST_MAP_REFERENCE
-        else
-            packet = Taku_Obj_Set(packet, &local, arg2, arg3);
-#endif
-#else
-        packet = Taku_Obj_Set(packet, &local, arg2, arg3);
-#endif
         *(u8 *)&campaignWork.unk53B2 += 1;
     }
     return packet;
 }
 
-#ifdef DOTR_DREAMCAST
-#ifdef DOTR_TEST_MAP_REFERENCE
-s32 Taku_Camp_BUTTON_WAIT(s32 packet, s32 arg1, s16 arg2, s16 arg3) {
-    return campaign_button_wait(packet, arg1, arg2, arg3, NULL);
-}
-#endif
 
 int dotr_campaign_continue_capture(dotr_duel_window_icon_t *out) {
     if (!out || (unsigned)campaignWork.talkSpeaker > 3u)
@@ -3752,7 +3360,6 @@ int dotr_campaign_continue_capture(dotr_duel_window_icon_t *out) {
         *out = icon;
     return status;
 }
-#endif
 
 /* Camp event screen overlays: fade frames, bars, lamps and page pieces for the current camp event. */
 
@@ -3792,9 +3399,6 @@ extern TakuObj_0022F3C0 D_0029AE50;
 extern TakuObj_0022F3C0 D_0029AE80;
 extern TakuPair_0022F3C0 D_0029AEA8;
 
-CAMP_EE(extern s32 Taku_G4_Set_b(s32 cursor, void *src, s16 x, s16 y);)
-CAMP_EE(extern s32 Taku_GT4_Set_b(s32 cursor, void *src, s16 x, s16 y, s16 dx, s16 dy);)
-CAMP_EE(extern s32 Taku_Obj_Set_b(s32 cursor, void *src, s16 dx, s16 dy);)
 
 #ifdef NATIVE_MAP_SCRIPT
 typedef struct {
@@ -3833,7 +3437,7 @@ static s32 map_picture(s32 cursor, const TakuObj_0022F3C0 *src, int x, int y, in
 #define Taku_GT4_Set_b(p,s,x,y,dx,dy) map_picture(p,s,x,y,2)
 #define Taku_Camp_Event_Picture map_run_pictures
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE) || defined(NATIVE_MAP_SCRIPT)
+#if defined(NATIVE_MAP_SCRIPT)
 /* Draws one campaign sprite. */
 static inline s32 obj_0022F3C0(s32 cursor, void *src, s32 x, s32 y) {
     return Taku_Obj_Set_b(cursor, src, x, y);
@@ -4511,16 +4115,12 @@ typedef struct {
     s16 v[19];
 } BunG4;
 
-CAMP_EE(extern s32 func_00218970_b(s32, void *, s16, s16);)
-CAMP_EE(extern s32 SzMsg_DrawRatioX_Pipe_b(s32, s32, s32, s32, f32, f32, void *, void *);)
-CAMP_EE(extern void SzMsg_DrawRect_Pipe_b(void);)
-CAMP_EE(extern s32 func_001FE7D0_b(s32, s32, s32, s32, void *, void *);)
+
 extern BunRect worldMapDialogueTextXOffset;
 extern BunG4 D_00298AF6 __attribute__((aligned(2)));
 extern BunWin D_00297B72 __attribute__((aligned(2)));
 
 /* Draws (hyouji) the campaign text window: the speaker's face and the text line by line. (original: Taku_Camp_BUN_HYOUJI) */
-#ifdef DOTR_DREAMCAST
 static void opening_text_quad(dotr_campaign_dialogue_frame_t *frame, int x, int y,
                               unsigned first_row, unsigned rows, const u8 col[4][4]) {
     if (!(col[0][3] | col[1][3] | col[2][3] | col[3][3]))
@@ -4536,9 +4136,6 @@ static void opening_text_quad(dotr_campaign_dialogue_frame_t *frame, int x, int 
 
 static s32 campaign_text_show(s32 p, dotr_campaign_dialogue_frame_t *native,
                                unsigned native_width, unsigned native_height, void *script) {
-#else
-s32 Taku_Camp_TEXT_SHOW(s32 p) {
-#endif
     s16 flagB;
     s16 i;
     CampaignWork *w;
@@ -4568,7 +4165,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
     w->opponentLook = 0;
     if (w->talkStep != 0) {
         if (w->talkSpeaker == 0) {
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE) || defined(NATIVE_MAP_SCRIPT)
+#if defined(NATIVE_MAP_SCRIPT)
             BunInfo *info;
             s32 x;
             s16 n;
@@ -5028,7 +4625,6 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 col[i][0] = col[i][1] = col[i][2] = 0x80;
                 col[i][3] = w->unk5380[0][i];
             }
-#ifdef DOTR_DREAMCAST
             if (native) {
                 /* The default text rectangle contributes the GS origin. */
                 unsigned width, height;
@@ -5044,16 +4640,7 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                     return status;
                 opening_text_quad(native, 0x59, 0x150, 0, height, col);
             } else {
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-            p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
-            p = RhText_SetTextureFlush(p);
-            p = func_001FE7D0_b(p, 1, 0x59, 0x150, col, SzMsg_DrawRectG_Pipe);
-            SzMsg_Free(1);
-#endif
-#ifdef DOTR_DREAMCAST
             }
-#endif
         } else {
             s32 y;
             BunInfo *info;
@@ -5061,33 +4648,21 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
             s32 x;
             s32 ty;
 
-#ifdef DOTR_DREAMCAST
             if (native) {
                 box2.w = native_width;
                 box2.h = native_height;
                 info = NULL;
             } else {
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-            p = SzMsg_LoadFont_Pipe(p, 1, w->talkMessage, 0, 0x16);
-            p = RhText_SetTextureFlush(p);
-            info = SzMsg_GetInfo(1);
-            box2 = info->box;
-#endif
-#ifdef DOTR_DREAMCAST
             }
-#endif
             rect.v[2] = box2.w;
             count = box2.h / 22;
             if (count > 3) {
                 count = 3;
             }
-#ifdef DOTR_DREAMCAST
             /* Catch up the current visual phase only. Never process a new
              * message, input wait, speaker request or face close twice. */
             const int phase = w->talkStep;
             for (int left = dotr_campaign_visual_ticks; left && phase == w->talkStep; --left)
-#endif
             switch (w->talkStep) {
             case 1:
                 w->unk53A0 = 0;
@@ -5334,101 +4909,21 @@ s32 Taku_Camp_TEXT_SHOW(s32 p) {
                 for (j = 0; j < 4; j++) {
                     col[j][3] = w->unk5380[i + 1][j];
                 }
-#ifdef DOTR_DREAMCAST
                 if (native) {
                     /* The uploaded page starts at row zero in its native texture. */
                     opening_text_quad(native, x + rect.v[0] - 1728, ty + yy + rect.v[1] - 1824,
                                       i * 22, 22, col);
                 } else {
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-                info->box.y = box2.y + i * 0x16;
-                info->box.h = 0x16;
-                if (w->unk5483 == 0) {
-                    p = SzMsg_DrawRectG_Pipe(p, 1, x, ty + yy, &rect, col[0]);
                 }
-#endif
-#ifdef DOTR_DREAMCAST
-                }
-#endif
                 y = (s16)(y + 0x16);
             }
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-#ifdef DOTR_DREAMCAST
-            if (!native)
-#endif
-            SzMsg_Free(1);
-#endif
         }
     }
-#ifdef DOTR_DREAMCAST
     if (native)
         return 0;
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_MAP_REFERENCE)
-    if (w->unk006E != 0 && w->windowOpen == 0 && w->unk5374 == 0 && w->unk0004 == 0 &&
-        w->unk0072 == 0 && w->cursorOnIcon == 0 && w->unk5481 != 0 && SzEffect_IsUse2(-1, -1) == 0 &&
-        w->routesIdle != 0 && w->placesReached == 0) {
-        BunInfo *info;
-        f32 sy;
-        f32 sx;
-
-        win = D_00297B72;
-        msg = 0x886;
-        p = SzMsg_LoadFont_Pipe(p, 1, msg, 0, 0x16);
-        p = RhText_SetTextureFlush(p);
-        info = SzMsg_GetInfo(1);
-        win.x1 = (s16)info->box.w + 12;
-        win.y1 = (s16)info->box.h + 12;
-        p = Taku_Window_Set(p, &win, 2, 0, 0xC4, 0x30, 0, 0x80, 0x40);
-        for (i = 0; i < 4; i++) {
-            col[i][0] = col[i][1] = col[i][2] = 0x80;
-            col[i][3] = 0x80;
-        }
-        sy = sx = 1.0f;
-        p = SzMsg_DrawRatioX_Pipe_b(p, 1, 0xCA, 0x36, sx, sy, col, SzMsg_DrawRect_Pipe_b);
-        SzMsg_Free(1);
-    }
-    switch (*(s16 *)(ctx + 0xC2)) {
-    case 0x2B70:
-        msg = 0x8AB;
-        break;
-    case 0x2B74:
-        msg = 0x8AD;
-        break;
-    case 0x2B8D:
-        msg = 0x8DF;
-        break;
-    }
-    if (w->unk5483 != 0) {
-        BunInfo *info;
-        s32 x;
-
-        win2 = D_00297B72;
-        p = SzMsg_LoadFont_Pipe(p, 1, msg, 0, 0x16);
-        p = RhText_SetTextureFlush(p);
-        info = SzMsg_GetInfo(1);
-        win2.x1 = (s16)info->box.w + 12;
-        win2.y1 = (s16)info->box.h + 12;
-        x = 0x140 - (info->box.w >> 1);
-        p = Taku_Window_Set(p, &win2, 2, 0, x, 0xE0, 0, 0x80, 0x40);
-        for (i = 0; i < 4; i++) {
-            col[i][0] = col[i][1] = col[i][2] = 0x80;
-            col[i][3] = 0x80;
-        }
-        p = SzMsg_DrawRatioX_Pipe_b(p, 1, x + 6, 0xE6, 1.0f, 1.0f, col, SzMsg_DrawRect_Pipe_b);
-        SzMsg_Free(1);
-    }
-#endif
     return p;
 }
 
-#ifdef DOTR_DREAMCAST
-#ifdef DOTR_TEST_MAP_REFERENCE
-s32 Taku_Camp_TEXT_SHOW(s32 p) {
-    return campaign_text_show(p, NULL, 0, 0, NULL);
-}
-#endif
 
 static bool native_dialogue_event(s16 event, int speaker) {
     switch (event) {
@@ -5570,5 +5065,4 @@ int dotr_map_script_dialogue(const dotr_map_script_t *s) {
     }
     return rc;
 }
-#endif
 #endif

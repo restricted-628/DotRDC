@@ -44,11 +44,9 @@ typedef struct View_001EDFD0 {
     u8 : 6;
 } View_001EDFD0;
 
-#ifdef DOTR_DREAMCAST
 _Static_assert(sizeof(Slot_001EDFD0) == 0x70, "motion trail stride");
 _Static_assert(__builtin_offsetof(Slot_001EDFD0, color) == 0x5a &&
                __builtin_offsetof(Slot_001EDFD0, duration) == 0x62, "motion trail fields");
 _Static_assert(__builtin_offsetof(View_001EDFD0, kind) == 0x1f3 &&
                __builtin_offsetof(View_001EDFD0, pos) == 0x198, "model view offsets");
-#endif
 #endif

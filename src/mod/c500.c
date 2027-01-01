@@ -1,27 +1,15 @@
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/effect_cell.h"
 #include "dreamcast/effect_screen.h"
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_ring_edges.h"
-#endif
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH)
 #include "dreamcast/c500_draw.h"
-#endif
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
 #include "dreamcast/c500_tail.h"
-#endif
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
 #include "dreamcast/c500_particles.h"
-#endif
 
-#if defined(DOTR_DREAMCAST) && (defined(DOTR_C500_NATIVE_TAIL) || defined(DOTR_C500_NATIVE_PARTICLES))
 static unsigned c500_project(void *point, void *view, dotr_c500_strip_corner_t *corner) {
     return dotr_effect_project_xy(point, view, &corner->x, &corner->y, &corner->raw_w);
 }
-#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -164,37 +152,8 @@ static inline void b000_01E00400_tag(Pk_b000_01E00400 *p, s32 size, s32 flags, u
 }
 
 static s32 func_01E00270_c500(s32 arg0, Src_b000_01E00400 *c) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH)
     (void)arg0;
     dotr_practice_c500_flash(c->r, c->g, c->b, c->a);
-#else
-    Pk_b000_01E00400 pk;
-
-    b000_01E00400_tag((Pk_b000_01E00400 *)(u32)&pk, 5, 4, 0x44441);
-    func_002086D0((Pk_b000_01E00400 *)(u32)&pk, ((u64)0x80 << 32) | 0x48);
-    pk.r = c->r;
-    pk.g = c->g;
-    pk.b = c->b;
-    pk.a = c->a;
-    pk.q = 1.0f;
-    pk.v[0].x = 0x6000;
-    pk.v[0].y = 0x7000;
-    pk.v[0].z = 0xFFFFFF;
-    pk.v[0].fog = 0;
-    pk.v[1].x = 0xA000;
-    pk.v[1].y = 0x7000;
-    pk.v[1].z = 0xFFFFFF;
-    pk.v[1].fog = 0;
-    pk.v[2].x = 0x6000;
-    pk.v[2].y = 0x9000;
-    pk.v[2].z = 0xFFFFFF;
-    pk.v[2].fog = 0;
-    pk.v[3].x = 0xA000;
-    pk.v[3].y = 0x9000;
-    pk.v[3].z = 0xFFFFFF;
-    pk.v[3].fog = 0;
-    func_002075F0((void *)&pk, arg0, 0);
-#endif
     return 0;
 }
 
@@ -277,9 +236,7 @@ static s32 func_01E003D0_c500(Src_c500_01E003D0 *o, Bb_c500_01E003D0 *out, s32 i
    quad i uses points 2i, 4, 2i+1, 5 offset by the strip position, rotated by the object's angle when flag 0x1E
    is set; colour from the module helper c500:01E00080. */
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_STRIP)
 #include "dreamcast/c500_strip.h"
-#endif
 
 typedef struct {
     u8 r, g, b, a;
@@ -322,11 +279,9 @@ typedef struct {
     f32 view[1];
 } Cam_c500_01E00630;
 
-DOTR_PS2_IMPORT(extern void c500_01E00080(void *, void *);)
 
 static s32 func_01E00630_c500(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 *s, Cam_c500_01E00630 *cam) {
     extern s32 func_00205440(void *, void *, void *, f32 *);
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_STRIP)
     (void)ot;
     if (o->flags != 1 || o->w != 32 || o->h != 64 || (s->flags & 0xf00000) ||
         o->color[0] != 128 || o->color[1] != 128 || o->color[2] != 128 || o->color[3] != 128) {
@@ -369,113 +324,6 @@ static s32 func_01E00630_c500(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
             dotr_practice_c500_strip_quad(&quad);
         }
     }
-#else
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00104540(void *, void *, s32);
-    extern void func_00104DC0(void *, void *);
-    extern void func_0020C750(void *, void *, s32);
-    extern void func_0020CDD0(void *, void *, void *);
-    f32 depth[4];
-    Vec4f p;
-    Vec4f rv;
-    f32 m[16];
-    Pkt_c500_01E00630 pkt;
-    s32 i;
-
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(o->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(o->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    DOTR_OVERLAY_QUAD_COLOR(c500_01E00080, func_01E00080_c500, &pkt, o->color);
-    for (i = 0; i < 2; i++) {
-        if (func_00104520(o->flags, 0x1F) != 0) {
-            func_00104540(&pkt, o, 5);
-        } else {
-            func_00104DC0(&pkt, o);
-        }
-        if (func_00104520(o->flags, 0x1E) != 0) {
-            rv.x = rv.z = rv.w = 0.0f;
-            rv.y = 1.0f;
-            func_0020C750(m, &rv, o->angle % 0x10000);
-            func_0020CDD0(&p, m, &s->pts[i * 2]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                s->flags |= 0x100000;
-            }
-            func_0020CDD0(&p, m, &s->pts[4]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                s->flags |= 0x200000;
-            }
-            func_0020CDD0(&p, m, &s->pts[i * 2 + 1]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                s->flags |= 0x400000;
-            }
-            func_0020CDD0(&p, m, &s->pts[5]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                s->flags |= 0x800000;
-            }
-        } else {
-            p.x = s->pos.x + s->pts[i * 2].x;
-            p.y = s->pos.y + s->pts[i * 2].y;
-            p.z = s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                s->flags |= 0x100000;
-            }
-            p.x = s->pos.x + s->pts[4].x;
-            p.y = s->pos.y + s->pts[4].y;
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                s->flags |= 0x200000;
-            }
-            p.x = s->pos.x + s->pts[i * 2 + 1].x;
-            p.y = s->pos.y + s->pts[i * 2 + 1].y;
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                s->flags |= 0x400000;
-            }
-            p.x = s->pos.x + s->pts[5].x;
-            p.y = s->pos.y + s->pts[5].y;
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                s->flags |= 0x800000;
-            }
-        }
-        if (func_00104520(o->flags, 0x18) != 0) {
-            func_00208700(&pkt, s->texture, 0);
-        } else {
-            if (func_00104520(o->flags, 0) != 0) {
-                func_00208CB0(&pkt, (u64)0xA | ((u64)o->u << 4) | ((u64)(o->u + o->w - 1) << 14) |
-                                        ((u64)o->v << 24) | ((u64)(o->v + o->h - 1) << 34));
-            }
-            func_00208700(&pkt, s->texture, 1);
-        }
-        if (func_00104520(s->flags, 0x14) != 0 && func_00104520(s->flags, 0x15) != 0 &&
-            func_00104520(s->flags, 0x16) != 0 && func_00104520(s->flags, 0x17) != 0) {
-            if (func_00104520(o->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, ot, 0);
-            } else {
-                func_002075F0(&pkt, ot, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        s->flags &= 0xFF0FFFFF;
-    }
-#endif
     return 0;
 }
 
@@ -546,7 +394,6 @@ typedef struct {
 } Cam_b013_01E010C0;
 
 static s32 func_01E00D80_c500(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C0 *cam, s32 mode) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
     (void)obj;
     if (sp->flags != 0 || sp->uv.f.u != 0.8125f || sp->uv.f.v != 0.25f ||
         sp->uv.f.w != 0.125f || sp->uv.f.h != 0.125f ||
@@ -574,87 +421,6 @@ static s32 func_01E00D80_c500(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         }
     }
     return 0;
-#else
-    DOTR_PS2_IMPORT(extern void c500_01E00080(Pkt_b013_01E010C0 *p, Src_b013_01E010C0 *s);)
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    DOTR_PS2_IMPORT(extern void func_00103620(void *, s32);)
-    DOTR_PS2_IMPORT(extern void func_001036A0(void *, s32);)
-    f32 depth[4];
-    Vec_b013_01E010C0 v;
-    Pkt_b013_01E010C0 pkt;
-    s32 i;
-
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->pad = 0;
-    func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    DOTR_OVERLAY_QUAD_COLOR(c500_01E00080, func_01E00080_c500, &pkt, &sp->color);
-    if (func_00104520(sp->flags, 0) != 0) {
-        ((Pkt_b013_01E010C0 *)(s32)&pkt)->count |= 0x800;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[0].st)->s = sp->uv.i.u << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[0].st)->t = sp->uv.i.v << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[1].st)->s = (sp->uv.i.u + sp->uv.i.w - 1) << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[1].st)->t = sp->uv.i.v << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[2].st)->s = sp->uv.i.u << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[2].st)->t = (sp->uv.i.v + sp->uv.i.h - 1) << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[3].st)->s = (sp->uv.i.u + sp->uv.i.w - 1) << 4;
-        ((Uv_b013_01E010C0 *)(s32)&pkt.v[3].st)->t = (sp->uv.i.v + sp->uv.i.h - 1) << 4;
-    } else {
-        pkt.v[0].st.f[0] = sp->uv.f.u;
-        pkt.v[0].st.f[1] = sp->uv.f.v;
-        pkt.v[1].st.f[0] = sp->uv.f.u + sp->uv.f.w;
-        pkt.v[1].st.f[1] = sp->uv.f.v;
-        pkt.v[2].st.f[0] = sp->uv.f.u;
-        pkt.v[2].st.f[1] = sp->uv.f.v + sp->uv.f.h;
-        pkt.v[3].st.f[0] = sp->uv.f.u + sp->uv.f.w;
-        pkt.v[3].st.f[1] = sp->uv.f.v + sp->uv.f.h;
-    }
-    for (i = 0; i < 60; i++) {
-        if (func_00104520(sp->flags, 0x1F) != 0) {
-            func_00103620(&sp->pts[i], mode);
-        } else {
-            func_001036A0(&sp->pts[i], mode);
-        }
-        v.x = sp->pts[i].x - sp->r;
-        v.y = sp->pts[i].y + sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-            sp->flags |= 0x100000;
-        }
-        v.x = sp->pts[i].x + sp->r;
-        v.y = sp->pts[i].y + sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-            sp->flags |= 0x200000;
-        }
-        v.x = sp->pts[i].x - sp->r;
-        v.y = sp->pts[i].y - sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-            sp->flags |= 0x400000;
-        }
-        v.x = sp->pts[i].x + sp->r;
-        v.y = sp->pts[i].y - sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-            sp->flags |= 0x800000;
-        }
-        func_00208700(&pkt, sp->texture, 0);
-        if (func_00104520(sp->flags, 0x14) != 0 && func_00104520(sp->flags, 0x15) != 0 &&
-            func_00104520(sp->flags, 0x16) != 0 && func_00104520(sp->flags, 0x17) != 0) {
-            if (func_00104520(sp->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        sp->flags &= 0xFF0FFFFF;
-    }
-    return 0;
-#endif
 }
 
 typedef struct {
@@ -794,7 +560,6 @@ typedef struct {
 } Cam_b001_01E03860;
 
 
-
 static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
     p->count = 0x34;
     p->tag = 0xC;
@@ -803,7 +568,6 @@ static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
 }
 
 static s32 func_01E01620_c500(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E03860 *cam) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
     (void)obj;
     if (ring->flags != 0x8000 || ring->u != 142 || ring->v != 0 || ring->w != 32 ||
         ring->h != 64 || ring->color.r != 128 || ring->color.g != 64 ||
@@ -832,87 +596,6 @@ static s32 func_01E01620_c500(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
         }
     }
     return 0;
-#else
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00104540(void *, void *, s32);
-    f32 depth[4];
-    Pkt_b001_01E03860 pkt;
-#ifdef DOTR_DREAMCAST_MODULE
-    dotr_ring_edges_t edges;
-#endif
-    s32 i;
-    Pkt_b001_01E03860 *hdr;
-
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(ring->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(ring->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    for (i = 0; i < 30; i++) {
-#ifdef DOTR_DREAMCAST_MODULE
-        _Static_assert(__builtin_offsetof(Pkt_b001_01E03860, v) == 16 &&
-                       sizeof(pkt.v[0]) == sizeof(Vtx_b000_01E00100), "quad packet stride");
-#endif
-        DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c500, func_01E00080_c500, &pkt, &ring->color);
-        func_00104540(&pkt, &ring->u, 2);
-#ifdef DOTR_DREAMCAST_MODULE
-        ring->flags |= dotr_ring_project_section(&edges, i, cam->view, &ring->p0, &ring->p1,
-                &ring->in[i], &ring->out[i], &pkt.v[0].st + 1, sizeof(pkt.v[0]), depth);
-#else
-        if (i == 0) {
-            if (func_00205440(&ring->p0, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                ring->flags |= 0x100000;
-            }
-            if (func_00205440(&ring->p1, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                ring->flags |= 0x200000;
-            }
-        } else {
-            if (func_00205440(&ring->in[i - 1], cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                ring->flags |= 0x100000;
-            }
-            if (func_00205440(&ring->out[i - 1], cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                ring->flags |= 0x200000;
-            }
-        }
-        if (i != 29) {
-            if (func_00205440(&ring->in[i], cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                ring->flags |= 0x400000;
-            }
-            if (func_00205440(&ring->out[i], cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                ring->flags |= 0x800000;
-            }
-        } else {
-            if (func_00205440(&ring->p0, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                ring->flags |= 0x400000;
-            }
-            if (func_00205440(&ring->p1, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                ring->flags |= 0x800000;
-            }
-        }
-#endif
-        func_00208CB0(&pkt, (u64)0xA | ((u64)ring->u << 4) | ((u64)(ring->u + ring->w - 1) << 14) |
-                                ((u64)ring->v << 24) | ((u64)(ring->v + ring->h - 1) << 34));
-        func_00208700(&pkt, ring->texture, 1);
-        if (func_00104520(ring->flags, 0x14) != 0 && func_00104520(ring->flags, 0x15) != 0 &&
-            func_00104520(ring->flags, 0x16) != 0 && func_00104520(ring->flags, 0x17) != 0) {
-            if (func_00104520(ring->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        ring->flags &= 0xFF0FFFFF;
-    }
-    return 0;
-#endif
 }
 
 /* shape c500:01E01B10 (LkSortFiretail2), 511 insns, 1 copy: a fire tail along the 8-point history (shifted in from
@@ -967,7 +650,6 @@ typedef struct {
 } Cam_c500_01E01B10;
 
 static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *cam, Vec_c500_01E01B10 *pos) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_TAIL)
     (void)ot;
     if (o->flags || o->a > 128) {
         dotr_practice_c500_tail_face(NULL);
@@ -1035,171 +717,6 @@ static s32 func_01E01B10_c500(s32 ot, Tail_c500_01E01B10 *o, Cam_c500_01E01B10 *
         previous_mask = mask;
     }
     return 0;
-#else
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    f32 m[16];
-    Vec_c500_01E01B10 v[1];
-    Vec_c500_01E01B10 u;
-    Vec_c500_01E01B10 p[4];
-    Vec_c500_01E01B10 q[4];
-    s32 rot[4];
-    f32 d[4];
-    Tri_c500_01E01B10 tri __attribute__((aligned(8)));
-    Quad_c500_01E01B10 quad __attribute__((aligned(8)));
-    f32 w;
-    f32 nw;
-    s32 i;
-    s32 k;
-
-    for (i = 6; i > -1; i--) {
-        o->hist[i + 1] = o->hist[i];
-        if (i == 0) {
-            o->hist[i].x = pos->x;
-            o->hist[i].y = pos->y;
-            o->hist[i].z = pos->z;
-        }
-    }
-    ((Tri_c500_01E01B10 *)(s32)&tri)->count = 0x13;
-    ((Tri_c500_01E01B10 *)(s32)&tri)->tag = 6;
-    ((Tri_c500_01E01B10 *)(s32)&tri)->regs = 0x414141;
-    ((Tri_c500_01E01B10 *)(s32)&tri)->pad = 0;
-    ((Quad_c500_01E01B10 *)(s32)&quad)->count = 0x14;
-    ((Quad_c500_01E01B10 *)(s32)&quad)->tag = 8;
-    ((Quad_c500_01E01B10 *)(s32)&quad)->regs = 0x41414141;
-    ((Quad_c500_01E01B10 *)(s32)&quad)->pad = 0;
-    func_002086D0(&tri, ((u64)0x80 << 32) | 0x48);
-    func_002086D0(&quad, ((u64)0x80 << 32) | 0x48);
-    for (i = 6; i > -1; i--) {
-        v[0].x = o->hist[i + 1].x - o->hist[i].x;
-        v[0].y = o->hist[i + 1].y - o->hist[i].y;
-        v[0].z = o->hist[i + 1].z - o->hist[i].z;
-        func_00103B50(&v[0].x, rot);
-        func_0020C630(m, rot);
-        w = o->width * ((8 - i) / 8.0f);
-        v[0].x = w;
-        v[0].z = 0.0f;
-        v[0].y = 0.0f;
-        func_0020CDD0(&p[0], m, &v[0]);
-        p[0].x += o->hist[i].x;
-        p[0].y += o->hist[i].y;
-        p[0].z += o->hist[i].z;
-        nw = -w;
-        v[0].x = nw;
-        v[0].z = 0.0f;
-        v[0].y = 0.0f;
-        func_0020CDD0(&p[1], m, &v[0]);
-        p[1].x += o->hist[i].x;
-        p[1].y += o->hist[i].y;
-        p[1].z += o->hist[i].z;
-        v[0].y = 0.0f;
-        v[0].x = 0.0f;
-        v[0].z = w;
-        func_0020CDD0(&p[2], m, &v[0]);
-        p[2].x += o->hist[i].x;
-        p[2].y += o->hist[i].y;
-        p[2].z += o->hist[i].z;
-        v[0].y = 0.0f;
-        v[0].x = 0.0f;
-        v[0].z = nw;
-        func_0020CDD0(&p[3], m, &v[0]);
-        p[3].x += o->hist[i].x;
-        p[3].y += o->hist[i].y;
-        p[3].z += o->hist[i].z;
-        if (i == 6) {
-            tri.v[0].r = o->r;
-            tri.v[0].g = o->g;
-            tri.v[0].b = o->b;
-            tri.v[0].a = o->a;
-            tri.v[0].q = 1.0f;
-            tri.v[1].r = o->r;
-            tri.v[1].g = o->g;
-            tri.v[1].b = o->b;
-            tri.v[1].a = o->a;
-            tri.v[1].q = 1.0f;
-            tri.v[2].r = o->r;
-            tri.v[2].g = o->g;
-            tri.v[2].b = o->b;
-            tri.v[2].a = 0;
-            tri.v[2].q = 1.0f;
-            for (k = 0; k < 4; k++) {
-                if (func_00205440(&o->hist[i + 1], cam->view, &tri.v[0].p, &d[0]) != 0) {
-                    o->flags |= 0x100000;
-                }
-                if (func_00205440(&o->hist[i], cam->view, &tri.v[1].p, &d[1]) != 0) {
-                    o->flags |= 0x200000;
-                }
-                v[0].x = p[k].x;
-                v[0].y = p[k].y;
-                v[0].z = p[k].z;
-                if (func_00205440(&v[0], cam->view, &tri.v[2].p, &d[2]) != 0) {
-                    o->flags |= 0x400000;
-                }
-                if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
-                    func_00104520(o->flags, 0x16) != 0) {
-                    func_002075F0(&tri, ot, (u32)((d[2] + (d[0] + d[1])) / 3.0f));
-                }
-                o->flags &= 0xFF0FFFFF;
-            }
-        } else {
-            quad.v[0].r = o->r;
-            quad.v[0].g = o->g;
-            quad.v[0].b = o->b;
-            quad.v[0].a = o->a;
-            quad.v[0].q = 1.0f;
-            quad.v[1].r = o->r;
-            quad.v[1].g = o->g;
-            quad.v[1].b = o->b;
-            if (i == 0) {
-                quad.v[1].a = 0;
-            } else {
-                quad.v[1].a = o->a;
-            }
-            quad.v[1].q = 1.0f;
-            quad.v[2].r = o->r;
-            quad.v[2].g = o->g;
-            quad.v[2].b = o->b;
-            quad.v[2].a = 0;
-            quad.v[2].q = 1.0f;
-            quad.v[3].r = o->r;
-            quad.v[3].g = o->g;
-            quad.v[3].b = o->b;
-            quad.v[3].a = 0;
-            quad.v[3].q = 1.0f;
-            for (k = 0; k < 4; k++) {
-                if (func_00205440(&o->hist[i + 1], cam->view, &quad.v[0].p, &d[0]) != 0) {
-                    o->flags |= 0x100000;
-                }
-                if (func_00205440(&o->hist[i], cam->view, &quad.v[1].p, &d[1]) != 0) {
-                    o->flags |= 0x200000;
-                }
-                v[0].x = p[k].x;
-                v[0].y = p[k].y;
-                v[0].z = p[k].z;
-                u.x = q[k].x;
-                u.y = q[k].y;
-                u.z = q[k].z;
-                if (func_00205440(&u, cam->view, &quad.v[2].p, &d[2]) != 0) {
-                    o->flags |= 0x400000;
-                }
-                if (func_00205440(&v[0], cam->view, &quad.v[3].p, &d[3]) != 0) {
-                    o->flags |= 0x800000;
-                }
-                if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
-                    func_00104520(o->flags, 0x16) != 0 && func_00104520(o->flags, 0x17) != 0) {
-                    func_002075F0(&quad, ot, (u32)((d[3] + (d[2] + (d[0] + d[1]))) / 4.0f));
-                }
-                o->flags &= 0xFF0FFFFF;
-            }
-        }
-        for (k = 0; k < 4; k++) {
-            q[k].x = p[k].x;
-            q[k].y = p[k].y;
-            q[k].z = p[k].z;
-        }
-    }
-    return 0;
-#endif
 }
 
 /* shape c500:01E02310 (LkSortElec), 307 insns, 1 copy: a lightning bolt: jitter its five points (x -5..4, y 0..19,
@@ -1241,8 +758,7 @@ typedef struct {
     f32 view[1];
 } Cam_c500_01E02310;
 
-static s32 func_01E02310_c500(s32 ot MW_ALIGN(8), Elec_c500_01E02310 *s, Cam_c500_01E02310 *cam) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
+static s32 func_01E02310_c500(s32 ot, Elec_c500_01E02310 *s, Cam_c500_01E02310 *cam) {
     (void)ot;
     const Src_b021_01E00120 *color = (const void *)s->x4;
     if (s->n < 0 || (s->u != 10 && s->u != 54) || s->v != 0 || s->w != 44 || s->h != 128 ||
@@ -1283,79 +799,6 @@ static s32 func_01E02310_c500(s32 ot MW_ALIGN(8), Elec_c500_01E02310 *s, Cam_c50
         }
     }
     return 0;
-#else
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00104540(void *, void *, s32);
-    f32 depth[4];
-    Pkt_c500_01E02310 pkt;
-    s32 flags;
-    s32 i;
-
-    ((Pkt_c500_01E02310 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c500_01E02310 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c500_01E02310 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_c500_01E02310 *)(s32)&pkt)->pad = 0;
-    flags = 0;
-    func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    for (i = 0; i < 5; i++) {
-        if (i == 4) {
-            s->pts[i].x = func_0019A5C8() % 10 - 5;
-            s->pts[i].y = func_0019A5C8() % 10 - 5;
-        } else {
-            s->pts[i].x = func_0019A5C8() % 10 - 5;
-            s->pts[i].y = func_0019A5C8() % 20;
-        }
-    }
-    for (i = 0; i < 5 - s->n; i++) {
-        func_01E00120_c500((Pk_b021_01E00120 *)&pkt, (Src_b021_01E00120 *)s->x4, i);
-        func_00104540(&pkt, &s->u, 1);
-        if (i == 0) {
-            if (func_00205440(&s->p0, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                flags |= 0x100000;
-            }
-            if (func_00205440(&s->pts[i], cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                flags |= 0x200000;
-            }
-            s->p0.x += s->p0.w;
-            s->pts[i].x += s->p0.w;
-            if (func_00205440(&s->p0, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                flags |= 0x400000;
-            }
-            if (func_00205440(&s->pts[i], cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                flags |= 0x800000;
-            }
-            s->p0.x -= s->p0.w;
-            s->pts[i].x -= s->p0.w;
-        } else {
-            if (func_00205440(&s->pts[i - 1], cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                flags |= 0x100000;
-            }
-            if (func_00205440(&s->pts[i], cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                flags |= 0x200000;
-            }
-            s->pts[i - 1].x += s->p0.w;
-            s->pts[i].x += s->p0.w;
-            if (func_00205440(&s->pts[i - 1], cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                flags |= 0x400000;
-            }
-            if (func_00205440(&s->pts[i], cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                flags |= 0x800000;
-            }
-            s->pts[i - 1].x -= s->p0.w;
-            s->pts[i].x -= s->p0.w;
-        }
-        func_00208CB0(&pkt, (u64)0xA | ((u64)s->u << 4) | ((u64)(s->u + s->w - 1) << 14) |
-                                ((u64)s->v << 24) | ((u64)(s->v + s->h - 1) << 34));
-        func_00208700(&pkt, s->texture, 1);
-        if (func_00104520(flags, 0x14) != 0 && func_00104520(flags, 0x15) != 0 &&
-            func_00104520(flags, 0x16) != 0 && func_00104520(flags, 0x17) != 0) {
-            func_002075F0(&pkt, ot, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-        }
-        flags &= 0xFF0FFFFF;
-    }
-    return 0;
-#endif
 }
 
 
@@ -1463,14 +906,7 @@ static s32 func_01E027E0_c500(s32 arg0, s32 code) {
     s32 k;
     s32 m;
 
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_FLASH) && \
-    defined(DOTR_C500_NATIVE_STRIP) && \
-    defined(DOTR_C500_NATIVE_TAIL) && \
-    defined(DOTR_C500_NATIVE_PARTICLES)
     ot = 0; /* Native sinks own the ordered span. */
-#else
-    ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x1800);
         func_00103890(&g->n0);
@@ -1488,11 +924,7 @@ static s32 func_01E027E0_c500(s32 arg0, s32 code) {
         g->v[1] = 1.1f;
         g->v[2] = 1.1f;
         g->color.r = g->color.g = g->color.b = g->color.a = 0x80;
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_PARTICLES)
         tex = 0;
-#else
-        func_00103260(&tex, 0xF);
-#endif
         g->ring[0].flags = 0x8000;
         g->ring[0].u = 0x8E;
         g->ring[0].v = 0;
@@ -1571,11 +1003,7 @@ static s32 func_01E027E0_c500(s32 arg0, s32 code) {
             }
             g->elec[i].n = func_0019A5C8() % 6 + 5;
         }
-#if defined(DOTR_DREAMCAST) && defined(DOTR_C500_NATIVE_STRIP)
         tex = 0;
-#else
-        func_00103260(&tex, 3);
-#endif
         g->mdl.flags = 1;
         g->mdl.f30 = 1.0f;
         g->mdl.color.r = 0x80;

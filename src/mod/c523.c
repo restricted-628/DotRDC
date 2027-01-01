@@ -1,7 +1,5 @@
 #include "common.h"
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
 #include "dreamcast/flame_emitter.h"
-#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -74,7 +72,7 @@ typedef struct {
 } Trail_b037_01E00280;
 
 static s32 func_01E00120_c523(Trail_b037_01E00280 *o) {
-    DOTR_PS2_IMPORT(extern s16 func_00105C40(void *);)
+
     s32 i;
     s16 j;
 
@@ -91,19 +89,9 @@ static s32 func_01E00120_c523(Trail_b037_01E00280 *o) {
         }
         o->pt[i].z = o->z;
         o->pt[i].delay = -o->step * i;
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
         /* Only the fixed-cell white trail is booked here (flags = 3). */
         o->pt[i].start = 0;
         o->end = o->len - 1;
-#else
-        if (func_00104520(o->flags, 0) != 0) {
-            o->pt[i].start = 0;
-            o->end = o->len - 1;
-        } else {
-            o->pt[i].start = func_00105C40(o->anim);
-            o->end = o->pt[i].start + o->len - 1;
-        }
-#endif
     }
     return 0;
 }
@@ -167,175 +155,9 @@ typedef struct {
 } Cam_b001_01E00A30;
 
 static s32 func_01E00280_c523(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A30 *e, Vec_b001_01E00A30 *vel) {
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
     (void)obj;
     dotr_practice_flame_emit(e,cam->view,(const float *)vel);
     return 0;
-#else
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    f32 depth[4];
-    Vec_b001_01E00A30 p;
-    Pkt_b001_01E00A30 pkt;
-    s32 i;
-    f32 dx;
-    f32 dy;
-    f32 da;
-    f32 r;
-    f32 kx;
-    f32 ky;
-
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(e->flags, 0xC) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x44);
-    } else if (func_00104520(e->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(e->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    func_01E00080_c523((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&e->color);
-    for (i = 0; i < e->count; i++) {
-        if (e->cur != e->angle) {
-            if (func_00104520(e->flags, 0x1F) != 0) {
-                da = e->angle - e->cur;
-                dx = e->pts[i].x - e->cx;
-                dy = e->pts[i].y - e->cy;
-                if (func_00104520(e->flags, 7) != 0) {
-                    func_001036A0(&e->pts[i].x, vel);
-                    r = 0.017453292f * da;
-                    e->pts[i].x = e->cx + (dx * func_0020B620(r) - dy * func_0020B730(r));
-                    e->pts[i].y = e->cy + (dx * func_0020B730(r) + dy * func_0020B620(r));
-                } else {
-                    r = 0.017453292f * da;
-                    e->pts[i].x = vel->x + (e->cx + (dx * func_0020B620(r) - dy * func_0020B730(r)));
-                    e->pts[i].y = vel->y + (e->cy + (dx * func_0020B730(r) + dy * func_0020B620(r)));
-                }
-            } else if (func_00104520(e->flags, 7) != 0) {
-                func_001036A0(&e->pts[i].x, vel);
-            } else {
-                e->pts[i].x += vel->x;
-                e->pts[i].y += vel->y;
-            }
-            if (i == e->count - 1) {
-                e->cur = e->angle;
-            }
-        } else if (func_00104520(e->flags, 7) != 0) {
-            func_001036A0(&e->pts[i].x, vel);
-        } else {
-            e->pts[i].x += vel->x;
-            e->pts[i].y += vel->y;
-        }
-        func_00105260(&pkt, e, i);
-#ifdef DOTR_DREAMCAST_MODULE
-        /* The UV step can reset the timer. Check life after it runs. */
-        if (e->pts[i].life < 0) {
-            e->flags &= 0xFF0FFFFF;
-            continue;
-        }
-#endif
-        if (func_00104520(e->flags, 0) != 0) {
-            if (e->w > e->h) {
-                kx = 1.0f;
-                ky = (f32)e->h / (f32)e->w;
-            } else if (e->w < e->h) {
-                kx = (f32)e->w / (f32)e->h;
-                ky = 1.0f;
-            } else {
-                ky = 1.0f;
-                kx = 1.0f;
-            }
-        } else {
-            if (e->fw > e->fh) {
-                ky = e->fh / e->fw;
-                kx = 1.0f;
-            } else if (e->fw < e->fh) {
-                kx = e->fh / e->fw;
-                ky = 1.0f;
-            } else {
-                ky = 1.0f;
-                kx = 1.0f;
-            }
-        }
-        if (func_00104520(e->flags, 0x1E) != 0) {
-            r = 0.017453292f * ((e->angle + 135) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            p.z = e->pts[i].z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                e->flags |= 0x100000;
-            }
-            r = 0.017453292f * ((e->angle + 45) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                e->flags |= 0x200000;
-            }
-            r = 0.017453292f * ((e->angle + 225) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                e->flags |= 0x400000;
-            }
-            r = 0.017453292f * ((e->angle + 315) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                e->flags |= 0x800000;
-            }
-        } else {
-            p.x = e->pts[i].x - e->size * kx;
-            p.y = e->pts[i].y + e->size * ky;
-            p.z = e->pts[i].z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                e->flags |= 0x100000;
-            }
-            p.x = e->pts[i].x + e->size * kx;
-            p.y = e->pts[i].y + e->size * ky;
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                e->flags |= 0x200000;
-            }
-            p.x = e->pts[i].x - e->size * kx;
-            p.y = e->pts[i].y - e->size * ky;
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                e->flags |= 0x400000;
-            }
-            p.x = e->pts[i].x + e->size * kx;
-            p.y = e->pts[i].y - e->size * ky;
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                e->flags |= 0x800000;
-            }
-        }
-        if (func_00104520(e->flags, 0x18) != 0) {
-            func_00208700(&pkt, e->texture, 0);
-        } else {
-            if (func_00104520(e->flags, 0) != 0) {
-                func_00208CB0(&pkt, (u64)0xA | ((u64)e->u << 4) | ((u64)(e->u + e->w - 1) << 14) |
-                                        ((u64)e->v << 24) | ((u64)(e->v + e->h - 1) << 34));
-            }
-            func_00208700(&pkt, e->texture, 1);
-        }
-        if (e->pts[i].life >= 0 && func_00104520(e->flags, 0x14) != 0 && func_00104520(e->flags, 0x15) != 0 &&
-            func_00104520(e->flags, 0x16) != 0 && func_00104520(e->flags, 0x17) != 0) {
-            if (func_00104520(e->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        e->flags &= 0xFF0FFFFF;
-    }
-    if (func_00104520(e->flags, 7) == 0) {
-        e->cx += vel->x;
-        e->cy += vel->y;
-    }
-    return 0;
-#endif
 }
 
 /* shape c523:01E00E10, 319 insns: the c523 module's main step (c545:01E00CB0 family): with a code it clears the scene,
@@ -400,33 +222,19 @@ static s32 func_01E00E10_c523(s32 arg0, s32 code) {
     extern s32 func_00103260(s32 *out, s32 id);
     extern s32 func_001039A0(void *obj);
     extern void func_001F53B0(s32, void *);
-#ifndef DOTR_DREAMCAST_MODULE
-    extern void func_00103470(void *, s32, s32);
-#endif
-#ifndef DOTR_DREAMCAST_MODULE
-    extern void func_001032C0(void *, s32, s32);
-#endif
     Vec4f sc;
     s32 tex __attribute__((aligned(16)));
     s32 ot;
     s32 i;
 
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
     ot = 0;
-#else
-    ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x470);
         func_00103890(g);
         g->t = 0;
         g->timer = 60;
         g->code = code;
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
         tex = 0; /* The frame holds the cooked source cells. */
-#else
-        func_00103260(&tex, 1);
-#endif
         g->e0.texture = tex;
         g->e0.flags = 3;
         g->e0.cx = 0.0f;
@@ -451,11 +259,7 @@ static s32 func_01E00E10_c523(s32 arg0, s32 code) {
         g->e0.color.b = 0x80;
         g->e0.color.a = 0;
         func_01E00120_c523((Trail_b037_01E00280 *)&g->e0);
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
         tex = 0; /* The frame holds the cooked source cells. */
-#else
-        func_00103260(&tex, 0xF);
-#endif
         g->e1.texture = tex;
         g->e1.flags = 0x485;
         g->e1.cx = 0.0f;
@@ -487,11 +291,7 @@ static s32 func_01E00E10_c523(s32 arg0, s32 code) {
             g->e1.pt[i].hC = 0;
             g->e1.h13E = g->e1.h140 - 1;
         }
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C523_NATIVE)
         tex = 0; /* The frame holds the cooked source cells. */
-#else
-        func_00103260(&tex, 0);
-#endif
         g->e2.texture = tex;
         g->e2.flags = 0x87;
         g->e2.cx = 0.0f;

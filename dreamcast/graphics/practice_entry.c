@@ -52,11 +52,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef DOTR_TEST_ASSET_HASHES
-#include "practice_gallery_crc.inc"
-#else
-#define gallery_native_crc32 NULL
-#endif
 
 enum {
     FIRST_WINDOW_PALETTE = 0, LEADER_PALETTE = 2, DIGIT_PALETTE = 48, BUTTON_PALETTE = 49,
@@ -147,7 +142,7 @@ typedef struct {
     dotr_duel_effect_palette_t *palette;
     dotr_field_history_t *history;
     float x, y;
-    unsigned active_card, slot, single_card;
+    unsigned active_card, slot, single_card, clashes;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     unsigned terrain_invocations, reveal_invocations, crest_invocations;
     dotr_practice_c513_t terrain;
@@ -285,12 +280,14 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         if(rc < 0) return rc;
         frame->unbound_media = NULL;
     }
-    unsigned family = card;
+    const bool clash = card == 604 || card == 605;
+    if(clash && frame->clashes >= 2) return -ENOTSUP;
+    unsigned family = clash ? 604 : card;
 #ifdef DOTR_DREAMCAST_PRACTICE_C523
     if(card == 603) family = 523;
 #endif
     if(frame->single_card &&
-       (family != frame->single_card || (family != 500 && family != 612 && family != 523)))
+       (family != frame->single_card || (family != 500 && family != 612 && family != 523 && family != 604)))
         return -ENOTSUP;
 #ifdef DOTR_DREAMCAST_PRACTICE_C513
     if(card == 513 || card == 514 || card == 531 || card == 532 || card == 613) {
@@ -482,6 +479,8 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
 #endif
     if(card != 604 && card != 605 && card != 601)
         return -ENOTSUP;
+    if(clash && frame->clashes++)
+        frame->cards = &room.card_work.second_clash;
     if(card == 604 || card == 601) {
         dotr_practice_c604_numeral_t *out = &frame->capture.c604;
         status = dotr_practice_c604_numeral_begin(out, &room.numeral, frame->span, frame->x, frame->y);
@@ -506,7 +505,8 @@ static int clash_before(void *context, unsigned slot, unsigned card) {
         if(status < 0)
             return dotr_practice_c605_flakes_finish(out, status);
     }
-    frame->active_card = frame->single_card = card;
+    frame->active_card = card;
+    frame->single_card = family;
     frame->slot = slot;
     return 0;
 }
@@ -603,6 +603,16 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     if(card == 603)
         return dotr_practice_c603_finish(&frame->capture.c603, invoke_status);
 #endif
+    /* The damage and defeat cards share the foreground with the hit
+     * glyphs. Keep their perspective and ordered insertion, but ignore
+     * depth left by the actors behind this screen-space composition. */
+    if((card == 604 || card == 605) && !invoke_status && frame->cards) {
+        for(unsigned i = 0; i < frame->cards->count; ++i) {
+            dotr_duel_card_draw_t *draw = &frame->cards->cards[i];
+            if(draw->material.large && draw->mode == DOTR_CARD_EFFECT_DRAW)
+                draw->mode = DOTR_CARD_HAND_FOREGROUND;
+        }
+    }
     if(card == 605)
         return dotr_practice_c605_flakes_finish(&frame->capture.c605, invoke_status);
     const int status = dotr_practice_c604_numeral_finish(&frame->capture.c604, invoke_status);
@@ -620,6 +630,7 @@ static int scene_effects(void *context, const dotr_practice_scene_frame_t *scene
                          const dotr_duel_panel_frame_t *media) {
     (void)context; (void)scene; (void)view; (void)work; (void)fog;
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
+    room.card_work.second_clash.count = 0;
     if(!SzEffect_IsUse2(-1, -1))
         return 0;
     int center_x, center_y;
@@ -826,7 +837,7 @@ static int prepare_windows_and_cards(void) {
         room.gallery->initialized = 0;
         room.pictures.cache = room.gallery;
         const int status = dotr_gallery_init_duel(room.gallery, DOTR_GALLERY_FILE_BYTES,
-                                                          gallery_native_crc32, DOTR_GALLERY_ROWS);
+                                                          DOTR_GALLERY_ROWS);
         if(status < 0)
             return status;
     }
@@ -919,7 +930,6 @@ static int arm(void) {
         .scene = &room.scene, .windows = &room.windows, .cards = &room.cards,
         .card_scratch = &room.card_work, .model_scratch = &room.model_work, .effects = scene_effects,
         .after = scene_after, .medium = room.medium, .back_generation = 1,
-        .picture_crc = gallery_native_crc32,
     };
     return dotr_practice_world_arm_shared(&room.world, &sources, &scratch);
 }

@@ -1,9 +1,6 @@
 #include "common.h"
-#ifdef DOTR_C024_NATIVE
 #include "dreamcast/c_mesh.h"
-#endif
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static void func_01E00080_c024(void *raw_g);
 #define c024_01E00080 func_01E00080_c024
@@ -17,11 +14,8 @@ static void func_01E015D0_c024(void *raw_g, s32 unused, void *raw_p, s32 mode);
 #define c024_01E015D0 func_01E015D0_c024
 static void func_01E01CD0_c024(void *raw_g);
 #define c024_01E01CD0 func_01E01CD0_c024
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E00400_c024();
 static s32 func_01E004F0_c024();
-#endif
 
 /* shape c024:01E00080, 223 insns: the c024 module's scene step: full alpha, 0x3B78 = 20, counts ticks (0x3B6E); at 1
    white and the grid built (c024:01E01CD0); for the first 32 ticks, while the rise 0x3B7A is under 230, four grey
@@ -56,17 +50,10 @@ typedef struct {
     s16 wait;
 } Ctx_c024_01E00080;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00080_c024(void *raw_g) {
     Ctx_c024_01E00080 *g = raw_g;
-#else
-static void func_01E00080_c024(Ctx_c024_01E00080 *g) {
-#endif
-    DOTR_PS2_IMPORT(extern s32 c024_01E00400(void);)
-    DOTR_PS2_IMPORT(extern s32 c024_01E004F0(void);)
-    DOTR_PS2_IMPORT(extern void c024_01E009B0(Ctx_c024_01E00080 *, s32 (*)(void));)
-    DOTR_PS2_IMPORT(extern void c024_01E00AE0(Ctx_c024_01E00080 *, s32 (*)(void));)
-    DOTR_PS2_IMPORT(extern void c024_01E01CD0(Ctx_c024_01E00080 *, s32);)
+
+
     extern void func_00106DD0(void *, f32, f32, f32);
     s32 i;
     s32 k;
@@ -80,11 +67,7 @@ static void func_01E00080_c024(Ctx_c024_01E00080 *g) {
         g->col[2] = 0xFF;
     }
     if (g->count == 1) {
-#ifdef DOTR_DREAMCAST_MODULE
         c024_01E01CD0(g);
-#else
-        c024_01E01CD0(g, 0);
-#endif
     }
     if (g->count < 33 && g->rise < 230) {
         for (i = 0; i < 4; i++) {
@@ -98,11 +81,7 @@ static void func_01E00080_c024(Ctx_c024_01E00080 *g) {
             g->col[3] = 10;
             g->ang = func_0019A5C8() % 360;
             g->scale = 1.5f;
-#ifdef DOTR_DREAMCAST_MODULE
             c024_01E009B0(g, (s32 (*)(void))func_01E00400_c024);
-#else
-            c024_01E009B0(g, c024_01E00400);
-#endif
         }
     }
     g->height += 4;
@@ -130,11 +109,7 @@ static void func_01E00080_c024(Ctx_c024_01E00080 *g) {
             g->size = func_0019A5C8() % 140 + 5;
             g->w3B30 = 0;
             if (g->level > 17) {
-#ifdef DOTR_DREAMCAST_MODULE
                 c024_01E00AE0(g, (s32 (*)(void))func_01E004F0_c024);
-#else
-                c024_01E00AE0(g, c024_01E004F0);
-#endif
             }
         }
     }
@@ -149,11 +124,7 @@ static void func_01E00080_c024(Ctx_c024_01E00080 *g) {
             g->scale = func_0019A5C8() % 10 + 8;
             g->w3B30 = 0;
             if (g->level > 17) {
-#ifdef DOTR_DREAMCAST_MODULE
                 c024_01E00AE0(g, (s32 (*)(void))func_01E004F0_c024);
-#else
-                c024_01E00AE0(g, c024_01E004F0);
-#endif
             }
         }
     }
@@ -308,11 +279,8 @@ static void func_01E02020_c024();
 static s32 func_01E005E0_c024(s32 arg0, s32 id) {
     Scene_c024_01E005E0 *g = (Scene_c024_01E005E0 *)arg0;
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void c024_01E00080();)
-    DOTR_PS2_IMPORT(extern void c024_01E00400();)
-    DOTR_PS2_IMPORT(extern void c024_01E004F0();)
-    DOTR_PS2_IMPORT(extern void c024_01E00CD0();)
-    DOTR_PS2_IMPORT(extern void c024_01E015D0();)
+
+
     extern f32 func_001A6A88(f32);
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_001F5380(void);
@@ -328,11 +296,7 @@ static s32 func_01E005E0_c024(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
-#ifdef DOTR_C024_NATIVE
     g->ot = 0;
-#else
-    g->ot = (s32)func_00207500();
-#endif
     if (id >= 0) {
         v[0] = v[1] = v[2] = 0.0f;
         func_00195108(g, 0x3CF0);
@@ -347,19 +311,11 @@ static s32 func_01E005E0_c024(s32 arg0, s32 id) {
         g->id = id;
         g->count = 71;
         for (i = 15; i < 16; i++) {
-#ifdef DOTR_C024_NATIVE
             g->tex[i] = dotr_mesh_view(4, i);
-#else
-            g->tex[i] = func_00202BF0(4, i);
-#endif
         }
         return 0;
     }
-#ifdef DOTR_DREAMCAST_MODULE
     c024_01E00080(g);
-#else
-    c024_01E00080(g, 0);
-#endif
     func_001F5BD0(func_001F5380(), &t);
     v[0] = t.x;
     v[1] = t.y;
@@ -372,17 +328,9 @@ static s32 func_01E005E0_c024(s32 arg0, s32 id) {
     for (i = 0; i < 80; i++) {
         if (g->node[i].used != 0) {
             if (g->node[i].fn == func_01E00400_c024) {
-#ifdef DOTR_DREAMCAST_MODULE
                 func_01E00400_c024((s32)g, (void *)&g->node[i]);
-#else
-                c024_01E00400(g, &g->node[i]);
-#endif
             } else if (g->node[i].fn == func_01E004F0_c024) {
-#ifdef DOTR_DREAMCAST_MODULE
                 func_01E004F0_c024((s32)g, (void *)&g->node[i]);
-#else
-                c024_01E004F0(g, &g->node[i]);
-#endif
             }
         }
     }
@@ -464,15 +412,11 @@ typedef struct {
     s16 f3B5E;
 } Scene_c024_01E009B0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E009B0_c024(void *raw_g, void *handler) {
     Scene_c024_01E009B0 *g = raw_g;
     s32 arg = (s32)handler;
-#else
-static void func_01E009B0_c024(Scene_c024_01E009B0 *g, s32 arg) {
-#endif
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     Slot_c024_01E009B0 *s = NULL;
     s32 i;
 
@@ -540,15 +484,11 @@ typedef struct {
     s16 f3B5E;
 } Scene_c024_01E00AE0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00AE0_c024(void *raw_g, void *handler) {
     Scene_c024_01E00AE0 *g = raw_g;
     s32 arg = (s32)handler;
-#else
-static void func_01E00AE0_c024(Scene_c024_01E00AE0 *g, s32 arg) {
-#endif
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     s32 i;
     Slot_c024_01E00AE0 *s = NULL;
 
@@ -643,19 +583,15 @@ typedef struct {
     f32 sintab[91];
 } Scene_c024_01E00CD0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00CD0_c024(void *raw_g, void *raw_o, void *raw_p, s32 mode) {
     Scene_c024_01E00CD0 *g = raw_g;
     Obj_c024_01E00CD0 *o = raw_o;
     Pkt_c024_01E00CD0 *p = raw_p;
-#else
-static void func_01E00CD0_c024(Scene_c024_01E00CD0 *g, Obj_c024_01E00CD0 *o, Pkt_c024_01E00CD0 *p, s32 mode) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
-    DOTR_PS2_IMPORT(extern Rgbaq_c024_01E00CD0 func_00107740(void *);)
+
+
     extern void func_00108500(void *, void *, s32);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
+
     extern void func_00106B50(void *, void *);
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern s32 func_001A23B0(f32);
@@ -670,35 +606,16 @@ static void func_01E00CD0_c024(Scene_c024_01E00CD0 *g, Obj_c024_01E00CD0 *o, Pkt
 
     if (mode == 0) {
         dotr_rect2_extra_ptr(rm, 0x9C, 0, rm);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_begin(p, DOTR_MESH_LIT);
-#else
-        p->count = 0x34;
-        p->tag = 0xC;
-        p->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
         p->pad = 0;
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_texels(p);
         dotr_mesh_blend(p, DOTR_MESH_ADD);
         dotr_mesh_tint(&(p->v[0].c), o->col0);
         dotr_mesh_tint(&(p->v[1].c), o->col0);
         dotr_mesh_tint(&(p->v[2].c), o->col1);
         dotr_mesh_tint(&(p->v[3].c), o->col1);
-#else
-        p->count |= 0x800;
-        func_002086D0(p, ((u64)0x80 << 32) | 0x48);
-        DOTR_WRITE_RGBAQ(p->v[0].c, o->col0);
-        DOTR_WRITE_RGBAQ(p->v[1].c, o->col0);
-        DOTR_WRITE_RGBAQ(p->v[2].c, o->col1);
-        DOTR_WRITE_RGBAQ(p->v[3].c, o->col1);
-#endif
         func_00108500(p, rm, 0);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_surface(p, (unsigned)g->tex, 1);
-#else
-        func_00208700(p, g->tex, 1);
-#endif
     } else {
         v[0].x = g->pt[o->j].x - g->pt[o->j].x;
         v[0].y = g->pt[o->j].y - g->pt[o->j].y;
@@ -735,13 +652,7 @@ static void func_01E00CD0_c024(Scene_c024_01E00CD0 *g, Obj_c024_01E00CD0 *o, Pkt
             func_00106B50(&g->quad[1], pos);
             func_00106B50(&g->quad[2], pos);
             func_00106B50(&g->quad[3], pos);
-#ifdef DOTR_C024_NATIVE
             dotr_c_scene_draw(g->quad, g->m, p, &g->depth, DOTR_ORDER_DEPTH);
-#else
-            if (func_00205630(g->quad, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
-                func_002075F0(p, g->ot, func_001A23B0(g->depth));
-            }
-#endif
         }
     }
 }
@@ -795,10 +706,10 @@ typedef struct {
 } Scene_c024_01E01220;
 
 static void func_01E01220_c024(Scene_c024_01E01220 *g, Anim_c024_01E01220 *an, Pkt_c024_01E01220 *p, s32 lit) {
-    DOTR_PS2_IMPORT(extern void func_00109270(void *, s32, s32);)
-    DOTR_PS2_IMPORT(extern Rgbaq_c024_01E01220 func_00107740(void *);)
+
+
     extern void func_00108500(void *, void *, s32);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
+
     extern void func_001F53B0(s32, void *);
     extern void func_0020EB40(void *);
     extern void func_0020C940(void *, void *, void *, void *);
@@ -815,25 +726,13 @@ static void func_01E01220_c024(Scene_c024_01E01220 *g, Anim_c024_01E01220 *an, P
         r.y = 0;
         r.w = 4;
         r.h = 0x7F;
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_quad(p);
         dotr_mesh_tint(&(p->v[0].c), an->col);
         dotr_mesh_tint(&(p->v[1].c), an->col);
         dotr_mesh_tint(&(p->v[2].c), an->col2);
         dotr_mesh_tint(&(p->v[3].c), an->col2);
-#else
-        dotr_init_textured_quad(p);
-        DOTR_WRITE_RGBAQ(p->v[0].c, an->col);
-        DOTR_WRITE_RGBAQ(p->v[1].c, an->col);
-        DOTR_WRITE_RGBAQ(p->v[2].c, an->col2);
-        DOTR_WRITE_RGBAQ(p->v[3].c, an->col2);
-#endif
         func_00108500(p, &r, 0);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_surface(p, (unsigned)g->tex, 1);
-#else
-        func_00208700(p, g->tex, 1);
-#endif
         return;
     }
     func_001F53B0(0, v);
@@ -875,13 +774,7 @@ static void func_01E01220_c024(Scene_c024_01E01220 *g, Anim_c024_01E01220 *an, P
     if (q[3].y < 12.0f) {
         q[3].y = 12.0f;
     }
-#ifdef DOTR_C024_NATIVE
     dotr_c_scene_draw(q, g->m, p, &g->depth, DOTR_ORDER_DEPTH);
-#else
-    if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
-        func_002075F0(p, g->ot, (u32)g->depth);
-    }
-#endif
 }
 
 /* shape c024:01E015D0 (C024PAINT_RAIN4), 445 insns, 1 copy: mode 0 sets the drawing state (a 0x9C
@@ -944,24 +837,20 @@ typedef struct {
     f32 sintab[91];
 } Scene_c024_01E015D0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E015D0_c024(void *raw_g, s32 unused, void *raw_p, s32 mode) {
     Scene_c024_01E015D0 *g = raw_g;
     Pkt_c024_01E015D0 *p = raw_p;
-#else
-static void func_01E015D0_c024(Scene_c024_01E015D0 *g, s32 unused, Pkt_c024_01E015D0 *p MW_ALIGN(8), s32 mode) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
-    DOTR_PS2_IMPORT(extern Rgbaq_c024_01E015D0 func_00107740(void *);)
+
+
     extern void func_00108500(void *, void *, s32);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
-    DOTR_PS2_IMPORT(extern s32 func_00109270(void *, s32, s32);)
+
+
     extern void func_0020EB40(void *);
-    DOTR_PS2_IMPORT(extern Vec4f *func_001F9D30(s32);)
+
     extern s32 func_001F5380(void);
     extern s32 func_001F5BD0(s32 unit, void *outVec);
     extern s32 func_001E11B0(s32 side, s32 unit, f32 *pos);
-    DOTR_PS2_IMPORT(extern void func_00108950(void *, void *, s32, void *);)
+
     extern void func_00106B50(void *, void *);
     extern void func_00106E90(void *, void *);
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
@@ -986,25 +875,13 @@ static void func_01E015D0_c024(Scene_c024_01E015D0 *g, s32 unused, Pkt_c024_01E0
     n = 0;
     if (mode == 0) {
         dotr_rect2_extra_ptr(rm, 0x9C, 0, rm);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_quad(p);
         dotr_mesh_tint(&(p->v[0].c), g->col);
         dotr_mesh_tint(&(p->v[1].c), g->col);
         dotr_mesh_tint(&(p->v[2].c), g->col);
         dotr_mesh_tint(&(p->v[3].c), g->col);
-#else
-        dotr_init_textured_quad(p);
-        DOTR_WRITE_RGBAQ(p->v[0].c, g->col);
-        DOTR_WRITE_RGBAQ(p->v[1].c, g->col);
-        DOTR_WRITE_RGBAQ(p->v[2].c, g->col);
-        DOTR_WRITE_RGBAQ(p->v[3].c, g->col);
-#endif
         func_00108500(p, rm, 0);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_surface(p, (unsigned)g->tex, 1);
-#else
-        func_00208700(p, g->tex, 1);
-#endif
     } else {
         func_0020EB40(m);
         c = DOTR_VIEW_CP(Vec4f, 0);
@@ -1080,13 +957,7 @@ static void func_01E015D0_c024(Scene_c024_01E015D0 *g, s32 unused, Pkt_c024_01E0
                         func_00106B50(&v[1], &pos);
                         func_00106B50(&v[2], &pos);
                         func_00106B50(&v[3], &pos);
-#ifdef DOTR_C024_NATIVE
                         dotr_c_scene_draw(v, 0, p, &g->depth, DOTR_ORDER_DEPTH);
-#else
-                        if (func_00205630(v, (void *)SCRATCHPAD_ADDR, 0, p, &g->depth) != 0) {
-                            func_002075F0(p, g->ot, func_001A23B0(g->depth));
-                        }
-#endif
                     }
                     if (g->t == 34) {
                         o->vx = g->pt[i][j].x / 15.0f;
@@ -1123,12 +994,8 @@ typedef struct {
     V_c024_01E01CD0 p[10][24];
 } Ctx_c024_01E01CD0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E01CD0_c024(void *raw_g) {
     Ctx_c024_01E01CD0 *g = raw_g;
-#else
-static void func_01E01CD0_c024(Ctx_c024_01E01CD0 *g) {
-#endif
     extern f32 func_001A6898(f32);
     extern f32 func_001A6A88(f32);
     s32 i;
@@ -1237,16 +1104,16 @@ typedef struct {
 } Ctx_c024_01E02020;
 
 static void func_01E02020_c024(Ctx_c024_01E02020 *g, Fx_c024_01E02020 *o, Pkt_c024_01E02020 *p, s32 mode) {
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, s32);)
-    DOTR_PS2_IMPORT(extern void func_00109270(void *, s32, s32);)
+
+
     extern s32 func_00107710(u8 *dstRgba, u8 *srcRgba);
     extern void func_00108500(void *, void *, s32);
     extern void func_001F53B0(s32, void *);
     extern void func_0020EB40(void *);
     extern f32 func_00205C40(void *);
-    DOTR_PS2_IMPORT(extern void func_0020C940(void *, s32, void *, void *);)
+
     extern void func_0020BC00(void *, void *);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     Vec4f q[4];
@@ -1257,38 +1124,17 @@ static void func_01E02020_c024(Ctx_c024_01E02020 *g, Fx_c024_01E02020 *o, Pkt_c0
 
     if (mode == 0) {
         dotr_rect2_extra_word(rect, 0x99, o->frame, 0);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_quad(p);
         dotr_mesh_color(p->v[0].c, o->col);
-#else
-        dotr_init_textured_quad(p);
-        func_00107710(p->v[0].c, o->col);
-#endif
         p->v[0].q = 1.0f;
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_color(p->v[1].c, o->col);
-#else
-        func_00107710(p->v[1].c, o->col);
-#endif
         p->v[1].q = 1.0f;
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_color(p->v[2].c, o->col);
-#else
-        func_00107710(p->v[2].c, o->col);
-#endif
         p->v[2].q = 1.0f;
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_color(p->v[3].c, o->col);
-#else
-        func_00107710(p->v[3].c, o->col);
-#endif
         p->v[3].q = 1.0f;
         func_00108500(p, rect, 0);
-#ifdef DOTR_C024_NATIVE
         dotr_mesh_surface(p, (unsigned)g->tex, 1);
-#else
-        func_00208700(p, g->tex, 1);
-#endif
         return;
     }
     func_001F53B0(0, &pos);
@@ -1320,11 +1166,5 @@ static void func_01E02020_c024(Ctx_c024_01E02020 *g, Fx_c024_01E02020 *o, Pkt_c0
     q[2].z += o->r * dotr_table_angle16(g->sin, o->ang + 15, 0);
     q[3].x += o->r * dotr_table_angle16(g->sin, o->ang + 15, 1);
     q[3].z += o->r * dotr_table_angle16(g->sin, o->ang + 15, 0);
-#ifdef DOTR_C024_NATIVE
     dotr_c_scene_draw(q, g->m, p, &g->depth, DOTR_ORDER_DEPTH);
-#else
-    if (func_00205630(q, (void *)SCRATCHPAD_ADDR, g->m, p, &g->depth) != 0) {
-        func_002075F0(p, g->ot, (u32)g->depth);
-    }
-#endif
 }

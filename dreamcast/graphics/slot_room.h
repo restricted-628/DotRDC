@@ -23,7 +23,7 @@ typedef struct {
 
 typedef struct dotr_slot_room dotr_slot_room_t;
 int dotr_slot_poll(dotr_slot_room_t **room);
-int dotr_slot_prepare(dotr_slot_room_t *room,dotr_slot_bank_t *bank,const uint32_t *checksums);
+int dotr_slot_prepare(dotr_slot_room_t *room,dotr_slot_bank_t *bank);
 int dotr_slot_drain(dotr_slot_room_t *room);
 void dotr_slot_release(dotr_slot_bank_t *bank);
 int dotr_slot_close(dotr_slot_room_t **room);

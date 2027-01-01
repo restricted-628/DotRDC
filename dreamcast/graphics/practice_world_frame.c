@@ -360,7 +360,6 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
         status=dotr_first_practice_after(&frame->dialog.capture);
         if(status) return refuse(frame,status);
         frame->dialog.scratch=frame->pending_cards;
-        frame->picture_crc=sources->picture_crc;
     }
     frame->after = sources->after;
     frame->captured = true;
@@ -398,7 +397,7 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
                 return refuse(frame,errno ? -errno : -EIO);
             dialog->open=true;
         }
-        status=dotr_picture_read(&dialog->picture,picture->row,frame->picture_crc,&dialog->art.pins[0]);
+        status=dotr_picture_read(&dialog->picture,picture->row,&dialog->art.pins[0]);
         if(status) return status==-EAGAIN ? status : refuse(frame,status);
         dialog->art.frame=&dialog->picture;
         dialog->art.ready=1;

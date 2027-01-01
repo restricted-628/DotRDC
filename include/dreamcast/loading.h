@@ -27,7 +27,6 @@ int dotr_native_loading_record(const dotr_loading_layer_t *layer);
 int dotr_loading_atlas_service(bool start);
 /* Unlike scene-local listeners, this one spans the black mode switch. */
 bool dotr_loading_media_epoch(uint32_t *epoch);
-void dotr_native_loading_idle_wait(void);
 
 typedef struct {
     dotr_loading_layer_t layer;

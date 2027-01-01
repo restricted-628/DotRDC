@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
@@ -44,4 +43,3 @@ void dotr_model_adjust_material(dotr_model_material_record_t *material,
             material->ceiling[ch] *= control->ceiling_gain;
         }
 }
-#endif

@@ -37,7 +37,7 @@ extern int func_00150C40_b(int pos, int side, struct DotrFinderTask *task);
 static inline int CRun_val(struct DotrFinderUnit *unit, int side, struct DotrFinderTask *task, int first, int done)
 {
     if (SzDuel_GetUnitStatus(unit->wUnit >> 8, unit->wUnit & 0xff, 0) == 0) {
-        AI_BIND(func_00152100_b,ai_joey_run)(unit, side, task, first);
+        ai_joey_run(unit, side, task, first);
         done = 1;
     }
     return done;
@@ -46,7 +46,7 @@ static inline int CRun_val(struct DotrFinderUnit *unit, int side, struct DotrFin
 static inline int CMove_val(struct DotrFinderUnit *unit, int side, struct DotrFinderTask *task, int first, int e, int done)
 {
     if (SzDuel_GetUnitStatus(unit->wUnit >> 8, unit->wUnit & 0xff, 0) == 0) {
-        AI_BIND(func_00152CD0_b,TaLogic_Joey_GetMinimumTask_MoveMission)(unit, side, task, first, e);
+        TaLogic_Joey_GetMinimumTask_MoveMission(unit, side, task, first, e);
         done = 1;
     }
     return done;
@@ -54,7 +54,7 @@ static inline int CMove_val(struct DotrFinderUnit *unit, int side, struct DotrFi
 /* Runs the equip task for `unit`; returns 1. */
 static inline int CEnc_val(struct DotrFinderUnit *unit, int side, struct DotrFinderTask *task, int first, int done)
 {
-    AI_BIND(func_0027D020_b,TaLogic_GetMinimumTask_EncMission)(unit, side, task, first, 0, TaLogic_Joey_GetWarnHideLvl(side), 5, 1);
+    TaLogic_GetMinimumTask_EncMission(unit, side, task, first, 0, TaLogic_Joey_GetWarnHideLvl(side), 5, 1);
     done = 1;
     return done;
 }
@@ -62,7 +62,7 @@ static inline int CEnc_val(struct DotrFinderUnit *unit, int side, struct DotrFin
 static inline void CRun_void(struct DotrFinderUnit *unit, int side, struct DotrFinderTask *task, int first, int *pd)
 {
     if (SzDuel_GetUnitStatus(unit->wUnit >> 8, unit->wUnit & 0xff, 0) == 0) {
-        AI_BIND(func_00152100_b,ai_joey_run)(unit, side, task, first);
+        ai_joey_run(unit, side, task, first);
         *pd = 1;
     }
 }
@@ -70,14 +70,14 @@ static inline void CRun_void(struct DotrFinderUnit *unit, int side, struct DotrF
 static inline void CMove_void(struct DotrFinderUnit *unit, int side, struct DotrFinderTask *task, int first, int e, int *pd)
 {
     if (SzDuel_GetUnitStatus(unit->wUnit >> 8, unit->wUnit & 0xff, 0) == 0) {
-        AI_BIND(func_00152CD0_b,TaLogic_Joey_GetMinimumTask_MoveMission)(unit, side, task, first, e);
+        TaLogic_Joey_GetMinimumTask_MoveMission(unit, side, task, first, e);
         *pd = 1;
     }
 }
 /* Runs the equip task for `unit` (sets `*pd`). */
 static inline void CEnc_void(struct DotrFinderUnit *unit, int side, struct DotrFinderTask *task, int first, int *pd)
 {
-    AI_BIND(func_0027D020_b,TaLogic_GetMinimumTask_EncMission)(unit, side, task, first, 0, TaLogic_Joey_GetWarnHideLvl(side), 5, 1);
+    TaLogic_GetMinimumTask_EncMission(unit, side, task, first, 0, TaLogic_Joey_GetWarnHideLvl(side), 5, 1);
     *pd = 1;
 }
 
@@ -93,7 +93,7 @@ int TaLogic_Joey_GetMinimumTask(void *pCtl, void *pInput, int wCursorPos)
     int idx;
 
     (void)wCursorPos;
-    if ((r = AI_BIND(func_00150470_b,ai_joey_next)(list, side, task)) < 0) {
+    if ((r = ai_joey_next(list, side, task)) < 0) {
         return 0;
     }
     idx = TaLogic_GetActionUnitFromOwnerID(list, r & 0xffff);
@@ -102,34 +102,34 @@ int TaLogic_Joey_GetMinimumTask(void *pCtl, void *pInput, int wCursorPos)
     }
     if ((r >> 16) == 1) {
         if (((list[idx].wPurpose >> 8) & 0xff) == 10) {
-            AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 1);
+            TaLogic_InitRogicControl(&list[idx], 1);
         } else {
-            AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 0);
+            TaLogic_InitRogicControl(&list[idx], 0);
         }
         return 1;
     }
-    AI_BIND(func_00150270_b,TaLogic_Joey_CommandUnit)(&list[idx]);
+    TaLogic_Joey_CommandUnit(&list[idx]);
     switch ((list[idx].wPurpose >> 8) & 0xff) {
     case 5:
         CRun_void(&list[idx], side, task, 1, &done);
         break;
     case 2:
         if (SzDuel_GetUnitStatus(list[idx].wUnit >> 8, list[idx].wUnit & 0xff, 0) == 0) {
-            if (AI_BIND(func_001526D0_b,ai_joey_attack)(&list[idx], side, task, 1) < 0) {
-                AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 1);
+            if (ai_joey_attack(&list[idx], side, task, 1) < 0) {
+                TaLogic_InitRogicControl(&list[idx], 1);
                 return 1;
             }
             done = 1;
         }
         break;
     case 10:
-        if (AI_BIND(func_00150C40_b,ai_joey_summon)(list[idx].wUnit, side, task) < 0) {
-            AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 1);
+        if (ai_joey_summon(list[idx].wUnit, side, task) < 0) {
+            TaLogic_InitRogicControl(&list[idx], 1);
             task->bPurpose = 255;
             task->bOpen = 0;
             break;
         }
-        AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 1);
+        TaLogic_InitRogicControl(&list[idx], 1);
         done = 1;
         break;
     case 6:
@@ -163,21 +163,21 @@ int TaLogic_Joey_GetMinimumTask(void *pCtl, void *pInput, int wCursorPos)
         break;
     case 2:
         if (SzDuel_GetUnitStatus(list[idx].wUnit >> 8, list[idx].wUnit & 0xff, 0) == 0) {
-            if (AI_BIND(func_001526D0_b,ai_joey_attack)(&list[idx], side, task, 0) < 0) {
-                AI_BIND(func_00152100_b,ai_joey_run)(&list[idx], side, task, 0);
+            if (ai_joey_attack(&list[idx], side, task, 0) < 0) {
+                ai_joey_run(&list[idx], side, task, 0);
             }
             done = 1;
         }
         break;
     case 10:
-        if (AI_BIND(func_00150C40_b,ai_joey_summon)(list[idx].wUnit, side, task) < 0) {
-            AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 0);
+        if (ai_joey_summon(list[idx].wUnit, side, task) < 0) {
+            TaLogic_InitRogicControl(&list[idx], 0);
             task->bPurpose = 255;
             done = 1;
             task->bOpen = 0;
             break;
         }
-        AI_BIND(func_0027B1B0_b,TaLogic_InitRogicControl)(&list[idx], 0);
+        TaLogic_InitRogicControl(&list[idx], 0);
         done = 1;
         break;
     case 6:
@@ -370,8 +370,8 @@ void TaLogic015_CommandBtlUnit(void *pTask)
     here = SzDuel_GetUnitLoc(order->position >> 8, order->position & 0xff);
     there = SzDuel_GetUnitLoc(other >> 8, other & 0xff);
     word = SzDuel_GetUnit(order->position >> 8, order->position & 0xff);
-    AI_BIND(func_0027E770_b,ai_init_ignore)(buf);
-    if (AI_BIND(func_001E1030_b,SzDuel_GetUnitCardNo)(order->position >> 8, order->position & 0xff) == 686) {
+    ai_init_ignore(buf);
+    if (SzDuel_GetUnitCardNo(order->position >> 8, order->position & 0xff) == 686) {
         order->unknown_04 = 0xcff;
         return;
     }
@@ -379,7 +379,7 @@ void TaLogic015_CommandBtlUnit(void *pTask)
         cells[i].id = 0xffff;
         cells[i].kind = 0xff;
     }
-    if (AI_BIND(func_0027B200_b,TaLogic_IsRootOpen)(order->position >> 8, order->position & 0xff, (unsigned char)here, here >> 8, other >> 8, other & 0xff, (unsigned char)there, there >> 8, 2) > 0) {
+    if (TaLogic_IsRootOpen(order->position >> 8, order->position & 0xff, (unsigned char)here, here >> 8, other >> 8, other & 0xff, (unsigned char)there, there >> 8, 2) > 0) {
         if ((SzDuel_GetUnitKind(order->position >> 8, order->position & 0xff) >> 5) == 0) {
             order->unknown_04 = 0x2ff;
         } else {
@@ -391,7 +391,7 @@ void TaLogic015_CommandBtlUnit(void *pTask)
     b = 0;
     a = 0;
     for (other = 1; other <= (deep ? 5 : 2); other++) {
-        r = AI_BIND(func_00150BE0_b,ai_joey_search)(order, 0, word, (unsigned char)here, here >> 8, Ta_GetCurrentSide(order->position >> 8, order->position & 0xff) == 0 ? 1 : 0, other & 0xff, TaLogic_Joey_GetWarnHideLvl(side), cells, 0, &a, &b, (unsigned char)(deep ? 5 : 2), buf);
+        r = ai_joey_search(order, 0, word, (unsigned char)here, here >> 8, Ta_GetCurrentSide(order->position >> 8, order->position & 0xff) == 0 ? 1 : 0, other & 0xff, TaLogic_Joey_GetWarnHideLvl(side), cells, 0, &a, &b, (unsigned char)(deep ? 5 : 2), buf);
         switch (r) {
         case 3:
             order->unknown_04 = 0x6ff;
@@ -421,11 +421,7 @@ void TaLogic015_CommandBtlUnit(void *pTask)
 }
 
 /* TaLogic_GetNearUnit with this duelist's view and strength settings. */
-#ifdef DOTR_DREAMCAST
 s32 TaLogic015_GetNearUnit(s32 pTask, s32 pTree, s32 pVarInfo, s32 nX, s32 nZ, s32 eSide, s32 bDist, s32 WarnLvl,
-#else
-void TaLogic015_GetNearUnit(s32 pTask, s32 pTree, s32 pVarInfo, s32 nX, s32 nZ, s32 eSide, s32 bDist, s32 WarnLvl,
-#endif
                    s32 nUnitLst, u16 wUnitNum, s32 wSize, s32 wNodeCount, u8 bChase, s32 wIgnoreLst) {
     AI_RETURN_RESULT(TaLogic_GetNearUnit(pTask, pTree, pVarInfo, nX, nZ, eSide, bDist, WarnLvl, nUnitLst, wUnitNum, wSize, wNodeCount, bChase, 0, 2000, wIgnoreLst));
 }
@@ -679,42 +675,7 @@ s32 TaLogic015_GetSpecCardPlay(s32 nSide, void *bCombo, void *pCardInfo, s32 nCa
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic015_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_001516A0 {
@@ -854,46 +815,7 @@ typedef struct {
 /* Fills hand combination `bCombo` for side `nSide` with this duelist's special combination, its card into
    `pCardInfo`. */
 s32 TaLogic015_SetSpecialComboQue(s32 nSide, void *bCombo, void *pCardInfo) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_special_combo(nSide, bCombo, pCardInfo, 1);
-#else
-    Obj1_00151AC0 *o1 = bCombo;
-    Obj2_00151AC0 *o2 = pCardInfo;
-    s32 list[8];
-    s32 i;
-    u8 k;
-
-    for (i = 0; i < 5; i++) {
-        o1->slot[i] = 0xFF;
-    }
-    TaHand_GetNextHand(nSide, list);
-    if (o2 == NULL) {
-        return -1;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (i != o1->slot[0] && i != o1->slot[1]) {
-            if (o2->id == list[i] && TaHand_CanAffordSummonCost(nSide, list[i]) == 1) {
-                o1->slot[0] = i;
-            }
-        }
-    }
-    k = 1;
-    if ((TaHand_GetCardKind(list[o1->slot[0]]) >> 5) == 0) {
-        for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-            if (i != o1->slot[0] && i != o1->slot[1]) {
-                if (Ta_GetHandEnchant(list[o1->slot[0]], list[i]) >= 0 && (TaHand_GetCardKind(list[i]) >> 5) == 2) {
-                    if (list[i] != 0x31B && list[i] != 0x31C) {
-                        o1->slot[k] = i;
-                        k++;
-                        o2->f38 += (s16)TaEnc_GetEncScore(list[i]);
-                        o2->f3A += (s16)TaEnc_GetEncScore(list[i]);
-                    }
-                }
-            }
-        }
-    }
-    return 1;
-#endif
 }
 
 typedef struct Nibbles_00151CF0 {
@@ -915,8 +837,7 @@ s32 TaLogic015_GetSummonPiece(s32 nSide, u8 sKind, void *pInput, s32 nMode) {
 
     extern s32 TaLogic_IsUnitWin4();
     extern s32 SzDuel_Kind2Type();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(s32, s32, s32, s32, s32, s32, u16, u8);)
+
 
     if (pInput == NULL) {
         return -1;
@@ -1048,7 +969,7 @@ s32 TaLogic_Joey_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pIn
     s32 i;
     Nibbles_00152100 *p;
     extern s32 TaLogic_Joey_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
 
     target = SzDuel_GetUnitLoc(pTask->ownerId >> 8, pTask->ownerId & 0xFF);
     p = nibbles;
@@ -1190,7 +1111,7 @@ static inline u32 destination_001526D0(void *src, u8 mode) {
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Joey_GetMinimumTask_AtkMission(void *pTask, s32 nSide, u16 *pInput, u8 fFirst) {
     extern s32 TaLogic_Joey_IsOpenUnit();
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 state;
     s32 current;
     s32 count;
@@ -1379,9 +1300,8 @@ static inline u32 maxX_00152CD0(void *unit, s32 side, u8 coord) {
    task). */
 s32 TaLogic_Joey_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
     extern s32 TaLogic_Joey_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_00152CD0 coords[12];
     s32 initial;
     s32 cell;
@@ -1573,7 +1493,7 @@ s32 TaLogic_Joey_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void *pInput
     u32 yPosition;
     Input_00153550 *source = pTask;
     Output_00153550 *out = pInput;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
 
     flag = TaLogic015_IsActiveMode();
     mode = fFirst & 0xFF;
@@ -1741,30 +1661,7 @@ s32 TaLogic_Joey_IsOpenUnit(s32 nSide, s32 nID) {
 
 /* Whether unit (nSide, nID) may open while moving from (nX, nZ) to the square next to it, (gX, gZ). */
 s32 TaLogic015_IsOpenMoveUnit(s32 nSide, s32 nID, s32 nX, s32 nZ, s32 gX, s32 gZ) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_open_move(nSide, nID, nX, nZ, gX, gZ);
-#else
-    s32 min_y;
-    s32 min_x;
-
-    min_y = nZ < gZ ? nZ : gZ;
-    gZ = Max(gZ, nZ);
-    min_x = nX < gX ? nX : gX;
-    gX = Max(gX, nX);
-    if ((gX - min_x) + (gZ - min_y) != 2) {
-        return 0;
-    }
-    if (SzDuel_GetUnit(nSide, nID) == 0) {
-        return 0;
-    }
-    if (SzDuel_GetUnitStatus(nSide, nID, 0) == 0) {
-        if (CheckLandAgreement2(SzDuel_GetField(nX, nZ), nSide, nID) != 1) {
-            return 0;
-        }
-        return 1;
-    }
-    return 0;
-#endif
 }
 
 /* How careful this duelist is about hidden cards (by its life points and monster count). */
@@ -1787,7 +1684,7 @@ typedef struct Entry_00153F30 {
 
 /* Whether side `nSide` should use a revive card now. */
 s32 TaLogic015_IsUseRevive(s32 nSide) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     s32 i;
     s32 bestScore;
     s32 result;
@@ -1837,7 +1734,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_00154040;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 15's controller (duelistControllers[15]): the buttons it presses this frame. With an empty
    input queue it plans its next task and turns it into buttons, then plays the queue back one button per frame;
@@ -1898,14 +1794,6 @@ s32 duelistController15(s32 wCursorPos, void *pCtl) {
 }
 
 /* Computer duelist 16's controller (duelistControllers[16]): the default controller. */
-#ifdef DOTR_DREAMCAST
 s32 duelistController16(s32 wCursorPos, void *pCtl) {
     return duelistControllerDefault(wCursorPos, pCtl);
 }
-#else
-void duelistController16(void) {
-    extern s32 duelistControllerDefault();
-
-    duelistControllerDefault();
-}
-#endif

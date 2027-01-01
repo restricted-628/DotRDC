@@ -814,17 +814,6 @@ int dotr_card_service_end(void) {
     mc_open=0;
     return 1;
 }
-#ifdef DOTR_TEST_BOOT_REFERENCE
-extern int *sceGsGetGParam(void);
-int sceGsSyncV(int mode) {
-    (void)mode; /* original waits regardless of this argument */
-    vid_scanout_status_t s;
-    vid_waitvbl();
-    if(!((short *)sceGsGetGParam())[0]) return 1;
-    if(vid_get_scanout_status(&s)<0) return -1;
-    return s.field;
-}
-#endif
 
 #if defined(__sh__) || defined(DOTR_BOOT_FRAME_TEST)
 #include <arch/arch.h>

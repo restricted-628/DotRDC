@@ -40,7 +40,6 @@ f32 ShFx_GetDrawSize(f32 size, f32 w) {
 }
 
 /* The rotation (pitch, heading) that points along `vec`. */
-#ifdef DOTR_DREAMCAST
 void ShFx_Vec2Rot(const void *vec, void *rot) {
     f32 v[3]; s32 a;
     __builtin_memcpy(v,vec,12);
@@ -58,33 +57,10 @@ void ShFx_Vec2Mat(const void *src, void *dst) {
     RhGeom_GetRotXYZMatrix(m,angles);
     __builtin_memcpy(dst,m,sizeof(m));
 }
-#else
-void ShFx_Vec2Rot(f32 *vec, s32 *rot) {
-    rot[0] = (u16) func_001A22C0(65536.0f * (func_001A6C18(func_001A6C60(vec[0] * vec[0] + vec[2] * vec[2]), vec[1]) / 6.2831855f));
-    rot[1] = (u16) func_001A22C0(65536.0f * (func_001A6C18(vec[0], vec[2]) / 6.2831855f));
-    rot[2] = 0;
-}
-
-/* The rotation matrix that points along `src`. */
-void ShFx_Vec2Mat(f32 *src, void *dst) {
-    extern void RhGeom_GetRotXYZMatrix(void *, s32 *);
-    s32 angles[3];
-
-    angles[0] = (u16)func_001A22C0(65536.0f * (func_001A6C18(func_001A6C60(src[0] * src[0] + src[2] * src[2]), src[1]) / 6.2831855f));
-    angles[1] = (u16)func_001A22C0(65536.0f * (func_001A6C18(src[0], src[2]) / 6.2831855f));
-    angles[2] = 0;
-    RhGeom_GetRotXYZMatrix(dst, angles);
-}
-#endif
 
 /* Starts effect timer `timer`: `count` ticks after `delay`, with `step`. */
-#ifdef DOTR_DREAMCAST
 void ShFx_initTimer(void *record, s32 count, s32 delay, s32 step) {
     u8 *timer = record;
-#else
-void ShFx_initTimer(void *record, s8 count, s8 delay, s8 step) {
-    s8 *timer = record;
-#endif
     timer[2] = count;
     timer[0] = count;
     timer[1] = delay;
@@ -116,18 +92,10 @@ s32 ShFx_isTimer(void *timerIn) {
 }
 
 /* Starts a particle timer: `count` ticks after `delay`. */
-#ifdef DOTR_DREAMCAST
 void ShFx_initPartsTimer(void *timer, s32 count, s32 delay) {
     u8 *p=timer;
     p[2]=count; p[0]=count; p[1]=delay;
 }
-#else
-void ShFx_initPartsTimer(void *timer, s8 count, s8 delay) {
-    ((s8 *)timer)[2] = count;
-    ((s8 *)timer)[0] = count;
-    ((s8 *)timer)[1] = delay;
-}
-#endif
 
 typedef struct Counter_00101B50 {
     u8 count;
@@ -150,11 +118,7 @@ s32 ShFx_isPartsTimer(void *timer) {
 }
 
 /* Moves an effect point onto its anchor (the effect's source or target model), into `out`. */
-#ifdef DOTR_DREAMCAST
 void ShFx_AdjustPoint(void *point, void *out) {
-#else
-void ShFx_AdjustPoint(void *point, s32 out) {
-#endif
     u8 anchor;
 
     anchor = *((u8 *)point + 5);
@@ -162,18 +126,10 @@ void ShFx_AdjustPoint(void *point, s32 out) {
     case 0:
         return;
     case 1:
-#ifdef DOTR_DREAMCAST
         SzEffect_GetRef2(SzEffect_GetFrom(), *((u8 *)point + 6), out);
-#else
-        SzEffect_GetRef2(SzEffect_GetFrom(anchor), *((u8 *)point + 6), out);
-#endif
         return;
     case 2:
-#ifdef DOTR_DREAMCAST
         SzEffect_GetRef2(SzEffect_GetTarget(), *((u8 *)point + 6), out);
-#else
-        SzEffect_GetRef2(SzEffect_GetTarget(anchor), *((u8 *)point + 6), out);
-#endif
         return;
     }
 }
@@ -196,122 +152,6 @@ s32 ShFx_GetTempIndex(void *base, s32 size, s32 count) {
         } while (i < count);
     }
     return -1;
-}
-
-/* The alpha blend words for an effect sprite's blend mode into `out`. */
-void ShFx_GetAlpha(void *sprite, void *outIn) {
-    s8 *out = (s8 *)outIn;
-
-    switch (((u8 *)sprite)[5]) {
-    case 1:
-        out[0] = 0;
-        out[1] = 1;
-        out[2] = 0;
-        out[3] = 1;
-        break;
-    case 2:
-        out[0] = 0;
-        out[1] = 2;
-        out[2] = 0;
-        out[3] = 1;
-        break;
-    case 3:
-        out[0] = 1;
-        out[1] = 0;
-        out[2] = 0;
-        out[3] = 1;
-        break;
-    case 4:
-        out[0] = 2;
-        out[1] = 0;
-        out[2] = 0;
-        out[3] = 1;
-        break;
-    }
-}
-
-typedef struct Coord_00101D20 {
-    u16 val : 14;
-    u16 hi : 2;
-} Coord_00101D20;
-
-typedef struct Vert_00101D20 {
-    u8 pad0[8];
-    Coord_00101D20 x;
-    Coord_00101D20 y;
-    u8 padC[4];
-} Vert_00101D20;
-
-typedef struct Sprite_00101D20 {
-    u16 pad0;
-    u16 flags;
-    u8 pad4[0xC];
-    Vert_00101D20 v[4];
-} Sprite_00101D20;
-
-/* Fills a flat-shaded textured sprite from an effect's texture rectangle. */
-void ShFx_SetTexFT4(void *prim, void *rect, void *texture) {
-    Sprite_00101D20 *dst = prim;
-    s32 *src = rect;
-    u8 alpha[4];
-
-    dst->flags |= 0x800;
-    dst->v[0].x.val = src[2] << 4;
-    dst->v[0].y.val = src[4] << 4;
-    dst->v[1].x.val = src[3] << 4;
-    dst->v[1].y.val = src[4] << 4;
-    dst->v[2].x.val = src[2] << 4;
-    dst->v[2].y.val = src[5] << 4;
-    dst->v[3].x.val = src[3] << 4;
-    dst->v[3].y.val = src[5] << 4;
-    ExAssignClamp(prim, 0xA | ((s64)src[2] << 4) | ((s64)(src[3] - 1) << 14) | ((s64)src[4] << 24) |
-                            ((s64)(src[5] - 1) << 34));
-    ExAssignTexture(prim, texture, 1);
-    ShFx_GetAlpha(rect, alpha);
-    ExAssignAlpha(prim, (s64)alpha[0] | ((s64)alpha[1] << 2) | ((s64)alpha[2] << 4) | ((s64)alpha[3] << 6));
-}
-
-typedef struct Coord_00101EE0 {
-    u16 val : 14;
-    u16 hi : 2;
-} Coord_00101EE0;
-
-typedef struct Vert_00101EE0 {
-    u8 pad0[8];
-    Coord_00101EE0 x;
-    Coord_00101EE0 y;
-    u8 padC[0xC];
-} Vert_00101EE0;
-
-typedef struct Sprite_00101EE0 {
-    u16 pad0;
-    u16 flags;
-    u8 pad4[0xC];
-    Vert_00101EE0 v[4];
-} Sprite_00101EE0;
-
-/* Fills a Gouraud-shaded textured sprite from an effect's texture rectangle. */
-void ShFx_SetTexGT4(void *prim, void *rect, void *texture) {
-    Sprite_00101EE0 *dst = prim;
-    s32 *src = rect;
-    u8 alpha[4];
-
-    dst->flags |= 0x800;
-    dst->v[0].x.val = src[2] << 4;
-    dst->v[0].y.val = src[4] << 4;
-    dst->v[1].x.val = src[3] << 4;
-    dst->v[1].y.val = src[4] << 4;
-    dst->v[2].x.val = src[2] << 4;
-    dst->v[2].y.val = src[5] << 4;
-    dst->v[3].x.val = src[3] << 4;
-    dst->v[3].y.val = src[5] << 4;
-    ExAssignClamp(prim, 0xA | ((s64)src[2] << 4) | ((s64)(src[3] - 1) << 14) | ((s64)src[4] << 24) |
-                            ((s64)(src[5] - 1) << 34));
-    ExAssignTexture(prim, texture, 1);
-    if (((u8 *)rect)[5] != 0) {
-        ShFx_GetAlpha(rect, alpha);
-        ExAssignAlpha(prim, (s64)alpha[0] | ((s64)alpha[1] << 2) | ((s64)alpha[2] << 4) | ((s64)alpha[3] << 6));
-    }
 }
 
 /* Sets an effect sprite's texture rectangle for frame `index` of its animation `mode`. */
@@ -398,7 +238,6 @@ void ShFx_SetUV(void *rectangle, s32 index, u32 mode) {
 }
 
 /* The width and height of an effect texture of `kind` into `outW` / `outH`. */
-#ifdef DOTR_DREAMCAST
 void ShFx_GetTexWidth(s32 kind, f32 *outW, f32 *outH) {
     static const u16 sizes[10][2] = {
         {128,64}, {64,128}, {128,128}, {256,64}, {128,64},
@@ -412,48 +251,6 @@ void ShFx_GetTexWidth(s32 kind, f32 *outW, f32 *outH) {
     *outW = sizes[kind][0];
     *outH = sizes[kind][1];
 }
-#else
-void ShFx_GetTexWidth(u32 kind, s32 *outW, s32 *outH) {
-    switch (kind) {
-    case 0:
-    case 4:
-        *outW = 0x43000000;
-        *outH = 0x42800000;
-        return;
-    case 1:
-        *outW = 0x42800000;
-        *outH = 0x43000000;
-        return;
-    case 2:
-    case 5:
-    case 8:
-        *outH = 0x43000000;
-        *outW = 0x43000000;
-        return;
-    case 3:
-        *outW = 0x43800000;
-        *outH = 0x42800000;
-        return;
-    case 6:
-        *outW = 0x42000000;
-        *outH = 0x43000000;
-        return;
-    case 7:
-        *outW = 0x43000000;
-        *outH = 0x42800000;
-        return;
-    case 9:
-        *outH = 0x42800000;
-        *outW = 0x42800000;
-        return;
-    default:
-        *outH = 0;
-        *outW = 0;
-        return;
-    }
-}
-
-#endif
 
 /* The animation frame to use for effect texture `kind` at frame `frame`. */
 s32 ShFx_GetAnmID(u32 kind, s32 frame) {
@@ -590,10 +387,8 @@ s32 ShFx_Spline(void *effect) {
         s->out[i].x = sample_00102550(s->count, t, s->x, mx, u);
         s->out[i].y = sample_00102550(s->count, t, s->y, my, u);
         s->out[i].z = sample_00102550(s->count, t, s->z, mz, u);
-#ifdef DOTR_DREAMCAST
         /* Consumers copy whole positions, including the homogeneous lane. */
         s->out[i].w = 1.0f;
-#endif
         u += step;
     }
     return 1;
@@ -620,9 +415,6 @@ typedef struct Arg_00102A50 {
 /* Shakes an effect between its two points. */
 void ShFx_Vib2P(void *effect) {
     Arg_00102A50 *arg = effect;
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     f32 steps[3];
     f32 temp_f4;
     f32 temp_f12;
@@ -646,12 +438,10 @@ void ShFx_Vib2P(void *effect) {
     temp_s0 += 3;
     *(Vec3_00102A50 *) temp_v0 = *(Vec3_00102A50 *) &arg->endX;
     temp_s2 = func_001A22C0(200.0f * temp_f4) >> 1;
-#ifdef DOTR_DREAMCAST
     /* Coincident anchors still consume three random draws per joint,
      * but a sub-unit spread must not perform integer remainder by zero. */
     if (temp_f12 > -1.0f && temp_f12 < 1.0f)
         temp_f12 = 1.0f;
-#endif
     for (; i < arg->count;) {
         temp_s6 = func_0019A5C8() >> 4;
         temp_s0[0] = arg->startX + (steps[0] * (f32) i) + ((f32) ((temp_s6 % func_001A22C0(temp_f12)) - temp_s2) / 100.0f);
@@ -679,9 +469,6 @@ typedef struct Curve_00102CB0 {
 
 /* Spins an effect around the line between its two points. */
 void ShFx_Spin2P(void *effect) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32);
-#endif
     f32 matrix[16];
     Vec3_00102CB0 delta;
     Vec3_00102CB0 point;
@@ -787,7 +574,6 @@ void ShFx_Hsin2P(void *effect) {
 }
 
 /* Fades the battle black-out in and out around an effect's two key frames `frames` at frame `frame`. */
-#ifdef DOTR_DREAMCAST
 static u16 blackout_key(const void *storage, unsigned index) {
     u16 key;
     __builtin_memcpy(&key, (const u8 *)storage + index * sizeof(key), sizeof(key));
@@ -795,10 +581,6 @@ static u16 blackout_key(const void *storage, unsigned index) {
 }
 #define BLACKOUT_DELTA(n) ((((u32)frame - blackout_key(frames, n)) + 1) & 0xFFFF)
 void ShFx_BlackBG(const void *frames, s32 frame) {
-#else
-#define BLACKOUT_DELTA(n) (((frame - frames[n]) + 1) & 0xFFFF)
-void ShFx_BlackBG(u16 *frames, s32 frame) {
-#endif
     s32 d;
     s32 e;
 

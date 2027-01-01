@@ -2,9 +2,7 @@
 
 #include "common.h"
 #include "rule_calls.h"
-#ifdef DOTR_DREAMCAST
 #include "exodia_count.h"
-#endif
 #ifdef DOTR_DREAMCAST_PRACTICE_ACTORS
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
@@ -38,7 +36,7 @@ typedef struct Request_00265440 {
    curses units, turns cards face up. */
 s32 Ta_Eff_044(void *eInfo, void *Temp, s32 ID) {
     extern s32 SzDuel_GetUnitOpenRate();
-    RULE_PS2_DECL(extern void Ta_DelUnit();)
+
     Request_00265440 request;
     Request_00265440 *req;
     Effect_00265440 *effect = eInfo;
@@ -174,9 +172,8 @@ typedef struct Request_00265890 {
 /* Effect script 046, step `ID`: its camera, fades and effect module; it destroys units, changes life points, uses
    the graveyard, turns cards face up, changes summon power. */
 s32 Ta_Eff_046(void *eInfo, void *Temp, s32 ID) {
-    RULE_PS2_DECL(extern void SzDuel_SetUnitStatus(u32, s32, s32, s32);)
-    RULE_PS2_DECL(extern void Ta_DelUnit(s32, s32);)
-    RULE_PS2_DECL(extern void TaUtil_DoOpen(u32, s32, s32);)
+
+
     extern void TaView_RestoreOriginalView(void *, s32);
     Input_00265890 *input = eInfo;
     State_00265890 *state = Temp;
@@ -230,11 +227,7 @@ s32 Ta_Eff_046(void *eInfo, void *Temp, s32 ID) {
         break;
     case 1:
         {
-#ifdef DOTR_DREAMCAST
             s32 owner;
-#else
-            __int128 owner;
-#endif
             s32 inner;
             s32 entry;
             s32 y;
@@ -243,7 +236,7 @@ s32 Ta_Eff_046(void *eInfo, void *Temp, s32 ID) {
             s32 centerHigh;
             s32 distance;
             s32 center;
-            RULE_PS2_DECL(extern __int128 Ta_IsUnitControl();)
+
 
             if (SzEffect_IsUse(state->effects[0]) != 0) {
                 return 1;
@@ -580,7 +573,7 @@ s32 Ta_GetParamOfs(s32 vInfo, s32 nX, s32 nZ, s32 fAP) {
    `output`. */
 s32 Ta_ManageNaturalEffectInStandbyPhase(s32 nSide, s32 nID, void *output) {
     extern s32 SzDuel_GetUnitDelayCount();
-    RULE_PS2_DECL(extern s32 SzDuel_GetGraveCount();)
+
     s32 count;
     void *data;
     s32 target;
@@ -1202,35 +1195,18 @@ s32 Ta_GetSummonCalcRevision(s32 nSide) {
     return var_s2;
 }
 
-#ifdef DOTR_DREAMCAST
 #define func_001DE550_b SzDuel_GetTurnFirst
 #define func_001DE560_b SzDuel_GetTurnCount
 #define func_001DF540_b(a,b) ((void *)(u32)SzDuel_GetUnit((a), (b)))
 #define func_001E1640_b SzDuel_GetUnitSpellRest
 #define func_001E1580_b SzDuel_GetUnitCurseRest
-#else
-extern int func_001DE550_b(void);
-extern int func_001DE560_b(void);
-extern void *func_001DF540_b(int a, int b);
-extern int func_001E1640_b(int a, int b);
-extern int func_001E1580_b(int a, int b);
-#endif
 struct jp_65da1;
-#ifdef DOTR_DREAMCAST
 #define func_001DE690_b SzDuel_GetSummonCharge
 #define func_00250740_b Ta_GetUnitEffect
 #define func_001E1700_b SzDuel_GetUnitDelayCount
 #define func_001E16A0_b SzDuel_SetUnitDelayCount
 #define func_001DE740_b SzDuel_InqDestinyFlag
 #define func_001DE760_b SzDuel_SetDestinyFlag
-#else
-extern int func_001DE690_b(int index);
-extern unsigned *func_00250740_b(int a, int b, int n);
-extern int func_001E1700_b(int a, int b);
-extern int func_001E16A0_b(int a, int b, int value);
-extern int func_001DE740_b(int index);
-extern void func_001DE760_b(int index, int value);
-#endif
 struct jp_6826f {
     int eNO;
     unsigned int dwFrom;
@@ -1395,15 +1371,9 @@ int Ta_Do_StandbyPhase(int PrNo, void *eInfo_v)
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
 struct DotrStateItem;
-#ifdef DOTR_DREAMCAST
 #define func_001E1030_b SzDuel_GetUnitCardNo
 #define func_001E36E0_b(a,b) ((struct DotrStateItem *)(u32)SzDuel_GetMapUnit((a), (b)))
-#else
-extern int func_001E1030_b(int a, int b);
-extern struct DotrStateItem *func_001E36E0_b(int x, int y);
-#endif
 
-#ifdef DOTR_DREAMCAST
 /* Each call starts with an empty mask. The original flags[] never wrote
  * the missing entries, so an earlier board could contribute stale parts.
  * GetMapUnitID already rejects off-board, empty and invalid unit slots. */
@@ -1429,50 +1399,11 @@ int dotr_exodia_count(int side, int win_check) {
     }
     return count;
 }
-#endif
 
 /* Whether side `side` has all five Exodia parts on the board (an instant win). */
 int Ta_IsExzodia(int side)
 {
-#ifdef DOTR_DREAMCAST
     return dotr_exodia_count(side, 1);
-#else
-    int flags[4];
-    int k;
-    int total;
-    int i;
-    int x;
-    int y;
-    int t;
-    int lo;
-    int hi;
-    int cell;
-
-    total = 0;
-    if (func_001E1030_b(side, 0) == 58) {
-    for (k = 0; k < 4; k++) {
-        for (i = 0; i < 8; i++) {
-            cell = Ta_GetSommonPiecePreference(side, i);
-            y = cell & 0xff;
-            x = cell >> 8;
-            if (func_001E36E0_b(y, x) != 0) {
-                cell = SzDuel_GetMapUnitID(y, x);
-                if (cell >= 0) {
-                    hi = cell >> 8;
-                    lo = cell & 0xff;
-                    t = func_001E1030_b(hi, lo);
-                    if (t == Ta_GetExzodiaPartsCardNo(k) && SzDuel_GetUnitStatus(hi, lo, 4) != 0 && SzDuel_GetUnitStatus(hi, lo, 0) == 0 && SzDuel_GetUnitStatus(hi, lo, 1) == 0 && func_001E1580_b(hi, lo) == 0 && func_001E1640_b(hi, lo) == 0 && hi == side) {
-                        flags[k] = 1;
-                    }
-                }
-            }
-        }
-        total += flags[k];
-    }
-    return total;
-    }
-    return 0;
-#endif
 }
 
 /* Side `tOwner`'s unit holding Exodia part `Order`, or none. */
@@ -1668,17 +1599,10 @@ struct jp_69942 {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_b TaEffect_LoadModule
 #define func_00260740_b(a) TaView_ReqStdCompleteView(((u8)(a)))
 #define func_00260A70_b(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
 #define func_001DF580_b SzDuel_AddUnit
-#else
-extern int func_00255AC0_b(struct jp_69942 *q, int id);
-extern void func_00260740_b(unsigned char who);
-extern void func_00260A70_b(struct jp_69942 *Temp, unsigned char b);
-extern struct jp_6a917 *func_001DF580_b(int a, int b, int c, int d, int e);
-#endif
 struct jp_6b127 {
     unsigned char bKind;
     unsigned char bKindOfs;
@@ -1712,13 +1636,8 @@ struct jp_6a917 {
     int fPickup : 1;
     int fCardBusy : 1;
 };
-#ifdef DOTR_DREAMCAST
 #define func_001DEE50_b SzDuel_GetGraveCount
 #define func_001DD0E0_b(a) ((struct jp_6b127 *)SzDuel_GetCardConstInfo((a)))
-#else
-extern int func_001DEE50_b(int index);
-extern struct jp_6b127 *func_001DD0E0_b(int id);
-#endif
 
 /* Effect script 058, step `ID`: its camera, fades and effect module; it changes life points, uses the graveyard. (original: Ta_Eff_058) */
 int Ta_Eff_058_Hourglass_of_Life(void *eInfo_v, void *Temp_v, int ID)
@@ -1787,7 +1706,7 @@ int Ta_Eff_058_Hourglass_of_Life(void *eInfo_v, void *Temp_v, int ID)
         Temp->wLvl++;
         break;
     case 3:
-        
+
 
         for (LOC = 0; LOC < Temp->oNum; LOC++) {
             if (SzEffect_IsUse(Temp->eID[LOC])) {
@@ -4233,8 +4152,8 @@ typedef struct State_0026D8F0 {
 
 /* Effect script 066, step `ID`: its camera, fades and effect module. */
 s32 Ta_Eff_066(void *eInfo, void *Temp, s32 ID) {
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitKind();)
-    RULE_PS2_DECL(extern s32 SzDuel_SetUnitAttr();)
+
+
     s32 stackData[4];
     s32 *data = stackData;
     s32 i;
@@ -4362,7 +4281,7 @@ s32 Ta_Eff_067(void *eInfo, void *Temp, s32 ID) {
     Context_0026DCC0 *context = eInfo;
     State_0026DCC0 *state = Temp;
     s32 i;
-    RULE_PS2_DECL(extern void SzDuel_SetUnitStatus();)
+
     extern s32 SzDuel_GetUnitCtlRateM();
     extern s32 SzDuel_GetUnitCtlGoalM();
     extern s32 SzDuel_GetUnitCurseRest();
@@ -4602,17 +4521,15 @@ s32 Ta_Eff_051(void *eInfo, void *Temp, s32 ID) {
     return 1;
 }
 
-#ifdef DOTR_DREAMCAST
 #define func_001DD0E0 SzDuel_GetCardConstInfo
 #define func_002495A0 Fusion
 #define func_00248FD0 Ta_GetHandEnchant2
 #define func_001DE540 SzDuel_GetTurnOwner
 #define func_001E1030 SzDuel_GetUnitCardNo
-#endif
 /* Whether stacking unit (nSide1, nID1) onto unit (nSide0, nID0) from the hand works (fusion or equip), into
    `eInfo`. */
 s32 Ta_IsHandHeap(s32 nSide0, s32 nID0, s32 nSide1, s32 nID1, s32 *eInfo) {
-    RULE_PS2_DECL(extern s32 func_001E1030();)
+
     s32 cNo1;
     s32 cNo2;
     u8 *pInfo1;
@@ -4737,7 +4654,6 @@ s32 Ta_GetSummonCost(void) {
 }
 
 /* Runs the hand-combination animation (fusion, equip or failure). */
-#ifdef DOTR_DREAMCAST
 s32 Ta_ManageHandEffect(s32 *arg0, void *state, s32 mode) {
     switch (*arg0) {
     case 0: return Ta_Eff_Hand_Fusion(arg0, state, mode);
@@ -4746,26 +4662,6 @@ s32 Ta_ManageHandEffect(s32 *arg0, void *state, s32 mode) {
     default: return 0;
     }
 }
-#else
-s32 Ta_ManageHandEffect(s32 *arg0) {
-    extern s32 Ta_Eff_Hand_Fusion();
-    extern s32 Ta_Eff_Hand_Enc();
-    extern s32 Ta_Eff_Hand_Fail();
-    s32 temp_v1;
-
-    temp_v1 = *arg0;
-    switch (temp_v1) {
-    case 0:
-        return Ta_Eff_Hand_Fusion();
-    case 1:
-        return Ta_Eff_Hand_Enc();
-    case 2:
-        return Ta_Eff_Hand_Fail();
-    default:
-        return 0;
-    }
-}
-#endif
 
 /* The summon-cost change for card `cNo` of side `nSide` (the leader's level bonus). */
 s32 Ta_GetSummonRev(s32 nSide, s32 cNo) {
@@ -4977,8 +4873,8 @@ s32 Ta_Do_HandDestroyEfc(void *eInfo, s32 nSide, s32 nID) {
 /* The destiny-draw byte side `nSide` gets this turn (table entry | bonus level << 4), or -1: life points below
    1000, and only computer duelists 1 and 0x13 or a human whose leader has ability 3. */
 s32 Ta_IsDestinyDraw(s32 nSide) {
-    RULE_PS2_DECL(extern s32 SzDuel_GetPlayer();)
-    RULE_PS2_DECL(extern s32 SzData_GetRank();)
+
+
     extern s32 TaHand_IsDestinyCondition(s32);
     s32 state;
     s32 value;
@@ -5003,13 +4899,8 @@ struct jp_88243_26efd0 {
     unsigned int dwID;
     unsigned int dwParam;
 };
-#ifdef DOTR_DREAMCAST
 #define func_001DE4E0_b SzDuel_GetPlayer
 #define func_00250740_b_2 Ta_GetUnitEffect
-#else
-extern int func_001DE4E0_b(int index);
-extern unsigned *func_00250740_b_2(int a, int b, int n);
-#endif
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
@@ -5147,7 +5038,7 @@ int TaHand_IsDestinyCondition(int nSide)
 
 /* Sets the destiny-draw effect for side `nSide`, into `eInfo`. */
 s32 Ta_SetDestinyEffect(s32 nSide, s32 *eInfo) {
-    RULE_PS2_DECL(extern s32 SzDuel_InqDestinyFlag(s32);)
+
     s32 flags;
 
     flags = SzDuel_InqDestinyFlag(nSide);
@@ -5173,8 +5064,8 @@ s32 Ta_GetDestinyDraw(s32 nSide, u16 *wDrawCardNo, s16 *wDestinyOfs, s32 eInfo) 
     extern u16 destinyDrawTable[];
     extern u16 D_002B8702[];
     extern u16 D_002B8704[];
-    RULE_PS2_DECL(extern void SzDuel_SetDestinyFlag(s32, u8);)
-    RULE_PS2_DECL(extern s32 SzDuel_InqDestinyFlag(s32);)
+
+
     s32 flags;
     s32 kind;
     s32 bonus;
@@ -5409,17 +5300,6 @@ s32 TaHand_IsCardEffect(s32 nCardNo) {
 }
 
 /* Effect `EffIdxID` of card `nCardNo`. */
-#ifndef DOTR_DREAMCAST
-void *TaHand_GetCardEffect(s32 nCardNo, s32 EffIdxID) {
-    u8 data[0x60];
-
-    if (nCardNo == 0x3E7) {
-        return NULL;
-    }
-    SzDuel_InitCardInfo(data, nCardNo);
-    return data + 8 + EffIdxID * 8;
-}
-#endif
 
 /* Card `nCardNo`'s kind. */
 s32 TaHand_GetCardKind(s32 nCardNo) {
@@ -5453,13 +5333,9 @@ void TaHand_GetNextHand(s32 nSide, s32 *arNextHand) {
     } while (index < 5);
     index = SzDuel_GetHandCount(nSide);
     count = 0;
-#ifdef DOTR_DREAMCAST
     /* InqDeck only reads the deck. Don't recount the hand per draw. */
     const s32 total = index + SzDuel_GetDeckCount(nSide);
     while (index < total && index < 5) {
-#else
-    while (index < TaHand_GetNextHandNum(nSide)) {
-#endif
         arNextHand[index] = SzDuel_InqDeck(nSide, count);
         index++;
         count++;
@@ -5500,7 +5376,7 @@ typedef struct {
 /* Effect script Hand_Fail, step `ID`: its camera, fades and effect module; it destroys units. */
 /* Runs the animation of a failed hand combination: the card is lost. */
 s32 Ta_Eff_Hand_Fail(void *src, void *obj, s32 mode) {
-    RULE_PS2_DECL(extern void Ta_DelUnit2(u32, s32);)
+
     s32 words[4];
     s32 *message = words;
     Input_0026FE70 *input = src;
@@ -6026,7 +5902,6 @@ struct jp_8b3ce {
     unsigned char unknown_104[0xc];
     int nTasakiEfc[0x10c];
 };
-#ifdef DOTR_DREAMCAST
 #define func_00255AC0_270c30 TaEffect_LoadModule
 #define func_0024F430_270c30 Ta_DelUnit2
 #define func_001E1E10_b SzDuel_GetUnitOpenRate
@@ -6035,16 +5910,6 @@ struct jp_8b3ce {
 #define func_002610D0_b(a,b,c,d) TaView_ReqBackFocusCamera(((u8)(a)), (b), (c), (d))
 #define func_00260A70_270c30(a,b) TaView_RestoreOriginalView((a), ((u8)(b)))
 #define func_00261570_b(a,b,c,d) TaView_ReqFireView((a), (b), ((u8)(c)), ((u8)(d)))
-#else
-extern int func_00255AC0_270c30(struct jp_8b3ce *q, int id);
-extern int func_0024F430_270c30(int a, int b);
-extern int func_001E1E10_b(int a, int b);
-extern int func_001E1030_b_2(int a, int b);
-extern void func_00260AF0_b(unsigned char who, int packed, int add, int value);
-extern void func_002610D0_b(unsigned char who, int packed, int add, int value);
-extern void func_00260A70_270c30(struct jp_8b3ce *Temp, unsigned char b);
-extern int func_00261570_b(int a, int b, unsigned char c, unsigned char d);
-#endif
 
 /* Effect script Hand_Force, step `ID`: its camera, fades and effect module; it changes life points, turns cards
    face up. */
@@ -6133,7 +5998,7 @@ int Ta_Eff_Hand_Force(void *eInfo_v, void *Temp_v, int ID)
         if (TaEffect_IsLoadModule(Temp) == 1) {
             Temp->eMod.fLoad = -1;
         }
-        
+
 
         goto one;
     } else {
@@ -6156,7 +6021,7 @@ int Ta_Eff_Hand_Force(void *eInfo_v, void *Temp_v, int ID)
                 pCall->dwFrom = 0;
                 pCall->dwTo = Temp->fObj;
                 pCall->dwPar = 0;
-                
+
 
                 stored = Ta_Do_Effect(pCall, Temp);
                 if (stored >= 0) {

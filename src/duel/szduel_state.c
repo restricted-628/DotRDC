@@ -91,16 +91,10 @@ s32 SzDuel_GetCamDist(s32 card) {
 }
 
 /* Reads the 3D-battle option. */
-#ifdef DOTR_DREAMCAST
 s32 SzDuel_GetOption3DBattle(void) {
     /* Retail tail-jumps to the reader; SzDuel_Act branches on its result. */
     return SzData_GetOption(0, 1);
 }
-#else
-void SzDuel_GetOption3DBattle(void) {
-    SzData_GetOption(0, 1);
-}
-#endif
 
 #define MAX_001DE2B0(a, b) ((a) > (b) ? (a) : (b))
 #define MIN_001DE2B0(a, b) ((a) < (b) ? (a) : (b))
@@ -351,9 +345,6 @@ s32 SzDuel_InqDeck(s32 player, s32 slot) {
 /* Puts `card` into a random free slot of side `player`'s deck. Returns the slot, or -1 if the card id is bad
    or the deck is full. */
 s32 SzDuel_AddDeck(s32 player, s32 card) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_001A22C0(f32); /* declared here with a float parameter: needed for the match */
-#endif
     DuelDeck *deck;
     s32 index;
 

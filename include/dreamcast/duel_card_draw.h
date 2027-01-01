@@ -69,6 +69,9 @@ int dotr_duel_card_screen(void *node, int clip, float x, float y);
 /* Capture view-space corners immediately after the pose. Only the
  * resulting draw survives reuse of the shared clip buffers. */
 int dotr_duel_capture_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);
+/* Board and hand calls append only a complete, projectable card. */
+int dotr_duel_capture_board_card(const void *source, const void *node, dotr_duel_card_draw_t *out);
+void dotr_duel_report_card_skip(void);
 int dotr_duel_capture_rule_card(const void *source, const void *node, dotr_duel_card_draw_t *out);
 /* Compatibility boundary for already projected module vertices. */
 int dotr_duel_capture_effect_card_draw(const void *source, const void *node, dotr_duel_card_draw_t *out);

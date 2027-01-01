@@ -2,12 +2,10 @@
 
 #include "common.h"
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/model_view.h"
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/model_volume.h"
 #include "dreamcast/practice_camera_state.h"
-#endif
 
 typedef struct Entry_0020DDB0 {
     u8 pad0[0xC0];
@@ -32,7 +30,6 @@ typedef struct Entry_0020DDB0 {
     u8 pad188[0x18];
 } Entry_0020DDB0;
 
-#ifdef DOTR_DREAMCAST
 static _Alignas(16) Entry_0020DDB0 viewStack[2];
 _Alignas(16) u8 InvertView[64];
 static void dotr_view_reset_mirror(void);
@@ -42,10 +39,6 @@ s32 viewStackIndex;
 #define VIEW_LEGACY_DECL(d)
 #define D_0032A360 ((u8 *)&viewStack + 0xc0)
 #define D_0032A440 ((u8 *)&viewStack + 0x1a0)
-#else
-#define DOTR_VIEW_AT(T, i) (&viewStack[i])
-#define VIEW_LEGACY_DECL(d) d
-#endif
 
 /* Starts the renderer's view: default screen, aspect, clip, fog and its stack. */
 s32 RhView_Init(void) {
@@ -55,11 +48,7 @@ s32 RhView_Init(void) {
     s32 height;
 
     viewStackIndex = 0;
-#ifndef DOTR_DREAMCAST
-    D_0032A294 = 0;
-#else
     dotr_view_reset_mirror();
-#endif
     RhBase_GetScreenSize(&width, &height);
     viewStack[0].unk160 = 400.0f;
     viewStack[0].width = width;
@@ -88,7 +77,7 @@ s32 RhView_Term(void) {
 }
 
 typedef struct {
-    __int128 data[9];
+    dotr_quadword data[9];
 } Copy_0020DEF0;
 
 VIEW_LEGACY_DECL(extern u8 D_0032A360[];)
@@ -355,7 +344,7 @@ s32 RhView_Modify(void *view) {
 }
 
 typedef struct Copy_0020E460 {
-    __int128 data[26];
+    dotr_quadword data[26];
 } Copy_0020E460;
 
 /* Saves the current view on the view stack. */
@@ -398,7 +387,7 @@ typedef struct State_0020E520 {
 } State_0020E520;
 
 typedef struct Object_0020E520 {
-    __int128 reserved0[4];
+    dotr_quadword reserved0[4];
     Vec4_0020E520 point;
     Vec4_0020E520 direction;
     u8 reserved1[0x20];
@@ -407,18 +396,13 @@ typedef struct Object_0020E520 {
 } Object_0020E520;
 
 typedef struct Block_0020E520 {
-    __int128 data[26];
+    dotr_quadword data[26];
 } Block_0020E520;
 
-#ifdef DOTR_DREAMCAST
 static _Alignas(16) State_0020E520 fakeMirrorSaved;
 _Static_assert(__builtin_offsetof(State_0020E520,active)==0x44,"mirror flag offset");
 #define D_0032A294 fakeMirrorSaved.active
 static void dotr_view_reset_mirror(void) { fakeMirrorSaved.active=0; }
-#else
-extern s32 D_0032A294;
-extern u8 D_0032A440[];
-#endif
 
 /* Reflects a vector in a plane. */
 static inline void reflect_0020E520(Vec4_0020E520 *v, Vec4_0020E520 *normal) {
@@ -434,11 +418,7 @@ s32 RhView_PushFakeMirror(f32 *point, f32 *normal, void *output) {
     extern s32 func_001A22C0(f32);
     State_0020E520 *state = &fakeMirrorSaved;
     Object_0020E520 *original = (Object_0020E520 *)D_0032A360;
-#ifdef DOTR_DREAMCAST
     _Alignas(16) u8 scratch[0xd0]; /* inverse starts at +0x90 and writes 64 bytes */
-#else
-    u8 scratch[0xA0 + 0xF];
-#endif
     Vec4_0020E520 *up;
     f32 *cross;
     void *matrix;
@@ -498,7 +478,7 @@ typedef struct {
 } State_0020E970;
 
 typedef struct {
-    __int128 data[9];
+    dotr_quadword data[9];
 } Buffer_0020E970;
 
 VIEW_LEGACY_DECL(extern State_0020E970 fakeMirrorSaved;) /* original: gRhView_FakeMirror */
@@ -584,11 +564,7 @@ VIEW_LEGACY_DECL(extern u8 D_0032A2E0[][0x1A0];)
 
 /* The current world-to-view matrix into `out`. */
 void RhView_GetWorldViewMatrix(void *out) {
-#ifdef DOTR_DREAMCAST
     __builtin_memcpy(out,(u8 *)&viewStack[viewStackIndex]+0x40,64);
-#else
-    *(Block_0020EBA0 *)out = *(Block_0020EBA0 *)D_0032A2E0[viewStackIndex];
-#endif
 }
 
 typedef struct {
@@ -604,14 +580,9 @@ VIEW_LEGACY_DECL(extern Entry_0020EC00 D_0032A320[];)
 
 /* The current view-to-screen matrix into `dst`. */
 void RhView_GetViewScreenMatrix(void *dst) {
-#ifdef DOTR_DREAMCAST
     __builtin_memcpy(dst,(u8 *)&viewStack[viewStackIndex]+0x80,64);
-#else
-    *(Block_0020EC00 *)dst = D_0032A320[viewStackIndex].block;
-#endif
 }
 
-#ifdef DOTR_DREAMCAST
 int dotr_rhview_card_lens(dotr_card_lens_t *lens) {
     if (!lens || (u32)viewStackIndex >= 2)
         return 0;
@@ -665,30 +636,7 @@ int dotr_rhview_capture_model_view(dotr_model_view_t *out) {
 int dotr_rhview_capture_practice(dotr_practice_camera_state_t *out) {
     return viewStackIndex == 0 && dotr_rhview_capture_model_view(out);
 }
-#endif
 
-#ifndef DOTR_DREAMCAST
-/* Sends the current view's matrices and clip values to VU1. */
-s32 RhView_SendViewParameters(s32 packet) {
-    u8 matrix_storage[0x4F];
-    u8 *matrix;
-    u8 *item;
-    void *result;
-
-    matrix = (u8 *)(((u32)matrix_storage + 0xF) & ~0xF);
-    item = (u8 *)&viewStack[viewStackIndex];
-    result = RhVu1Mac_SetViewScreenMatrix((void *)packet, item + 0x80);
-    RhGeom_InvertMatrix(matrix, item);
-    return (s32)RhVu1Mac_SetFogParameterEx(
-        RhBase_SetFogColor(
-            RhVu1Mac_SetClipParameter(RhVu1Mac_SetScreenWorldMatrix(result, matrix), 1,
-                *(f32 *)(item + 0x160), *(f32 *)(item + 0x16C),
-                *(f32 *)(item + 0x170)),
-            item + 0x184),
-        *(f32 *)(item + 0x174), *(f32 *)(item + 0x178),
-        *(f32 *)(item + 0x17C), *(f32 *)(item + 0x180));
-}
-#endif
 
 typedef struct {
     f32 x, y, z, w;
@@ -708,7 +656,7 @@ s32 RhView_GetSampleZ(void *point, f32 bias) {
     return func_001A23B0(vector->z / vector->w);
 }
 
-typedef __int128 DotrViewWord128;
+typedef dotr_quadword DotrViewWord128;
 struct DotrViewVector {
     float x, y, z;
     float unknown_w;
@@ -747,7 +695,6 @@ struct DotrViewEntry {
     unsigned char unknown_188[0x18];
 };
 typedef char DotrViewEntryMustBe1a0[(sizeof(struct DotrViewEntry) == 0x1a0) ? 1 : -1];
-#ifdef DOTR_DREAMCAST
 int dotr_rhview_model_volume(dotr_model_volume_t *out) {
     if (!out || (u32)viewStackIndex >= 2)
         return 0;
@@ -762,11 +709,6 @@ int dotr_rhview_model_volume(dotr_model_volume_t *out) {
     __builtin_memcpy(&out->height_plane_squared, &e->unknown_188[8], sizeof(f32));
     return 1;
 }
-#else
-extern struct DotrViewEntry D_0032A2A0_20ede0[];
-extern int D_0032A240_b[];
-extern struct DotrViewVector pntDst;
-#endif
 #define DOTR_VIEW_SIDE(x, n, cross, outside) \
     { \
         float d = (x); \
@@ -785,7 +727,6 @@ extern struct DotrViewVector pntDst;
 int RhView_CheckViewVolume(void *centre_v, float radius)
 {
     struct DotrViewVector * centre = centre_v;
-#ifdef DOTR_DREAMCAST
     dotr_model_volume_t volume;
     f32 view[4];
     centre->unknown_w = 1.0f;
@@ -793,59 +734,5 @@ int RhView_CheckViewVolume(void *centre_v, float radius)
         return DOTR_MODEL_VOLUME_GUARD;
     RhGeom_MulMatrixVector(view, NULL, centre);
     return dotr_model_volume_sphere(&volume, view, radius);
-#else
-    float sx;
-    float rr;
-    float z;
-    float sy;
-    float nn;
-    int flags;
-    float ny;
-    float h;
-    struct DotrViewEntry *e;
-    float dist;
-    float nx;
-    float hy;
-    float hx;
-
-    flags = 0;
-    e = &D_0032A2A0_20ede0[D_0032A240_b[0]];
-    centre->unknown_w = 1.0f;
-    RhGeom_MulMatrixVector(&pntDst, 0, centre);
-    z = pntDst.z;
-    if (e->unknown_16c > z + radius) {
-        return 4;
-    }
-    if (e->unknown_16c > z - radius) {
-        flags = 4;
-    }
-    if (e->unknown_170 < z - radius) {
-        return 4;
-    }
-    if (e->unknown_170 < z + radius) {
-        flags = 4;
-    }
-    sx = e->unknown_164 * (1.0f / e->unknown_158);
-    sy = e->unknown_168 * (1.0f / e->unknown_15c);
-    dist = e->unknown_160;
-    nn = *(float *)&e->unknown_188[0];
-    ny = dist * pntDst.y;
-    h = 2046.0f * z;
-    rr = radius * radius;
-    DOTR_VIEW_SIDE(h - ny, nn, flags = 6, 4)
-    DOTR_VIEW_SIDE(h + ny, nn, flags = 6, 4)
-    nx = dist * pntDst.x;
-    DOTR_VIEW_SIDE(h - nx, nn, flags = 6, 4)
-    DOTR_VIEW_SIDE(h + nx, nn, flags = 6, 4)
-    nn = *(float *)&e->unknown_188[8];
-    hy = z * sy / 2.0f;
-    DOTR_VIEW_SIDE(hy - ny, nn, flags |= 2, flags | 2)
-    DOTR_VIEW_SIDE(hy + ny, nn, flags |= 2, flags | 2)
-    hx = z * sx / 2.0f;
-    nn = *(float *)&e->unknown_188[4];
-    DOTR_VIEW_SIDE(hx - nx, nn, flags |= 2, flags | 2)
-    DOTR_VIEW_SIDE(hx + nx, nn, flags |= 2, flags | 2)
-    return flags | 1;
-#endif
 }
 #undef DOTR_VIEW_SIDE

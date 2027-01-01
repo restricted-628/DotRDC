@@ -1,9 +1,7 @@
 /* Computer AI of Seto (duelist 1, duelistController01). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "rules/exodia_count.h"
-#endif
 #include "ai_calls.h"
 #include "ai_duel_calls.h"
 
@@ -86,8 +84,7 @@ s32 TaLogicCom_Seto_IsOpenUnit(s32 nSide, s32 nID) {
     s32 unit;
     extern s32 SzDuel_GetUnitCardNo();
     extern s32 SzDuel_GetUnitCurseRest();
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount();)
-    AI_PS2_DECL(extern s32 SzData_GetRank();)
+
 
     mask = 0;
     count = 0;
@@ -693,43 +690,7 @@ s32 TaLogic_Seto_IsTactixExz(s32 nSide) {
 /* How many Exodia limbs side `nSide` has ready on its summon squares (0..4; 0 unless its leader is Exodia's
    head). Only the matching PS2 source leaves found[] uncleared. */
 s32 TaLogic_Seto_IsExzodia(s32 nSide) {
-#ifdef DOTR_DREAMCAST
     return dotr_exodia_count(nSide, 0);
-#else
-    extern s32 SzDuel_GetUnitCardNo();
-    extern s32 SzDuel_GetUnitCurseRest();
-    extern s32 SzDuel_GetUnitSpellRest();
-    s32 i;
-    s32 count;
-    s32 j;
-    s32 type;
-    s32 v;
-    s32 found[4];
-
-    count = 0;
-    if (SzDuel_GetUnitCardNo(nSide, 0) == 0x3A) {
-        for (i = 0; i < 4; i++) {
-            for (j = 0; j < 8; j++) {
-                v = Ta_GetSommonPiecePreference(nSide, j);
-                if (SzDuel_GetMapUnit(v & 0xFF, v >> 8) != 0) {
-                    v = SzDuel_GetMapUnitID(v & 0xFF, v >> 8);
-                    if (v >= 0) {
-                        type = SzDuel_GetUnitCardNo(v >> 8, v & 0xFF);
-                        if (type == Ta_GetExzodiaPartsCardNo(i) &&
-                            SzDuel_GetUnitCurseRest(v >> 8, v & 0xFF) == 0 &&
-                            SzDuel_GetUnitSpellRest(v >> 8, v & 0xFF) == 0 &&
-                            (v >> 8) == nSide) {
-                            found[i] = 1;
-                        }
-                    }
-                }
-            }
-            count += found[i];
-        }
-        return count;
-    }
-    return 0;
-#endif
 }
 
 typedef struct {
@@ -903,9 +864,8 @@ typedef struct {
 
 /* Gives the unit of task `pTask` its order for this turn (attack, run, move, summon, guard). */
 s32 TaLogic_Seto_CommandUnit(void *pCtl, s32 pTask) {
-    AI_PS2_DECL(extern s32 TaLogic001_CommandBtlUnit();)
-    AI_PS2_DECL(extern s32 TaLogic001_CommandEfcMonster();)
-    AI_PS2_DECL(extern s32 TaLogic001_CommandSpellUnit();)
+
+
     Action_00113140 *act = pCtl;
     u16 card;
     s32 low;
@@ -1045,8 +1005,8 @@ typedef struct Entry_00113760 {
    else at the nearest enemy it can beat within 2 squares (5 with `bActive`); else it pushes in. */
 void TaLogic001_CommandBtlUnit(void *pTask, s32 fGoalFirst, s32 bActive) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic001_GetNearUnit();)
+
+
     extern void TaLogic001_CommandInvadeUnit();
     s32 position;
     u8 buffer[0x70];
@@ -1211,7 +1171,7 @@ void TaLogic001_CommandEfcMonster(void *pTask, s32 fGoalFirst) {
     u16 id;
     u32 mode = fGoalFirst;
     extern s32 SzDuel_GetUnitCardNo();
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnitL3(s32, s32, s32, void *, s32, s32, s32, s32, s32, s32, s32);)
+
     extern s32 TaLogic_GetNearUnitL2();
     extern void TaLogic_InitIgnoreLst();
 
@@ -1598,42 +1558,7 @@ s32 TaLogic001_GetProtectCardPlay(s32 nSide, void *bCombo, void *pCardInfo) {
 /* Whether side `nSide` plays a magic or ritual card from its hand now (its slot into `bCombo`, the card into
    `pCardInfo`). */
 s32 TaLogic001_GetSpellPlay(s32 nSide, u8 *bCombo, void *pCardInfo, s32 nMode) {
-#ifdef DOTR_DREAMCAST
     return dotr_ai_spell_play(nSide, bCombo, pCardInfo, nMode);
-#else
-    s32 buf[8];
-    s32 i;
-
-    TaHand_GetNextHand(nSide, buf);
-    if (pCardInfo == NULL) {
-        return -1;
-    }
-    for (i = 0; i < 5; i++) {
-        bCombo[i + 6] = 0xFF;
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if (nMode == buf[i] && nMode != 999) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0 && (TaHand_GetCardKind(buf[i]) >> 5) != 2) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    for (i = 0; i < TaHand_GetNextHandNum(nSide); i++) {
-        if ((TaHand_GetCardKind(buf[i]) >> 5) != 0) {
-            bCombo[6] = i;
-            SzDuel_InitCardInfo(pCardInfo, buf[i]);
-            return 1;
-        }
-    }
-    return -1;
-#endif
 }
 
 typedef struct Info_00114D40 {
@@ -1817,8 +1742,8 @@ typedef struct {
 /* The square side `nSide` summons a card of kind `sKind` to. */
 s32 TaLogic001_GetSummonPiece(s32 nSide, u8 sKind, void *pInput, s32 nMode) {
     extern s32 TaLogic_IsUnitWin4();
-    AI_PS2_DECL(extern s32 TaLogic_GetInvadeRoot2();)
-    AI_PS2_DECL(extern s32 TaLogic_GetRoot2(void *, void *, s32, s32, s32, s32, u16, s32);)
+
+
     s32 best_position;
     s32 best_cost;
     s32 fallback_position;
@@ -2005,7 +1930,7 @@ s32 TaLogic_Seto_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pIn
     s32 i;
     Nibbles_00115850 *p;
     extern s32 TaLogic_Seto_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
 
     target = SzDuel_GetUnitLoc(pTask->ownerId >> 8, pTask->ownerId & 0xFF);
     p = nibbles;
@@ -2153,7 +2078,7 @@ static inline u32 target_00115E20(void *src, u8 mode) {
 /* The task of a unit attacking (task `pTask`): its path to the goal, into `pInput`; -1 when it has none (`fFirst`
    = 1 for the unit's first-choice task). */
 s32 TaLogic_Seto_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     s32 origin;
     s32 destination;
     s32 count;
@@ -2309,9 +2234,8 @@ static inline u32 maxX_001162F0(void *unit, s32 side, u8 coord) {
    task). */
 s32 TaLogic_Seto_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
     extern s32 TaLogic_Seto_IsOpenUnit();
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning();)
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Coord_001162F0 coords[12];
     s32 initial;
     s32 cell;
@@ -2502,7 +2426,7 @@ s32 TaLogic_Seto_GetMinimumTask_TrapMission(void *pTask, s32 nSide, void *pInput
     u32 yPosition;
     Source_00116B60 *source = pTask;
     Action_00116B60 *action = pInput;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
 
     mode = fFirst & 0xFF;
     xPosition = target_00116B60(pTask, mode);
@@ -2739,7 +2663,7 @@ s32 TaLogic001_IsUseLordOfDragon(s32 nSide) {
 
 /* Whether side `nSide` should use a revive card now. */
 s32 TaLogic001_IsUseRevive(s32 nSide) {
-    AI_PS2_DECL(extern s32 SzDuel_GetGraveCount(s32);)
+
     s32 i;
 
     if (SzDuel_GetUnitMonsterCount(nSide) >= 5) {
@@ -2793,9 +2717,9 @@ int TaLogic_Seto_IsOpenUnit(int nSide, int nID, int pInfo)
     int side;
     unsigned *p;
     SzDuel_GetUnitLoc(nSide, nID);
-    kind = AI_BIND(func_001E1030_b,SzDuel_GetUnitCardNo)(nSide, nID);
+    kind = SzDuel_GetUnitCardNo(nSide, nID);
     side = Ta_IsUnitControl(nSide, nID);
-    p = AI_BIND(func_001E0B70_b,SzDuel_GetUnitEffect)(nSide, nID, 0);
+    p = SzDuel_GetUnitEffect(nSide, nID, 0);
     if (SzDuel_GetUnitStatus(nSide, nID, 4)) {
         return 0;
     }
@@ -2839,7 +2763,7 @@ int TaLogic_Seto_IsOpenUnit(int nSide, int nID, int pInfo)
         case 20:
             return 2;
         default:
-            return AI_BIND(func_00111320_b,ai_seto_open)(nSide, nID, pInfo);
+            return ai_seto_open(nSide, nID, pInfo);
         }
         break;
     default:
@@ -2928,7 +2852,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_00117C90;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 1's controller (duelistControllers[1]): the buttons it presses this frame. With an empty input
    queue it plans its next task and turns it into buttons, then plays the queue back one button per frame; after

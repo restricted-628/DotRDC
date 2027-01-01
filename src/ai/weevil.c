@@ -306,8 +306,8 @@ typedef struct Entry_0010D490 {
    else at the nearest enemy it can beat within 2 squares (5 with `bActive`); else it pushes in. */
 void TaLogic_Weevil_CommandBtlUnit(void *pTask, s32 fGoalFirst, u8 bActive) {
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_IsRootOpen();)
-    AI_PS2_DECL(extern s32 TaLogic002_GetNearUnit();)
+
+
     Command_0010D490 *command = pTask;
 
     if (SzDuel_GetUnit(command->position >> 8, command->position & 0xFF) != 0) {
@@ -427,7 +427,7 @@ typedef struct Entry_0010D880 {
 void TaLogic_Weevil_CommandEfcMonster(UnitTask *pTask, s32 fGoalFirst, u8 bActive) {
     extern s32 SzDuel_GetUnitCardNo();
     extern void TaLogic_InitIgnoreLst();
-    AI_PS2_DECL(extern s32 TaLogic_GetNearUnit();)
+
     u8 context[0x70];
     Entry_0010D880 entries[23];
     s16 count;
@@ -658,7 +658,7 @@ s32 TaLogic_Weevil_GetMinimumTask_Summon(s32 wUnit, s32 nSide, s32 pInput) {
 /* Whether side `nSide` should play from its hand this turn (and what, into `pInput`). */
 s32 TaLogic_Weevil_IsHandPlay(s32 nSide, void *pInput) {
     extern s32 TaLogic_GetUnitNum();
-    AI_PS2_DECL(extern s32 TaLogic002_GetSpecialComboPlay();)
+
     s32 entries[8];
     u8 buffer[32];
     u8 first;
@@ -983,7 +983,7 @@ int TaLogic002_GetSummonPiece(int nSide, int sKind, void *pInput, int nMode)
     }
     for (i = 0, p = bytes; i < 12; i++, p++) p->low = p->high = 0xf;
     SzDuel_GetUnitLoc(nSide, 0);
-    
+
 
     if ((mode = (sKind = (unsigned char)(block->unknown_3e >> 5))) != 0 && sKind != 3) {
         if (sKind != 4) goto tail;
@@ -996,20 +996,20 @@ int TaLogic002_GetSummonPiece(int nSide, int sKind, void *pInput, int nMode)
             lvl = TaLogic_Weevil_GetWarnHideLvl(nSide);
             here_y = here >> 8;
             here_x = here & 0xff;
-            inv = AI_BIND(func_00278510_b,ai_can_win)(block, nMode, lvl, here_x, here_y, 0);
+            inv = ai_can_win(block, nMode, lvl, here_x, here_y, 0);
             for (i = 0; i < 8; i++) {
                 if ((spot = TaLogic_Weevil_GetSommonPiecePreference(nSide, i)) >= 0) {
                     x = spot & 0xff;
                     y = spot >> 8;
                     field = SzDuel_GetField(x, y);
                     if (field != 8) {
-                        if (AI_BIND(func_001E36E0_b,SzDuel_GetMapUnit)(x, y) == 0) {
+                        if (SzDuel_GetMapUnit(x, y) == 0) {
                             if (field != 9 || Ta_IsVirus_Chk3(block, x, y) != 1) {
                                 for (j = 0, p = bytes; j < 12; j++, p++) p->low = p->high = 0xf;
                                 if (inv >= 0) {
-                                    cost = AI_BIND(func_0027A130_b,ai_invade_cost)(block, bytes, x, y, here_x, here_y, nMode, 0, 2, (unsigned short)TaLogic_Weevil_GetWarnHideLvl(nSide));
+                                    cost = ai_invade_cost(block, bytes, x, y, here_x, here_y, nMode, 0, 2, (unsigned short)TaLogic_Weevil_GetWarnHideLvl(nSide));
                                 } else {
-                                    cost = AI_BIND(func_002792C0_b,ai_route_from_unit)(block, bytes, x, y, here_x, here_y, (unsigned short)nMode, 2);
+                                    cost = ai_route_from_unit(block, bytes, x, y, here_x, here_y, (unsigned short)nMode, 2);
                                 }
                                 if (TaLogic_GetMinGoalCount(AI_BYTES(bytes)) > 0 && cost < best && cost >= 0) {
                                     best = cost;
@@ -1027,7 +1027,7 @@ int TaLogic002_GetSummonPiece(int nSide, int sKind, void *pInput, int nMode)
             return best_spot;
         }
         for (round = 0; round < (mode == 0 ? 6 : 4); round++) {
-            line = (unsigned short)AI_BIND(func_0010F850_b,TaLogic002_GetLinePiece)(mode == 0 ? 1 : 2, round);
+            line = (unsigned short)TaLogic002_GetLinePiece(mode == 0 ? 1 : 2, round);
             near_spot = 0xffff;
             near = 14;
             if (line >= 0) {
@@ -1042,7 +1042,7 @@ int TaLogic002_GetSummonPiece(int nSide, int sKind, void *pInput, int nMode)
                                     if (id < 0) {
                                         id = 0xffff;
                                     }
-                                    near_cost = AI_BIND(func_002792C0_b,ai_route_from_unit)(block, bytes, nx, ny, to_x, to_y, (unsigned short)id, 7);
+                                    near_cost = ai_route_from_unit(block, bytes, nx, ny, to_x, to_y, (unsigned short)id, 7);
                                     if (near_cost < near && near_cost >= 0) {
                                         near_spot = near_at;
                                         near = near_cost;
@@ -1241,7 +1241,7 @@ int TaLogic002_GetSpecialComboPlay(int nSide, unsigned char *bCombo, void *pCard
     TaHand_GetNextHand(nSide, ids);
     switch (nMode) {
     case 0:
-        if (AI_BIND(func_001E36E0_10f290,SzDuel_GetMapUnit)(0, 0) || SzDuel_GetUnitLoc(nSide, 0) != 1) {
+        if (SzDuel_GetMapUnit(0, 0) || SzDuel_GetUnitLoc(nSide, 0) != 1) {
             return -1;
         }
         i = 0;
@@ -1481,8 +1481,8 @@ static inline s32 score_0010FA60(s32 arg0) {
 /* The task of a unit running from danger (task `pTask`): the safest square in reach, into `pInput` (`fFirst` = 1
    for the unit's first-choice task). */
 s32 TaLogic_Weevil_GetMinimumTask_RunMission(UnitTask *pTask, s32 nSide, void *pInput, u8 fFirst) {
-    AI_PS2_DECL(extern s32 TaLogic_GetUnitWarning(s32, s32, s32, s32, s32, u8);)
-    AI_PS2_DECL(extern s32 TaLogic_IsRunPassRoot(s32, s32, s32, s32, s32, s32, void *, u8);)
+
+
     extern s32 TaLogic_Weevil_IsOpenUnit();
     s32 position;
     u8 upperX;
@@ -1697,7 +1697,7 @@ s32 TaLogic_Weevil_GetMinimumTask_AtkMission(void *pTask, s32 nSide, void *pInpu
     s32 i;
     Coord_0010FFF0 *p;
     u32 targetPosition;
-    AI_PS2_DECL(extern void TaLogic_GetInvadeRoot();)
+
     extern s32 TaLogic_GetMinGoalCount();
 
     targetPosition = target_0010FFF0(pTask, fFirst);
@@ -1854,8 +1854,8 @@ static inline s32 scoreflag_001106F0(s32 id) {
 /* The task of a unit moving to its goal (task `pTask`), into `pInput` (`fFirst` = 1 for the unit's first-choice
    task). */
 s32 TaLogic_Weevil_GetMinimumTask_MoveMission(void *pTask, s32 nSide, void *pInput, u8 fFirst, u8 nKind) {
-    AI_PS2_DECL(extern void TaLogic_GetRoot();)
-    AI_PS2_DECL(extern s32 TaLogic_IsDefStyleUnit(s32, s32, s32, u8, s32);)
+
+
     Position_001106F0 positions[12];
     s32 start;
     s32 count;
@@ -1960,7 +1960,6 @@ typedef struct {
     u16 count;       /* 0x1A2 */
 } Work_00110F00;
 
-AI_PS2_DECL(s32 TaLogic_GetInputQueFromMinimumTask_b(void *, void *, s32);)
 
 /* Computer duelist 2's controller (duelistControllers[2]): the buttons it presses this frame. With an empty input
    queue it plans its next task and turns it into buttons, then plays the queue back one button per frame; after

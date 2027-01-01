@@ -357,6 +357,20 @@ int dotr_practice_model_prepare(dotr_practice_model_state_t *out,
         }
     }
     prepare_draw_materials(work, model, materials, input->lighting.material_gain);
+    /* Field actors and the cloud shell store texture modulation with
+     * 128 as unity. Convert the light rows once per material, keeping
+     * coverage and fog separate, before clamping for PVR. */
+    const unsigned slot = model->asset->slot;
+    if((model->packed && slot >= 20 && slot <= 32) || (!model->packed && slot == 2)) {
+        for(size_t i = 0; i < materials; ++i) {
+            dotr_model_material_t *m = &work->materials[i];
+            for(unsigned ch = 0; ch < 3; ++ch) {
+                m->ambient[ch] *= 2.f;
+                m->diffuse[ch] *= 2.f;
+                m->ceiling[ch] *= 2.f;
+            }
+        }
+    }
     *out = state;
     return 0;
 }

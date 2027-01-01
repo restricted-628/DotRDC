@@ -108,19 +108,9 @@ typedef struct Tutorial_00175FE0 {
 /* Runs one frame of tutorial lesson 3 (sets up its own board, hands and life points). `event` is the duel event
    (kind in bits 8-15). */
 s32 TaTuto_Lesson3(s32 event, void *tutorial) {
-#ifndef DOTR_DREAMCAST
-    extern void SzPad_SetAnalogInfo();
-#endif
     extern void TaTuto_FocusUnit_00175BA0();
     extern void func_00175E60();
-#ifndef DOTR_DREAMCAST
-    extern void func_0027F630();
-#endif
     extern s32 func_0027F890();
-#ifndef DOTR_DREAMCAST
-    extern void func_0027FA30();
-    extern void func_0027FAB0();
-#endif
     extern s32 func_0027FC20();
     Tutorial_00175FE0 *arg1 = tutorial;
     u16 flag = 0;
@@ -588,11 +578,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
                     SzDuel_DelUnit(0, i);
                     SzDuel_DelUnit(1, i);
                 }
-#ifdef DOTR_DREAMCAST
                 func_00175E60();
-#else
-                func_00175E60(1);
-#endif
                 SzDuel_CalcSummonPower(0, 4, 4);
                 SzDuel_CalcSummonPower(1, 4, 4);
                 SzDuel_SetHandPhase(0, 1);
@@ -602,11 +588,7 @@ s32 TaTuto_Lesson3(s32 event, void *tutorial) {
                     SzDuel_DelUnit(0, i);
                     SzDuel_DelUnit(1, i);
                 }
-#ifdef DOTR_DREAMCAST
                 func_00175E60();
-#else
-                func_00175E60(1);
-#endif
                 SzDuel_CalcSummonPower(0, 4, 4);
                 SzDuel_CalcSummonPower(1, 4, 4);
                 SzDuel_SetTurnCount(0);
@@ -1436,19 +1418,9 @@ typedef struct Tutorial_00178590 {
 
 /* Runs one frame of tutorial lesson 4. `event` is the duel event (kind in bits 8-15). */
 s32 TaTuto_Lesson4(s32 event, void *tutorial) {
-#ifndef DOTR_DREAMCAST
-    extern void SzPad_SetAnalogInfo();
-#endif
     extern void func_00178320();
-#ifndef DOTR_DREAMCAST
-    extern void func_0027F630();
-#endif
     extern void TaTuto_DrawTrapArea();
     extern s32 func_0027F890();
-#ifndef DOTR_DREAMCAST
-    extern void func_0027FA30();
-    extern void func_0027FAB0();
-#endif
     extern s32 func_0027FC20();
     Tutorial_00178590 *arg1 = tutorial;
     s32 x;
@@ -2841,10 +2813,6 @@ typedef struct Tutorial_0017AA70 {
 
 /* Runs one frame of tutorial lesson 5. `event` is the duel event (kind in bits 8-15). */
 s32 TaTuto_Lesson5(s32 event, void *tutorial) {
-#ifndef DOTR_DREAMCAST
-    extern void SzPad_SetAnalogInfo();
-    extern void func_0027F630();
-#endif
     extern s32 func_0027F890();
     extern s32 func_0027FC20();
     Tutorial_0017AA70 *arg1 = tutorial;

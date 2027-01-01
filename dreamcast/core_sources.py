@@ -11,39 +11,35 @@ def pvr_archive(sdk):
         raise ValueError("split PVR SDK requires a rebuilt libPVR.a")
     return archive.resolve()
 
-PS2_BOOT_SOURCES = frozenset(map(Path, (
-    "src/core/crt0.c", "src/core/mw_cpp_rts.c", "src/sdk/lgcc.c",
-)))
-
-# Retail newlib uses the EE reentrancy record, ABI and file handles. The
-# Dreamcast links its toolchain libc and the narrow native game adapters.
-PS2_LIBC_SOURCES = frozenset({Path(f"src/sdk/newlib_{i}.c") for i in range(1, 9)} |
-                             {Path("src/sdk/newlib_findenv_r.c")})
-# Legacy packet fixtures may compile these explicitly, but they are not
-# providers for the native executable or its fixed members.
-PS2_VU_SOURCES = {Path("src/sdk/libvu0_1.c"), Path("src/sdk/libvu0_2.c"),
-                  Path("src/render/rhvu1mac.c"), Path("src/sdk/dreamcast/game_packets.c")}
-PS2_DEVICE_SOURCES = {Path("src/sdk") / name for name in (
-    "kernel_glue.c", "kernel_sif.c", "kernel_syscalls_1.c", "kernel_syscalls_2.c",
-    "kernel_syscalls_3.c", "sif_fileio.c", "libcdvd_1.c", "libcdvd_2.c",
-    "libmc.c", "libgraph.c", "libdev.c")}
-
-
-def ps2_movie_sources(paths):
-    return {p for p in paths if Path("src/movie") in p.parents or
-            p in (Path("src/sdk/libmpeg_1.c"), Path("src/sdk/libmpeg_2.c"))}
-
-
-def ps2_sources(paths):
-    providers = PS2_BOOT_SOURCES | PS2_LIBC_SOURCES | PS2_VU_SOURCES | PS2_DEVICE_SOURCES
-    return (paths & providers) | ps2_movie_sources(paths)
+def check_native_sources(root):
+    """Reject old platform branches before generating any game objects."""
+    import re
+    banned = re.compile(
+        rb"^\s*#\s*ifndef\s+DOTR_DREAMCAST\b|"
+        rb"^\s*#\s*include\s*[<\"](?:sce/|ps2/platform\.h|ee_regs\.h|"
+        rb"include_asm\.h|labels\.inc|macro\.inc|mwccgap\.inc)|"
+        rb"\b(?:sce[A-Z]\w*|Sif(?:InitRpc|CallRpc|SetDma|BindRpc)|SDRPC_\w+|SDFS_\w+|"
+        rb"RhVu[01]\w*|vu1(?:DrawMethod|LightDirs|LightColors)|sendToIOP\w*|viBuf\w*|"
+        rb"SCRATCHPAD_ADDR|dotr_effect_scratchpad|dotr_overlay_projection_work|"
+        rb"Ex3d_RotTransPersAuto(?:CalcQ)?|DOTR_PS2_IMPORT|[A-Z]+_(?:EE|PS2)_DECL|screenModes|screenState|VifPacketArea|"
+        rb"RhBase_(?:GetUserGsAddress|GetZBufInfo|GetBufferFormatEx|[GS]etVifPacketArea)|"
+        rb"Ex(?:SortPrim(?:_Pipe)?|Assign(?:Alpha|Clamp|Texture))|dotr_submit_clear_packet|"
+        rb"dotr_display_(?:open|read_page|clear|present|flip))\b", re.M)
+    for folder in ("include", "src", "dreamcast"):
+        for path in (root / folder).rglob("*"):
+            if path.suffix not in (".c", ".h", ".inc", ".s", ".S"):
+                continue
+            source = path.read_bytes()
+            match = banned.search(source)
+            if match:
+                line = source.count(b"\n", 0, match.start()) + 1
+                raise ValueError(f"{path.relative_to(root)}:{line}: PS2 dependency {match[0].strip()!r}")
 
 
 def verify_core_providers(report):
     paths = {Path(row["source"]) for row in report["units"]}
     if any(path.is_absolute() or ".." in path.parts for path in paths):
         raise ValueError("expected repository-relative game sources; rebuild")
-    forbidden = sorted(ps2_sources(paths))
-    if forbidden:
-        raise ValueError("PS2 providers in Dreamcast source selection; rebuild: " +
-                         ", ".join(map(str, forbidden)))
+    root = Path(__file__).resolve().parents[1]
+    if any(not (root / path).is_file() for path in paths):
+        raise ValueError("retired provider in source selection; rebuild")

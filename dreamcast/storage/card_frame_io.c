@@ -3,23 +3,6 @@
 
 #include <errno.h>
 
-typedef uint32_t atlas_word_t __attribute__((may_alias));
-
-/* The private disc manifest pins SHA-256. Check the texture again after
- * transfer, with aligned 32-bit loads from the allocator's VRAM aperture. */
-#ifdef DOTR_TEST_ASSET_HASHES
-static int atlas_check(const void *destination) {
-    const volatile atlas_word_t *words = destination;
-    uint32_t crc = UINT32_MAX;
-    for(unsigned i = 0; i < DOTR_CARD_FRAME_BYTES / sizeof(*words); ++i) {
-        crc ^= words[i];
-        for(unsigned bit = 0; bit < 32; ++bit)
-            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return (~crc == 0xd1b3876eu) ? 0 : -EBADMSG;
-}
-#endif
-
 static int finish_transfer(const dotr_card_frame_transfer_t *transfer, uint32_t medium,
                             int status) {
     /* Graphics reserves these two errors for a writer that still owns VRAM. */
@@ -30,21 +13,11 @@ static int finish_transfer(const dotr_card_frame_transfer_t *transfer, uint32_t 
 }
 
 static int staged_upload(const dotr_card_frame_transfer_t *transfer, const void *data) {
-#ifdef DOTR_TEST_ASSET_HASHES
-    int status = atlas_check(data);
-    if(status < 0)
-        return status;
-#else
     int status = 0;
-#endif
     if(pvr_txr_surface_upload(&transfer->owner->frame.atlas, data,
             DOTR_CARD_FRAME_BYTES, PVR_TXR_TRANSFER_DMA) < 0)
         status = errno ? -errno : -EIO;
-#ifndef DOTR_TEST_ASSET_HASHES
     return status;
-#else
-    return status ? status : atlas_check(transfer->destination);
-#endif
 }
 
 int dotr_card_frame_read(dotr_card_frame_io_t *io, dotr_card_text_scene_t *scene,
@@ -117,11 +90,7 @@ int dotr_card_frame_poll(dotr_card_frame_io_t *io, uint32_t current_medium) {
         return poll_staged(io, current_medium);
     if(!io->read.request)
         return -EINVAL;
-    dotr_vram_verify_t verify = NULL;
-#ifdef DOTR_TEST_ASSET_HASHES
-    if(current_medium == io->transfer.medium) verify = atlas_check;
-#endif
-    int status = dotr_vram_read_poll(&io->read, verify);
+    int status = dotr_vram_read_poll(&io->read);
     if(status == -EAGAIN)
         return status;
     return finish_transfer(&io->transfer, current_medium, status);

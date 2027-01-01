@@ -3,7 +3,6 @@
 #include "common.h"
 #include "campaign.h"
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/practice_mode.h"
 #include "dreamcast/campaign_clock.h"
 #include "dreamcast/game_clock.h"
@@ -17,10 +16,6 @@ unsigned dotr_stone_half;
 #endif
 #define CAMP_PTR(p) ((void *)(p))
 #define CAMP_WORD(p) ((s32)(p))
-#else
-#define CAMP_PTR(p) (p)
-#define CAMP_WORD(p) (p)
-#endif
 
 /* From the dotr-decomp CC0 bundle (commit 88c32bb2), chatC/imp/conv.py. */
 
@@ -53,11 +48,7 @@ struct DotrTekiWindowBoard {
     short h196;                 
     signed char b198;           
 };
-#ifdef DOTR_DREAMCAST
 #define D_00299E10_b (*(struct DotrTekiWindowBoard *)(void *)&campaignState)
-#else
-extern struct DotrTekiWindowBoard D_00299E10_b;
-#endif
 struct DotrTekiWindowRec {
     short unknown_00[8];
     short h10;                  
@@ -88,7 +79,6 @@ extern char D_0030F1EF[];
 struct DotrTekiWindowCard {
     unsigned char b0;
 };
-#ifdef DOTR_DREAMCAST
 /* Address aliases used different EE register-class declarations at each
    call. Use the linked definitions before SH-4 argument lowering. */
 #define Taku_Window_Set_window Taku_Window_Set
@@ -102,23 +92,6 @@ struct DotrTekiWindowCard {
 #define func_001B6EA0_b SzDuel_DrawWindow_FontDigit_Pipe
 #define func_001B6F70_b(p,x,y,a,f,n,t,c) SzDuel_DrawWindow_Font_Pipe(p,x,y,a,f,n,(s8 *)(t),(u8 *)(c))
 #define func_001DD0E0_b(i) ((struct DotrTekiWindowCard *)(void *)SzDuel_GetCardConstInfo(i))
-#else
-extern int Taku_Window_Set_window(int cursor, struct DotrTekiWindowWindow *window, unsigned short flag, int a3,
-                           unsigned short x, unsigned short y, int a6, int a7, int a8);
-extern int func_00217BD0_b(int cursor, struct DotrTekiWindowItem *item, short x, short y);
-extern int func_00218020_b(int cursor, struct DotrTekiWindowItem *item, short x, short y, int a4);
-extern int func_00218970_b(int cursor, struct DotrTekiWindowItem *item, short x, short y);
-extern struct DotrTekiWindowInfo *func_001FEAB0_b(int index);
-extern void func_001FDFE0_b(void);
-extern int func_001FE660_b(int cursor, int index, int x, int y, float sx, float sy, void *e,
-                                 void (*function)(void));
-extern int func_00215D30_b(int side, int id);
-extern int func_001B6EA0_b(int cursor, int x, int y, int a, int flags, int width,
-                                            int value);
-extern int func_001B6F70_b(int cursor, int x, int y, int a, int flags, int n,
-                                       const char *text, int c);
-extern struct DotrTekiWindowCard *func_001DD0E0_b(int id);
-#endif
 #define RATIO(cur, xx, yy, lim, limf) \
     info = func_001FEAB0_b(1); \
     if (info->w < lim) { \
@@ -132,7 +105,7 @@ extern struct DotrTekiWindowCard *func_001DD0E0_b(int id);
 #define DOTR_MAP_PANELS
 #include "map_panel_begin.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_MAP_PANELS)
+#if defined(DOTR_MAP_PANELS)
 /* Draws the opponent (teki) window: name, face, leader, deck cost; sets up the opponent's deck. (original: Taku_Camp_TEKI_WINDOW) */
 int Taku_Camp_ENEMY_WINDOW(int cursor)
 {
@@ -529,12 +502,6 @@ int Taku_Camp_ENEMY_WINDOW(int cursor)
 
 /* Draws the terrain (tikei) window of the campaign place under the cursor. (original: Taku_Camp_TIKEI_WINDOW) */
 s32 Taku_Camp_TERRAIN_WINDOW(s32 packet) {
-#ifndef DOTR_DREAMCAST
-    extern s32 Taku_Window_Set(s32, void *, s32, s32, u16, s32, s32, s32, s32);
-    extern s32 Taku_Camp_TERRAIN_Map_Show(s32, u16, u16, s32);
-    extern s32 Taku_Obj_Set();
-    extern s32 Taku_FT4_Set();
-#endif
     extern u8 campaignMapWindow[];
     extern u8 D_00297B9A[];
     extern u8 D_00297BA4[];
@@ -623,12 +590,6 @@ typedef struct Sprite_00236F90 {
 
 /* Draws (hyouji) the small terrain map of deck `deck`'s place at (x, y). (original: Taku_Camp_TIKEI_Map_Hyouji) */
 s32 Taku_Camp_TERRAIN_Map_Show(s32 gp, u16 deck, u16 x, u16 y) {
-#ifndef DOTR_DREAMCAST
-    extern s32 Taku_Obj_Set(s32, void *, s16, s16);
-    extern s32 Taku_G4_Set(s32, void *, s16, s16);
-    extern s32 Taku_G4_Set2(s32, void *, s16, s16, s16, s16);
-    extern s32 SzDuel_DrawWindow_FontDigit_Pipe(s32, s32, s32, s32, s32, s32, s32);
-#endif
     extern Sprite_00236F90 D_0029AFA0;
     extern Sprite_00236F90 D_0029AFD0;
     extern u8 gSzDuel_MapData[];
@@ -859,7 +820,7 @@ void Taku_Camp_3D_Poly_Init(void) {
 
 extern s16 CutSceneNumber;
 typedef struct {
-    __int128 q;
+    dotr_quadword q;
 } TkQ;
 extern TkQ D_0029B000;
 extern TkQ D_0029B010;
@@ -875,20 +836,15 @@ typedef struct {
     f32 w;
 } TkVec4;
 
-#ifdef DOTR_DREAMCAST
 #define abs_b abs
 #define SzDuel_OpenOptionPopup_b SzDuel_OpenOptionPopup
-#else
-extern s32 abs_b(s32 arg0);
-extern void SzDuel_OpenOptionPopup_b(s32 arg0, s32 arg1, s32 arg2);
-#endif
 #pragma opt_strength_reduction reset
 #pragma conditional_move off
 #pragma opt_dead_assignments off
 /* Runs one frame of the campaign map mode: input, the camera, pop-ups, the event and duel start, leaving. */
 void TkCamp_Act(void) {
     s32 ctx = (s32) &campaignState;
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+#if defined(DOTR_DREAMCAST_GAME)
     static dotr_campaign_clock_t visual_clock;
     dotr_campaign_visual_ticks = dotr_campaign_sample(&visual_clock, dotr_game_refresh_count(),
                                                       *(s16 *)(ctx + 0xC2));
@@ -1785,7 +1741,7 @@ block_314:
                     campaignWork.leaderCard = SzData_GetLeader(0, currentDeck);
                     SzModel_SetPos(0x1E, &spE0);
                     SzModel_SetRot(0x1E, &spF0);
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_STARTER)
                     /* The starter choice still installs the real deck. Slot
                      * 30 is first drawn by the map after the demo endpoint. */
                     if (!dotr_campaign_opening_mode_selected())
@@ -2094,14 +2050,10 @@ block_544:
 block_623:
             campaignWork.unk5446 = 0;
         }
-#ifdef DOTR_DREAMCAST
         /* The two opening zooms and cloud cover share a presentation
          * clock. Compute the camera only once, at the resulting position. */
         const int visual_steps = dotr_campaign_visual_ticks;
 #define CAMP_DELTA(step) ((step) * visual_steps)
-#else
-#define CAMP_DELTA(step) step
-#endif
         temp_a1_7 = campaignWork.cameraMode;
         switch (temp_a1_7) {                        /* switch 13; irregular */
         case 1:                                     /* switch 13 */
@@ -2123,7 +2075,7 @@ block_623:
             campaignWork.cameraTarget[2] = 0.0f;
             *(s32 *)&campaignWork.cameraTarget[3] = 0;
             campaignWork.cameraEye[0] = (f32) campaignWork.cameraTarget[0];
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+#if defined(DOTR_DREAMCAST_GAME)
             if (visual_clock.event == 0x2724 && campaignWork.eventStep == 5 && campaignWork.zoomMove == 2)
                 dotr_stone_half = visual_clock.half;
             campaignWork.cameraEye[1] = 20.0f + campaignWork.cameraTarget[1] +
@@ -2627,9 +2579,7 @@ void Taku_Camp_Go_Practice_Duel(s32 param) {
     s32 opponent;
     s32 deck0;
     s32 deck1;
-#ifdef DOTR_DREAMCAST
     const int native_practice = practiceDuelFlag >= 0 && practiceDuelFlag <= 2;
-#endif
 
     switch (practiceDuelFlag) {
     case 0:
@@ -2671,12 +2621,10 @@ void Taku_Camp_Go_Practice_Duel(s32 param) {
             practiceDuelEnd = 1;
         }
     }
-#ifdef DOTR_DREAMCAST
     if (native_practice) {
         dotr_game_practice_transition(param != 0);
         return;
     }
-#endif
     if (param != 0) {
         SzGame_Goto(1, 0);
     } else {
@@ -2710,28 +2658,17 @@ struct DotrHelpWindows {
     struct DotrHelpWindow w[4];
 };
 extern struct DotrHelpWindows D_0029B020;
-#ifdef DOTR_DREAMCAST
 #define D_00299E10_b_2 ((s8 *)&campaignState)
 #define Taku_Window_Set_window_2 Taku_Window_Set
 #define func_001B6F70_b_2 func_001B6F70_b
 /* Both scale literals in the old declaration are unused by Taku_Text_Set,
    which dispatches unity scale after narrowing the 64-bit positions. */
 #define func_0021C450_b(p,i,m,x,y,u,c,sx,sy) Taku_Text_Set(p,i,m,x,y,u,(s32)(c))
-#else
-extern signed char D_00299E10_b_2[];
-extern DotrHelpWord Taku_Window_Set_window_2(DotrHelpWord cursor, struct DotrHelpWindow *window,
-                                    unsigned short flag, int a3, unsigned short x,
-                                    unsigned short y, int a6, int a7, int a8);
-extern DotrHelpWord func_001B6F70_b_2(DotrHelpWord cursor, int x, int y, int a,
-                                                int flags, int n, const char *text, int c);
-extern DotrHelpWord func_0021C450_b(DotrHelpWord cursor, int index, int no, int x, int y,
-                                     int unused, unsigned char *col, float sx, float sy);
-#endif
 
 #ifdef DOTR_MAP_PANELS
 #include "map_panel_begin.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_MAP_PANELS)
+#if defined(DOTR_MAP_PANELS)
 /* Draws the campaign's help window. */
 int Taku_Camp_Help_Window(int cursor)
 {
@@ -2801,69 +2738,6 @@ int Taku_Camp_Help_Window(int cursor)
 
 #ifdef DOTR_MAP_PANELS
 #include "map_panel_end.h"
-#endif
-#if !defined(DOTR_DREAMCAST)
-typedef struct Flags_0023BFF0 {
-    s8 unused : 4;
-    s8 horizontal : 1;
-    s8 enabled : 1;
-    s8 colored : 1;
-    s8 reserved : 1;
-} Flags_0023BFF0;
-
-typedef struct Draw_0023BFF0 {
-    u8 pad00[0x10];
-    s32 field10;
-    s32 field14;
-    s32 field18;
-    s32 field1C;
-    u8 vector20[0x10];
-    s32 field30;
-    s32 field34;
-    u8 pad38[0x49];
-    Flags_0023BFF0 flags;
-    u8 pad82[0xE];
-} Draw_0023BFF0;
-
-typedef struct Texture_0023BFF0 {
-    u8 pad00[0x44];
-    u8 field44;
-    u8 pad45[0x1B];
-} Texture_0023BFF0;
-
-/* Draws the card just won (card `card`) flying in at screen point (x, y). */
-void *Taku_Camp_Card_Get(void *packet, f32 x, s32 card, f32 y, s32 depth) {
-#ifndef DOTR_DREAMCAST
-    extern void SzDuel_ClearDrawCard();
-#endif
-    Texture_0023BFF0 texture;
-    Draw_0023BFF0 draw;
-
-    SzDuel_ClearDrawCard(&draw);
-    draw.flags.enabled = 1;
-    draw.flags.colored = 1;
-    draw.flags.reserved = 0;
-    draw.flags.horizontal = 1;
-    draw.field30 = 0x3F000000;
-    draw.field34 = 0x3F000000;
-    SzDuel_InitCardInfo(&texture, 999);
-    texture.field44 = card;
-#ifdef DOTR_DREAMCAST
-    Ex3d_GetLookVector(draw.vector20);
-#else
-    Ex3d_GetLookVector((s32)draw.vector20);
-#endif
-    draw.field10 = 0;
-    draw.field14 = depth;
-    draw.field18 = 0;
-    draw.field1C = 0;
-    packet = (void *)SzDuel_StartCardSession_Pipe((s32)packet);
-    SzDuel_SetCardDefPrioZ(0xFFFFFF);
-    Ex3d_GetPointOnScreen(&draw, x, y);
-    return (void *)SzDuel_FinishCardSessionX_Pipe(SzDuel_DrawCard_Pipe(
-        SzDuel_SetupCard2_Pipe((s32)packet, (s32)(SzDuel_GetCardNode(&draw, 1) ? &texture : NULL), &draw),
-        (s32)&draw));
-}
 #endif
 
 /* How many duels since the last reincarnation (reincarnation needs 5; campaignState + 0xCA). */
@@ -2946,17 +2820,8 @@ s32 TakuCard_init(s32 mode) {
     extern void *WhiteSaveData;
     extern s8 saveFileHeader;
     extern State_0023C170 D_0034FB00;
-#ifndef DOTR_DREAMCAST
-    extern s32 func_00194248(s32, s32 *, s32 *);
-    extern s32 func_00194380(s32, s32, s32 *, s32 *, s32 *);
-    s32 found[2];
-    State_0023C170 *state = &D_0034FB00;
-    s16 i;
-    s32 *out;
-#else
     (void)mode; /* The VMU watchers probe only the ports the job needs. */
     dotr_vms_probe_reset();
-#endif
 
     memCardTrunkData = SzData_GetData(0);
     WhiteSaveData = SzData_GetData(1);
@@ -3008,46 +2873,5 @@ s32 TakuCard_init(s32 mode) {
     D_0034FB00.field2B6 = 0;
     D_0034FB00.field2B8 = 0;
 
-#ifndef DOTR_DREAMCAST
-    out = found;
-    for (i = 0; i < 2; i++) {
-        func_00194380(i, state->field0C, &state->field10, &state->field14, &state->field18);
-        func_00194248(0, &state->field20, out);
-        out++;
-    }
-
-    if (mode == 1 && (found[0] != 0 || found[1] != 0)) {
-        return 1;
-    }
-#endif
     return 0;
 }
-
-#ifndef DOTR_DREAMCAST
-/* Trailing EE-only declarations belong to the following unit. */
-typedef struct State_0023E610 {
-    s32 result;
-    u8 pad04[0x1C];
-    s32 command;
-    s32 status;
-    u8 pad28[8];
-    s16 field30;
-    u8 pad32[2];
-    s16 field34;
-    u8 pad36[0xA];
-    s16 field40;
-} State_0023E610;
-
-extern struct State_0023E610 D_0034FB00;
-
-struct State_0023E610;
-
-extern State_0023E610 D_0034FB00;
-
-typedef struct Header_0023F5A0 {
-    s16 first;
-    s16 second;
-} Header_0023F5A0;
-extern s32 *memCardTrunkData; /* original: p_kaban_data */
-extern Header_0023F5A0 saveFileHeader; /* original: Taku_card_info */
-#endif

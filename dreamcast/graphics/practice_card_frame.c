@@ -22,6 +22,11 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
     if(medium != media->medium)
         return -ESTALE;
 
+    if(frame->second_clash.count > DOTR_CLASH_CARD_COUNT ||
+       (frame->second_clash.count && (frame->second_clash.offset > used ||
+        (frame->second_clash.offset & 31u) || frame->anchors.fragments ||
+        (frame->anchors.count && frame->second_clash.offset < frame->anchors.offset))))
+        return -EINVAL;
     if(frame->anchors.count > DOTR_EFFECT_CARD_COUNT ||
        (frame->anchors.count && (frame->anchors.offset > used || (frame->anchors.offset & 31u))))
         return -EINVAL;
@@ -54,7 +59,7 @@ int dotr_practice_cards_capture(dotr_practice_card_frame_t *frame, dotr_practice
 
     frame->next_anchor = 0;
     frame->anchor_start = used;
-    if(frame->anchors.count) {
+    if(frame->anchors.count || frame->second_clash.count) {
         frame->phase = CARD_ANCHORS;
     }
 
@@ -133,6 +138,20 @@ static int prepare_batch(dotr_practice_card_frame_t *frame, const dotr_duel_card
 }
 
 static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_card_skin_view_t backs[2]) {
+    /* Each group is inserted once. After moving the first group, both the
+     * tail and the later insertion point advance by its actual packet size.
+     * A media retry resumes the same group without repeating an effect. */
+next_group:
+    if(!frame->anchors.count && frame->second_clash.count) {
+        const size_t inserted = frame->used - frame->anchor_start;
+        frame->anchors.offset = frame->second_clash.offset + inserted;
+        frame->anchors.count = frame->second_clash.count;
+        memcpy(frame->anchors.cards, frame->second_clash.cards,
+               frame->anchors.count * sizeof(frame->anchors.cards[0]));
+        frame->second_clash.count = 0;
+        frame->anchor_start = frame->used;
+        frame->next_anchor = 0;
+    }
     const size_t tail = frame->anchor_start;
     /* Two independent four-pose trails in C543 and C600. Keep the six-card
      * media ABI, advancing only after a complete batch has been leased. */
@@ -188,6 +207,7 @@ static int prepare_anchor(dotr_practice_card_frame_t *frame, const dotr_duel_car
         }
     }
     frame->anchors.count = 0;
+    if(frame->second_clash.count) goto next_group;
     frame->phase = CARD_REQUESTS;
     return 0;
 }

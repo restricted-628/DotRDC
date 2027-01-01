@@ -1,6 +1,4 @@
-/* DotR's startup display path. The game's surface addresses are in 256-byte
- * units, NOT Dreamcast VRAM offsets. Full-page clears are represented once,
- * including pages outside both color buffers; nothing clears unowned PVR RAM. */
+/* Native PVR presentation, feedback and render ticket ownership. */
 #include <dc/pvr.h>
 #include <dc/video.h>
 #include <dc/biosfont.h>
@@ -32,14 +30,9 @@ extern int32_t SzFile_DoRequestS(void);
 extern int *g_SDValue;
 #endif
 
-#define W 640
-#define H 448
-#define PAGES 512
-typedef struct { uint16_t pixel[16]; unsigned valid; } clear_page_t;
-static clear_page_t pages[PAGES];
-static uint64_t dimx;
+#define W DOTR_GAME_WIDTH
+#define H DOTR_GAME_HEIGHT
 static pvr_ptr_t texture;
-static pvr_poly_hdr_t header;
 static pvr_poly_hdr_t solid_header;
 static _Alignas(32) dotr_screen_fade_t world_fade;
 static bool tile_major_active;
@@ -68,7 +61,26 @@ static world_frame_t pending_world, world_banks[2];
 static pvr_render_ticket_t last;
 static pvr_render_id_t world_history_id;
 static bool world_palette_live;
-static int faulted, depth_known;
+
+/* Motion blur needs the preceding composite, including UI. A displayed
+ * framebuffer is not guaranteed to be texture-readable. During a blur
+ * sequence alternate two native RGB565 targets, then present the result.
+ * Only the final display ticket escapes to the world bank owner. */
+/* The render target is exactly 15 tile rows. The texture header uses
+ * a 512-row sampling extent, with point samples limited to rows 0..479. */
+enum { BLUR_ROWS = 480, BLUR_TEXTURE_ROWS = 512, BLUR_BYTES = W * BLUR_ROWS * 2 };
+static struct {
+    pvr_ptr_t pages[2];
+    pvr_render_ticket_t reader;
+    unsigned read;
+    bool unavailable;
+} blur;
+
+static void release_blur(void) {
+    if(blur.pages[0]) pvr_mem_free(blur.pages[0]);
+    memset(&blur, 0, sizeof(blur));
+}
+static int faulted;
 enum {
     OPEN, CLOSE_BOOT, CLOSE_TITLE, CLOSE_LOADING, CLOSE_WORLD, CLOSE_WORLD_OWNER, CLOSE_PVR,
 };
@@ -76,7 +88,7 @@ static int world_close_error;
 static bool world_switching;
 static int world_vertex_buffer_bytes;
 static unsigned close_phase;
-static unsigned depth24;
+
 
 static int reject(int e) { errno=e; return -1; }
 
@@ -129,22 +141,7 @@ int dotr_pvr_enter_ordered_pass(void) {
     return 0;
 }
 
-static int ensure_scanout_texture(void) {
-    if(texture)
-        return 0;
-    texture = pvr_mem_malloc(1024*512*2);
-    if(!texture)
-        return reject(ENOMEM);
-    pvr_poly_cxt_t c;
-    pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_RGB565|PVR_TXRFMT_NONTWIDDLED,
-                     1024,512,texture,PVR_FILTER_NONE);
-    c.gen.culling=PVR_CULLING_NONE;
-    c.txr.env=PVR_TXRENV_REPLACE;
-    pvr_poly_compile(&header,&c);
-    return 0;
-}
-
-static int open_device(bool tile_major, bool legacy_scanout) {
+static int open_device(bool tile_major) {
     if(!vid_mode || vid_mode->width!=W || vid_mode->height!=480 || vid_mode->pm!=PM_RGB565)
         return reject(ENOTSUP);
     int status = tile_major ? open_tile_major(world_renderer->vertex_buffer_bytes) : pvr_init_defaults();
@@ -162,7 +159,7 @@ static int open_device(bool tile_major, bool legacy_scanout) {
     }
 #endif
     tile_major_active = tile_major;
-    if(pvr_set_vertical_scale(1.0f)<0 || (legacy_scanout && ensure_scanout_texture()<0)) {
+    if(pvr_set_vertical_scale(1.0f)<0) {
         /* A failed allocator/setup can still own an initialized PVR. */
         int cause=errno ? errno : EIO;
         close_phase=CLOSE_PVR;
@@ -170,7 +167,6 @@ static int open_device(bool tile_major, bool legacy_scanout) {
         return reject(cause);
     }
     pvr_set_bg_color(0,0,0);
-    depth_known=0;
     pvr_poly_cxt_t c;
     pvr_poly_cxt_col(&c,PVR_LIST_OP_POLY);
     c.gen.culling=PVR_CULLING_NONE;
@@ -190,7 +186,7 @@ static int open_device(bool tile_major, bool legacy_scanout) {
 
 int dotr_native_display_open(void) {
     if(native_active || texture || faulted || close_phase!=OPEN) return reject(EBUSY);
-    if(open_device(world_renderer && world_renderer->tile_major,false)<0) return -1;
+    if(open_device(world_renderer && world_renderer->tile_major)<0) return -1;
     /* Main_Init clears both targets to black before the first draw. */
     native_color[0]=native_color[1]=0xff000000;
     pending_color=0;
@@ -289,8 +285,11 @@ int dotr_native_loading_record(const dotr_loading_layer_t *layer) {
     return 0;
 }
 
-void dotr_native_loading_idle_wait(void) {
-    vid_waitvbl();
+/* Startup and static screens need one refresh. Yield to the disc and
+ * media workers rather than spinning on the video scanline register. */
+void dotr_wait_vblank(void) {
+    if(pvr_wait_vblanks(1, 5000, NULL, NULL) < 0)
+        dotr_native_unsupported("display refresh");
 }
 
 int dotr_native_world_install(const dotr_native_world_renderer_t *renderer) {
@@ -415,6 +414,8 @@ static void release_world(world_frame_t *frame) {
 }
 
 static void drop_world_banks(void) {
+    /* The caller has retired the last world submission. */
+    release_blur();
     world_history_id = 0;
     world_palette_live = false;
     for(unsigned bank = 0; bank < 2; ++bank) {
@@ -518,79 +519,6 @@ int dotr_native_fade(const dotr_fade_color_t *color) {
     return 0;
 }
 
-int dotr_display_open(const void *packet, unsigned bytes) {
-    const uint32_t *v=packet;
-    const uint64_t *q=packet;
-    if(native_active || texture || faulted || close_phase!=OPEN) return reject(EBUSY);
-    if(bytes!=160 || !q || ((uintptr_t)q & 15) ||
-       v[0]!=0x10000009 || v[1] || v[2]!=0x01000404 || v[3]!=0x20000000 ||
-       v[4]!=0x05000000 || v[5] || v[6] || v[7]!=0x51000008 ||
-       q[4]!=UINT64_C(0x1000000000008007) || q[5]!=14 ||
-       q[6]!=1 || q[7]!=0x46 || q[8]!=UINT64_C(0x01bf0000027f0000) || q[9]!=0x40 ||
-       q[10]!=1 || q[11]!=0x1a || q[12]!=(UINT64_C(128)<<32) || q[13]!=0x3b ||
-       q[14]!=0xc0c0c0 || q[15]!=0x3d || q[16]!=1 || q[17]!=0x45 || q[19]!=0x44)
-        return reject(ENOTSUP);
-    if(open_device(false,true)<0) return -1;
-    dimx=q[18];
-    memset(pages,0,sizeof(pages));
-    memset(&last,0,sizeof(last));
-    return 0;
-}
-
-static unsigned channel5(unsigned c,int d) {
-    int n=(int)c+d;
-    return (unsigned)(n<0?0:n>255?255:n)>>3;
-}
-
-static void fill_pages(unsigned first,unsigned n,uint32_t rgba) {
-    clear_page_t value={.valid=1};
-    for(unsigned i=0;i<16;++i) {
-        int d=(int)((dimx>>(4*i))&7);
-        if(d>=4) d-=8;
-        unsigned r=channel5(rgba&255,d), g=channel5((rgba>>8)&255,d);
-        unsigned b=channel5((rgba>>16)&255,d);
-        value.pixel[i]=r|(g<<5)|(b<<10)|((rgba>>16)&0x8000);
-    }
-    for(unsigned i=0;i<n;i++) pages[first+i]=value;
-}
-
-int dotr_display_clear(const void *packet,unsigned bytes) {
-    if(native_active) return reject(ENOTSUP);
-    const uint64_t *q=packet;
-    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
-    if(!q || ((uintptr_t)q&15) || bytes!=288) return reject(EINVAL);
-    unsigned w=((q[10]>>16)&2047)+1, h=((q[10]>>48)&2047)+1;
-    unsigned n=(w/64)*(h/64);
-    if((w|h)&63 || w>1024 || h>1024 || !n || n>PAGES) return reject(ENOTSUP);
-    uint64_t ox=(2048-w/2)*16, oy=(2048-h/2)*16;
-    if(q[0]!=0x10000010 || q[1] || q[2]!=UINT64_C(0x1000000000000008) || q[3]!=14 ||
-       q[4]!=(UINT64_C(10)<<24 | (uint64_t)(w/64)<<16) || q[5]!=0x4c ||
-       q[6]!=(UINT64_C(1)<<32 | n) || q[7]!=0x4e || q[8]!=(oy<<32|ox) ||
-       q[9]!=0x18 || q[10]!=((uint64_t)(w-1)<<16|(uint64_t)(h-1)<<48) || q[11]!=0x40 ||
-       q[12]!=1 || q[13]!=0x1a || q[14]!=1 || q[15]!=0x46 || q[16]!=1 ||
-       q[17]!=0x45 || q[18]!=0x30000 || q[19]!=0x47 ||
-       q[20]!=UINT64_C(0x1000000000008006) || q[21]!=14 || q[22]!=0x30000 ||
-       q[23]!=0x47 || q[24]!=6 || q[25]!=0 || q[26]>>32!=0x3f800000 ||
-       q[27]!=1 || q[28] || q[29]!=5 || q[30]!=0xfff0fff0 || q[31]!=5 ||
-       q[32]!=0x50000 || q[33]!=0x47 || q[34]!=0x70000000 || q[35])
-        return reject(ENOTSUP);
-    fill_pages(0,n,(uint32_t)q[26]);
-    if(n>140) depth_known=0;
-    return 0;
-}
-
-void dotr_submit_clear_packet(const void *q,unsigned bytes) {
-    if(dotr_display_clear(q,bytes)<0) arch_panic("DotR: unsupported or unowned display clear");
-}
-
-int dotr_display_read_page(unsigned page,unsigned x,unsigned y,unsigned *pixel) {
-    if(native_active) return reject(ENOTSUP);
-    if(!texture || !pixel || page>=PAGES || x>=64 || y>=64) return reject(EINVAL);
-    if(!pages[page].valid) return reject(ENODATA);
-    *pixel=pages[page].pixel[(y&3)*4+(x&3)];
-    return 0;
-}
-
 static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,
                           float u,float v,float inset_u,float inset_v);
 
@@ -604,62 +532,12 @@ static int draw_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb) {
     return 0;
 }
 
-int dotr_display_present(int w,int h,int base,int psm,int blend) {
-    if(native_active) return reject(ENOTSUP);
-    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
-    if(w!=W || h!=H || (base!=0 && base!=70*32) || psm!=10 || (blend!=127 && blend!=255))
-        return reject(ENOTSUP);
-    unsigned start=(unsigned)base>>5;
-    for(unsigned i=0;i<70;i++) {
-        if(!pages[start+i].valid) return reject(ENODATA);
-        /* Half-blend is exact for a vertically invariant image; don't
-         * substitute dimming for the displaced second display circuit. */
-        if(blend==127) {
-            for(unsigned j=4;j<16;j++)
-                if(pages[start+i].pixel[j]!=pages[start+i].pixel[j&3]) return reject(ENOTSUP);
-            if(i>=10 && memcmp(pages[start+i].pixel,pages[start+i-10].pixel,8))
-                return reject(ENOTSUP);
-        }
-    }
-    /* This producer waits for DISPLAYED below. A failed wait poisons the
-     * owner: even shutdown cannot free or overwrite the sampled texture. */
-    if(pvr_wait_ready()<0) return -1;
-    _Alignas(32) uint16_t row[W];
-    for(unsigned y=0;y<H;y++) {
-        for(unsigned x=0;x<W;x++) {
-            unsigned p=pages[start+(y>>6)*10+(x>>6)].pixel[(y&3)*4+(x&3)];
-            unsigned g=(p>>5)&31;
-            row[x]=((p&31)<<11)|((g*2+(g>>4))<<5)|((p>>10)&31);
-        }
-        pvr_txr_load(row,(uint8_t *)texture+y*2048,sizeof(row));
-    }
-    return draw_scanout(&header,0xffffffff);
-}
-
-enum movie_surface_state { MOVIE_FREE, MOVIE_READY, MOVIE_DRAWING };
 enum { MOVIE_RETIRE_TIMEOUT_MS = 5000 };
 
-struct movie_surface {
-    pvr_txr_surface_t texture;
-    pvr_poly_hdr_t header;
-    pvr_render_ticket_t ticket;
-    uint64_t deadline;
-    enum movie_surface_state state;
-};
-
 static struct {
-    struct movie_surface surfaces[2];
-    pvr_txr_request_t *transfer;
-    pvr_render_ticket_t last_draw;
-    uint8_t *blocks;
-    size_t block_bytes;
-    unsigned width, rows, texture_width, texture_height;
-    unsigned upload, draw;
-    bool opened, exclusive, packed;
+    bool opened, exclusive;
     int (*restore_world)(void);
 } movie;
-
-int dotr_display_movie_finish(void);
 
 static void restore_game_display(void) {
     if(pvr_shutdown()<0)
@@ -669,21 +547,19 @@ static void restore_game_display(void) {
 }
 
 int dotr_display_movie_open(unsigned width,unsigned rows,bool title_transition) {
-    if(movie.opened || (!native_active && !texture) || faulted || close_phase!=OPEN)
+    if(movie.opened || !native_active || faulted || close_phase!=OPEN)
         return reject(ENODEV);
     if(!width || !rows || width>W || rows>H || (width&15) || (rows&15))
         return reject(EINVAL);
     if(recording || world_switching || (waiting_bank>=0 && bank_kind[waiting_bank]==FRAME_WORLD))
         return reject(EBUSY);
 
-#ifdef DOTR_DC_TM2X
-    /* libTM2X submits a single opaque pass, not the game's tile-major plan. */
+    /* libSFD submits a single opaque pass, not the game's tile-major plan. */
     if(native_active && tile_major_active) {
         if(world_renderer && !world_renderer->reopen)
             return reject(ENOTSUP);
         title_transition=true;
     }
-#endif
     movie.exclusive=title_transition && native_active && (!world_renderer || world_renderer->reopen);
     if(movie.exclusive) {
         movie.restore_world=world_renderer ? world_renderer->reopen : NULL;
@@ -712,199 +588,17 @@ int dotr_display_movie_open(unsigned width,unsigned rows,bool title_transition) 
         pvr_set_bg_color(0,0,0);
     }
     movie.opened=true;
-#ifdef DOTR_DC_TM2X
-    /* The player allocates and retires its own texture and render ticket. */
+    /* The SFD owner retires all picture loans and display tickets. */
     return 0;
 }
-#else
-    movie.width=width;
-    movie.rows=rows;
-    movie.texture_width=width<=256 ? 256 : width<=512 ? 512 : 1024;
-    movie.texture_height=rows<=256 ? 256 : 512;
-    for(unsigned i=0;i<2;++i) {
-        struct movie_surface *surface=&movie.surfaces[i];
-        if(pvr_txr_surface_alloc(&surface->texture,movie.texture_width,movie.texture_height,
-                                 PVR_TXR_SURFACE_YUV422,PVR_TXR_SURFACE_LINEAR,false)<0)
-            goto fail;
-        pvr_poly_cxt_t c;
-        pvr_poly_cxt_txr(&c,PVR_LIST_OP_POLY,PVR_TXRFMT_YUV422|PVR_TXRFMT_NONTWIDDLED,
-                         movie.texture_width,movie.texture_height,surface->texture.vram,
-                         PVR_FILTER_BILINEAR);
-        c.gen.culling=PVR_CULLING_NONE;
-        c.txr.env=PVR_TXRENV_REPLACE;
-        pvr_poly_compile(&surface->header,&c);
-    }
-    if(pvr_txr_surface_yuv_input_size(&movie.surfaces[0].texture,PVR_TXR_YUV420,&movie.block_bytes)<0)
-        goto fail;
-    movie.blocks=memalign(32,movie.block_bytes);
-    if(!movie.blocks)
-        goto fail;
-    /* Initialize the macroblocks outside the active picture once. */
-    for(size_t offset=0;offset<movie.block_bytes;offset+=384) {
-        memset(movie.blocks+offset,128,128);
-        memset(movie.blocks+offset+128,16,256);
-    }
-    return 0;
-
-fail: {
-        const int error=errno ? errno : ENOMEM;
-        dotr_display_movie_finish();
-        return reject(error);
-    }
-}
-
-static int movie_service(void) {
-    struct movie_surface *upload=&movie.surfaces[movie.upload];
-    if(movie.transfer) {
-        pvr_txr_request_status_t status;
-        if(pvr_txr_request_get_status(movie.transfer,&status)<0)
-            return -1;
-        if(status.state>=PVR_TXR_REQUEST_COMPLETE) {
-            if(pvr_txr_request_destroy(movie.transfer)<0)
-                return -1;
-            movie.transfer=NULL;
-            if(status.state!=PVR_TXR_REQUEST_COMPLETE)
-                return reject(status.result ? status.result : EIO);
-            upload->state=MOVIE_READY;
-            movie.upload^=1;
-        } else if(timer_ms_gettime64()>=upload->deadline) {
-            return reject(ETIMEDOUT);
-        }
-    }
-    if(movie.packed) {
-        if(pvr_txr_surface_yuv_upload_async(&upload->texture,PVR_TXR_YUV420,
-                                            movie.blocks,movie.block_bytes,&movie.transfer)<0) {
-            if(errno!=EBUSY) return -1;
-            if(timer_ms_gettime64()>=upload->deadline) return reject(ETIMEDOUT);
-        } else {
-            movie.packed=false;
-        }
-    }
-
-    struct movie_surface *draw=&movie.surfaces[movie.draw];
-    if(draw->state==MOVIE_READY && pvr_check_ready()==0) {
-        if(submit_scanout(&draw->header,0xffffffff,
-                          (float)movie.width/movie.texture_width,(float)movie.rows/movie.texture_height,
-                          0.5f/movie.texture_width,0.5f/movie.texture_height)<0)
-            return -1;
-        draw->ticket=last;
-        movie.last_draw=last;
-        draw->deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
-        draw->state=MOVIE_DRAWING;
-        movie.draw^=1;
-    } else if(draw->state==MOVIE_READY && timer_ms_gettime64()>=draw->deadline) {
-        return reject(ETIMEDOUT);
-    }
-    return 0;
-}
-
-int dotr_display_movie_ready(void) {
-    if(!movie.opened || !movie.blocks || faulted)
-        return reject(ENODEV);
-    if(movie_service()<0)
-        return -1;
-    if(movie.transfer || movie.packed)
-        return reject(EAGAIN);
-    struct movie_surface *surface=&movie.surfaces[movie.upload];
-    if(surface->state==MOVIE_DRAWING) {
-        pvr_render_stage_t stage;
-        if(pvr_render_ticket_get_stage(&surface->ticket,&stage)<0)
-            return -1;
-        /* Rasterization has finished sampling the old texture. The display
-         * controller owns the framebuffer, so DMA may now reuse the surface. */
-        if(stage>=PVR_RENDER_STAGE_COMPLETE)
-            surface->state=MOVIE_FREE;
-        else if(timer_ms_gettime64()>=surface->deadline)
-            return reject(ETIMEDOUT);
-    }
-    return surface->state==MOVIE_FREE ? 0 : reject(EAGAIN);
-}
-
-static inline __attribute__((always_inline)) void movie_pack_planes(uint8_t *blocks,
-    const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,unsigned width,unsigned rows,
-    unsigned texture_width) {
-    /* Holly consumes U64, V64, then four Y 8×8 blocks in raster order. */
-    for(unsigned y=0;y<rows;y+=16) {
-        for(unsigned x=0;x<width;x+=16) {
-            uint8_t *dst=blocks+384*((y/16)*(texture_width/16)+x/16);
-            const unsigned uv=(y/2)*(width/2)+x/2;
-            for(unsigned row=0;row<8;++row) {
-                memcpy(dst+row*8,cb+uv+row*(width/2),8);
-                memcpy(dst+64+row*8,cr+uv+row*(width/2),8);
-                const uint8_t *top=luma+(y+row)*width+x;
-                const uint8_t *bottom=top+8*width;
-                memcpy(dst+128+row*8,top,8);
-                memcpy(dst+192+row*8,top+8,8);
-                memcpy(dst+256+row*8,bottom,8);
-                memcpy(dst+320+row*8,bottom+8,8);
-            }
-        }
-    }
-}
-
-int dotr_display_movie(const uint8_t *luma,const uint8_t *cb,const uint8_t *cr,
-                       unsigned width,unsigned rows) {
-    if(!movie.opened || !luma || !cb || !cr || width!=movie.width || rows!=movie.rows)
-        return reject(EINVAL);
-    if(movie.transfer || movie.packed || movie.surfaces[movie.upload].state!=MOVIE_FREE)
-        return reject(EBUSY);
-
-    /* Select word copies once per picture. Width and block offsets preserve
-     * alignment on every row. Other plane layouts use ordinary byte loads. */
-    uint8_t *blocks=__builtin_assume_aligned(movie.blocks,32);
-    if(!(((uintptr_t)luma | (uintptr_t)cb | (uintptr_t)cr)&3)) {
-        movie_pack_planes(blocks,__builtin_assume_aligned(luma,4),
-                          __builtin_assume_aligned(cb,4),__builtin_assume_aligned(cr,4),
-                          width,rows,movie.texture_width);
-    } else {
-        movie_pack_planes(blocks,luma,cb,cr,width,rows,movie.texture_width);
-    }
-    /* Start DMA before the next decode slice. Only staging bytes remain
-     * borrowed after this call, so the decoder can release its picture. */
-    movie.surfaces[movie.upload].deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
-    movie.packed=true;
-    return movie_service();
-}
-
-#endif
 
 int dotr_display_movie_finish(void) {
     if(!movie.opened)
         return 0;
-    int error=0;
-#ifndef DOTR_DC_TM2X
-    const uint64_t deadline=timer_ms_gettime64()+MOVIE_RETIRE_TIMEOUT_MS;
-    while(movie.transfer || movie.packed || movie.surfaces[movie.draw].state==MOVIE_READY) {
-        if(movie_service()<0) {
-            error=errno ? errno : EIO;
-            break;
-        }
-        if(timer_ms_gettime64()>=deadline) {
-            error=ETIMEDOUT;
-            break;
-        }
-        thd_pass();
-    }
-    if(movie.transfer) {
-        pvr_txr_request_status_t status;
-        if(pvr_txr_request_wait(movie.transfer,MOVIE_RETIRE_TIMEOUT_MS,&status)<0 && !error)
-            error=errno ? errno : EIO;
-        if(pvr_txr_request_destroy(movie.transfer)<0)
-            arch_panic("DotR: movie texture transfer did not retire");
-    }
-    if(faulted)
-        arch_panic("DotR: movie PVR submission did not retire");
-    if(movie.last_draw.id &&
-       pvr_render_ticket_wait(&movie.last_draw,PVR_RENDER_STAGE_DISPLAYED,MOVIE_RETIRE_TIMEOUT_MS)<0)
-        arch_panic("DotR: movie display did not retire");
-    for(unsigned i=0;i<2;++i)
-        pvr_txr_surface_release(&movie.surfaces[i].texture);
-    free(movie.blocks);
-#endif
     if(movie.exclusive)
         restore_game_display();
     memset(&movie,0,sizeof(movie));
-    return error ? reject(error) : 0;
+    return 0;
 }
 
 static int submit_scanout(const pvr_poly_hdr_t *hdr,uint32_t argb,
@@ -1051,6 +745,77 @@ int dotr_save_map_capture(dotr_battle_feedback_t *map) {
     return pvr_wait_ready()<0 ? world_device_error() : 0;
 }
 
+/* Allocate for the duration of the effect only. Under VRAM pressure keep
+ * the camera moving without feedback and retry on the next sequence. */
+static bool reserve_blur(void) {
+    if(blur.unavailable) return false;
+    if(blur.pages[0]) return true;
+    pvr_mem_pressure_t pressure;
+    if(pvr_mem_get_pressure(&pressure) < 0 ||
+       pressure.available < 2u * BLUR_BYTES + 128u * 1024u ||
+       pressure.largest_payload < 2u * BLUR_BYTES) {
+        blur.unavailable = true;
+        return false;
+    }
+    blur.pages[0] = pvr_mem_malloc(2u * BLUR_BYTES);
+    if(!blur.pages[0]) {
+        blur.unavailable = true;
+        return false;
+    }
+    blur.pages[1] = (pvr_ptr_t)((uintptr_t)blur.pages[0] + BLUR_BYTES);
+    return true;
+}
+
+static int blur_quad(unsigned page, unsigned level) {
+    const pvr_list_t list = level ? PVR_LIST_TR_POLY : PVR_LIST_OP_POLY;
+    pvr_poly_cxt_t context;
+    pvr_poly_cxt_txr(&context, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED |
+                     PVR_TXRFMT_X32_STRIDE, 1024, BLUR_TEXTURE_ROWS, blur.pages[page], PVR_FILTER_NEAREST);
+    context.gen.culling = PVR_CULLING_NONE;
+    context.gen.alpha = level ? PVR_ALPHA_ENABLE : PVR_ALPHA_DISABLE;
+    context.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+    context.depth.write = PVR_DEPTHWRITE_DISABLE;
+    context.txr.alpha = PVR_TXRALPHA_DISABLE;
+    context.txr.env = PVR_TXRENV_MODULATEALPHA;
+    const unsigned alpha = level ? (level * 255u + 4u) / 8u : 255u;
+    if(level) {
+        context.blend.src = PVR_BLEND_SRCALPHA;
+        context.blend.dst = PVR_BLEND_INVSRCALPHA;
+    }
+    _Alignas(32) pvr_poly_hdr_t header;
+    pvr_poly_compile(&header, &context);
+    _Alignas(32) pvr_vertex_t v[4];
+    for(unsigned i = 0; i < 4; ++i) {
+        v[i] = (pvr_vertex_t){
+            .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
+            .x = i & 1 ? W : 0, .y = i & 2 ? BLUR_ROWS : 0, .z = 1.f,
+            .u = i & 1 ? W / 1024.f : 0, .v = i & 2 ? (float)BLUR_ROWS / BLUR_TEXTURE_ROWS : 0,
+            .argb = (alpha << 24) | 0xffffffu,
+        };
+    }
+    if(pvr_prim(&header, sizeof(header)) < 0 || pvr_prim(v, sizeof(v)) < 0)
+        return world_device_error();
+    return 0;
+}
+
+static int present_blur(unsigned page, pvr_render_ticket_t *ticket) {
+    pvr_render_ticket_t writer = {0};
+    if(pvr_scene_finish_tracked(&writer) < 0) return world_device_error();
+    if(!writer.id || !writer.to_texture || writer.target != blur.pages[page] ||
+       writer.width != W || writer.height != BLUR_ROWS || writer.stride != W)
+        return -EIO;
+    if(pvr_render_ticket_wait(&writer, PVR_RENDER_STAGE_COMPLETE, 5000) < 0 ||
+       pvr_wait_ready() < 0) return world_device_error();
+    pvr_scene_begin();
+    if(pvr_list_begin(PVR_LIST_OP_POLY) < 0 || blur_quad(page, 0) < 0 ||
+       pvr_list_finish() < 0 || dotr_pvr_enter_ordered_pass() < 0 ||
+       pvr_scene_finish_tracked(ticket) < 0) return world_device_error();
+    if(!ticket->id || ticket->to_texture) return -EIO;
+    blur.read = page;
+    blur.reader = *ticket;
+    return 0;
+}
+
 static int submit_world_borders(void) {
     static _Alignas(32) const pvr_vertex_t vertices[8] = {
         {.flags = PVR_CMD_VERTEX,     .x =   0, .y =   0, .z = 1, .argb = 0xff000000u},
@@ -1110,19 +875,32 @@ static int submit_world(const dotr_world_base_t *base,
     const bool previous = world_history_id && last.id == world_history_id;
     if(field.level && !previous)
         return -ESTALE;
-    if((blur_level || field.level) && previous) {
+    /* Never mix a stale history with a new owner or overwrite a page
+     * still being scanned out. An intervening non-world frame breaks the chain. */
+    if(blur.reader.id && pvr_render_ticket_wait(&blur.reader, PVR_RENDER_STAGE_COMPLETE, 5000) < 0)
+        return world_device_error();
+    if((blur.reader.id || blur.unavailable) &&
+       (!blur_level || !previous || (blur.reader.id && blur.reader.id != last.id)))
+        release_blur();
+    const bool capture_blur = blur_level && reserve_blur();
+    const bool blend_blur = capture_blur && previous && blur.reader.id == last.id;
+    const unsigned target = blur.read ^ 1u;
+    if(capture_blur || field.level) {
         pvr_render_stage_t stage;
-        if(last.to_texture || pvr_render_ticket_get_stage(&last, &stage) < 0)
-            return last.to_texture ? -EPROTO : world_device_error();
-        if(stage != PVR_RENDER_STAGE_DISPLAYED)
-            return -EBUSY;
-        history = pvr_get_front_buffer();
-        if(!history || history == pvr_get_back_buffer())
-            return -EIO;
+        if(previous) {
+            if(last.to_texture || pvr_render_ticket_get_stage(&last, &stage) < 0)
+                return last.to_texture ? -EPROTO : world_device_error();
+            if(stage != PVR_RENDER_STAGE_DISPLAYED) return -EBUSY;
+        }
+        if(field.level) {
+            history = pvr_get_front_buffer();
+            if(!history || history == pvr_get_back_buffer())
+                return -EIO;
+        }
 
         /* The existing TA reservation is shared. Leave the same overhead
          * margin as the scene and account for the two final fade quads. */
-        size_t bytes = HISTORY_PACKETS * (!!field.level + !!blur_level) +
+        size_t bytes = HISTORY_PACKETS * !!field.level + blend_blur * 5 * sizeof(pvr_vertex_t) +
                        4096 + fade_count * 5 * sizeof(pvr_vertex_t);
         for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
             if(bytes > (size_t)world_vertex_buffer_bytes ||
@@ -1139,13 +917,18 @@ static int submit_world(const dotr_world_base_t *base,
 #ifdef DOTR_DC_PVR_TRACE
     const uint64_t submission_start = timer_us_gettime64();
 #endif
-    pvr_scene_begin();
+    if(capture_blur) {
+        if(pvr_scene_begin_rtt(blur.pages[target], W, BLUR_ROWS, W) < 0)
+            return world_device_error();
+    } else {
+        pvr_scene_begin();
+    }
     for(unsigned i = 0; i < DOTR_WORLD_LIST_COUNT; ++i) {
         if(i >= DOTR_WORLD_ORDERED_FIELD && pvr_scene_next_pass() < 0)
             return world_device_error();
         const bool draw_fade = i == DOTR_WORLD_ORDERED_UI && fade_count;
         const bool field_history = i == DOTR_WORLD_ORDERED_FIELD && field.level;
-        const bool draw_history = field_history || (i == DOTR_WORLD_ORDERED_UI && blur_level && history);
+        const bool draw_history = field_history || (i == DOTR_WORLD_ORDERED_UI && blend_blur);
         const bool draw_borders = i == DOTR_WORLD_ORDERED_UI && letterbox;
         if(!prefix[i].bytes && !spans[i].bytes && !draw_fade && !draw_history && !draw_borders)
             continue;
@@ -1175,10 +958,10 @@ static int submit_world(const dotr_world_base_t *base,
         } else if(before && pvr_prim(spans[i].packets, before) < 0)
             return world_device_error();
         if(draw_history) {
-            /* B545 maps 640x448 texel centers 1:1. Sample the same word
-             * lanes as blur, before the field cards rather than over UI. */
-            const int status = submit_world_history(history, field_history ? field.level : blur_level,
-                                                    field_history ? &field : NULL, false);
+            /* B545 uses the display word lanes before field cards.
+             * Camera history is a linear texture over the completed UI. */
+            const int status = field_history ? submit_world_history(history, field.level, &field, false)
+                                             : blur_quad(blur.read, blur_level);
             if(status < 0)
                 return status;
         }
@@ -1212,7 +995,10 @@ static int submit_world(const dotr_world_base_t *base,
             return world_device_error();
 #endif
     }
-    if(pvr_scene_finish_tracked(ticket) < 0) return world_device_error();
+    if(capture_blur) {
+        const int status = present_blur(target, ticket);
+        if(status < 0) return status;
+    } else if(pvr_scene_finish_tracked(ticket) < 0) return world_device_error();
 #ifdef DOTR_DC_PVR_TRACE
     trace_packets.id = ticket->id;
     trace_packets.scene_us = (unsigned)(timer_us_gettime64() - submission_start);
@@ -1309,8 +1095,7 @@ static int present_bank(unsigned bank, bool ahead) {
     if (bank_kind[bank] == FRAME_LOADING) {
         int status = dotr_boot_card_close();
         if (status < 0) return reject(-status);
-        /* The legacy scanout writes 1024 pixels per row. Native loading
-         * owns this allocation exclusively until its final reader retires. */
+        /* The loading bank owns feedback until its last reader retires. */
         if(!texture && dotr_loading_has_feedback(&loading_banks[bank])) {
             texture = pvr_mem_malloc(DOTR_LOADING_BYTES);
             if(!texture) return reject(ENOMEM);
@@ -1521,56 +1306,6 @@ int dotr_native_flip(unsigned visible_bank) {
  * color/depth target using its DBuff record, then admits the frame commands.
  * Until geometry translation lands we accept only an empty list or the
  * original random-dither state list. Reject before a visible side effect. */
-int dotr_display_flip(const void *db,int frame,int focus,const void *list,unsigned bytes) {
-    if(native_active) return reject(ENOTSUP);
-    if(!texture || faulted || close_phase!=OPEN) return reject(ENODEV);
-    if(!db || !list || ((uintptr_t)list&15) || ((uintptr_t)db&7) ||
-       (bytes!=16 && bytes!=80)) return reject(ENOTSUP);
-    const uint64_t *v=list, *end=(const void *)((const uint8_t *)list+bytes-16);
-    if(end[0]!=0x70000000 || end[1]) return reject(ENOTSUP);
-    if(bytes==80 && (v[0]!=0x10000003 || v[1]!=UINT64_C(0x5100000300000000) ||
-       v[2]!=UINT64_C(0x1000000000008002) || v[3]!=14 ||
-       v[4]!=1 || v[5]!=0x45 || v[7]!=0x44)) return reject(ENOTSUP);
-    unsigned visible=(frame&1)?70:0, draw=70-visible;
-    const uint64_t *d=(const void *)((const uint8_t *)db+((frame&1)?0x28:0));
-    const uint64_t *q=(const void *)((const uint8_t *)db+((frame&1)?0x150:0x60));
-    if((d[2]&511)!=visible || (q[-2]&0xffff)!=0x800e || q[-1]!=14 ||
-       q[0]!=(UINT64_C(0xa0a0000)|draw) || q[1]!=0x4c || q[2]!=0x0100008c || q[3]!=0x4e ||
-       q[4]!=UINT64_C(0x720000006c00) || q[5]!=0x18 || q[6]!=UINT64_C(0x01bf0000027f0000) ||
-       q[7]!=0x40 || q[8]!=1 || q[9]!=0x1a || q[10]!=1 || q[11]!=0x46 || q[12]!=1 || q[13]!=0x45 ||
-       q[14]!=0x70000 || q[15]!=0x47 || q[16]!=0x30000 || q[17]!=0x47 || q[18]!=6 || q[19]!=0 ||
-       q[21]!=1 || (uint32_t)q[22]!=0x72006c00 || q[23]!=5 || (uint32_t)q[24]!=0x8e009400 ||
-       q[25]!=5 || q[22]>>32!=q[24]>>32 || q[26]!=0x70000 || q[27]!=0x47)
-        return reject(ENOTSUP);
-    if(dotr_display_present(W,H,visible*32,10,focus?127:255)<0) return -1;
-    fill_pages(draw,70,(uint32_t)q[20]);
-    /* The 24-bit Z clear is not a 16-bit color clear. Do not expose these
-     * pages through the color view until they are defined as color again. */
-    for(unsigned i=140;i<280;i++) pages[i].valid=0;
-    depth24=(q[24]>>32)&0xffffff;
-    depth_known=1;
-    if(bytes==80) dimx=v[6];
-    return 0;
-}
-
-int dotr_display_get_depth(unsigned *z) {
-    if(native_active) return reject(ENOTSUP);
-    if(!texture || !depth_known || !z) return reject(ENODATA);
-    *z=depth24;
-    return 0;
-}
-
-void dotr_set_scanout(int w,int h,int base,int psm,int blend) {
-    if(dotr_display_present(w,h,base,psm,blend)<0) arch_panic("DotR: scanout did not complete");
-}
-
-void dotr_frame_rejected(int frame,const void *list,unsigned bytes) {
-    printf("DotR frame %d rejected: %u bytes, first tag %08lx, errno %d\n",
-           frame,bytes,(unsigned long)*(const uint32_t *)list,errno);
-    arch_panic("DotR: unhandled frame; packet arena retained");
-    __builtin_unreachable();
-}
-
 int dotr_display_close(void) {
     if(faulted) return reject(EBUSY);
     if(close_phase==OPEN) {
@@ -1628,6 +1363,7 @@ int dotr_display_close(void) {
         if(errno==EBUSY) return reject(EAGAIN);
         return -1;
     }
+    memset(&blur, 0, sizeof(blur)); /* shutdown invalidated the VRAM pool */
     texture=NULL;
     native_active=0;
     tile_major_active=false;

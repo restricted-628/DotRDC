@@ -1,10 +1,6 @@
 #include "common.h"
-#ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_radial_projection.h"
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_ring_edges.h"
-#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -170,117 +166,6 @@ typedef struct {
 
 extern void c533_01E00080(void *, void *);
 
-#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C533_NATIVE)
-static s32 func_01E00380_c533(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 *s, Cam_c500_01E00630 *cam) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00104540(void *, void *, s32);
-    extern void func_00104DC0(void *, void *);
-    extern void func_0020C750(void *, void *, s32);
-    extern void func_0020CDD0(void *, void *, void *);
-    f32 depth[4];
-    Vec4f p;
-    Vec4f rv;
-    f32 m[16];
-    Pkt_c500_01E00630 pkt;
-    s32 i;
-
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(o->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(o->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    DOTR_OVERLAY_QUAD_COLOR(c533_01E00080, func_01E00080_c533, &pkt, o->color);
-    for (i = 0; i < 2; i++) {
-        if (func_00104520(o->flags, 0x1F) != 0) {
-            func_00104540(&pkt, o, 5);
-        } else {
-            func_00104DC0(&pkt, o);
-        }
-        if (func_00104520(o->flags, 0x1E) != 0) {
-            rv.x = rv.z = rv.w = 0.0f;
-            rv.y = 1.0f;
-            func_0020C750(m, &rv, o->angle % 0x10000);
-            func_0020CDD0(&p, m, &s->pts[i * 2]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                s->flags |= 0x100000;
-            }
-            func_0020CDD0(&p, m, &s->pts[4]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                s->flags |= 0x200000;
-            }
-            func_0020CDD0(&p, m, &s->pts[i * 2 + 1]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                s->flags |= 0x400000;
-            }
-            func_0020CDD0(&p, m, &s->pts[5]);
-            p.x += s->pos.x;
-            p.y += s->pos.y;
-            p.z += s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                s->flags |= 0x800000;
-            }
-        } else {
-            p.x = s->pos.x + s->pts[i * 2].x;
-            p.y = s->pos.y + s->pts[i * 2].y;
-            p.z = s->pos.z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                s->flags |= 0x100000;
-            }
-            p.x = s->pos.x + s->pts[4].x;
-            p.y = s->pos.y + s->pts[4].y;
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                s->flags |= 0x200000;
-            }
-            p.x = s->pos.x + s->pts[i * 2 + 1].x;
-            p.y = s->pos.y + s->pts[i * 2 + 1].y;
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                s->flags |= 0x400000;
-            }
-            p.x = s->pos.x + s->pts[5].x;
-            p.y = s->pos.y + s->pts[5].y;
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                s->flags |= 0x800000;
-            }
-        }
-        if (func_00104520(o->flags, 0x18) != 0) {
-            func_00208700(&pkt, s->texture, 0);
-        } else {
-            if (func_00104520(o->flags, 0) != 0) {
-                func_00208CB0(&pkt, (u64)0xA | ((u64)o->u << 4) | ((u64)(o->u + o->w - 1) << 14) |
-                                        ((u64)o->v << 24) | ((u64)(o->v + o->h - 1) << 34));
-            }
-            func_00208700(&pkt, s->texture, 1);
-        }
-        if (func_00104520(s->flags, 0x14) != 0 && func_00104520(s->flags, 0x15) != 0 &&
-            func_00104520(s->flags, 0x16) != 0 && func_00104520(s->flags, 0x17) != 0) {
-            if (func_00104520(o->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, ot, 0);
-            } else {
-                func_002075F0(&pkt, ot, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        s->flags &= 0xFF0FFFFF;
-    }
-    return 0;
-}
-#endif
 
 /* OVL_CFLAGS: -O3,p -sdatathreshold 0 -relax_pointers */
 
@@ -435,173 +320,6 @@ static inline void b013_01E004E0_tag(Pk_b013_01E004E0 *p, s32 size, s32 flags, u
     p->pad4 = 0;
 }
 
-#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C533_NATIVE)
-static s32 func_01E00E10_c533(s32 id, Model_b013_01E004E0 *m, Fx_b013_01E004E0 *o, Cam_b013_01E004E0 *cam) {
-    extern s32 func_00205440(void *point, void *matrix, void *out, f32 *outW);
-    s32 i;
-    f32 z[4];
-    Vec4f pos;
-    Pk_b013_01E004E0 pk;
-
-    b013_01E004E0_tag((Pk_b013_01E004E0 *)(u32)&pk, 0xC, 0x34, ((u64)0x4214 << 32) | 0x21421421);
-    if (func_00104520(m->tex, 0xB) != 0) {
-        func_002086D0(&pk, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(m->tex, 0xA) != 0) {
-        func_002086D0(&pk, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pk, ((u64)0x80 << 32) | 0x48);
-    }
-    func_01E00080_c533((Vtx_b000_01E00100 *)&pk, &m->col);
-    func_00104DC0(&pk, m);
-    if (o->type == 3) {
-        for (i = 0; i < 8; i++) {
-            pos.x = o->v[i].x - o->scale;
-            pos.y = o->v[i].y + o->scale;
-            pos.z = o->v[i].z;
-            if (func_00205440(&pos, cam->view, &pk.v[0].xyz, &z[0]) != 0) {
-                o->flags |= 0x100000;
-            }
-            pos.x = o->v[i].x + o->scale;
-            pos.y = o->v[i].y + o->scale;
-            if (func_00205440(&pos, cam->view, &pk.v[1].xyz, &z[1]) != 0) {
-                o->flags |= 0x200000;
-            }
-            pos.x = o->v[i].x - o->scale;
-            pos.y = o->v[i].y - o->scale;
-            if (func_00205440(&pos, cam->view, &pk.v[2].xyz, &z[2]) != 0) {
-                o->flags |= 0x400000;
-            }
-            pos.x = o->v[i].x + o->scale;
-            pos.y = o->v[i].y - o->scale;
-            if (func_00205440(&pos, cam->view, &pk.v[3].xyz, &z[3]) != 0) {
-                o->flags |= 0x800000;
-            }
-            if (func_00104520(m->tex, 0x18) != 0) {
-                func_00208700(&pk, (void *)o->kind, 0);
-            } else {
-                if (func_00104520(m->tex, 0) != 0) {
-                    func_00208CB0(&pk, (u64)2 | ((u64)2 << 2) | ((u64)m->x << 4) | ((u64)(m->x + m->w - 1) << 14) |
-                                           ((u64)m->y << 24) | ((u64)(m->y + m->h - 1) << 34));
-                }
-                func_00208700(&pk, (void *)o->kind, 1);
-            }
-            if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
-                func_00104520(o->flags, 0x16) != 0 && func_00104520(o->flags, 0x17) != 0) {
-                if (func_00104520(m->tex, 0x13) != 0) {
-                    pk.v[0].xyz.z = pk.v[1].xyz.z = pk.v[2].xyz.z = pk.v[3].xyz.z = 0xFFFFFF;
-                    func_002075F0((void *)&pk, id, 0);
-                } else {
-                    func_002075F0((void *)&pk, id, (u32)((z[0] + z[1] + z[2] + z[3]) / 4.0f));
-                }
-                o->flags &= 0xFF0FFFFF;
-            }
-        }
-    } else {
-#ifdef DOTR_DREAMCAST_MODULE
-        dotr_radial_projected_t shared[5];
-#endif
-        for (i = 0; i < 4; i++) {
-            if (o->type == 1 || o->type == 5) {
-#ifdef DOTR_DREAMCAST_MODULE
-                o->flags |= dotr_radial_project_sector(shared, i, &o->c, o->v, cam->view,
-                        &pk.v[0].xyz, sizeof(pk.v[0]), z);
-#else
-                pos.x = o->c.x + o->v[i + i + 1].x;
-                pos.y = o->c.y + o->v[i + i + 1].y;
-                pos.z = o->c.z + o->v[i + i + 1].z;
-                if (func_00205440(&pos, cam->view, &pk.v[0].xyz, &z[0]) != 0) {
-                    o->flags |= 0x100000;
-                }
-                if (i < 2) {
-                    pos.x = o->c.x + o->v[2].x;
-                    pos.y = o->c.y + o->v[2].y;
-                    pos.z = o->c.z + o->v[2].z;
-                    if (func_00205440(&pos, cam->view, &pk.v[1].xyz, &z[1]) != 0) {
-                        o->flags |= 0x200000;
-                    }
-                } else {
-                    pos.x = o->c.x + o->v[6].x;
-                    pos.y = o->c.y + o->v[6].y;
-                    pos.z = o->c.z + o->v[6].z;
-                    if (func_00205440(&pos, cam->view, &pk.v[1].xyz, &z[1]) != 0) {
-                        o->flags |= 0x200000;
-                    }
-                }
-                if (i == 1 || i == 2) {
-                    pos.x = o->c.x + o->v[4].x;
-                    pos.y = o->c.y + o->v[4].y;
-                    pos.z = o->c.z + o->v[4].z;
-                    if (func_00205440(&pos, cam->view, &pk.v[2].xyz, &z[2]) != 0) {
-                        o->flags |= 0x400000;
-                    }
-                } else {
-                    pos.x = o->c.x + o->v[0].x;
-                    pos.y = o->c.y + o->v[0].y;
-                    pos.z = o->c.z + o->v[0].z;
-                    if (func_00205440(&pos, cam->view, &pk.v[2].xyz, &z[2]) != 0) {
-                        o->flags |= 0x400000;
-                    }
-                }
-                if (func_00205440(&o->c, cam->view, &pk.v[3].xyz, &z[3]) != 0) {
-                    o->flags |= 0x800000;
-                }
-#endif
-            } else if (o->type == 2 || o->type == 6) {
-                pos.x = o->c.x + o->v[i * 2 + 1].x;
-                pos.y = o->c.y + o->v[i * 2 + 1].y;
-                pos.z = o->c.z + o->v[i * 2 + 1].z;
-                if (func_00205440(&pos, cam->view, &pk.v[0].xyz, &z[0]) != 0) {
-                    o->flags |= 0x100000;
-                }
-                if (i != 3) {
-                    pos.x = o->c.x + o->v[i * 2 + 2].x;
-                    pos.y = o->c.y + o->v[i * 2 + 2].y;
-                    pos.z = o->c.z + o->v[i * 2 + 2].z;
-                    if (func_00205440(&pos, cam->view, &pk.v[1].xyz, &z[1]) != 0) {
-                        o->flags |= 0x200000;
-                    }
-                } else {
-                    pos.x = o->c.x + o->v[0].x;
-                    pos.y = o->c.y + o->v[0].y;
-                    pos.z = o->c.z + o->v[0].z;
-                    if (func_00205440(&o->v[0], cam->view, &pk.v[1].xyz, &z[1]) != 0) {
-                        o->flags |= 0x200000;
-                    }
-                }
-                pos.x = o->c.x + o->v[i * 2].x;
-                pos.y = o->c.y + o->v[i * 2].y;
-                pos.z = o->c.z + o->v[i * 2].z;
-                if (func_00205440(&o->v[i * 2], cam->view, &pk.v[2].xyz, &z[2]) != 0) {
-                    o->flags |= 0x400000;
-                }
-                if (func_00205440(&o->c, cam->view, &pk.v[3].xyz, &z[3]) != 0) {
-                    o->flags |= 0x800000;
-                }
-            }
-            if (func_00104520(m->tex, 0x18) != 0) {
-                func_00208700(&pk, (void *)o->kind, 0);
-            } else {
-                if (func_00104520(m->tex, 0) != 0) {
-                    func_00208CB0(&pk, (u64)2 | ((u64)2 << 2) | ((u64)m->x << 4) | ((u64)(m->x + m->w - 1) << 14) |
-                                           ((u64)m->y << 24) | ((u64)(m->y + m->h - 1) << 34));
-                }
-                func_00208700(&pk, (void *)o->kind, 1);
-            }
-            if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
-                func_00104520(o->flags, 0x16) != 0 && func_00104520(o->flags, 0x17) != 0) {
-                if (func_00104520(m->tex, 0x13) != 0) {
-                    pk.v[0].xyz.z = pk.v[1].xyz.z = pk.v[2].xyz.z = pk.v[3].xyz.z = 0xFFFFFF;
-                    func_002075F0((void *)&pk, id, 0);
-                } else {
-                    func_002075F0((void *)&pk, id, (u32)((z[0] + z[1] + z[2] + z[3]) / 4.0f));
-                }
-            }
-            o->flags &= 0xFF0FFFFF;
-        }
-    }
-    return 0;
-}
-#endif
 
 typedef struct {
     f32 x, y, z, w;
@@ -740,7 +458,6 @@ typedef struct {
 } Cam_b001_01E03860;
 
 
-
 static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
     p->count = 0x34;
     p->tag = 0xC;
@@ -748,89 +465,6 @@ static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
     p->pad = 0;
 }
 
-#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C533_NATIVE)
-static s32 func_01E01CB0_c533(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E03860 *cam) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    extern s32 func_00104540(void *, void *, s32);
-    f32 depth[4];
-    Pkt_b001_01E03860 pkt;
-#ifdef DOTR_DREAMCAST_MODULE
-    dotr_ring_edges_t edges;
-#endif
-    s32 i;
-    Pkt_b001_01E03860 *hdr;
-
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(ring->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(ring->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    for (i = 0; i < 30; i++) {
-#ifdef DOTR_DREAMCAST_MODULE
-        _Static_assert(__builtin_offsetof(Pkt_b001_01E03860, v) == 16 &&
-                       sizeof(pkt.v[0]) == sizeof(Vtx_b000_01E00100), "quad packet stride");
-#endif
-        DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c533, func_01E00080_c533, &pkt, &ring->color);
-        func_00104540(&pkt, &ring->u, 2);
-#ifdef DOTR_DREAMCAST_MODULE
-        ring->flags |= dotr_ring_project_section(&edges, i, cam->view, &ring->p0, &ring->p1,
-                &ring->in[i], &ring->out[i], &pkt.v[0].st + 1, sizeof(pkt.v[0]), depth);
-#else
-        if (i == 0) {
-            if (func_00205440(&ring->p0, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                ring->flags |= 0x100000;
-            }
-            if (func_00205440(&ring->p1, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                ring->flags |= 0x200000;
-            }
-        } else {
-            if (func_00205440(&ring->in[i - 1], cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                ring->flags |= 0x100000;
-            }
-            if (func_00205440(&ring->out[i - 1], cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                ring->flags |= 0x200000;
-            }
-        }
-        if (i != 29) {
-            if (func_00205440(&ring->in[i], cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                ring->flags |= 0x400000;
-            }
-            if (func_00205440(&ring->out[i], cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                ring->flags |= 0x800000;
-            }
-        } else {
-            if (func_00205440(&ring->p0, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                ring->flags |= 0x400000;
-            }
-            if (func_00205440(&ring->p1, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                ring->flags |= 0x800000;
-            }
-        }
-#endif
-        func_00208CB0(&pkt, (u64)0xA | ((u64)ring->u << 4) | ((u64)(ring->u + ring->w - 1) << 14) |
-                                ((u64)ring->v << 24) | ((u64)(ring->v + ring->h - 1) << 34));
-        func_00208700(&pkt, ring->texture, 1);
-        if (func_00104520(ring->flags, 0x14) != 0 && func_00104520(ring->flags, 0x15) != 0 &&
-            func_00104520(ring->flags, 0x16) != 0 && func_00104520(ring->flags, 0x17) != 0) {
-            if (func_00104520(ring->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        ring->flags &= 0xFF0FFFFF;
-    }
-    return 0;
-}
-#endif
 
 /* shape c518:01E02910, 108 insns: lay out a 10 x 6 grid of points from the module's x and y tables, scaled by
    the given size (x mirrored when flip is set); each point gets a random variant 0..7 and a random value 0..4;
@@ -865,7 +499,7 @@ extern Xs_c518_01E02910 D_01E03AE0_c533;
 extern Ys_c518_01E02910 D_01E03B10_c533;
 
 static s32 func_01E021A0_c533(Grid_c518_01E02910 *o, s32 flip, f32 scale) {
-    DOTR_PS2_IMPORT(extern void func_0019A5B0(s32);)
+
     Xs_c518_01E02910 xs;
     Ys_c518_01E02910 ys;
     s32 k;
@@ -955,93 +589,6 @@ typedef struct {
     f32 m[16];
 } Cam_c518_01E02AC0;
 
-#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C533_NATIVE)
-static s32 func_01E02350_c533(s32 ot, Text_c518_01E02AC0 *o, Cam_c518_01E02AC0 *cam, f32 scale) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    f32 d[4];
-    Vec4f p;
-    Pkt_c518_01E02AC0 pkt;
-    s32 i;
-
-    ((Pkt_c518_01E02AC0 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c518_01E02AC0 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c518_01E02AC0 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_c518_01E02AC0 *)(s32)&pkt)->pad = 0;
-    func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    for (i = 0; i < 60; i++) {
-        func_01E00080_c533((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)o->col);
-        if (func_00104520(o->flags, 0x10) == 0) {
-            pkt.v[0].a = pkt.v[1].a = pkt.v[2].a = pkt.v[3].a = o->cells[i].a;
-        }
-        o->u = o->u0 + o->w * (o->cells[i].ch % (o->aw / o->w));
-        o->v = o->v0 + o->h * (o->cells[i].ch / (o->aw / o->w));
-        ((Pkt_c518_01E02AC0 *)(s32)&pkt)->count |= 0x800;
-        pkt.v[0].st.s = o->u * 16;
-        ((Uv_c518_01E02AC0 *)(s32)&pkt.v[0].st)->t = o->v * 16;
-        pkt.v[1].st.s = (o->u + o->w - 1) * 16;
-        ((Uv_c518_01E02AC0 *)(s32)&pkt.v[1].st)->t = o->v * 16;
-        pkt.v[2].st.s = o->u * 16;
-        ((Uv_c518_01E02AC0 *)(s32)&pkt.v[2].st)->t = (o->v + o->h - 1) * 16;
-        pkt.v[3].st.s = (o->u + o->w - 1) * 16;
-        ((Uv_c518_01E02AC0 *)(s32)&pkt.v[3].st)->t = (o->v + o->h - 1) * 16;
-        p.x = o->cells[i].x * scale;
-        p.y = o->cells[i].y * scale;
-        p.z = 10.0f;
-        if (func_00205440(&p, cam->m, &pkt.v[0].st + 1, &d[0]) != 0) {
-            o->flags |= 0x100000;
-        }
-        p.x = scale * (o->cells[i].x + o->size);
-        p.y = o->cells[i].y * scale;
-        if (func_00205440(&p, cam->m, &pkt.v[1].st + 1, &d[1]) != 0) {
-            o->flags |= 0x200000;
-        }
-        p.x = o->cells[i].x * scale;
-        p.y = scale * (o->cells[i].y - o->size);
-        if (func_00205440(&p, cam->m, &pkt.v[2].st + 1, &d[2]) != 0) {
-            o->flags |= 0x400000;
-        }
-        p.x = scale * (o->cells[i].x + o->size);
-        p.y = scale * (o->cells[i].y - o->size);
-        if (func_00205440(&p, cam->m, &pkt.v[3].st + 1, &d[3]) != 0) {
-            o->flags |= 0x800000;
-        }
-        if (func_00104520(o->flags, 0x18) != 0) {
-            func_00208700(&pkt, o->texture, 0);
-        } else {
-            func_00208CB0(&pkt, ((u64)o->v << 24) | (((u64)o->u << 4) | 0xA | ((u64)(o->u + o->w - 1) << 14)) |
-                                    ((u64)(o->v + o->h - 1) << 34));
-            func_00208700(&pkt, o->texture, 1);
-        }
-        if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
-            func_00104520(o->flags, 0x16) != 0 && func_00104520(o->flags, 0x17) != 0) {
-            if (func_00104520(o->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, ot, 0);
-            } else {
-                func_002075F0(&pkt, ot, (u32)((d[3] + (d[2] + (d[0] + d[1]))) / 4.0f));
-            }
-        }
-        o->flags &= 0xFF0FFFFF;
-    }
-    for (i = 0; i < o->count; i++) {
-        if (o->cells[i].a < 0x80) {
-            o->cells[i].a += 0x20;
-        } else {
-            o->cells[i].a = 0x80;
-        }
-    }
-    if (func_00104520(o->count, 0x10) == 0) {
-        if (o->count < 60) {
-            o->count++;
-        } else {
-            o->count = 60;
-            o->flags |= 0x10000;
-        }
-    }
-    return 0;
-}
-#endif
 
 typedef struct V4_b000_01E032C0 {
     f32 x, y, z, w;
@@ -1159,88 +706,6 @@ typedef struct {
     f32 view[1];
 } Cam_b000_01E03420;
 
-#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C533_NATIVE)
-static s32 func_01E02BD0_c533(s32 obj, Spr_b000_01E03420 *spr, Cam_b000_01E03420 *cam) {
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    s32 n[1];
-    Vec_b000_01E03420 out;
-    f32 m[16];
-    f32 depth[4];
-    Pkt_b000_01E03420 pkt;
-    s32 i;
-    s32 t;
-
-    t = func_00104520(spr->flags, 0x1F);
-    n[0] = 0x10;
-    n[0] = t ? n[0] : 0x40;
-    ((Pkt_b000_01E03420 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b000_01E03420 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b000_01E03420 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-    ((Pkt_b000_01E03420 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(spr->flags, 0xB) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-    } else if (func_00104520(spr->flags, 0xA) != 0) {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-    }
-    func_01E00080_c533((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&spr->color);
-    if (func_00104520(spr->flags, 0) != 0) {
-        ((Pkt_b000_01E03420 *)(s32)&pkt)->count |= 0x800;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[0].tc)->u = spr->rect.i.u * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[0].tc)->v = spr->rect.i.v * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[1].tc)->u = (spr->rect.i.u + spr->rect.i.w - 1) * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[1].tc)->v = spr->rect.i.v * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[2].tc)->u = spr->rect.i.u * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[2].tc)->v = (spr->rect.i.v + spr->rect.i.h - 1) * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[3].tc)->u = (spr->rect.i.u + spr->rect.i.w - 1) * 16;
-        ((UV_b000_01E03420 *)(s32)&pkt.v[3].tc)->v = (spr->rect.i.v + spr->rect.i.h - 1) * 16;
-    } else {
-        pkt.v[0].tc.st.s = spr->rect.f.s;
-        pkt.v[0].tc.st.t = spr->rect.f.t;
-        pkt.v[1].tc.st.s = spr->rect.f.s + spr->rect.f.w;
-        pkt.v[1].tc.st.t = spr->rect.f.t;
-        pkt.v[2].tc.st.s = spr->rect.f.s;
-        pkt.v[2].tc.st.t = spr->rect.f.t + spr->rect.f.h;
-        pkt.v[3].tc.st.s = spr->rect.f.s + spr->rect.f.w;
-        pkt.v[3].tc.st.t = spr->rect.f.t + spr->rect.f.h;
-    }
-    for (i = 0; i < n[0]; i++) {
-        func_0020C630(m, &spr->rot[i]);
-        func_0020CDD0(&out, m, &spr->p[0]);
-        if (func_00205440(&out, cam->view, &pkt.v[0].tc + 1, &depth[0]) != 0) {
-            spr->flags |= 0x100000;
-        }
-        func_0020CDD0(&out, m, &spr->p[1]);
-        if (func_00205440(&out, cam->view, &pkt.v[1].tc + 1, &depth[1]) != 0) {
-            spr->flags |= 0x200000;
-        }
-        func_0020CDD0(&out, m, &spr->p[2]);
-        if (func_00205440(&out, cam->view, &pkt.v[2].tc + 1, &depth[2]) != 0) {
-            spr->flags |= 0x400000;
-        }
-        func_0020CDD0(&out, m, &spr->p[3]);
-        if (func_00205440(&out, cam->view, &pkt.v[3].tc + 1, &depth[3]) != 0) {
-            spr->flags |= 0x800000;
-        }
-        func_00208700(&pkt, spr->texture, 0);
-        if (func_00104520(spr->flags, 0x14) != 0 && func_00104520(spr->flags, 0x15) != 0 &&
-            func_00104520(spr->flags, 0x16) != 0 && func_00104520(spr->flags, 0x17) != 0) {
-            if (func_00104520(spr->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else if (func_00104520(spr->flags, 0x12) != 0) {
-                func_002075F0(&pkt, obj, 0xFFFFFF);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        spr->flags &= 0xFF0FFFFF;
-    }
-    return 0;
-}
-#endif
 
 /* shape c533:01E031E0 (c533), 476 insns, 1 copy: the c533 module main: on start clears the 0x1430 scene (wait 120,
    timer 93), a back outline (scale 60), a dual board (texture 4, size 280), a text grid (texture 3, scale 4.8), a
@@ -1344,7 +809,6 @@ static inline void Set_c533_01E031E0(Mdl_c533_01E031E0 *p, Fx_c533_01E031E0 *f, 
     func_01E00AD0_c533((Model_b013_01E001A0 *)(s32)p, (Fx_b013_01E001A0 *)f, tex, 260.0f);
 }
 
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C533_NATIVE)
 typedef Spr_c533_01E031E0 SealStars;
 typedef Mdl_c533_01E031E0 SealModel;
 #include "dreamcast/seal_member.inc"
@@ -1354,9 +818,6 @@ typedef Mdl_c533_01E031E0 SealModel;
 #define func_01E01CB0_c533(ot,s,c) seal_ring(s,c)
 #define func_01E02BD0_c533(ot,s,c) seal_stars((SealStars *)(s),c)
 #define func_01E02350_c533(ot,s,c,scale) seal_glyphs(s,c,scale)
-#else
-#define SEAL_SURFACE func_00103260
-#endif
 static s32 func_01E031E0_c533(s32 arg0, s32 code) {
     Scene_c533_01E031E0 *g = (Scene_c533_01E031E0 *)arg0;
     extern u8 *func_00207500(void);
@@ -1371,9 +832,6 @@ static s32 func_01E031E0_c533(s32 arg0, s32 code) {
     f32 h;
     f32 y;
 
-#if !defined(DOTR_DREAMCAST_MODULE) || !defined(DOTR_C533_NATIVE)
-    ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x1430);
         g->flags = 0;

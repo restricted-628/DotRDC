@@ -2,9 +2,6 @@
 
 #include "common.h"
 #include "model_wait.h"
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
-#include "dreamcast/practice_actor_game_bridge.h"
-#endif
 
 s32 func_00172510(s32);                     /* extern */
 s32 func_0027F630(void *, s32, s32, s32, s32); /* extern */
@@ -17,9 +14,6 @@ s32 func_0027FC20(s32, s32, void *);        /* extern */
 /* Runs one frame of tutorial lesson 1: shows its messages step by step and waits for the moves it asks for.
    `event` is the duel event (kind in bits 8-15). */
 s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
-#ifndef DOTR_DREAMCAST
-    extern void SzPad_SetAnalogInfo();
-#endif
     s32 temp_a0;
     u16 temp_a0_2;
     u16 temp_a0_3;
@@ -329,13 +323,6 @@ s32 TaTuto_Lesson1(s32 event, u8 *tutorial) {
                 return 0x1000;
             case 41:                                /* switch 3 */
                 return 0x80;
-            case 49:
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
-                /* Warm once before the explanation. Only step 0x38 books the units. */
-                dotr_practice_actor_hint(0, SzDuel_New2Xax(0x9C), 0x9C);
-                dotr_practice_actor_hint(1, SzDuel_New2Xax(0x15), 0x15);
-                return 0x800;
-#endif
             default:                                /* switch 3 */
                 return 0x800;
             }
@@ -1058,10 +1045,6 @@ typedef struct Tutorial_001747D0 {
 
 /* Runs one frame of tutorial lesson 2. `event` is the duel event (kind in bits 8-15). */
 s32 TaTuto_Lesson2(s32 event, void *tutorial) {
-#ifndef DOTR_DREAMCAST
-    extern void SzPad_SetAnalogInfo();
-    extern s32 SzDuel_SetUnitCtlGoal();
-#endif
     Tutorial_001747D0 *arg1 = tutorial;
     if (SzDuel_GetWindowDisp() != 0) {
         SzDuel_SetWindowDraw(1);

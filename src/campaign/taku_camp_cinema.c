@@ -2,13 +2,11 @@
 
 #include "common.h"
 #include "campaign.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/campaign_cinema.h"
 #include "dreamcast/campaign_clock.h"
 #include "dreamcast/campaign_speaker.h"
 #include "dreamcast/practice_mode.h"
 #include <errno.h>
-#endif
 
 /* Starts the duel of the chosen campaign place. */
 void Taku_Camp_Set_Go_Duel(void) {
@@ -51,29 +49,13 @@ extern struct DotrDareWindow campaignEnemyWindow[]; /* original: camp_window_Tek
 extern struct DotrDareItem roseSprites2[]; /* original: tex_bara_data2 */
 extern struct DotrDareItem campaignEnemyWindowItems[]; /* original: camp_window_teki3 */
 extern unsigned char D_002999CC[][4];
-#ifdef DOTR_DREAMCAST
 #define Taku_Window_Set_b Taku_Window_Set
 #define func_00217BD0_b Taku_Obj_Set
 #define func_00218020_b(p,s,x,y,f) ((s32)Taku_FT4_Set((void *)(p),s,x,y,f))
 #define func_001FEAB0_b SzMsg_GetInfo
 #define func_001FDFE0_b SzMsg_DrawRect_Pipe
 #define func_001FE660_b(p,i,x,y,sx,sy,col,fn) SzMsg_DrawRatioX_Pipe(p,i,x,y,sx,sy,(s32)(col),(void (*)(void))(fn))
-#else
-extern DotrDareWord Taku_Window_Set_b(DotrDareWord cursor, struct DotrDareWindow *window,
-                                    unsigned short flag, int a3, unsigned short x, int y,
-                                    int a6, int a7, int a8);
-extern DotrDareWord func_00217BD0_b(DotrDareWord cursor, struct DotrDareItem *item, short x,
-                                 short y);
-extern DotrDareWord func_00218020_b(DotrDareWord cursor, struct DotrDareItem *item, short x,
-                                 short y, int a4);
-extern struct DotrDareInfo *func_001FEAB0_b(int index);
-extern void func_001FDFE0_b(void);
-extern DotrDareWord func_001FE660_b(DotrDareWord cursor, int index, int x, int y,
-                                          float sx, float sy, void *e,
-                                          void (*function)(void));
-#endif
 
-#ifdef DOTR_DREAMCAST
 static void update_speaker_face(unsigned slot, int x, int y) {
     CampaignFace *request = &campaignWork.duelistFace[slot];
     const int state = campaignWork.duelistState[slot];
@@ -187,148 +169,7 @@ int dotr_campaign_speaker_emit(const dotr_campaign_speaker_sink_t *sink,
     }
     return 0;
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
-/* Draws the speaker's name (dare: who) of a campaign text. (original: Taku_Camp_BUN_DARE) */
-int Taku_Camp_TEXT_WHO(int cursor)
-{
-    short xx, yy;
-    unsigned char col[4];
-
-    col[0] = col[1] = col[2] = 128;
-    col[3] = 128;
-    xx = 0;
-    yy = 0;
-    if (campaignWork.duelistSlide[0] != 0) {
-        short x;
-        short y;
-        signed char n;
-#ifndef DOTR_DREAMCAST
-        int no;
-#endif
-        short w;
-        struct DotrDareInfo *info;
-
-        w = campaignWork.duelistSlide[0];
-        x = (w * 640 >> 10) - 640;
-        y = (w * 256 >> 10) - 256;
-        n = campaignWork.duelistSide[0];
-        cursor = func_00217BD0_b(cursor, &roseSprites2[n], x + xx, 0);
-        cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[0], n, 0, x + xx, 0, 0, 128, 128);
-#ifdef DOTR_DREAMCAST
-        update_speaker_face(0, xx, y + yy);
-#else
-        no = campaignWork.duelistName[0] - 195;
-        switch (campaignWork.duelistState[0]) {
-        case 1:
-            campaignWork.duelistFace[0].id = 255;
-            
-        case 2:
-            campaignWork.duelistFace[0].no = no;
-            campaignWork.duelistFace[0].kind = D_002999CC[no][campaignWork.duelist0Look];
-            campaignWork.duelistFace[0].mode = 1;
-            campaignWork.duelistFace[0].x = campaignEnemyWindow[3].x + xx;
-            campaignWork.duelistFace[0].y = y + (campaignEnemyWindow[3].y + yy);
-            ShFace_Request(&campaignWork.duelistFace[0]);
-            campaignWork.duelistState[0] = 2;
-            break;
-        case 10:
-            campaignWork.duelistFace[0].no = no;
-            campaignWork.duelistFace[0].kind = D_002999CC[no][campaignWork.duelist0Look];
-            campaignWork.duelistFace[0].mode = 3;
-            campaignWork.duelistFace[0].x = campaignEnemyWindow[3].x + xx;
-            campaignWork.duelistFace[0].y = y + (campaignEnemyWindow[3].y + yy);
-            ShFace_Request(&campaignWork.duelistFace[0]);
-            campaignWork.duelistState[0] = 2;
-            break;
-        case 100:
-            ShFace_Close((u8 *)&campaignWork.duelistFace[0]);
-            campaignWork.duelistState[0] = 0;
-            break;
-        }
-#endif
-        cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[3], n, 0, xx, (unsigned short)(y + yy), 1, 128, 0);
-        cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[2], xx, y + yy, 0);
-        cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[3], xx, y + yy, 0);
-        cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[n], xx, y + yy, 0);
-        cursor = SzMsg_LoadFont_Pipe(cursor, 1, campaignWork.duelistName[0], 0, 22);
-        cursor = RhText_SetTextureFlush(cursor);
-        info = func_001FEAB0_b(1);
-        if (info->w < 324) {
-            cursor = func_001FE660_b(cursor, 1, x + 53, 21, 1.0f, 1.0f, col, func_001FDFE0_b);
-        } else {
-            cursor = func_001FE660_b(cursor, 1, x + 53, 21, 324.0f / (float)info->w, 1.0f, col, func_001FDFE0_b);
-        }
-        SzMsg_Free(1);
-    }
-    if (campaignWork.duelistSlide[1] != 0) {
-        short x;
-        short y;
-        signed char n;
-#ifndef DOTR_DREAMCAST
-        int no;
-#endif
-        short w;
-        struct DotrDareInfo *info;
-
-        w = campaignWork.duelistSlide[1];
-        x = 640 - (w * 640 >> 10);
-        y = 256 - (w * 256 >> 10);
-        n = campaignWork.duelistSide[1];
-        cursor = func_00217BD0_b(cursor, &roseSprites2[n], x + 144, 304);
-        cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[0], n, 0, x + 144, 304, 0, 128, 128);
-        xx = -480;
-        yy = 320;
-#ifdef DOTR_DREAMCAST
-        update_speaker_face(1, xx, y + yy);
-#else
-        no = campaignWork.duelistName[1] - 195;
-        switch (campaignWork.duelistState[1]) {
-        case 1:
-            campaignWork.duelistFace[1].id = 255;
-            
-        case 2:
-            campaignWork.duelistFace[1].no = no;
-            campaignWork.duelistFace[1].kind = D_002999CC[no][campaignWork.duelist1Look];
-            campaignWork.duelistFace[1].mode = 1;
-            campaignWork.duelistFace[1].x = campaignEnemyWindow[3].x + xx;
-            campaignWork.duelistFace[1].y = y + (campaignEnemyWindow[3].y + yy);
-            ShFace_Request(&campaignWork.duelistFace[1]);
-            campaignWork.duelistState[1] = 2;
-            break;
-        case 10:
-            campaignWork.duelistFace[1].no = no;
-            campaignWork.duelistFace[1].kind = D_002999CC[no][campaignWork.duelist1Look];
-            campaignWork.duelistFace[1].mode = 3;
-            campaignWork.duelistFace[1].x = campaignEnemyWindow[3].x + xx;
-            campaignWork.duelistFace[1].y = y + (campaignEnemyWindow[3].y + yy);
-            ShFace_Request(&campaignWork.duelistFace[1]);
-            campaignWork.duelistState[1] = 2;
-            break;
-        case 100:
-            ShFace_Close((u8 *)&campaignWork.duelistFace[1]);
-            campaignWork.duelistState[1] = 0;
-            break;
-        }
-#endif
-        cursor = Taku_Window_Set_b(cursor, &campaignEnemyWindow[3], n, 0, xx, (unsigned short)(y + yy), 1, 128, 0);
-        cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[4], xx, y + 184, 2);
-        cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[5], xx, y + 184, 2);
-        cursor = func_00218020_b(cursor, &campaignEnemyWindowItems[n], xx, y + 176, 0);
-        cursor = SzMsg_LoadFont_Pipe(cursor, 1, campaignWork.duelistName[1], 0, 22);
-        cursor = RhText_SetTextureFlush(cursor);
-        info = func_001FEAB0_b(1);
-        if (info->w < 324) {
-            cursor = func_001FE660_b(cursor, 1, x + 197, 325, 1.0f, 1.0f, col, func_001FDFE0_b);
-        } else {
-            cursor = func_001FE660_b(cursor, 1, x + 197, 325, 324.0f / (float)info->w, 1.0f, col, func_001FDFE0_b);
-        }
-        SzMsg_Free(1);
-    }
-    return cursor;
-}
-#endif
 
 /* Starts a campaign cut-scene (sinema) `scene`. (original: Taku_Camp_SINEMA_Init) */
 void Taku_Camp_CINEMA_Init(s8 scene) {
@@ -367,12 +208,7 @@ struct DotrTikeiItem {
     short unknown_10[10];
     short code;
 };
-#ifdef DOTR_DREAMCAST
 #define func_00218970_b(p,s,x,y) Taku_G4_Set((void *)(p),s,x,y)
-#else
-extern DotrTikeiWord func_00218970_b(DotrTikeiWord cursor, struct DotrTikeiItem *quad, short dx,
-                                 short dy);
-#endif
 struct DotrSinemaQuad {
     short w[8];
     unsigned char col[16];
@@ -389,11 +225,7 @@ extern struct DotrSinemaQuad cinemaBlackBars[2]; /* original: tex_sinema_brack *
 #define DOTR_SINEMA_C2 (b->cinemaCut[2] * 116 / 116)
 
 /* Draws a campaign cut-scene picture with fade `fade`. (original: Taku_Camp_SINEMA_CUT) */
-#ifdef DOTR_DREAMCAST
 static int campaign_cinema_cut(int cursor, unsigned short fade, dotr_campaign_cinema_bar_t bars[2])
-#else
-int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
-#endif
 {
     CampaignWork *b = &campaignWork;
     struct DotrSinemaQuad q = D_0029AEC0;
@@ -402,9 +234,7 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
     int n;
 
     if (fade == 0) {
-#ifdef DOTR_DREAMCAST
         for(int left = dotr_campaign_visual_ticks; left && campaignWork.cinemaState == 1; --left)
-#endif
         if (campaignWork.cinemaState == 1 && campaignWork.windowOpen == 0) {
             n = 0;
             if (campaignWork.cinemaMode == 0) {
@@ -523,18 +353,12 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                     q.col[j] = 0;
                 }
             }
-#ifdef DOTR_DREAMCAST
             if (bars) {
                 for (j = 0; j < 8; j++)
                     bars[i].xy[j] = q.w[j];
                 bars[i].depth = q.z;
                 continue;
             }
-#endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
-            q.flag = 0;
-            cursor = func_00218970_b(cursor, (struct DotrTikeiItem *)&q, 0, 0);
-#endif
         }
     } else {
         if (campaignWork.cinemaState == 1) {
@@ -566,35 +390,19 @@ int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade)
                 }
             }
         }
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE)
-        for (i = 0; i < 2; i++) {
-            for (j = 0; j < 8; j++) {
-                q.w[j] = cinemaBlackBars[i].w[j];
-            }
-            q.col[3] = q.col[7] = q.col[11] = q.col[15] = b->cinemaCut[0];
-            cursor = func_00218970_b(cursor, (struct DotrTikeiItem *)&q, 0, 0);
-        }
-#endif
     }
     return cursor;
 }
-#ifdef DOTR_DREAMCAST
-#ifdef DOTR_TEST_UI_REFERENCE
-int Taku_Camp_CINEMA_CUT(int cursor, unsigned short fade) {
-    return campaign_cinema_cut(cursor, fade, NULL);
-}
-#endif
 
 void dotr_campaign_cinema_capture(dotr_campaign_cinema_bar_t bars[2]) {
     campaign_cinema_cut(0, 0, bars);
 }
-#endif
 #undef DOTR_SINEMA_C0
-#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP) && !defined(DOTR_TEST_UI_REFERENCE)
+#if defined(DOTR_DREAMCAST_CAMPAIGN_MAP)
 #define DOTR_MAP_PANELS
 #include "map_panel_begin.h"
 #endif
-#if !defined(DOTR_DREAMCAST) || defined(DOTR_TEST_UI_REFERENCE) || defined(DOTR_MAP_PANELS)
+#if defined(DOTR_MAP_PANELS)
 #undef DOTR_SINEMA_C1
 #undef DOTR_SINEMA_C2
 
@@ -641,7 +449,6 @@ extern struct DotrStWindowItem campaignCardItems[]; /* original: camp_card */
 extern struct DotrStWindowItem campaignWindowItems[]; /* original: camp_window_data */
 extern char D_0030F0F7[];
 extern char D_0030F0FC[];
-#ifdef DOTR_DREAMCAST
 #define Taku_Window_Set_window Taku_Window_Set
 #define Taku_Obj_Set_b Taku_Obj_Set
 #define SzData_GetRank_b SzData_GetRank
@@ -650,20 +457,6 @@ extern char D_0030F0FC[];
 #define SzMsg_DrawRatioX_Pipe_b func_001FE660_b
 #define SzDuel_DrawWindow_FontDigit_Pipe_b SzDuel_DrawWindow_FontDigit_Pipe
 #define SzDuel_DrawWindow_Font_Pipe_b(p,x,y,a,f,n,t,c) SzDuel_DrawWindow_Font_Pipe(p,x,y,a,f,n,(s8 *)(t),(u8 *)(c))
-#else
-extern int Taku_Window_Set_window(int cursor, struct DotrStWindowWindow *window, unsigned short flag, int a3,
-                           unsigned short x, unsigned short a5, int a6, int a7, int a8);
-extern int Taku_Obj_Set_b(int cursor, struct DotrStWindowItem *item, short x, short y);
-extern int SzData_GetRank_b(int side, int id);
-extern struct DotrStWindowInfo *SzMsg_GetInfo_b(int index);
-extern void SzMsg_DrawRect_Pipe_b(void);
-extern int SzMsg_DrawRatioX_Pipe_b(int cursor, int index, int x, int y, float sx, float sy, void *e,
-                                 void (*function)(void));
-extern int SzDuel_DrawWindow_FontDigit_Pipe_b(int cursor, int x, int y, int a, int flags, int width,
-                                            int value);
-extern int SzDuel_DrawWindow_Font_Pipe_b(int cursor, int x, int y, int a, int flags, int n,
-                                       const char *text, int c);
-#endif
 
 /* Draws the campaign status window. */
 int Taku_Camp_ST_WINDOW(int cursor)
@@ -849,18 +642,9 @@ void *Taku_Camp_SYS_ICON(void *packet) {
     s8 mode;
     s8 length;
     s8 *text;
-#ifdef DOTR_DREAMCAST
 #define ICON_G4(p,s,x,y) ((void *)Taku_G4_Set(p,s,x,y))
 #define ICON_OBJ(p,s,x,y) ((void *)Taku_Obj_Set((s32)(p),s,x,y))
 #define ICON_FONT(p,...) ((void *)SzDuel_DrawWindow_Font_Pipe((s32)(p),__VA_ARGS__))
-#else
-#define ICON_G4 Taku_G4_Set
-#define ICON_OBJ Taku_Obj_Set
-#define ICON_FONT SzDuel_DrawWindow_Font_Pipe
-    extern void *Taku_G4_Set();
-    extern void *Taku_Obj_Set();
-    extern void *SzDuel_DrawWindow_Font_Pipe();
-#endif
 
     alpha = (s16)(0x80 - ((campaignWork.iconSlide << 7) >> 8));
     state = &campaignWork;

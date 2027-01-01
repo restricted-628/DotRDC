@@ -1,10 +1,12 @@
-"""Cook the owner's NTSC-U movies for the Dreamcast TM2X/DK4 player."""
+"""Cook the owner's NTSC-U PSS movies as native MPEG-2 SFD with stereo ADX."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 from disc_map import Iso
@@ -12,38 +14,45 @@ from disc_map import Iso
 NAMES = {"OPMV_US": 3440, "EDMV_A5": 3600, "EDMV_C5": 3600}
 
 
-def disc_assets(directory, *, native=False):
-    """Bind the three complete cooked files to the selected resident report."""
-    manifest = json.loads((directory/"inputs.json").read_text())
-    rows = manifest["files"]
-    paths = {"MOVIE/" + name + ".AVI" for name in NAMES}
-    if manifest["format"] != 1 or len(rows) != len(paths):
-        raise ValueError("expected the full TM2X opening and both endings")
-    by_path = {row["path"]: row for row in rows}
-    if set(by_path) != {"/cd/" + path for path in paths}:
-        raise ValueError("wrong movie set")
-    assets = {}
-    for path in sorted(paths):
-        row = by_path["/cd/" + path]
-        file = directory/"files"/path
-        with file.open("rb") as f:
-            header = f.read(324)
-            # Fixed SDK encoder layout, not an arbitrary RIFF parser.
-            frames = NAMES[file.stem]
-            if (len(header) != 324 or header[:4] != b"RIFF" or header[8:12] != b"AVI " or
-                    struct.unpack_from("<I", header, 4)[0] + 8 != row["bytes"] or
-                    header[112:116] != b"TM2X" or
-                    struct.unpack_from("<4I", header, 128) != (1, 30, 0, frames) or
-                    struct.unpack_from("<2I", header, 176) != ((640, 448) if native else (512, 352)) or
-                    struct.unpack_from("<HHIIHHHH", header, 296) !=
-                    (0x61, 2, 48000, 1607 * 30, 1607, 4, 2, 1600)):
-                raise ValueError(f"unexpected TM2X/DK4 cooker output: {path}")
-            f.seek(0)
-            sha = hashlib.file_digest(f, "sha256").hexdigest()
-        if file.stat().st_size != row["bytes"] or sha != row["sha256"]:
-            raise ValueError(f"changed movie: {path}")
-        assets[path] = sha
-    return assets
+def inspect(path, frames):
+    data = path.read_bytes()
+    if len(data) % 2048 or data[30:38] != b"KOSdecM2" or data[38] not in (1, 2):
+        raise ValueError(f"expected sector-padded MPEG-2 SFD: {path}")
+    video, audio = bytearray(), bytearray()
+    pos = 0
+    while data[pos:pos+3] == b"\0\0\1":
+        kind = data[pos+3]
+        if kind == 0xb9:
+            break
+        if kind == 0xba:
+            pos += 12
+            continue
+        end = pos+6+int.from_bytes(data[pos+4:pos+6], "big")
+        if end > len(data):
+            raise ValueError("truncated SFD packet")
+        if kind in (0xe0, 0xc0):
+            skip = {3:10, 2:5, 0:1}[data[pos+6] >> 4]
+            (video if kind == 0xe0 else audio).extend(data[pos+6+skip:end])
+        pos = end
+    if (data[pos:pos+4] != b"\0\0\1\xb9" or video.count(b"\0\0\1\0") != frames
+            or video[:7] != b"\0\0\1\xb3\x28\x01\xc0" or video[7] & 15 != 5
+            or audio[4:8] != b"\x03\x12\x04\x02"
+            or struct.unpack_from(">II", audio, 8) != (32000, frames*32000//30)):
+        raise ValueError(f"expected {frames} native pictures with matching stereo ADX: {path}")
+    return hashlib.sha256(data).hexdigest()
+
+
+def disc_assets(directory):
+    rows = json.loads((directory/"inputs.json").read_text())["files"]
+    result = {}
+    for name, count in NAMES.items():
+        rel = "MOVIE/"+name+".SFD"
+        movie = directory/"files"/rel
+        sha = inspect(movie, count)
+        if dict(path="/cd/"+rel, bytes=movie.stat().st_size, sha256=sha) not in rows:
+            raise ValueError(f"unmatched movie {rel}")
+        result[rel] = sha
+    return result
 
 
 def soundtrack(data, frames):
@@ -81,61 +90,44 @@ def soundtrack(data, frames):
     return pcm
 
 
-def extract(iso, name, ffmpeg, work, *, native=False):
-    source = "MOVIE/" + name + ".PSS"
-    data = iso.read(*iso.find(source))
-    frames = NAMES[name]
-    pcm, yuv = work/"audio.pcm", work/"video.yuv"
-    pcm.write_bytes(soundtrack(data, frames))
-    width, height = (640, 448) if native else (512, 352)
-    # Do not resample the NTSC-U picture in the native profile.
-    filters = [] if native else ["-vf", "scale=512:352:flags=lanczos"]
-    subprocess.run([ffmpeg, "-v", "error", "-xerror", "-nostdin", "-f", "mpeg",
-                    "-i", "pipe:0", "-an", "-map", "0:v:0", "-fps_mode", "passthrough",
-                    *filters, "-pix_fmt", "yuv420p",
-                    "-f", "rawvideo", yuv], input=data, check=True)
-    if yuv.stat().st_size != frames * width * height * 3 // 2:
-        raise ValueError(f"unexpected picture count in {source}")
-    print(source, hashlib.sha256(data).hexdigest(), frames, "pictures", flush=True)
-    return pcm, yuv
-
-
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("iso", type=Path)
-    cli.add_argument("output", type=Path)
-    cli.add_argument("--tools", type=Path, required=True, help="KOSdec tools/.build")
-    cli.add_argument("--ffmpeg", default="ffmpeg")
-    cli.add_argument("--opening-only", action="store_true")
-    cli.add_argument("--native-movies", action="store_true",
-                     help="retain 640x448 and use the SDK's offline --detail encoder")
-    cli.add_argument("--target-bytes", type=int, default=33100,
-                     help="TM2X video budget per frame, not a hard size limit (default 33100)")
-    args = cli.parse_args()
-    if not 4096 <= args.target_bytes <= 33100:
-        cli.error("use a video target from 4096 through 33100 bytes")
-    directory = args.output/"files/MOVIE"
-    directory.mkdir(parents=True, exist_ok=False)
-    rows = []
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("iso", type=Path)
+    parser.add_argument("tools", type=Path, help="Xcast HostTools/KOSenc directory")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--opening", type=Path, help="already tuned native opening")
+    parser.add_argument("--kbps", type=int, default=1600)
+    args = parser.parse_args()
+    folder = args.output/"files/MOVIE"
+    folder.mkdir(parents=True, exist_ok=False)
+    files = []
     with args.iso.open("rb") as f:
         iso = Iso(f)
-        for name in NAMES:
-            with tempfile.TemporaryDirectory(dir=args.output) as tmp:
-                pcm, yuv = extract(iso, name, args.ffmpeg, Path(tmp), native=args.native_movies)
-                audio = Path(tmp)/"audio.dk4"
-                avi = directory/(name+".AVI")
-                subprocess.run([args.tools/"dk4enc", pcm, audio], check=True)
-                shape = ("640", "448") if args.native_movies else ("512", "352")
-                subprocess.run([args.tools/"tm2xenc", *shape, yuv, audio, avi,
-                                str(args.target_bytes), *(["--detail"] if args.native_movies else [])],
-                               check=True)
-                rows.append(dict(path="/cd/MOVIE/"+avi.name, bytes=avi.stat().st_size,
-                                 sha256=hashlib.sha256(avi.read_bytes()).hexdigest()))
-            if args.opening_only:
-                break
-    with (args.output/"inputs.json").open("x") as manifest:
-        json.dump(dict(format=1, files=rows), manifest, indent=2)
-        manifest.write("\n")
+        for name, count in NAMES.items():
+            out = folder/(name+".SFD")
+            if args.opening and name == "OPMV_US":
+                shutil.copyfile(args.opening, out)
+            else:
+                # PSS carries private interleaved PCM. Keep the exact source
+                # picture count and author a 30 Hz clock without frame conversion.
+                data = iso.read(*iso.find("MOVIE/"+name+".PSS"))
+                with tempfile.TemporaryDirectory(dir=args.output) as tmp:
+                    video, audio = Path(tmp)/"raw.m2v", Path(tmp)/"audio.adx"
+                    ff = [args.tools/"ffmpeg", "-nostdin", "-v", "error", "-xerror"]
+                    subprocess.run([*ff, "-f", "mpeg", "-i", "-", "-an", "-map", "0:v:0",
+                                    "-vf", "setpts=N/(30*TB)", "-r", "30", "-pix_fmt", "yuv420p",
+                                    "-c:v", "mpeg2video", "-threads", "1", "-bf", "1", "-g", "24",
+                                    "-b:v", f"{args.kbps}k", "-seq_disp_ext", "1", "-f", "mpeg2video",
+                                    video], input=data, check=True)
+                    subprocess.run([*ff, "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "-",
+                                    "-ar", "32000", "-c:a", "adpcm_adx", "-f", "adx", audio],
+                                   input=soundtrack(data, count), check=True)
+                    subprocess.run([sys.executable, "-B", args.tools/"sfdmux.py", "--mpeg", "2",
+                                    video, audio, out], check=True)
+            files.append(dict(path="/cd/MOVIE/"+out.name, bytes=out.stat().st_size,
+                              sha256=inspect(out, count)))
+            print(name, count, files[-1], flush=True)
+    (args.output/"inputs.json").write_text(json.dumps(dict(format=1, files=files), indent=2)+"\n")
 
 
 if __name__ == "__main__":

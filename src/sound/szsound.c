@@ -1,21 +1,15 @@
 /* The game's sound calls (SzSound_*). */
 
 #include "common.h"
-#ifdef DOTR_DC_ADX_BGM
 #include "dreamcast/bgm.h"
-#endif
-#ifdef DOTR_DC_SFX_BANKS
 #include "dreamcast/sfx_device.h"
 #include "group_queue_dc.h"
-#endif
-#ifdef DOTR_DREAMCAST
 #include <errno.h>
 #include "dreamcast/file_disc.h"
 #include "dreamcast/sound_transition.h"
 static int movie_sound_held;
-/* Native status and transfer workspace; not a fixed EE address. */
+/* Aligned status and transfer workspace. */
 extern u8 dotr_sd_work[];
-#endif
 
 typedef struct State_00217410 {
     s16 slots[4];
@@ -26,36 +20,19 @@ typedef struct State_00217410 {
 
 extern State_00217410 soundState; /* original: gSzSound_sl */
 extern u8 D_002D0930[];
-#ifdef DOTR_DC_SFX_BANKS
 void dotr_sfx_group_failed(s32 slot) { soundState.slots[slot]=-1; }
-#endif
 
-/* Starts the sound system: the IOP driver, the sound effect groups, the music. */
+/* Starts the sound system: AICA streams, voice groups and music. */
 void SzSound_Init(void) {
-#ifndef DOTR_DREAMCAST
-    extern u8 *getenv();
-#endif
     State_00217410 *state = &soundState;
     s16 *slot;
     s32 i;
 
-#ifdef DOTR_DC_SFX_BANKS
     if(state->enabled) return; /* preserve pending disc/DMA owners */
-#endif
     RhMem_FillMemory((s8 *)&soundState, 0, 0xC);
-#ifdef DOTR_DC_ADX_BGM
     state->enabled = 1; /* Native media use named /cd inputs, not the SDDIR switch. */
-#elif defined(DOTR_DREAMCAST)
-    state->enabled = dotr_disc_env((const char *)D_002D0930) ? 1 : 0;
-#else
-    state->enabled = getenv(D_002D0930) ? 1 : 0;
-#endif
     if (state->enabled) {
-#ifdef DOTR_DREAMCAST
         if(!SD_Init((s32)dotr_sd_work)) { state->enabled=0; return; }
-#else
-        SD_Init(0x400000);
-#endif
         SD_BGMSetSourceLevel(0x80, 0x80);
         slot = state->slots;
         i = 0;
@@ -67,27 +44,21 @@ void SzSound_Init(void) {
     }
 }
 
-#ifdef DOTR_DREAMCAST
 /* Only called at the initial Main_Init barrier, never on mode re-entry.
  * The ordinary queue still owns the game's subsequent group selection. */
 int dotr_sound_boot_bank(void) {
-#ifdef DOTR_DC_SFX_BANKS
     extern void thd_sleep(unsigned ms);
-#ifdef DOTR_DC_ADX_BGM
     /* Native music + banks are required. A failed SD_Init must not
        look like an intentionally disabled sound driver at Main_Init. */
     if(!soundState.enabled) return 0;
-#endif
     if(soundState.enabled) {
         if(!dotr_sfx_device_begin_boot()) return 0;
         int status;
         while(!(status=dotr_sfx_device_poll())) thd_sleep(1);
         return status>0;
     }
-#endif
     return 1;
 }
-#endif
 
 typedef struct Flags_002174D0 {
     s8 active : 1;
@@ -107,13 +78,8 @@ void SzSound_Term(void) {
     State_002174D0 *state = (State_002174D0 *)&soundState;
 
     if (soundOutRelated.active) {
-#ifdef DOTR_DC_SFX_BANKS
         if(sound_groups_pending()) return;
-#endif
-#ifdef DOTR_DC_ADX_BGM
         if(!dotr_bgm_stop_cue()) return; /* keep ownership on failed stop */
-#endif
-#ifdef DOTR_DC_SFX_BANKS
 #ifdef DOTR_DC_SFX_RING_WORKER
         if(dotr_sfx_quiesce()<0) return;
         if(dotr_stage_hold_prefill(1)<0) {
@@ -127,19 +93,12 @@ void SzSound_Term(void) {
 #endif
             return;
         }
-#endif
         SD_Term();
         state->flags.active = 0;
     }
 }
 
-#ifdef DOTR_DREAMCAST
 typedef Flags_002174D0 Flags_00217530;
-#else
-typedef struct {
-    s8 active : 1;
-} Flags_00217530;
-#endif
 
 extern Flags_00217530 soundOutRelated;
 
@@ -157,7 +116,6 @@ typedef struct {
 extern Flags_00217530 soundOutRelated;
 #endif
 
-#ifdef DOTR_DREAMCAST
 #ifdef DOTR_DC_FLYCAST_CLOUD_SFX
 int dotr_sound_cloud_pair(void) {
     if(movie_sound_held || sound_groups_pending()) {
@@ -184,13 +142,43 @@ int dotr_sound_cloud_pair(void) {
 }
 #endif
 
+/* STOP and the last prefill DMA are asynchronous. Only retry busy owners
+ * that can make progress on the sound worker while this thread sleeps.
+ * Bank transfers need the file owner and must fail admission immediately. */
+static int park_movie_effects(void) {
+    extern void thd_sleep(unsigned ms);
+    const unsigned start = dotr_disc_time_us();
+    const unsigned timeout_us = 100000;
+    while(dotr_sfx_quiesce() < 0) {
+        if(errno != EBUSY) return -1;
+        if(dotr_disc_time_us() - start >= timeout_us) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+        thd_sleep(1);
+    }
+#ifdef DOTR_DC_SFX_RING_WORKER
+    /* Even a busy hold blocks new prefill. Keep it asserted until the
+     * previous DMA retires. Undo only this hold if admission fails. */
+    while(dotr_stage_hold_prefill(1) < 0) {
+        int error = errno;
+        if(error != EBUSY || dotr_disc_time_us() - start >= timeout_us) {
+            dotr_stage_hold_prefill(0);
+            errno = error == EBUSY ? ETIMEDOUT : error;
+            return -1;
+        }
+        thd_sleep(1);
+    }
+#endif
+    return 0;
+}
+
 int dotr_sound_movie_enter(void) {
     dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_REQUEST, -1, 0);
     if(movie_sound_held) {
         errno=EBUSY;
         return -1;
     }
-#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES)
     /* Queued bank loads remain parked while the movie owns sound service.
      * Only an admitted transfer can still own an AICA or disc buffer. */
     if(dotr_sfx_device_busy()) {
@@ -200,23 +188,13 @@ int dotr_sound_movie_enter(void) {
 #ifdef DOTR_DC_FLYCAST_CLOUD_SFX
     if(dotr_sfx_cloud_quiesce()<0) return -1;
 #endif
-    if(dotr_sfx_quiesce()<0) return -1;
-#ifdef DOTR_DC_SFX_RING_WORKER
-    if(dotr_stage_hold_prefill(1)<0) {
-        int error=errno;
-        dotr_stage_hold_prefill(0);
-        errno=error;
-        return -1;
-    }
-#endif
-#endif
-#ifdef DOTR_DC_ADX_BGM
+    if(park_movie_effects() < 0) return -1;
     if(soundOutRelated.active) {
         /* Only the checked BGM owner may retire its callbacks and source. */
         errno=0;
         if(!dotr_bgm_stop_cue()) {
             int error=errno ? errno : EIO;
-#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES) && defined(DOTR_DC_SFX_RING_WORKER)
+#ifdef DOTR_DC_SFX_RING_WORKER
             dotr_stage_hold_prefill(0);
 #endif
             errno=error;
@@ -224,29 +202,23 @@ int dotr_sound_movie_enter(void) {
         }
     }
     dotr_bgm_suspend(1);
-#endif
     movie_sound_held=1;
     dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_ADMITTED, -1, 0);
     return 0;
 }
 
 void dotr_sound_movie_leave(void) {
-#if defined(DOTR_DC_SFX_BANKS) && defined(DOTR_DC_SFX_VOICES) && defined(DOTR_DC_SFX_RING_WORKER)
+#ifdef DOTR_DC_SFX_RING_WORKER
     if(movie_sound_held) dotr_stage_hold_prefill(0);
 #endif
-#ifdef DOTR_DC_ADX_BGM
     dotr_bgm_suspend(0);
-#endif
     movie_sound_held=0;
     dotr_audio_phase_sample(DOTR_AUDIO_MOVIE_LEFT, -1, 0);
 }
-#endif
 
 /* The sound system's per-vertical-blank work. */
 void SzSound_VSync(void) {
-#ifdef DOTR_DREAMCAST
     if(movie_sound_held) return;
-#endif
     if (soundOutRelated.active) {
         SD_CallEveryVSync();
     }
@@ -254,17 +226,7 @@ void SzSound_VSync(void) {
 
 /* Loads sound effect group `group` into channel `channel` (0..3), unless it is already there (`force` reloads). */
 s32 SzSound_TransferSEGrp(s32 channel, s32 group, s32 force) {
-#ifndef DOTR_DC_SFX_BANKS
-    extern char *seGroupFileNames[];
-#endif
-#ifndef DOTR_DREAMCAST
-    extern void func_0019B648();
-    extern s32 SD_iTransferSEGrpToIop();
-#endif
     State_00217410 *state = &soundState;
-#ifndef DOTR_DC_SFX_BANKS
-    char text[0x80];
-#endif
 
     if (!soundOutRelated.active) {
         return 0;
@@ -275,7 +237,6 @@ s32 SzSound_TransferSEGrp(s32 channel, s32 group, s32 force) {
     if (force == 0 && state->slots[channel] == group) {
         return 1;
     }
-#ifdef DOTR_DC_SFX_BANKS
     unsigned member=channel<2 ? 0 : (unsigned)SzDuel_Xax2New(group);
     if((channel<2 && group!=0) || member>=683) return 0;
     if(!force && !sound_groups_pending() &&
@@ -287,20 +248,6 @@ s32 SzSound_TransferSEGrp(s32 channel, s32 group, s32 force) {
     if(!dotr_sfx_queue_group(channel,group,member)) return 0;
     state->slots[channel]=group;
     return 1;
-#else
-    state->slots[channel] = group;
-    SD_SEStop(channel, -1);
-    switch (channel) {
-    case 0:
-    case 1:
-        func_0019B648(text, seGroupFileNames[channel], group);
-        break;
-    default:
-        func_0019B648(text, seGroupFileNames[channel], group, group);
-        break;
-    }
-    return SD_iTransferSEGrpToIop(channel, text);
-#endif
 }
 
 #ifndef GAME_H
@@ -312,9 +259,6 @@ extern Flags_002176B0 soundOutRelated;
 
 /* Whether a sound effect is playing. */
 s32 SzSound_IsPlaySE(void) {
-#ifndef DOTR_DREAMCAST
-    extern s64 SD_iGetSDStatus();
-#endif
 
     if (!soundOutRelated.active) {
         return 0;
@@ -324,9 +268,6 @@ s32 SzSound_IsPlaySE(void) {
 
 /* Bit 15 requests duplicate suppression. Sample loop markers are in the bank. */
 s32 SzSound_PlaySE(s32 channel, s32 se) {
-#ifndef DOTR_DREAMCAST
-    extern s64 SD_iGetSDStatus();
-#endif
     State_00217410 *state = &soundState;
 
     if (!soundOutRelated.active) {
@@ -341,18 +282,13 @@ s32 SzSound_PlaySE(s32 channel, s32 se) {
     if ((s32)SD_iGetSDStatus() & 0x4000) {
         return 0;
     }
-#ifdef DOTR_DC_SFX_BANKS
     if(!dotr_sfx_device_ready(channel,state->slots[channel])) return 0;
-#endif
     SD_SEPlayOnlyOnce(channel, se & 0x7FFF, (se & 0x8000) ? 1 : 0);
     return 1;
 }
 
 /* Supply two cue IDs in one bank. The second ID is not a pan value. */
 s32 SzSound_StereoPlaySE(s32 channel, s32 se, s32 second_cue) {
-#ifndef DOTR_DREAMCAST
-    extern s64 SD_iGetSDStatus();
-#endif
     State_00217410 *state = &soundState;
 
     if (!soundOutRelated.active) {
@@ -369,9 +305,7 @@ s32 SzSound_StereoPlaySE(s32 channel, s32 se, s32 second_cue) {
     }
     se &= 0x7FFF;
     second_cue &= 0x7FFF;
-#ifdef DOTR_DC_SFX_BANKS
     if(!dotr_sfx_device_ready(channel,state->slots[channel])) return 0;
-#endif
     SD_SEPlay2(channel, se, second_cue);
     return 1;
 }
@@ -401,12 +335,7 @@ s32 SzSound_PlayBGM(s32 bgm, s32 mode) {
     if (soundOutRelated.active == 0) {
         return 0;
     }
-#ifdef DOTR_DC_ADX_BGM
     return SD_BGMPreLoad(bgm, mode);
-#else
-    SD_BGMPreLoad(bgm, mode);
-    return 1;
-#endif
 }
 
 /* Whether music is still loading. */

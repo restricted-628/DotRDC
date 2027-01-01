@@ -36,7 +36,7 @@ int dotr_picture_open_count(dotr_picture_frame_t *frame, unsigned capacity) {
 }
 
 int dotr_picture_acquire(dotr_picture_frame_t *frame, unsigned row,
-                         dotr_picture_binding_t *binding) {
+                        dotr_picture_binding_t *binding) {
     pvr_txr_surface_t *surface;
     dotr_picture_binding_t next = { .row = row };
     if(!binding || !frame || row >= DOTR_PICTURE_COUNT)
@@ -59,7 +59,7 @@ int dotr_picture_acquire(dotr_picture_frame_t *frame, unsigned row,
 
 int dotr_picture_upload(dotr_picture_frame_t *frame, unsigned row,
                         const void *aligned_source, size_t bytes,
-                        dotr_picture_binding_t *binding) {
+                       dotr_picture_binding_t *binding) {
     pvr_txr_surface_t *surface;
     dotr_picture_binding_t next = { .row = row };
     if(!aligned_source || ((uintptr_t)aligned_source & 31u) || bytes != DOTR_PICTURE_BYTES)
@@ -91,10 +91,7 @@ static int abort_read(dotr_picture_frame_t *frame, int error) {
 }
 
 int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
-                      const uint32_t *checksums, dotr_picture_binding_t *binding) {
-#ifdef DOTR_TEST_ASSET_HASHES
-    if(!checksums) return -EINVAL;
-#endif
+                      dotr_picture_binding_t *binding) {
     if(!frame || !binding || row >= DOTR_PICTURE_COUNT)
         return -EINVAL;
     if(frame->state != READING) {
@@ -118,18 +115,11 @@ int dotr_picture_read(dotr_picture_frame_t *frame, unsigned row,
     }
     if(frame->pending.row != row)
         return -EBUSY;
-#ifdef DOTR_TEST_ASSET_HASHES
-    const volatile uint32_t *pixels = frame->read.destination;
-#endif
-    int rc = dotr_vram_read_poll(&frame->read, NULL);
+    int rc = dotr_vram_read_poll(&frame->read);
     if(rc == -EAGAIN)
         return rc;
     if(rc < 0)
         return abort_read(frame, rc);
-#ifdef DOTR_TEST_ASSET_HASHES
-    if(dotr_gallery_vram_crc32(pixels) != checksums[row])
-        return abort_read(frame, -EBADMSG);
-#endif
     if(pvr_txr_residency_publish(&frame->cache, frame->pending.handle) < 0)
         return abort_read(frame, -errno);
     frame->state = PREPARING;
@@ -144,7 +134,7 @@ int dotr_picture_cancel(dotr_picture_frame_t *frame) {
     if(frame->state != READING)
         return frame->state == UNKNOWN ? -EIO : 0;
     dotr_vram_read_cancel(&frame->read);
-    if(dotr_vram_read_poll(&frame->read, NULL) == -EAGAIN)
+    if(dotr_vram_read_poll(&frame->read) == -EAGAIN)
         return -EAGAIN;
     return abort_read(frame, 0);
 }

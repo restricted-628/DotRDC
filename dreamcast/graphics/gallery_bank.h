@@ -57,7 +57,7 @@ int dotr_gallery_bank_freeze_deck(dotr_gallery_bank_t *bank,
                                   dotr_duel_window_media_t *owner,uint32_t medium);
 /* Supply one idle four-slot cache per retained bank, opened once per scene.
  * Poll after capture with the same verified row catalogue and cache. */
-int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,const uint32_t *checksums,
+int dotr_gallery_bank_prepare_art(dotr_gallery_bank_t *bank,
                                   dotr_picture_frame_t *cache);
 /* Deck title, library, detail and lists. Ghosts precede cursor/dialogs. For trade
  * call controls once per side, before its detail fade and ready overlay. */

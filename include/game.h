@@ -7,23 +7,9 @@
 /* Declarations collected by `dk accept`. Move them into topic headers as the
  * game's structure becomes clear. */
 
-
-
-
-
-
-
-
-
-
-
 extern s32 *g_SDValue;
 
-
-
-
 extern u8 D_1FE0000;
-
 
 /* Card ids: 0..CARD_COUNT-1. CARD_NONE marks an empty deck, graveyard or hand slot. Card 0x29F is
    treated as no card: the deck, graveyard and hand adders refuse it, Xax2New/New2Xax map it to
@@ -364,21 +350,13 @@ extern DuelStateBytes duelState; /* original: gSzDuel_dl */
 /* duelState.s.turnOwner as a symbol of its own: SzDuel_Act only matches reading it this way. */
 extern u8 D_003181E4;
 
-
-typedef __int128 Q128_0020F290;
+typedef dotr_quadword Q128_0020F290;
 extern u8 D_0032A5E0[];
 extern Q128_0020F290 D_0032A600;
 
 extern u8 D_003506C8[];
 
-
-
-
-
 extern u8 GSI[];
-extern u8 screenState[]; /* original: gRhBase_dl */
-extern s32 frameBufferIndex;
-
 
 extern char D_002B90DA[];
 extern char D_002B9102[];
@@ -394,36 +372,10 @@ extern s32 D_00317B68;
 
 extern s32 D_00317B6C;
 
-
-#ifdef DOTR_DREAMCAST
 #include "dotr_effect_state.h"
-#else
-extern s32 effectTarget;
-extern s32 effectSource;
-extern s8 blackOutForBattle;
-extern u8 MonsterBlackOutEffect;
-extern s8 blackOutForDuel;
-#endif
-
-#ifndef DOTR_DREAMCAST
-extern u8 padStates[]; /* original: gSzPad_pl */
-#endif
-
-extern s32 D_0032618C;
-extern s32 currentTimingModeValue;
-
-extern s32 screenCenterX;
-extern s32 ScreenCenterY;
-
 
 extern s32 isCountVblank;
 extern s32 frd;
-
-
-
-
-
-
 
 extern u8 D_002D0655[];
 
@@ -448,57 +400,25 @@ extern s32 D_0032F78C;
 
 extern char D_0030F8E9;
 
-
-
 extern u8 D_0029D586[];
-
 
 extern u8 cardControls[]; /* original: gSzDuel_aCardControl */
 extern u16 gSzDuel_CardDefaultCamDist[];
 
-
-
-
-
 extern s64 alphaBlendModes[]; /* original: gExPrim_aqwAlpha */
-
 
 extern s8 campaignMoveDone; /* original: Move_END_flg */
 extern s32 isWithAudio;
-extern u8 audioDec[];
-
-
 
 extern u8 cardRequests[]; /* original: gSzDuel_aCardRequest */
 
-
 extern s32 g_SDBuffer;
-
 
 extern s32 views[]; /* original: gSzView_hView */
 
-
-
-
-
-
-
-
 typedef void (*Callback_00286910)(void);
 
-
-
-
-
-
-
-
-
-
-
-extern u8 voBuf[];
 extern volatile s32 D_0035060C;
-
 
 extern u16 AlternateCardIds[];
 extern MapInfo boardSquares[7][7]; /* [row][column]; original: gSzDuel_aaMapInfo */
@@ -512,58 +432,29 @@ static inline MapInfo *SzDuel_MapInfo(s32 x, s32 y) {
     return &boardSquares[y][x];
 }
 
-
-
-
-
-
-
 extern u8 equipMatchTable[]; /* original: EnchMatch */
-
-
-
-
-
-
-
 
 extern char D_0030F354[];
 extern s32 D_003503B8;
 extern s32 controller_val;
-extern u8 videoDec[];
 extern u8 infile[];
 extern s32 readBuf;
 
 extern u16 AnmPat_Bakura_used_for_EnchantScore[];
 
-
 extern u16 gSzData_ConstDeck[51][41];
 
 extern u8 D_00299F90[];
 
-
 extern u8 D_002B90B0[];
-
-
 
 extern char D_002BF002[];
 
-
 extern char D_002BF040;
-
 
 extern u32 fusionTable[]; /* original: FusionDat */
 
-
-
-
-
-
-
 extern u64 ditherMatrices[]; /* original: g_aqwExDitherMatrix */
-
-
-
 
 extern s32 eventLoadedScene; /* original: gSzEvent_nSave */
 
@@ -572,71 +463,26 @@ extern u8 DeckBuildingSide;
 extern s8 campaignState; /* original: save_data */
 extern s16 SelectedBattleArena;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 extern char D_002B90C0[];
 extern s32 s_iUsingNow;
 typedef struct { s32 src; s32 offset; s32 size; s32 position; s32 left; } cdstream_t;
 extern cdstream_t D_0030FFA0;
 
-
-
-
-extern s32 vu1DrawMethod; /* original: gRhVu1Mac_State */
 extern s32 D_00325E2C;
 
-
-
-extern s32 voBufData;
-extern s32 voBufTag;
-extern s32 viBufTag;
-extern s32 mpegWork;
-extern s32 defStack;
-extern s32 audioBuff;
-extern s32 viBufData;
-extern s32 videoDecStack;
-extern s32 timeStamp;
-extern s32 isWithInter;
 extern u8 D_003503C0[];
-
-
 
 extern f32 gRhMath_adwSinTable[];
 
-
 extern Unit duelUnits[3][11]; /* [side][unit], side 2 the spare row; original: gSzDuel_aaVarInfo */
-
-
-
-
-
-
-
-
 
 extern s8 practiceDuelFlag; /* original: Rensyu_flg */
 extern s8 practiceDuelEnd; /* original: Rensyu_END */
-
-
-
 
 extern u8 FrameSpeed;
 extern s32 D_003180E4;
 extern s32 GSUserAddress;
 extern s8 AutoBlur;
-
-
 
 extern s8 HandCursorState; /* duelState.s.popupState[2] as a symbol of its own (the close functions read it so) */
 extern s8 MsgPopUpID; /* duelState.s.popupState[3] */
@@ -645,16 +491,7 @@ extern s8 MenuVisualToDisplay; /* duelState.s.popupState[0] */
 
 extern s32 modelDrawCache; /* original: gSzModel_pfhCache */
 
-
-
-
-
-
-
 extern s32 Msg_DefPrioZ;
-extern s32 VifPacketArea;
-
-
 
 extern s32 RhGeom_Related;
 
@@ -663,38 +500,16 @@ extern s8 D_00299EDA;
 extern s16 winCount;
 extern char D_0030F3AE[];
 
-
 extern s32 gSzView_pCamera;
-
 
 extern u8 ScreenFadeAmount;
 
-
 extern char D_002BF00B;
 
-extern s32 movieFileNames[]; /* original: apchMovie */
 extern u8 D_002BE809[];
 extern u8 D_002BE80F[];
 
-
-
-
-
 extern char D_002BEF67[];
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 extern char D_002BEF98[];
 extern char D_002BEF6F[];
@@ -702,33 +517,15 @@ extern char D_002BEF73[];
 extern char D_002BE944[];
 extern u8 D_003181C6;
 
-
-
-
-
-
 extern u8 D_00325F00[];
 extern Q128_0020F290 D_00325EF0;
 extern u64 D_00326180;
-
-
-
-
-
-
-
-
-
-
 
 extern f32 duelStageParams; /* original: gSzDuel_StageParam */
 extern f32 D_0029100C;
 extern f32 D_00291020;
 extern f32 D_002910B0;
 extern f32 D_002910B8;
-
-
-
 
 extern s32 (*sortCompareFuncs[])(s32, s32); /* original: gSzDuel_pfnSort */
 
@@ -738,20 +535,12 @@ extern u8 gSzDuel_NameIndex1[];
 extern u8 D_002909B8[];
 extern u8 WhoGoesFirst;
 
-
-
-
-
 extern f32 D_00298BA4;
-
 
 extern u8 InvertView[];
 
-
 extern u8 D_0032A784[];
 
-
-extern f32 vu1LightDirs; /* original: gRhVu1Mac_matDir */
 extern f32 D_00325D54;
 extern f32 D_00325D58;
 extern f32 D_00325D60;
@@ -760,7 +549,6 @@ extern f32 D_00325D68;
 extern f32 D_00325D70;
 extern f32 D_00325D74;
 extern f32 D_00325D78;
-extern f32 vu1LightColors; /* original: gRhVu1Mac_matCol */
 extern f32 D_00325D94;
 extern f32 D_00325D98;
 extern f32 D_00325DA0;
@@ -780,18 +568,9 @@ extern s8 D_0030F10C[];
 extern s8 D_0030F113[];
 extern s8 D_0030F118[];
 
-
-
-
 extern char s_szReadPCMListAtFirst[];
 
-
-
 extern s32 globals;
-
-#ifndef DOTR_DREAMCAST
-extern s32 sceDmaDebugMode;
-#endif
 
 extern s8 D_002BCA98;
 
@@ -803,40 +582,15 @@ extern s32 D_0028D8F0;
 
 extern s32 lconv;
 
-
-
-
 extern s32 D_0028CAA4;
 
 extern u8 D_002BCB08[];
 
 extern u8 D_002BCB38[];
 
-
 extern u8 D_002BCB50[];
 
-
 extern u8 D_002BCB88[];
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 extern s32 mcRunCmdNo;
 extern s32 D_0028F794;
@@ -849,43 +603,25 @@ extern s32 D_00310E94;
 extern s32 _fs_init;
 extern s32 D_00313BA8;
 
-
 extern s32 _bind_check;
 extern s32 D_00314028;
 
-
 extern s32 D_0028D108;
-
-
-
-
-
-
-
 
 extern s32 *D_00315C68;
 extern s32 *D_00315C6C;
 extern s32 *D_00315C70;
 
-
-
 extern s32 D_0028CDF0;
 extern s32 func_00184080;
-
 
 extern s32 D_00315500;
 
 extern s32 D_002BC900;
 extern s32 D_002BC920;
 
-#ifndef DOTR_DREAMCAST
-extern s32 _sceSifInitCheck;
-#endif
-
 extern s8 D_002BD0A0;
 extern s32 D_00315CC0;
-
-
 
 extern s32 ncmd_semid;
 extern s32 D_0028DD40;
@@ -893,7 +629,6 @@ extern s32 D_0028EE90;
 extern s32 scmd_semid;
 extern s32 D_0028EEC0;
 extern s32 D_0028F708;
-
 
 extern s32 D_002BC8A8;
 extern s32 D_002BC8D0;
@@ -903,8 +638,6 @@ extern s32 D_00315BC0;
 
 extern s32 D_00310FC0;
 extern s32 D_0028DA50;
-
-
 
 typedef union { f32 value; u32 word; } fshape;
 
@@ -916,27 +649,22 @@ typedef struct { fp_class_type class; u32 sign; s32 normal_exp; u64 fraction; } 
 typedef union {
     f32 value;
     u32 value_raw;
-#if defined(__GNUC__) && !defined(__MWERKS__) && !defined(M2CTX) && !defined(PERMUTER)
     struct {
         u32 fraction : 23 __attribute__((packed));
         u32 exp : 8 __attribute__((packed));
         u32 sign : 1 __attribute__((packed));
     } bits;
-#endif
 } fp_union_f;
 typedef union {
     double value;
     u64 value_raw;
-#if defined(__GNUC__) && !defined(__MWERKS__) && !defined(M2CTX) && !defined(PERMUTER)
     struct {
         u64 fraction : 52 __attribute__((packed));
         u32 exp : 11 __attribute__((packed));
         u32 sign : 1 __attribute__((packed));
     } bits;
-#endif
 } fp_union_d;
 extern fp_number_d D_002BDF30; /* __thenan_df */
-#if defined(__GNUC__) && !defined(__MWERKS__) && !defined(M2CTX) && !defined(PERMUTER)
 /* fp-bit's INLINE predicates: a test of their int result compiles to xori/beqz */
 static __inline__ s32 fp_isnan_f(fp_number_f *x) { return x->class == CLASS_SNAN || x->class == CLASS_QNAN; }
 static __inline__ s32 fp_isinf_f(fp_number_f *x) { return x->class == CLASS_INFINITY; }
@@ -944,11 +672,8 @@ static __inline__ s32 fp_iszero_f(fp_number_f *x) { return x->class == CLASS_ZER
 static __inline__ s32 fp_isnan_d(fp_number_d *x) { return x->class == CLASS_SNAN || x->class == CLASS_QNAN; }
 static __inline__ s32 fp_isinf_d(fp_number_d *x) { return x->class == CLASS_INFINITY; }
 static __inline__ s32 fp_iszero_d(fp_number_d *x) { return x->class == CLASS_ZERO; }
-#endif
-
 
 extern s32 D_00310980;
-
 
 extern s32 D_0028CAA8;
 extern s32 D_0028CAAC;
@@ -968,7 +693,6 @@ extern s32 D_00314000;
 extern s32 D_002BC9F8;
 extern s32 isInit;
 
-
 extern char D_002BCA18[];
 
 extern s32 D_001842C0;
@@ -985,8 +709,6 @@ extern s32 D_0028F300;
 extern s32 D_0028C24C;
 extern s32 *D_0028CAC4;
 
-
-
 typedef struct { void (*fn)(s32); s32 arg; } hcall_t;
 extern s32 *D_0028D11C;
 
@@ -994,13 +716,11 @@ extern void (*_putchar)(s32);
 
 extern s32 D_00316200;
 
-
 typedef struct { u8 a; u8 b; } ringent_t;
 typedef struct { s32 x0; u32 count; ringent_t e[0x200]; } ring_t;
 extern s32 topId;
 extern s32 D_00310510;
 extern s32 D_00310518;
-
 
 extern s32 *D_0028CAB0;
 extern s32 D_0028DCFC;
@@ -1019,7 +739,6 @@ typedef struct nl_mglue { struct nl_mglue *_next; s32 _niobs; nl_mFILE *_iobs; }
 
 extern s8 D_002BD0C1[];
 
-
 typedef union { double value; struct { u32 lsw; u32 msw; } parts; } nl_dshape;
 
 extern s32 D_002BC828;
@@ -1037,7 +756,6 @@ extern s32 D_002BE1B0[];  /* two_over_pi[] */
 extern s32 D_00315CA0;
 extern s32 D_00315CF0;
 
-
 extern f32 D_002BE120[]; /* fdlibm ef_fmod.c Zero[] = { 0.0, -0.0 } */
 
 extern s32 D_00316140;
@@ -1049,16 +767,10 @@ extern f32 D_002BE628[]; /* aT[11] */
 extern s32 cb_thid;
 extern s32 cb_semid;
 extern volatile s32 c_cb_sem;
-#ifndef DOTR_DREAMCAST
-extern s32 sceCdCbfunc_num;
-#endif
 extern volatile s32 D_0028DD18;
 extern char D_002BCBE8[];
 extern void (*D_003156C0)(s32);
 extern s32 D_003156CC;
-
-
-
 
 extern f32 D_002BE128[]; /* fdlibm ef_pow.c bp[2] = { 1.0, 1.5 } */
 extern f32 D_002BE130[]; /* dp_h[2] */
@@ -1068,9 +780,7 @@ extern f32 D_002BE1AC;   /* huge * huge, folded (the compiler kept it in rodata)
 extern s32 D_002BE570[]; /* fdlibm kf_rem_pio2.c init_jk[] = { 4, 7, 9 } */
 extern f32 D_002BE580[]; /* PIo2[11] */
 
-
 typedef struct i2b_Bigint { struct i2b_Bigint *next; s32 k, maxwds, sign, wds; u32 x[1]; } i2b_Bigint;
-
 
 extern hcall_t D_00313C00;
 
@@ -1100,7 +810,6 @@ typedef struct ssc_FILE { u8 *_p; s32 _r; s32 _w; s16 _flags; s16 _file; u8 *_bf
 extern char D_002BD270[]; /* "C" */
 extern char D_002BD260[]; /* "" */
 
-
 extern char ***D_0028FF08; /* p_environ */
 
 typedef struct cal_chunk { u32 prev_size; u32 size; } cal_chunk;
@@ -1117,16 +826,12 @@ extern s32 isclr;
 
 typedef struct fr_FILE { u8 *_p; s32 _r; } fr_FILE;
 
-
-
 extern s32 D_0028DB80;
 extern s32 D_0028DBC0;
 extern s32 D_002BCAA8;
 
-
 typedef struct p5_reent { u8 pad0[0x48]; i2b_Bigint *_p5s; } p5_reent;
 extern s32 D_002BD274[];
-
 
 typedef union b2d_du { double d; u32 i[2]; } b2d_du;
 
@@ -1134,17 +839,11 @@ extern s32 D_002BC7A0;
 
 typedef union cvt_du { double d; u32 i[2]; } cvt_du;
 
-
-
-
-
 extern s32 D_002BCCD0;
 
 extern s32 D_002BCCC0;
 
-
 extern s32 D_002BC940;
-
 
 extern s32 D_002BCAC0;
 extern s32 D_002BCAE8;
@@ -1153,10 +852,7 @@ extern s32 D_002BC808;
 
 extern s8 D_002BC2D8;
 
-
-
 extern s32 D_0028D118;
-
 
 extern s32 _bind;
 extern s32 D_00313C40;
@@ -1166,21 +862,12 @@ extern s32 __fih_data;
 extern s32 D_00313500;
 extern s32 D_00313B80;
 
-
-
-
 extern s32 D_0028CA08;
 extern char D_00310D40[];
 
-extern __int128 D_0028D9F0[];
-
+extern dotr_quadword D_0028D9F0[];
 
 extern s32 ttyinit;
-#ifndef DOTR_DREAMCAST
-typedef struct { void *func; void *data; } SifCmdHandlerData;
-extern SifCmdHandlerData *D_00310EA4;
-extern SifCmdHandlerData *D_00310EAC;
-#endif
 
 extern const char D_002BD0C0[];
 typedef struct su_reent { s32 _errno; } su_reent;
@@ -1207,13 +894,8 @@ extern u8 cardTestState[]; /* original: gSzDuel_dt */
 
 extern s32 isFrameEnd;
 
-#ifdef DOTR_DREAMCAST
 enum { DOTR_MATRIX_LEVELS = 128 };
 extern f32 matrixStack[DOTR_MATRIX_LEVELS][16];
-#else
-extern s32 matrixStack; /* original: gRhGeom_rgl */
-#endif
-
 
 extern s32 vecNormal;
 
@@ -1353,12 +1035,7 @@ extern char gSzDuel_aicolMsg[];
 /* Layout guard: the size and member offsets the PS2 build (Metrowerks) gives each game struct above. The game's data
    sits in PS2 memory at fixed addresses, so another compiler (the PC port's) must lay these out the same way: if one
    differs, the array size goes negative and the build stops. EE GCC (the Sony library files) never uses them. */
-#if !(defined(__GNUC__) && defined(__mips__))
-#ifdef __MWERKS__
-#define DOTR_OFFSETOF(T, m) ((u32)&((T *)0)->m)
-#else
 #define DOTR_OFFSETOF(T, m) __builtin_offsetof(T, m)
-#endif
 #define DOTR_LAYOUT(name, ok) typedef char dotr_layout_##name[(ok) ? 1 : -1]
 DOTR_LAYOUT(DuelDeck, sizeof(DuelDeck) == 0x52);
 DOTR_LAYOUT(DuelDeck_cards, DOTR_OFFSETOF(DuelDeck, cards) == 0x0);
@@ -1547,6 +1224,5 @@ DOTR_LAYOUT(DuelState_f65, DOTR_OFFSETOF(DuelState, f65) == 0xD65);
 DOTR_LAYOUT(DuelState_f66, DOTR_OFFSETOF(DuelState, f66) == 0xD66);
 DOTR_LAYOUT(DuelState_f67, DOTR_OFFSETOF(DuelState, f67) == 0xD67);
 DOTR_LAYOUT(DuelState_padD68, DOTR_OFFSETOF(DuelState, padD68) == 0xD68);
-#endif
 
 #endif

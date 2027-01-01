@@ -690,9 +690,6 @@ static int load_chunk(dotr_duel_window_media_t *owner, dotr_model_verify_t verif
         dotr_model_extent_t extent = {
             .offset = row * FACE_BYTES, .logical_bytes = FACE_BYTES, .stored_bytes = FACE_BYTES
         };
-#ifdef DOTR_TEST_ASSET_HASHES
-        memcpy(extent.sha256, portrait_hashes[row], sizeof(extent.sha256));
-#endif
         const direct_chunk_t face = {"/cd/UI/DECKFACE.PVR", &extent, &owner->portraits,
             FACE_FILE_BYTES, half * FACE_BYTES, 128, 32, PVR_TXR_SURFACE_ARGB1555, NULL};
         const int status = load_direct(owner, &face);

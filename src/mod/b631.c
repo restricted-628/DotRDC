@@ -1,7 +1,5 @@
 #include "common.h"
-#ifdef DOTR_BATTLE_NATIVE_ORBIT
 #include "dreamcast/battle_orbit.h"
-#endif
 
 /* A slot stores the address of its scene/slot callback; the draw pass
    compares that same native address, not an EE address or a wrapper. */
@@ -181,7 +179,6 @@ typedef struct Buf_b016_01E00920 {
 } Buf_b016_01E00920;
 
 static void func_01E00920_b631(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s32 flags, s8 *table) {
-#ifdef DOTR_BATTLE_NATIVE_ORBIT
     /* This controller uses the camera-facing variant only. */
     dotr_orbit_cloud_t d={
         .style=dotr_orbit_style(flags,obj->f88,&obj->rect,0,&cam->at,NULL),
@@ -190,121 +187,6 @@ static void func_01E00920_b631(Obj_b016_01E00920 *obj, Cam_b016_01E00920 *cam, s
         .base=cam->h8, .spread=cam->f50, .spin=cam->f5A, .axis=0,
     };
     dotr_battle_orbit_cloud(obj->fB0 ? NULL : &d);
-#else
-    f32 u;
-    extern void func_00108EF0(void *, void *, void *, void *);
-    extern f32 func_00205C40(void *);
-    DOTR_PS2_IMPORT(extern int func_00108950(void *row_v, void *v_v, int axis, int unit);)
-    DOTR_PS2_IMPORT(extern s32 func_00109100(u8 *matrix, void *vec, s32 axis, s32 unit);)
-    s16 off;
-    f32 v;
-    Pk_b016_01E00920 *p;
-    s16 j;
-    s16 i;
-    s32 sel;
-
-    f32 view[4][4];
-    Vec4f pos;
-    f32 out[4];
-    f32 out2[4];
-    f32 m[4][4];
-    s32 rot[4];
-    s32 x[4];
-    Buf_b016_01E00920 buf;
-    Uv_b016_01E00920 uv;
-
-    p = &buf.pk;
-    p->flags = 0x24;
-    p->size = 9;
-    p->regs = ((u64)4 << 32) | 0x24242421;
-    p->pad4 = 0;
-    p->flags |= 0x800;
-    sel = flags >> 4;
-    if (sel == 0) {
-        func_002086D0(p, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
-    }
-    func_00107740(&uv, &cam->at);
-    p->uv = uv;
-    func_01E00080_b631((Pk_b003_01E00080 *)p, &obj->rect, 0);
-    func_00208700(p, (void *)obj->f88, 1);
-    func_00205C40(rot);
-    rot[1] /= 180;
-    rot[1] = -rot[1];
-    rot[0] /= 180;
-    rot[0] = -rot[0];
-    pos.x = cam->f10;
-    pos.y = cam->f14;
-    pos.z = cam->f18;
-    if (obj->fB0 == 0) {
-        func_00108EF0(m, &obj->f10, NULL, &pos);
-    } else if (obj->fB0 == 1) {
-        func_00108EF0(m, &obj->f10, &cam->pos, &pos);
-    }
-    x[1] = cam->f5A;
-    for (i = 0; i < obj->fB8; i++) {
-        if (obj->fB0 == 0) {
-            func_01E00080_b631((Pk_b003_01E00080 *)p, &obj->rect, obj->fC0[i]);
-            func_00108CE0(view, cam->f48, cam->f48);
-            dotr_rotate_rows(view, rot, 1, obj->fD8);
-            dotr_rotate_rows(view, rot, 0, obj->fD8);
-        } else if (obj->fB0 == 1) {
-            func_00108CE0(view, cam->f48, cam->f48);
-        }
-        for (j = 0; j < 3; j++) {
-            if (j == 0) {
-                off = 0;
-            }
-            if (j == 1) {
-                off = 100;
-            }
-            if (j == 2) {
-                off = 180;
-            }
-            v = (table + i)[cam->h8 + off];
-            v /= 20.0f;
-            u = v * (f32)(cam->f50 + (i >> 1));
-            if (j == 0) {
-                out[0] = u;
-            }
-            if (j == 1) {
-                out[1] = u;
-            }
-            if (j == 2) {
-                out[2] = u;
-            }
-        }
-        if (obj->fB0 == 0) {
-            dotr_rotate_row(out, x, 0, obj->fD8);
-        }
-        func_00107070(view, 0, out[0]);
-        func_00107070(view, 1, out[1]);
-        func_00107070(view, 2, out[2]);
-        if (obj->fB0 == 1) {
-            view[0][1] = 0.0f;
-            view[1][1] = 0.0f;
-            view[0][0] = cam->f48;
-            view[1][0] = -cam->f48;
-            view[0][2] = 0.0f;
-            view[1][2] = 0.0f;
-        }
-        if ((flags & 0xF) == 0) {
-            if (func_00205630((void *)view, (void *)SCRATCHPAD_ADDR, (void *)m, (void *)p, out2) != 0) {
-                func_002075F0((void *)p, obj->f80, func_001A23B0(out2[0]));
-            }
-        } else if ((flags & 0xF) == 1) {
-            if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
-                p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
-                func_002075F0((void *)p, obj->f80, 0);
-            }
-        } else if ((flags & 0xF) == 2) {
-            if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out2) != 0) {
-                func_002075F0((void *)p, obj->f80, -1);
-            }
-        }
-    }
-#endif
 }
 
 /* shape b016:01E00ED0, 175 insns, 99 copies: draw one sprite quad (GS packet of 9 qwords) at an object's
@@ -360,61 +242,12 @@ typedef struct Buf_b016_01E00ED0 {
 } Buf_b016_01E00ED0;
 
 static void func_01E00ED0_b631(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
-#ifdef DOTR_BATTLE_NATIVE_ORBIT
     extern void func_00108EF0(void *, void *, void *, void *);
     float m[16], view[4][4], scale[4]={0.1f,0.1f,0.1f,1};
     dotr_orbit_style_t style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fBE,&cam->at,NULL);
     func_00108EF0(m,scale,&cam->pos,&c);
     dotr_orbit_plane(view,cam->w,cam->h);
     dotr_battle_orbit_quad(view,m,&style);
-#else
-    extern void func_00108EF0(void *, void *, void *, void *);
-    f32 view[4][4];
-    Vec4f a;
-    Vec4f s;
-    f32 out[4];
-    f32 m[4][4];
-    Buf_b016_01E00ED0 buf;
-    Uv_b016_01E00ED0 uv;
-    s32 sel;
-    s32 mode;
-    Pk_b016_01E00ED0 *p = &buf.pk;
-
-    sel = (flags >> 4) & 0xF;
-    p->flags = 0x24;
-    p->size = 9;
-    p->regs = ((u64)4 << 32) | 0x24242421;
-    p->pad4 = 0;
-    p->flags |= 0x800;
-    if (sel == 0) {
-        func_002086D0(p, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
-    }
-    func_00107740(&uv, &cam->at);
-    p->uv = uv;
-    func_01E00080_b631((Pk_b003_01E00080 *)p, (Rect_b003_01E00080 *)obj->f94, obj->fBE);
-    func_00208700(p, (void *)obj->f88, 1);
-    s.x = 0.1f;
-    a.x = c.x;
-    s.y = 0.1f;
-    a.y = c.y;
-    s.z = 0.1f;
-    a.z = c.z;
-    func_00108EF0(m, &s, &cam->pos, &a);
-    func_00108CE0(view, cam->w, cam->h);
-    if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
-        mode = flags & 0xF;
-        if (mode == 0) {
-            func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
-        } else if (mode == 1) {
-            p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
-            func_002075F0((void *)p, obj->f80, 0);
-        } else {
-            func_002075F0((void *)p, obj->f80, -1);
-        }
-    }
-#endif
 }
 
 /* shape b041:01E00CF0, 182 insns: b016:01E00ED0 plus func_00109100(view, {.., .., cam 0x5A}, 2, obj 0xD8) after the view setup; draw one sprite quad (GS packet of 9 qwords) at an object's
@@ -474,7 +307,6 @@ typedef struct Buf_b041_01E00CF0 {
 } Buf_b041_01E00CF0;
 
 static void func_01E01190_b631(Obj_b041_01E00CF0 *obj, Cam_b041_01E00CF0 *cam, s32 flags, Vec4f c) {
-#ifdef DOTR_BATTLE_NATIVE_ORBIT
     extern void func_00108EF0(void *, void *, void *, void *);
     float m[16], view[4][4], scale[4]={0.1f,0.1f,0.1f,1};
     dotr_orbit_style_t style=dotr_orbit_style(flags,obj->f88,obj->f94,obj->fBE,&cam->at,NULL);
@@ -483,58 +315,6 @@ static void func_01E01190_b631(Obj_b041_01E00CF0 *obj, Cam_b041_01E00CF0 *cam, s
     s32 angles[4]={0,0,cam->f5A,0};
     dotr_rotate_rows(view,angles,2,obj->fD8);
     dotr_battle_orbit_quad(view,m,&style);
-#else
-    extern void func_00108EF0(void *, void *, void *, void *);
-    DOTR_PS2_IMPORT(extern s32 func_00109100(u8 *matrix, void *vec, s32 axis, s32 unit);)
-    f32 view[4][4];
-    Vec4f a;
-    Vec4f s;
-    f32 out[4];
-    f32 m[4][4];
-    s32 arg[4];
-    Buf_b041_01E00CF0 buf;
-    Uv_b041_01E00CF0 uv;
-    s32 sel;
-    s32 mode;
-    Pk_b041_01E00CF0 *p = &buf.pk;
-
-    sel = (flags >> 4) & 0xF;
-    p->flags = 0x24;
-    p->size = 9;
-    p->regs = ((u64)4 << 32) | 0x24242421;
-    p->pad4 = 0;
-    p->flags |= 0x800;
-    if (sel == 0) {
-        func_002086D0(p, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
-    }
-    func_00107740(&uv, &cam->at);
-    p->uv = uv;
-    func_01E00080_b631((Pk_b003_01E00080 *)p, (Rect_b003_01E00080 *)obj->f94, obj->fBE);
-    func_00208700(p, (void *)obj->f88, 1);
-    s.x = 0.1f;
-    a.x = c.x;
-    s.y = 0.1f;
-    a.y = c.y;
-    s.z = 0.1f;
-    a.z = c.z;
-    func_00108EF0(m, &s, &cam->pos, &a);
-    func_00108CE0(view, cam->w, cam->h);
-    arg[2] = cam->f5A;
-    dotr_rotate_rows(view, arg, 2, obj->fD8);
-    if (func_00205630(DOTR_EFFECT_PTR(view), (void *)SCRATCHPAD_ADDR, DOTR_EFFECT_PTR(m), DOTR_EFFECT_PTR(p), out) != 0) {
-        mode = flags & 0xF;
-        if (mode == 0) {
-            func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
-        } else if (mode == 1) {
-            p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
-            func_002075F0((void *)p, obj->f80, 0);
-        } else {
-            func_002075F0((void *)p, obj->f80, -1);
-        }
-    }
-#endif
 }
 
 /* shape b631:01E01470, 133 insns: the b631 module's event step: counts ticks; from 47 to 169 it moves its point to the tracked point and spawns three b631:01E01920; from 41 to 169 it snaps the point to each of the three tracked points, jitters x by -8..7 and spawns a b631:01E01690 */
@@ -602,7 +382,7 @@ typedef struct {
 static s32 func_01E01690_b631(void *owner, void *slot) {
     s32 arg0 = (s32)owner;
     Spark_b631_01E01690 *o = slot;
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->w = 50;
@@ -683,7 +463,7 @@ typedef struct {
 static s32 func_01E01920_b631(void *owner, void *slot) {
     Scn_b631_01E01920 *g = owner;
     Spark_b631_01E01920 *o = slot;
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->f8 = (func_0019A5C8() >> 4) % 16 + 8;
@@ -771,7 +551,7 @@ typedef struct {
 static s32 func_01E01D30_b631(void *owner, void *slot) {
     void *arg0 = owner;
     Obj_b631_01E01D30 *o = slot;
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->state == 1) {
         o->size = func_0019A5C8() % 15 + 5;
@@ -880,10 +660,10 @@ static s32 func_01E01EF0_b631(s32 arg0, s32 id) {
     extern u8 *func_00207500(void);
     extern s32 func_001F53A0(void);
     extern s32 func_001F5380(void);
-    DOTR_PS2_IMPORT(extern s16 func_001F5560(s32, s32, s32);)
+
     extern s32 func_001F6160(s32 id, void *out);
     extern s32 func_00202BF0(s32, s32);
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
+
     extern void func_01E01470_b631();
     Scene_b631_01E01EF0 *g = (Scene_b631_01E01EF0 *)arg0;
     s16 n;
@@ -895,10 +675,6 @@ static s32 func_01E01EF0_b631(s32 arg0, s32 id) {
     s16 k;
 
     n = 0;
-#ifndef DOTR_BATTLE_NATIVE_ORBIT
-    g->ot = (s32)func_00207500();
-    g->ot80 = (s32)func_00207500();
-#endif
     if (id >= 0) {
         func_00195108(g, 0xB630);
         DOTR_FILL_SINE_ARRAY(g->crd);
@@ -912,16 +688,7 @@ static s32 func_01E01EF0_b631(s32 arg0, s32 id) {
         g->jE = dotr_effect_ref16(func_001F53A0(), 0x2F, 0);
         g->jF = dotr_effect_ref16(func_001F53A0(), 0x2C, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
-#ifdef DOTR_BATTLE_NATIVE_ORBIT
         for (i = 0; i < 2; ++i) g->tex[i] = i;
-#else
-        for (i = 14; i < 16; i++) {
-            g->tex260[i] = func_00202BF0(4, i);
-        }
-        for (i = 0; i < 2; i++) {
-            g->tex[i] = func_00202BF0(5, i);
-        }
-#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;
@@ -950,10 +717,6 @@ static s32 func_01E01EF0_b631(s32 arg0, s32 id) {
             n++;
             if (g->fx[k].fn == (s32 (*)())func_01E01690_b631) {
                 g->tex88 = g->tex[0];
-#ifndef DOTR_BATTLE_NATIVE_ORBIT
-                dotr_rect2_extra_ptr(rm, 0x9B, g->fx[k].h56, NULL);
-                *(Vec4f *)g->u.rm = *(Vec4f *)rm;
-#endif
                 g->hBE = g->fx[k].h52;
                 if (g->fx[k].h56 < 2) {
                     g->u.uv[0] = g->fx[k].h56 << 6;
@@ -968,10 +731,6 @@ static s32 func_01E01EF0_b631(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01920_b631) {
                 g->tex88 = g->tex[1];
-#ifndef DOTR_BATTLE_NATIVE_ORBIT
-                dotr_rect2_extra_ptr(rm2, 0x9B, g->fx[k].h56, NULL);
-                *(Vec4f *)g->u.rm = *(Vec4f *)rm2;
-#endif
                 g->hBE = g->fx[k].h52;
                 g->u.uv[0] = g->fx[k].h56 << 5;
                 g->u.uv[1] = 0;
@@ -981,12 +740,7 @@ static s32 func_01E01EF0_b631(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E01D30_b631) {
                 g->tex88 = g->tex[1];
-#ifdef DOTR_BATTLE_NATIVE_ORBIT
                 dotr_orbit_cell(g->u.rm, g->fx[k].h56);
-#else
-                dotr_rect2_extra_ptr(rm3, 0x14, g->fx[k].h56, NULL);
-                *(Vec4f *)g->u.rm = *(Vec4f *)rm3;
-#endif
                 g->hBE = g->fx[k].h52;
                 g->hB8 = 8;
                 g->hBE = 0;
@@ -1051,7 +805,7 @@ static s32 func_01E02520_b631(void *owner, DotrSlotCallback callback, s32 arg2) 
     Obj_b236_01E02330 *obj = owner;
     s32 arg1 = (s32)callback;
     extern s32 func_001076F0(void *rgb, s8 r, s8 g, s8 b);
-    DOTR_PS2_IMPORT(extern void func_00106AB0(s16 *out, f32 *vec, s32 second);)
+
     extern void func_00195108(void *, s32);
     Slot_b236_01E02330 *s = NULL;
     s16 i;

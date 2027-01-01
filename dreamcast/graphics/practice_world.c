@@ -93,6 +93,12 @@ static int prepare(int mode) {
                 if(status < 0) return status;
             }
         }
+        /* If submit-ahead couldn't consume the previous picture, reserve
+         * its measured span bytes before optional meshes or motion clips.
+         * A pending motion retry keeps this same snapshot and its leases. */
+        dotr_trace_world_phase("board-replay", 0);
+        status = preserve_packets(owner);
+        if(status < 0) return status;
         /* New slots can become ready during service. Check their exact
          * animation masks before the first draw callback, even on retries. */
         dotr_trace_world_phase("actor-load", 0);
@@ -105,9 +111,6 @@ static int prepare(int mode) {
         dotr_trace_world_phase("actor-motion", 0);
         status = dotr_practice_actor_game_motion(owner->sources.medium, trails);
         if(status) return status;
-        dotr_trace_world_phase("board-replay", 0);
-        status = preserve_packets(owner);
-        if(status < 0) return status;
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
         if(arena.active) {
             if(!frame->battle) {
@@ -158,8 +161,6 @@ static int capture(int mode, const void **out) {
         unsigned count = dotr_duel_dealt_rows(rows);
         dotr_duel_hand_media_hint(owner->sources.cards, rows, count);
     }
-    if(!frame->battle)
-        dotr_practice_actor_warm();
     return 0;
 }
 

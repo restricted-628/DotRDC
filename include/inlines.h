@@ -1,7 +1,6 @@
 #ifndef INLINES_H
 #define INLINES_H
-#if !defined(__GNUC_MINOR__) || defined(DOTR_DREAMCAST_GAME) /* not EE GCC: the Sony library files never use these, and
-                          EE GCC 2.96's code changes when its headers grow */
+#ifdef DOTR_DREAMCAST_GAME
 
 /* Small functions the compiler wrote inline into many callers: one copy each, here. */
 

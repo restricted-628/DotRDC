@@ -1,7 +1,5 @@
 #include "common.h"
-#ifdef DOTR_C015_NATIVE
 #include "dreamcast/rain_draw.h"
-#endif
 
 /* shape c015:01E00080, 122 insns: the module's step: on its first tick picks the scene colour by kind (3/4 purple,
    1 green, 5 teal, 0 orange, else green; 0x44BC = 3, 1, 0 or 2), sizes 16/20, spawns c015:01E004B0 with
@@ -26,16 +24,14 @@ typedef struct {
 } Scene_c015_01E00080;
 
 static s32 func_01E00270_c015();
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E00620_c015();
 static void func_01E00840_c015();
-#endif
 static void func_01E004B0_c015();
 static void func_01E00560_c015();
 
 static void func_01E00080_c015(Scene_c015_01E00080 *s) {
     extern s32 func_00107180(s32 id, s32 arg1, s32 arg2, s32 on);
-    DOTR_PS2_IMPORT(extern void func_00107370(s32, s32, f32);)
+
     extern s32 func_001F5380(void);
 
     s->t++;
@@ -86,11 +82,7 @@ static void func_01E00080_c015(Scene_c015_01E00080 *s) {
         func_00107180(func_001F5380(), 0, 0, 1);
     }
     if (s->n4478 < 10) {
-#ifdef DOTR_DREAMCAST_MODULE
         MODEL_SCL_ON_1(func_001F5380(), 0.15f);
-#else
-        func_00107370(func_001F5380(), 0, 0.15f);
-#endif
     }
 }
 
@@ -159,9 +151,8 @@ typedef struct {
 } Ctx_c015_01E002E0;
 
 static s32 func_01E002E0_c015(s32 arg0, s32 code) {
-    DOTR_PS2_IMPORT(extern void c015_01E00080(Ctx_c015_01E002E0 *, s32);)
-    DOTR_PS2_IMPORT(extern void c015_01E00620(Ctx_c015_01E002E0 *, Slot_c015_01E002E0 *, void *, s32);)
-    DOTR_PS2_IMPORT(extern void c015_01E00840(Ctx_c015_01E002E0 *, Slot_c015_01E002E0 *, void *, s32);)
+
+
     Ctx_c015_01E002E0 *g = (Ctx_c015_01E002E0 *)arg0;
     extern u8 *func_00207500(void);
     extern void func_00195108(void *, s32);
@@ -179,23 +170,13 @@ static s32 func_01E002E0_c015(s32 arg0, s32 code) {
     s32 i;
 
     n = 0;
-#ifndef DOTR_C015_NATIVE
-    g->ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x4730);
-#ifndef DOTR_C015_NATIVE
-        g->tex = func_00202BF0(4, 6);
-#endif
         g->code = code;
         g->timer = 166;
         return 0;
     }
-#ifdef DOTR_DREAMCAST_MODULE
     func_01E00080_c015((void *)g);
-#else
-    c015_01E00080(g, 0);
-#endif
     for (i = 0; i < 70; i++) {
         if (g->slot[i].used != 0) {
             if (g->slot[i].fn != NULL) {
@@ -206,32 +187,12 @@ static s32 func_01E002E0_c015(s32 arg0, s32 code) {
     for (i = 0; i < 70; i++) {
         if (g->slot[i].used != 0) {
             n++;
-#ifndef DOTR_C015_NATIVE
-            func_001F5BD0(func_001F5380(), &a);
-            b.x = a.x;
-            b.y = a.y;
-            b.z = a.z;
-            func_00106B50(&b, g->slot[i].v60);
-            func_0020EB40(g->cam);
-            func_0020C940(g, NULL, g->slot[i].m50, &b);
-            func_0020BC00(g->cam, g);
-#endif
             if (g->slot[i].w98 == 0) {
-#ifdef DOTR_DREAMCAST_MODULE
                 func_01E00840_c015(g, &g->slot[i], pkt, 0);
                 func_01E00840_c015(g, &g->slot[i], pkt, 1);
-#else
-                c015_01E00840(g, &g->slot[i], pkt, 0);
-                c015_01E00840(g, &g->slot[i], pkt, 1);
-#endif
             } else {
-#ifdef DOTR_DREAMCAST_MODULE
                 func_01E00620_c015(g, &g->slot[i], pkt, 0);
                 func_01E00620_c015(g, &g->slot[i], pkt, 1);
-#else
-                c015_01E00620(g, &g->slot[i], pkt, 0);
-                c015_01E00620(g, &g->slot[i], pkt, 1);
-#endif
             }
         }
     }
@@ -317,7 +278,6 @@ typedef struct Ctx_c015_01E00560 {
     s16 f44BC;
 } Ctx_c015_01E00560;
 
-DOTR_PS2_IMPORT(extern void c015_01E00620(void);)
 
 static void func_01E00560_c015(Ctx_c015_01E00560 *ctx, s32 arg) {
     extern s32 func_001076F0(void *rgb, s8 r, s8 g, s8 b);
@@ -330,11 +290,7 @@ static void func_01E00560_c015(Ctx_c015_01E00560 *ctx, s32 arg) {
         e->col1.a = ctx->rgba[3];
         e->v60 = ctx->v80;
         e->fBC = ctx->f44BC;
-#ifdef DOTR_DREAMCAST_MODULE
         e->cb = (void (*)(void))func_01E00620_c015;
-#else
-        e->cb = c015_01E00620;
-#endif
         e->arg = arg;
     }
 }
@@ -384,10 +340,10 @@ typedef struct {
 
 static void func_01E00620_c015(Game_c015_01E00620 *g, Obj_c015_01E00620 *o, Pkt_c015_01E00620 *p, s32 mode) {
     extern u8 D_01E00A00_c015[4];
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
-    DOTR_PS2_IMPORT(extern Rgbaq_c015_01E00620 func_00107740(void *);)
+
+
     extern void func_00108500(void *, void *, s32);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
+
     extern void func_0020EB40(void *);
     extern void func_001F53B0(s32, void *);
     extern void func_0020C940(void *, void *, void *, void *);
@@ -404,30 +360,10 @@ static void func_01E00620_c015(Game_c015_01E00620 *g, Obj_c015_01E00620 *o, Pkt_
     u8 col[4];
     f32 w;
 
-#ifndef DOTR_C015_NATIVE
-    *(f32 *)(u32)&col = *(f32 *)(u32)&D_01E00A00_c015;
-#endif
     if (mode == 0) {
-#ifdef DOTR_C015_NATIVE
         /* Neutral modulation; the live slot supplies alpha. */
         dotr_rain_tint_t tint = {{128,128,128,o->alpha},{128,128,128,o->alpha}};
         __builtin_memcpy(p,&tint,sizeof tint);
-#else
-        dotr_rect2_extra_ptr(rm, 0x3D, o->frame, rm);
-        p->count = 0x34;
-        p->tag = 0xC;
-        p->regs = ((u64)0x4214 << 32) | 0x21421421;
-        p->pad = 0;
-        p->count |= 0x800;
-        func_002086D0(p, ((u64)0x80 << 32) | 0x44);
-        col[3] = o->alpha;
-        DOTR_WRITE_RGBAQ(p->v[0].c, col);
-        DOTR_WRITE_RGBAQ(p->v[1].c, col);
-        DOTR_WRITE_RGBAQ(p->v[2].c, col);
-        DOTR_WRITE_RGBAQ(p->v[3].c, col);
-        func_00108500(p, rm, 0);
-        func_00208700(p, (void *)(g->texture), 1);
-#endif
     } else {
         func_0020EB40(m);
         func_001F53B0(0, &pos);
@@ -437,14 +373,7 @@ static void func_01E00620_c015(Game_c015_01E00620 *g, Obj_c015_01E00620 *o, Pkt_
         func_0020BC00(m, m2);
         w = 10.0f;
         func_00108CE0(q, w, w);
-#ifdef DOTR_C015_NATIVE
         dotr_practice_c015_icon(q,m,(const void *)p,&g->depth,o->frame);
-#else
-        if (func_00205630(q, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
-            func_002075F0(p, g->target, (u32)g->depth);
-            func_002075F0(p, g->target, (u32)g->depth);
-        }
-#endif
     }
 }
 
@@ -477,7 +406,7 @@ static void func_01E00840_c015(Scene_c015_01E00840 *g, u8 *obj, Pkt_c015_01E0084
     extern s32 func_001094F0(void *box);
     extern void func_001F53B0(s32, void *);
     extern s32 func_00108D20(void *dst, f32 x, f32 z);
-    DOTR_PS2_IMPORT(extern void func_00106FA0(void *, void *, s32);)
+
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_001A23B0(f32);
@@ -489,42 +418,15 @@ static void func_01E00840_c015(Scene_c015_01E00840 *g, u8 *obj, Pkt_c015_01E0084
     Uv_c015_01E00840 uv3;
 
     if (pass == 0) {
-#ifdef DOTR_C015_NATIVE
         dotr_rain_tint(p,obj+0xAC,obj+0xAC);
-#else
-        p->count = 0x14;
-        p->tag = 8;
-        p->regs = 0x41414141;
-        p->pad = 0;
-        func_002086D0(p, ((u64)0x80 << 32) | 0x48);
-        func_00107740(&uv0, obj + 0xAC);
-        p->v[0].uv = uv0;
-        func_00107740(&uv1, obj + 0xAC);
-        p->v[1].uv = uv1;
-        func_00107740(&uv2, obj + 0xAC);
-        p->v[2].uv = uv2;
-        func_00107740(&uv3, obj + 0xAC);
-        p->v[3].uv = uv3;
-        func_001094F0(p);
-#endif
         return;
     }
     func_001F53B0(0, &cam);
     func_00108D20(quad, 20.0f, 20.0f);
-#ifdef DOTR_DREAMCAST_MODULE
     POS_POS_4((f32 *)quad, (f32 *)&cam);
-#else
-    func_00106FA0(quad, &cam, 0);
-#endif
     quad[0].y += 10.0f;
     quad[1].y += 10.0f;
     quad[2].y += 10.0f;
     quad[3].y += 10.0f;
-#ifdef DOTR_C015_NATIVE
     dotr_practice_c015_halo(quad,(const void *)p,&g->depth);
-#else
-    if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, 0, p, &g->depth) != 0) {
-        func_002075F0(p, g->ot, func_001A23B0(g->depth));
-    }
-#endif
 }

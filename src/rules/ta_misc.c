@@ -1,7 +1,6 @@
 /* Card rules: odds and ends (Ta_Eff_114, TaLib_*, Ta_Lk*). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/afterimage_draw.h"
 #include <errno.h>
@@ -22,7 +21,6 @@ int dotr_rule_cards_snapshot(dotr_duel_card_draw_t out[DOTR_RULE_CARD_COUNT]) {
         out[i] = rule_cards[i];
     return rule_count;
 }
-#endif
 
 typedef struct State_0027E840 {
     u16 value;
@@ -144,7 +142,7 @@ typedef struct Flags_0027EB00 {
 } Flags_0027EB00;
 
 typedef union Record_0027EB00 {
-    __int128 data[10];
+    dotr_quadword data[10];
     struct {
         Vec4_0027EB00 position;
         Scale_0027EB00 scale;
@@ -206,9 +204,6 @@ s32 TaLib_c615(void *pobj, void *eInfo, s32 nID) {
     Record_0027EB00 *second;
     s32 result;
 
-#ifndef DOTR_DREAMCAST
-    ExGetMyOT();
-#endif
     firstId = *(s32 *) ((u8 *) eInfo + 4);
     secondId = *(s32 *) ((u8 *) eInfo + 8);
     first = (Record_0027EB00 *) SzEffect_GetCardRequest2(firstId);
@@ -305,11 +300,7 @@ s32 TaLib_c615(void *pobj, void *eInfo, s32 nID) {
         }
         result = 0;
         Ta_LkSetCoordinate((u8 *) state);
-#ifdef DOTR_DREAMCAST
         dotr_duel_effect_card_session();
-#else
-        SzDuel_StartCardSession();
-#endif
         if (state->mode == 0 && first != 0) {
             Ta_LkPrim_DrawCard(&state->first, state->firstAlpha, 0);
         }
@@ -330,9 +321,6 @@ s32 TaLib_c615(void *pobj, void *eInfo, s32 nID) {
                 state->timer = 27;
             }
         }
-#ifndef DOTR_DREAMCAST
-        SzDuel_FinishCardSession();
-#endif
         {
             History_0027EB00 *history;
             s32 i;
@@ -421,21 +409,9 @@ typedef struct Object_0027F180 {
 s32 Ta_LkPrim_DrawCard(void *pCardReq, s32 fade, f32 *scrpnt) {
     Object_0027F180 *object = pCardReq;
     s32 result;
-#ifndef DOTR_DREAMCAST
-    s32 i;
-#endif
 
-#ifdef DOTR_DREAMCAST
     result = scrpnt ? dotr_duel_card_screen(object, 0, scrpnt[0], scrpnt[1])
                     : dotr_duel_card_world(object, 1);
-#else
-    if (scrpnt != NULL) {
-        result = SzDuel_GetCardNodeOnScreen(object, 0, scrpnt[0], scrpnt[1]);
-    } else {
-        result = SzDuel_GetCardNode(object, 1);
-    }
-#endif
-#ifdef DOTR_DREAMCAST
     if (rule_count < 0)
         return rule_count;
     if (rule_count == DOTR_RULE_CARD_COUNT)
@@ -456,18 +432,6 @@ s32 Ta_LkPrim_DrawCard(void *pCardReq, s32 fade, f32 *scrpnt) {
         }
         ++rule_count;
     }
-#else
-    for (i = 0; i < object->field82.count; i++) {
-        object->vertices[i].color = 0xFFFFFF;
-        object->vertices[i].alpha = fade;
-    }
-    if (result != 0) {
-        SzDuel_SetupCard(object->field90, (s32) object);
-    } else {
-        SzDuel_SetupCard(0, (s32) object);
-    }
-    SzDuel_DrawCard((s32) object);
-#endif
     return 0;
 }
 

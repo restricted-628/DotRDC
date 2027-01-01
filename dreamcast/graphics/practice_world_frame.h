@@ -54,7 +54,6 @@ typedef struct {
     void *effect_context;
     uint32_t medium, back_generation;
     dotr_practice_frame_after_t after;
-    const uint32_t *picture_crc;
 } dotr_practice_frame_sources_t;
 
 /* A body can take an ordinary shot and a post-processed shot of the
@@ -77,7 +76,6 @@ typedef struct {
     dotr_world_span_t spans[DOTR_WORLD_LIST_COUNT];
     dotr_field_packet_buffer_t ui, join;
     dotr_practice_dialog_bank_t dialog;
-    const uint32_t *picture_crc;
     dotr_practice_frame_after_t after;
     dotr_practice_scene_owner_t *scene;
     dotr_practice_card_frame_t *pending_cards;

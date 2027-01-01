@@ -8,7 +8,7 @@ f32 func_001A5700(f32 x) {
     hx = ix & 0x7fffffff;
     if (hx < 0x00800000L) return x;
     if (ix < 0) return (x - x) / (x - x);
-#if defined(DOTR_DREAMCAST) && defined(__sh__)
+#ifdef __sh__
     /* The original routine returns subnormals unchanged, and treats
      * exponent 255 as a finite exponent. Only replace positive normals. */
     if (hx < 0x7f800000u) {

@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize ("Os", "fp-contract=off")
 #endif
@@ -64,4 +63,3 @@ dotr_model_route_t dotr_model_volume_route(int volume_flags, int has_alpha, int 
         return DOTR_MODEL_NORMAL;
     return DOTR_MODEL_FAST;
 }
-#endif

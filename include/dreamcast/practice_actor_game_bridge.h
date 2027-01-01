@@ -13,8 +13,14 @@ const void *dotr_practice_summon_camera(void);
  * unclaimed request returns -ENOENT. Pending or failed claims remain
  * exclusive until their native owner has retired. */
 int dotr_practice_actor_game_claim(int slot, int kind, int xax, int physical);
-/* Non-publishing hint for the scripted first ordinary unit on each side. */
-void dotr_practice_actor_hint(unsigned side, int xax, int physical);
+/* Omission belongs to one booking, never to the next occupant of a slot. */
+bool dotr_practice_actor_omitted(int slot);
+int dotr_practice_actor_omit(int slot, int physical, int error);
+void dotr_practice_actor_report(void);
+void dotr_practice_actor_draw_error(unsigned slot, int error);
+void dotr_practice_actor_effect_missing(int slot, int card);
+int dotr_szmodel_actor_priority(int slot);
+unsigned dotr_szmodel_reveal_mode(int slot);
 bool dotr_campaign_leader_active(void);
 bool dotr_practice_actor_game_owns(int slot);
 bool dotr_practice_actor_game_loading(int slot);

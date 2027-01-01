@@ -113,9 +113,6 @@ typedef struct Vec_00241840 {
 
 /* Turns an RGB colour into a sepia tone of the same lightness. */
 void SzColor_RGB2SEP(u8 *color, s32 r, s32 g, s32 b, s32 unused, u8 max, f32 scale) {
-#ifndef DOTR_DREAMCAST
-    extern void SzColor_RGB2HLS(void *, s32, s32, s32, u8);
-#endif
     Vec_00241840 vec;
     s32 flip;
     s32 isSix;
@@ -134,15 +131,11 @@ void SzColor_RGB2SEP(u8 *color, s32 r, s32 g, s32 b, s32 unused, u8 max, f32 sca
     } else {
         isSix = 0;
     }
-#ifdef DOTR_DREAMCAST
     f32 hls[3];
     SzColor_RGB2HLS(hls, r, g, b, max);
     vec.x = hls[0];
     vec.y = hls[1];
     vec.z = hls[2];
-#else
-    SzColor_RGB2HLS(&vec, r, g, b, max);
-#endif
     if (mode < 7) {
         unused &= 7;
         if (flip) {

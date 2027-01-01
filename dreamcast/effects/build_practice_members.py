@@ -1,6 +1,7 @@
 """Root the selected Practice and opening bodies against an audited catalogue."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
@@ -63,10 +64,22 @@ def build(args):
     if subprocess.check_output([cc, "--version"], text=True).splitlines()[0] != report["compiler"]:
         raise ValueError("member compiler differs from resident compiler")
     prefix = cc.removesuffix("gcc")
-    audit = args.audit.resolve(strict=True)
-    if profile.digest(audit) != args.audit_sha256:
-        raise ValueError("baseline overlay audit changed")
-    rows = json.loads(audit.read_bytes())
+    selected_flags = selected_member_flags(report["native_scene"].get("campaign_map_models"),
+                                           args.compare_c400_direct_xy)
+    if args.from_source:
+        if args.audit or args.objects or args.audit_sha256:
+            raise ValueError("a fresh build cannot reuse an archived overlay audit or objects")
+        inventory = json.loads((build_dir / "entries/inventory.json").read_bytes())
+        if inventory["pending"] or set(inventory["generated"]) != set(selected_flags):
+            raise ValueError("a fresh build requires all native member profiles and generated entries")
+        rows = [dict(member=m, entry="dotr_play_" + m) for m in inventory["generated"]]
+    else:
+        if not (args.audit and args.objects and args.audit_sha256):
+            raise ValueError("provide a pinned baseline or request --from-source")
+        audit = args.audit.resolve(strict=True)
+        if profile.digest(audit) != args.audit_sha256:
+            raise ValueError("baseline overlay audit changed")
+        rows = json.loads(audit.read_bytes())
     expected = {row["member"]: row["entry"] for row in rows}
     if (len(rows) != 762 or len(expected) != len(rows) or
             not all(re.fullmatch(r"[bcm][0-9]{3}", card) and entry == "dotr_play_" + card
@@ -76,20 +89,17 @@ def build(args):
     out = args.output.resolve()
     objects = out / "audited"
     objects.mkdir(parents=True)
-    selected_flags = selected_member_flags(report["native_scene"].get("campaign_map_models"),
-                                           args.compare_c400_direct_xy)
-    results = []
-    for row in rows:
+    def compile_member(row):
         card, entry = row["member"], row["entry"]
         source = ROOT / "src/mod" / f"{card}.c"
         profile.validate_projection_workspace(card, source.read_text())
         source_sha256 = profile.digest(source)
-        if source_sha256 != row["source_sha256"]:
+        if not args.from_source and source_sha256 != row["source_sha256"]:
             raise ValueError(f"member source changed since the baseline audit: {card}")
         target = objects / f"{card}.o"
         # A source hash alone does not capture the module header that used
         # to bind the two projectors to the resident's EE model arena.
-        refresh_work = "_dotr_effect_scratchpad" in row["imports"]
+        refresh_work = not args.from_source and "_dotr_effect_scratchpad" in row["imports"]
         if refresh_work:
             prior = (args.objects / target.name).resolve(strict=True)
             if profile.digest(prior) != row["rooted_sha256"] or imports(prefix + "nm", prior) != sorted(row["imports"]):
@@ -122,10 +132,13 @@ def build(args):
             target.symlink_to(baseline)
             names = row["imports"]
             markers = row["pending_code"]
-        results.append(dict(member=card, entry=entry, source_sha256=source_sha256,
+        return dict(member=card, entry=entry, source_sha256=source_sha256,
                             object_sha256=profile.digest(target),
                             unreviewed_metadata=markers,
-                            imports=[dict(name=symbol) for symbol in names]))
+                            imports=[dict(name=symbol) for symbol in names])
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(compile_member, rows))
     profile.validate_imports(results)
     if report["native_scene"].get("campaign_map_models"):
         profile.validate_map_imports(results)
@@ -136,10 +149,12 @@ def build(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
-    parser.add_argument("audit", type=Path, help="current source and rooted-object audit")
-    parser.add_argument("objects", type=Path, help="baseline rooted object directory")
+    parser.add_argument("audit", type=Path, nargs="?", help="current source and rooted-object audit")
+    parser.add_argument("objects", type=Path, nargs="?", help="baseline rooted object directory")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--audit-sha256", required=True)
+    parser.add_argument("--audit-sha256")
+    parser.add_argument("--from-source", action="store_true",
+                        help="rebuild every native member using this build's generated entries")
     parser.add_argument("--cc", default="sh-elf-gcc")
     parser.add_argument("--compare-c400-direct-xy", action="store_true",
                         help="root the opening C400 direct-XY comparison member")

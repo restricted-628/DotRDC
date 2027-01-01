@@ -6,16 +6,10 @@ typedef struct Vec4_00205E70 {
     f32 x, y, z, w;
 } Vec4_00205E70;
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/matrix_math.h"
 #include "dreamcast/duel_card_draw.h"
-#else
-extern Vec4_00205E70 D_00293D60;
-extern Vec4_00205E70 D_00293D70;
-#endif
 
 /* The normal of the surface through `count` points into `normal`. */
-#ifdef DOTR_DREAMCAST
 #if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("Os", "fp-contract=off")))
 #endif
@@ -51,49 +45,6 @@ s32 Ex3d_GetSurfaceNormal(s32 count, void *arg1, f32 *normal) {
     RhGeom_NormalizeVector(normal);
     return 1;
 }
-#else
-s32 Ex3d_GetSurfaceNormal(s32 count, void *arg1, f32 *normal) {
-    Vec4_00205E70 *points = arg1;
-    s32 i;
-    Vec4_00205E70 *p0;
-    Vec4_00205E70 *p1;
-    Vec4_00205E70 *p2;
-    Vec4_00205E70 a;
-    Vec4_00205E70 b;
-    Vec4_00205E70 c;
-
-    normal[0] = 0.0f;
-    normal[1] = 0.0f;
-    normal[2] = 0.0f;
-    normal[3] = 0.0f;
-    if (count < 3) {
-        return 0;
-    }
-    for (i = 0; i < count; i++) {
-        p0 = &points[i % count];
-        p1 = &points[(i + 1) % count];
-        p2 = &points[(i + 2) % count];
-        a = D_00293D60;
-        a.x = p1->x - p0->x;
-        a.y = p1->y - p0->y;
-        a.z = p1->z - p0->z;
-        b = D_00293D70;
-        b.x = p2->x - p1->x;
-        b.y = p2->y - p1->y;
-        b.z = p2->z - p1->z;
-        RhGeom_OuterProduct(&c.x, &a.x, &b.x);
-        normal[0] += c.x;
-        normal[1] += c.y;
-        normal[2] += c.z;
-    }
-    normal[0] /= (f32)count;
-    normal[1] /= (f32)count;
-    normal[2] /= (f32)count;
-    RhGeom_NormalizeVector(normal);
-    return 1;
-}
-
-#endif
 
 typedef struct Vec4_00206030 {
     f32 x, y, z, w;
@@ -360,18 +311,13 @@ void Ex3d_InitClipPlane(void)
 }
 
 /* Clips a polygon against the six view planes. */
-#ifdef DOTR_DREAMCAST
 s32 Ex3d_ViewClip(s32 count, void *vertices, s32 unused, s32 output, s32 flags) {
     return Ex3d_Clipping(6, viewClipPlanes, count, (s32)vertices, unused, output, flags);
-#else
-void Ex3d_ViewClip(s32 count, s32 vertices, s32 unused, s32 output, s32 flags) {
-    Ex3d_Clipping(6, viewClipPlanes, count, vertices, unused, output, flags);
-#endif
 }
 
 typedef union {
     f32 f[12];
-    __int128 q[3];
+    dotr_quadword q[3];
 } Vertex_00206D30;
 
 typedef struct {
@@ -380,13 +326,8 @@ typedef struct {
 } UV_00206D30;
 
 /* Clips a polygon of `count` vertices against `planeCount` planes into `outputArg`; returns the new count. */
-#ifdef DOTR_DREAMCAST
 static s32 clip_nodes(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
                       s32 outputArg, s32 flags, u32 capacity) {
-#else
-s32 Ex3d_Clipping(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
-                  s32 unused, s32 outputArg, s32 flags) {
-#endif
     f32 *plane = planeArg;
     Vertex_00206D30 intersection;
     UV_00206D30 saved;
@@ -419,12 +360,10 @@ s32 Ex3d_Clipping(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
             if (distance < 0.0f && nextDistance < 0.0f) {
                 continue;
             }
-#ifdef DOTR_DREAMCAST
             /* An exiting edge emits its start AND the intersection.
              * Refuse a malformed ring before touching either buffer. */
             if (capacity && outputCount + 1u + (!(distance < 0) && nextDistance < 0) > capacity)
                 return -1;
-#endif
             if (!(distance < 0.0f) && !(nextDistance < 0.0f)) {
                 ((Vertex_00206D30 *)outputArg)[outputCount++] = *current;
             } else {
@@ -456,7 +395,6 @@ s32 Ex3d_Clipping(s32 planeCount, void *planeArg, s32 count, s32 verticesArg,
     return count;
 }
 
-#ifdef DOTR_DREAMCAST
 s32 Ex3d_Clipping(s32 planes, void *data, s32 n, s32 vertices, s32 unused, s32 scratch, s32 flags) {
     return clip_nodes(planes, data, n, vertices, scratch, flags, 0);
 }
@@ -466,7 +404,6 @@ int dotr_card_clip(int count, void *vertices, void *scratch) {
         return -1;
     return clip_nodes(6, viewClipPlanes, count, (s32)vertices, (s32)scratch, 15, DOTR_CARD_CORNERS);
 }
-#endif
 
 typedef struct Vertex_002070F0 {
     f32 position[4];
@@ -476,11 +413,7 @@ typedef struct Vertex_002070F0 {
 /* Transforms a node's `count` vertices by `matrix` (local to view); its average depth through `depth`. */
 s32 Ex3d_NodeL2V(void *matrix, s32 count, void *vertices, s32 normals, void *out, s32 flags, f32 *depth) {
     f32 identity[16];
-#ifdef DOTR_DREAMCAST
     s32 result = count;
-#else
-    s32 result;
-#endif
     s32 i;
     Vertex_002070F0 *vertex;
     f32 sum;
@@ -490,28 +423,16 @@ s32 Ex3d_NodeL2V(void *matrix, s32 count, void *vertices, s32 normals, void *out
         RhView_GetWorldViewMatrix(identity);
         matrix = identity;
     }
-#ifdef DOTR_DREAMCAST
     else {
         __builtin_memcpy(identity, matrix, sizeof(identity));
     }
-#else
-    RhGeom_PushMatrix((s32)matrix);
-#endif
     vertex = vertices;
     for (i = 0; i < count; i++) {
-#ifdef DOTR_DREAMCAST
         const f32 point[4] = {vertex[i].position[0], vertex[i].position[1],
                               vertex[i].position[2], 1.0f};
         dotr_transform(identity, point, vertex[i].position);
-#else
-        vertex[i].position[3] = 1.0f;
-        RhGeom_MulMatrixVector(&vertex[i], NULL, &vertex[i]);
-#endif
         sum += vertex[i].position[2];
     }
-#ifndef DOTR_DREAMCAST
-    RhGeom_PopMatrix();
-#endif
     if (flags >= 0) {
         result = Ex3d_Clipping(6, viewClipPlanes, count, (s32)vertices, normals, (s32)out, flags);
     }
@@ -554,29 +475,17 @@ void Ex3d_NodeV2S(void *matrix, s32 count, void *vertices) {
         RhView_GetViewScreenMatrix(identity);
         matrix = identity;
     }
-#ifdef DOTR_DREAMCAST
     else {
         __builtin_memcpy(identity, matrix, sizeof(identity));
     }
-#else
-    RhGeom_PushMatrix((s32)matrix);
-#endif
     for (i = 0; i < count; i++, vertex++) {
         xyz = &vertex->xyz;
-#ifdef DOTR_DREAMCAST
         const f32 point[4] = {vertex->position[0], vertex->position[1], vertex->position[2], 1.0f};
         dotr_transform(identity, point, vertex->position);
-#else
-        vertex->position[3] = 1.0f;
-        RhGeom_MulMatrixVector(vertex, NULL, vertex);
-#endif
         reciprocal = 1.0f / vertex->position[3];
         xyz->components.x = func_001A23B0(16.0f * (vertex->position[0] * reciprocal));
         xyz->components.y = func_001A23B0(16.0f * (vertex->position[1] * reciprocal));
         xyz->bits.z = (u32)func_001A23B0(vertex->position[2] * reciprocal);
         xyz->components.flags = 0;
     }
-#ifndef DOTR_DREAMCAST
-    RhGeom_PopMatrix();
-#endif
 }

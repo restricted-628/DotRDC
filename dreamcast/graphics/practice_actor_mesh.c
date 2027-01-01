@@ -1,6 +1,7 @@
 #include "practice_actor_mesh.h"
 #include "actor_geometry.h"
 #include "board_lod.h"
+#include "retained_skin.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -33,7 +34,8 @@ struct dotr_practice_actor_mesh {
     const pvr_poly_hdr_t **strip_headers;
     dotr_practice_model_asset_t asset;
     dotr_practice_actor_binding_t packed;
-    retained_skin_run_t *skin_runs;
+    retained_skin_run_t *skin_runs, *board_runs;
+    dotr_practice_actor_binding_t board_binding;
     dotr_practice_model_draw_t draw;
     dotr_model_material_t materials[10];
     float pivot[3];
@@ -251,6 +253,61 @@ static int pack_board(dotr_practice_actor_mesh_t *mesh, const dotr_practice_acto
     return 0;
 }
 
+/* Reduced strips still use the original projected vertex indices. Build
+ * a sparse list once, so distant draws only skin referenced rows. Keep
+ * weighted rows intact and never merge different rigid joints or gaps. */
+static size_t board_spans(const retained_packed_model_t *source, const uint8_t *used,
+                          retained_skin_run_t *runs) {
+    const uint8_t *base = source->skin, *cursor = base;
+    size_t count = 0, previous = SIZE_MAX;
+    for(size_t i = 0; i < source->model.sample_count; ++i) {
+        const dotr_packed_skin_row_t *row = (const void *)cursor;
+        if(used[i]) {
+            const size_t key = dotr_packed_skin_uses_weights(row) ?
+                source->model.joint_count : row->influences[0].joint;
+            if(key != previous) {
+                if(runs) runs[count] = (retained_skin_run_t){(uint32_t)(cursor - base), (uint16_t)i, 1};
+                ++count;
+            } else if(runs) {
+                ++runs[count - 1].count;
+            }
+            previous = key;
+        } else {
+            previous = SIZE_MAX;
+        }
+        cursor += dotr_packed_skin_row_bytes(row);
+    }
+    return count;
+}
+
+static void prepare_board_skin(dotr_practice_actor_mesh_t *mesh) {
+    const dotr_actor_geometry_t *lod = mesh->board_lod;
+    if(!lod) return;
+    mesh->board_binding = mesh->packed;
+    retained_packed_model_t *board = &mesh->board_binding.topology;
+    const size_t n = board->model.sample_count;
+    if(!n || n > UINT16_MAX) return;
+    uint8_t *used = calloc(n, 1);
+    if(!used) return;
+    for(size_t i = 0; i < lod->vertex_count; ++i)
+        used[lod->indices[i]] = 1; /* admitted indices from the full mesh */
+    const size_t count = board_spans(board, used, NULL);
+    /* At most 8 KiB per resident actor. Allocation pressure simply
+     * leaves the full schedule paired with the same reduced geometry. */
+    if(count && count <= 8192 / sizeof(*mesh->board_runs)) {
+        mesh->board_runs = malloc(count * sizeof(*mesh->board_runs));
+        if(mesh->board_runs) {
+            board->run_count = board_spans(board, used, mesh->board_runs);
+            board->runs = mesh->board_runs;
+        }
+    }
+    free(used);
+}
+
+const dotr_practice_actor_binding_t *dotr_practice_actor_board_skin(const dotr_practice_actor_mesh_t *mesh) {
+    return &mesh->board_binding;
+}
+
 int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
                                   const dotr_practice_actor_view_t *view,
                                   const pvr_poly_cxt_t *base) {
@@ -271,6 +328,7 @@ int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
         return result;
     }
     mesh->skin_runs = dotr_practice_actor_schedule(&mesh->packed.topology);
+    prepare_board_skin(mesh);
     *out = mesh;
     return 0;
 }
@@ -298,6 +356,7 @@ void dotr_practice_actor_mesh_close(dotr_practice_actor_mesh_t *mesh) {
             free(mesh->alternate);
         }
         free(mesh->strip_headers);
+        free(mesh->board_runs);
         free(mesh->skin_runs);
         free(mesh->board_lod);
         free(mesh->geometry_storage);

@@ -2,7 +2,6 @@
 
 #include "common.h"
 
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/file_disc.h"
 #ifdef DOTR_DATA_AFS
 #include "dreamcast/data_afs.h"
@@ -25,13 +24,6 @@ static _Alignas(32) u8 file_state[0x66a0];
 #define FILE_ARRAY(type, name, offset) FILE_VIEW(type, name, offset)
 #define FILE_AT(name) (*view_##name)
 #define FILE_BASE(name) (view_##name)
-#else
-#define FILE_ENV(key) getenv((s32)(key))
-#define FILE_VIEW(type, name, offset) extern type name
-#define FILE_ARRAY(type, name, offset) extern type name[]
-#define FILE_AT(name) name
-#define FILE_BASE(name) name
-#endif
 
 typedef struct Flags_001FEB80 {
     s8 bit0 : 1;
@@ -68,12 +60,10 @@ void SzFile_Init(void) {
     Entry36_001FEB80 *large;
     s32 count;
 
-#ifdef DOTR_DREAMCAST
     if (file_initialized && (dotr_file_servicing || SzFile_InqRequest(-1))) return;
     file_initialized = 1;
 #ifdef DOTR_CHECKED_NAME
     __builtin_memset(checked_name_size, 0, sizeof(checked_name_size));
-#endif
 #endif
     state = &FILE_AT(fileQueue);
     large = FILE_BASE(ReadRequestQueueArray);
@@ -136,11 +126,9 @@ s32 SzFile_ReadRequestParam(s32 owner, s32 type, s32 path, s32 address, s32 size
     return (s32)request;
 }
 
-#ifdef DOTR_DREAMCAST
 static Request_001FECB0 *queue_named_read(const char *path, int owner, int priority,
     s32 destination, unsigned offset, unsigned bytes,
     dotr_file_owned_complete_t complete, int argument);
-#endif
 
 #ifdef DOTR_CHECKED_NAME
 static void *queue_checked_range(const char *path, unsigned file_bytes,
@@ -167,13 +155,6 @@ void *dotr_file_queue_named_range(const char *path, unsigned file_bytes,
 #endif
 #endif
 
-#ifndef DOTR_DREAMCAST
-extern char *discFileMap[]; /* original: mapFile */
-extern s64 D_00293098[];
-extern s32 D_002930A8[];
-extern char D_002D0638[];
-extern char D_002D063D[];
-#endif
 
 typedef struct Record_001FEDA0 {
     s32 id;
@@ -194,14 +175,10 @@ typedef struct Record_001FEDA0 {
 #ifndef DOTR_NATIVE_PATHS
 /* A retail sector selector sets bit 31. The SH-4 cached and uncached
  * main-RAM aliases also set that bit: a filename there is still a pointer. */
-#ifdef DOTR_DREAMCAST
 static inline int is_sector_001FEDA0(const void *p) {
     u32 a=(u32)p, bank=a & 0xfe000000u;
     return (a & 0x80000000u) && bank!=0x8c000000u && bank!=0xac000000u;
 }
-#else
-#define is_sector_001FEDA0(p) ((u32)(p) & 0x80000000)
-#endif
 #endif
 
 /* Fills a read request record. */
@@ -221,7 +198,6 @@ static inline void initialize_001FEDA0(Record_001FEDA0 *record,
     record->arg9 = arg9;
 }
 
-#ifdef DOTR_DREAMCAST
 /* Native callers have a filename, never a tagged retail sector number.
  * Keep the ordinary queue slot, priority, completion, and cancellation. */
 static Request_001FECB0 *queue_named_read(const char *path, int owner, int priority,
@@ -247,9 +223,7 @@ static Request_001FECB0 *queue_named_read(const char *path, int owner, int prior
     queue->count++;
     return request;
 }
-#endif
 
-#ifdef DOTR_DREAMCAST
 enum { EXACT_DATA_BYTES = 256, DMA_ALIGNED_READ = 512 };
 enum name_lookup { EXACT_NAME, ARCHIVE_ALIAS, FULL_MAP_PATH };
 #ifndef DOTR_NATIVE_PATHS
@@ -403,14 +377,12 @@ void *dotr_file_queue_sound(const char *path,void *dst,int offset,int bytes,
         (uintptr_t)dst>UINTPTR_MAX-(unsigned)bytes) return NULL;
     return queue_asset(path,0x1400,2,dst,bytes,offset,bytes,cb,0,EXACT_DATA_BYTES,ARCHIVE_ALIAS);
 }
-#endif
 
 /* Fills a read request: finds the file (a card picture by number, a disc file, or a name), checks the sector
    alignment. */
 s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileName,
                  s32 address, s32 size, s32 offset, s32 readLength,
                  s32 callback, s32 callbackArg) {
-#ifdef DOTR_DREAMCAST
     if (!request || !fileName) return 0;
     Record_001FEDA0 *record = request;
 #ifdef DOTR_NATIVE_PATHS
@@ -426,91 +398,6 @@ s32 lSzFile_SetReadRequestParam(void *request, s32 owner, s32 type, void *fileNa
     record->file = NULL;
     record->discFlag = 1;
     record->id = (u32)fileName & 0x7fffffffu;
-    initialize_001FEDA0(record, owner, type, address, size, offset, readLength, callback, callbackArg);
-    return 1;
-#endif
-#else
-    char buffer[128];
-    Record_001FEDA0 *record = request;
-
-    if (record == NULL) {
-        return 0;
-    }
-    if (fileName == 0) {
-        return 0;
-    }
-    if (FILE_ENV(D_002D0638) != NULL) {
-        if (!is_sector_001FEDA0(fileName)) {
-            s32 name;
-            u32 i;
-            s32 length;
-            char **entry;
-            s32 digit1;
-            s32 digit2;
-            s32 digit3;
-
-            func_0019BDD8(buffer, (char *)fileName);
-            if ((name = (s32)func_0019C478(buffer, '/')) != NULL ||
-                (name = (s32)func_0019C478(buffer, '\\')) != NULL) {
-                length = func_0019BEF0((char *)(name + 1));
-                if (length >= 8 && owner == 0x1400 &&
-                    (((char *)name)[1] == 'M' || ((char *)name)[1] == 'm') &&
-                    (digit1 = ((char *)name)[2]) >= '0' && digit1 <= '9' &&
-                    (digit2 = ((char *)name)[3]) >= '0' && digit2 <= '9' &&
-                    (digit3 = ((char *)name)[4]) >= '0' && digit3 <= '9' &&
-                    ((char *)name)[5] == '.' &&
-                    (((char *)name)[6] == 'G' || ((char *)name)[6] == 'g') &&
-                    (((char *)name)[7] == 'R' || ((char *)name)[7] == 'r') &&
-                    (((char *)name)[8] == 'P' || ((char *)name)[8] == 'p')) {
-                    offset += SzDuel_Xax2New(digit3 - '0' +
-                                         ((digit1 - '0') * 100 +
-                                          (digit2 - '0') * 10)) * 0x80800;
-                    name = (s32)D_002D063D;
-                    length = func_0019BEF0((char *)(name + 1));
-                }
-                entry = discFileMap;
-                i = 0;
-                do {
-                    char *path = func_0019C478(*entry, '\\');
-                    if (path != NULL && strncasecmp((char *)(name + 1), path + 1, length) == 0) {
-                        fileName = (void *)((u32)D_00293098[i * 4] | 0x80000000u);
-                        if (size < 0) {
-                            size = D_002930A8[i * 8] << 11;
-                        }
-                        break;
-                    }
-                    i++;
-                    entry += 8;
-                } while (i < 97U);
-            }
-        }
-    }
-    if (is_sector_001FEDA0(fileName)) {
-        if (size < 0) {
-            return 0;
-        }
-        if (size > 0 && size % 2048 != 0) {
-            return 0;
-        }
-        if (offset % 2048 != 0) {
-            return 0;
-        }
-        if (readLength > 0 && readLength % 2048 != 0) {
-            return 0;
-        }
-        record->file = NULL;
-        record->discFlag = 1;
-        record->id = (u32)fileName & 0x7FFFFFFF;
-    } else {
-        char *file = SzMem_StrDup((char *)fileName);
-        record->file = file;
-        if (file == NULL) {
-            return 0;
-        }
-        lSzFile_StrNormalize((s8 *)record->file);
-        record->discFlag = 0;
-        record->id = 0;
-    }
     initialize_001FEDA0(record, owner, type, address, size, offset, readLength, callback, callbackArg);
     return 1;
 #endif
@@ -553,7 +440,6 @@ FILE_ARRAY(Record_001FF360, D_00320370_2, 0x4080);
 
 /* Whether any file read is still queued or running. */
 s32 SzFile_InqRequestEx(void) {
-#ifdef DOTR_DREAMCAST
     /* All admissions append to this ring. Priority completion can leave
      * holes, but no live request outside it. Don't walk 9 KiB of idle
      * slots on every loading poll. Groups above four don't hold ModeAct. */
@@ -565,20 +451,6 @@ s32 SzFile_InqRequestEx(void) {
             return 1;
     }
     return 0;
-#else
-    s32 var_s0;
-
-    var_s0 = 0;
-loop_1:
-    if (SzFile_InqRequestX(var_s0, 1) != 0) {
-        return 1;
-    }
-    var_s0 += 1;
-    if (var_s0 >= 5) {
-        return 0;
-    }
-    goto loop_1;
-#endif
 }
 
 /* The first queued read of owner `owner` (-1 for any), or 0. */
@@ -588,7 +460,6 @@ s32 SzFile_InqRequest(s32 owner) {
 
 /* The first queued read of owner `owner` (-1 for any; `byGroup` compares owner >> 10), or 0. */
 s32 SzFile_InqRequestX(s32 owner, s32 byGroup) {
-#ifdef DOTR_DREAMCAST
     /* Unlike the boolean barrier, this exposes the first physical slot.
      * Search the wrapped low portion before the high portion. */
     const Queue_001FECB0 *queue = (const void *)file_state;
@@ -608,41 +479,16 @@ s32 SzFile_InqRequestX(s32 owner, s32 byGroup) {
         first = queue->head;
         limit = 256;
     }
-#else
-    Record_001FF360 *record;
-    s32 remaining;
-    s32 shift;
-
-    shift = byGroup ? 10 : 0;
-    record = FILE_BASE(D_00320370_2);
-    for (remaining = 0x100; remaining--; record++) {
-        if (record->status >= 0 &&
-            (owner < 0 || owner == (record->id >> shift))) {
-            return (s32) record;
-        }
-    }
-    record = NULL;
-    return (s32) record;
-#endif
 }
 
 /* Runs the file read queue for this frame. */
 void SzFile_DoRequest(void) {
     s32 start;
 
-#ifdef DOTR_DREAMCAST
     u32 begin = dotr_disc_time_us();
     do {
         if (!SzFile_DoRequestS()) break;
     } while ((u32)(dotr_disc_time_us() - begin) <= 4068u);
-#else
-    start = *(s32 *)T1_COUNT_ADDR;
-    do {
-        if (SzFile_DoRequestS() == 0) {
-            break;
-        }
-    } while (*(s32 *)T1_COUNT_ADDR - start <= 0x40);
-#endif
 }
 
 typedef struct State_001FF420 {
@@ -663,9 +509,7 @@ s32 SzFile_DoRequestS(void) {
     State_001FF420 *state = &FILE_AT(fileQueue_2);
     s32 nextRequest;
 
-#ifdef DOTR_DREAMCAST
     if (movie_owns_disc) return 0;
-#endif
     if (FILE_AT(D_00322980).active == 0) {
         nextRequest = lSzFile_NextRequest();
         state->current = nextRequest;
@@ -716,120 +560,7 @@ extern char D_002D064D[];
 
 /* Runs read request `index`: opens the file (by name, or by disc sector), allocates its buffer, reads it; 1 when
    it finished. */
-#ifdef DOTR_DREAMCAST
 #include "szfile_read_dc.inc"
-#else
-s32 lSzFile_DoRequestMain(s32 index) {
-    FILE_VIEW(State_001FF480, fileQueue_2, 0x0);
-    extern s32 func_0019B648();
-    char path[0x88];
-    s32 status;
-    Progress_001FF480 progress;
-    State_001FF480 *state;
-    Entry_001FF480 *entry;
-    s32 sector;
-    s32 count;
-
-    state = &FILE_AT(fileQueue_2);
-    if (index < 0) {
-        return 0;
-    }
-    entry = &state->entries[index];
-    if (entry->length.flag) {
-        if (state->flags.busy) {
-            return 0;
-        }
-        if (!entry->size.flag) {
-            entry->size.flag = 1;
-        }
-        if (func_00191A58(1) != 2) {
-            return 0;
-        }
-        progress = D_00293CB0;
-        if (entry->size.value != 0 && entry->buffer == 0) {
-            if ((entry->buffer = SzMem_Alloc(entry->size.value)) == 0) {
-                lSzFile_TermRequest(index, 0);
-                return 0;
-            }
-            entry->offset.flag = 1;
-        }
-        if (entry->length.value < 0) {
-            entry->length.value = entry->size.value - entry->offset.value;
-        }
-        sector = entry->handle + (entry->offset.value >> 11);
-        count = entry->length.value >> 11;
-        FlushCache(0);
-        if (func_00191D18(sector, count, entry->buffer, &progress) == 0) {
-            return 0;
-        }
-        state->flags.busy = 1;
-    } else {
-        state->flags.busy = 1;
-        if (!entry->size.flag) {
-            func_0019B648(path, D_002D0648, D_002D064D, entry->name);
-            if (entry->size.value < 0) {
-                if ((entry->handle = func_0017FA98(path, 1)) < 0) {
-                    lSzFile_TermRequest(index, 0);
-                    return 0;
-                }
-                if ((entry->size.value = func_0017FEA0(entry->handle, 0, 2)) < 0) {
-                    lSzFile_TermRequest(index, 0);
-                    return 0;
-                }
-                func_0017FD20(entry->handle);
-            }
-            entry->handle = func_0017FA98(path, 0x8001);
-            if (entry->handle < 0) {
-                lSzFile_TermRequest(index, 0);
-                return 0;
-            }
-            if (entry->size.value != 0) {
-                entry->size.value = (entry->size.value + 15) & ~15;
-                if (entry->buffer == 0) {
-                    if ((entry->buffer = SzMem_Alloc(entry->size.value)) == 0) {
-                        lSzFile_TermRequest(index, 0);
-                        return 0;
-                    }
-                    entry->offset.flag = 1;
-                }
-            }
-            if (entry->length.value < 0) {
-                entry->length.value = entry->size.value - entry->offset.value;
-            }
-            entry->length.value = (entry->length.value + 15) & ~15;
-            if (entry->offset.value != 0) {
-                if (func_0017FEA0(entry->handle, entry->offset.value, 0) < 0) {
-                    lSzFile_TermRequest(index, 0);
-                    return 0;
-                }
-                do {
-                    if (func_00180608(entry->handle, 1, &status) < 0) {
-                        lSzFile_TermRequest(index, 0);
-                        return 0;
-                    }
-                } while (status != 0);
-            }
-            FlushCache(0);
-            if (func_001800D8(entry->handle, entry->buffer, entry->length.value) < 0) {
-                lSzFile_TermRequest(index, 0);
-                return 0;
-            }
-            entry->size.flag = 1;
-        }
-        if (func_00180608(entry->handle, 1, &status) < 0) {
-            lSzFile_TermRequest(index, 0);
-            return 0;
-        }
-        if (status == 0) {
-            FlushCache(0);
-            lSzFile_TermRequest(index, 1);
-            return 1;
-        }
-    }
-    return 0;
-}
-
-#endif
 
 typedef struct {
     s32 state;
@@ -931,9 +662,6 @@ typedef struct State_001FFAC0 {
    group's callback when the group is done. */
 void lSzFile_TermRequest(s32 index, s32 ok) {
     FILE_VIEW(State_001FFAC0, fileQueue_2, 0x0);
-#ifndef DOTR_DREAMCAST
-    extern void *SzFile_InqGroup();
-#endif
     extern void SzMem_Free();
     State_001FFAC0 *state;
     Entry_001FFAC0 *entry;
@@ -948,11 +676,6 @@ void lSzFile_TermRequest(s32 index, s32 ok) {
         entry->callback(entry, ok);
     }
     if (entry->handle >= 0) {
-#ifndef DOTR_DREAMCAST
-        if (entry->flags13.set == 0) {
-            func_0017FD20(entry->handle);
-        }
-#endif
         entry->handle = -1;
     }
     if (entry->extra != NULL) {
@@ -1006,15 +729,9 @@ s32 SzFile_EntryGroup(s32 group, s32 callback) {
 
 /* The record of read group `groupId`, or NULL (SzFile_InqGroupX's result is left in v0: declared void for the
    match). */
-#ifdef DOTR_DREAMCAST
 void *SzFile_InqGroup(s32 groupId) {
     return SzFile_InqGroupX((void *)groupId, 0);
 }
-#else
-void SzFile_InqGroup(void *groupId) {
-    SzFile_InqGroupX(groupId, 0);
-}
-#endif
 
 typedef struct Entry_001FFCC0 {
     s32 value;
@@ -1042,7 +759,6 @@ void *SzFile_InqGroupX(void *group, s32 byGroup) {
     return NULL;
 }
 
-#ifdef DOTR_DREAMCAST
 /* Blocking game callers share the scheduler with nonblocking reads. Join
  * only the admitted request, not the last completion in the global queue. */
 static void complete_wait(void *request, s32 ok) {
@@ -1076,151 +792,6 @@ void *SzFile_ReadParam(s32 type, s32 path, s32 dst, s32 size, s32 offset, s32 le
 s32 SzFile_Read(s32 path, s32 address, s32 size) {
     return (s32)SzFile_ReadParam(0, path, address, size, 0, -1);
 }
-#else
-typedef struct {
-    s8 completed : 1;
-    s8 running : 1;
-    s8 reserved : 6;
-} Flags_001FFD30;
-
-typedef struct {
-    u8 pad0[0x6688];
-    s32 handle;
-    u16 head;
-    u16 count;
-    Flags_001FFD30 flags;
-} Queue_001FFD30;
-
-/* Runs the file read queue once (waiting for a read). */
-static inline s32 poll_001FFD30(void) {
-    FILE_VIEW(Queue_001FFD30, fileQueue_2, 0x0);
-    FILE_VIEW(Flags_001FFD30, D_00322980, 0x6690);
-    Queue_001FFD30 *queue = &FILE_AT(fileQueue_2);
-    s32 handle;
-
-    if (FILE_AT(D_00322980).running == 0) {
-        handle = lSzFile_NextRequest();
-        queue->handle = handle;
-        if (handle < 0) {
-            return 0;
-        }
-    }
-    return lSzFile_DoRequestMain(queue->handle);
-}
-
-/* Reads file `path` to `address` (`size` bytes or -1 for all) and waits for it. Returns the request, or 0. */
-s32 SzFile_Read(s32 path, s32 address, s32 size) {
-    FILE_VIEW(Queue_001FFD30, fileQueue_2, 0x0);
-    extern s32 SzFile_ReadRequestParam();
-    s32 result;
-    Queue_001FFD30 *queue = &FILE_AT(fileQueue_2);
-
-    result = SzFile_ReadRequestParam(0x1400, 0, path, address, size, 0, -1, (s32)lSzFile_ReadCB, (s64)0);
-    if (result == 0) {
-        return 0;
-    }
-    goto check;
-loop:
-    poll_001FFD30();
-check:
-    if (SzFile_InqRequestX(-1, 0) != 0) {
-        goto loop;
-    }
-    return queue->flags.completed ? result : 0;
-}
-
-typedef struct {
-    s8 completed : 1;
-    s8 running : 1;
-    s8 reserved : 6;
-} Flags_001FFE00;
-
-typedef struct {
-    u8 data[0x24];
-} Request_001FFE00;
-
-typedef struct {
-    u8 pad0[0x4080];
-    Request_001FFE00 requests[0x100];
-    u8 pad1[0x208];
-    s32 handle;
-    u16 head;
-    u16 count;
-    Flags_001FFE00 flags;
-} Queue_001FFE00;
-
-/* Queues a read request. */
-static inline void *enqueue_001FFE00(s32 arg0, s32 arg1, s32 arg2,
-                                     s32 arg3, s32 arg4, s32 arg5) {
-    FILE_VIEW(Queue_001FFE00, fileQueue_2, 0x0);
-    Queue_001FFE00 *queue = &FILE_AT(fileQueue_2);
-    Request_001FFE00 *request;
-
-    if (arg1 == 0) {
-        return NULL;
-    }
-    if (queue->count >= 0x100) {
-        return NULL;
-    }
-    request = &queue->requests[(queue->head + queue->count) % 0x100];
-    if (lSzFile_SetReadRequestParam(request, 0x1400, arg0, (void *)arg1, arg2, arg3, arg4,
-                      arg5, (s32)lSzFile_ReadCB, 0) == 0) {
-        return NULL;
-    }
-    queue->count++;
-    return request;
-}
-
-/* Runs the file read queue once (waiting for a read). */
-static inline s32 poll_001FFE00(void) {
-    FILE_VIEW(Queue_001FFE00, fileQueue_2, 0x0);
-    FILE_VIEW(Flags_001FFE00, D_00322980, 0x6690);
-    Queue_001FFE00 *queue = &FILE_AT(fileQueue_2);
-    s32 handle;
-
-    if (FILE_AT(D_00322980).running == 0) {
-        handle = lSzFile_NextRequest();
-        queue->handle = handle;
-        if (handle < 0) {
-            return 0;
-        }
-    }
-    return lSzFile_DoRequestMain(queue->handle);
-}
-
-/* Queues a read and waits for it. Returns the request, or NULL. */
-void *SzFile_ReadParam(s32 arg0, s32 arg1, s32 arg2, s32 arg3,
-                    s32 arg4, s32 arg5) {
-    FILE_VIEW(Queue_001FFE00, fileQueue_2, 0x0);
-    Queue_001FFE00 *queue = &FILE_AT(fileQueue_2);
-    void *request;
-
-    request = enqueue_001FFE00(arg0, arg1, arg2, arg3, arg4, arg5);
-    if (request == NULL) {
-        return NULL;
-    }
-    goto check;
-loop:
-    poll_001FFE00();
-check:
-    if (SzFile_InqRequestX(-1, 0) != 0) {
-        goto loop;
-    }
-    return queue->flags.completed ? request : NULL;
-}
-
-typedef struct Flags_001FFF60 {
-    s8 enabled : 1;
-    s8 reserved : 7;
-} Flags_001FFF60;
-
-FILE_VIEW(Flags_001FFF60, D_00322980, 0x6690);
-
-/* The callback of the blocking reads (nothing to do). */
-void lSzFile_ReadCB(s32 request, s64 ok) {
-    FILE_AT(D_00322980).enabled = (s8)ok;
-}
-#endif
 
 /* The value of setting `name` from the environment (the folder files are read from), or the default folder. */
 u8 *SzFile_GetEnv(s32 name) {
@@ -1258,134 +829,14 @@ extern Module_001FFFC0 iopModuleList[]; /* original: gSzFile_aIopList */
 extern File_001FFFC0 discFileMap_2[]; /* original: mapFile */
 extern char D_002D066F[];
 
-/* Starts the file system: CD, IOP modules, the read queue. */
-#ifdef DOTR_DREAMCAST
-/* KOS owns initialization of the ISO filesystem; no IOP or IRQ handler. */
+/* Start the read queue after KOS mounts the ISO filesystem. */
 s32 RhFile_Init(void) { return dotr_disc_mounted(); }
-#else
-s32 RhFile_Init(void) {
-    extern s32 RhFile_LoadIopModuleWrapper(s32, s32);
-    extern s32 sceCdSearchFile(Stat_001FFFC0 *, s32);
-    FILE_ARRAY(u8, fileQueue_2, 0x0);
-    u8 *buf = FILE_BASE(fileQueue_2);
-    s32 i;
-    Module_001FFFC0 *mod;
-    File_001FFFC0 *file;
-    u32 j;
-    Stat_001FFFC0 stat;
-
-    func_0017E240(0);
-    func_00191778(0);
-    while (func_00183A38(D_002D0657) == 0) {
-    }
-    while (func_00183A00() == 0) {
-    }
-    func_0017E240(0);
-    sceSifInitIopHeap();
-    sceSifLoadFileReset();
-    func_00191778(0);
-    func_00191C50(2);
-    sceFsReset();
-    while (func_00191A58(0) != 2) {
-    }
-    for (i = 0, mod = iopModuleList; mod->name != 0; i++) {
-        if (RhFile_LoadIopModuleWrapper(mod->name, mod->arg) == 0) {
-            return 0;
-        }
-        mod++;
-    }
-    if (FILE_ENV(D_002D0638) != NULL) {
-        file = discFileMap_2;
-        for (j = 0; j < 0x61; j++) {
-            while (func_00191A58(0) != 2) {
-            }
-            if (sceCdSearchFile(&stat, file->name) != 0) {
-                file->sector = stat.sector;
-                file->size = stat.size >> 11;
-            } else {
-                file->name = (s32)D_002D066F;
-            }
-            file++;
-        }
-    }
-    sceCdInitEeCB(0, buf + 0x80, 0x4000);
-    func_00190A90(lRhFile_CdCallback);
-    return 1;
-}
-
-typedef struct Flags_00200170 {
-    s8 reserved : 1;
-    s8 active : 1;
-    s8 remaining : 6;
-} Flags_00200170;
-
-typedef struct State_00200170 {
-    u8 pad[0x6688];
-    s32 current;
-    s32 unk668C;
-    Flags_00200170 flags;
-} State_00200170;
-
-/* The CD's interrupt callback: a sector read has finished (`reason` 1), so the running request ends. */
-void lRhFile_CdCallback(s32 reason) {
-    FILE_VIEW(State_00200170, fileQueue_2, 0x0);
-    State_00200170 *state = &FILE_AT(fileQueue_2);
-
-    if (reason == 1) {
-        if (state->flags.active) {
-            if (func_00191EF8() == 0) {
-                iFlushCache(0);
-                lSzFile_TermRequest(state->current, 1);
-            } else {
-                state->flags.active = 0;
-            }
-        }
-    }
-    asm("sync");
-    asm("ei");
-}
-
-#endif
 
 /* Ends the file system. */
 s32 RhFile_Term(void) {
-#ifdef DOTR_DREAMCAST
     return !dotr_file_servicing && !SzFile_InqRequest(-1);
-#else
-    return 1;
-#endif
 }
 
-#ifndef DOTR_DREAMCAST
-/* Loads IOP module `name`. */
-s32 RhFile_LoadIopModuleWrapper(s32 name, s32 argCount) {
-    return RhFile_LoadIopModuleWrapperEx(name, 0, 0, argCount);
-}
-
-/* Loads IOP module `name` (from the disc's module folder) with its arguments, retrying until it loads. */
-s32 RhFile_LoadIopModuleWrapperEx(s32 name, s32 argCount, s32 args, s32 fromHost) {
-    FILE_ARRAY(char, fileQueue_2, 0x0);
-    extern char D_002D0670[];
-    extern char D_002D067D[];
-    extern s32 func_00183538(char *, s32, s32);
-    extern char *func_0019B9D0(char *, const char *);
-    char *path = FILE_BASE(fileQueue_2);
-
-    lRhFile_StrUpper((s8 *)name);
-    if (fromHost != 0) {
-        func_0019BDD8(path, D_002D0670);
-    } else {
-        func_0019BDD8(path, D_002D0670);
-    }
-    func_0019B9D0(path, (char *)name);
-    func_0019B9D0(path, D_002D067D);
-    do {
-
-    } while (func_00183538(path, argCount, args) < 0);
-    return 1;
-}
-
-#endif
 
 /* Turns a string into upper case. */
 void lRhFile_StrUpper(s8 *str) {
@@ -1408,225 +859,8 @@ void RhFile_VSyncProcess(void) {
 
 /* The original singleton sound fd and callback table are only used by the
  * Sony SDFS. The native sound reader owns its own request and destination. */
-#ifndef DOTR_DREAMCAST
-typedef struct State_00200360 {
-    u8 pad[0x6684];
-    char *file;
-} State_00200360;
-
-/* Remembers file `name` (in the data folder) as the one RhFile_ReadAndBlock reads. */
-s32 RhFile_OpenFile(s32 name) {
-    FILE_VIEW(State_00200360, fileQueue_2, 0x0);
-    extern char D_002D0680[];
-    extern char D_002D0686[];
-    extern u8 *getenv();
-#ifndef DOTR_DREAMCAST
-    extern void func_0019B648(void *, void *, ...);
-#endif
-    State_00200360 *state = &FILE_AT(fileQueue_2);
-    char path[128];
-    u8 *directory;
-
-    directory = FILE_ENV(D_002D0680);
-    if (directory == NULL) {
-        directory = D_002D0655;
-    }
-    func_0019B648(path, D_002D0686, directory, name);
-    state->file = SzMem_StrDup(path);
-    return 0;
-}
-
-typedef struct {
-    u8 pad[0x6684];
-    s32 file;
-    s32 handle;
-    u16 head;
-    u16 count;
-    Flags_001FFE00 flags;
-} Queue_002003E0;
-
-/* Reads part of a file and waits for it. */
-static inline s32 wait_002003E0(s32 file, s32 arg1, s32 arg2, s32 arg3) {
-    FILE_VIEW(Queue_002003E0, fileQueue_2, 0x0);
-    extern s32 SzFile_ReadRequestParam();
-    Queue_002003E0 *queue = &FILE_AT(fileQueue_2);
-    s32 result;
-
-    result = SzFile_ReadRequestParam(0x1400, 2, file, arg3, arg2, arg1, arg2, (s32)lSzFile_ReadCB, (s64)0);
-    if (result == 0) {
-        return 0;
-    }
-    goto check;
-loop:
-    poll_001FFE00();
-check:
-    if (SzFile_InqRequestX(-1, 0) != 0) {
-        goto loop;
-    }
-    return queue->flags.completed ? result : 0;
-}
-
-/* Reads `size` bytes at `offset` of the file RhFile_OpenFile chose into `buffer`, and waits. Returns 1 if it
-   worked. */
-s32 RhFile_ReadAndBlock(s32 handle, s32 buffer, s32 offset, s32 size) {
-    FILE_VIEW(Queue_002003E0, fileQueue_2, 0x0);
-    Queue_002003E0 *queue = &FILE_AT(fileQueue_2);
-
-    if (handle < 0) {
-        return 0;
-    }
-    return wait_002003E0(queue->file, buffer, offset, size) ? 1 : 0;
-}
-
-typedef struct State_002004C0 {
-    u8 pad[0x6684];
-    s32 handle;
-} State_002004C0;
-
-/* Forgets the file RhFile_OpenFile chose. */
-s32 RhFile_CloseFile(s32 handle) {
-    FILE_VIEW(State_002004C0, fileQueue_2, 0x0);
-    State_002004C0 *state = &FILE_AT(fileQueue_2);
-
-    if (handle < 0) {
-        return 0;
-    }
-    if (state->handle != 0) {
-        SzMem_Free(state->handle);
-        state->handle = 0;
-    }
-    return 1;
-}
-
-typedef struct {
-    u8 data[0x24];
-} Request_00200510;
-
-typedef struct {
-    u8 pad0[0x4080];
-    Request_00200510 requests[0x100];
-    u8 pad1[0x200];
-    void (*callback)(void);
-    u8 pad2[0x8];
-    u16 head;
-    u16 count;
-} Queue_00200510;
-
-/* Queues a read of a named file. */
-static inline Request_00200510 *enqueue_00200510(s32 arg1, s32 arg2, s32 arg3, u8 *buf, s32 arg5, s32 arg6) {
-    FILE_ARRAY(u8, fileQueue_2, 0x0);
-    Queue_00200510 *queue = (Queue_00200510 *)FILE_BASE(fileQueue_2);
-    Request_00200510 *slot;
-    s32 count;
-    s32 idx;
-    s32 temp;
-
-    count = queue->count;
-    if (count >= 0x100) {
-        return NULL;
-    }
-    temp = queue->head + count;
-    idx = temp & 0xFF;
-    if (temp < 0) {
-        if (idx != 0) {
-            idx -= 0x100;
-        }
-    }
-    slot = &queue->requests[idx];
-    if (lSzFile_SetReadRequestParam(slot, 0x1400, (arg6 != 0) ? 8 : 7, buf, arg3, arg2, arg1, arg2,
-                      (s32)lRhFile_ReadCB, arg5) == 0) {
-        return NULL;
-    }
-    queue->count++;
-    return slot;
-}
-
-/* Queues a read of file `name` (in the data folder) into `buffer`, calling `callback` when done. */
-s32 RhFile_ReadAndCallbackByFileName(s32 name, s32 buffer, s32 offset, s32 size, void (*callback)(void), s32 callbackArg, s32 flags) {
-    FILE_VIEW(Queue_00200510, fileQueue_2, 0x0);
-#ifndef DOTR_DREAMCAST
-    extern u8 D_002D0680[];
-    extern u8 D_002D0686[];
-#endif
-    extern u8 D_002D0655[];
-#ifndef DOTR_DREAMCAST
-    extern void func_0019B648();
-#endif
-    Queue_00200510 *queue = &FILE_AT(fileQueue_2);
-    u8 buf[0x80];
-    u8 *text;
-    Request_00200510 *slot;
-
-    if (name == 0) {
-        return 0;
-    }
-    text = FILE_ENV(D_002D0680);
-    if (text == NULL) {
-        text = D_002D0655;
-    }
-    func_0019B648(buf, D_002D0686, (s32)text, name);
-    queue->callback = callback;
-    slot = enqueue_00200510(buffer, offset, size, buf, callbackArg, flags);
-    return (slot != NULL) ? 1 : 0;
-}
-
-typedef struct CallbackTable_00200680 {
-    u8 pad[0x6680];
-    void (*callback)(s32, void *);
-} CallbackTable_00200680;
-
-FILE_VIEW(CallbackTable_00200680, fileQueue_2, 0x0); /* original: gSzFile_fl */
-FILE_VIEW(s32, D_00322970, 0x6680);
-
-/* A named-file read has finished: calls the caller's callback. */
-void lRhFile_ReadCB(void *request) {
-    CallbackTable_00200680 *table = &FILE_AT(fileQueue_2);
-
-    if (FILE_AT(D_00322970) != 0) {
-        table->callback(*(s32 *)((u8 *)request + 0x1C), table);
-    }
-}
-
-#endif
 
 /* Whether file `name` exists in the configured sound directory. */
 s32 RhFile_ExistFile(s32 name) {
-#ifdef DOTR_DREAMCAST
     return !movie_owns_disc && dotr_sound_file_exists((const char *)name);
-#else
-    extern char D_002D0680[];
-    extern char D_002D0686[];
-    extern u8 *getenv();
-#ifndef DOTR_DREAMCAST
-    extern void func_0019B648(void *, void *, ...);
-#endif
-    char path[128];
-    char full[128];
-    u8 *directory;
-    s32 handle;
-
-    if (name == 0) {
-        return 0;
-    }
-    directory = FILE_ENV(D_002D0680);
-    if (directory == NULL) {
-        directory = D_002D0655;
-    }
-    func_0019B648(path, D_002D0686, directory, name);
-    goto check;
-loop:
-    poll_001FFE00();
-check:
-    if (SzFile_InqRequestX(-1, 0) != 0) {
-        goto loop;
-    }
-    lSzFile_StrNormalize((s8 *)path);
-    func_0019B648(full, D_002D0648, D_002D064D, path);
-    handle = func_0017FA98(full, 1);
-    if (handle < 0) {
-        return 0;
-    }
-    func_0017FD20(handle);
-    return 1;
-#endif
 }

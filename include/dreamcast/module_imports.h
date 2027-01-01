@@ -39,49 +39,12 @@ static inline void *dotr_overlay_from_pointer(void *address) {
 #define func_001DA7A0(card, draw) \
     SzDuel_SetupCard(DOTR_OVERLAY_ADDRESS(card), DOTR_OVERLAY_ADDRESS(draw))
 #define func_001DBCF0(draw) SzDuel_DrawCard((s32)DOTR_OVERLAY_ADDRESS(draw))
-#ifndef func_00208700
-#error "texture descriptor adapter requires the verified resident import"
-#endif
-#undef func_00208700
-#define func_00208700(packet, record, mode) \
-    ExAssignTexture((packet), DOTR_OVERLAY_ADDRESS(record), (mode))
-
 /* These old overlay signatures used words for SH-4 matrix addresses. */
 #ifndef func_0020BCF0
 #error "reverse product requires the verified resident import"
 #endif
 #undef func_0020BCF0
 #define func_0020BCF0(dst, src) RhGeom_MulMatrixRev((s32)DOTR_OVERLAY_ADDRESS(dst), (s32)DOTR_OVERLAY_ADDRESS(src))
-
-/* Some effects carry the draw-list or transform address in a word. */
-#if !defined(func_00108F90) || !defined(func_00108FF0)
-#error "quad projection requires verified resident imports"
-#endif
-#ifndef func_00109050
-#error "line projection requires the verified resident import"
-#endif
-#undef func_00109050
-#define func_00109050(points, packet, transform, ot) \
-    PAINT_PIRM_LG2((points), (packet), DOTR_OVERLAY_ADDRESS(transform), DOTR_OVERLAY_ADDRESS(ot))
-#undef func_00108F90
-#undef func_00108FF0
-#define func_00108F90(points, packet, transform, ot) \
-    PAINT_PIRM_G4((points), (packet), DOTR_OVERLAY_ADDRESS(transform), DOTR_OVERLAY_ADDRESS(ot))
-#define func_00108FF0(points, packet, transform, ot) \
-    PAINT_PIRM_GT4((points), (packet), DOTR_OVERLAY_ADDRESS(transform), DOTR_OVERLAY_ADDRESS(ot))
-
-/* Effects chain packets by feeding the returned cursor to the next writer.
- * The resident entry stores these addresses as native 32-bit words. */
-#ifndef func_00207650
-#error "packet chaining requires the verified resident import"
-#endif
-#undef func_00207650
-static inline void *dotr_sort_overlay_packet(void *cursor, void *packet, void *ot, s32 depth) {
-    return (void *)ExSortPrim_Pipe((s32)cursor, (s32)packet, (s32)ot, depth);
-}
-#define func_00207650(cursor, packet, ot, depth) \
-    dotr_sort_overlay_packet(DOTR_OVERLAY_ADDRESS(cursor), DOTR_OVERLAY_ADDRESS(packet), \
-                             DOTR_OVERLAY_ADDRESS(ot), (depth))
 
 #if !defined(func_00103620) || !defined(func_001036A0)
 #error "particle vector adapters require the verified resident imports"

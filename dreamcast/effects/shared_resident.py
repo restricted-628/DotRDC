@@ -207,7 +207,7 @@ def prepare(root, build, report, out, cc, shared, imports_file, bindings_file, s
              f"-DDOTR_SHARED_WINDOW_BYTES={WINDOW}",
              *("-I" + str(p) for p in (root / "include", package, afs, sdk / "include",
                                       sdk / "addons/include", sdk / "kernel/arch/dreamcast/include",
-                                      sdk_overlay, sdk / "addons/libkosdec/libAFS/include"))]
+                                      sdk_overlay, sdk / "addons/libKOSdec/libAFS/include"))]
     objects = []
     for source in selected:
         obj = out / (source.stem + ".o")

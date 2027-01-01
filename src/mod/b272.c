@@ -1,10 +1,7 @@
 #include "common.h"
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_B272_NATIVE_SPRITE)
 #include "dreamcast/battle_sprite.h"
 #define DOTR_B272_SPRITES
-#endif
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* The original overlay uses these addresses both for CALLs and as stored
  * callback words. Bind each to its own native implementation; scene and
  * slot pointers are views of the same work storage. */
@@ -14,7 +11,6 @@ extern s32 b272_01E011C0(void *, void *) __asm__("_func_01E011C0_b272");
 extern s32 b272_01E019E0(void *, s32, s32) __asm__("_func_01E019E0_b272");
 #define b272_01E019E0(scene, callback, mode) \
     (b272_01E019E0)((scene), (s32)(callback), (mode))
-#endif
 
 
 /* shape b003:01E00080, 552 insns, 183 copies: the module's first function. Texture coordinates of a
@@ -171,7 +167,6 @@ typedef struct Buf_b016_01E00ED0 {
 } Buf_b016_01E00ED0;
 
 static void func_01E00920_b272(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s32 flags, Vec4f c) {
-#ifdef DOTR_B272_SPRITES
     /* All three B272 branches request 0x20 (additive/projected depth). */
     if(flags != 0x20) { dotr_battle_sprite_record(NULL); return; }
     dotr_battle_sprite_t s = {.width=cam->w,.height=cam->h,.orientation=obj->fBE,
@@ -180,54 +175,6 @@ static void func_01E00920_b272(Obj_b016_01E00ED0 *obj, Cam_b016_01E00ED0 *cam, s
     __builtin_memcpy(s.rgba,&cam->at,4);
     __builtin_memcpy(s.rotation,&cam->pos,sizeof(s.rotation));
     dotr_battle_sprite_record(&s);
-#else
-    extern void func_00108EF0(void *, void *, void *, void *);
-    f32 view[4][4];
-    Vec4f a;
-    Vec4f s;
-    f32 out[4];
-    f32 m[4][4];
-    Buf_b016_01E00ED0 buf;
-    Uv_b016_01E00ED0 uv;
-    s32 sel;
-    s32 mode;
-    Pk_b016_01E00ED0 *p = &buf.pk;
-
-    sel = (flags >> 4) & 0xF;
-    p->flags = 0x24;
-    p->size = 9;
-    p->regs = ((u64)4 << 32) | 0x24242421;
-    p->pad4 = 0;
-    p->flags |= 0x800;
-    if (sel == 0) {
-        func_002086D0(p, ((u64)0x80 << 32) | 0x42);
-    } else {
-        func_002086D0(p, ((s64)sel << 2) | (((u64)0x80 << 32) | 0x40));
-    }
-    func_00107740(&uv, &cam->at);
-    p->uv = uv;
-    func_01E00080_b272((Pk_b003_01E00080 *)p, (Rect_b003_01E00080 *)obj->f94, obj->fBE);
-    func_00208700(p, (void *)obj->f88, 1);
-    s.x = 0.1f;
-    a.x = c.x;
-    s.y = 0.1f;
-    a.y = c.y;
-    s.z = 0.1f;
-    a.z = c.z;
-    func_00108EF0(m, &s, &cam->pos, &a);
-    func_00108CE0(view, cam->w, cam->h);
-    if (func_00205630((void *)view, (void *)SCRATCHPAD_ADDR, (void *)m, (void *)p, out) != 0) {
-        mode = flags & 0xF;
-        if (mode == 0) {
-            func_002075F0((void *)p, obj->f80, func_001A23B0(out[0]));
-        } else if (mode == 1) {
-            p->v[0].z = p->v[1].z = p->v[2].z = p->v[3].z = 0xFFFFFF;
-            func_002075F0((void *)p, obj->f80, 0);
-        } else {
-            func_002075F0((void *)p, obj->f80, -1);
-        }
-    }
-#endif
 }
 
 /* shape b272:01E00BE0, 167 insns: the effect scene's step: counts the frame (0x451A); from frame 36 to 180 it spawns a
@@ -246,9 +193,8 @@ typedef struct {
 } Scene_b272_01E00BE0;
 
 static void func_01E00BE0_b272(Scene_b272_01E00BE0 *g) {
-    DOTR_PS2_IMPORT(extern void b272_01E00E80(void);)
-    DOTR_PS2_IMPORT(extern void b272_01E00FE0(void);)
-    DOTR_PS2_IMPORT(extern s32 b272_01E019E0(Scene_b272_01E00BE0 *, s32, s32);)
+
+
     extern s32 func_001F53A0(void);
     extern s32 func_001F5380(void);
     extern s32 func_001F5620(s32, s32, void *);
@@ -301,7 +247,7 @@ typedef struct {
 } Fx_b272_01E00E80;
 
 static s32 func_01E00E80_b272(s32 arg0, Fx_b272_01E00E80 *o) {
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->f8 = 10;
@@ -367,9 +313,7 @@ typedef struct {
 } Fx_b272_01E00FE0;
 
 static s32 func_01E00FE0_b272(Game_b272_01E00FE0 *g, Fx_b272_01E00FE0 *o) {
-    DOTR_PS2_IMPORT(extern void b272_01E011C0(void);)
-    DOTR_PS2_IMPORT(extern void b272_01E019E0(void *, void *, s32);)
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->f8 = 10;
@@ -436,7 +380,7 @@ typedef struct {
 } Obj_b272_01E011C0;
 
 static s32 func_01E011C0_b272(void *arg0, Obj_b272_01E011C0 *o) {
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->state == 1) {
         o->w = 0;
@@ -551,14 +495,12 @@ typedef struct {
     u8 crd[0x174];
 } Scene_b272_01E013C0;
 
-#ifdef DOTR_B272_SPRITES
 /* Kind 0x14: eight inset 32-pixel cells in the first two rows. */
 static void b272_cell(Scene_b272_01E013C0 *g, unsigned frame) {
     if(frame>=8) { dotr_battle_sprite_record(NULL); return; }
     const s16 rect[4]={(frame%4)*32,(frame/4)*32+1,31,31};
     __builtin_memcpy(g->rm,rect,sizeof(rect));
 }
-#endif
 
 static s32 func_01E013C0_b272(s32 arg0, s32 id) {
     extern void func_00195108(void *, s32);
@@ -566,31 +508,22 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
     extern u8 *func_00207500(void);
     extern s32 func_001F53A0(void);
     extern s32 func_001F5380(void);
-    DOTR_PS2_IMPORT(extern s16 func_001F5560(s32, s32, s32);)
+
     extern s32 func_001F6160(s32 id, void *out);
     extern s32 func_00202BF0(s32, s32);
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s32, s32);)
+
+
     extern void func_01E00BE0_b272();
     Scene_b272_01E013C0 *g = (Scene_b272_01E013C0 *)arg0;
     s16 n;
     s16 m;
     Vec4f v;
-#ifndef DOTR_B272_SPRITES
-    s32 rm[4];
-    s32 rm2[4];
-    s32 rm3[4];
-#endif
     s32 ang[4];
     s32 i;
     s16 k;
 
     n = 0;
     m = 0;
-#ifndef DOTR_B272_SPRITES
-    g->ot = (s32)func_00207500();
-    g->ot80 = (s32)func_00207500();
-#endif
     if (id >= 0) {
         func_00195108(g, 0x4890);
         DOTR_FILL_SINE_ARRAY(g->crd);
@@ -604,19 +537,10 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
         g->jE = dotr_effect_ref16(func_001F53A0(), 0x2F, 0);
         g->jF = dotr_effect_ref16(func_001F53A0(), 0x2C, 0);
         g->cam = dotr_effect_ref16(func_001F5380(), 1, 1);
-#ifdef DOTR_B272_SPRITES
         /* Category five is the attacking model's effect-texture set. This
          * effect samples slots 0 and 1; the category-four request is unused. */
         g->tex[0] = 0;
         g->tex[1] = 1;
-#else
-        for (i = 15; i < 16; i++) {
-            g->tex260[i] = func_00202BF0(4, i);
-        }
-        for (i = 0; i < 2; i++) {
-            g->tex[i] = func_00202BF0(5, i);
-        }
-#endif
         func_001F6160(func_001F53A0(), ang);
         g->turn = ang[1] / 180.0f;
         g->sx = 0.1f;
@@ -650,12 +574,7 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
             m++;
             if (g->fx[k].fn == (s32 (*)())func_01E00E80_b272) {
                 g->tex88 = g->tex[1];
-#ifdef DOTR_B272_SPRITES
                 b272_cell(g,g->fx[k].h56);
-#else
-                dotr_rect2_extra_ptr(rm, 0x14, g->fx[k].h56, NULL);
-                *(Vec4f *)g->rm = *(Vec4f *)rm;
-#endif
                 g->hBE = 5;
                 v.x = g->fx[k].pos.x + 4.0f * dotr_table_angle32(g->crd, g->fx[k].h5A, 0);
                 v.y = g->fx[k].pos.y;
@@ -664,12 +583,7 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E00FE0_b272) {
                 g->tex88 = g->tex[1];
-#ifdef DOTR_B272_SPRITES
                 b272_cell(g,g->fx[k].h56);
-#else
-                dotr_rect2_extra_ptr(rm2, 0x14, g->fx[k].h56, NULL);
-                *(Vec4f *)g->rm = *(Vec4f *)rm2;
-#endif
                 g->hBE = g->fx[k].h52;
                 v.x = g->fx[k].pos.x + 4.0f * dotr_table_angle32(g->crd, g->fx[k].h5A, 0);
                 v.y = g->fx[k].pos.y;
@@ -678,12 +592,7 @@ static s32 func_01E013C0_b272(s32 arg0, s32 id) {
             }
             if (g->fx[k].fn == (s32 (*)())func_01E011C0_b272) {
                 g->tex88 = g->tex[0];
-#ifdef DOTR_B272_SPRITES
                 b272_cell(g,g->fx[k].h56);
-#else
-                dotr_rect2_extra_ptr(rm3, 0x14, g->fx[k].h56, NULL);
-                *(Vec4f *)g->rm = *(Vec4f *)rm3;
-#endif
                 g->hBE = 5;
                 v.x = g->fx[k].pos.x + 4.0f * dotr_table_angle32(g->crd, g->fx[k].h5A, 0);
                 v.y = g->fx[k].pos.y;
@@ -746,7 +655,7 @@ typedef struct Obj_b272_01E019E0 {
 
 static s32 func_01E019E0_b272(Obj_b272_01E019E0 *obj, s32 arg1, s32 arg2) {
     extern s32 func_001076F0(void *rgb, s8 r, s8 g, s8 b);
-    DOTR_PS2_IMPORT(extern void func_00106AB0(s16 *out, f32 *vec, s32 second);)
+
     extern void func_00195108(void *, s32);
     Slot_b272_01E019E0 *s = NULL;
     s16 i;

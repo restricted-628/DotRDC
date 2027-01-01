@@ -1,4 +1,3 @@
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/save.h"
 #include <string.h>
 
@@ -261,4 +260,3 @@ int dotr_save_decode(const uint8_t *src,size_t length,uint8_t *record) {
 int dotr_save_matches(const uint8_t *src,size_t length,const uint8_t *record) {
     return record && read_payload(src,length,NULL,record);
 }
-#endif

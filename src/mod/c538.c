@@ -1,10 +1,7 @@
 #include "common.h"
-#if defined(DOTR_DREAMCAST_MODULE) && defined(DOTR_C538_NATIVE)
 #define DOTR_NATIVE_AFTERIMAGE
 #include "dreamcast/afterimage_draw.h"
-#endif
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static s32 func_01E00080_c538(void *raw_c, void *raw_t);
 #define c538_01E00080 func_01E00080_c538
@@ -12,7 +9,6 @@ static s32 func_01E00290_c538(void *arg0, s32 arg1, void *raw_arg2);
 #define c538_01E00290 func_01E00290_c538
 static s32 func_01E003A0_c538(void *raw_o, s32 alpha, s32 n, void *raw_hist);
 #define c538_01E003A0 func_01E003A0_c538
-#endif
 
 typedef struct Cam_c536_01E00120 {
     f32 pos[3];
@@ -27,13 +23,9 @@ typedef struct Cam_c536_01E00120 {
     s32 steps;
 } Cam_c536_01E00120;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E00080_c538(void *raw_c, void *raw_t) {
     Cam_c536_01E00120 *c = raw_c;
     Cam_c536_01E00120 *t = raw_t;
-#else
-static s32 func_01E00080_c538(Cam_c536_01E00120 *c, Cam_c536_01E00120 *t) {
-#endif
     f32 k;
     f32 px;
     f32 py;
@@ -100,12 +92,8 @@ typedef struct Object_c536_01E00330 {
     s32 field90;
 } Object_c536_01E00330;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E00290_c538(void *arg0, s32 arg1, void *raw_arg2) {
     f32 *arg2 = raw_arg2;
-#else
-static s32 func_01E00290_c538(void *arg0, s32 arg1, f32 *arg2) {
-#endif
     Object_c536_01E00330 *object = arg0;
     s32 result;
     s32 i;
@@ -119,17 +107,8 @@ static s32 func_01E00290_c538(void *arg0, s32 arg1, f32 *arg2) {
         object->vertices[i].color = 0xFFFFFF;
         object->vertices[i].alpha = arg1;
     }
-#ifdef DOTR_NATIVE_AFTERIMAGE
     dotr_practice_afterimage_bind(result ? (const void *)object->field90 : NULL, object);
     dotr_practice_afterimage_card(object, 0xffffff);
-#else
-    if (result != 0) {
-        func_001DA7A0(object->field90, (s32) object);
-    } else {
-        func_001DA7A0(0, (s32) object);
-    }
-    func_001DBCF0((s32) object);
-#endif
     return 0;
 }
 
@@ -172,16 +151,12 @@ typedef struct Hist_c536_01E00440 {
     u8 pad30[0x40];
 } Hist_c536_01E00440;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E003A0_c538(void *raw_o, s32 alpha, s32 n, void *raw_hist) {
     Obj_c536_01E00440 *o = raw_o;
     Hist_c536_01E00440 *hist = raw_hist;
-#else
-static s32 func_01E003A0_c538(Obj_c536_01E00440 *o, s32 alpha, s32 n, Hist_c536_01E00440 *hist) {
-#endif
     extern s32 func_001D9F00(void *card, s32 withShadow);
-    DOTR_PS2_IMPORT(extern void func_001DA7A0(void *, void *);)
-    DOTR_PS2_IMPORT(extern void func_001DBCF0(s32 node);)
+
+
     Mdl_c536_01E00440 copy;
     s32 k;
     s32 j;
@@ -201,31 +176,16 @@ static s32 func_01E003A0_c538(Obj_c536_01E00440 *o, s32 alpha, s32 n, Hist_c536_
                 copy.prims[j].a = 0;
             }
         }
-#ifdef DOTR_NATIVE_AFTERIMAGE
         if (k == n - 1)
             dotr_practice_afterimage_bind(r ? (const void *)o->f90 : NULL, o);
         dotr_practice_afterimage_card(&copy, 0xfffffe);
-#else
-        if (k == n - 1) {
-            if (r) {
-                func_001DA7A0(o->f90, o);
-            } else {
-                func_001DA7A0(0, o);
-            }
-        }
-        func_001DBCF0(&copy);
-#endif
     }
     func_001D9F00(o, 1);
     for (j = 0; j < o->m.count; j++) {
         o->m.prims[j].z = 0xFFFFFF;
         o->m.prims[j].a = alpha;
     }
-#ifdef DOTR_NATIVE_AFTERIMAGE
     dotr_practice_afterimage_card(o, 0xffffff);
-#else
-    func_001DBCF0(o);
-#endif
     return 0;
 }
 
@@ -301,24 +261,17 @@ static s32 func_01E00630_c538(s32 arg0, s32 code) {
     extern void func_00195108(void *, s32);
     extern void func_00205CB0(void *, f32, f32);
     extern f32 func_00205C40(void *);
-    DOTR_PS2_IMPORT(extern void func_00104490(f32 *pos, f32 *target, s32 steps);)
+
     extern s32 func_00207F60(void);
     extern void func_00207FD0(s32, s32, s32);
-    DOTR_PS2_IMPORT(extern s32 c538_01E00080();)
-    DOTR_PS2_IMPORT(extern s32 c538_01E00290();)
-    DOTR_PS2_IMPORT(extern s32 c538_01E003A0();)
+
+
     s32 idA;
     s32 idB;
     Src_c538_01E00630 *a;
     Src_c538_01E00630 *b;
-#ifndef DOTR_NATIVE_AFTERIMAGE
-    s32 ot;
-#endif
     s32 i;
 
-#ifndef DOTR_NATIVE_AFTERIMAGE
-    (s32)func_00207500();
-#endif
     idA = func_001F53A0();
     idB = func_001F5380();
     a = (Src_c538_01E00630 *)func_001F5B30(idA);
@@ -435,12 +388,7 @@ static s32 func_01E00630_c538(s32 arg0, s32 code) {
         }
         return 0;
     }
-#ifdef DOTR_NATIVE_AFTERIMAGE
     dotr_duel_effect_card_session();
-#else
-    ot = func_00207F60();
-    func_001D99F0();
-#endif
     if (!func_00104520(g->flags, 4)) {
         if (func_00104520(g->flags, 0) && func_00104520(g->flags, 1)) {
             c538_01E00290(&g->a, g->alpha, NULL);
@@ -517,10 +465,6 @@ static s32 func_01E00630_c538(s32 arg0, s32 code) {
         }
         c538_01E00290(&g->b, g->alpha, NULL);
     }
-#ifndef DOTR_NATIVE_AFTERIMAGE
-    func_001D9DD0();
-    func_00207FD0(ot, (s32)func_00207500(), 0);
-#endif
     if (func_00104520(g->flags, 6)) {
         g->a.rot[0] += 0x1000;
         g->a.rot[2] += 0x1000;

@@ -1,7 +1,7 @@
 /* The duel screen, part 6 of 12: the custom duel's last menus, the map editor, drawing all cards, card requests, card control, unit drawing, and SzDuel_Act, the duel's state machine (one frame of a duel). Starts where it does for the compiler (see README, How the files are split). */
 
 #include "common.h"
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+#if defined(DOTR_DREAMCAST_GAME)
 #include "dreamcast/game_clock.h"
 #define HAND_SAMPLE(first) hand_ticks = dotr_hand_ticks(&hand_clock, dotr_game_refresh_count(), (first))
 #define HAND_STEP(n) ((n) * hand_ticks)
@@ -9,7 +9,6 @@
 #define HAND_SAMPLE(first) ((void)0)
 #define HAND_STEP(n) n
 #endif
-#ifdef DOTR_DREAMCAST
 #include "dotr_resident_aliases.generated.h"
 #include "dreamcast/duel_card_draw.h"
 #include "dreamcast/duel_leader_base.h"
@@ -17,259 +16,17 @@
 #include "dreamcast/maple_controls.h"
 #include "dreamcast/native_scene.h"
 #include "dreamcast/practice_mode.h"
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+#include "dreamcast/practice_actor_game_bridge.h"
+#endif
 #include "dreamcast/practice_model_groups.h"
 #include "terrain_grid.h"
 #include <errno.h>
 _Alignas(16) u8 dotr_custom_duel[0xa0];
-#define ACT_EE_DECL(...)
 #define ACT_WORD(p) ((s32)(p))
 #define ACT_COLOUR(p) ((u8 *)(p))
-#else
-#define ACT_EE_DECL(...) __VA_ARGS__
-#define ACT_WORD(p) (p)
-#define ACT_COLOUR(p) ((s32)(p))
-#endif
 extern u8 duelIcons[]; /* original: gSzDuel_Icon */
 
-#if !defined(DOTR_DREAMCAST)
-typedef struct {
-    u16 count;
-    u16 flags;
-    u32 padding;
-    u64 registers;
-} Tag_001CB6B0;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-} Color_001CB6B0;
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 fog : 8;
-} Vertex_001CB6B0;
-
-typedef struct {
-    Color_001CB6B0 color;
-    Vertex_001CB6B0 xyz;
-} Point_001CB6B0;
-
-typedef struct {
-    u64 tag[2];
-    Point_001CB6B0 points[4];
-    u64 end;
-} Packet_001CB6B0;
-
-typedef struct {
-    u64 tag[2];
-    Color_001CB6B0 color;
-    Vertex_001CB6B0 xyz[2];
-    u64 end;
-} Rect_001CB6B0;
-
-typedef struct {
-    u8 b, g, r, a;
-} Source_001CB6B0;
-
-typedef struct {
-    u8 pad[0xFEA3];
-    u8 maps[5][7][7];
-} Maps_001CB6B0;
-
-/* Sets two vertex colours from `src`. */
-static inline void set_color_001CB6B0(Color_001CB6B0 *a, Color_001CB6B0 *b,
-                                      Source_001CB6B0 *src) {
-    a->r = b->r = src->r;
-    a->g = b->g = src->g;
-    a->b = b->b = src->b;
-    a->a = b->a = src->a;
-    a->q = b->q = 1.0f;
-}
-
-/* Sets a screen vertex at (x, y) at the windows' depth. */
-static inline void set_xyz_001CB6B0(Vertex_001CB6B0 *v, s32 x, s32 y, u8 *state) {
-    v->x = x << 4;
-    v->y = y << 4;
-    v->z = *(s32 *)(state + 0xC58);
-    v->fog = 0;
-}
-
-/* Sets one corner of a drawing rectangle. */
-static inline void set_corner_001CB6B0(Vertex_001CB6B0 *v, s32 x, s32 y) {
-    v->x = x << 4;
-    v->y = y << 4;
-    v->z = duelState.s.depth;
-    v->fog = 0;
-}
-
-/* Draws the edited-map choice menu for `player`, with a small picture of each map. */
-s32 lSzDuel_DrawCustomDuel_Menu_SelectMapEdit_Pipe(s32 id, s32 player, s32 x, s32 y) {
-    ACT_EE_DECL(extern s32 *func_001FEAB0(s32);)
-    ACT_EE_DECL(extern s32 func_001FE7D0(s32, s32, s32, s32, s32, void (*)(void));)
-    ACT_EE_DECL(extern s32 func_001B6F70(s32, s32, s32, s32, s32, s32, s8 *, s32);)
-    ACT_EE_DECL(extern s32 func_001B6EA0(s32, s32, s32, s32, s32, s32, s32);)
-    ACT_EE_DECL(extern s32 func_001B65F0(s32, s32, s32, s32, s32, s32, s32, s32);)
-#ifndef DOTR_DREAMCAST
-    ACT_EE_DECL(extern s32 func_001B3CC0(s32, void *, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32);)
-#endif
-    extern u8 duelIcons[];
-    extern u8 fieldColors[];
-    extern char D_002BF074[];
-    extern char D_002BEF93[];
-    extern s32 D_002902C4;
-    extern s32 D_00290256;
-    extern s32 D_00290A58;
-    extern s32 D_00290A62;
-    extern s32 D_00290A6C;
-    s32 ret;
-    u8 *state = duelState.b;
-    u8 *save = (u8 *)CUSTOM_DUEL_ADDR;
-    Maps_001CB6B0 *maps;
-    s8 *text1;
-    s8 *text2;
-    s32 sel;
-    s32 hint = 0;
-    s32 tx;
-    s32 ty;
-    s32 i;
-    s32 j;
-    s32 row;
-    s32 count;
-    s32 n;
-    s32 hl;
-    u8 *board;
-    s32 px;
-    s32 py;
-    s32 w;
-    s32 h;
-    Rect_001CB6B0 rect __attribute__((aligned(8)));
-    Packet_001CB6B0 packet __attribute__((aligned(8)));
-
-    maps = func_002145E0(0);
-    text1 = D_002BF074;
-    text2 = D_002BEF93;
-    sel = (*(u8 *)(CUSTOM_DUEL_ADDR+0x8C) + 2) % *(u8 *)(CUSTOM_DUEL_ADDR+0x8D);
-    id = func_001FD680(id, 1, 0x88, 0, 0x16);
-    id = func_0020F290(func_001FD680(id, 2, 0x8B, 0, 0x2C));
-    id = func_001B4780(id, 0xC, 3, 4, x + 0xBA, y, -0xD0, -0x20, 1);
-    id = func_001FE7D0(id, 1, x + 0x122 - (((s32 *)func_001FEAB0(1))[3] >> 1), y + 5, 0, ACT_WORD(SzMsg_DrawRect_Pipe));
-    func_001FEAF0(1);
-    py = y + 0x20;
-    id = func_001B4780(id, player, -1, 0xB, x, py, -0x244, -0xAA, 1);
-    py = y + 0x35;
-    id = func_001B4780(id, 0xC, -1, 6, x + 0x5D, py, -0xEC, -0x7C, 1);
-    px = x + 0x71D;
-    py = y + 0x789;
-    ((Tag_001CB6B0 *)rect.tag)->flags = 6;
-    ((Tag_001CB6B0 *)rect.tag)->count = 3;
-    ((Tag_001CB6B0 *)rect.tag)->registers = 0x441;
-    ((Tag_001CB6B0 *)rect.tag)->padding = 0;
-    rect.color.r = 0x80;
-    rect.color.g = 0;
-    rect.color.b = 0;
-    rect.color.a = 0x80;
-    rect.color.q = 1.0f;
-    set_corner_001CB6B0(&rect.xyz[0], px, py);
-    set_corner_001CB6B0(&rect.xyz[1], px + 0xF0, py + 0x18);
-    id = func_00207650(id, (s32)rect.tag, 0, 0);
-    py = y + 0x35;
-    id = func_001B4780(id, -1, -1, 6, x + 0x5D, py, -0xEC, -0x7C, hint != 0 ? 0 : 1);
-    for (i = 0; i < 5; i++) {
-        hl = (i == 2) ? 0 : (s32)D_002BE944;
-        n = (save[0x8C] + i) % save[0x8D];
-        id = func_001FE7D0(id, 2, x + 0x69, y + 0x3A + i * 0x18, hl, ACT_WORD(SzMsg_DrawRect_Pipe));
-        id = func_001B6CA0(id, x + 0x119, y + 0x3A + i * 0x18, 2, n, 0, 1, hl);
-    }
-    func_001FEAF0(2);
-    py = y + 0x78D;
-    id = func_001B3CC0(id, &D_002902C4, x + 0x71F, py, 0, 1, 0, 0, 0, 0, 1, 0, -1, hint != 0 ? 0x40 : 0x80);
-    py = y + 0x78D;
-    id = func_001B3CC0(id, &D_002902C4, x + 0x803, py, 0, 1, 0, 0, 1, 0, 1, 0, -1, hint != 0 ? 0x40 : 0x80);
-    board = &maps->maps[sel][0][0];
-    px = x + 0x81C;
-    for (i = 0; i < 7; i++) {
-        for (j = 0; j < 7; j++) {
-            id = func_001B3CC0(id, duelIcons + (board[i * 7 + j] + 0x10E) * 10, px + j * 16,
-                               y + 0x75C + i * 16, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0x80);
-        }
-    }
-    py = y + 0x35;
-    id = func_001B4780(id, -1, 1, 1, x + 0x155, py, -0x76, -0x76, 1);
-    py = y + 0x7C7;
-    id = func_001B3CC0(id, &D_00290256, x + 0x834, py, 0, 1, 0, 0, 0, 1, 1, 0, -1, hint != 0 ? 0x40 : 0x80);
-    for (row = 0; row < 10; row++) {
-        count = 0;
-        for (i = 0; i < 7; i++) {
-            for (j = 0; j < 7; j++) {
-                if (row == board[i * 7 + j]) {
-                    count++;
-                }
-            }
-        }
-        id = func_001B3CC0(id, duelIcons + (row + 0x10E) * 10, x + 0x89B, y + 0x745 + row * 16, 0, 1, 0,
-                           0, 0, 0, 1, 0, -1, 0x80);
-        id = func_001B4780(id, 0xD, -1, 5, x + 0x1EB, y + 0x25 + row * 16, -0x54, -0x10, 1);
-        px = x + 0x8AB;
-        py = y + 0x745 + row * 16;
-        w = (s32)((f32)count * 84.0f / 49.0f);
-        h = 8;
-        ((Tag_001CB6B0 *)packet.tag)->flags = 0x14;
-        ((Tag_001CB6B0 *)packet.tag)->count = 8;
-        ((Tag_001CB6B0 *)packet.tag)->registers = 0x41414141;
-        ((Tag_001CB6B0 *)packet.tag)->padding = 0;
-        set_color_001CB6B0(&packet.points[0].color, &packet.points[1].color, &((Source_001CB6B0 *)fieldColors)[row * 3]);
-        set_color_001CB6B0(&packet.points[2].color, &packet.points[3].color, &((Source_001CB6B0 *)fieldColors)[row * 3 + 1]);
-        set_xyz_001CB6B0(&packet.points[0].xyz, px, py, state);
-        set_xyz_001CB6B0(&packet.points[1].xyz, px + w, py, state);
-        set_xyz_001CB6B0(&packet.points[2].xyz, px, py + h, state);
-        set_xyz_001CB6B0(&packet.points[3].xyz, px + w, py + h, state);
-        id = func_00207650(id, (s32)packet.tag, 0, 0);
-        set_color_001CB6B0(&packet.points[0].color, &packet.points[1].color, &((Source_001CB6B0 *)fieldColors)[row * 3 + 1]);
-        set_color_001CB6B0(&packet.points[2].color, &packet.points[3].color, &((Source_001CB6B0 *)fieldColors)[row * 3 + 2]);
-        set_xyz_001CB6B0(&packet.points[0].xyz, px, py + h, state);
-        set_xyz_001CB6B0(&packet.points[1].xyz, px + w, py + h, state);
-        set_xyz_001CB6B0(&packet.points[2].xyz, px, py + h * 2, state);
-        set_xyz_001CB6B0(&packet.points[3].xyz, px + w, py + h * 2, state);
-        id = func_00207650(id, (s32)packet.tag, 0, 0);
-        id = func_001B4780(id, -1, -1, 5, x + 0x1EB, y + 0x25 + row * 16, -0x54, -0x10, 1);
-        id = func_001B6EA0(id, x + 0x215, y + 0x27 + row * 16, 0, 2, 2, count);
-    }
-    id = func_001B65F0(id, player, x + 6, y + 0x26, -0x4E, -0x9E, -1, 0);
-    py = y + 0x76E;
-    id = func_001B3CC0(id, &D_00290A62, x + 0x6CE, py, 0, 1, 0, 0, 0, 0, 1, 0, -1, hint != 0 ? 0x40 : 0x80);
-    py = y + 0x77E;
-    ret = func_001B3CC0(id, &D_00290A58, x + 0x6CE, py, 0, 1, 0, 0, 0, 0, 1, 0, -1, hint != 0 ? 0x40 : 0x80);
-    tx = x + 0x20;
-    ty = y + 0x58;
-    ret = func_001B6F70(ret, tx, ty, 1, 0, func_0019BEF0((char *)text1), text1,
-                       hint != 0 ? ACT_COLOUR(D_002BE944) : 0);
-    py = y + 0x7B7;
-    ret = func_001B3CC0(ret, &D_00290A6C, x + 0x6CE, py, 0, 1, 0, 0, 0, 0, 1, 0, -1, hint != 0 ? 0x40 : 0x80);
-    tx = x + 0x20;
-    ty = y + 0x99;
-    return func_001B6F70(ret, tx, ty, 1, 0, func_0019BEF0((char *)text2), text2,
-                         hint != 0 ? ACT_COLOUR(D_002BE944) : 0);
-}
-
-/* Draws the leave-custom-duel dialog (yes / no). */
-s32 lSzDuel_DrawCustomDuel_Exit_Pipe(s32 packet, s32 left, s32 top) {
-    extern s32 lSzDuel_DrawDialog_Window_Pipe(s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32);
-    ACT_EE_DECL(extern s32 SzDuel_DrawWindow_Font_Pipe(s32, s32, s32, s32, s32, s32, s8 *, s32);)
-    s32 text = (s32)D_002BEF98;
-    s8 *text2 = D_002BEF6F;
-    s8 *text3 = D_002BEF73;
-    s32 id;
-
-    packet = lSzDuel_DrawDialog_Window_Pipe(packet, 2, -1, 0x91, left + 0x140, top + 0x94, 0x140, 0x98,
-                         func_0019BEF0((char *)text), text, 0);
-    id = SzDuel_DrawWindow_Font_Pipe(packet, left + 0xF0, top + 0x108, 2, 3, func_0019BEF0((char *)text2), text2,
-                       *(u8 *)(CUSTOM_DUEL_ADDR+0x8E) != 0 ? 0 : ACT_COLOUR(D_002BE944));
-    return SzDuel_DrawWindow_Font_Pipe(id, left + 0x190, top + 0x108, 2, 3, func_0019BEF0((char *)text3), text3,
-                  *(u8 *)(CUSTOM_DUEL_ADDR+0x8E) != 0 ? ACT_COLOUR(D_002BE944) : 0);
-}
-#endif
 
 typedef struct {
     u8 enabled : 1;
@@ -354,9 +111,8 @@ extern PulseFlags_001CC620 D_003181F4;
 /* Runs the map editor: moves the cursor over the board, changes the field type under it, leaves on cancel. */
 void SzDuel_ActMapEdit(void) {
     extern void *SzData_GetData(s32);
-    ACT_EE_DECL(extern s32 SzDuel_SetField();)
+
     State_001CC620 *state = (State_001CC620 *)duelState.b;
-#ifdef DOTR_DREAMCAST
     u16 buttons;
     u8 tile;
     /* Read directions from the same state we update. Falling pulses have
@@ -369,46 +125,10 @@ void SzDuel_ActMapEdit(void) {
     d->wave2 = second <= 0 ? 0 : second >= 0x8000 ? 0x8000 : second;
     if (!d->wave1 || d->wave1 == 0x8000) d->dirs.dir1 = -d->dirs.dir1;
     if (!d->wave2 || d->wave2 == 0x8000) d->dirs.dir2 = -d->dirs.dir2;
-#else
-    s32 row;
-    s32 column;
-    u8 *cell;
-    u8 *rowStart;
-    s32 value;
-    s32 positive;
-    s32 step;
-    u8 tile;
-    u16 buttons;
-    State_001CC620 *p;
-    State_001CC620 *p2;
-
-    {
-        p = (State_001CC620 *)duelState.b;
-        if (D_003181F3 != 0) {
-            p->flags.first = 1;
-        }
-        value = p->first + (p->flags.first << 9);
-        p->first = (value > 0 ? value : 0) < 0x8000 ?
-            (value > 0 ? value : 0) : 0x8000;
-        if (p->first == 0 || p->first >= 0x8000) {
-            p->flags.first = (s8)-p->flags.first;
-        }
-    }
-    {
-        p2 = (State_001CC620 *)duelState.b;
-        step = D_003181F4.second << 11;
-        p2->second = (D_00318118 + step > 0 ? p2->second + step : 0) < 0x8000 ?
-            (p2->second + step > 0 ? p2->second + step : 0) : 0x8000;
-        if (p2->second == 0 || p2->second >= 0x8000) {
-            p2->flags.second = (s8)-p2->flags.second;
-        }
-    }
-#endif
     if (*(u8 *)(CUSTOM_DUEL_ADDR+0x91) != 0) {
         --*(u8 *)(CUSTOM_DUEL_ADDR+0x91);
     }
     if (SzPad_Check(0, 0, 0x8C0) != 0) {
-#ifdef DOTR_DREAMCAST
         unsigned count = dotr_custom_duel[0x8d], first_map = dotr_custom_duel[0x8c];
         if (count > 5 || first_map >= count) return;
         u8 *dst = saved_terrain(0, (first_map + 2) % count);
@@ -420,22 +140,6 @@ void SzDuel_ActMapEdit(void) {
             if (fields[i] >= 10) return;
         }
         __builtin_memcpy(dst, fields, sizeof(fields));
-#else
-        rowStart = (u8 *)SzData_GetData(0) +
-            ((*(u8 *)(CUSTOM_DUEL_ADDR+0x8C) + 2) % *(u8 *)(CUSTOM_DUEL_ADDR+0x8D)) * 49;
-        row = 0;
-        do {
-            column = 0;
-            cell = rowStart;
-            do {
-                cell[0xFEA3] = SzDuel_GetField(column, row);
-                ++column;
-                ++cell;
-            } while (column < 7);
-            ++row;
-            rowStart += 7;
-        } while (row < 7);
-#endif
         SzSound_PlaySE(0, 4);
         SzGame_Pop();
         return;
@@ -502,7 +206,6 @@ void SzDuel_ActMapEdit(void) {
 }
 #pragma conditional_move reset
 
-#ifdef DOTR_DREAMCAST
 int dotr_editor_capture(dotr_editor_frame_t *out) {
     extern u32 editor_color __asm__("_D_002914D0");
     if (!out) return -EINVAL;
@@ -531,206 +234,7 @@ int dotr_editor_capture(dotr_editor_frame_t *out) {
     *out = frame;
     return 0;
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST)
-/* Draws the map editor. */
-void SzDuel_DrawMapEdit(void) {
-    RhBase_SetVifPacketArea(SzDuel_DrawMapEdit_Pipe(RhBase_GetVifPacketArea()));
-}
-
-typedef struct {
-    u8 r;
-    u8 g;
-    u8 b;
-    u8 a;
-} Color_001CCBB0;
-
-typedef struct {
-    u8 pad0[0x8F];
-    u8 x;
-    u8 y;
-} Cursor_001CCBB0;
-
-/* Draws a window title from message `text`. */
-static inline s32 title_001CCBB0(s32 id, s32 text, s32 x, s32 y) {
-    extern s32 lSzDuel_DrawWindow_Frame_Pipe();
-    ACT_EE_DECL(extern s32 SzMsg_DrawRatioX_Pipe(s32, s32, s32, s32, f32, f32, s32, void (*)(void));)
-    s32 width;
-    s32 result;
-    f32 scale;
-
-    scale = 1.0f;
-    id = RhText_SetTextureFlush(SzMsg_LoadFont_Pipe(id, 1, text + 0x47, 0, 0x16));
-    id = lSzDuel_DrawWindow_Frame_Pipe(id, -1, 2, 3, x, y, 9, 0x12, 1);
-    id = lSzDuel_DrawWindow_Frame_Pipe(id, 5, -1, 3, x, y + 0x40, 9, 2, 1);
-    width = ((s32 *)SzMsg_GetInfo(1))[3];
-    if (width > 0x54) {
-        scale = 84.0f / (f32)width;
-    }
-    result = SzMsg_DrawRatioX_Pipe(id, 1, (x + 0x30) - (s32)((f32)(width >> 1) * scale), y + 0x43,
-                           scale, 1.0f, 0, (void (*)(void))SzMsg_DrawRect_Pipe);
-    SzMsg_Free(1);
-    return result;
-}
-
-/* Draws the map editor: the board colours, the field piece under the cursor, the field counts, the button guide. */
-s32 SzDuel_DrawMapEdit_Pipe(s32 packet) {
-    extern Color_001CCBB0 D_002914D0;
-    extern u16 D_00318116;
-    extern s32 lSzDuel_DrawWindow_FieldPiece_Pipe(s32, s32, s32, s32, s32, f32);
-    extern s32 lSzDuel_DrawMapEdit_Graph_Pipe(s32, s32, s32);
-    extern s32 SzDuel_SetMapColor2();
-    Cursor_001CCBB0 *cursor = (Cursor_001CCBB0 *)CUSTOM_DUEL_ADDR;
-    Color_001CCBB0 color;
-    s32 x;
-    s32 y;
-    s32 id;
-    s32 timer;
-    s32 hint = 0;
-
-    timer = D_00318116;
-    color = D_002914D0;
-    color.a = hint != 0 ? 0x80 : (u8)(((timer >> 8) & 0xFF) + 0x40);
-    SzDuel_InitMapColor2(0, 0, 0, 0);
-    for (y = 0; y < 7; y++) {
-        for (x = 0; x < 7; x++) {
-            if (cursor->x == x || cursor->y == y) {
-                SzDuel_SetMapColor2(x, y, 1, (s32)&color, 0, 0);
-            }
-        }
-    }
-    SzDuel_SetMapColor2(cursor->x, cursor->y, 1, (s32)&color, 0, 0);
-    for (y = 0; y < 7; y++) {
-        for (x = 0; x < 7; x++) {
-            SzDuel_CalcMapColor(x, y);
-        }
-    }
-    SzDuel_SetWindowDefPrioZ(0xFFFFF8);
-    packet = lSzDuel_DrawWindow_FieldPiece_Pipe(packet, 0, SzDuel_GetField(cursor->x, cursor->y), 6, 0x150, 100.0f);
-    id = SzDuel_StartWindowSessionWithPalette_Pipe(packet, 0);
-    id = title_001CCBB0(id, SzDuel_GetField(cursor->x, cursor->y), 6, 0x150);
-    id = lSzDuel_DrawMapEdit_Graph_Pipe(lSzDuel_DrawWindow_CommandGuide_Pipe(id, 0, 0x21A, 0x150), 6, 0x90);
-    SzMsg_Free(0);
-    return id;
-}
-
-typedef struct {
-    u16 count;
-    u16 flags;
-    u32 padding;
-    u64 registers;
-} Tag_001CCEA0;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-} Color_001CCEA0;
-
-typedef struct {
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 fog : 8;
-} Vertex_001CCEA0;
-
-typedef struct {
-    Color_001CCEA0 color;
-    Vertex_001CCEA0 xyz;
-} Point_001CCEA0;
-
-typedef struct {
-    u64 tag[2];
-    Point_001CCEA0 points[4];
-    u64 end;
-} Packet_001CCEA0;
-
-typedef struct {
-    u8 b, g, r, a;
-} Source_001CCEA0;
-
-/* Sets two vertex colours from `src`. */
-static inline void set_color_001CCEA0(Color_001CCEA0 *a, Color_001CCEA0 *b,
-                                      Source_001CCEA0 *src) {
-    a->r = b->r = src->r;
-    a->g = b->g = src->g;
-    a->b = b->b = src->b;
-    a->a = b->a = src->a;
-    a->q = b->q = 1.0f;
-}
-
-/* Sets a screen vertex at (x, y) at the windows' depth. */
-static inline void set_xyz_001CCEA0(Vertex_001CCEA0 *v, s32 x, s32 y, u8 *state) {
-    v->x = x << 4;
-    v->y = y << 4;
-    v->z = *(s32 *)(state + 0xC58);
-    v->fog = 0;
-}
-
-/* Draws the map editor's bar graph: how many squares of each field type the map has. */
-s32 lSzDuel_DrawMapEdit_Graph_Pipe(s32 out, s32 x, s32 y) {
-#ifndef DOTR_DREAMCAST
-    extern s32 lSzDuel_DrawWindow_ExIcon_Pipe(s32, void *, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32);
-#endif
-    extern s32 SzDuel_DrawWindow_FontDigit_Pipe(s32, s32, s32, s32, s32, s32, s32);
-    extern u8 duelIcons[];
-    extern u8 fieldColors[];
-    u8 *state = duelState.b;
-    u8 cur;
-    s32 j;
-    s32 i;
-    s32 row;
-    s32 count;
-    s32 px;
-    s32 py;
-    s32 w;
-    s32 h;
-    s32 id;
-    Packet_001CCEA0 packet __attribute__((aligned(8)));
-
-    cur = SzDuel_GetField(*(u8 *)(CUSTOM_DUEL_ADDR+0x8F), *(u8 *)(CUSTOM_DUEL_ADDR+0x90));
-    id = lSzDuel_DrawWindow_Frame_Pipe(out, 0, -1, 0xB, x, y, -0x6E, -0xAA, 1);
-    for (row = 0; row < 10; row++) {
-        count = 0;
-        for (j = 0; j < 7; j++) {
-            for (i = 0; i < 7; i++) {
-                if (row == SzDuel_GetField(i, j)) {
-                    count++;
-                }
-            }
-        }
-        px = x + 0x6C5;
-        id = lSzDuel_DrawWindow_ExIcon_Pipe(id, duelIcons + (row + 0x10E) * 10, px, y + 0x725 + row * 16, 0, 1, 0,
-                           0, 0, 0, 1, 0, (cur == row) ? 1 : -1, 0x80);
-        id = lSzDuel_DrawWindow_Frame_Pipe(id, 0xD, -1, 5, x + 0x15, y + 5 + row * 16, -0x54, -0x10, 1);
-        px = x + 0x6D5;
-        py = y + 0x725 + row * 16;
-        w = (s32)((f32)count * 84.0f / 49.0f);
-        h = 8;
-        ((Tag_001CCEA0 *)packet.tag)->flags = 0x14;
-        ((Tag_001CCEA0 *)packet.tag)->count = 8;
-        ((Tag_001CCEA0 *)packet.tag)->registers = 0x41414141;
-        ((Tag_001CCEA0 *)packet.tag)->padding = 0;
-        set_color_001CCEA0(&packet.points[0].color, &packet.points[1].color, &((Source_001CCEA0 *)fieldColors)[row * 3]);
-        set_color_001CCEA0(&packet.points[2].color, &packet.points[3].color, &((Source_001CCEA0 *)fieldColors)[row * 3 + 1]);
-        set_xyz_001CCEA0(&packet.points[0].xyz, px, py, state);
-        set_xyz_001CCEA0(&packet.points[1].xyz, px + w, py, state);
-        set_xyz_001CCEA0(&packet.points[2].xyz, px, py + h, state);
-        set_xyz_001CCEA0(&packet.points[3].xyz, px + w, py + h, state);
-        id = ExSortPrim_Pipe(id, (s32)packet.tag, 0, 0);
-        set_color_001CCEA0(&packet.points[0].color, &packet.points[1].color, &((Source_001CCEA0 *)fieldColors)[row * 3 + 1]);
-        set_color_001CCEA0(&packet.points[2].color, &packet.points[3].color, &((Source_001CCEA0 *)fieldColors)[row * 3 + 2]);
-        set_xyz_001CCEA0(&packet.points[0].xyz, px, py + h, state);
-        set_xyz_001CCEA0(&packet.points[1].xyz, px + w, py + h, state);
-        set_xyz_001CCEA0(&packet.points[2].xyz, px, py + h * 2, state);
-        set_xyz_001CCEA0(&packet.points[3].xyz, px + w, py + h * 2, state);
-        id = ExSortPrim_Pipe(id, (s32)packet.tag, 0, 0);
-        id = lSzDuel_DrawWindow_Frame_Pipe(id, -1, -1, 5, x + 0x15, y + 5 + row * 16, -0x54, -0x10, 1);
-        id = SzDuel_DrawWindow_FontDigit_Pipe(id, x + 0x3F, y + 7 + row * 16, 0, 2, 2, count);
-    }
-    return id;
-}
-#endif
 
 typedef struct Draw_001CD560 {
     s32 f00;
@@ -807,25 +311,15 @@ s32 SzDuel_ClearDrawCard(void *draw) {
     p->g45 = 0;
     p->g44 = 0;
     p->g47 = 0;
-#ifdef DOTR_DREAMCAST
     p->h4A = 0;
-#else
-    p->h4A = 7;
-#endif
     p->h48 = 0;
     p->d50 = 0;
     p->f4C = 0;
-#ifdef DOTR_DREAMCAST
     static _Alignas(16) dotr_card_vertex_t work[2][DOTR_CARD_CORNERS];
     _Static_assert(sizeof(work[0][0]) == 48, "card clip stride");
     p->p78 = (s32)work[0];
     p->p7C = (s32)work[1];
     p->a80 = DOTR_CARD_CORNERS;
-#else
-    p->p78 = SCRATCHPAD_ADDR + 0x2000;
-    p->p7C = SCRATCHPAD_ADDR;
-    p->a80 = 0xAA;
-#endif
     p->a82 = 0;
     p->b83a = 1;
     p->horizontal = 1;
@@ -837,20 +331,13 @@ s32 SzDuel_ClearDrawCard(void *draw) {
     return 1;
 }
 
-#ifndef DOTR_DREAMCAST
-/* Draws every card on screen. */
-void SzDuel_DrawAllCard(void) {
-    RhBase_SetVifPacketArea(SzDuel_DrawAllCard_Pipe(RhBase_GetVifPacketArea()));
-}
-
-#endif
 
 typedef struct Vec4_001CD710 {
     f32 x, y, z, w;
 } Vec4_001CD710;
 
 typedef struct Command_001CD710 {
-    __int128 position;
+    dotr_quadword position;
     u8 pad10[0x33];
     u8 flags;
     u8 pad44[0x4C];
@@ -872,79 +359,6 @@ typedef struct Object_001CD710 {
     Flags_001CD710 flags;
 } Object_001CD710;
 
-#ifndef DOTR_DREAMCAST
-/* Draws every card on screen: requested cards, the leaders' bases, the cards in hand and those on the board. */
-s32 SzDuel_DrawAllCard_Pipe(s32 packet) {
-    ACT_EE_DECL(extern s32 SzDuel_DrawHandCard_Pipe(s32);)
-    Vec4_001CD710 position;
-    Command_001CD710 command;
-    u8 *base = duelState.b;
-    u8 *selected = duelState.b + D_003181E4 * 0x350;
-    s32 original;
-    s64 mode;
-    s32 special;
-    s32 value;
-    s32 final_value;
-    Object_001CD710 *object;
-    extern s32 SzView_GetCP();
-    extern s32 SzDuel_DrawCard_Pipe();
-    extern s32 ExSortAnchor_Pipe();
-
-    mode = SzGame_GetMode(1);
-    original = packet;
-    switch (mode) {
-    case 1:
-    case 0:
-        if (SzModel_GetDrawFlag(0) == 0) {
-            return original;
-        }
-        packet = ExSetAnchor_Pipe(packet);
-        packet = SzDuel_StartCardSession_Pipe(packet);
-        packet = SzDuel_DrawCardRequest_Pipe(packet);
-        packet = RhBase_SetZBufferMode(packet, 1);
-        SzDuel_GetUnitPos(0, 0, &position.x);
-        position.y = 0.0f;
-        packet = SzDuel_DrawLeaderBase_Pipe(packet, 0, &position.x, 0x80, 1);
-        SzDuel_GetUnitPos(1, 0, &position.x);
-        position.y = 0.0f;
-        value = RhBase_SetZBufferMode(SzDuel_DrawLeaderBase_Pipe(packet, 1, &position.x, 0x80, 1), 0);
-        if (*(Object_001CD710 **)(base + 0x6C8) != NULL) {
-            if ((*(Object_001CD710 **)(base + 0x6C8))->flags.active != 0) {
-                special = 0;
-                if (base[0xD57] == 0x1D && SzView_InqRequest(-1, -1) != NULL) {
-                    special = 1;
-                }
-                if (special != 0) {
-                    position = *(Vec4_001CD710 *)SzView_GetCP(0);
-                } else {
-                    SzDuel_CalcUnitPos(selected[0x33D], selected[0x33E], 0, &position);
-                }
-                position.y = 1.0f;
-                object = *(Object_001CD710 **)(base + 0x6C8);
-                if (object->field45 == 0) {
-                    value = RhBase_SetZBufferMode(value, 1);
-                    value = SzDuel_DrawLeaderBase_Pipe(value, (*(Object_001CD710 **)(base + 0x6C8))->field44, &position.x, 0x40, 0);
-                    value = RhBase_SetZBufferMode(value, 0);
-                } else if (object->command != NULL) {
-                    command = *object->command;
-                    command.flags = ((s32)command.flags << 6) >> 7;
-                    *(__int128 *)&command = *(__int128 *)&position;
-                    object = SzDuel_GetCardNode(&command, 1) ? object : NULL;
-                    value = SzDuel_SetupCard2_Pipe(value, (s32)object, &command);
-                    value = RhBase_SetZBufferMode(value, 1);
-                    value = SzDuel_DrawCard_Pipe(value, (s32)&command);
-                    value = RhBase_SetZBufferMode(value, 0);
-                }
-            }
-        }
-        final_value = SzDuel_FinishCardSession_Pipe(SzDuel_DrawHandCard_Pipe(value));
-        return ExSortAnchor_Pipe(final_value, original, (s32)ExGetMyOT(), 0xFFFFFF);
-    default:
-        return original;
-    }
-}
-
-#else
 int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) {
     if(!out)
         return -EINVAL;
@@ -982,9 +396,9 @@ int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) {
             } else if(object->command) {
                 Command_001CD710 command = *object->command;
                 command.flags = ((s32)command.flags << 6) >> 7;
-                *(__int128 *)&command = *(__int128 *)&position;
+                *(dotr_quadword *)&command = *(dotr_quadword *)&position;
                 const void *source = dotr_duel_card_world(&command, 1) ? object : NULL;
-                const int status = dotr_duel_capture_card_draw(source, &command, &next.selected);
+                const int status = dotr_duel_capture_board_card(source, &command, &next.selected);
                 if(status < 0)
                     return status;
             }
@@ -993,7 +407,6 @@ int dotr_duel_capture_leader_layer(dotr_duel_leader_layer_t *out) {
     *out = next;
     return 0;
 }
-#endif
 
 /* Empties the card request list. */
 void SzDuel_InitCardRequest(void) {
@@ -1011,16 +424,12 @@ void SzDuel_InitCardRequest(void) {
 
 /* Frees one card request. */
 s32 SzDuel_FreeCardRequest(void *request) {
-    ACT_EE_DECL(extern void SzDuel_ClearDrawCard();)
+
 
     if (request == NULL) {
         return 0;
     }
-#ifdef DOTR_DREAMCAST
     SzDuel_ClearDrawCard(request);
-#else
-    SzDuel_ClearDrawCard();
-#endif
     *(s32 *)((u8 *)request + 0x90) = 0;
     return 1;
 }
@@ -1068,7 +477,7 @@ typedef union {
     struct {
         f32 x, y, z, w;
     } value;
-    __int128 quad;
+    dotr_quadword quad;
 } Vector_001CDB00;
 
 typedef struct {
@@ -1103,7 +512,6 @@ typedef struct {
 extern f32 D_002914D8;
 
 /* Draws the cards that were requested (cards shown flying or held up). */
-#ifdef DOTR_DREAMCAST
 int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capacity,
                                     unsigned *card_count) {
     if(!cards || !card_count)
@@ -1113,9 +521,6 @@ int dotr_duel_capture_card_requests(dotr_duel_card_draw_t *cards, unsigned capac
         return 0;
     }
     unsigned used = 0;
-#else
-s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
-#endif
     Draw_001CDB00 draw;
     PackedColor_001CDB00 color;
     Entry_001CDB00 *entry;
@@ -1132,6 +537,19 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
 
             position = SzDuel_GetMapInfo(unit->index40, unit->index41);
             draw = entry->draw;
+#ifdef DOTR_DREAMCAST_FIRST_PRACTICE
+            /* Only repair the board copy, never a flying card, pickup or
+             * script-controlled reveal. Respect the square's blackout. */
+            const Unit *piece_on_board = (const Unit *)unit;
+            if (piece_on_board->slot <= 5 && piece_on_board->cardModel == (CardRequest *)entry &&
+                !piece_on_board->status.fCardBusy && !piece_on_board->status.fPickup &&
+                dotr_practice_actor_omitted(piece_on_board->modelId)) {
+                const float scale[3] = {0.1f, 0.1f, 0.1f};
+                if (piece_on_board->ctlModeC & 1) draw.visible = 128;
+                if (piece_on_board->ctlModeC & 2)
+                    __builtin_memcpy((u8 *)&draw + __builtin_offsetof(CardRequest, scale), scale, sizeof(scale));
+            }
+#endif
             if (!draw.flags83.set && (!draw.flags81.set || draw.visible != 0)) {
                 if (!unit->flags57.set) {
                     if (position != NULL) {
@@ -1146,11 +564,10 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                     draw.position.value.x += (f32)unit->x;
                     draw.position.value.z += (f32)unit->z;
                 }
-#ifdef DOTR_DREAMCAST
                 {
                     const void *source = dotr_duel_card_world(&draw, 1) ? unit : NULL;
                     dotr_duel_card_draw_t received;
-                    const int status = dotr_duel_capture_card_draw(source, &draw, &received);
+                    const int status = dotr_duel_capture_board_card(source, &draw, &received);
                     if(status < 0)
                         return status;
                     if(status) {
@@ -1166,23 +583,13 @@ s32 SzDuel_DrawCardRequest_Pipe(s32 packet) {
                         cards[used++] = received;
                     }
                 }
-#else
-                    packet = SzDuel_SetupCard2_Pipe(packet, (s32)(SzDuel_GetCardNode(&draw, 1) ? unit : NULL), &draw);
-                    packet = RhBase_SetZBufferMode(packet, 1);
-                    packet = SzDuel_DrawCard_Pipe(packet, (s32)&draw);
-                    packet = RhBase_SetZBufferMode(packet, 0);
-#endif
             }
         }
         i++;
         entry++;
     } while (i < 32);
-#ifdef DOTR_DREAMCAST
     *card_count = used;
     return 0;
-#else
-    return packet;
-#endif
 }
 
 /* Clears the six card control records. */
@@ -1332,12 +739,6 @@ s32 SzDuel_DoCardControl0(void *control) {
     return 0;
 }
 
-#if !defined(DOTR_DREAMCAST)
-/* Draws the monsters and cards on the board. */
-void SzDuel_DrawUnit(void) {
-    RhBase_SetVifPacketArea(SzDuel_DrawUnit_Pipe(RhBase_GetVifPacketArea()));
-}
-#endif
 
 typedef union Color_001CE430 {
     f32 value;
@@ -1345,7 +746,7 @@ typedef union Color_001CE430 {
 } Color_001CE430;
 
 typedef union Render_001CE430 {
-    __int128 value;
+    dotr_quadword value;
     s32 words[4];
 } Render_001CE430;
 
@@ -1356,13 +757,9 @@ extern Render_001CE430 D_00291500;
 extern u16 D_00318116;
 
 /* Draws the monsters and cards on the board, lit by the field and turned to face their way. */
-#ifdef DOTR_DREAMCAST
 static s32 draw_units(s32 packet, dotr_duel_unit_draw_t draw, void *context) {
-#else
-s32 SzDuel_DrawUnit_Pipe(s32 packet) {
-#endif
     extern f32 SzModel_GetAnimFrame();
-    ACT_EE_DECL(extern s32 SzGame_GetMode();)
+
     u32 mode;
     Color_001CE430 *tint;
     f32 position[4];
@@ -1478,18 +875,12 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
                     if (selected) {
                         SzModel_SetFilter(model, 1, tint);
                     }
-#ifdef DOTR_DREAMCAST
                     const int status = draw(context, model, pos, render.words, 0x80FFFFF6);
-#else
-                    packet = SzModel_ExSort_Pipe(packet, model, (s32)pos, (s32)&render, 0, 0, 0x80FFFFF6);
-#endif
                     if (selected) {
                         SzModel_SetFilter(model, 1, NULL);
                     }
-#ifdef DOTR_DREAMCAST
                     if(status != 0)
                         return status < 0 ? status : -EIO;
-#endif
                 }
             }
             column++;
@@ -1500,27 +891,21 @@ s32 SzDuel_DrawUnit_Pipe(s32 packet) {
     do {
         extraModel = extra + 0x20;
         if (SzModel_IsModelDisp(extraModel)) {
-#ifdef DOTR_DREAMCAST
             const int status = draw(context, extraModel, NULL, NULL, 0x80FFFFF6);
             if(status != 0)
                 return status < 0 ? status : -EIO;
-#else
-            packet = SzModel_ExSort_Pipe(packet, extraModel, NULL, NULL, 0, 0, 0x80FFFFF6);
-#endif
         }
         extra++;
     } while (extra < 2);
     return packet;
 }
 
-#ifdef DOTR_DREAMCAST
 
 int dotr_duel_capture_units(dotr_duel_unit_draw_t draw, void *context) {
     if(!draw)
         return -EINVAL;
     return draw_units(0, draw, context);
 }
-#endif
 
 typedef struct Vec4_001CEA50 {
     f32 x, y, z, w;
@@ -1549,7 +934,7 @@ extern s32 D_00318270;
 
 /* Debug: draws one card picked with the pad. */
 void SzDuel_DrawCardTest(void) {
-    ACT_EE_DECL(extern void SzDuel_ClearDrawCard();)
+
     u8 matrix[0x60];
     Draw_001CEA50 draw;
 
@@ -1563,35 +948,19 @@ void SzDuel_DrawCardTest(void) {
     SzDuel_StartCardSession();
     draw.flags.horizontal = 1;
     SzDuel_GetCardNodeOnScreen(&draw, 0, -192.0f, 0.0f);
-#ifdef DOTR_DREAMCAST
     SzDuel_SetupCard(matrix, &draw);
-#else
-    SzDuel_SetupCard((s32) matrix, (s32) &draw);
-#endif
     SzDuel_DrawCard((s32) &draw);
     draw.flags.horizontal = 0;
     SzDuel_GetCardNodeOnScreen(&draw, 0, 0.0f, -96.0f);
-#ifdef DOTR_DREAMCAST
     SzDuel_SetupCard(matrix, &draw);
-#else
-    SzDuel_SetupCard((s32) matrix, (s32) &draw);
-#endif
     SzDuel_DrawCard((s32) &draw);
     draw.flags.horizontal = 1;
     Ex3d_GetPointOnScreen(&draw, 192.0f, 0.0f);
-#ifdef DOTR_DREAMCAST
     SzDuel_SetupCard((SzDuel_GetCardNode(&draw, 1) ? matrix : NULL), &draw);
-#else
-    SzDuel_SetupCard((s32) (SzDuel_GetCardNode(&draw, 1) ? matrix : NULL), (s32) &draw);
-#endif
     SzDuel_DrawCard((s32) &draw);
     draw.flags.horizontal = 0;
     Ex3d_GetPointOnScreen(&draw, 0.0f, 96.0f);
-#ifdef DOTR_DREAMCAST
     SzDuel_SetupCard((SzDuel_GetCardNode(&draw, 1) ? matrix : NULL), &draw);
-#else
-    SzDuel_SetupCard((s32) (SzDuel_GetCardNode(&draw, 1) ? matrix : NULL), (s32) &draw);
-#endif
     SzDuel_DrawCard((s32) &draw);
     if (SzPad_Check(0, 1, 0x80) != 0) {
         draw.flags.colored = 1;
@@ -1601,11 +970,7 @@ void SzDuel_DrawCardTest(void) {
         draw.color.w = 0.0f;
         draw.flags.horizontal = 1;
         Ex3d_GetPointOnScreen(&draw, 0.0f, 96.0f);
-#ifdef DOTR_DREAMCAST
         SzDuel_SetupCard((SzDuel_GetCardNode(&draw, 1) ? matrix : NULL), &draw);
-#else
-        SzDuel_SetupCard((s32) (SzDuel_GetCardNode(&draw, 1) ? matrix : NULL), (s32) &draw);
-#endif
         SzDuel_DrawCard((s32) &draw);
     }
     SzDuel_FinishCardSession();
@@ -1619,7 +984,6 @@ typedef struct Record_001CECF0 {
     u8 tail[0x11];
 } Record_001CECF0;
 
-#ifdef DOTR_DREAMCAST
 /* These entries are relocated from the resident dispatch table. */
 extern s32 (*const duelistControllers[37])(s32, void *);
 s32 dotr_duel_lesson1(s32 event, void *state) { return TaTuto_Lesson1(event,state); }
@@ -1635,9 +999,6 @@ int dotr_duel_controller_ready(const DuelPlayer *player) {
     }
     return 1;
 }
-#else
-extern s32 (*duelistControllers[])(u16, void *); /* original: g_aLogFunc */
-#endif
 extern s8 practiceDuelFlag; /* original: Rensyu_flg */
 extern s8 practiceDuelEnd; /* original: Rensyu_END */
 
@@ -1659,9 +1020,7 @@ s32 lSzDuel_GetControl(s32 side, s32 mode) {
         break;
     default:
         if (record->kind < 0x64) {
-#ifdef DOTR_DREAMCAST
             if (record->kind >= 37) return 0; /* no resident controller */
-#endif
             selected = record;
             if (TaTuto_IsTuto(side) != 0) {
                 selected = base;
@@ -1819,38 +1178,16 @@ static inline void drop_001CEE60(u8 *duel, s32 n) {
 /* Native PICTURE.VQ includes every rank-bearing card. The old registry
  * only represented previously loaded PICPACK rows; no such registry is
  * populated while playing on the retained board. */
-#ifdef DOTR_DREAMCAST
 #define RANK_PICTURE(id) ((unsigned)(id)<683 && (id)!=671)
-#else
-#define RANK_PICTURE(id) (func_00200930(1, id) != NULL)
-#endif
 s32 SzDuel_Act(void) {
-    ACT_EE_DECL(extern s32 func_001F48F0(s32, s32, s32, s32, s32);)
-    ACT_EE_DECL(extern s32 func_001E1D10();)
-    ACT_EE_DECL(extern s32 func_001F3910();)
-    ACT_EE_DECL(extern s32 func_001F13F0();)
-    ACT_EE_DECL(extern s32 func_001E19D0();)
-    ACT_EE_DECL(extern void func_001DDD80();)
-    ACT_EE_DECL(extern s32 func_001DE2A0();)
-    ACT_EE_DECL(extern s32 func_0024F780();)
-#ifdef DOTR_DREAMCAST
+
+
 #define duel_hand_effect(request,state,mode) Ta_ManageHandEffect((s32 *)(request),state,mode)
-#else
-#define duel_hand_effect func_0026EA00
-#endif
-    ACT_EE_DECL(extern s32 func_0026EA00();)
-    ACT_EE_DECL(extern s32 func_001E17D0();)
-    ACT_EE_DECL(extern s32 func_001E1760();)
-    ACT_EE_DECL(extern s32 func_001E08F0();)
+
+
     extern s32 func_001A22C0(f32);
-    ACT_EE_DECL(extern s32 func_001E24E0();)
-    ACT_EE_DECL(extern s32 func_002170A0();)
-    ACT_EE_DECL(extern u16 func_00203A40();)
-    ACT_EE_DECL(extern u16 func_001CECF0();)
-    ACT_EE_DECL(extern s32 func_001F19A0();)
-    ACT_EE_DECL(extern s32 func_00215D30();)
-    ACT_EE_DECL(extern void func_00228150(s8);)
-    ACT_EE_DECL(extern s32 func_0026EB10();)
+
+
     s32 j_F;
     s32 i_F;
     s32 nx_2969;
@@ -1863,7 +1200,7 @@ s32 SzDuel_Act(void) {
     s32 hand0;
     s32 hand1;
     u8 prev;
-    ACT_EE_DECL(s32 picked;)
+
     s32 prevX;
     s32 prevZ;
     s32 fullA;
@@ -1887,13 +1224,13 @@ s32 SzDuel_Act(void) {
     u8 hpA;
     u8 hpB;
     s32 cam;
-    ACT_EE_DECL(u8 *list;)
+
     s32 j;
     s32 busy;
     s32 v;
     s32 h;
     u8 *p;
-    ACT_EE_DECL(Vec4_001CEE60 camv;)
+
     Vec4_001CEE60 pos;
     Vec4_001CEE60 pos7;
     Vec4_001CEE60 tgt;
@@ -1953,12 +1290,11 @@ s32 SzDuel_Act(void) {
     s32 busy_847;
     s32 onField;
     s32 x0;
-    ACT_EE_DECL(s32 stickRX;)
-    ACT_EE_DECL(s32 stickRY;)
-    ACT_EE_DECL(s32 stickLY;)
+
+
     s32 angB_847;
-    ACT_EE_DECL(s32 speed;)
-    ACT_EE_DECL(s32 moved;)
+
+
     s32 gx;
     s32 tx;
     s32 tz;
@@ -1974,7 +1310,7 @@ s32 SzDuel_Act(void) {
     s32 loops;
     s32 nx;
     s32 nz;
-    ACT_EE_DECL(s32 port;)
+
     s32 z0;
     s32 x1;
     s32 z1;
@@ -1992,9 +1328,6 @@ s32 SzDuel_Act(void) {
 
     duel = duelState.b;
     me = &duelState.b[D_003181E4 * 0x350];
-#ifndef DOTR_DREAMCAST
-    list = me + 0x1D0;
-#endif
     cam = (s32)func_001F9AD0(0);
     hand0 = func_001DF470(0);
     hand1 = func_001DF470(1);
@@ -2024,9 +1357,6 @@ s32 SzDuel_Act(void) {
     } else {
         soloB = 0;
     }
-#ifndef DOTR_DREAMCAST
-    picked = 0;
-#endif
     switch (DUEL[0xD57]) {
     case 0:
         if (me[0x33C] < 100) {
@@ -2364,7 +1694,6 @@ s32 SzDuel_Act(void) {
             posA = (DUEL_DUO(0x6C8)->x << 8) | DUEL_DUO(0x6C8)->z;
             posB = (DUEL_DUO(0x6CC)->x << 8) | DUEL_DUO(0x6CC)->z;
             field = func_001E22B0(me[0x33D], me[0x33E]);
-#ifdef DOTR_DREAMCAST
             /* Wait under the completed fade. Do not repeat the BGM switch,
              * camera request or either unit entry while the field loads. */
             if (dotr_practice_mode_active()) {
@@ -2380,31 +1709,21 @@ s32 SzDuel_Act(void) {
                 if (rc == -EAGAIN) break;
                 if (rc) dotr_native_unsupported("battle field admission");
             }
-#endif
             if (func_001A82E0(0x16) != 0) {
                 func_001A8320(5, field);
                 func_001AAAF0(5, 1);
             }
             func_001A8BB0();
-#ifdef DOTR_DREAMCAST
             if (!dotr_practice_mode_active()) {
                 SzModel_LoadMerge(1, 0, 0);
                 SzModel_LoadMerge(2, field, 0);
             }
-#else
-            func_001E7F70(1, 0, 0);
-            func_001E7F70(2, field, 0);
-#endif
             func_001E4F00(field);
             func_001E5260(0, posA);
             func_001E5260(1, posB);
             func_001F1070(DUEL_DUO(0x6C8)->model);
             func_001F1070(DUEL_DUO(0x6CC)->model);
-#ifdef DOTR_DREAMCAST
             SzEffect_LoadModule(0, 0x26D, 0, NULL);
-#else
-            func_001F3910(0, 0x26D, 0);
-#endif
             func_001F7260(1);
             DUEL[0xD38]++;
         case 3:
@@ -2492,7 +1811,7 @@ s32 SzDuel_Act(void) {
                     break;
                 }
                 if (func_001F5240(1, -1) != 0) {
-                    ACT_EE_DECL(extern s32 func_001DE2B0(s32 arg0, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5, s32 arg6);)
+
                     break;
                 }
                 DUEL[0xD39] = (func_001DE2B0(DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z, DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z,
@@ -2702,9 +2021,8 @@ s32 SzDuel_Act(void) {
                 }
                 func_001FC840(0, 0);
                 if (func_001A82E0(0x16) != 0) {
-                    ACT_EE_DECL(extern void func_001AAAF0(int n, int b);)
-                    ACT_EE_DECL(extern s32 func_001FB6A0(s32 arg0, s32 arg1, s32 arg2, f32 fparg0, f32 fparg1, f32 fparg2);)
-                    ACT_EE_DECL(extern s32 func_001A82E0(s32 arg0);)
+
+
                     func_001AAAF0(*(u16 *)(duel + 0xC84), 0);
                 }
                 DUEL[0xD38]++;
@@ -2728,7 +2046,6 @@ s32 SzDuel_Act(void) {
             }
             DUEL[0xD38]++;
         case 7:
-#ifdef DOTR_DREAMCAST
             /* No winner, sound or unit state can be committed twice if
              * either arena replay bank is still awaiting completion. */
             if (dotr_practice_mode_active()) {
@@ -2736,7 +2053,6 @@ s32 SzDuel_Act(void) {
                 if (rc == -EAGAIN) break;
                 if (rc) dotr_native_unsupported("battle field retirement");
             }
-#endif
             win = func_001DE2B0(DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z, DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z,
                                 DUEL_DUO(0x6CC)->fromX, DUEL_DUO(0x6CC)->fromZ, 1);
             lose = func_001DE2B0(DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z, DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z,
@@ -2768,7 +2084,6 @@ s32 SzDuel_Act(void) {
             func_001E3900(DUEL_DUO(0x6C8)->x, DUEL_DUO(0x6C8)->z, 1);
             func_001E3900(DUEL_DUO(0x6CC)->x, DUEL_DUO(0x6CC)->z, 1);
             func_001A8BB0();
-#ifdef DOTR_DREAMCAST
             if (dotr_practice_mode_active()) {
                 /* SetupDuel would rebook the retained board. Only its
                  * original field-effect request needs to be repeated. */
@@ -2777,9 +2092,6 @@ s32 SzDuel_Act(void) {
             } else {
                 SzDuel_SetupDuel(1, DUEL[0xD37], 0, NULL);
             }
-#else
-            func_001DDD80(1, DUEL[0xD37]);
-#endif
             func_001ADA80(1);
             func_001F6CE0(0);
             func_001F6CF0(0);
@@ -2806,11 +2118,7 @@ s32 SzDuel_Act(void) {
     if (F65->b1) {
         switch (func_002550C0((u32 *)(duel + 0x6E8), (u16 *)(duel + 0x700), -1)) {
         case 4:
-#ifdef DOTR_DREAMCAST
             if (SzDuel_GetOption3DBattle() != 0) {
-#else
-            if (func_001DE2A0(DUEL[0xD54]) != 0) {
-#endif
                 DUEL[0xD38] = 1;
                 DUEL_S16(0xC84) = ((s32)(3.0f * ((f32)func_0019A5C8() / 2147483648.0f)) + 1) * 1000 + 1;
                 if (func_001A82E0(0x16) != 0) {
@@ -3149,25 +2457,14 @@ s32 SzDuel_Act(void) {
         DUEL[0xD57] == 0x33 || DUEL[0xD57] == 0x35 || DUEL[0xD57] == 0x3E || DUEL[0xD57] == 0x43 ||
         DUEL[0xD57] == 0x53 || DUEL[0xD57] == 0x46 || DUEL[0xD57] == 0x5C || DUEL[0xD57] == 0x61) {
         sl = &duelState.b[DUEL[0xD54] * 0x350];
-#ifdef DOTR_DREAMCAST
         if (!dotr_duel_controller_ready((const DuelPlayer *)sl)) {
             SzGame_Pop();
             return 0;
         }
-#else
-        if (sl[0x33C] < 100 && *(s32 *)(sl + 0x334) != 0) {
-            func_0020B380((void *)0x3F0000, (void *) *(s32 *)(sl + 0x334), *(u16 *)(sl + 0x338) >> 4);
-            func_0017BB60(0);
-            func_0017B410(0x3F0000, *(u16 *)(sl + 0x338));
-        }
-#endif
         pressed = func_001CECF0(DUEL[0xD54], 1);
         if (me[0x33C] >= 100) {
             rep = func_001CECF0(DUEL[0xD54], 0);
             trig = func_001CECF0(DUEL[0xD54], 2);
-#ifndef DOTR_DREAMCAST
-            picked = func_00203BC0(me[0x33C] - 100);
-#endif
         } else {
             DUEL_S16(0xC96) = 0;
             trig = pressed;
@@ -3208,7 +2505,7 @@ s32 SzDuel_Act(void) {
     mLR2 = trig & 0xC;
     mR2 = trig & 4;
     for (;;) {
-#if defined(DOTR_DREAMCAST) && defined(DOTR_DREAMCAST_GAME)
+#if defined(DOTR_DREAMCAST_GAME)
         static dotr_hand_clock_t hand_clock;
         int hand_ticks;
 #endif
@@ -3362,64 +2659,6 @@ s32 SzDuel_Act(void) {
             if (func_001FA6F0(-1, -1) != NULL) {
                 return 0;
             }
-#ifndef DOTR_DREAMCAST
-            /* Maple keeps cursor follow and scripted cameras only. */
-            if (picked != 0 || (me[0x33C] >= 0x20 && me[0x33C] < 100)) {
-                port = (picked != 0) ? me[0x33C] - 100 : 0;
-                stickRX = (func_00203C40(port, 3) & 0xFF) - 0x80;
-                stickRY = (func_00203C40(port, 2) & 0xFF) - 0x80;
-                stickLY = (func_00203C40(port, 1) & 0xFF) - 0x80;
-                func_00203C40(port, 0);
-                speed = 8;
-                moved = 0;
-                if (keys & 0x200) {
-                    *(s32 *)(list + 4) = 0x4000;
-                    *(s32 *)(list + 8) = 0x2000;
-                    speed = 0x1E;
-                    if (DUEL[0xD54] == 1) {
-                        *(s32 *)(list + 4) = *(s32 *)(list + 4) + 0x7FFF + 1;
-                    }
-                    moved = 1;
-                } else {
-                    if (ABS_001CEE60(stickRY) >= 0x30) {
-                        *(s32 *)(list + 4) = (*(s32 *)(list + 4) + 0x10000) % 0x10000;
-                        if (stickRY >= 0x30) {
-                            *(s32 *)(list + 4) = *(s32 *)(list + 4) - 0x1000;
-                        } else {
-                            *(s32 *)(list + 4) = *(s32 *)(list + 4) + 0x1000;
-                        }
-                        moved = 1;
-                    }
-                    if (ABS_001CEE60(stickRX) >= 0x30) {
-                        if (stickRX >= 0x30) {
-                            *(s32 *)(list + 8) = *(s32 *)(list + 8) - 0x800;
-                        } else {
-                            *(s32 *)(list + 8) = *(s32 *)(list + 8) + 0x800;
-                        }
-                        *(s32 *)(list + 8) = MIN_001CEE60(MAX_001CEE60(*(s32 *)(list + 8), 0x800), 0x4000);
-                        moved = 1;
-                    }
-                }
-                if (keys & 0x400) {
-                    *(s32 *)(list + 0) = 0xC8;
-                    speed = 0x1E;
-                    moved = 1;
-                } else if (ABS_001CEE60(stickLY) >= 0x30) {
-                    if (stickLY >= 0x30) {
-                        *(s32 *)(list + 0) = *(s32 *)(list + 0) + 0x32;
-                    } else {
-                        *(s32 *)(list + 0) = *(s32 *)(list + 0) - 0x32;
-                    }
-                    *(s32 *)(list + 0) = MIN_001CEE60(MAX_001CEE60(*(s32 *)(list + 0), 0x32), 0x1F4);
-                    moved = 1;
-                }
-                if (moved != 0) {
-                    func_001FC950(list, &camv);
-                    func_001FA8A0(0, 0, 4, (u16)speed, 0, &camv);
-                    DUEL_S16(0xC96) = 0;
-                }
-            }
-#endif
             if (mDpad == 0) {
                 break;
             }
@@ -3597,10 +2836,8 @@ s32 SzDuel_Act(void) {
             if (DUEL[0xD56] == 0 || DUEL[0xD59] != 0 || !(keys & 0xF)) {
                 break;
             }
-#ifdef DOTR_DREAMCAST
             keys = dotr_maple_card_keys(keys, me[0x33C], DUEL_DUO(0x6C8)->flags57.b3,
                                         DUEL_DUO(0x6C8)->flags57.b2);
-#endif
             if (keys & 0xC) {
                 old = DUEL_DUO(0x6C8)->flags57.b3;
                 if (keys & 4) {

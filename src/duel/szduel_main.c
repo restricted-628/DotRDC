@@ -49,9 +49,6 @@ void SzDuel_Initialize(void) {
 
 /* Sets up what every duel-side mode shares: which models draw, and the lights and fog for duels and monsters. */
 void lSzDuel_InitCom(s32 arg0) {
-#ifndef DOTR_DREAMCAST
-    extern s32 SzGame_GetMode();
-#endif
     s32 mode;
     s32 i;
 
@@ -136,7 +133,7 @@ void lSzDuel_InitCom(s32 arg0) {
 }
 
 typedef union {
-    __int128 quad;
+    dotr_quadword quad;
     f32 f[4];
 } Vec_001ADD00;
 
@@ -431,15 +428,6 @@ void SzDuel_Term(void) {
     } while (unit < 0xB);
 }
 
-#if !defined(DOTR_DREAMCAST)
-/* Draws the duel board into `packet` if the stage model is shown. */
-s32 SzDuel_DrawStage_Pipe(s32 packet) {
-    if (SzModel_GetDrawFlag(0) != 0) {
-        return lSzDuel_DrawStage_Pipe(packet);
-    }
-    return packet;
-}
-#endif
 
 typedef struct Color_001AE5F0 {
     u8 r, g, b, a;
@@ -458,7 +446,6 @@ extern Color_001AE5F0 D_00291108;
 extern Vector_001AE5F0 D_00291110;
 extern u16 D_00318116;
 
-#ifdef DOTR_DREAMCAST
 #include "../../dreamcast/graphics/field_placements.h"
 #include "../../dreamcast/graphics/field_stage_models.h"
 #include "../../dreamcast/graphics/field_marks.h"
@@ -744,275 +731,7 @@ int dotr_duel_capture_practice_stage(dotr_field_placement_t *out, size_t capacit
     selection->active = 1;
     return capture_base_field(out, row * FIELD_SIDE + col);
 }
-#endif
 
-#if !defined(DOTR_DREAMCAST)
-/* Draws the duel board: its squares and their colours, the movable-square highlights and the box cursor. */
-s32 lSzDuel_DrawStage_Pipe(s32 packet) {
-    extern s32 SzDuel_DrawBoxCursor_Pipe();
-    extern void SzDuel_InitMapColor();
-    extern void SzDuel_SetMapColor();
-#ifndef DOTR_DREAMCAST
-    extern s32 SzDuel_GetMapMovable();
-    extern s32 SzDuel_SetMapAlpha();
-    extern s32 SzEffect_GetBlackOutForDuel();
-#endif
-    u8 *player;
-    u8 *state;
-#ifndef DOTR_DREAMCAST
-    u32 opacity;
-#endif
-    s32 x;
-    s32 y;
-    u8 alpha;
-    s64 mode;
-    Color_001AE5F0 *color;
-    f32 position[4];
-    Vector_001AE5F0 offset;
-#ifndef DOTR_DREAMCAST
-    Color_001AE5F0 own;
-    Color_001AE5F0 other;
-    Color_001AE5F0 special;
-    Color_001AE5F0 board;
-    Color_001AE5F0 range;
-    Color_001AE5F0 background;
-    f32 scale;
-    s32 brightness;
-#endif
-
-    state = duelState.b;
-    player = duelState.b + duelState.s.turnOwner * 0x350;
-    mode = SzGame_GetMode(1);
-#ifndef DOTR_DREAMCAST
-    alpha = (u8)((((s32)D_00318116 >> 8) & 0xFF) + 0x40);
-    own = D_002910E0;
-    own.r = duelState.s.turnOwner == 1 ? 0x60 : 0;
-    own.g = state[0xD54] == 1 ? 0x60 : 0;
-    own.b = state[0xD54] == 1 ? 0x60 : 0x80;
-    own.a = alpha;
-    other = D_002910E8;
-    other.r = state[0xD54] == 0 ? 0x60 : 0;
-    other.g = state[0xD54] == 0 ? 0x60 : 0;
-    other.b = state[0xD54] == 0 ? 0x60 : 0x80;
-    other.a = alpha;
-    special = D_002910F0;
-    special.r = state[0xD54] == 0 ? 0x60 : 0x60;
-    special.g = state[0xD54] == 0 ? 0 : 0x80;
-    special.b = state[0xD54] == 0 ? 0x80 : 0;
-    special.a = alpha;
-#endif
-    color = NULL;
-#ifdef DOTR_DREAMCAST
-    apply_stage_map_color(apply_stage_intensity(), mode);
-#else
-    opacity = (u8)SzEffect_GetBlackOutForDuel();
-    scale = (f32)opacity / 128.0f;
-    SzEffect_SetIntensityOnly(0, scale);
-    SzEffect_SetIntensityOnly(1, scale);
-    SzEffect_SetIntensityOnly(8, scale);
-    brightness = (u8)opacity;
-    y = 0;
-    do {
-        x = 0;
-        do {
-            SzDuel_SetMapAlpha(x, y, brightness);
-            x++;
-        } while (x < 7);
-        y++;
-    } while (y < 7);
-
-    if ((u64)mode < 2U) {
-        SzDuel_InitMapColor(0, 0, 0);
-    }
-#endif
-#ifdef DOTR_DREAMCAST
-    Color_001AE5F0 selected;
-    if (apply_stage_selection(mode, state, player, &selected)) {
-        color = &selected;
-        alpha = selected.a;
-    }
-#else
-    if (mode == 1 && state[0xD57] >= 0x13) {
-        s32 row;
-        s32 col;
-        u8 *tile;
-        board = D_002910F8;
-        range = D_00291100;
-        background = D_00291108;
-        tile = (u8 *)SzDuel_GetMapUnit(player[0x33D], player[0x33E]);
-        if (tile != NULL && tile[0x44] != state[0xD54]) {
-            color = &other;
-        } else {
-            color = &own;
-        }
-        if (state[0xD57] >= 0x1D) {
-            color = &special;
-        }
-        switch (state[0xD57]) {
-        case 0x16:
-        case 0x18:
-            own.a = 0x40;
-            for (row = 0; row < 7; row++) {
-                for (col = 0; col < 7; col++) {
-                    if (player[0x33D] != col && player[0x33E] != row) {
-                        continue;
-                    }
-                    SzDuel_SetMapColor(col, row, 1, (s32)&own, 0);
-                }
-            }
-            own.a = alpha;
-            break;
-        case 0x1D:
-            SzDuel_InitMapColor(2, (s32)&background, 0);
-            row = 0;
-            do {
-                col = 0;
-                do {
-                    s32 distance = SzDuel_GetMapMovable(col, row);
-                    if (distance < 0xFF) {
-                        range.a = distance <= state[0xD5A] ? 0xD0 : 0x40;
-                        SzDuel_SetMapColor(col, row, 1, (s32)&range, 0);
-                    }
-                    col++;
-                } while (col < 7);
-                row++;
-            } while (row < 7);
-            for (row = 0; row < state[0xD59]; row++) {
-                SzDuel_SetMapColor(state[0xCCA + row], state[0xCFB + row], 1, (s32)&special, 0);
-            }
-            break;
-        case 0x21:
-            break;
-        case 0x3E:
-            SzDuel_InitMapColor(2, (s32)&background, 0);
-            row = 0;
-            do {
-                col = 0;
-                do {
-                    if (SzDuel_GetMapMovable(col, row) < 0xFF) {
-                        SzDuel_SetMapColor(col, row, 1, (s32)&board, 0);
-                    }
-                    col++;
-                } while (col < 7);
-                row++;
-            } while (row < 7);
-            break;
-        }
-        SzDuel_SetMapColor(player[0x33D], player[0x33E], 1, (s32)color, 0);
-        row = 0;
-        do {
-            col = 0;
-            do {
-                SzDuel_CalcMapColor(col, row);
-                col++;
-            } while (col < 7);
-            row++;
-        } while (row < 7);
-    }
-#endif
-    {
-        u8 *tile;
-        s32 id;
-        tile = SzDuel_GetMapInfo(player[0x33D], player[0x33E]);
-        id = tile[0x16] + 0x4A;
-        if (SzModel_IsModelDisp(id) != 0 && color != NULL) {
-            SzDuel_CalcUnitPos(player[0x33D], player[0x33E], *(s16 *)(tile + 0x14), position);
-            if (*(s16 *)(tile + 0x14) > 0) {
-                packet = SzDuel_DrawBoxCursor_Pipe(packet, position, NULL, 1);
-            }
-            packet = SzModel_DrawWithOutCalc_Pipe(packet, id, (s32)position, 0, 0, 0, 0);
-            color->a = (alpha * tile[0x1A]) >> 7;
-            SzModel_SetFilter(id, -1, color);
-            packet = SzModel_DrawWithOutCalc_Pipe(packet, id, (s32)position, 0, 0, 0, 0x80FFFFF6);
-            SzModel_SetFilter(id, -1, NULL);
-            color->a = alpha;
-        }
-    }
-    {
-        s32 id;
-#ifdef DOTR_DREAMCAST
-        int prepared = 0;
-#else
-        u8 *tile;
-        s32 row;
-        s32 col;
-#endif
-        s32 kind;
-        kind = 0;
-        do {
-            id = kind + 0x4A;
-            if (SzModel_IsModelDisp(id) != 0) {
-#ifdef DOTR_DREAMCAST
-                if (!prepared) {
-                    prepare_field_placements();
-                    prepared = 1;
-                }
-                for (unsigned i = first_placement[kind]; i < FIELD_CELLS; i = field_placements[i].next) {
-                    if (color && player[0x33D] == i % FIELD_SIDE && player[0x33E] == i / FIELD_SIDE)
-                        continue;
-                    const FieldPlacement *p = &field_placements[i];
-                    __builtin_memcpy(position, p->position, sizeof(position));
-                    if (p->height > 0)
-                        packet = SzDuel_DrawBoxCursor_Pipe(packet, position, NULL, 1);
-                    packet = SzModel_DrawWithOutCalc_Pipe(packet, id, (s32)position, 0, 0, 0, 0);
-                }
-#else
-                row = 0;
-                do {
-                    col = 0;
-                    do {
-                        tile = SzDuel_GetMapInfo(col, row);
-                        if (tile[0x16] == kind) {
-                            if (color == NULL || player[0x33D] != col || player[0x33E] != row) {
-                                SzDuel_CalcUnitPos(col, row, *(s16 *)(tile + 0x14), position);
-                                if (*(s16 *)(tile + 0x14) > 0) {
-                                    packet = SzDuel_DrawBoxCursor_Pipe(packet, position, NULL, 1);
-                                }
-                                packet = SzModel_DrawWithOutCalc_Pipe(packet, id, (s32)position, 0, 0, 0, 0);
-                            }
-                        }
-                        col++;
-                    } while (col < 7);
-                    row++;
-                } while (row < 7);
-#endif
-            }
-            kind++;
-        } while (kind < 10);
-    }
-    {
-        s32 id = 0;
-        do {
-            if (SzModel_IsModelDisp(id) != 0) {
-                packet = SzModel_DrawWithOutCalc_Pipe(packet, id, 0, 0, 0, 0, 0);
-            }
-            id++;
-        } while (id < 3);
-    }
-    {
-        s32 id;
-        x = 0;
-        do {
-            id = x + 5;
-            offset = D_00291110;
-            offset.coord[1] = x != 0 ? 0 : 0x8000;
-            if (SzModel_IsModelDisp(id) != 0) {
-                offset.coord[1] -= 0x2000;
-                packet = SzModel_DrawWithOutCalc_Pipe(packet, id, 0, (s32)&offset, 0, 0, 0);
-                offset.coord[1] += 0x4000;
-                packet = SzModel_DrawWithOutCalc_Pipe(packet, id, 0, (s32)&offset, 0, 0, 0);
-            }
-            x++;
-        } while (x < 2);
-    }
-    return packet;
-}
-
-/* Draws what goes over the board (the side walls and the line). */
-void SzDuel_DrawStageAfter(void) {
-    RhBase_SetVifPacketArea(SzDuel_DrawStageAfter_Pipe(RhBase_GetVifPacketArea()));
-}
-#endif
 
 typedef struct {
     f32 x;
@@ -1022,36 +741,7 @@ typedef struct {
 } Vec4_001AEEB0;
 
 extern Vec4_001AEEB0 D_00291120;
-#if !defined(DOTR_DREAMCAST)
-#pragma opt_lifetimes off
 
-/* Draws the two side models mirrored left and right, then the board line. */
-s32 SzDuel_DrawStageAfter_Pipe(s32 packet) {
-    Vec4_001AEEB0 pos;
-    s32 model;
-    s32 out;
-
-    out = packet;
-    if (SzModel_GetDrawFlag(0) == 0) {
-        return out;
-    }
-    model = 3;
-    do {
-        pos = D_00291120;
-        pos.z = (model == 4) ? 180.0f : -180.0f;
-        if (SzModel_IsModelDisp(model) != 0) {
-            out = SzModel_ExSort_Pipe(out, model, (s32)&pos, 0, 0, 0, 0);
-            pos.x *= -1.0f;
-            out = SzModel_ExSort_Pipe(out, model, (s32)&pos, 0, 0, 0, 0);
-        }
-        model += 1;
-    } while ((s32) model < 5);
-    return SzDuel_DrawLine_Pipe(out);
-}
-#pragma opt_lifetimes reset
-#endif
-
-#ifdef DOTR_DREAMCAST
 int dotr_duel_capture_stage_models(dotr_stage_model_placement_t out[static DOTR_STAGE_MODEL_CAPACITY]) {
     if (SzModel_GetDrawFlag(0) == 0)
         return 0;
@@ -1098,4 +788,3 @@ int dotr_duel_capture_stage_walls(dotr_stage_model_placement_t out[static DOTR_S
     }
     return count;
 }
-#endif

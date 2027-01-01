@@ -47,7 +47,6 @@ typedef struct {
     dotr_gallery_read_fn read;
     void *source;
     unsigned native_vq;
-    const uint32_t *native_crc32; /* optional test-only oracle, not the file format */
     uint32_t issued, loading_ticket;
     unsigned older, loading, loading_rows;
     int initialized;
@@ -56,10 +55,6 @@ typedef struct {
     dotr_gallery_lease_t leases[DOTR_GALLERY_LEASE_COUNT];
 } dotr_gallery_cache_t;
 
-#ifdef DOTR_TEST_ASSET_HASHES
-/* Test-only readback of a retired PICTURE.VQ row. */
-uint32_t dotr_gallery_vram_crc32(const volatile uint32_t *row);
-#endif
 
 /* Use one serialized game-thread owner and an immutable, retained PICTURE.MRG
  * source. On fresh storage initialize issued and initialized to zero. The
@@ -70,14 +65,13 @@ int dotr_gallery_init(dotr_gallery_cache_t *cache, dotr_gallery_read_fn read,
 /* Initialize for an external, asynchronously pumped queue. A miss from
  * acquire returns -EAGAIN until the file owner retires a staged fetch. */
 int dotr_gallery_init_queued(dotr_gallery_cache_t *cache, size_t file_bytes);
-/* The native archive is a distinct, immutable source. Its checked manifest
- * supplies one CRC-32 per row and stays alive until the cache closes. */
+/* The host checks the complete native VQ archive before packaging. */
 int dotr_gallery_init_native_queued(dotr_gallery_cache_t *cache, size_t file_bytes,
-                                     const uint32_t *checksums, size_t rows);
+                                     size_t rows);
 /* A duel deals scattered IDs. Use the same storage as sixteen independent
  * nine-sector rows rather than two sequential gallery windows. */
 int dotr_gallery_init_duel(dotr_gallery_cache_t *cache, size_t file_bytes,
-                           const uint32_t *checksums, size_t rows);
+                           size_t rows);
 /* Return 1 for a resident window, 0 with a prepared fetch, or negative errno.
  * A prepared destination remains private until finish. If submission fails,
  * the owner finishes with a negative error and no request. Otherwise finish

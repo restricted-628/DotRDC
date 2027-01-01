@@ -240,21 +240,26 @@ static bool uses_static_extent(const dotr_practice_actor_plan_t *plan, unsigned 
 const dotr_practice_palette_t *dotr_practice_actor_select_palette(
         const dotr_practice_actor_slot_t *left, const dotr_practice_actor_slot_t *right,
         const dotr_practice_palette_t *profiles, size_t count) {
-    if(!left || !right || !left->state || !right->state || !profiles)
+    if(!profiles || (left && !left->state) || (right && !right->state))
         return NULL;
-    const dotr_practice_actor_plan_t *plans[] = {left->state->view.plan, right->state->view.plan};
+    /* Omission during admission leaves only the other leader's surfaces.
+     * The window still needs a valid palette even with no actor meshes. */
+    const dotr_practice_actor_plan_t *plans[] = {
+        left ? left->state->view.plan : NULL, right ? right->state->view.plan : NULL
+    };
     const dotr_practice_palette_t *best = NULL;
     size_t best_bytes = 0;
     for(size_t i = 0; i < count; ++i) {
         const dotr_practice_palette_t *p = &profiles[i];
-        if(p->leaders[0] == plans[0]->physical_id && p->leaders[1] == plans[1]->physical_id)
+        if((!left || p->leaders[0] == plans[0]->physical_id) &&
+           (!right || p->leaders[1] == plans[1]->physical_id))
             return p;
         /* Each indexed extent saves one byte per texel. Count shared bases
            once. Other static surfaces retain their original ARGB1555 data. */
         size_t bytes = 0;
         for(size_t j = 0; j < p->count; ++j) {
             unsigned extent = p->actors[j].extent;
-            if(uses_static_extent(plans[0], extent) || uses_static_extent(plans[1], extent))
+            if((left && uses_static_extent(plans[0], extent)) || (right && uses_static_extent(plans[1], extent)))
                 bytes += p->actors[j].indices.logical_bytes;
         }
         if(!best || bytes > best_bytes) {
@@ -421,6 +426,8 @@ static void board_run(actor_state_t *state, actor_texture_t *entry, unsigned ind
         bytes += next->stored_bytes;
     }
     if(bytes == first->stored_bytes) return;
+    if(state->view.slot < DOTR_ACTOR_FIRST_LEADER_SLOT &&
+       pvr_mem_available() < 65536u + bytes) return;
     board_run_t *run = calloc(1,sizeof(*run));
     if(!run) return;
     run->vram = pvr_mem_malloc(bytes);
@@ -439,7 +446,7 @@ static int board_read(actor_state_t *state, actor_texture_t *entry,
         return dotr_ready_texture_verify(entry->surface.vram,extent->stored_bytes,extent);
     if(state->direct.request) {
         size_t done = state->direct.bytes;
-        int rc = dotr_vram_read_poll(&state->direct, NULL);
+        int rc = dotr_vram_read_poll(&state->direct);
         if(rc) return rc;
         state->board_progress += done;
         if(state->board_progress == total) {
@@ -589,7 +596,7 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
 #endif
     if(!state->pending_texture) {
         actor_texture_t *shared = find_texture(state, asset, indexed, pair, atlas, book, identity);
-        if(shared) {
+        if(shared) /* No extra VRAM for a shared view. */ {
             bind_texture(state, index, shared);
             ++state->member;
             return -EAGAIN;
@@ -607,7 +614,17 @@ static int load_texture(actor_state_t *state, unsigned index, const dotr_model_e
         entry->atlas = atlas;
 #ifdef DOTR_BOARD_VQ
         if(board) board_run(state, entry, index, board);
-        if(entry->run && !pair) {
+        const bool allocated_run = entry->run && !pair;
+#else
+        const bool allocated_run = false;
+#endif
+        /* Charge a cold destination once, including DMA padding. Run slices
+         * and shared textures already own their reservation. */
+        if(!allocated_run && state->view.resident && state->view.slot < DOTR_ACTOR_FIRST_LEADER_SLOT &&
+           pvr_mem_available() < 65536u + extent->stored_bytes)
+            return -ENOSPC;
+#ifdef DOTR_BOARD_VQ
+        if(allocated_run) {
             void *view = (uint8_t *)entry->run->vram + (board->offset - entry->run->offset);
             if(pvr_txr_surface_bind_vq(&entry->surface, view, board->stored_bytes,
                 asset->width, asset->height, PVR_TXR_SURFACE_ARGB1555, book, false)<0)

@@ -1,9 +1,7 @@
 /* Debug tools (SzDebug_*). */
 
 #include "common.h"
-#ifdef DOTR_DREAMCAST
 #include "dreamcast/file_disc.h"
-#endif
 
 typedef struct Flags_00203CD0 {
     s8 flag0 : 1;
@@ -31,9 +29,6 @@ extern State_00203CD0 debugState; /* original: gSzDebug_dl */
 
 /* Starts the debug menus. */
 void SzDebug_Init(void) {
-#ifndef DOTR_DREAMCAST
-    extern s32 func_0019B648();
-#endif
     extern u8 gBaseOfs;
     extern u8 D_002D07F4[];
     extern u8 D_002D07FA[];
@@ -56,13 +51,8 @@ void SzDebug_Init(void) {
     debugState.flags.flag0 = 0;
     debugState.flags.flag1 = 0;
     debugState.flags.flag2 = 0;
-#ifdef DOTR_DREAMCAST
     /* The formatted host tool path is never read; it need not fit a KOS HOME. */
     if (dotr_disc_env((const char *)D_002D07FF) != 0) {
-#else
-    func_0019B648(buffer, D_002D07F4, SzFile_GetEnv((s32)D_002D07FA), D_002D07FF);
-    if (getenv((s32)D_002D07FF) != 0) {
-#endif
         state->flags.flag1 = 1;
     }
 }
@@ -116,7 +106,6 @@ struct DotrDebugDigits {
 };
 extern struct DotrDebugDigits D_00293D28;
 extern char *gBaseStr[];
-#ifdef DOTR_DREAMCAST
 #define func_001F2980_b SzModel_GetModelType
 #define func_001AAF60_b(a) ((int)SzGame_GetMode((a)))
 #define func_001F2920_b SzModel_GetModelNo
@@ -125,16 +114,6 @@ extern char *gBaseStr[];
 #define func_001DF540_b(a,b) ((void *)(u32)SzDuel_GetUnit((a), (b)))
 #define func_001E18A0_b SzDuel_SetUnitCtlModeM
 #define func_001F33C0_b SzModel_SetStoneFlag
-#else
-extern int func_001F2980_b(int index);
-extern int func_001AAF60_b(int);
-extern int func_001F2920_b(int index);
-extern struct DotrDebugCard *func_001DD130_b(int a, int b);
-extern struct DotrDebugCardConst *func_001DD0E0_b(int id);
-extern void *func_001DF540_b(int a, int b);
-extern int func_001E18A0_b(int a, int b, int value);
-extern int func_001F33C0_b(int index, int value);
-#endif
 
 /* Runs the debug menus on pad 1 (model, camera, light and frame-buffer tools). */
 void SzDebug_Act(void)
@@ -354,11 +333,7 @@ struct DotrDebugDigits_2047f0 {
 };
 extern struct DotrDebugDigits_2047f0 D_00293D38;
 extern struct DotrDebugDigits_2047f0 D_00293D48;
-#ifdef DOTR_DREAMCAST
 #define func_001F48F0_b SzEffect_Entry
-#else
-int func_001F48F0_b(int a, int b, int c, int d, int e);
-#endif
 
 /* Runs the debug effect player. */
 void lSzDebug_ActEffect(void)
@@ -565,17 +540,7 @@ typedef struct State_00205170 {
 
 /* Whether the debug display is hidden. */
 s32 SzDebug_IsHide(void) {
-#ifdef DOTR_DREAMCAST
     return debugState.flags.flag2 || debugState.flags.flag0;
-#else
-    extern Flags_00205170 debugFlags;
-    State_00205170 *state = (State_00205170 *)&debugState;
-
-    if (debugFlags.flag2 != 0) {
-        return 1;
-    }
-    return state->flags.flag0 != 0 ? 1 : 0;
-#endif
 }
 
 typedef struct {
@@ -584,13 +549,7 @@ typedef struct {
 
 /* Hides or shows the debug display. */
 void SzDebug_SetHideFlag(s64 on) {
-#ifdef DOTR_DREAMCAST
     debugState.flags.flag0 = (s8)on;
-#else
-    extern Flags_002051C0 debugFlags;
-
-    debugFlags.enabled = (s8)on;
-#endif
 }
 
 typedef struct {
@@ -640,30 +599,19 @@ void SzDebug_OutputFrameBuffer(void) {
     u8 buffer[0x780];
     BitmapInfo_00205210 info;
     BitmapFileHeader_00205210 fileHeader;
-#ifdef DOTR_DREAMCAST
     extern int dotr_copy_shown_frame(u16 *dst);
     u16 *pixels;
     extern int dotr_write_host_bmp(const char *,int *,const void *,const void *,const u16 *);
-#else
-    s32 fd;
-#endif
     u32 fileSize;
-#ifndef DOTR_DREAMCAST
-    extern s32 func_0019B648();
-#endif
 
     while (SzFile_InqRequest(-1) != 0) {
         SzFile_DoRequestS();
     }
-#ifdef DOTR_DREAMCAST
     pixels=__builtin_malloc(640u*448u*sizeof(*pixels));
     if (!pixels || !dotr_copy_shown_frame(pixels)) {
         __builtin_free(pixels);
         return;
     }
-#else
-    RhBase_CopyFrameBuffer(0x04000000);
-#endif
     fileHeader.type = 0x4D42;
     fileSize = 0x280 * 0x1C0 * 3 + 0x36;
     fileHeader.sizeLow = fileSize;
@@ -684,53 +632,8 @@ void SzDebug_OutputFrameBuffer(void) {
     info.colorsUsed = 0;
     info.colorsImportant = 0;
 
-#ifdef DOTR_DREAMCAST
     _Static_assert(sizeof(fileHeader)==14 && sizeof(info)==40,"BMP disk layout");
     dotr_write_host_bmp((const char *)SzFile_GetEnv((s32)D_002D07FA),&nSaveCount,
                         &fileHeader,&info,pixels);
     __builtin_free(pixels);
-#else
-    for (;;) {
-        func_0019B648(buffer, D_002D0806,
-                     SzFile_GetEnv((s32)D_002D07FA), nSaveCount);
-        fd = func_0017FA98(buffer, 1);
-        if (fd < 0) {
-            break;
-        }
-        func_0017FD20(fd);
-        nSaveCount += 1;
-    }
-    nSaveCount += 1;
-    fd = func_0017FA98(buffer, 0x202);
-    if (fd >= 0) {
-        s32 y;
-        u16 *row;
-
-        func_00180348(fd, &fileHeader, 0xE);
-        func_00180348(fd, &info, 0x28);
-        y = 0x1BF;
-        row = (u16 *)0x0408BB00;
-        do {
-            s32 x;
-            u16 *src;
-            u8 *dst;
-
-            dst = buffer;
-            x = 0;
-            src = row;
-            do {
-                x += 1;
-                dst[0] = ((*src >> 7) & 0xF8) | ((*src >> 12) & 7);
-                dst[1] = ((*src >> 2) & 0xF8) | ((*src >> 7) & 7);
-                dst[2] = ((*src << 3) & 0xF8) | ((*src >> 2) & 7);
-                src++;
-                dst += 3;
-            } while (x < 0x280);
-            func_00180348(fd, buffer, 0x780);
-            y -= 1;
-            row -= 0x280;
-        } while (y >= 0);
-        func_0017FD20(fd);
-    }
-#endif
 }

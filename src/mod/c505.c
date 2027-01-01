@@ -1,13 +1,7 @@
 #include "common.h"
-#ifdef DOTR_C505_NATIVE
 #include "dreamcast/c_mesh.h"
-#endif
-#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
 #include "dreamcast/effect_billboard.h"
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
 #include "dreamcast/effect_ring_edges.h"
-#endif
 
 /* shape b000:01E00100, 38 insns, 169 copies: one colour into the four vertices of a quad (q = 1.0) */
 
@@ -150,68 +144,33 @@ static inline void b000_01E00400_tag(Pk_b000_01E00400 *p, s32 size, s32 flags, u
 }
 
 static s32 func_01E00270_c505(s32 arg0, Src_b000_01E00400 *c) {
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_span_t view_pk;
-#endif
     Pk_b000_01E00400 pk;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pk, DOTR_MESH_FLAT);
     dotr_mesh_blend(&pk, DOTR_MESH_ADD);
-#else
-    b000_01E00400_tag((Pk_b000_01E00400 *)(u32)&pk, 5, 4, 0x44441);
-    func_002086D0((Pk_b000_01E00400 *)(u32)&pk, ((u64)0x80 << 32) | 0x48);
-#endif
     pk.r = c->r;
     pk.g = c->g;
     pk.b = c->b;
     pk.a = c->a;
     pk.q = 1.0f;
-#ifdef DOTR_C505_NATIVE
     view_pk.v[0][0] = 1536.0f;
     view_pk.v[0][1] = 1792.0f;
     view_pk.v[0][2] = 0x1.fffffep-1f;
-#else
-    pk.v[0].x = 0x6000;
-    pk.v[0].y = 0x7000;
-    pk.v[0].z = 0xFFFFFF;
-#endif
     pk.v[0].fog = 0;
-#ifdef DOTR_C505_NATIVE
     view_pk.v[1][0] = 2560.0f;
     view_pk.v[1][1] = 1792.0f;
     view_pk.v[1][2] = 0x1.fffffep-1f;
-#else
-    pk.v[1].x = 0xA000;
-    pk.v[1].y = 0x7000;
-    pk.v[1].z = 0xFFFFFF;
-#endif
     pk.v[1].fog = 0;
-#ifdef DOTR_C505_NATIVE
     view_pk.v[2][0] = 1536.0f;
     view_pk.v[2][1] = 2304.0f;
     view_pk.v[2][2] = 0x1.fffffep-1f;
-#else
-    pk.v[2].x = 0x6000;
-    pk.v[2].y = 0x9000;
-    pk.v[2].z = 0xFFFFFF;
-#endif
     pk.v[2].fog = 0;
-#ifdef DOTR_C505_NATIVE
     view_pk.v[3][0] = 2560.0f;
     view_pk.v[3][1] = 2304.0f;
     view_pk.v[3][2] = 0x1.fffffep-1f;
-#else
-    pk.v[3].x = 0xA000;
-    pk.v[3].y = 0x9000;
-    pk.v[3].z = 0xFFFFFF;
-#endif
     pk.v[3].fog = 0;
-#ifdef DOTR_C505_NATIVE
     dotr_c_scene_submit(&view_pk, &pk, 0);
-#else
-    func_002075F0((void *)&pk, arg0, 0);
-#endif
     return 0;
 }
 
@@ -264,9 +223,7 @@ typedef struct {
 } Cam_c505_01E003D0;
 
 static s32 func_01E003D0_c505(s32 ot, Def_c505_01E003D0 *d, Obj_c505_01E003D0 *o, Cam_c505_01E003D0 *cam) {
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_span_t view_pkt = {0};
-#endif
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern void func_00105830(void *, void *, s32);
@@ -274,117 +231,50 @@ static s32 func_01E003D0_c505(s32 ot, Def_c505_01E003D0 *d, Obj_c505_01E003D0 *o
     Pkt_c505_01E003D0 pkt;
     s32 i;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_c505_01E003D0 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c505_01E003D0 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c505_01E003D0 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_c505_01E003D0 *)(s32)&pkt)->pad = 0;
     if (func_00104520(d->flags, 0xB) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_COPY);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-#endif
     } else if (func_00104520(d->flags, 0xA) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_DARK);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-#endif
     } else {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
     }
-    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, func_01E00080_c505, &pkt, &d->color);
+    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, &pkt, &d->color);
     for (i = 0; i < 2; i++) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_half(&pkt, d, i);
-#else
-        func_00105830(&pkt, d, i);
-#endif
         if (i == 0) {
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[0], &o->p[1], cam->view, &depth[0], 1) != 0) {
-#else
-            if (func_00205440(&o->p[1], cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-#endif
                 o->flags |= 0x100000;
             }
         } else {
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[0], &o->p[0], cam->view, &depth[0], 1) != 0) {
-#else
-            if (func_00205440(&o->p[0], cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-#endif
                 o->flags |= 0x100000;
             }
         }
-#ifdef DOTR_C505_NATIVE
         if (dotr_mesh_span_project(&view_pkt.v[1], &o->p[i + 2], cam->view, &depth[1], 1) != 0) {
-#else
-        if (func_00205440(&o->p[i + 2], cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-#endif
             o->flags |= 0x200000;
         }
-#ifdef DOTR_C505_NATIVE
         if (dotr_mesh_span_project(&view_pkt.v[2], &o->p[i * 5], cam->view, &depth[2], 1) != 0) {
-#else
-        if (func_00205440(&o->p[i * 5], cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-#endif
             o->flags |= 0x400000;
         }
-#ifdef DOTR_C505_NATIVE
         if (dotr_mesh_span_project(&view_pkt.v[3], &o->p[i + 3], cam->view, &depth[3], 1) != 0) {
-#else
-        if (func_00205440(&o->p[i + 3], cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-#endif
             o->flags |= 0x800000;
         }
         if (func_00104520(d->flags, 0x18) != 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_surface(&pkt, (unsigned)o->texture, 0);
-#else
-            func_00208700(&pkt, o->texture, 0);
-#endif
         } else {
             if (func_00104520(d->flags, 0) != 0) {
-#ifdef DOTR_C505_NATIVE
                 dotr_mesh_crop(&pkt, &d->u);
-#else
-                func_00208CB0(&pkt, (u64)0xA | ((u64)d->u << 4) | ((u64)(d->u + d->w - 1) << 14) |
-                                        ((u64)d->v << 24) | ((u64)(d->v + d->h - 1) << 34));
-#endif
             }
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_surface(&pkt, (unsigned)o->texture, 1);
-#else
-            func_00208700(&pkt, o->texture, 1);
-#endif
         }
         if (func_00104520(d->flags, 0x13) != 0) {
-#ifdef DOTR_C505_NATIVE
             view_pkt.v[0][2] = view_pkt.v[1][2] = view_pkt.v[2][2] = view_pkt.v[3][2] = 0x1.fffffep-1f;
-#else
-            pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-#endif
-#ifdef DOTR_C505_NATIVE
             dotr_c_scene_submit(&view_pkt, &pkt, 0);
-#else
-            func_002075F0(&pkt, ot, 0);
-#endif
         } else if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
                    func_00104520(o->flags, 0x16) != 0 && func_00104520(o->flags, 0x17) != 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_c_scene_submit(&view_pkt, &pkt, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#else
-            func_002075F0(&pkt, ot, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#endif
         }
         o->flags &= 0xFF0FFFFF;
     }
@@ -511,12 +401,9 @@ typedef struct {
     f32 view[1];
 } Cam_c500_01E00630;
 
-DOTR_PS2_IMPORT(extern void c505_01E00080(void *, void *);)
 
 static s32 func_01E00AE0_c505(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 *s, Cam_c500_01E00630 *cam) {
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_span_t view_pkt = {0};
-#endif
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     extern s32 func_00104540(void *, void *, s32);
@@ -530,47 +417,21 @@ static s32 func_01E00AE0_c505(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
     Pkt_c500_01E00630 pkt;
     s32 i;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c500_01E00630 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_c500_01E00630 *)(s32)&pkt)->pad = 0;
     if (func_00104520(o->flags, 0xB) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_COPY);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-#endif
     } else if (func_00104520(o->flags, 0xA) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_DARK);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-#endif
     } else {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
     }
-    DOTR_OVERLAY_QUAD_COLOR(c505_01E00080, func_01E00080_c505, &pkt, o->color);
+    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, &pkt, o->color);
     for (i = 0; i < 2; i++) {
         if (func_00104520(o->flags, 0x1F) != 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_rect(&pkt, o, 5);
-#else
-            func_00104540(&pkt, o, 5);
-#endif
         } else {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_cell(&pkt, o);
-#else
-            func_00104DC0(&pkt, o);
-#endif
         }
         if (func_00104520(o->flags, 0x1E) != 0) {
             rv.x = rv.z = rv.w = 0.0f;
@@ -580,125 +441,68 @@ static s32 func_01E00AE0_c505(s32 ot, Obj_c500_01E00630 *o, Strip_c500_01E00630 
             p.x += s->pos.x;
             p.y += s->pos.y;
             p.z += s->pos.z;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[0], &p, cam->view, &depth[0], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-#endif
                 s->flags |= 0x100000;
             }
             func_0020CDD0(&p, m, &s->pts[4]);
             p.x += s->pos.x;
             p.y += s->pos.y;
             p.z += s->pos.z;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[1], &p, cam->view, &depth[1], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-#endif
                 s->flags |= 0x200000;
             }
             func_0020CDD0(&p, m, &s->pts[i * 2 + 1]);
             p.x += s->pos.x;
             p.y += s->pos.y;
             p.z += s->pos.z;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[2], &p, cam->view, &depth[2], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-#endif
                 s->flags |= 0x400000;
             }
             func_0020CDD0(&p, m, &s->pts[5]);
             p.x += s->pos.x;
             p.y += s->pos.y;
             p.z += s->pos.z;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[3], &p, cam->view, &depth[3], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-#endif
                 s->flags |= 0x800000;
             }
         } else {
             p.x = s->pos.x + s->pts[i * 2].x;
             p.y = s->pos.y + s->pts[i * 2].y;
             p.z = s->pos.z;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[0], &p, cam->view, &depth[0], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-#endif
                 s->flags |= 0x100000;
             }
             p.x = s->pos.x + s->pts[4].x;
             p.y = s->pos.y + s->pts[4].y;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[1], &p, cam->view, &depth[1], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-#endif
                 s->flags |= 0x200000;
             }
             p.x = s->pos.x + s->pts[i * 2 + 1].x;
             p.y = s->pos.y + s->pts[i * 2 + 1].y;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[2], &p, cam->view, &depth[2], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-#endif
                 s->flags |= 0x400000;
             }
             p.x = s->pos.x + s->pts[5].x;
             p.y = s->pos.y + s->pts[5].y;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[3], &p, cam->view, &depth[3], 1) != 0) {
-#else
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-#endif
                 s->flags |= 0x800000;
             }
         }
         if (func_00104520(o->flags, 0x18) != 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_surface(&pkt, (unsigned)s->texture, 0);
-#else
-            func_00208700(&pkt, s->texture, 0);
-#endif
         } else {
             if (func_00104520(o->flags, 0) != 0) {
-#ifdef DOTR_C505_NATIVE
                 dotr_mesh_crop(&pkt, &o->u);
-#else
-                func_00208CB0(&pkt, (u64)0xA | ((u64)o->u << 4) | ((u64)(o->u + o->w - 1) << 14) |
-                                        ((u64)o->v << 24) | ((u64)(o->v + o->h - 1) << 34));
-#endif
             }
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_surface(&pkt, (unsigned)s->texture, 1);
-#else
-            func_00208700(&pkt, s->texture, 1);
-#endif
         }
         if (func_00104520(s->flags, 0x14) != 0 && func_00104520(s->flags, 0x15) != 0 &&
             func_00104520(s->flags, 0x16) != 0 && func_00104520(s->flags, 0x17) != 0) {
             if (func_00104520(o->flags, 0x13) != 0) {
-#ifdef DOTR_C505_NATIVE
                 view_pkt.v[0][2] = view_pkt.v[1][2] = view_pkt.v[2][2] = view_pkt.v[3][2] = 0x1.fffffep-1f;
-#else
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-#endif
-#ifdef DOTR_C505_NATIVE
                 dotr_c_scene_submit(&view_pkt, &pkt, 0);
-#else
-                func_002075F0(&pkt, ot, 0);
-#endif
             } else {
-#ifdef DOTR_C505_NATIVE
                 dotr_c_scene_submit(&view_pkt, &pkt, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#else
-                func_002075F0(&pkt, ot, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#endif
             }
         }
         s->flags &= 0xFF0FFFFF;
@@ -778,44 +582,20 @@ static s32 func_01E01230_c505(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
     f32 kx;
     f32 ky;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b001_01E00A30 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_b001_01E00A30 *)(s32)&pkt)->pad = 0;
     if (func_00104520(e->flags, 0xC) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_OVER);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x44);
-#endif
     } else if (func_00104520(e->flags, 0xB) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_COPY);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-#endif
     } else if (func_00104520(e->flags, 0xA) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_DARK);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-#endif
     } else {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
     }
     func_01E00080_c505((Vtx_b000_01E00100 *)&pkt, (Src_b000_01E00100 *)&e->color);
-#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
     dotr_billboard_shape_t shape;
     int shape_ready=0;
-#endif
     for (i = 0; i < e->count; i++) {
         if (e->cur != e->angle) {
             if (func_00104520(e->flags, 0x1F) != 0) {
@@ -847,126 +627,13 @@ static s32 func_01E01230_c505(s32 obj, Cam_b001_01E00A30 *cam, Emit_b001_01E00A3
             e->pts[i].x += vel->x;
             e->pts[i].y += vel->y;
         }
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_particle(&pkt, e, i);
-#else
-        func_00105260(&pkt, e, i);
-#endif
-#ifdef DOTR_DREAMCAST_MODULE
         /* The UV step can reset the timer. Check life after it runs. */
         if (e->pts[i].life < 0) {
             e->flags &= 0xFF0FFFFF;
             continue;
         }
-#endif
-#if defined(DOTR_DREAMCAST_MODULE) && !defined(DOTR_TEST_BILLBOARD_REFERENCE)
 #include "dreamcast/effect_billboard_particle.inc"
-#else
-        if (func_00104520(e->flags, 0) != 0) {
-            if (e->w > e->h) {
-                kx = 1.0f;
-                ky = (f32)e->h / (f32)e->w;
-            } else if (e->w < e->h) {
-                kx = (f32)e->w / (f32)e->h;
-                ky = 1.0f;
-            } else {
-                ky = 1.0f;
-                kx = 1.0f;
-            }
-        } else {
-            if (e->fw > e->fh) {
-                ky = e->fh / e->fw;
-                kx = 1.0f;
-            } else if (e->fw < e->fh) {
-                kx = e->fh / e->fw;
-                ky = 1.0f;
-            } else {
-                ky = 1.0f;
-                kx = 1.0f;
-            }
-        }
-        if (func_00104520(e->flags, 0x1E) != 0) {
-            r = 0.017453292f * ((e->angle + 135) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            p.z = e->pts[i].z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                e->flags |= 0x100000;
-            }
-            r = 0.017453292f * ((e->angle + 45) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                e->flags |= 0x200000;
-            }
-            r = 0.017453292f * ((e->angle + 225) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                e->flags |= 0x400000;
-            }
-            r = 0.017453292f * ((e->angle + 315) % 360);
-            p.x = e->pts[i].x + kx * (e->size * func_0020B620(r));
-            p.y = e->pts[i].y + ky * (e->size * func_0020B730(r));
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                e->flags |= 0x800000;
-            }
-        } else {
-            p.x = e->pts[i].x - e->size * kx;
-            p.y = e->pts[i].y + e->size * ky;
-            p.z = e->pts[i].z;
-            if (func_00205440(&p, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                e->flags |= 0x100000;
-            }
-            p.x = e->pts[i].x + e->size * kx;
-            p.y = e->pts[i].y + e->size * ky;
-            if (func_00205440(&p, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                e->flags |= 0x200000;
-            }
-            p.x = e->pts[i].x - e->size * kx;
-            p.y = e->pts[i].y - e->size * ky;
-            if (func_00205440(&p, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                e->flags |= 0x400000;
-            }
-            p.x = e->pts[i].x + e->size * kx;
-            p.y = e->pts[i].y - e->size * ky;
-            if (func_00205440(&p, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                e->flags |= 0x800000;
-            }
-        }
-#endif
-#if !defined(DOTR_C505_NATIVE) || !defined(DOTR_DREAMCAST_MODULE) || defined(DOTR_TEST_BILLBOARD_REFERENCE)
-        if (func_00104520(e->flags, 0x18) != 0) {
-#ifdef DOTR_C505_NATIVE
-            dotr_mesh_surface(&pkt, (unsigned)e->texture, 0);
-#else
-            func_00208700(&pkt, e->texture, 0);
-#endif
-        } else {
-            if (func_00104520(e->flags, 0) != 0) {
-#ifdef DOTR_C505_NATIVE
-                dotr_mesh_crop(&pkt, &e->u);
-#else
-                func_00208CB0(&pkt, (u64)0xA | ((u64)e->u << 4) | ((u64)(e->u + e->w - 1) << 14) |
-                                        ((u64)e->v << 24) | ((u64)(e->v + e->h - 1) << 34));
-#endif
-            }
-#ifdef DOTR_C505_NATIVE
-            dotr_mesh_surface(&pkt, (unsigned)e->texture, 1);
-#else
-            func_00208700(&pkt, e->texture, 1);
-#endif
-        }
-        if (e->pts[i].life >= 0 && func_00104520(e->flags, 0x14) != 0 && func_00104520(e->flags, 0x15) != 0 &&
-            func_00104520(e->flags, 0x16) != 0 && func_00104520(e->flags, 0x17) != 0) {
-            if (func_00104520(e->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-#endif
         e->flags &= 0xFF0FFFFF;
     }
     if (func_00104520(e->flags, 7) == 0) {
@@ -1043,36 +710,22 @@ typedef struct {
 } Cam_b013_01E010C0;
 
 static s32 func_01E01DC0_c505(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C0 *cam, s32 mode) {
-    DOTR_PS2_IMPORT(extern void c505_01E00080(Pkt_b013_01E010C0 *p, Src_b013_01E010C0 *s);)
+
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
-    DOTR_PS2_IMPORT(extern void func_00103620(void *, s32);)
-    DOTR_PS2_IMPORT(extern void func_001036A0(void *, s32);)
+
+
     f32 depth[4];
     Vec_b013_01E010C0 v;
     Pkt_b013_01E010C0 pkt;
     s32 i;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b013_01E010C0 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_b013_01E010C0 *)(s32)&pkt)->pad = 0;
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-    func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
-    DOTR_OVERLAY_QUAD_COLOR(c505_01E00080, func_01E00080_c505, &pkt, &sp->color);
+    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, &pkt, &sp->color);
     if (func_00104520(sp->flags, 0) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_texels(&pkt);
-#else
-        ((Pkt_b013_01E010C0 *)(s32)&pkt)->count |= 0x800;
-#endif
         ((Uv_b013_01E010C0 *)(s32)&pkt.v[0].st)->s = sp->uv.i.u << 4;
         ((Uv_b013_01E010C0 *)(s32)&pkt.v[0].st)->t = sp->uv.i.v << 4;
         ((Uv_b013_01E010C0 *)(s32)&pkt.v[1].st)->s = (sp->uv.i.u + sp->uv.i.w - 1) << 4;
@@ -1097,47 +750,10 @@ static s32 func_01E01DC0_c505(s32 obj, Spark_b013_01E010C0 *sp, Cam_b013_01E010C
         } else {
             func_001036A0(&sp->pts[i], mode);
         }
-#ifdef DOTR_C505_NATIVE
         const float sx[4]={-sp->r,sp->r,-sp->r,sp->r};
         const float sy[4]={sp->r,sp->r,-sp->r,-sp->r};
         dotr_mesh_face(&pkt,cam->view,sx,sy,sp->pts[i].x,sp->pts[i].y,sp->pts[i].z,
                        (unsigned)sp->texture,sp->flags|(1u<<24),NULL);
-#else
-        v.x = sp->pts[i].x - sp->r;
-        v.y = sp->pts[i].y + sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-            sp->flags |= 0x100000;
-        }
-        v.x = sp->pts[i].x + sp->r;
-        v.y = sp->pts[i].y + sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-            sp->flags |= 0x200000;
-        }
-        v.x = sp->pts[i].x - sp->r;
-        v.y = sp->pts[i].y - sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-            sp->flags |= 0x400000;
-        }
-        v.x = sp->pts[i].x + sp->r;
-        v.y = sp->pts[i].y - sp->r;
-        v.z = sp->pts[i].z;
-        if (func_00205440(&v, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-            sp->flags |= 0x800000;
-        }
-        func_00208700(&pkt, sp->texture, 0);
-        if (func_00104520(sp->flags, 0x14) != 0 && func_00104520(sp->flags, 0x15) != 0 &&
-            func_00104520(sp->flags, 0x16) != 0 && func_00104520(sp->flags, 0x17) != 0) {
-            if (func_00104520(sp->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-#endif
         sp->flags &= 0xFF0FFFFF;
     }
     return 0;
@@ -1280,15 +896,8 @@ typedef struct {
 } Cam_b001_01E03860;
 
 
-
 static inline void init_b001_01E03860(Pkt_b001_01E03860 *p) {
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(p, DOTR_MESH_LIT);
-#else
-    p->count = 0x34;
-    p->tag = 0xC;
-    p->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     p->pad = 0;
 }
 
@@ -1298,105 +907,26 @@ static s32 func_01E02660_c505(s32 obj, Ring_b001_01E03860 *ring, Cam_b001_01E038
     extern s32 func_00104540(void *, void *, s32);
     f32 depth[4];
     Pkt_b001_01E03860 pkt;
-#ifdef DOTR_DREAMCAST_MODULE
     dotr_ring_edges_t edges;
-#endif
     s32 i;
     Pkt_b001_01E03860 *hdr;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b001_01E03860 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_b001_01E03860 *)(s32)&pkt)->pad = 0;
     if (func_00104520(ring->flags, 0xB) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_COPY);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x88);
-#endif
     } else if (func_00104520(ring->flags, 0xA) != 0) {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_DARK);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x42);
-#endif
     } else {
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-        func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
     }
-#ifdef DOTR_C505_NATIVE
     _Static_assert(sizeof(ring->in[0]) == 4 * sizeof(float), "annulus point stride");
-    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, func_01E00080_c505, &pkt, &ring->color);
+    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, &pkt, &ring->color);
     dotr_mesh_rect(&pkt, &ring->u, 2);
     dotr_mesh_crop(&pkt, &ring->u);
     dotr_mesh_surface(&pkt, (unsigned)ring->texture, 1);
     dotr_c_scene_annulus(cam->view, &pkt, &ring->p0, &ring->p1, ring->in, ring->out, ring->flags);
     ring->flags &= 0xFF0FFFFF;
-#else
-    for (i = 0; i < 30; i++) {
-#ifdef DOTR_DREAMCAST_MODULE
-        _Static_assert(__builtin_offsetof(Pkt_b001_01E03860, v) == 16 &&
-                       sizeof(pkt.v[0]) == sizeof(Vtx_b000_01E00100), "quad packet stride");
-#endif
-        DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, func_01E00080_c505, &pkt, &ring->color);
-        func_00104540(&pkt, &ring->u, 2);
-#ifdef DOTR_DREAMCAST_MODULE
-        ring->flags |= dotr_ring_project_section(&edges, i, cam->view, &ring->p0, &ring->p1,
-                &ring->in[i], &ring->out[i], &pkt.v[0].st + 1, sizeof(pkt.v[0]), depth);
-#else
-        if (i == 0) {
-            if (func_00205440(&ring->p0, cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                ring->flags |= 0x100000;
-            }
-            if (func_00205440(&ring->p1, cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                ring->flags |= 0x200000;
-            }
-        } else {
-            if (func_00205440(&ring->in[i - 1], cam->view, &pkt.v[0].st + 1, &depth[0]) != 0) {
-                ring->flags |= 0x100000;
-            }
-            if (func_00205440(&ring->out[i - 1], cam->view, &pkt.v[1].st + 1, &depth[1]) != 0) {
-                ring->flags |= 0x200000;
-            }
-        }
-        if (i != 29) {
-            if (func_00205440(&ring->in[i], cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                ring->flags |= 0x400000;
-            }
-            if (func_00205440(&ring->out[i], cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                ring->flags |= 0x800000;
-            }
-        } else {
-            if (func_00205440(&ring->p0, cam->view, &pkt.v[2].st + 1, &depth[2]) != 0) {
-                ring->flags |= 0x400000;
-            }
-            if (func_00205440(&ring->p1, cam->view, &pkt.v[3].st + 1, &depth[3]) != 0) {
-                ring->flags |= 0x800000;
-            }
-        }
-#endif
-        func_00208CB0(&pkt, (u64)0xA | ((u64)ring->u << 4) | ((u64)(ring->u + ring->w - 1) << 14) |
-                                ((u64)ring->v << 24) | ((u64)(ring->v + ring->h - 1) << 34));
-        func_00208700(&pkt, ring->texture, 1);
-        if (func_00104520(ring->flags, 0x14) != 0 && func_00104520(ring->flags, 0x15) != 0 &&
-            func_00104520(ring->flags, 0x16) != 0 && func_00104520(ring->flags, 0x17) != 0) {
-            if (func_00104520(ring->flags, 0x13) != 0) {
-                pkt.v[0].z = pkt.v[1].z = pkt.v[2].z = pkt.v[3].z = 0xFFFFFF;
-                func_002075F0(&pkt, obj, 0);
-            } else {
-                func_002075F0(&pkt, obj, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-            }
-        }
-        ring->flags &= 0xFF0FFFFF;
-    }
-#endif
     return 0;
 }
 
@@ -1484,10 +1014,8 @@ typedef struct {
     f32 view[1];
 } Cam_b021_01E03F30;
 
-static s32 func_01E02CA0_c505(s32 ot MW_ALIGN(8), Trail_b021_01E03F30 *o, Cam_b021_01E03F30 *cam) {
-#ifdef DOTR_C505_NATIVE
+static s32 func_01E02CA0_c505(s32 ot, Trail_b021_01E03F30 *o, Cam_b021_01E03F30 *cam) {
     dotr_mesh_span_t view_pkt = {0};
-#endif
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern s32 func_00104540(void *, void *, s32);
     extern void func_002075F0(void *, s32, s32);
@@ -1497,109 +1025,53 @@ static s32 func_01E02CA0_c505(s32 ot MW_ALIGN(8), Trail_b021_01E03F30 *o, Cam_b0
     s32 vis;
     s32 i;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_b021_01E03F30 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_b021_01E03F30 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_b021_01E03F30 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_b021_01E03F30 *)(s32)&pkt)->pad = 0;
     vis = 0;
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-    func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
     for (i = 0; i < 5 - o->n; i++) {
         func_01E00120_c505((Pk_b021_01E00120 *)&pkt, &o->color, i);
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_rect(&pkt, &o->rect, 1);
-#else
-        func_00104540(&pkt, &o->rect, 1);
-#endif
         if (i == 0) {
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[0], &o->pos, cam->view, &depth[0], 1) != 0) {
-#else
-            if (func_00205440(&o->pos, cam->view, &pkt.v[0].xyz, &depth[0]) != 0) {
-#endif
                 vis |= 0x100000;
             }
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[1], &o->pts[i], cam->view, &depth[1], 1) != 0) {
-#else
-            if (func_00205440(&o->pts[i], cam->view, &pkt.v[1].xyz, &depth[1]) != 0) {
-#endif
                 vis |= 0x200000;
             }
             o->pos.x += o->pos.w;
             o->pts[i].x += o->pos.w;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[2], &o->pos, cam->view, &depth[2], 1) != 0) {
-#else
-            if (func_00205440(&o->pos, cam->view, &pkt.v[2].xyz, &depth[2]) != 0) {
-#endif
                 vis |= 0x400000;
             }
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[3], &o->pts[i], cam->view, &depth[3], 1) != 0) {
-#else
-            if (func_00205440(&o->pts[i], cam->view, &pkt.v[3].xyz, &depth[3]) != 0) {
-#endif
                 vis |= 0x800000;
             }
             o->pos.x -= o->pos.w;
             o->pts[i].x -= o->pos.w;
         } else {
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[0], &o->pts[i - 1], cam->view, &depth[0], 1) != 0) {
-#else
-            if (func_00205440(&o->pts[i - 1], cam->view, &pkt.v[0].xyz, &depth[0]) != 0) {
-#endif
                 vis |= 0x100000;
             }
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[1], &o->pts[i], cam->view, &depth[1], 1) != 0) {
-#else
-            if (func_00205440(&o->pts[i], cam->view, &pkt.v[1].xyz, &depth[1]) != 0) {
-#endif
                 vis |= 0x200000;
             }
             o->pts[i - 1].x += o->pos.w;
             o->pts[i].x += o->pos.w;
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[2], &o->pts[i - 1], cam->view, &depth[2], 1) != 0) {
-#else
-            if (func_00205440(&o->pts[i - 1], cam->view, &pkt.v[2].xyz, &depth[2]) != 0) {
-#endif
                 vis |= 0x400000;
             }
-#ifdef DOTR_C505_NATIVE
             if (dotr_mesh_span_project(&view_pkt.v[3], &o->pts[i], cam->view, &depth[3], 1) != 0) {
-#else
-            if (func_00205440(&o->pts[i], cam->view, &pkt.v[3].xyz, &depth[3]) != 0) {
-#endif
                 vis |= 0x800000;
             }
             o->pts[i - 1].x -= o->pos.w;
             o->pts[i].x -= o->pos.w;
         }
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_crop(&pkt, &o->rect.u);
         dotr_mesh_surface(&pkt, (unsigned)o->texture, 1);
-#else
-        func_00208CB0(&pkt, (u64)0xA | ((u64)o->rect.u << 4) | ((u64)(o->rect.u + o->rect.w - 1) << 14) |
-                                ((u64)o->rect.v << 24) | ((u64)(o->rect.v + o->rect.h - 1) << 34));
-        func_00208700(&pkt, o->texture, 1);
-#endif
         if (func_00104520(vis, 0x14) != 0 && func_00104520(vis, 0x15) != 0 && func_00104520(vis, 0x16) != 0 &&
             func_00104520(vis, 0x17) != 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_c_scene_submit(&view_pkt, &pkt, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#else
-            func_002075F0(&pkt, ot, (u32)((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#endif
         }
         vis &= 0xFF0FFFFF;
     }
@@ -1662,10 +1134,8 @@ typedef struct {
     f32 view[1];
 } Cam_c505_01E03090;
 
-static s32 func_01E03090_c505(s32 ot MW_ALIGN(8), Def_c505_01E03090 *d MW_ALIGN(16), Obj_c505_01E03090 *o, Cam_c505_01E03090 *cam) {
-#ifdef DOTR_C505_NATIVE
+static s32 func_01E03090_c505(s32 ot, Def_c505_01E03090 *d, Obj_c505_01E03090 *o, Cam_c505_01E03090 *cam) {
     dotr_mesh_span_t view_pkt = {0};
-#endif
     extern s32 func_00205440(void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     f32 depth[4];
@@ -1673,27 +1143,13 @@ static s32 func_01E03090_c505(s32 ot MW_ALIGN(8), Def_c505_01E03090 *d MW_ALIGN(
     s32 i;
     s32 off;
 
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-#else
-    ((Pkt_c505_01E03090 *)(s32)&pkt)->count = 0x34;
-    ((Pkt_c505_01E03090 *)(s32)&pkt)->tag = 0xC;
-    ((Pkt_c505_01E03090 *)(s32)&pkt)->regs = ((u64)0x4214 << 32) | 0x21421421;
-#endif
     ((Pkt_c505_01E03090 *)(s32)&pkt)->pad = 0;
-#ifdef DOTR_C505_NATIVE
     dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
-#else
-    func_002086D0(&pkt, ((u64)0x80 << 32) | 0x48);
-#endif
-    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, func_01E00080_c505, &pkt, &d->color);
+    DOTR_OVERLAY_QUAD_COLOR(func_01E00080_c505, &pkt, &d->color);
     for (i = 0; i < 3; i++) {
         off = (d->f48 % 2 == 0) ? 0x50 : 0;
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_texels(&pkt);
-#else
-        ((Pkt_c505_01E03090 *)(s32)&pkt)->count |= 0x800;
-#endif
         if (i == 0) {
             ((Uv_c505_01E03090 *)(s32)&pkt.v[0].uv)->u = (off + 0x60) << 4;
             ((Uv_c505_01E03090 *)(s32)&pkt.v[0].uv)->v = 0;
@@ -1722,69 +1178,28 @@ static s32 func_01E03090_c505(s32 ot MW_ALIGN(8), Def_c505_01E03090 *d MW_ALIGN(
             ((Uv_c505_01E03090 *)(s32)&pkt.v[3].uv)->u = (off + 0xAF) << 4;
             ((Uv_c505_01E03090 *)(s32)&pkt.v[3].uv)->v = 0xEF0;
         }
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_span_project(&view_pkt.v[0], &o->p[i], cam->view, &depth[0], 1);
-#else
-        func_00205440(&o->p[i], cam->view, &pkt.v[0].uv + 1, &depth[0]);
-#endif
         if (i == 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[1], &o->q, cam->view, &depth[1], 1);
-#else
-            func_00205440(&o->q, cam->view, &pkt.v[1].uv + 1, &depth[1]);
-#endif
         } else {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[1], &o->p[i + 1], cam->view, &depth[1], 1);
-#else
-            func_00205440(&o->p[i + 1], cam->view, &pkt.v[1].uv + 1, &depth[1]);
-#endif
         }
         if (i == 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[2], &o->p[7], cam->view, &depth[2], 1);
-#else
-            func_00205440(&o->p[7], cam->view, &pkt.v[2].uv + 1, &depth[2]);
-#endif
         } else if (i == 1) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[2], &o->p[0], cam->view, &depth[2], 1);
-#else
-            func_00205440(&o->p[0], cam->view, &pkt.v[2].uv + 1, &depth[2]);
-#endif
         } else {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[2], &o->q, cam->view, &depth[2], 1);
-#else
-            func_00205440(&o->q, cam->view, &pkt.v[2].uv + 1, &depth[2]);
-#endif
         }
         if (i == 0) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[3], &o->p[6], cam->view, &depth[3], 1);
-#else
-            func_00205440(&o->p[6], cam->view, &pkt.v[3].uv + 1, &depth[3]);
-#endif
         } else if (i == 1) {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[3], &o->q, cam->view, &depth[3], 1);
-#else
-            func_00205440(&o->q, cam->view, &pkt.v[3].uv + 1, &depth[3]);
-#endif
         } else {
-#ifdef DOTR_C505_NATIVE
             dotr_mesh_span_project(&view_pkt.v[3], &o->p[4], cam->view, &depth[3], 1);
-#else
-            func_00205440(&o->p[4], cam->view, &pkt.v[3].uv + 1, &depth[3]);
-#endif
         }
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_surface(&pkt, (unsigned)o->texture, 0);
         dotr_c_scene_submit(&view_pkt, &pkt, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#else
-        func_00208700(&pkt, o->texture, 0);
-        func_002075F0(&pkt, ot, func_001A23B0((depth[0] + depth[1] + depth[2] + depth[3]) / 4.0f));
-#endif
     }
     return 0;
 }
@@ -1967,11 +1382,7 @@ static s32 func_01E035A0_c505(s32 arg0, s32 code) {
     s32 t;
     s32 ang;
 
-#ifdef DOTR_C505_NATIVE
     ot = 0;
-#else
-    ot = (s32)func_00207500();
-#endif
     if (code >= 0) {
         func_00195108(g, 0x1140);
         g->flags = 0;
@@ -1996,11 +1407,7 @@ static s32 func_01E035A0_c505(s32 arg0, s32 code) {
         func_001E10F0(g->a, g->b, 0, &g->crd[2].pos);
         func_001E10F0(g->a, g->b, 0, &g->crd[3].pos);
         func_001E10F0(g->a, g->b, 0, &g->crd[4].pos);
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_sheet(tx, 0xE);
-#else
-        func_00103260(tx, 0xE);
-#endif
         for (i = 0; i < 3; i++) {
             g->trail[i].n = 5;
             g->trail[i].u = 0;
@@ -2046,11 +1453,7 @@ static s32 func_01E035A0_c505(s32 arg0, s32 code) {
             g->obj2.p[k].y = g->obj2.scale * tbl8.v[k].y;
             g->obj2.p[k].z = g->obj2.scale * tbl8.v[k].z;
         }
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_sheet(tx, 3);
-#else
-        func_00103260(tx, 3);
-#endif
         for (i = 0; i < 3; i++) {
             g->mdl[i].flags = 1;
             g->mdl[i].f30 = 1.0f;
@@ -2074,11 +1477,7 @@ static s32 func_01E035A0_c505(s32 arg0, s32 code) {
             g->mdl[i].h4C = g->mdl[i].h4E - 1;
             func_01E00880_c505((Src_c500_01E003D0 *)&g->mdl[i], (Bb_c500_01E003D0 *)&g->bb[i], tx[0], 25.0f);
         }
-#ifdef DOTR_C505_NATIVE
         dotr_mesh_sheet(tx, 0xF);
-#else
-        func_00103260(tx, 0xF);
-#endif
         g->def.flags = 3;
         g->def.f30 = 1.0f;
         g->def.color.r = 0x80;
@@ -2172,11 +1571,7 @@ static s32 func_01E035A0_c505(s32 arg0, s32 code) {
             g->emit.pts[i].x = (f32)(func_0019A5C8() % 60 - 30);
             g->emit.pts[i].y = (f32)(func_0019A5C8() % 30);
             g->emit.pts[i].life = -g->emit.step * i;
-#ifdef DOTR_C505_NATIVE
             g->emit.pts[i].pad = dotr_mesh_frames(&g->emit.u);
-#else
-            g->emit.pts[i].pad = func_00105C40(&g->emit.u);
-#endif
             g->emit.s13E = g->emit.pts[i].pad + g->emit.s140 - 1;
         }
         return 0;

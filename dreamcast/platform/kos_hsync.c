@@ -1,10 +1,7 @@
-/* Game deadlines use elapsed KOS time. Only the legacy counter API converts
- * it to logical scanlines; physical VGA scan rate does not change game time. */
+/* Pace game updates with KOS time and PVR refreshes. */
 #include <arch/timer.h>
-#include <dc/video.h>
 #include <dc/pvr.h>
 #include <kos/thread.h>
-#include "dreamcast/scanout.h"
 #include "dreamcast/game_clock.h"
 
 static uint64_t frame_start;
@@ -13,10 +10,6 @@ static unsigned queued;
 
 uint32_t dotr_game_refresh_count(void) {
     return (uint32_t)pvr_get_vbl_count();
-}
-
-void dotr_wait_vblank(void) {
-    vid_waitvbl();
 }
 
 void dotr_game_clock_start(void) {
@@ -33,28 +26,13 @@ void dotr_game_present_queued(void) {
  * before capture can already be on screen, so count both refreshes then.
  * Count refreshes spent updating the game too. Never charge another
  * two fields to a late frame, or block forever on a stalled counter. */
-void dotr_game_wait_before_present(unsigned periods) {
-    if(!periods) return;
-    const unsigned prior_fields = 2u * periods - 1u + queued;
+void dotr_game_wait_before_present(void) {
+    const unsigned prior_fields = 1u + queued;
     while((unsigned)pvr_get_vbl_count() - frame_vblank < prior_fields &&
-          !dotr_game_wait_expired(periods))
+          dotr_game_elapsed_us() < DOTR_GAME_PERIOD_US)
         thd_pass();
 }
 
 uint64_t dotr_game_elapsed_us(void) {
     return timer_us_gettime64() - frame_start;
 }
-
-#ifdef DOTR_TEST_BOOT_REFERENCE
-static int pal;
-void dotr_hsync_reset(int crt_mode) {
-    pal = crt_mode == 3;
-    frame_start = timer_us_gettime64();
-}
-
-int dotr_hsync_count(void) {
-    uint64_t us = dotr_game_elapsed_us();
-    /* 525 lines per two NTSC fields at 60000/1001 fields/s; PAL 625 at 50. */
-    return (uint16_t)(pal ? us / 64 : us * 63 / 4004);
-}
-#endif

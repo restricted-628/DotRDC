@@ -1,9 +1,6 @@
 #include "common.h"
-#ifdef DOTR_BATTLE_NATIVE_SCENE
 #include "dreamcast/c_mesh.h"
-#endif
 
-#ifdef DOTR_DREAMCAST_MODULE
 /* Native entries for the private EE jumps and handler addresses in this overlay. */
 static void func_01E004D0_b403(void *raw_self, void *raw_obj, void *raw_pk, void *raw_base);
 static s32 func_01E00EF0_b403(void *raw_g, void *raw_o);
@@ -30,7 +27,6 @@ static void func_01E02120_b403(void *raw_c, void *raw_o, void *raw_p, s32 mode);
 #define b403_01E02120 func_01E02120_b403
 static void func_01E02460_b403(void *raw_ctx, void *raw_o, void *pkt, s32 mode);
 #define b403_01E02460 func_01E02460_b403
-#endif
 
 /* shape b008:01E00080, 273 insns, 45 copies: the 4-mode version of b003:01E00080 (texture coordinates of a
    sprite quad from a rectangle). Callers rely on it being static in their file. */
@@ -133,15 +129,11 @@ typedef struct {
     s16 size;
 } Obj_b018_01E005A0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E004D0_b403(void *raw_self, void *raw_obj, void *raw_pk, void *raw_base) {
     u8 *self = raw_self;
     Obj_b018_01E005A0 *obj = raw_obj;
     Pk_b018_01E005A0 *pk = raw_pk;
     s8 *base = raw_base;
-#else
-static void func_01E004D0_b403(u8 *self, Obj_b018_01E005A0 *obj, Pk_b018_01E005A0 *pk, s8 *base) {
-#endif
     extern void func_00108EF0(void *, void *, void *, void *);
     f32 m[16];
     Vec4f pos;
@@ -160,36 +152,18 @@ static void func_01E004D0_b403(u8 *self, Obj_b018_01E005A0 *obj, Pk_b018_01E005A
     f32 fy;
     f32 fz;
 
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_mesh_begin(pk, DOTR_MESH_SHEET);
     dotr_mesh_texels(pk);
     dotr_mesh_blend(pk, DOTR_MESH_ADD);
-#else
-    (s32)func_00207500();
-    pk->nreg = 0x24;
-    pk->n = 9;
-    pk->regs = 0x24242421 | ((s64)4 << 32);
-    pk->pad4 = 0;
-    pk->nreg |= 0x800;
-    func_002086D0(pk, 0x48 | ((s64)0x80 << 32));
-#endif
     *(s32 *)&pk->st.t = 0;
     pk->q0 = 0;
     pk->q1 = 0;
     pk->q2 = 0;
     pk->q3 = 0;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_mesh_tint(&uv, obj->tex);
-#else
-    func_00107740(&uv, obj->tex);
-#endif
     pk->st = uv;
     func_01E00080_b403((Pk_b008_01E00080 *)pk, (Rect_b008_01E00080 *)(self + 0x94), 0);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_mesh_surface(pk, (unsigned)(*(void **)(self + 0x88)), 1);
-#else
-    func_00208700(pk, *(void **)(self + 0x88), 1);
-#endif
     n = (*(s16 *)(self + 0xB8) != 0) ? *(s16 *)(self + 0xB8) : (s16)20;
     scale.x = 0.1f;
     scale.y = 0.1f;
@@ -222,13 +196,7 @@ static void func_01E004D0_b403(u8 *self, Obj_b018_01E005A0 *obj, Pk_b018_01E005A
         f = p[obj->tab + 180];
         f /= 20.0f;
         func_00107070(m, 2, f * (obj->scale + h));
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_b_mesh_draw((void *)m, (void *)world, (void *)pk, depth, DOTR_ORDER_DEPTH);
-#else
-        if (func_00205630((void *)m, (void *)SCRATCHPAD_ADDR, (void *)world, (void *)pk, depth) != 0) {
-            func_002075F0((void *)pk, *(s32 *)(self + 0x80), func_001A23B0(depth[0]));
-        }
-#endif
     }
 }
 
@@ -254,11 +222,11 @@ typedef struct {
 } Ring_b112_01E00B60;
 
 static void func_01E00850_b403(Obj_b112_01E00B60 *o, Ring_b112_01E00B60 *s, s32 mode, Vec4f pos) {
-    DOTR_PS2_IMPORT(extern s32 func_00107990(void *prim, u8 *color, s32 which);)
+
     extern s32 func_001092E0(void *prim, s32 additive);
     extern s32 func_001094F0(void *box);
     extern void func_00108EF0(void *, void *, void *, void *);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
     extern s32 func_00109380(void *prim, s32 flat);
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
@@ -278,11 +246,7 @@ static void func_01E00850_b403(Obj_b112_01E00B60 *o, Ring_b112_01E00B60 *s, s32 
     a = 0;
     func_00107990(p, s->col0, 2);
     func_00107990(p, s->col1, 1);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_mesh_plain(p, 0);
-#else
-    func_001092E0(p, 0);
-#endif
     func_001094F0(p);
     scale.x = 0.1f;
     scale.y = 0.1f;
@@ -319,30 +283,11 @@ static void func_01E00850_b403(Obj_b112_01E00B60 *o, Ring_b112_01E00B60 *s, s32 
             quad[3].z = s->inner * dotr_table_angle16(o->xD8, t, 0);
         }
         if (mode == 0) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
             dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_DEPTH);
-#else
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
-                func_002075F0(p, o->ot, (u32)depth[0]);
-            }
-#endif
         } else if (mode == 1) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
             dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_FRONT);
-#else
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
-                func_00109380(p, 1);
-                func_002075F0(p, o->ot, 0);
-            }
-#endif
         } else {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
             dotr_b_mesh_draw(quad, m, p, depth, DOTR_ORDER_LAST);
-#else
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, depth) != 0) {
-                func_002075F0(p, o->ot, -1);
-            }
-#endif
         }
         a += 20;
     }
@@ -372,14 +317,8 @@ typedef struct {
 } Scene_b403_01E00CF0;
 
 static void func_01E00CF0_b403(Scene_b403_01E00CF0 *g) {
-    DOTR_PS2_IMPORT(extern void b403_01E00EF0(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E01060(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E01210(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E01380(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E01460(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E015F0(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E016D0(void);)
-    DOTR_PS2_IMPORT(extern void b403_01E01D90(void *, void *, s32);)
+
+
     extern s32 func_001F53A0(void);
     extern s32 func_001F5620(s32, s32, void *);
     s32 i;
@@ -456,14 +395,10 @@ typedef struct {
     s32 v;
 } Game_b112_01E013B0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E00EF0_b403(void *raw_g, void *raw_o) {
     Game_b112_01E013B0 *g = raw_g;
     Spark_b112_01E013B0 *o = raw_o;
-#else
-static s32 func_01E00EF0_b403(Game_b112_01E013B0 *g, Spark_b112_01E013B0 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->f38 = 8;
@@ -531,15 +466,10 @@ typedef struct {
     s16 a3A;
 } Wisp_b112_01E018C0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01060_b403(void *raw_w, void *raw_o) {
     World_b112_01E018C0 *w = raw_w;
     Wisp_b112_01E018C0 *o = raw_o;
-#else
-static s32 func_01E01060_b403(World_b112_01E018C0 *w, Wisp_b112_01E018C0 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
 
     if (o->state == 1) {
         o->h38 = 0xD;
@@ -565,12 +495,8 @@ static s32 func_01E01060_b403(World_b112_01E018C0 *w, Wisp_b112_01E018C0 *o) {
 
 /* shape b027:01E00DA0, 2 insns, 89 copies: an empty handler that returns 0 */
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01200_b403(void) {
 
-#else
-static s32 func_01E01200_b403(void) {
-#endif
     return 0;
 }
 
@@ -598,14 +524,10 @@ typedef struct {
     s16 dir;
 } Spark_b112_01E01D20;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01210_b403(void *raw_arg0, void *raw_o) {
     s32 arg0 = (s32)raw_arg0;
     Spark_b112_01E01D20 *o = raw_o;
-#else
-static s32 func_01E01210_b403(s32 arg0, Spark_b112_01E01D20 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->f38 = 25;
@@ -651,14 +573,10 @@ typedef struct {
     s16 dir;
 } Flash_b112_01E01E90;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01380_b403(void *raw_arg0, void *raw_o) {
     s32 arg0 = (s32)raw_arg0;
     Flash_b112_01E01E90 *o = raw_o;
-#else
-static s32 func_01E01380_b403(s32 arg0, Flash_b112_01E01E90 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
 
     if (o->mode == 1) {
         o->f38 = 0x14A;
@@ -705,14 +623,10 @@ typedef struct {
     s16 mode;
 } Fx_b112_01E02420;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01460_b403(void *raw_g, void *raw_o) {
     Game_b112_01E02420 *g = raw_g;
     Fx_b112_01E02420 *o = raw_o;
-#else
-static s32 func_01E01460_b403(Game_b112_01E02420 *g, Fx_b112_01E02420 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001F6C10(void *);)
+
 
     if (o->mode == 1) {
         g->light.a = 128.0f;
@@ -766,14 +680,10 @@ typedef struct {
     s16 mode;
 } Fx_b403_01E015F0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E015F0_b403(void *raw_g, void *raw_o) {
     Game_b403_01E015F0 *g = raw_g;
     Fx_b403_01E015F0 *o = raw_o;
-#else
-static s32 func_01E015F0_b403(Game_b403_01E015F0 *g, Fx_b403_01E015F0 *o) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_001F6D00(u8);)
+
 
     if (o->mode == 1) {
         o->v = 0x80;
@@ -825,13 +735,9 @@ typedef struct {
     s16 h58;
 } Obj_b403_01E016D0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E016D0_b403(void *raw_ctx, void *raw_o) {
     Ctx_b403_01E016D0 *ctx = raw_ctx;
     Obj_b403_01E016D0 *o = raw_o;
-#else
-static s32 func_01E016D0_b403(Ctx_b403_01E016D0 *ctx, Obj_b403_01E016D0 *o) {
-#endif
     f32 a;
     f32 b;
 
@@ -892,24 +798,15 @@ static s32 func_01E01750_b403(s32 arg0, s32 id) {
     extern void func_00195108(void *, s32);
     extern void func_00107C10(f32 *table);
     extern s32 func_001F53A0(void);
-    DOTR_PS2_IMPORT(extern s16 func_001F5560(s32, s32, s32);)
+
     extern s32 func_00202BF0(s32, s32);
     extern s32 func_0019A5C8(void);
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
+
     extern void func_01E00CF0_b403();
-    DOTR_PS2_IMPORT(extern s32 func_01E00EF0_b403();)
+
     extern s32 func_01E01050_b403();
-    DOTR_PS2_IMPORT(extern s32 func_01E01060_b403();)
-    DOTR_PS2_IMPORT(extern s32 func_01E01200_b403();)
-    DOTR_PS2_IMPORT(extern s32 func_01E01210_b403();)
-    DOTR_PS2_IMPORT(extern s32 func_01E01380_b403();)
-    DOTR_PS2_IMPORT(extern s32 func_01E01460_b403();)
-    DOTR_PS2_IMPORT(extern s32 func_01E015F0_b403();)
-    DOTR_PS2_IMPORT(extern s32 func_01E016D0_b403();)
-    DOTR_PS2_IMPORT(extern void func_01E004D0_b403();)
-    DOTR_PS2_IMPORT(extern void b403_01E01EC0();)
-    DOTR_PS2_IMPORT(extern void b403_01E02120();)
-    DOTR_PS2_IMPORT(extern void b403_01E02460();)
+
+
     s32 n;
     Vec4f t[2];
     Vec4f r1;
@@ -918,13 +815,8 @@ static s32 func_01E01750_b403(s32 arg0, s32 id) {
     s32 i;
 
     n = 0;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     g->ot0 = 0;
     g->ot = 0;
-#else
-    g->ot0 = (s32)func_00207500();
-    g->ot = (s32)func_00207500();
-#endif
     if (id >= 0) {
         func_00195108(g, 0x3470);
         DOTR_FILL_SINE_ARRAY(g->cam2);
@@ -940,11 +832,7 @@ static s32 func_01E01750_b403(s32 arg0, s32 id) {
         g->model[6] = dotr_effect_ref16(func_001F53A0(), 0x1A, 0);
         g->model[7] = dotr_effect_ref16(func_001F53A0(), 0x19, 0);
         for (i = 7; i < 16; i++) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
             g->tex[i] = 9u + i;
-#else
-            g->tex[i] = func_00202BF0(4, i);
-#endif
         }
         for (i = 0; i < 256; i++) {
             g->rnd[i] = func_0019A5C8() % 100 - 50;
@@ -1080,16 +968,12 @@ typedef struct {
     s16 v;
 } Pool_b112_01E038C0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static s32 func_01E01D90_b403(void *raw_o, void *handler, s32 b) {
     Pool_b112_01E038C0 *o = raw_o;
     s32 a = (s32)handler;
-#else
-static s32 func_01E01D90_b403(Pool_b112_01E038C0 *o, s32 a, s32 b) {
-#endif
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, u8, u8, u8);)
-    DOTR_PS2_IMPORT(extern void func_00106AB0(s16 *out, f32 *vec, s32 second);)
+
+
     Slot_b112_01E038C0 *s = NULL;
     s16 i;
     s32 ret;
@@ -1150,20 +1034,15 @@ typedef struct {
     u8 trig[1];
 } Game_b112_01E039F0;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E01EC0_b403(void *raw_g, void *raw_an, void *p, s32 mode) {
     Game_b112_01E039F0 *g = raw_g;
     Anim_b112_01E039F0 *an = raw_an;
-#else
-static void func_01E01EC0_b403(Game_b112_01E039F0 *g, Anim_b112_01E039F0 *an, void *p, s32 mode) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
-    DOTR_PS2_IMPORT(extern void func_00109270(void *, s32, s32);)
-    DOTR_PS2_IMPORT(extern s32 func_00107790(void *prim, u8 *color, s32 which);)
+
+
     extern void func_00108500(void *, void *, s32);
-    DOTR_PS2_IMPORT(extern void func_00208700(void *, s32, s32);)
+
     extern void func_00108EF0(void *, void *, void *, void *);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     Vec_b112_01E039F0 quad[4];
@@ -1178,18 +1057,10 @@ static void func_01E01EC0_b403(Game_b112_01E039F0 *g, Anim_b112_01E039F0 *an, vo
     j = 0;
     if (mode == 0) {
         dotr_rect2_extra_ptr(rm, 0x97, an->h34, rm);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_quad(p);
-#else
-        dotr_init_textured_quad(p);
-#endif
         func_00107790(p, an->col, 0);
         func_00108500(p, rm, 0);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_surface(p, (unsigned)(g->texture), 1);
-#else
-        func_00208700(p, g->texture, 1);
-#endif
     } else {
         pos.x = an->x;
         pos.y = an->y;
@@ -1213,13 +1084,7 @@ static void func_01E01EC0_b403(Game_b112_01E039F0 *g, Anim_b112_01E039F0 *an, vo
             quad[3].z = an->radius * dotr_table_angle16(g->trig, a, 0);
             quad[1].x = 0.0f;
             quad[1].z = 0.0f;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
             dotr_b_mesh_draw(quad, m, p, &g->depth, DOTR_ORDER_DEPTH);
-#else
-            if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &g->depth) != 0) {
-                func_002075F0(p, g->target, (u32)g->depth);
-            }
-#endif
             j += 40;
         }
     }
@@ -1279,18 +1144,14 @@ typedef struct {
     s16 ang;
 } Fan_b112_01E03C50;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E02120_b403(void *raw_c, void *raw_o, void *raw_p, s32 mode) {
     Ctx_b112_01E03C50 *c = raw_c;
     Fan_b112_01E03C50 *o = raw_o;
     Pkt_b112_01E03C50 *p = raw_p;
-#else
-static void func_01E02120_b403(Ctx_b112_01E03C50 *c, Fan_b112_01E03C50 *o, Pkt_b112_01E03C50 *p, s32 mode) {
-#endif
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s16, void *);)
-    DOTR_PS2_IMPORT(extern Rgbaq_b112_01E03C50 func_00107740(void *);)
+
+
     extern void func_00108EF0(void *, void *, void *, void *);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s16, s32);)
+
     extern s32 func_00205630(void *, void *, void *, void *, f32 *);
     extern void func_002075F0(void *, s32, s32);
     Vec4f quad[4];
@@ -1310,34 +1171,17 @@ static void func_01E02120_b403(Ctx_b112_01E03C50 *c, Fan_b112_01E03C50 *o, Pkt_b
     a = 0;
     if (mode == 0) {
         dotr_rect2_extra_ptr(td, 0x97, o->page, td);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_begin(p, DOTR_MESH_SHEET);
         dotr_mesh_texels(p);
         dotr_mesh_blend(p, DOTR_MESH_ADD);
-#else
-        p->count = 0x24;
-        p->tag = 9;
-        p->regs = ((u64)4 << 32) | 0x24242421;
-        p->pad = 0;
-        p->count |= 0x800;
-        func_002086D0(p, ((u64)0x80 << 32) | 0x48);
-#endif
         p->c.q = 0.0f;
         p->v[0].p.f = 0;
         p->v[1].p.f = 0;
         p->v[2].p.f = 0;
         p->v[3].p.f = 0;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_tint(&(p->c), o->col);
-#else
-        DOTR_WRITE_RGBAQ(p->c, o->col);
-#endif
         func_01E00080_b403((Pk_b008_01E00080 *)p, (Rect_b008_01E00080 *)td, 0);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_surface(p, (unsigned)(c->texture), 1);
-#else
-        func_00208700(p, c->texture, 1);
-#endif
         return;
     }
     pos.x = o->x;
@@ -1371,13 +1215,7 @@ static void func_01E02120_b403(Ctx_b112_01E03C50 *c, Fan_b112_01E03C50 *o, Pkt_b
         quad[3].z = o->size * dotr_table_angle16(c->trig, t, 0);
         quad[1].x = 0.0f;
         quad[1].z = 0.0f;
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_b_mesh_draw(quad, m, p, &c->dep, DOTR_ORDER_DEPTH);
-#else
-        if (func_00205630(quad, (void *)SCRATCHPAD_ADDR, m, p, &c->dep) != 0) {
-            func_002075F0(p, c->ot, (u32)c->dep);
-        }
-#endif
         a += 0x28;
     }
 }
@@ -1400,20 +1238,14 @@ typedef struct {
     s16 size;
 } Obj_b112_01E04260;
 
-#ifdef DOTR_DREAMCAST_MODULE
 static void func_01E02460_b403(void *raw_ctx, void *raw_o, void *pkt, s32 mode) {
     u8 *ctx = raw_ctx;
     Obj_b112_01E04260 *o = raw_o;
-#else
-static void func_01E02460_b403(u8 *ctx, Obj_b112_01E04260 *o, void *pkt, s32 mode) {
-#endif
-    DOTR_PS2_IMPORT(extern s32 b403_01E01200();)
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s16, void *);)
-    DOTR_PS2_IMPORT(extern s32 func_00109270(void *, s32, s32);)
-    DOTR_PS2_IMPORT(extern s32 func_00107790(void *prim, u8 *color, s32 which);)
+
+
     extern void func_00108EF0(void *, void *, void *, void *);
     extern s32 func_00108CE0(void *corners, f32 halfW, f32 halfH);
-    DOTR_PS2_IMPORT(extern void func_00108F90(void *, void *, void *, void *);)
+
     Vec4f quad[4];
     Vec4f pos;
     Vec4f scale;
@@ -1426,45 +1258,25 @@ static void func_01E02460_b403(u8 *ctx, Obj_b112_01E04260 *o, void *pkt, s32 mod
     f32 dz;
     f32 size;
 
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     ot = NULL;
-#else
-    ot = ExGetMyOT();
-#endif
     if (mode == 0) {
         if (o->fn == (void *)b403_01E01200) {
             dotr_rect2_extra_ptr(td, 0x14, o->page, td);
         } else {
             dotr_rect2_extra_ptr(td, 0x9B, o->page, td);
         }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_quad(pkt);
-#else
-        dotr_init_textured_quad(pkt);
-#endif
         func_00107790(pkt, o->col, 0);
         func_00108500(pkt, td, 0);
         if (o->fn == (void *)b403_01E01200) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
             dotr_mesh_surface(pkt, (unsigned)(*(void **)(ctx + 0x2C8)), 1);
-#else
-            func_00208700(pkt, *(void **)(ctx + 0x2C8), 1);
-#endif
             return;
         }
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_surface(pkt, (unsigned)(*(void **)(ctx + 0x2FC)), 1);
-#else
-        func_00208700(pkt, *(void **)(ctx + 0x2FC), 1);
-#endif
         return;
     }
     if (o->fn == (void *)b403_01E01200) {
-#ifdef DOTR_BATTLE_NATIVE_SCENE
         dotr_mesh_blend(pkt, DOTR_MESH_DARK);
-#else
-        func_002086D0(pkt, ((u64)0x80 << 32) | 0x42);
-#endif
     }
     scale.x = 0.1f;
     scale.y = 0.1f;
@@ -1482,9 +1294,5 @@ static void func_01E02460_b403(u8 *ctx, Obj_b112_01E04260 *o, void *pkt, s32 mod
     func_00108EF0(m, &scale, &rot, &pos);
     size = o->size;
     func_00108CE0(quad, size, size);
-#ifdef DOTR_BATTLE_NATIVE_SCENE
     dotr_b_mesh_draw(quad, m, pkt, NULL, DOTR_ORDER_DEPTH);
-#else
-    func_00108F90(quad, pkt, m, ot);
-#endif
 }

@@ -126,8 +126,7 @@ def index_header(archives):
         lines.append("#ifdef DOTR_AFS_PACKED_INDEX" if compact else "#else")
         descriptors = []
         for i, (name, size, count, ordinals, directory) in enumerate(archives):
-            digest = ",".join(map(str, sha256(directory).digest()))
-            prefix = f'    {{"{name}", {size}, {count}, {len(ordinals)}, {{{digest}}}, '
+            prefix = f'    {{"{name}", {size}, {count}, {len(ordinals)}, '
             if compact:
                 runs = []
                 for key in ordinals:
@@ -140,9 +139,7 @@ def index_header(archives):
                 stride = "sizeof(struct kosdec_afs_range)" if wide else "5"
                 lines += [f"static const struct dotr_afs_run runs{i}[] = {{" +
                           ",".join(f"{{{a},{b}}}" for a,b in runs) + "};",
-                          "#ifdef DOTR_TEST_ASSET_HASHES",
-                          f"static uint8_t ranges{i}[{len(ordinals)} * {stride}];",
-                          "#else", f"static uint8_t ranges{i}[] = {{"]
+                          f"static const uint8_t ranges{i}[] = {{"]
                 # Reuse the target's compact row ABI directly. No ordinal
                 # widening or separate table is needed in the fixed image.
                 packed = bytearray()
@@ -160,7 +157,7 @@ def index_header(archives):
                         packed.extend(((offset >> 11) | ((length-1) << 20)).to_bytes(5, "little"))
                 for j in range(0, len(packed), 40):
                     lines.append("    " + ",".join(map(str, packed[j:j+40])) + ",")
-                lines += ["};", "#endif"]
+                lines.append("};")
                 descriptors.append(prefix + f'{{runs{i}, {len(runs)}, {stride}, ranges{i}}}}},')
             else:
                 lines += [f"static const uint16_t ids{i}[] = {{" + ",".join(map(str, ordinals)) + "};",

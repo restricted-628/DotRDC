@@ -28,19 +28,6 @@ static inline void dotr_model_texture_outputs(s32 unit, s32 mode, void *word, vo
 static inline void dotr_model_filter(s32 unit, s32 mode, void *value) {
     (void)SzEffect_SetModelFilterX(unit, mode, (s32)value);
 }
-/* An overlay can keep the full result of SzText_LoadRequest in a word in
- * its fixed-layout state. Recover the address only at the texture consumer. */
-static inline s32 dotr_assign_texture_word(void *prim, s32 address, s32 mode) {
-    _Static_assert(sizeof(void *)==sizeof(address), "overlay texture address width");
-    return ExAssignTexture(prim,(void *)(u32)address,mode);
-}
-static inline void dotr_flat_texture_word(void *prim, void *rect, s32 address) {
-    ShFx_SetTexFT4(prim,rect,(void *)(u32)address);
-}
-static inline void dotr_gouraud_texture_word(void *prim, void *rect, s32 address) {
-    ShFx_SetTexGT4(prim,rect,(void *)(u32)address);
-}
-static inline s32 dotr_init_textured_quad(void *prim) { return PAINT__GT4_SET_IN(prim); }
 static inline s16 dotr_effect_ref16(s32 unit, s32 ref, s32 id) {
     return (s16)SzEffect_SetRefID2(unit, ref, id);
 }
@@ -88,29 +75,5 @@ static inline void dotr_rect2_extra_word(void *dst, s16 kind, s16 index, s32 ext
     (void)extra;
     RH2_DATA_IN2(dst, kind, index);
 }
-#else
-#define DOTR_EFFECT_PTR(p) ((s32)(p))
-#define dotr_monster_light func_001F6C10
-#define dotr_model_filter_color func_001F6580
-#define dotr_rotate_rows func_00109100
-#define dotr_rotate_row func_00108950
-#define dotr_assign_texture_word func_00208700
-#define dotr_flat_texture_word func_00101D20
-#define dotr_gouraud_texture_word func_00101EE0
-#define dotr_init_textured_quad(p) func_00109270(p,0,0)
-#define dotr_effect_ref16 func_001F5560
-#define dotr_blackout_frame16 func_001031C0
-#define dotr_model_texture_outputs func_001F7060
-#define dotr_model_filter func_001F6590
-#define dotr_motion_blur_colors func_001F71A0
-#define DOTR_FILL_SINE_ARRAY(a) func_00107C10(a)
-#define DOTR_FILL_SINE_OFFSET(obj, off) func_00107C10((u8 *)(obj) + (off))
-#define DOTR_FILL_SINE_WORK_OFFSET(obj, off, bytes) DOTR_FILL_SINE_OFFSET(obj, off)
-#define DOTR_FILL_SINE_WORK_FIELD(obj, field, bytes) func_00107C10((obj)->field)
-#define DOTR_WRITE_RGBAQ(dst, src) ((dst) = func_00107740(src))
-#define dotr_table_angle16 func_00108030
-#define dotr_table_angle32 func_00108030
-#define dotr_rect2_extra_ptr func_00106080
-#define dotr_rect2_extra_word func_00106080
 #endif
 #endif

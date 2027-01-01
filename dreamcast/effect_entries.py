@@ -53,18 +53,19 @@ def read_tables(image):
 
 
 def bridge(name, address, source):
-    symbol = f"func_{address:08X}_{name}"
-    match = re.search(r"^static s32 " + symbol + r"\(([^\n;{}]*)\) \{", source, re.M)
+    # These four native bodies replace the old entry at the indicated PC.
+    # Keep validating the disc dispatch address, not just the member name.
+    native = {
+        ("c501", 0x01E00910): "dotr_c501_scene_step",
+        **{(m, 0x01E00080): f"dotr_{m}_step" for m in ("c606", "c607", "c608")},
+    }
+    symbol = native.get((name, address), f"func_{address:08X}_{name}")
+    prefix = "s32 " if (name, address) in native else "static s32 "
+    match = re.search("^" + prefix + symbol + r"\(([^\n;{}]*)\) \{", source, re.M)
     if not match:
         return None, "assembly entry" if re.search(r"INCLUDE_ASM\([^\n]+, " + symbol +
                                                     r"\);", source) else "no verified C entry"
     args = match[1]
-    # Some ported entries already expose the shared body through a named
-    # native function. Use that signature, not the EE-only declaration.
-    native = re.search(r"#ifdef DOTR_DREAMCAST\ns32 (dotr_\w+)\(([^\n{};]*)\) \{\n#else\n$",
-                       source[:match.start()])
-    if native:
-        symbol, args = native.groups()
     if args == "void":
         call = ""
     elif re.fullmatch(r"s32 \w+, s32 \w+", args):

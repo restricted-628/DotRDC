@@ -2,6 +2,7 @@
 #include "replay_copy.h"
 #include "field_stage_models.h"
 #include "practice_projection.h"
+#include "retained_surface.h"
 
 #include <errno.h>
 #include <assert.h>
@@ -328,9 +329,28 @@ static int append_raised_sides(opaque_frame_t *frame, const pvr_poly_hdr_t *head
 static int append_model(opaque_frame_t *frame, const dotr_practice_model_state_t *state,
                         const float position[3], const int rotation[3]) {
     const size_t op_before = frame->opaque.bytes, pt_before = frame->cutout.bytes;
-    int status = dotr_practice_opaque_append_split(state, frame->view, position, rotation,
+    int status;
+    if(state->homogeneous) {
+        /* The rotating cloud shell surrounds the eye. Even when every
+         * corner is outside the view, a face can fill the screen. Keep
+         * X,Y,W through clipping, then divide the surviving triangles. */
+        status = dotr_practice_model_project(state, frame->view, position, rotation, frame->work);
+        if(status <= 0) return status;
+        dotr_scene_model_frame_t surface = {
+            .opaque = frame->opaque, .cutout = frame->cutout,
+            .ordered = {.packets = frame->opaque.packets},
+        };
+        if(!surface.cutout.packets) surface.cutout.packets = frame->opaque.packets;
+        status = dotr_surface_packets_in_view(&frame->view->view, state->model, &frame->work->project,
+                                              &surface, false, 0, NULL, 0, NULL, 16.f);
+        if(status < 0) return status;
+        frame->opaque.bytes = surface.opaque.bytes;
+        frame->cutout.bytes = surface.cutout.bytes;
+    } else {
+        status = dotr_practice_opaque_append_split(state, frame->view, position, rotation,
                                                     frame->work, 16.0f, &frame->opaque,
                                                     frame->cutout.packets ? &frame->cutout : NULL);
+    }
     if(status < 0 || (frame->opaque.bytes == op_before && frame->cutout.bytes == pt_before))
         return status;
 
@@ -371,6 +391,8 @@ static int append_stage_models(opaque_frame_t *frame, const dotr_practice_opaque
         if(status < 0)
             return status;
         do {
+            /* Ring segments also straddle the screen edge on a low camera. */
+            state.homogeneous = slot <= 2;
             const dotr_stage_model_placement_t *draw = &models[i++];
             status = append_model(frame, &state, draw->use_position ? draw->position : NULL,
                                   draw->use_rotation ? draw->rotation : NULL);

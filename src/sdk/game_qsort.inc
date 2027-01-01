@@ -15,15 +15,10 @@ typedef s32 (*cmp_t_00199BC0)(const void *, const void *);
         } while (--i > 0);                        \
     }
 
-#ifdef DOTR_DREAMCAST
 /* SH-4 must not issue unaligned word loads. Use the address directly,
  * not pointer subtraction from a null pointer. Card slots (es=2) use bytes. */
 #define SWAPINIT(a, es) swaptype = ((u32)(a) % sizeof(long) || (es) % sizeof(long)) ? 2 : \
     (es) == sizeof(long) ? 0 : 1;
-#else
-#define SWAPINIT(a, es) swaptype = ((char *)a - (char *)0) % sizeof(long) || \
-    es % sizeof(long) ? 2 : es == sizeof(long) ? 0 : 1;
-#endif
 
 /* qsort's swap of `n` bytes at `a` and `b`. */
 static inline void swapfunc_00199BC0(char *a, char *b, int n, int swaptype) {

@@ -43,27 +43,6 @@ static void media_event(const cdrom_media_event_t *event,void *ctx) {
     __atomic_store_n(&atlas.observed,event->current.sequence,__ATOMIC_RELEASE);
 }
 
-/* Disk build admission pins SHA-256. Read the completed device allocation
- * as aligned words and check its contents before making a sampler. */
-#ifdef DOTR_TEST_ASSET_HASHES
-static int verify_vram(const void *data) {
-    static const uint32_t nibble[16] = {
-        0x00000000,0x1db71064,0x3b6e20c8,0x26d930ac,
-        0x76dc4190,0x6b6b51f4,0x4db26158,0x5005713c,
-        0xedb88320,0xf00f9344,0xd6d6a3e8,0xcb61b38c,
-        0x9b64c2b0,0x86d3d2d4,0xa00ae278,0xbdbdf21c,
-    };
-    const volatile uint32_t *words=data;
-    uint32_t crc=UINT32_MAX;
-    for (unsigned i=0;i<ATLAS_BYTES/sizeof(*words);++i) {
-        crc^=words[i];
-        for (unsigned j=0;j<8;++j)
-            crc=(crc>>4)^nibble[crc&15];
-    }
-    return ~crc==0xbc7b75b3u ? 0 : -EBADMSG;
-}
-#endif
-
 static int finish_read(int status) {
     if (status==-EAGAIN) return status;
     if (atlas.epoch!=medium()) {
@@ -92,11 +71,7 @@ int dotr_loading_atlas_service(bool start) {
     const bool stale=atlas.epoch!=current;
     if (atlas.direct.request) {
         if (stale) dotr_vram_read_cancel(&atlas.direct);
-#ifndef DOTR_TEST_ASSET_HASHES
-        return finish_read(dotr_vram_read_poll(&atlas.direct,NULL));
-#else
-        return finish_read(dotr_vram_read_poll(&atlas.direct,stale?NULL:verify_vram));
-#endif
+        return finish_read(dotr_vram_read_poll(&atlas.direct));
     }
 
     if (stale) {
@@ -123,7 +98,7 @@ static int drain_atlas(void) {
     atlas.closing=true;
     if (atlas.direct.request) {
         dotr_vram_read_cancel(&atlas.direct);
-        if (dotr_vram_read_poll(&atlas.direct,NULL)==-EAGAIN) return -EAGAIN;
+        if (dotr_vram_read_poll(&atlas.direct)==-EAGAIN) return -EAGAIN;
     }
     return 0;
 }

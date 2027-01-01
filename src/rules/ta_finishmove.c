@@ -14,7 +14,6 @@ struct DotrFinishMoveInfo {
     unsigned int dwPar;
     struct DotrFinishMoveSub sub;
 };
-#ifdef DOTR_DREAMCAST
 #define func_001E1580_b SzDuel_GetUnitCurseRest
 #define func_001E1640_b SzDuel_GetUnitSpellRest
 #define func_001E1970_b SzDuel_SetUnitCtlGoalC
@@ -25,18 +24,6 @@ struct DotrFinishMoveInfo {
 #define func_001E1030_b SzDuel_GetUnitCardNo
 #define func_00250740_b Ta_GetUnitEffect
 #define func_0024F830_b Ta_Do_MoveEfc
-#else
-extern int func_001E1580_b(int a, int b);
-extern int func_001E1640_b(int a, int b);
-extern int func_001E1970_b(int a, int b, int value);
-extern int func_001E1CB0_b(int a, int b);
-extern int func_001E1A30_b(int a, int b);
-extern int func_001E1D10_b(int a, int b);
-extern int func_001E1A90_b(int a, int b);
-extern int func_001E1030_b(int a, int b);
-extern unsigned *func_00250740_b(int a, int b, int n);
-extern int func_0024F830_b(int a, int b, int x, int y, struct DotrFinishMoveInfo *info);
-#endif
 #define P8 ((PrNo >> 8) & 1)
 #define P9 ((PrNo >> 9) & 1)
 #define P10 ((PrNo >> 10) & 1)
@@ -92,11 +79,10 @@ extern int func_0024F830_b(int a, int b, int x, int y, struct DotrFinishMoveInfo
 /* Finishes unit (nSide, nID)'s move to (nX, nZ): its act effects, battles and traps, into `eInfo_v`. */
 int Ta_FinishMove(int nSide, int nID, int nX, int nZ, void *eInfo_v, int PrNo)
 {
-    RULE_PS2_DECL(extern int Ta_Manage_ActEfc();)
-    struct DotrFinishMoveInfo * eInfo = eInfo_v;
-    
 
-    
+    struct DotrFinishMoveInfo * eInfo = eInfo_v;
+
+
     int loc2;
     int f8;
     unsigned *p;
@@ -120,26 +106,26 @@ int Ta_FinishMove(int nSide, int nID, int nX, int nZ, void *eInfo_v, int PrNo)
     unsigned *e;
     struct DotrFinishMoveSub *sub;
 
-    
+
     sub = &eInfo->sub;
     eInfo->eNO = 999;
     eInfo->dwFrom = 0;
     eInfo->dwTo = 0;
     eInfo->dwPar = 0;
-    
+
 
     r = SzDuel_GetMapUnitID(nX, nZ);
     if (r >= 0) {
         tSide = r >> 8;
         tID = r & 0xff;
     }
-    
+
     loc = SzDuel_GetUnitLoc(nSide, nID);
     no = PrNo & 0xff;
     switch (no) {
     case 0:
         if (!SzDuel_GetUnitStatus(nSide, nID, 4) && SzDuel_GetUnitStatus(nSide, nID, 2)) {
-            
+
 
             eInfo->sub.open = -1;
         } else {

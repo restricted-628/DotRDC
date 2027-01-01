@@ -25,10 +25,7 @@ _Static_assert(sizeof(dotr_marker_state) == 0x14, "marker state layout");
     _Static_assert(offsetof(pkt, v) == 16 && sizeof(vertex) == 16 && \
                    offsetof(vertex, p) == 8 && offsetof(pkt, end) == 64 && \
                    sizeof(pkt) == 72, "original marker packet layout")
-/* Both names resolve to typed resident C calls, never PS2 addresses.
- * The packet still records drawing intent; this is not PVR submission. */
+/* SH-4 projection for the native marker renderer. */
 #define func_00205440 Ex3d_RotTransPers
-#define func_002086D0 ExAssignAlpha
-extern s32 func_002086D0(void *, s64);
 
 #endif

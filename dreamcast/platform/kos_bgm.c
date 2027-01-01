@@ -12,11 +12,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "dreamcast/bgm.h"
+#include "dreamcast/game_clock.h"
 #include "dreamcast/sound_state.h"
 #include "bgm_member.h"
-#ifdef DOTR_DC_FIXED_ADX_24000_500
-#include "bgm_fixed_setup.inc"
-#endif
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 #ifndef DOTR_DC_BGM_CHECKED_RESTART
 #error The borrowed BGM producer requires checked ordinary restart
@@ -28,7 +26,10 @@
 #include <kosdec/adx_borrowed_producer.h>
 #endif
 
-enum { CAP=32768, SOUND=16384, CACHE=32768 };
+/* A half-buffer must cover a cold field actor read and bind. At 24 kHz
+ * stereo, give the output worker 8192 frames between callbacks while
+ * keeping the compressed cache and decoded ring unchanged. */
+enum { CAP=32768, SOUND=32768, CACHE=32768 };
 static struct {
     file_t fd;
     unsigned bytes, base, valid;
@@ -226,9 +227,6 @@ void dotr_bgm_vblank(int *w) {
     state->gain=music.status.raw_gain=raw;
     if(!raw) {
         state->flags&=~0x300; state->playing_id=-1;
-#if defined(DOTR_DC_ADX_BGM) && !defined(DOTR_NATIVE_SOUND_STATE)
-        w[6]=w[0x70]=w[0x71]=w[0x75]=w[0x76]=0;
-#endif
     }
 }
 
@@ -446,25 +444,32 @@ static void fail_cue(int *w, int track, int error) {
 
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 /* Output-only service must never postpone the next title/watchdog pass. */
-static uint32_t last_full_ms, last_output_ms;
+static uint32_t last_output_field;
 #endif
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
 static int poll_checked_player(void) {
     struct kosdec_adx_compat_result pass;
-    if(kosdec_adx_compat_exec_server(&music.service,&pass)<0) return -1;
+    /* Service every owner visit. Count only new fields observed by the
+     * owner, keeping the monotonic watchdog independent of frame rate. */
+    static uint32_t last_field;
+    uint32_t field=dotr_game_refresh_count();
+    int rc=field==last_field ? kosdec_adx_compat_exec_server(&music.service,&pass)
+                             : kosdec_adx_compat_exec_vsync(&music.service,&pass);
+    if(rc<0) return -1;
+    last_field=field;
     if(pass.failed_titles || pass.failed_phases) {
         errno=pass.first_error ? pass.first_error : EIO;
         return -1;
     }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    last_output_ms=last_full_ms=(uint32_t)timer_ms_gettime64();
+    last_output_field=field;
 #endif
     return 0;
 }
 #endif
 
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-/* At 24 kHz one 4096-frame callback spans about 171 ms. A moving
+/* At 24 kHz one 8192-frame callback spans about 341 ms. A moving
  * camera or a pending page read can keep us inside one game tick.
  * Give a running stream a refill opportunity there, but never run the
  * sequencer twice, release a held START, or poll over the worker. */
@@ -472,16 +477,16 @@ void dotr_bgm_refill_due(int *w) {
     dotr_cue_state_t *state=dotr_cue_state(w);
     if(!w || !(state->flags&1) || !(state->services&2) || !music.bound || !music.status.playing ||
        music.stop_pending || music.status.error || music.suspended ||
-       (uint32_t)timer_ms_gettime64()-last_output_ms < 50u)
+       dotr_game_refresh_count()==last_output_field)
         return;
     int worker=collect_bgm_worker();
     if(worker>0) return;
     if(worker==0) {
         if(kosdec_adx_player_service_output(&music.player)==0) {
-            last_output_ms=(uint32_t)timer_ms_gettime64();
+            last_output_field=dotr_game_refresh_count();
             if(schedule_bgm_worker()==0) return;
         } else if(errno==EAGAIN) {
-            /* A deferred poll leaves both clocks due. A backend fault can
+            /* A deferred poll leaves the next attempt due. A backend fault can
              * also report EAGAIN, but a failed player needs checked STOP. */
             struct kosdec_adx_player_info info;
             if(kosdec_adx_player_get_info(&music.player,&info)==0) {
@@ -533,13 +538,7 @@ void dotr_bgm_watch(int *w) {
      * outgoing track first, using this tick's poll, so the fade doesn't
      * depend on the previous frame's cursor after a long render. */
     bool serviced=music.bound && music.status.playing && !music.status.error;
-    /* Only a full pass can satisfy this deadline. Drawing may have
-     * serviced the output many times without dispatching the title. */
-    const bool steady=music.requested && !music.suspended && !music.step &&
-        music.target==music.status.source_gain && music.status.output_volume>=0 &&
-        !state->phase && !state->action && !(state->flags&0x2000);
-    if(serviced && (!steady || (uint32_t)timer_ms_gettime64()-last_full_ms >= 40u) &&
-       poll_checked_player()<0) goto error;
+    if(serviced && poll_checked_player()<0) goto error;
 #endif
     dotr_bgm_vblank(w);
     if(music.stop_pending || (music.status.error && state->phase!=100))

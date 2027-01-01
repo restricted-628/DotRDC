@@ -41,7 +41,7 @@ static inline dotr_model_fog_pair_t dotr_model_fog_pair(float span, float endpoi
     return (dotr_model_fog_pair_t) {slope, endpoint * slope};
 }
 
-/* VU1 fog coefficients. A disabled depth rail produces full vertex
+/* Scene fog coefficients. A disabled depth rail produces full vertex
  * color and a disabled height rail contributes zero. Ranges are raw
  * view defaults or the values selected by the game light/fog set.
  * The transparent CPU path has its own coefficient order. */

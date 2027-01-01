@@ -44,17 +44,17 @@ static inline void surface_write_run(pvr_vertex_t *dst, const pvr_vertex_t *base
 
 /* Reuse the projection acceptance storage as byte outcodes. The caller
  * must project again before reading accepted[] as bools. */
-static inline int dotr_surface_packets(const dotr_model_view_t *v,
+static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
         const dotr_practice_model_draw_t *model, retained_model_work_t *project,
         dotr_scene_model_frame_t *frame, bool horizontal_guard, unsigned mask_layers,
-        dotr_surface_distort_t distort, float seconds, size_t *mask_corners) {
+        dotr_surface_distort_t distort, float seconds, size_t *mask_corners, float border) {
     const bool mask = mask_layers != 0;
     const bool guard = horizontal_guard && !mask;
     const dotr_retained_field_mesh_t *mesh = &model->mesh;
     const pvr_chunk_model_cache_t *cache = mesh->cache;
     /* Projection already produced (X,Y,W). KOS interpolates before division. */
     pvr_frustum_t f = {.object_to_screen={{1},{0,1},{0,0,0,1},{0,0,1}},
-        .right=v->width,.bottom=v->height,
+        .right=v->width,.top=-border,.bottom=v->height+border,
         .w_near=v->near_depth+.01f,.w_far=v->far_depth-.01f};
     if(!(f.w_near>0 && f.w_far>f.w_near && f.right>0 && f.bottom>0)) return -EINVAL;
     unsigned char *codes=(unsigned char *)project->accepted;
@@ -70,6 +70,9 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
             if(!project->accepted[i]) return -EBADMSG;
             const float *p=project->vertices[i].screen;
             unsigned code=dotr_surface_code(p,&planes,guard);
+            /* The duel sky extends through both display margins. Use
+             * the same top plane for trivial rejection and clipping. */
+            if(border) code=(code&~4u) | ((p[1]<p[2]*f.top)<<2);
             codes[i]=code;
             common &= code;
             any |= code;
@@ -209,6 +212,14 @@ static inline int dotr_surface_packets(const dotr_model_view_t *v,
     }
     for(unsigned i=0;i<3;++i) spans[i]->bytes+=lists[i].used*sizeof(pvr_vertex_t);
     return 0;
+}
+
+static inline int dotr_surface_packets(const dotr_model_view_t *v,
+        const dotr_practice_model_draw_t *model, retained_model_work_t *project,
+        dotr_scene_model_frame_t *frame, bool horizontal_guard, unsigned mask_layers,
+        dotr_surface_distort_t distort, float seconds, size_t *mask_corners) {
+    return dotr_surface_packets_in_view(v, model, project, frame, horizontal_guard, mask_layers,
+                                        distort, seconds, mask_corners, 0.f);
 }
 
 #endif

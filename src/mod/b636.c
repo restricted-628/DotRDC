@@ -8,98 +8,7 @@ static s32 func_01E00C50_b636(void *, void *);
 static s32 func_01E00E60_b636(void *, void *);
 static s32 func_01E01650_b636(void *, DotrSlotCallback, s32);
 
-#ifdef DOTR_BATTLE_NATIVE_JITTER
 #include "dreamcast/battle_jitter.h"
-#else
-
-/* shape b008:01E00080, 273 insns, 45 copies: the 4-mode version of b003:01E00080 (texture coordinates of a
-   sprite quad from a rectangle). Callers rely on it being static in their file. */
-
-typedef struct Rect_b008_01E00080 {
-    s16 x, y, w, h;
-} Rect_b008_01E00080;
-
-typedef struct Uv_b008_01E00080 {
-    u16 u : 14;
-    u16 pu : 2;
-    u16 v : 14;
-    u16 pv : 2;
-    u32 pad4;
-    u64 xyz;
-} Uv_b008_01E00080;
-
-typedef struct Pk_b008_01E00080 {
-    u8 pad0[0x18];
-    Uv_b008_01E00080 c[4];
-} Pk_b008_01E00080;
-
-static void func_01E00080_b636(Pk_b008_01E00080 *p, Rect_b008_01E00080 *r, s32 mode) {
-    if (mode == 0) {
-        p->c[0].u = (r->x) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[1].u = (r->x + r->w) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[2].u = (r->x) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-        p->c[3].u = (r->x + r->w) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-    } else if (mode == 1) {
-        p->c[0].u = (r->x) << 4;
-        p->c[0].v = (r->y + r->h) << 4;
-        p->c[1].u = (r->x) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[2].u = (r->x + r->w) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-        p->c[3].u = (r->x + r->w) << 4;
-        p->c[3].v = (r->y) << 4;
-    } else if (mode == 2) {
-        p->c[2].u = (r->x) << 4;
-        p->c[2].v = (r->y) << 4;
-        p->c[0].u = (r->x + r->w) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[3].u = (r->x) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-        p->c[1].u = (r->x + r->w) << 4;
-        p->c[1].v = (r->y + r->h) << 4;
-    } else {
-        p->c[1].u = (r->x) << 4;
-        p->c[1].v = (r->y) << 4;
-        p->c[0].u = (r->x + r->w) << 4;
-        p->c[0].v = (r->y) << 4;
-        p->c[3].u = (r->x) << 4;
-        p->c[3].v = (r->y + r->h) << 4;
-        p->c[2].u = (r->x + r->w) << 4;
-        p->c[2].v = (r->y + r->h) << 4;
-    }
-}
-
-/* shape b045:01E00E30, 224 insns: b018:01E005A0 with n taken as is, rot[1] = -(rot[1] / 180) instead of the
-   object's rotation (no rotation for the world matrix), and dotr_rotate_rows(m, rot, 0, self + 0xD8) per sprite; draws n textured sprites along a curve read from a per-frame table (three s8
-   angle tables 0x64 apart), each scaled by obj->size. Calls the module's sprite-UV helper (shape
-   b008:01E00080), included above as a static function: the call keeps pk in $a0 across it. */
-
-typedef struct {
-    f32 s;
-    f32 t;
-} St_b045_01E00E30;
-
-typedef struct {
-    s16 n;
-    u16 nreg;
-    s32 pad4;
-    u64 regs;
-    St_b045_01E00E30 st;
-    u8 pad18[0xF];
-    u8 q0;
-    u8 pad28[0xF];
-    u8 q1;
-    u8 pad38[0xF];
-    u8 q2;
-    u8 pad48[0xF];
-    u8 q3;
-} Pk_b045_01E00E30;
-
-#endif
 typedef struct {
     s16 x, y, z;
     s16 pad6;
@@ -115,7 +24,6 @@ typedef struct {
     s16 size;
 } Obj_b045_01E00E30;
 
-#ifdef DOTR_BATTLE_NATIVE_JITTER
 static void b636_sway(const Obj_b045_01E00E30 *o,const void *sine,const s8 *noise,
                       unsigned frame,unsigned sheet,unsigned count) {
     dotr_battle_jitter_t d={
@@ -126,81 +34,6 @@ static void b636_sway(const Obj_b045_01E00E30 *o,const void *sine,const s8 *nois
     __builtin_memcpy(d.rgba,o->tex,4);
     dotr_battle_jitter_emit(&d);
 }
-#else
-static void func_01E004D0_b636(u8 *self, Obj_b045_01E00E30 *obj, Pk_b045_01E00E30 *pk, s8 *base) {
-    extern void func_00108EF0(void *, void *, void *, void *);
-    DOTR_PS2_IMPORT(extern s32 func_00109100(u8 *matrix, void *vec, s32 axis, s32 unit);)
-    f32 m[16];
-    Vec4f pos;
-    Vec4f scale;
-    f32 depth[4];
-    f32 world[16];
-    s32 rot[4];
-    St_b045_01E00E30 uv;
-    s16 i;
-    s16 n;
-    s32 h;
-    s8 *p;
-    f32 r;
-    f32 f;
-    f32 fx;
-    f32 fy;
-    f32 fz;
-
-    (s32)func_00207500();
-    n = *(s16 *)(self + 0xB8);
-    pk->nreg = 0x24;
-    pk->n = 9;
-    pk->regs = 0x24242421 | ((s64)4 << 32);
-    pk->pad4 = 0;
-    pk->nreg |= 0x800;
-    func_002086D0(pk, 0x48 | ((s64)0x80 << 32));
-    *(s32 *)&pk->st.t = 0;
-    pk->q0 = 0;
-    pk->q1 = 0;
-    pk->q2 = 0;
-    pk->q3 = 0;
-    func_00107740(&uv, obj->tex);
-    pk->st = uv;
-    func_01E00080_b636((Pk_b008_01E00080 *)pk, (Rect_b008_01E00080 *)(self + 0x94), 0);
-    func_00208700(pk, *(void **)(self + 0x88), 1);
-    scale.x = 0.1f;
-    scale.y = 0.1f;
-    scale.z = 0.1f;
-    func_00205C40((void *)rot);
-    rot[1] /= 180;
-    rot[1] = -rot[1];
-    fx = obj->tab;
-    fy = obj->dy;
-    fz = obj->dz;
-    fx /= 10.0f;
-    fy /= 10.0f;
-    fz /= 10.0f;
-    pos.x = obj->x + fx;
-    pos.y = obj->y + fy;
-    pos.z = obj->z + fz;
-    func_00108EF0(world, &scale, 0, &pos);
-    for (i = 0; i < n; i++) {
-        r = obj->size;
-        func_00108CE0(m, r, r);
-        dotr_rotate_rows(m, rot, 0, self + 0xD8);
-        p = base + i;
-        h = i >> 1;
-        f = p[obj->tab];
-        f /= 20.0f;
-        func_00107070(m, 0, f * (obj->scale + h));
-        f = p[obj->tab + 100];
-        f /= 20.0f;
-        func_00107070(m, 1, f * (obj->scale + h));
-        f = p[obj->tab + 180];
-        f /= 20.0f;
-        func_00107070(m, 2, f * (obj->scale + h));
-        if (func_00205630((void *)m, (void *)SCRATCHPAD_ADDR, (void *)world, (void *)pk, depth) != 0) {
-            func_002075F0((void *)pk, *(s32 *)(self + 0x80), func_001A23B0(depth[0]));
-        }
-    }
-}
-#endif
 
 /* shape b636:01E00850, 136 insns: scene spawn step: red scene colour; t++; frame 51 stores joint B's point; frames
    52..64 copy it into the spawn point (six times); before frame 106 one 0x1E00A70 a tick at joint A raised 1; frames
@@ -371,10 +204,10 @@ typedef struct {
 static s32 func_01E00C50_b636(void *owner, void *slot) {
     Game_b636_01E00C50 *g = owner;
     Fx_b636_01E00C50 *o = slot;
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     extern s32 func_001F53A0(void);
     extern s32 func_001F6160(s32 id, void *out);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s32, s32);)
+
     s32 ang[4];
     s32 d;
 
@@ -440,10 +273,10 @@ typedef struct {
 static s32 func_01E00E60_b636(void *owner, void *slot) {
     Game_b636_01E00E60 *g = owner;
     Fx_b636_01E00E60 *o = slot;
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, s32, s32, s32);)
+
     extern s32 func_001F53A0(void);
     extern s32 func_001F6160(s32 id, void *out);
-    DOTR_PS2_IMPORT(extern f32 func_00108030(void *, s32, s32);)
+
     s32 ang[4];
     s32 d;
 
@@ -489,21 +322,6 @@ typedef struct {
     s32 tex5[3];
 } Scene_b636_01E01070;
 
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-static void func_01E01070_b636(s32 arg0, Scene_b636_01E01070 *o) {
-    s32 i;
-
-    for (i = 0; i < 3; i++) {
-        o->tex[i] = func_00202BF0(4, i);
-    }
-    for (i = 13; i < 16; i++) {
-        o->tex[i] = func_00202BF0(4, i);
-    }
-    for (i = 0; i < 3; i++) {
-        o->tex5[i] = func_00202BF0(5, i);
-    }
-}
-#endif
 
 /* shape b636:01E01120 (b636), 330 insns, 1 copy: b636 scene manager (b069:01E01210 / b538:01E00EA0 family): with a
    scene id (>= 0) it clears the scene, resets both camera blocks, keeps the id, sets the 355-frame countdown, zeroes
@@ -573,25 +391,14 @@ static s32 func_01E01120_b636(s32 arg0, s32 code) {
     extern void func_00107C10(f32 *table);
     extern s32 func_001F53A0(void);
     extern s32 func_001F5380(void);
-    DOTR_PS2_IMPORT(extern s16 func_001F5560(s32, s32, s32);)
+
     extern s32 func_001F5F90(s32, void *);
-    DOTR_PS2_IMPORT(extern void func_00106080(void *, s32, s32, void *);)
+
     f32 pos[4];
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-    f32 r1[4];
-    f32 r2[4];
-    f32 r3[4];
-    union { u8 raw[0x90]; Pk_b045_01E00E30 draw; } packet;
-    _Static_assert(sizeof(packet) == 0x90, "effect packet storage");
-#endif
     s32 n;
     s32 i;
 
     n = 0;
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-    g->ot = (s32)func_00207500();
-    g->ot2 = (s32)func_00207500();
-#endif
     if (code >= 0) {
         enum { sine_workspace_size = 0x3B70 };
         func_00195108(g, sine_workspace_size);
@@ -610,9 +417,6 @@ static s32 func_01E01120_b636(s32 arg0, s32 code) {
         g->joint[5] = dotr_effect_ref16(func_001F53A0(), 0xF, 0);
         g->joint[6] = dotr_effect_ref16(func_001F53A0(), 0x17, 0);
         g->joint[7] = dotr_effect_ref16(func_001F53A0(), 0x1A, 0);
-#ifndef DOTR_BATTLE_NATIVE_JITTER
-        func_01E01070_b636(0, &storage->texture);
-#endif
         for (i = 0; i < 0x100; i++) {
             g->noiseA[i] = func_0019A5C8() % 30 - 15;
         }
@@ -649,40 +453,13 @@ static s32 func_01E01120_b636(s32 arg0, s32 code) {
         if (g->slot[i].used != 0) {
             n++;
             if (g->slot[i].fn == func_01E00A70_b636) {
-#ifdef DOTR_BATTLE_NATIVE_JITTER
                 b636_sway(&g->draw[i].object,g->crdD8,g->noiseB,g->slot[i].frame,0,6);
-#else
-                g->tex88 = g->tex[0];
-                dotr_rect2_extra_ptr(r1, 0x14, g->slot[i].frame, 0);
-                g->rect = *(Vec4f *)r1;
-                g->hB8 = 6;
-                func_01E004D0_b636((u8 *)storage, &g->draw[i].object, &packet.draw, g->noiseB);
-                g->hB8 = 0;
-#endif
             }
             if (g->slot[i].fn == func_01E00C50_b636) {
-#ifdef DOTR_BATTLE_NATIVE_JITTER
                 b636_sway(&g->draw[i].object,g->crdD8,g->noiseA,g->slot[i].frame,1,18);
-#else
-                g->tex88 = g->tex[1];
-                dotr_rect2_extra_ptr(r2, 0x14, g->slot[i].frame, 0);
-                g->rect = *(Vec4f *)r2;
-                g->hB8 = 0x12;
-                func_01E004D0_b636((u8 *)storage, &g->draw[i].object, &packet.draw, g->noiseA);
-                g->hB8 = 0;
-#endif
             }
             if (g->slot[i].fn == func_01E00E60_b636) {
-#ifdef DOTR_BATTLE_NATIVE_JITTER
                 b636_sway(&g->draw[i].object,g->crdD8,g->noiseA,g->slot[i].frame,2,12);
-#else
-                g->tex88 = g->tex[2];
-                dotr_rect2_extra_ptr(r3, 0x14, g->slot[i].frame, 0);
-                g->rect = *(Vec4f *)r3;
-                g->hB8 = 0xC;
-                func_01E004D0_b636((u8 *)storage, &g->draw[i].object, &packet.draw, g->noiseA);
-                g->hB8 = 0;
-#endif
             }
         }
     }
@@ -737,8 +514,8 @@ static s32 func_01E01650_b636(void *owner, DotrSlotCallback callback, s32 b) {
     Pool_b636_01E01650 *o = owner;
     s32 a = (s32)callback;
     extern void func_00195108(void *, s32);
-    DOTR_PS2_IMPORT(extern void func_001076F0(void *, u8, u8, u8);)
-    DOTR_PS2_IMPORT(extern void func_00106AB0(s16 *out, f32 *vec, s32 second);)
+
+
     Slot_b636_01E01650 *s = NULL;
     s16 i;
     s32 ret;

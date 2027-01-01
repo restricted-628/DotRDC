@@ -1,5 +1,4 @@
 /* newlib atanf: arc tangent of `x`. */
-#ifdef DOTR_DREAMCAST
 /* Coefficients from newlib/libm/math/sf_atan.c, float conversion by
  * Ian Lance Taylor, Cygnus Support.
  * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -11,7 +10,6 @@ f32 D_002BE618[] = {5.0121582440e-09f,3.7748947079e-08f,3.4473217170e-08f,7.5497
 f32 D_002BE628[] = {3.3333334327e-01f,-2.0000000298e-01f,1.4285714924e-01f,
     -1.1111110449e-01f,9.0908870101e-02f,-7.6918758452e-02f,6.6610731184e-02f,
     -5.8335702866e-02f,4.9768779427e-02f,-3.6531571299e-02f,1.6285819933e-02f};
-#endif
 f32 func_001A65F8(f32 x) {
     f32 w, s1, s2, z;
     s32 ix, hx, id;
