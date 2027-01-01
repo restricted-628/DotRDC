@@ -1,4 +1,5 @@
 #include "practice_model_draw.h"
+#include "actor_geometry.h"
 #include "model_motion_tracks.h"
 #include "field_model_bounds.h"
 #include "model_draw_bounds.h"
@@ -33,10 +34,10 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
                       const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity, pvr_list_t list,
                       const dotr_practice_actor_binding_t *packed, const float pivot[3],
                       const dotr_model_node_sphere_t *authored_spheres, const pvr_poly_hdr_t *cells,
-                      bool battle) {
+                      bool battle, const dotr_board_source_t *board) {
     if(!out || !asset || !base || !headers || !materials)
         return -EINVAL;
-    const size_t count = asset->geometry->cache.strip_count;
+    const size_t count = board ? board->geometry->strip_count : asset->geometry->cache.strip_count;
     if(count > strip_capacity)
         return -ENOSPC;
     dotr_practice_model_draw_t binding = {
@@ -63,17 +64,32 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
         if(asset->motion[i].frames)
             binding.source.motion_mask |= (unsigned char)(1u << i);
     }
-    int status = dotr_retained_field_bind(&binding.mesh, asset->geometry, samples);
-    if(status < 0)
-        return status;
+    int status;
+    if(board) {
+        if(!packed || board->samples != samples) return -EINVAL;
+        binding.mesh = (dotr_retained_field_mesh_t){NULL, samples, board->geometry};
+    } else {
+        status = dotr_retained_field_bind(&binding.mesh, asset->geometry, samples);
+        if(status < 0) return status;
+    }
 
     size_t headers_used = 0;
     const pvr_poly_hdr_t *last[3] = {0};
-    for(unsigned i = 0; i < count; ++i) {
+    const dotr_actor_group_t *group = board ? board->groups : NULL;
+    for(unsigned i = 0; i < count; ) {
         pvr_material_t material;
-        status = dotr_practice_compile_material(&material, asset, i, base);
-        if(status < 0)
-            return status;
+        size_t end = i + 1;
+        if(group) {
+            pvr_poly_cxt_t context = *base;
+            const pvr_chunk_strip_view_t strip = {.type = group->type, .flags = group->state.strip_flags};
+            if(pvr_chunk_render_state_list(&group->state, &context.list_type) < 0 ||
+               pvr_chunk_material_resolve(&material, &context, &asset->textures, &group->state, &strip) < 0)
+                return -errno;
+            end = group++->end;
+        } else {
+            status = dotr_practice_compile_material(&material, asset, i, base);
+            if(status < 0) return status;
+        }
         if(material.list == PVR_LIST_PT_POLY && list == PVR_LIST_OP_POLY) {
             binding.has_cutout = true;
             if(packed || battle)
@@ -123,12 +139,22 @@ static int bind_model(dotr_practice_model_draw_t *out, const dotr_practice_model
                             material.list == PVR_LIST_PT_POLY ? 1 : 0;
             uint16_t *packets = lane == 2 ? &binding.blend_packets :
                                 lane == 1 ? &binding.cutout_packets : &binding.opaque_packets;
-            size_t add = asset->geometry->cache.strips[i].vertex_count + (last[lane] != materials[i]);
+            /* A board record can describe many strips with identical state.
+             * Keep a header pointer for each ordinal used by animated sheets. */
+            size_t add = last[lane] != materials[i];
+            if(board) {
+                const dotr_actor_strip_t *runs = board->geometry->strips;
+                add += runs[end-1].first + runs[end-1].count - runs[i].first;
+                for(size_t j = i + 1; j < end; ++j) materials[j] = materials[i];
+            } else {
+                add += asset->geometry->cache.strips[i].vertex_count;
+            }
             if(add > (size_t)UINT16_MAX - *packets)
                 return -EOVERFLOW;
             *packets += add;
             last[lane] = materials[i];
         }
+        i = end;
     }
     if(battle) binding.sheet_phase = &arena_policy;
     *out = binding;
@@ -182,7 +208,7 @@ int dotr_practice_opaque_bind(dotr_practice_model_draw_t *out,
     int status = field_skin(asset, &joint);
     if(status < 0) return status;
     status = bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
-                        PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL, false);
+                        PVR_LIST_OP_POLY, NULL, NULL, field_spheres(asset), NULL, false, NULL);
     if(!status) out->rigid_joint = joint;
     return status;
 }
@@ -194,7 +220,7 @@ int dotr_practice_opaque_bind_with_spheres(dotr_practice_model_draw_t *out,
     if(!asset || !spheres || !sphere_count || sphere_count != asset->node_count)
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
-                      PVR_LIST_OP_POLY, NULL, NULL, spheres, NULL, false);
+                      PVR_LIST_OP_POLY, NULL, NULL, spheres, NULL, false, NULL);
 }
 
 int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_model_asset_t *asset,
@@ -207,7 +233,7 @@ int dotr_battle_field_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     int status = field_skin(asset, &joint);
     if(status < 0) return status;
     status = bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
-                        PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true);
+                        PVR_LIST_OP_POLY, NULL, NULL, asset->root, NULL, true, NULL);
     if(!status) out->rigid_joint = joint;
     return status;
 }
@@ -218,18 +244,19 @@ int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     if(!asset || !asset->root || !cells || (asset->slot != 36 && asset->slot != 37))
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, strip_capacity,
-                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, cells, false);
+                      PVR_LIST_OP_POLY, NULL, NULL, asset->root, cells, false, NULL);
 }
 
 int dotr_practice_packed_opaque_bind(dotr_practice_model_draw_t *out,
                                      const dotr_practice_model_asset_t *asset,
                                      const dotr_practice_actor_binding_t *packed, const float pivot[3],
                                      const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers,
-                                     const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity) {
+                                     const pvr_poly_hdr_t **materials, size_t strip_capacity, size_t header_capacity,
+                                     const dotr_board_source_t *board) {
     if(!packed)
         return -EINVAL;
     return bind_model(out, asset, base, headers, materials, strip_capacity, header_capacity,
-                      PVR_LIST_OP_POLY, packed, pivot, NULL, NULL, false);
+                      PVR_LIST_OP_POLY, packed, pivot, NULL, NULL, false, board);
 }
 
 int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
@@ -240,7 +267,7 @@ int dotr_practice_alpha_bind(dotr_practice_model_draw_t *out,
         return -EINVAL;
     pvr_poly_cxt_t context = *base;
     context.depth.write = PVR_DEPTHWRITE_DISABLE;
-    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset), NULL, false);
+    return bind_model(out, asset, &context, headers, materials, strip_capacity, strip_capacity, PVR_LIST_TR_POLY, NULL, NULL, field_spheres(asset), NULL, false, NULL);
 }
 
 int dotr_practice_draw_capture_view(dotr_practice_draw_view_t *out) {

@@ -4,9 +4,8 @@
 #include "actor_sheet.h"
 #include "actor_motion_pack.h"
 #include "ready_texture_read.h"
-#ifdef DOTR_DC_BGM_CHECKPOINT
-#include "dreamcast/bgm.h"
-extern int *g_SDValue;
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
+#include "../platform/bgm_checkpoint.h"
 #endif
 
 #include <errno.h>
@@ -1021,11 +1020,11 @@ int dotr_practice_actor_slot_prepare_mesh(dotr_practice_actor_slot_t *owner, uin
     }
     /* Cold geometry binding can span several fields. Service due output
      * on both sides without advancing the cue or touching gameplay time. */
-#ifdef DOTR_DC_BGM_CHECKPOINT
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     dotr_bgm_refill_loading(g_SDValue);
 #endif
     const int result = dotr_practice_actor_mesh_open(&state->mesh, &state->view, base);
-#ifdef DOTR_DC_BGM_CHECKPOINT
+#ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     dotr_bgm_refill_loading(g_SDValue);
 #endif
     if(result < 0)

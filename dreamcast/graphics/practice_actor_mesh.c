@@ -44,7 +44,7 @@ struct dotr_practice_actor_mesh {
 
 static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
                                   const dotr_practice_actor_view_t *view,
-                                  const pvr_poly_cxt_t *base) {
+                                  const pvr_poly_cxt_t *base, dotr_board_source_t *board) {
     const dotr_practice_span_t *spans = view->body;
     const dotr_practice_span_t bounds = spans[DOTR_ACTOR_BOUNDS];
     const size_t nodes = view->plan->node_count;
@@ -60,17 +60,33 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
     dotr_practice_span_t polygon = spans[DOTR_ACTOR_POLYGON];
     if(!polygon.data || !(polygon.bytes = dotr_board_polygon_bytes(polygon.data, polygon.bytes)))
         return -EBADMSG;
-    int result = dotr_practice_build_geometry(&mesh->geometry, &mesh->geometry_storage,
-        spans[DOTR_ACTOR_VERTEX], polygon, root);
-    if(result < 0)
-        return result;
-
-    const pvr_chunk_model_cache_t *cache = &mesh->geometry.cache;
-    size_t samples = 0;
-    for(size_t i = 0; i < cache->vertex_count; ++i) {
-        const size_t index = cache->source_indices[i];
-        if(index >= samples)
-            samples = index + 1;
+    const dotr_practice_span_t vertex = spans[DOTR_ACTOR_VERTEX];
+    int result = -ENOTSUP;
+    if(view->resident && vertex.data && !(vertex.bytes & 3) && !(polygon.bytes & 1)) {
+        const pvr_chunk_model_t raw = {
+            .vertex_words = vertex.data, .vertex_word_count = vertex.bytes / 4,
+            .polygon_words = polygon.data, .polygon_word_count = polygon.bytes / 2,
+            .center = {root->center[0], root->center[1], root->center[2]}, .radius = root->radius,
+        };
+        result = dotr_board_geometry(board, &raw);
+    }
+    size_t samples = 0, strips;
+    if(!result) {
+        mesh->geometry_storage = board->geometry;
+        samples = board->samples;
+        strips = board->geometry->strip_count;
+    } else {
+        if(result != -ENOTSUP) return result;
+        board = NULL;
+        result = dotr_practice_build_geometry(&mesh->geometry, &mesh->geometry_storage,
+            vertex, polygon, root);
+        if(result < 0) return result;
+        const pvr_chunk_model_cache_t *cache = &mesh->geometry.cache;
+        strips = cache->strip_count;
+        for(size_t i = 0; i < cache->vertex_count; ++i) {
+            const size_t index = cache->source_indices[i];
+            if(index >= samples) samples = index + 1;
+        }
     }
     const dotr_practice_actor_source_t source = {
         .skeleton = spans[DOTR_ACTOR_SKELETON].data, .skeleton_bytes = spans[DOTR_ACTOR_SKELETON].bytes,
@@ -91,19 +107,19 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
         mesh->pivot[i] = skeleton[1].translation[i] / factor;
 
     mesh->asset = (dotr_practice_model_asset_t){
-        .geometry = &mesh->geometry, .resident = view->resident,
+        .geometry = board ? NULL : &mesh->geometry, .resident = view->resident,
         .skin = spans[DOTR_ACTOR_SKIN], .materials = spans[DOTR_ACTOR_MATERIAL],
         .skeleton = skeleton, .root = mesh->packed.spheres, .slot = view->slot, .node_count = nodes,
         .translation_factor = factor, .textures = view->textures,
     };
     memcpy(mesh->asset.motion, view->motion, sizeof(mesh->asset.motion));
-    if(cache->strip_count > SIZE_MAX / sizeof(*mesh->strip_headers))
+    if(strips > SIZE_MAX / sizeof(*mesh->strip_headers))
         return -EOVERFLOW;
-    mesh->strip_headers = malloc(cache->strip_count * sizeof(*mesh->strip_headers));
+    mesh->strip_headers = malloc(strips * sizeof(*mesh->strip_headers));
     if(!mesh->strip_headers)
         return -ENOMEM;
     result = dotr_practice_packed_opaque_bind(&mesh->draw, &mesh->asset, &mesh->packed, mesh->pivot,
-        base, mesh->headers, mesh->strip_headers, cache->strip_count, ACTOR_HEADERS - (view->plan->physical_id == 679));
+        base, mesh->headers, mesh->strip_headers, strips, ACTOR_HEADERS - (view->plan->physical_id == 679), board);
     if(result < 0)
         return result;
     /* Both halves of a whole-image pair have immutable material bindings.
@@ -118,13 +134,13 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
     if(!alternate)
         return -ENOMEM;
     mesh->alternate = alternate;
-    alternate->strip_headers = malloc(cache->strip_count * sizeof(*mesh->strip_headers));
+    alternate->strip_headers = malloc(strips * sizeof(*mesh->strip_headers));
     if(!alternate->strip_headers)
         return -ENOMEM;
     alternate->asset = mesh->asset;
     alternate->asset.textures = view->animated_textures;
     result = dotr_practice_packed_opaque_bind(&alternate->draw, &alternate->asset, &mesh->packed, mesh->pivot,
-        base, alternate->headers, alternate->strip_headers, cache->strip_count, ACTOR_HEADERS);
+        base, alternate->headers, alternate->strip_headers, strips, ACTOR_HEADERS, board);
     if(!result)
         alternate->draw.fixed_actor_textures = mesh->draw.fixed_actor_textures;
     return result;
@@ -132,7 +148,8 @@ static int prepare_actor_geometry(dotr_practice_actor_mesh_t *mesh,
 
 /* Freeze all legal views at admission. No per-frame allocation or writes to
  * a borrowed strip cache. Only the mixed blink masks need extra pointers. */
-static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_actor_view_t *view) {
+static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_actor_view_t *view,
+                          const dotr_actor_group_t *groups) {
     const dotr_practice_actor_plan_t *plan = view->plan;
     const dotr_actor_cycle_t *cycle = plan->animation ? plan->animation->cycle : NULL;
     if(plan->program && plan->program->tracks_count) {
@@ -141,7 +158,7 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
         size_t last = 0;
         for(size_t j=0; j<plan->program->span_count; ++j) {
             const dotr_actor_uv_span_t *s = plan->program->spans+j;
-            if(s->first < last || s->first >= s->end || s->end > mesh->draw.mesh.cache->strip_count ||
+            if(s->first < last || s->first >= s->end || s->end > dotr_mesh_strips(&mesh->draw.mesh) ||
                s->group >= plan->program->group_count)
                 return -EBADMSG;
             last = s->end;
@@ -150,7 +167,7 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
         if(!mesh->phases) return -ENOMEM;
         mesh->phases->offsets.program = view->sheet;
         if(plan->physical_id == 679) {
-            if(mesh->draw.mesh.cache->strip_count != 344 || mesh->draw.has_cutout ||
+            if(dotr_mesh_strips(&mesh->draw.mesh) != 344 || mesh->draw.has_cutout ||
                mesh->draw.opaque_packets || mesh->draw.blend_packets > UINT16_MAX-10)
                 return -EBADMSG;
             for(unsigned i=0; i<128; ++i)
@@ -174,7 +191,7 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
     }
     if(!cycle) return 0;
     const pvr_chunk_model_cache_t *cache = mesh->draw.mesh.cache;
-    const size_t count = cache->strip_count;
+    const size_t count = dotr_mesh_strips(&mesh->draw.mesh);
     mesh->phase_count = cycle->phases;
     mesh->phases = calloc(cycle->phases-1, sizeof(*mesh->phases));
     if(!mesh->phases) return -ENOMEM;
@@ -188,8 +205,10 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
         unsigned second_id = bindings[cycle->second].identifier;
         for(unsigned i = 0; i < 2; ++i) {
             const pvr_poly_hdr_t **p = mesh->combinations+i*count;
+            const dotr_actor_group_t *group = groups;
             for(size_t j = 0; j < count; ++j) {
-                unsigned id = cache->strips[j].state.texture.identifier;
+                if(group && j == group->end) ++group;
+                unsigned id = group ? group->state.texture.identifier : cache->strips[j].state.texture.identifier;
                 p[j] = id == (i ? second_id : first_id) ? mesh->alternate->strip_headers[j] : mesh->strip_headers[j];
             }
             mesh->phases[i].draw = mesh->draw;
@@ -219,9 +238,13 @@ static int prepare_phases(dotr_practice_actor_mesh_t *mesh, const dotr_practice_
 /* All material headers and per-phase choices have been frozen. Publish the
  * same reduced topology to every draw variant before retiring the SDK cache. */
 static int pack_board(dotr_practice_actor_mesh_t *mesh, const dotr_practice_actor_view_t *view) {
-    dotr_actor_geometry_t *geometry;
-    int rc = dotr_field_pack_actor(&geometry, &mesh->geometry.cache);
-    if(rc) return rc;
+    const bool direct = mesh->draw.mesh.actor != NULL;
+    dotr_actor_geometry_t *geometry = mesh->geometry_storage;
+    int rc;
+    if(!direct) {
+        rc = dotr_field_pack_actor(&geometry, &mesh->geometry.cache);
+        if(rc) return rc;
+    }
     const dotr_practice_span_t poly = view->body[DOTR_ACTOR_POLYGON];
     const uint16_t *words = view->plan->inline_lod.words;
     size_t bytes = view->plan->inline_lod.bytes;
@@ -233,7 +256,7 @@ static int pack_board(dotr_practice_actor_mesh_t *mesh, const dotr_practice_acto
     if(words) {
         rc = dotr_board_unpack_lod(&mesh->board_lod, geometry, words, bytes);
         if(rc) {
-            free(geometry);
+            if(!direct) free(geometry);
             return rc;
         }
         mesh->draw.board_lod = mesh->board_lod;
@@ -247,7 +270,7 @@ static int pack_board(dotr_practice_actor_mesh_t *mesh, const dotr_practice_acto
     }
     for(unsigned i = 1; i < mesh->phase_count; ++i)
         mesh->phases[i-1].draw.mesh = mesh->draw.mesh;
-    free(mesh->geometry_storage);
+    if(!direct) free(mesh->geometry_storage);
     mesh->geometry_storage = geometry;
     mesh->geometry = (pvr_chunk_cache_draw_t){0};
     return 0;
@@ -321,9 +344,11 @@ int dotr_practice_actor_mesh_open(dotr_practice_actor_mesh_t **out,
     if(!mesh)
         return -ENOMEM;
     memset(mesh, 0, sizeof(*mesh));
-    int result = prepare_actor_geometry(mesh, view, base);
+    dotr_board_source_t board = {0};
+    int result = prepare_actor_geometry(mesh, view, base, &board);
     if(!result)
-        result = prepare_phases(mesh, view);
+        result = prepare_phases(mesh, view, board.groups);
+    free(board.groups);
     if(!result && view->resident)
         result = pack_board(mesh, view);
     if(result < 0) {

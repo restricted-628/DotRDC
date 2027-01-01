@@ -26,9 +26,7 @@
 
 extern int32_t SzFile_DoRequestS(void);
 #ifdef DOTR_DC_BGM_CHECKPOINT
-#include "dreamcast/bgm.h"
-extern int *g_SDValue;
-extern void dotr_bgm_refill_loading(int *work);
+#include "bgm_checkpoint.h"
 #endif
 
 #define W DOTR_GAME_WIDTH
