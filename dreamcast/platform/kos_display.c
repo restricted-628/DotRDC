@@ -28,6 +28,7 @@ extern int32_t SzFile_DoRequestS(void);
 #ifdef DOTR_DC_BGM_CHECKPOINT
 #include "dreamcast/bgm.h"
 extern int *g_SDValue;
+extern void dotr_bgm_refill_loading(int *work);
 #endif
 
 #define W DOTR_GAME_WIDTH
@@ -363,9 +364,12 @@ int dotr_native_world_record(int mode) {
 #endif
             /* Don't wait a whole field per texture band. Give the file
              * queue one turn and yield to workers when it can't advance. */
+#ifdef DOTR_DC_BGM_CHECKPOINT
+            dotr_bgm_refill_loading(g_SDValue);
+#endif
             int progress = SzFile_DoRequestS();
 #ifdef DOTR_DC_BGM_CHECKPOINT
-            dotr_bgm_refill_due(g_SDValue);
+            dotr_bgm_refill_loading(g_SDValue);
 #endif
             if(!progress) thd_pass();
             return 1;

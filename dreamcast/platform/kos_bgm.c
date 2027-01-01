@@ -445,7 +445,7 @@ static void fail_cue(int *w, int track, int error) {
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 /* Output-only service must never postpone the next title/watchdog pass. */
 static uint32_t last_output_field;
-static uint64_t last_title_ms, last_checkpoint_ms;
+static uint64_t last_title_ms, last_checkpoint_ms, last_service_ms;
 
 /* Half the per-channel PCM16 ring is one callback. A stable loop
  * checks the title twice per callback. Keep a quarter-period watchdog
@@ -500,7 +500,7 @@ static int poll_checked_player(void) {
     }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     last_output_field=field;
-    last_checkpoint_ms=last_title_ms=started;
+    last_checkpoint_ms=last_service_ms=last_title_ms=started;
 #endif
     return 0;
 }
@@ -511,25 +511,25 @@ static int poll_checked_player(void) {
  * camera or a pending page read can keep us inside one game tick.
  * Give a running stream a refill opportunity there, but never run the
  * sequencer twice, release a held START, or poll over the worker. */
-void dotr_bgm_refill_due(int *w) {
+static void refill_due(int *w, bool loading) {
     dotr_cue_state_t *state=dotr_cue_state(w);
     if(!w || !(state->flags&1) || !(state->services&2) || !music.bound || !music.status.playing ||
        music.stop_pending || music.status.error || music.suspended ||
        dotr_game_refresh_count()==last_output_field)
         return;
-    /* A short tick may have deliberately deferred its poll. Give that
-     * tick one interval before intervening during a long draw or read.
-     * Neither a deferral nor an output refill advances last_title_ms. */
+    /* A normal draw can defer one poll. A blocked world draw resumes
+     * without the next sound tick, so measure from actual output service
+     * across retries. Neither path advances the title watchdog. */
     const uint64_t now=timer_ms_gettime64();
     const unsigned interval=poll_interval_ms(OUTPUT_CHECKS);
-    if(now-last_checkpoint_ms<interval)
+    if(now-(loading ? last_service_ms : last_checkpoint_ms)<interval)
         return;
     int worker=collect_bgm_worker();
     if(worker>0) return;
     if(worker==0) {
         if(kosdec_adx_player_service_output(&music.player)==0) {
             last_output_field=dotr_game_refresh_count();
-            last_checkpoint_ms=now;
+            last_checkpoint_ms=last_service_ms=now;
             if(schedule_bgm_worker()==0) return;
         } else if(errno==EAGAIN) {
             /* A deferred poll leaves the next attempt due. A backend fault can
@@ -546,6 +546,14 @@ void dotr_bgm_refill_due(int *w) {
     remember_error(error);
     (void)dotr_bgm_stop();
     fail_cue(w,state->current,error);
+}
+
+void dotr_bgm_refill_due(int *w) {
+    refill_due(w,false);
+}
+
+void dotr_bgm_refill_loading(int *w) {
+    refill_due(w,true);
 }
 #endif
 

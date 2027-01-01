@@ -47,6 +47,17 @@ static int sample_node(const dotr_model_pose_node_t *node, size_t index,
     return flags;
 }
 
+#ifdef DOTR_DC_SHZ_GEOMETRY
+/* These float arrays may only be word-aligned. Keep the FTRV result
+ * in registers instead of staging a vector copy on the stack. */
+static inline __attribute__((always_inline)) void store_column(float *dst, shz_vec4_t v) {
+    dst[0] = v.x;
+    dst[1] = v.y;
+    dst[2] = v.z;
+    dst[3] = v.w;
+}
+#endif
+
 static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *nodes,
                       size_t count, const float object_to_view[16],
                       const dotr_model_pose_motion_t *motion, float root_translation[3],
@@ -68,6 +79,13 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
     for (int c = 0; c < 3; ++c)
         __builtin_memcpy(root.normal_basis[c], &root_normal[4*c], sizeof(root.normal_basis[c]));
 
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    /* Validation is complete. Borrow XMTRX for the skeleton, with a
+     * single restore after the last node. Motion sampling and rotation
+     * generation finish before loading each parent's transform. */
+    shz_mat4x4_t saved;
+    shz_xmtrx_store_4x4(&saved);
+#endif
     const uint32_t pulse = motion->kind == DOTR_MODEL_PULSE ? dotr_f2i_sat(motion->time[0]) : 0;
     for (size_t i = 0; i < count; ++i) {
         const dotr_model_pose_node_t *node = &nodes[i];
@@ -78,28 +96,49 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
         const int flags = sample_node(node, i, motion, pulse, translation, rotation, scale);
         if (i == 0 && root_translation)
             __builtin_memcpy(root_translation, translation, sizeof(node->translation));
+        float matrix[16];
+        if (!(flags & 2))
+            RhGeom_GetRotXYZMatrix(matrix, rotation);
+#ifdef DOTR_DC_SHZ_GEOMETRY
+        /* Pose records have float alignment. Use the word-load path
+         * when the parent basis cannot use doubleword transfers. */
+        if ((flags & 3) != 3)
+            shz_xmtrx_load_unaligned_4x4(parent->position_basis);
+#endif
         /* Inherit only the columns this node does not replace. */
         if (!(flags & 1)) {
             for (int lane = 0; lane < 3; ++lane)
                 translation[lane] *= parent->cumulative_scale[lane];
             translation[3] = 1.0f;
+#ifdef DOTR_DC_SHZ_GEOMETRY
+            shz_vec4_t t = shz_vec4_init(translation[0], translation[1], translation[2], 1.0f);
+            t = shz_xmtrx_transform_vec4(t);
+            store_column(pose->position_basis + 12, t);
+#else
             dotr_transform(parent->position_basis, translation, &pose->position_basis[12]);
+#endif
         } else {
             __builtin_memcpy(&pose->position_basis[12], &parent->position_basis[12], 4 * sizeof(float));
         }
         if (!(flags & 2)) {
-            float matrix[16];
-            RhGeom_GetRotXYZMatrix(matrix, rotation);
 #ifdef DOTR_DC_SHZ_GEOMETRY
-            dotr_geom_draw_vectors(pose->position_basis, parent->position_basis, matrix, 3);
-            /* The normal basis has packed XYZ columns, not position stride. */
+            for (int c = 0; c < 3; ++c) {
+                const float *col = matrix + 4*c;
+                shz_vec4_t v = shz_vec4_init(col[0], col[1], col[2], col[3]);
+                store_column(pose->position_basis + 4*c, shz_xmtrx_transform_vec4(v));
+            }
+            /* Normal columns are tightly packed XYZ, with independent
+             * lighting scale. Never use the projected position basis. */
             shz_mat3x3_t normals;
             _Static_assert(sizeof(normals) == sizeof(parent->normal_basis), "normal matrix layout");
             __builtin_memcpy(&normals, parent->normal_basis, sizeof(normals));
+            shz_xmtrx_load_3x3(&normals);
             for (int c = 0; c < 3; ++c) {
-                const float *col = &matrix[4*c];
-                shz_vec3_t n = shz_mat3x3_transform_vec3(&normals, shz_vec3_init(col[0], col[1], col[2]));
-                __builtin_memcpy(pose->normal_basis[c], &n, sizeof(n));
+                const float *col = matrix + 4*c;
+                shz_vec4_t n = shz_xmtrx_transform_vec4(shz_vec4_init(col[0], col[1], col[2], 0.0f));
+                pose->normal_basis[c][0] = n.x;
+                pose->normal_basis[c][1] = n.y;
+                pose->normal_basis[c][2] = n.z;
             }
 #else
             for (int c = 0; c < 3; ++c) {
@@ -120,6 +159,9 @@ static int build_pose(dotr_model_pose_t *out, const dotr_model_pose_node_t *node
             pose->cumulative_scale[lane] = flags & 4 ? inherited : inherited * scale[lane];
         }
     }
+#ifdef DOTR_DC_SHZ_GEOMETRY
+    shz_xmtrx_load_4x4(&saved);
+#endif
     return 1;
 }
 
