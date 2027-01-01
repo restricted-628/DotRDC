@@ -8,7 +8,7 @@
 #endif
 #include "campaign.h"
 
-#if defined(DOTR_DC_FLYCAST_CLOUD_SFX)
+#if defined(DOTR_DC_CLOUD_SFX)
 #include "dreamcast/sfx_device.h"
 extern int puts(const char *);
 static int cloudPairStartError;
@@ -1074,7 +1074,7 @@ dflt_3:
 #ifdef DOTR_DCO_STOCK_PILOT
                 if (func_001F48F0(0, 0x191, 0, 0, 0) < 0) goto end_0021E330;
 #endif
-#if defined(DOTR_DC_FLYCAST_CLOUD_SFX)
+#if defined(DOTR_DC_CLOUD_SFX)
                 cloudPairStartError = 0;
 #endif
 #ifndef DOTR_DCO_STOCK_PILOT
@@ -1099,7 +1099,7 @@ dflt_3:
                 goto end_0021E330;
             case 1:                                 /* switch 4 */
                 if (campaignWork.cloudState == 0x15) {
-#if defined(DOTR_DC_FLYCAST_CLOUD_SFX)
+#if defined(DOTR_DC_CLOUD_SFX)
                     if (cloudPairStartError) break;
                     int admitted = dotr_sound_cloud_pair();
                     if (admitted < 0) {

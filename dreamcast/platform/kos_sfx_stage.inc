@@ -1,4 +1,4 @@
-/* Opt-in PCM worker for the qualified Flycast mixer. The game
+/* PCM worker for owned AICA channels. The game
  * lends existing mono ports. Reserved rings and the DMA staging stay
  * with this worker for the life of the sound system. */
 #include <arch/irq.h>
@@ -9,11 +9,12 @@
 #include <kos/thread.h>
 #include "dreamcast/sfx_voice.h"
 #include "kos_sfx_stage.h"
+#include "snd_pcm16_restart.h"
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 enum { STAGE_MAX_RING=DOTR_SFX_HIGH_RING, STAGE_RINGS=LONG_SOURCE_RINGS };
 #else
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
 #include "kos_sfx_ring_rate.h"
 enum { STAGE_MEMBER=35, STAGE_CUE_0=3, STAGE_CUE_1=6,
        STAGE_BYTES_0=71330, STAGE_BYTES_1=35476, STAGE_POLICY=0x10 };
@@ -23,7 +24,7 @@ enum { STAGE_MEMBER=0, STAGE_CUE_0=0x22, STAGE_CUE_1=0x24,
        STAGE_BYTES_0=43960, STAGE_BYTES_1=43820, STAGE_POLICY=0x20 };
 #endif
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
 enum { STAGE_HIGH_MEMBER=168, STAGE_HIGH_CUE=10, STAGE_HIGH_BYTES=39018,
        STAGE_HIGH_RATE=34980, STAGE_MAX_RING=DOTR_SFX_HIGH_RING, STAGE_SOURCES=3 };
 static uint8_t monster_adpcm_high[STAGE_HIGH_BYTES];
@@ -36,16 +37,16 @@ enum {
     STAGE_PREPARED=3, STAGE_RINGS=STAGE_SOURCES*STAGE_PREPARED, STAGE_MAX_BYTES=STAGE_BYTES_0
 };
 #endif
-enum { STAGE_DRAIN=512, STAGE_DMA_MS=35, STAGE_RELEASE_TICKS=160 };
+enum { STAGE_DRAIN=512, STAGE_DMA_MS=35 };
 
 struct stage_decoder { uint32_t frame; int predictor, step; };
 struct stage_source {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     const uint8_t *adpcm;
     struct long_source_lease lease;
     struct dotr_sfx_ring_rate rate;
     unsigned pan, replacement_sides;
-#elif defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#elif defined(DOTR_DC_MONSTER_SFX)
     uint8_t *adpcm;
     struct dotr_sfx_ring_rate rate;
 #else
@@ -55,15 +56,15 @@ struct stage_source {
     unsigned volume;
     struct stage_decoder head;
 };
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 static struct stage_source stage_sources[STAGE_RINGS];
 static uint32_t stage_side_aram[LONG_SOURCE_SIDES];
 static unsigned stage_replacement_sides;
 #else
 static struct stage_source stage_sources[STAGE_SOURCES]
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
     = {{.adpcm=monster_adpcm_0}, {.adpcm=monster_adpcm_1},
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
        {.adpcm=monster_adpcm_high},
 #endif
     }
@@ -73,13 +74,13 @@ static struct stage_source stage_sources[STAGE_SOURCES]
 
 enum stage_bank_state {
     STAGE_DIRTY, STAGE_FILLING, STAGE_READY, STAGE_LENT,
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     STAGE_PRIME_FAILED
 #endif
 };
 static struct stage_bank {
     uint32_t base;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     unsigned frames, sample;
     uint32_t generation;
 #endif
@@ -90,7 +91,7 @@ static struct stage_mailbox {
     struct dotr_stage_receipt predecessor, receipt;
     unsigned incoming; /* One-based ring index, zero means no request. */
     int status, stop, error;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     unsigned retire_side; /* Side plus one for a bank-only STOP. */
 #endif
 } stage_mail[DOTR_SFX_PORTS];
@@ -111,19 +112,19 @@ static struct stage_voice {
 } stage_voices[DOTR_SFX_PORTS];
 
 static _Alignas(32) int16_t stage_pcm[STAGE_MAX_RING];
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
 static bool stage_matching_high;
 #endif
 static semaphore_t stage_dma_done, stage_wake;
 static bool stage_worker_started;
-#ifndef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifndef DOTR_DC_MONSTER_POOL
 static bool stage_matching_source;
 #endif
 static bool stage_prime_held, stage_prime_reserved;
 static struct {
     unsigned ring, voice, frames;
     uint64_t deadline;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     volatile uint64_t completed_ms;
 #endif
     struct stage_decoder next;
@@ -132,7 +133,7 @@ static struct {
 static int stage_fail(int error) { errno=error; return -1; }
 
 static struct stage_source *stage_source(unsigned ring) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     return &stage_sources[ring-1];
 #else
     return &stage_sources[(ring-1)/STAGE_PREPARED];
@@ -140,10 +141,10 @@ static struct stage_source *stage_source(unsigned ring) {
 }
 
 static unsigned stage_ring_frames(unsigned ring) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     return stage_banks[ring-1].frames;
 #else
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
     if(ring>2*STAGE_PREPARED) return STAGE_MAX_RING;
 #else
     (void)ring;
@@ -190,14 +191,14 @@ static void stage_emit(unsigned id,int status,const struct dotr_stage_receipt *r
     m->error=error;
     if(status==DOTR_STAGE_RETURNED) {
         m->stop=0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         m->retire_side=0;
 #endif
     }
     irq_restore(irq);
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 int dotr_stage_submit_pool(unsigned voice,unsigned slot,int group,unsigned cue,
                            const snd_channel_config_t *config,unsigned old_slot,
                            const struct dotr_stage_receipt *predecessor,unsigned *frames) {
@@ -264,7 +265,7 @@ int dotr_stage_submit(unsigned voice,unsigned cue,const struct dotr_stage_receip
         if(!stage_matching_source) return stage_fail(ENODEV);
         first=cue==STAGE_CUE_0 ? 0 : STAGE_PREPARED;
     }
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
     else if(cue==STAGE_HIGH_CUE) {
         if(!stage_matching_high) return stage_fail(ENODEV);
         first=2*STAGE_PREPARED;
@@ -306,7 +307,7 @@ int dotr_stage_inspect(unsigned voice,struct dotr_stage_receipt *receipt) {
     return m.status;
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 static int stage_request_stop(unsigned voice,unsigned retire_side) {
 #else
 int dotr_stage_stop(unsigned voice) {
@@ -316,7 +317,7 @@ int dotr_stage_stop(unsigned voice) {
     struct stage_mailbox *m=&stage_mail[voice];
     bool found=m->receipt.port!=0;
     if(found && m->status!=DOTR_STAGE_RETURNED) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         if(!m->stop || !retire_side) m->retire_side=retire_side;
 #endif
         m->stop=1;
@@ -327,7 +328,7 @@ int dotr_stage_stop(unsigned voice) {
     return 0;
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 int dotr_stage_stop(unsigned voice) { return stage_request_stop(voice,0); }
 
 int dotr_stage_retire_pool(unsigned voice,unsigned slot) {
@@ -361,7 +362,7 @@ static void stage_release_prime(void) {
 }
 
 static uint64_t stage_travel(unsigned ring,uint64_t elapsed) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
     return dotr_sfx_ring_travel(stage_source(ring)->rate.bound_hz,elapsed);
 #else
     (void)ring;
@@ -378,7 +379,7 @@ static bool stage_slot_matches(const struct stage_voice *v,bool key_on) {
     uintptr_t reg=UINT32_C(0xa0700000)+v->channel*0x80u;
     uint32_t ctl=g2_read_32(reg);
     uint32_t address=((ctl&0x7fu)<<16)|(g2_read_32(reg+4)&0xffffu);
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
     if((g2_read_32(reg+0x18)&0xffffu)!=stage_source(v->ring)->rate.word) return false;
 #endif
     return address==v->current.address && (ctl&0x4380u)==(key_on ? 0x4200u : 0x0200u) &&
@@ -413,7 +414,7 @@ static int stage_cursor(struct stage_voice *v) {
 }
 
 static void stage_dma_complete(void *context) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     /* The terminal DMA IRQ runs before the owner can consume this signal.
      * At most one leg owns the stage buffer and its completion semaphore. */
     stage_dma.completed_ms=timer_ms_gettime64();
@@ -447,7 +448,7 @@ static void stage_finish_dma(uint64_t now) {
     unsigned voice=stage_dma.voice;
     if(voice<DOTR_SFX_PORTS) {
         struct stage_voice *v=&stage_voices[voice];
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         /* An early terminal receipt may wait behind another voice's
          * observation. Use that receipt against the old committed range. */
         uint64_t checked_at=complete ? stage_dma.completed_ms : now;
@@ -469,7 +470,7 @@ static void stage_finish_dma(uint64_t now) {
         }
     } else if(complete) {
         stage_source(stage_dma.ring)->head=stage_dma.next;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         struct stage_source *source=stage_source(stage_dma.ring);
         irq_mask_t irq=irq_disable();
         int error=long_source_unpin(&source->lease);
@@ -498,7 +499,7 @@ static void stage_lose(unsigned id,int error) {
     stage_emit(id,DOTR_STAGE_PENDING,&v->current,error);
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 /* These exits run after the exact DMA callback, or before any admitted
  * DMA. For an applied START only a fetched successor or STOP fence can
  * take this path. Keep the slot closed if its source receipt is stale. */
@@ -526,7 +527,7 @@ static void stage_pool_release_predecessor(unsigned ring) {
 
 static void stage_rejected(unsigned id) {
     struct stage_voice *v=&stage_voices[id];
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(!stage_pool_release(v->candidate)) { stage_lose(id,ESTALE); return; }
     irq_mask_t irq=irq_disable();
     struct stage_mailbox *m=&stage_mail[id];
@@ -582,12 +583,12 @@ static void stage_begin(unsigned id,unsigned bank,const struct dotr_stage_receip
     c.sample_count=c.loop_end=stage_ring_frames(bank);
     c.loop_enabled=true;
     c.format=SND_CHANNEL_SAMPLE_PCM16;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
     c.sample_rate=stage_source(bank)->rate.hz;
 #else
     c.sample_rate=STAGE_RATE;
 #endif
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     c.pan=stage_source(bank)->pan;
 #else
     c.pan=128;
@@ -654,22 +655,15 @@ static void stage_start_result(unsigned id) {
     v->phase=STAGE_ANCHOR;
 }
 
-static bool stage_fence(struct stage_voice *v) {
-    const uintptr_t timer_b=UINT32_C(0xa0702894);
-    snd_port_playback_state_t s;
-    if(stage_observe(v,false,&s)<0 || !stage_slot_matches(v,false)) return false;
-    uint64_t deadline=timer_ms_gettime64()+STAGE_OBSERVE_MS;
-    uint32_t previous=g2_read_32(timer_b),ticks=0;
-    while(timer_ms_gettime64()<deadline) {
-        uint32_t now=g2_read_32(timer_b);
-        if((now|previous)&0x700u) return false;
-        ticks+=(now-previous)&0xffu;
-        if(ticks>=STAGE_RELEASE_TICKS)
-            return stage_observe(v,false,&s)==0 && !s.position && stage_slot_matches(v,false);
-        previous=now;
-        thd_pass();
-    }
-    return false;
+static bool stage_park(struct stage_voice *v) {
+    snd_port_playback_state_t old,parked;
+    if(stage_observe(v,false,&old)<0 || !stage_slot_matches(v,false)) return false;
+    if(snd_pcm16_park_port(&old,SND_PLAYBACK_TIMEOUT_MS,&parked)<0) return false;
+    /* Preserve the original ring identity for the game-thread handoff.
+     * The next command will inherit the stopped successor instead. */
+    v->current.park_token=parked.start_token;
+    v->current.command_token=parked.command_token;
+    return true;
 }
 
 static bool stage_take_stop(unsigned id,bool needed) {
@@ -690,7 +684,7 @@ static void stage_service_voice(unsigned id,uint64_t now) {
     irq_mask_t irq=irq_disable();
     unsigned incoming=m->incoming;
     struct dotr_stage_receipt old=m->predecessor;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     bool cancel=false;
     if(incoming) {
         cancel=m->stop!=0;
@@ -700,7 +694,7 @@ static void stage_service_voice(unsigned id,uint64_t now) {
     m->incoming=0;
 #endif
     irq_restore(irq);
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(cancel) {
         v->predecessor=old;
         v->candidate=incoming;
@@ -715,7 +709,7 @@ static void stage_service_voice(unsigned id,uint64_t now) {
             break;
         case STAGE_START_RESULT:
             stage_start_result(id);
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
             /* The receipt is consumed. Attempt the same checked cursor
              * in this turn before surveying the other playing voices. */
             if(v->phase!=STAGE_ANCHOR) break;
@@ -728,7 +722,7 @@ static void stage_service_voice(unsigned id,uint64_t now) {
                 if(errno!=ETIMEDOUT && errno!=EAGAIN) stage_lose(id,errno);
             } else if(v->consumed) {
                 if(!stage_slot_matches(v,true)) { stage_lose(id,ESTALE); break; }
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
                 if(v->previous && !stage_pool_release(v->previous)) { stage_lose(id,ESTALE); break; }
                 stage_pool_release_predecessor(v->ring);
 #else
@@ -769,8 +763,9 @@ static void stage_service_voice(unsigned id,uint64_t now) {
             break;
         }
         case STAGE_FENCE:
-            if(stage_fence(v)) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+            if(!stage_park(v)) { stage_lose(id,errno ? errno : ESTALE); break; }
+            {
+#ifdef DOTR_DC_MONSTER_POOL
                 if(!stage_pool_release(v->ring)) { stage_lose(id,ESTALE); break; }
 #else
                 stage_bank_set(v->ring,STAGE_DIRTY);
@@ -783,7 +778,7 @@ static void stage_service_voice(unsigned id,uint64_t now) {
     }
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 /* The lease covers decoding, DMA and callback receipt. Once primed, an idle
  * ring keeps only its layout identity and decoder head. It cannot pin an old
  * bank during replacement or be lent to a different source. */
@@ -821,14 +816,14 @@ static void *stage_worker(void *unused) {
             enum stage_phase phase=stage_voices[i].phase;
             if(phase!=STAGE_IDLE && phase!=STAGE_LOST) active=true;
         }
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         if(stage_pool_prime_next()) active=true;
 #else
         if(!stage_dma.ring) for(unsigned i=0;i<STAGE_RINGS;i++) {
             /* Worker is the only producer of DIRTY; game only takes READY. */
             irq_mask_t irq=irq_disable();
             bool captured=stage_matching_source;
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
             if(i>=2*STAGE_PREPARED) captured=stage_matching_high;
 #endif
             bool can_prime=captured && stage_banks[i].state==STAGE_DIRTY && !stage_prime_held;
@@ -850,7 +845,7 @@ static int stage_init_worker(void) {
     if(!stage_worker_started) {
         sem_init(&stage_dma_done,0);
         sem_init(&stage_wake,0);
-#ifndef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifndef DOTR_DC_MONSTER_POOL
         for(unsigned i=0;i<STAGE_RINGS;i++) {
             stage_banks[i].base=snd_mem_malloc(2*stage_ring_frames(i+1));
             if(!stage_banks[i].base) goto fail;
@@ -861,7 +856,7 @@ static int stage_init_worker(void) {
     }
     return 0;
 fail:
-#ifndef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifndef DOTR_DC_MONSTER_POOL
     for(unsigned i=0;i<STAGE_RINGS;i++) if(stage_banks[i].base) {
         snd_mem_free(stage_banks[i].base);
         stage_banks[i].base=0;
@@ -870,7 +865,7 @@ fail:
     return stage_fail(ENOMEM);
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 static int stage_pool_configure(unsigned side,const struct long_source_plan *plan,
                                 uint32_t generation,uint32_t base) {
     if(plan->count && stage_init_worker()<0) return -1;
@@ -929,7 +924,7 @@ static int stage_capture(unsigned i,const struct dotr_sfx_cue *cue) {
     if(level>16383u) level=16383u;
     unsigned volume=(level*255+8191)/16383;
     struct stage_source *source=&stage_sources[i];
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
     uint32_t hz=dotr_voice_hz(cue->policy[5],cue->policy[4]&127);
     struct dotr_sfx_ring_rate rate;
     if(!dotr_sfx_ring_rate_plan(hz,STAGE_REPLACEMENT_MS,&rate) ||
@@ -942,7 +937,7 @@ static int stage_capture(unsigned i,const struct dotr_sfx_cue *cue) {
     } else {
         memcpy(source->adpcm,cue->adpcm,cue->bytes);
         source->volume=volume;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
         source->rate=rate;
 #endif
         source->frames=cue->frames;
@@ -954,7 +949,7 @@ int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member) {
     static const unsigned bytes[]={STAGE_BYTES_0,STAGE_BYTES_1};
     static const unsigned indices[]={STAGE_CUE_0,STAGE_CUE_1};
     struct dotr_sfx_cue cue[2];
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
     if(member==STAGE_HIGH_MEMBER) {
         if(!dotr_sfx_bank_cue(bank,STAGE_HIGH_CUE,&cue[0]) ||
            cue[0].loop_start!=UINT32_MAX || cue[0].frames!=2*STAGE_HIGH_BYTES ||
@@ -969,7 +964,7 @@ int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member) {
         return 0;
     }
 #endif
-#ifndef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifndef DOTR_DC_MONSTER_SFX
     stage_matching_source=false;
 #endif
     if(member!=STAGE_MEMBER) return stage_fail(EINVAL);

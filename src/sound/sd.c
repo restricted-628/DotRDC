@@ -65,7 +65,7 @@ void SD_CallEveryVSync(void) {
 #endif
         dotr_sfx_service_groups();
         dotr_sfx_watch();
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
         dotr_sfx_cloud_tick();
 #endif
         check_ambience_requests();
@@ -191,7 +191,7 @@ void SD_SEStop(s32 slot, s32 se) {
         return;
     }
     if ((g_SDValue[1] & 4) && (g_SDValue[0] & 1) && ((s64)SD_iGetSDStatus() & 0x80)) {
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
         if(slot==0 && se<0) dotr_sfx_cloud_quiesce();
 #endif
         if((unsigned)slot<4) dotr_sfx_stop(slot,se);
@@ -204,7 +204,7 @@ void SD_SEStopAll(void) {
         return;
     }
     if ((g_SDValue[1] & 4) && (g_SDValue[0] & 1) && ((s64)SD_iGetSDStatus() & 0x80)) {
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
         dotr_sfx_cloud_quiesce();
 #endif
         dotr_sfx_stop(-1,-1);

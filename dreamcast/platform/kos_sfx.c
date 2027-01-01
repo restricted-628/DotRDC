@@ -54,23 +54,23 @@ void dotr_audio_phase_sample(enum dotr_audio_phase event, int slot, unsigned sta
     dotr_audio_phase_trace.used = at + 1;
 }
 #endif
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 #include <malloc.h>
-#if !defined(DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE) || !defined(DOTR_DC_FLYCAST_MONSTER_SFX) ||     defined(DOTR_DC_FLYCAST_MONSTER_M168)
+#if !defined(DOTR_DC_MONSTER_SOURCE_CACHE) || !defined(DOTR_DC_MONSTER_SFX) ||     defined(DOTR_DC_MONSTER_M168)
 #error Select the pooled worker with the source cache and without the fixed monster profile.
 #endif
 #include "dreamcast/sfx_voice.h"
 #include "kos_sfx_stage.h"
-#elif defined(DOTR_DC_FLYCAST_STAGE_SFX) || defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#elif defined(DOTR_DC_STAGE_SFX) || defined(DOTR_DC_MONSTER_SFX)
 #include "kos_sfx_stage.inc"
 #endif
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
-#if !defined(DOTR_DC_FLYCAST_BANK_REUSE) ||     (defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL))
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
+#if !defined(DOTR_DC_BANK_REUSE) ||     (defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL))
 #error The long-source cache requires reusable bank arenas and a compatible worker.
 #endif
 #include "kos_sfx_long_sources.inc"
 #endif
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
 #include "kos_sfx_cloud.inc"
 #endif
 
@@ -78,21 +78,21 @@ struct bank {
     struct dotr_device_sample *cues;
     unsigned count,base,member;
     int group,lent,published;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     uint32_t source_generation;
 #endif
-#if defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL)
+#if defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL)
     int monster_source;
 #endif
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     int unknown_loan;
 #endif
 };
 static struct bank slots[4];
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
 /* Keep the per-side arena reserved across bank generations. The pooled
  * layout includes that bank's native waveform and checked PCM rings. */
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 enum { MONSTER_ARENA_BYTES=282336 };
 #else
 enum { MONSTER_ARENA_BYTES=174816 };
@@ -102,11 +102,11 @@ static uint32_t monster_arena[2];
 static struct {
     int active;
     unsigned slot,bytes;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     int waiting_for_source;
     struct long_source_plan source_plan;
 #endif
-#if defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL)
+#if defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL)
     int waiting_for_monster;
 #endif
     struct dotr_sfx_read read;
@@ -120,13 +120,13 @@ static struct {
     void *io;
     uint8_t *scratch;
     int cold;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     bool waiting_for_primes;
 #endif
 } transfer;
 
 static void discard(struct bank *b) {
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     if(b->base!=monster_arena[0] && b->base!=monster_arena[1])
 #endif
         if(b->base) snd_mem_free(b->base);
@@ -140,11 +140,11 @@ int dotr_sfx_device_busy(void) {
 
 int dotr_sfx_device_clear(void) {
     if(transfer.active) return 0;
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
     if(dotr_sfx_cloud_quiesce()<0) return 0;
 #endif
     for(unsigned i=0;i<4;i++) if(slots[i].lent) return 0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     for(unsigned side=0;side<LONG_SOURCE_SIDES;side++) {
         if(!long_source_freeze(side)) continue;
         /* A refused clear must not suspend admission on still-published banks. */
@@ -156,7 +156,7 @@ int dotr_sfx_device_clear(void) {
         return 0;
     }
 #endif
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     for(unsigned side=0;side<2;side++) long_source_drop_waves(side);
 #endif
     for(unsigned i=0;i<4;i++) discard(&slots[i]);
@@ -171,7 +171,7 @@ int dotr_sfx_device_ready(unsigned slot,int group) {
     return !transfer.active && slot<4 && slots[slot].published && slots[slot].group==group;
 }
 
-#if defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL)
+#if defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL)
 int dotr_sfx_device_monster_source(unsigned slot,int group) {
     return dotr_sfx_device_ready(slot,group) && slots[slot].monster_source
         ? slots[slot].member : 0;
@@ -180,18 +180,18 @@ int dotr_sfx_device_monster_source(unsigned slot,int group) {
 
 int dotr_sfx_device_sample(unsigned slot,int group,unsigned cue,struct dotr_device_sample *out) {
     if(!out || !dotr_sfx_device_ready(slot,group) || cue>=slots[slot].count) return 0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(!slots[slot].cues[cue].address) return 0; /* CPU source only. */
 #endif
     *out=slots[slot].cues[cue];
     slots[slot].lent=1;
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     slots[slot].unknown_loan=1;
 #endif
     return 1;
 }
 
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
 void dotr_sfx_device_lend_managed(unsigned slot) {
     slots[slot].lent=1;
 }
@@ -212,7 +212,7 @@ int dotr_sfx_device_reselect(unsigned slot,int group,unsigned member) {
     /* A refused replacement can unpublish the view while keeping its
        exact uploaded bank and any existing sample loans intact. */
     if(!bank->base || !bank->cues || bank->group!=group || bank->member!=member) return 0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     int side=long_source_side_for_slot(slot);
     if(side>=0 && bank->source_generation &&
        long_source_resume(side,bank->source_generation)) return 0;
@@ -221,7 +221,7 @@ int dotr_sfx_device_reselect(unsigned slot,int group,unsigned member) {
     return 1;
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 static int pin_pooled_cue(unsigned slot,int group,unsigned cue,unsigned ring,
                           struct long_source_lease *out) {
     int side=long_source_side_for_slot(slot);
@@ -234,7 +234,7 @@ static int pin_pooled_cue(unsigned slot,int group,unsigned cue,unsigned ring,
 #endif
 
 static int begin_read(unsigned slot,int group,unsigned member) {
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
     if(slot==0 && dotr_sfx_cloud_quiesce()<0) return 0;
 #endif
     /* Old addresses remain owned, but a failed replacement is never a new
@@ -242,7 +242,7 @@ static int begin_read(unsigned slot,int group,unsigned member) {
     struct bank *old=&slots[slot];
     old->published=0;
     if(old->lent) {
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
         if(slot<2 || old->unknown_loan ||
            !dotr_sfx_retire_bank(slot,old->base,MONSTER_ARENA_BYTES)) return 0;
 #else
@@ -260,7 +260,7 @@ static int begin_read(unsigned slot,int group,unsigned member) {
 
 int dotr_sfx_device_begin(unsigned slot,int group,unsigned member) {
     if(transfer.active || slot>=4) return 0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     int side=long_source_side_for_slot(slot);
     if(side>=0 && long_source_freeze(side)==EBUSY) {
         slots[slot].published=0;
@@ -272,7 +272,7 @@ int dotr_sfx_device_begin(unsigned slot,int group,unsigned member) {
         return 1;
     }
 #endif
-#if defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL)
+#if defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL)
     if(slots[slot].monster_source && !dotr_sfx_retire_monster(slot)) {
         slots[slot].published=0;
         transfer.slot=slot;
@@ -308,7 +308,7 @@ int dotr_sfx_device_begin_boot(void) {
 
 /* Select software borrowers by the same cue identities and lengths as their
  * publishers. No pointer into a pretend whole-file allocation is formed. */
-#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_FLYCAST_CLOUD_SFX)
+#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_CLOUD_SFX)
 static void keep_cue(unsigned cue,unsigned bytes) {
     struct dotr_sfx_cue c;
     if(dotr_sfx_bank_cue(&transfer.read.bank,cue,&c) && c.bytes==bytes)
@@ -319,27 +319,27 @@ static void keep_cue(unsigned cue,unsigned bytes) {
 static int plan_samples(void) {
     const struct dotr_sfx_bank *bank=&transfer.read.bank;
     struct bank *b=&transfer.bank;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     int side=long_source_side_for_slot(transfer.slot);
     if(side>=0 && long_source_plan(bank,side,b->group==0 && b->member==0,
                                   &transfer.source_plan)) return 0;
     for(unsigned i=0;i<transfer.source_plan.count;i++)
         transfer.software[transfer.source_plan.entry[i].sample]=1;
 #endif
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
     if(transfer.slot==0 && b->group==0) {
         keep_cue(CLOUD_FIRST_CUE,CLOUD_BYTES); keep_cue(CLOUD_FIRST_CUE+1,CLOUD_BYTES);
     }
 #endif
-#if defined(DOTR_DC_FLYCAST_STAGE_SFX) || (defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL))
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#if defined(DOTR_DC_STAGE_SFX) || (defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL))
+#ifdef DOTR_DC_MONSTER_SFX
     if(transfer.slot>=2 && b->member==STAGE_MEMBER) {
 #else
     if(!transfer.slot && b->group==STAGE_MEMBER) {
 #endif
         keep_cue(STAGE_CUE_0,STAGE_BYTES_0); keep_cue(STAGE_CUE_1,STAGE_BYTES_1);
     }
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
     if(transfer.slot>=2 && b->member==STAGE_HIGH_MEMBER) keep_cue(STAGE_HIGH_CUE,STAGE_HIGH_BYTES);
 #endif
 #endif
@@ -349,7 +349,7 @@ static int plan_samples(void) {
         transfer.spans[i].file=file;
         transfer.spans[i].bytes=(n+31)&~31u;
         transfer.spans[i].dest=transfer.bytes;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         if(transfer.source_plan.count && n*2>LONG_SOURCE_LAST_NATIVE_FRAME) {
             unsigned j=0;
             while(j<transfer.source_plan.count && transfer.source_plan.entry[j].sample!=i) ++j;
@@ -386,7 +386,7 @@ static int read_software(void) {
         }
         ++transfer.sample;
     }
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     for(unsigned i=0;i<transfer.source_plan.count;i++) {
         struct long_source_entry *e=&transfer.source_plan.entry[i];
         e->adpcm=transfer.waves[e->sample];
@@ -412,11 +412,11 @@ static int reserve_bank(void) {
                                 (transfer.bytes+2047)&~2047u,&b->base)) return 0;
         transfer.completed=transfer.bytes;
     } else {
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
         if(transfer.slot>=2) {
             unsigned side=transfer.slot-2;
             unsigned capacity=MONSTER_ARENA_BYTES;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
             capacity-=transfer.source_plan.ring_bytes;
 #endif
             if(transfer.bytes>capacity) return 0;
@@ -441,7 +441,7 @@ static int reserve_bank(void) {
         if(dst!=UINT32_MAX) b->cues[i].address=b->base+dst;
         b->cues[i].frames=c.frames; b->cues[i].loop_start=c.loop_start;
         memcpy(b->cues[i].policy,c.policy,6);
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         b->cues[i].sample_id=c.sample;
 #endif
     }
@@ -496,7 +496,7 @@ static int pump_waves(void) {
     transfer.io=NULL;
     if(done<0 || spu_memload_async(transfer.bank.base+transfer.completed,transfer.scratch,
            transfer.chunk,SPU_TRANSFER_DMA,5000,NULL,NULL,&transfer.dma)<0) return -1;
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     if(transfer.bank.base==slots[transfer.slot].base) discard(&slots[transfer.slot]);
 #endif
     return 0;
@@ -519,10 +519,10 @@ static int pump_bank(void) {
 int dotr_sfx_device_poll(void) {
     int ok=0;
     if(!transfer.active) return -1;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     int side=long_source_side_for_slot(transfer.slot);
     if(transfer.waiting_for_source) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         if(!dotr_sfx_retire_monster(transfer.slot)) return 0;
 #endif
         if(long_source_freeze(side)) return 0;
@@ -532,7 +532,7 @@ int dotr_sfx_device_poll(void) {
         return -1;
     }
 #endif
-#if defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL)
+#if defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL)
     if(transfer.waiting_for_monster) {
         if(!dotr_sfx_retire_monster(transfer.slot)) return 0;
         transfer.waiting_for_monster=0;
@@ -541,7 +541,7 @@ int dotr_sfx_device_poll(void) {
         return -1;
     }
 #endif
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(transfer.waiting_for_primes) {
         int ready=stage_pool_ready(side);
         if(!ready) return 0;
@@ -553,20 +553,20 @@ int dotr_sfx_device_poll(void) {
         if(!ready) return 0;
         ok=ready>0;
     }
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
     if(ok && side>=0
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
        && !transfer.waiting_for_primes
 #endif
        ) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         uint32_t pcm_base=side<LONG_SOURCE_SYSTEM_SIDE ?
             transfer.bank.base+MONSTER_ARENA_BYTES-transfer.source_plan.ring_bytes : 0;
 #endif
         if(long_source_install(side,&transfer.source_plan,&transfer.bank.source_generation,
                                transfer.waves,transfer.read.bank.samples))
             ok=0;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         else if(stage_pool_configure(side,&transfer.source_plan,transfer.bank.source_generation,
                                      pcm_base)<0) {
             long_source_freeze(side);
@@ -579,26 +579,26 @@ int dotr_sfx_device_poll(void) {
     }
 #endif
     if(ok) {
-#ifdef DOTR_DC_FLYCAST_STAGE_SFX
+#ifdef DOTR_DC_STAGE_SFX
         if(transfer.slot==0) dotr_stage_prepare(&transfer.read.bank,transfer.bank.group);
 #endif
-#if defined(DOTR_DC_FLYCAST_MONSTER_SFX) && !defined(DOTR_DC_FLYCAST_MONSTER_POOL)
+#if defined(DOTR_DC_MONSTER_SFX) && !defined(DOTR_DC_MONSTER_POOL)
         if(transfer.slot>=2 && (transfer.bank.member==STAGE_MEMBER
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
             || transfer.bank.member==STAGE_HIGH_MEMBER
 #endif
             ))
             transfer.bank.monster_source=
                 dotr_stage_prepare(&transfer.read.bank,transfer.bank.member)==0;
 #endif
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
         if(transfer.slot==0) cloud_publish(&transfer.read.bank,transfer.bank.group);
 #endif
         discard(&slots[transfer.slot]);
         transfer.bank.published=1;
         slots[transfer.slot]=transfer.bank;
     } else {
-#ifdef DOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE
+#ifdef DOTR_DC_MONSTER_SOURCE_CACHE
         if(transfer.slot>=2 && transfer.bank.source_generation && !long_source_freeze(side))
             long_source_drop_waves(side);
 #endif

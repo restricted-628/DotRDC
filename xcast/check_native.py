@@ -13,13 +13,14 @@ LEGACY = re.compile(
     r"GetZBufInfo|GetBufferFormatEx)|Ex(?:SortPrim.*|Assign(?:Texture|Clamp|Alpha|FrameBuffer))|"
     r"Ex3d_RotTransPersAuto.*|dotr_(?:effect_scratchpad|overlay_projection_work|frame_work|"
     r"duel_field_card_extend_vram|gallery_vram_crc32|submit_clear_packet|ram_sha256_.*)|"
-    r"screenState|screenModes|frameSkipCounter|VifPacketArea|renderFrameState|tm2x_.*|kosdec_tm2x_.*)"
+    r"snd_flycast_.*|kosdec_adx_compat_player_enable_flycast_pause|screenState|screenModes|frameSkipCounter|VifPacketArea|renderFrameState|tm2x_.*|kosdec_tm2x_.*)"
 )
 REQUIRED = {
     "_pvr_wait_vblanks", "_dotr_native_game_flip", "_dotr_mat4_apply", "_pvr_init_multipass_routed",
     "_pvr_render_ticket_wait", "_pvr_txr_residency_reserve", "_pvr_txr_surface_yuv_upload_async",
     "_fs_iso9660_read_direct_async", "_fiber_service_executor_start", "_lz4_block_service_add",
     "_kosdec_sfd_queue_acquire", "_kosdec_adx_compat_player_use_borrowed_producer",
+    "_snd_pcm16_park_port", "_snd_ordinary_pcm16_restart",
     "_ovl_bank_acquire", "_ovl_bank_retire",
 }
 FORBIDDEN_GROUPS = {

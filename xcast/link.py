@@ -51,7 +51,7 @@ def link(build, members, seed):
         log = work/(label+".log")
         with log.open("w") as f:
             result = subprocess.run([*PY, "dreamcast/startup_link.py", build,
-                    "--cc", CC, "--entry", "main", "--flycast-restart",
+                    "--cc", CC, "--entry", "main", "--aica-restart",
                     "--kos-cc", SDK/"utils/build_wrappers/kos-cc", "--overlay-sdk", SDK,
                     "--shared-imports", rows, "--shared-overlay", package, *extra],
                     stdout=f)

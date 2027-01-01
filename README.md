@@ -7,14 +7,17 @@ See [LICENSE.decomp](LICENSE.decomp) and [third-party notices](THIRD_PARTY_NOTIC
 
 ## Open in Xcast
 
-Open this folder as a KOS-Experimental project. Select SDK-90e55b6fac2d
-and Flycast. **Release** starts with the memory card check, opening and
+Open this folder as a KOS-Experimental project. Select SDK-57bf4067273f.
+**Release** starts with the memory card check, opening and
 title. **Debug** starts Practice Lesson 1 with resident debug information.
 Run the CDI so the game has its data and the matching overlay archives.
 
-This SDK requests both stereo playback positions together, reducing the
-time spent servicing ADX during gameplay. SDK-c1cfe58632b7 remains
-compatible. Switching SDKs rebuilds the media libraries and game code.
+The game uses the AICA stream provider and KOSdec ADX restart support
+from this SDK revision. Both schemes build the same sound configuration.
+The stream session keeps a 512-byte silent PCM loop in sound RAM. Before
+a stopped voice's bank or ring can be rewritten, the playback owner checks
+the channel identity and sees its cursor move on that independent loop.
+An uncertain handoff keeps the original storage reserved.
 
 The same Xcast actions are available from the project directory.
 
@@ -28,7 +31,7 @@ Each image gets a new name under its scheme in `build/`. To verify the
 latest build for one scheme, use the path printed by that image action.
 
 ```sh
-source "$workspace/SDK-90e55b6fac2d/env.sh"
+source "$workspace/SDK-57bf4067273f/env.sh"
 python3 -B xcast/disc.py build/Release/Game-YYYYMMDD-HHMMSS-PID.cdi
 ```
 
@@ -95,6 +98,21 @@ The second checks the ACX extents against the music manifest and verifies
 decoded lengths, sample rates, stereo channels and loop points for the staged
 music and movie audio. Listen for glitches in the emulator separately.
 
+## Test simultaneous sound restarts
+
+With the project SDK environment sourced, build the standalone Dreamcast test.
+
+```sh
+sound="$KOS_BASE/kernel/arch/dreamcast/sound"
+kos-cc -DAICA_PCM16_RESTART -I"$sound" xcast/check_audio.c "$sound/snd_stream.c" -o build/check_audio.elf
+```
+
+Boot the ELF and look for `AUDIO PASS cycles=64`. The test keeps two stereo
+streams open, alternates their restart order and exercises a mono port with
+PCM16 and ADPCM. It uses silent samples and the game's SYSTEM0 ring size and
+deadlines. The restart limit covers both channel handoffs. The shorter stop
+limit still applies to an ordinary stop.
+
 ## Dreamcast runtime checks
 
 Xcast builds the native game and all 762 fixed overlays together. When
@@ -118,6 +136,6 @@ before packing. Keep the private source unchanged. Texture DMA does not
 need to read that row back from VRAM. Dynamic cards extend their edge in RAM.
 
 A clean link and disc check do not exercise the scenes. Use Release for
-normal startup and Debug for the Practice cold start. These profiles select
-Flycast-specific sound bank and streaming options. Confirm scene transitions,
-visuals and audible playback separately.
+normal startup and Debug for the Practice cold start. Confirm scene transitions,
+visuals and audible playback separately. Emulator tests cannot establish
+the timing of the last sample fetch on a physical console.

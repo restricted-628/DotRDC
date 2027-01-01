@@ -4,18 +4,14 @@
 #include <errno.h>
 #include "dreamcast/sound_transition.h"
 #include "dreamcast/sfx_voice.h"
-#include "snd_flycast_pcm16_restart.h"
-
-enum {
-    CLOUD_FIRST_CUE=0x22, CLOUD_FRAMES=87920, CLOUD_BYTES=CLOUD_FRAMES/2,
-    CLOUD_RATE=11016, CLOUD_RING=8192, CLOUD_DRAIN=512, CLOUD_STOP_MS=100
-};
+#include "snd_pcm16_restart.h"
+#include "kos_sfx_cloud_config.h"
 
 static struct {
     snd_ordinary_pcm16_t *stream;
     enum { CLOUD_IDLE, CLOUD_PLAYING, CLOUD_STOPPING } state;
     int ready, error;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     const uint8_t *encoded[2];
 #else
     uint8_t encoded[2][CLOUD_BYTES];
@@ -45,7 +41,7 @@ static void cloud_publish(const struct dotr_sfx_bank *bank,int group) {
     /* In the pooled build SYSTEM0 already owns both immutable waves.
      * Slot 0 cannot be replaced or shut down until cloud_quiesce succeeds.
      * Never borrow the transfer buffers: poll frees them after publication. */
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     const struct long_source_side *system=&long_sources[LONG_SOURCE_SYSTEM_SIDE];
     if(!system->accepting || system->bank.count<2) return;
     for(unsigned i=0;i<2;i++) {
@@ -136,8 +132,8 @@ int dotr_sfx_cloud_start(void) {
         }
     } else {
         bool attempted;
-        if(snd_flycast_pcm16_restart(cloud.stream,&config,cloud_fill,NULL,
-                                    CLOUD_STOP_MS,&attempted)<0) {
+        if(snd_ordinary_pcm16_restart(cloud.stream,&config,cloud_fill,NULL,
+                                    CLOUD_RESTART_MS,&attempted)<0) {
             if(attempted) {
                 cloud.state=CLOUD_STOPPING;
                 return cloud_fail();

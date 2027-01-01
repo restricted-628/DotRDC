@@ -12,7 +12,7 @@ cmd=[sys.executable,"-Bu","dreamcast/compile_c.py","--cc",os.environ["KOS_CC"],"
      "--original-disc",a["disc"],"--effect-elf",a["retail"]/"SLUS_205.15","--effect-modules",a["retail"]/"modules",
      "--kos-base",sdk,"--sfd-port",q,"--movie-assets",a["movies"],"--shared-monster-sfx",
      "--adx-bgm",sdk/"addons/libKOSdec/libACX",lib/"libADX.a",lib/"libACX.a",
-     "--checked-bgm-restart","--shared-media-executor","--flycast-bank-reuse","--flycast-monster-pool","--flycast-cloud-sfx",
+     "--checked-bgm-restart","--shared-media-executor","--aica-bank-reuse","--aica-monster-pool","--aica-cloud-sfx",
      "--bgm-volumes",a["audio"]/"BGM","--native-assets",f/"UI",f/"UI/CARDFRME.PVR",p/"title_chunks.h",
      "--rose-assets",p/"title_roses.generated.h",f/"MODEL/TROSES.BIN",
      "--title-scene",f/"UI/TITLE.PVR",p/"title_rose_ranges.generated.h",p/"loading.generated.h",f/"UI/LOADING.PVR",

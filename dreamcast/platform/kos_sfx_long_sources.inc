@@ -11,13 +11,13 @@
 
 enum {
     LONG_SOURCE_MONSTER_SAMPLES = 2,
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     LONG_SOURCE_SAMPLES = 4,
 #else
     LONG_SOURCE_SAMPLES = LONG_SOURCE_MONSTER_SAMPLES,
 #endif
     LONG_SOURCE_BYTES = 106806,
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     LONG_SOURCE_SIDES = 4,
     LONG_SOURCE_SYSTEM_SIDE = 2,
     LONG_SOURCE_CARD_SIDE = 3,
@@ -45,7 +45,7 @@ struct long_source_entry {
 struct long_source_plan {
     struct long_source_entry entry[LONG_SOURCE_SAMPLES];
     unsigned count, bytes;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     struct {
         unsigned sample, frames, copies;
     } ring[LONG_SOURCE_RINGS_PER_SIDE];
@@ -66,19 +66,19 @@ struct long_source_lease {
     unsigned side, ring;
 };
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 #include "kos_sfx_ring_rate.h"
 #endif
 
 static struct long_source_side long_sources[LONG_SOURCE_SIDES];
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 static uint8_t long_source_card_storage[LONG_SOURCE_CARD_BYTES];
 static uint8_t long_source_system_storage[LONG_SOURCE_SYSTEM_BYTES];
 #endif
 
 static int long_source_side_for_slot(unsigned slot) {
     if(slot==2 || slot==3) return slot-2;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(slot==0) return LONG_SOURCE_SYSTEM_SIDE;
     if(slot==1) return LONG_SOURCE_CARD_SIDE;
 #endif
@@ -86,14 +86,14 @@ static int long_source_side_for_slot(unsigned slot) {
 }
 
 static unsigned long_source_slot_for_side(unsigned side) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(side==LONG_SOURCE_SYSTEM_SIDE) return 0;
     if(side==LONG_SOURCE_CARD_SIDE) return 1;
 #endif
     return side+2;
 }
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 static unsigned long_source_aram_bytes(unsigned side) {
     if(side==LONG_SOURCE_SYSTEM_SIDE) return LONG_SOURCE_SYSTEM_ARAM;
     if(side==LONG_SOURCE_CARD_SIDE) return LONG_SOURCE_CARD_ARAM;
@@ -102,7 +102,7 @@ static unsigned long_source_aram_bytes(unsigned side) {
 #endif
 
 static uint8_t *long_source_buffer(unsigned side,unsigned *capacity) {
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     if(side==LONG_SOURCE_SYSTEM_SIDE) {
         *capacity=sizeof long_source_system_storage;
         return long_source_system_storage;
@@ -127,7 +127,7 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
     long_source_buffer(side,&capacity);
     unsigned limit=LONG_SOURCE_MONSTER_SAMPLES;
     unsigned count=bank->cues;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     const bool system=side==LONG_SOURCE_SYSTEM_SIDE;
     const bool card=side==LONG_SOURCE_CARD_SIDE;
     if(system) {
@@ -140,13 +140,13 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
 #endif
     for(unsigned i=0;i<count;i++) {
         unsigned cue=i;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         if(system) cue=0x22+i;
         if(card) cue=DOTR_CARD_LONG_CUE;
 #endif
         struct dotr_sfx_cue sample;
         if(!dotr_sfx_bank_cue(bank,cue,&sample)) return EINVAL;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         const unsigned system_frames[]={87920,87920,87640,87752};
         if(system && (sample.frames!=system_frames[i] || sample.policy[3]!=0x20))
             return EINVAL;
@@ -155,7 +155,7 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
 #endif
         if(sample.frames<=LONG_SOURCE_LAST_NATIVE_FRAME) continue;
         if(sample.loop_start!=UINT32_MAX) return ENOTSUP;
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         unsigned copies=sample.policy[3]>>4;
         if(!copies || (sample.policy[3]&15)) return ENOTSUP;
         uint32_t hz=dotr_voice_hz(sample.policy[5],sample.policy[4]&127);
@@ -189,7 +189,7 @@ static int long_source_plan(const struct dotr_sfx_bank *bank,unsigned side,
         };
         plan.bytes+=sample.bytes;
     }
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     unsigned rings=0, bytes=0;
     for(unsigned i=0;i<plan.keys;i++) {
         rings+=plan.ring[i].copies;

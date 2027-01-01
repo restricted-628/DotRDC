@@ -34,6 +34,7 @@ class NativeTests(unittest.TestCase):
     def test_retired_helpers(self):
         check_names(['_pvr_scene_finish_tracked', '_dotr_mat4_apply'], 'control')
         for name in ['_dotr_duel_field_card_extend_vram', '_RhVu1Start.constprop.2',
+                     '_snd_flycast_pcm16_restart', '_snd_flycast_pcm16_pause',
                      '_sceGsSyncPath', '_screenState', '_kosdec_tm2x_open']:
             with self.assertRaises(ValueError):
                 check_names([name], 'control')

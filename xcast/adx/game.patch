@@ -190,7 +190,7 @@ index e89523309..205e1c4ad 100644
 +}
 +#endif
 +
- #ifdef MEDIA_ADX_FLYCAST_RESTART
+ #ifdef MEDIA_ADX_RESTART
  static int restart_checked_output(struct kosdec_adx_player *p, uint32_t rate) {
      uint64_t now = timer_ms_gettime64();
 @@ -1534,8 +1589,7 @@ static int restart_checked_output(struct kosdec_adx_player *p, uint32_t rate) {

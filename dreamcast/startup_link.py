@@ -119,7 +119,7 @@ def shortest_paths(symbols, relocs, root, missing):
 
 def trace(build, cc, entry, kos_cc, stop_iface=None, overlay_sdk=None,
           shared=None, shared_imports=None, shared_bindings=None, *,
-          compare_c400_direct_xy=False, flycast_restart=False):
+          compare_c400_direct_xy=False, aica_restart=False):
     b = build.resolve()
     report = json.loads((b / 'report.json').read_text())
     verify_core_providers(report)
@@ -258,17 +258,17 @@ def trace(build, cc, entry, kos_cc, stop_iface=None, overlay_sdk=None,
                      "-isystem", kos/"addons/libsh4zam/upstream/include",
                      "-c", kos/src, "-o", obj])
                 platform.append(obj)
-        if flycast_restart:
+        if aica_restart:
             if not (report.get('adx_bgm') or {}).get('checked_restart'):
-                raise ValueError('Flycast stream object requires checked ADX restart')
-            # The standard kernel archive omits the opt-in Flycast restart
+                raise ValueError('AICA stream object requires checked ADX restart')
+            # The standard kernel archive omits the opt-in AICA restart
             # entry. Build the matching provider, not a stub or a second driver.
             stream = kos/'kernel/arch/dreamcast/sound/snd_stream.c'
             obj = out/'snd_stream.o'
-            run([kos_cc, '-DAICA_FLYCAST_PCM16_RESTART', '-c', stream, '-o', obj])
-            if not re.search(r'(?m) T _snd_flycast_pcm16_restart$', run([tool('nm'), '-g', obj])):
-                raise ValueError('SDK stream object lacks checked Flycast restart')
-            (out/'flycast-restart.json').write_text(json.dumps(dict(
+            run([kos_cc, '-DAICA_PCM16_RESTART', '-c', stream, '-o', obj])
+            if not re.search(r'(?m) T _snd_ordinary_pcm16_restart$', run([tool('nm'), '-g', obj])):
+                raise ValueError('SDK stream object lacks checked AICA restart')
+            (out/'aica-restart.json').write_text(json.dumps(dict(
                 kos_head=report['kos_head'], source_sha256=hashlib.sha256(stream.read_bytes()).hexdigest(),
                 object_sha256=hashlib.sha256(obj.read_bytes()).hexdigest()
             ), indent=2)+'\n')
@@ -383,8 +383,8 @@ if __name__ == '__main__':
     p.add_argument('--cc',default='sh-elf-gcc')
     p.add_argument('--kos-cc',help='attempt an actual unmodified game executable link (requires --entry main)')
     p.add_argument('--stop-iface',type=Path,help='explicit snd_iface.o for a checked audio comparison')
-    p.add_argument('--flycast-restart', action='store_true',
-                   help='build the selected SDK stream provider for checked Flycast ADX and cloud SFX')
+    p.add_argument('--aica-restart', action='store_true',
+                   help='build the selected SDK stream provider for checked AICA ADX and cloud SFX')
     p.add_argument('--overlay-sdk',type=Path,help='reviewed isolated SDK range-loader checkout')
     p.add_argument('--shared-overlay', type=Path, help='complete shared-window package and AFS directory')
     p.add_argument('--shared-imports', type=Path, help='authenticated all-member direct import audit JSON')
@@ -396,8 +396,8 @@ if __name__ == '__main__':
         p.error('--kos-cc requires --entry main')
     if a.stop_iface and not a.kos_cc:
         p.error('--stop-iface requires --kos-cc')
-    if a.flycast_restart and (not a.kos_cc or a.stop_iface):
-        p.error('--flycast-restart requires --kos-cc without the old --stop-iface control')
+    if a.aica_restart and (not a.kos_cc or a.stop_iface):
+        p.error('--aica-restart requires --kos-cc without the old --stop-iface control')
     if bool(a.shared_overlay) != bool(a.overlay_sdk) or (
             (a.shared_overlay) and not a.kos_cc):
         p.error("an overlay project requires --overlay-sdk and --kos-cc")
@@ -407,4 +407,4 @@ if __name__ == '__main__':
                            a.stop_iface,a.overlay_sdk,a.shared_overlay,
                            a.shared_imports,a.shared_bindings,
                            compare_c400_direct_xy=a.compare_c400_direct_xy,
-                           flycast_restart=a.flycast_restart))
+                           aica_restart=a.aica_restart))

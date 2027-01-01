@@ -102,12 +102,12 @@ def run():
                         help="select checked BGM restart from the matched private media bundle")
     parser.add_argument("--shared-media-executor", action="store_true",
                         help="share the game executor between ADX and LZ4 jobs (implied by --sfd-port)")
-    parser.add_argument("--flycast-bank-reuse",action="store_true",
-                        help="enable same-owner monster SFB reload on the qualified Flycast mixer")
-    parser.add_argument("--flycast-monster-pool",action="store_true",
-                        help="enable checked full-length monster and stage-7 SYSTEM0 cues on the qualified Flycast mixer")
-    parser.add_argument("--flycast-cloud-sfx",action="store_true",
-                        help="enable the checked cloud-pair provider on the qualified Flycast mixer")
+    parser.add_argument("--aica-bank-reuse",action="store_true",
+                        help="enable same-owner monster SFB reload on AICA")
+    parser.add_argument("--aica-monster-pool",action="store_true",
+                        help="enable checked full-length monster and stage-7 SYSTEM0 cues on AICA")
+    parser.add_argument("--aica-cloud-sfx",action="store_true",
+                        help="enable the checked cloud-pair provider on AICA")
     parser.add_argument("--original-disc", type=Path, help="original cooked US ISO for the retail LBA namespace")
     parser.add_argument("--effect-elf", type=Path,
                         help="bind manifest overlay entries using your original NTSC-U ELF")
@@ -137,9 +137,9 @@ def run():
     if args.sfx_banks and not (args.kos_base and args.adx_bgm):
         parser.error("--sfx-banks requires --kos-base and --adx-bgm")
     if full_audio and not (args.sectl_afs and args.shared_media_executor and
-                           args.flycast_monster_pool and args.flycast_cloud_sfx):
+                           args.aica_monster_pool and args.aica_cloud_sfx):
         parser.error("full audio requires --sectl-afs, --shared-media-executor, "
-                     "--flycast-monster-pool and --flycast-cloud-sfx")
+                     "--aica-monster-pool and --aica-cloud-sfx")
     if args.shared_overlay_window and not (args.sections and args.kos_base and args.effect_modules and args.sectl_afs):
         parser.error("--shared-overlay-window requires --sections, --kos-base, --effect-modules and --sectl-afs")
     if args.boot_lesson and not args.first_practice_assets:
@@ -172,16 +172,16 @@ def run():
         parser.error("--shared-media-executor requires --kos-base and --checked-bgm-restart")
     media_workers = ("media_executor", "adx_buffered_input") if args.shared_media_executor else ()
     compile_flags = FLAGS + (["-ffunction-sections","-fdata-sections"] if args.sections else [])
-    if args.flycast_cloud_sfx:
-        compile_flags.append("-DDOTR_DC_FLYCAST_CLOUD_SFX")
+    if args.aica_cloud_sfx:
+        compile_flags.append("-DDOTR_DC_CLOUD_SFX")
     monster_flags = []
-    if args.flycast_monster_pool:
-        if not (args.kos_base and args.flycast_bank_reuse):
-            parser.error("--flycast-monster-pool requires --kos-base and --flycast-bank-reuse")
-        monster_flags = ["-DDOTR_DC_FLYCAST_BANK_REUSE",
-                         "-DDOTR_DC_FLYCAST_MONSTER_SFX",
-                         "-DDOTR_DC_FLYCAST_MONSTER_SOURCE_CACHE",
-                         "-DDOTR_DC_FLYCAST_MONSTER_POOL"]
+    if args.aica_monster_pool:
+        if not (args.kos_base and args.aica_bank_reuse):
+            parser.error("--aica-monster-pool requires --kos-base and --aica-bank-reuse")
+        monster_flags = ["-DDOTR_DC_BANK_REUSE",
+                         "-DDOTR_DC_MONSTER_SFX",
+                         "-DDOTR_DC_MONSTER_SOURCE_CACHE",
+                         "-DDOTR_DC_MONSTER_POOL"]
         compile_flags.extend(monster_flags)
     cc = shutil.which(args.cc)
     if not cc or args.jobs < 1:
@@ -203,10 +203,10 @@ def run():
         parser.error("--kos-base requires --rose-assets and --title-scene")
     if (args.rose_assets or args.title_scene) and not args.native_assets:
         parser.error("--rose-assets and --title-scene require --native-assets")
-    if args.flycast_bank_reuse and not args.kos_base:
-        parser.error("--flycast-bank-reuse requires --kos-base")
-    if args.flycast_cloud_sfx and not args.kos_base:
-        parser.error("--flycast-cloud-sfx requires --kos-base with the checked restart archive")
+    if args.aica_bank_reuse and not args.kos_base:
+        parser.error("--aica-bank-reuse requires --kos-base")
+    if args.aica_cloud_sfx and not args.kos_base:
+        parser.error("--aica-cloud-sfx requires --kos-base with the checked restart archive")
     music=None
     if args.adx_bgm:
         if not args.kos_base:
@@ -336,13 +336,15 @@ def run():
                                "-DDOTR_DC_SFX_VOICES"] if backend=="kos_bgm" else []),
                             *(["-DDOTR_DC_VMU_FILE_PICKER"]
                               if args.vmu_file_picker and backend == "kos_display" else []),
-                            *((monster_flags or ["-DDOTR_DC_FLYCAST_BANK_REUSE"])
-                              if args.flycast_bank_reuse and backend in ("kos_sfx","kos_voice") else []),
+                            *(["-I"+str(args.kos_base/"kernel/arch/dreamcast/sound")]
+                              if args.aica_bank_reuse and backend in ("kos_sfx","kos_voice") else []),
+                            *((monster_flags or ["-DDOTR_DC_BANK_REUSE"])
+                              if args.aica_bank_reuse and backend in ("kos_sfx","kos_voice") else []),
                             *(["-I"+str(args.kos_base/"kernel/arch/dreamcast/sound/arm")]
-                              if args.flycast_monster_pool and backend=="kos_sfx" else []),
-                            *(["-DDOTR_DC_FLYCAST_CLOUD_SFX",
+                              if args.aica_monster_pool and backend=="kos_sfx" else []),
+                            *(["-DDOTR_DC_CLOUD_SFX",
                                "-I"+str(args.kos_base/"kernel/arch/dreamcast/sound")]
-                              if args.flycast_cloud_sfx and backend=="kos_sfx" else []),
+                              if args.aica_cloud_sfx and backend=="kos_sfx" else []),
                             *(["-DDOTR_DC_BGM_CHECKED_RESTART","-matomic-model=soft-gusa",
                                "-ffreestanding","-fdata-sections","-fno-strict-aliasing","-Isrc",
                                "-D_arch_sub_pristine","-D__DREAMCAST__"]
@@ -578,9 +580,10 @@ def run():
         inputs.append(ROOT/"dreamcast/platform/kos_pad.c")
         inputs.append(ROOT/"dreamcast/platform/kos_sfx.c")
         inputs.append(ROOT/"dreamcast/platform/kos_voice.c")
-        if args.flycast_cloud_sfx:
-            inputs.append(ROOT/"dreamcast/platform/kos_sfx_cloud.inc")
-        if args.flycast_monster_pool:
+        if args.aica_cloud_sfx:
+            inputs.extend(ROOT/"dreamcast/platform"/name for name in (
+                "kos_sfx_cloud.inc", "kos_sfx_cloud_config.h"))
+        if args.aica_monster_pool:
             inputs.extend(ROOT/"dreamcast/platform"/name for name in (
                 "kos_sfx_long_sources.inc", "kos_sfx_ring_rate.h",
                 "kos_sfx_stage.h", "kos_sfx_stage.inc"))
@@ -604,9 +607,9 @@ def run():
                       (dest/(worker+".o")).read_bytes()).hexdigest() for worker in media_workers},
                   kos_sfx="kos_sfx.o" if args.kos_base else None,
                   kos_voice="kos_voice.o" if args.kos_base else None,
-                  flycast_bank_reuse=args.flycast_bank_reuse,
-                  flycast_monster_pool=args.flycast_monster_pool,
-                  flycast_cloud_sfx=args.flycast_cloud_sfx,
+                  aica_bank_reuse=args.aica_bank_reuse,
+                  aica_monster_pool=args.aica_monster_pool,
+                  aica_cloud_sfx=args.aica_cloud_sfx,
                   kos_display="kos_display.o" if args.kos_base else None,
                   pvr_trace=args.pvr_trace,
                   native_scene=native_scene,

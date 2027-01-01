@@ -120,7 +120,7 @@ typedef struct {
 extern Flags_00217530 soundOutRelated;
 #endif
 
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
 int dotr_sound_cloud_pair(void) {
     if(movie_sound_held || sound_groups_pending()) {
         errno=EAGAIN;
@@ -189,7 +189,7 @@ int dotr_sound_movie_enter(void) {
         errno=EBUSY;
         return -1;
     }
-#ifdef DOTR_DC_FLYCAST_CLOUD_SFX
+#ifdef DOTR_DC_CLOUD_SFX
     if(dotr_sfx_cloud_quiesce()<0) return -1;
 #endif
     if(park_movie_effects() < 0) return -1;

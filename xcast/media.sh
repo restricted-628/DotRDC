@@ -11,7 +11,7 @@ cd "$port/libADX"
 patch -s -p4 < "$adapter/game.patch"
 cp "$adapter/adx_borrowed_producer.h" include/kosdec/
 cp "$adapter/"{snd_aica_linear_volume.h,aica-linear-levels.inc} src/
-gmake -sj3 ADX_ORDINARY_STEREO=1 ADX_ORDINARY_TL=1 ADX_FLYCAST_ORDINARY_RESTART=1 \
+gmake -sj3 ADX_ORDINARY_STEREO=1 ADX_ORDINARY_TL=1 ADX_ORDINARY_RESTART=1 \
  SHZ_INCLUDE="$sdk/addons/libsh4zam/upstream/include" BUILD=.build/dotr sh4
 cp .build/dotr/sh4/libADX.a "$port/stage/lib/dreamcast/"
 cp include/kosdec/*.h "$port/stage/include/kosdec/"

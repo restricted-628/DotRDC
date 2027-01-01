@@ -1,11 +1,11 @@
 #ifndef DOTR_KOS_SFX_STAGE_H
 #define DOTR_KOS_SFX_STAGE_H
 
-#if defined(DOTR_DC_FLYCAST_STAGE_SFX) && defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#if defined(DOTR_DC_STAGE_SFX) && defined(DOTR_DC_MONSTER_SFX)
 #error Select one private SFX ring profile.
 #endif
 
-#if defined(DOTR_DC_FLYCAST_MONSTER_M168) && !defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#if defined(DOTR_DC_MONSTER_M168) && !defined(DOTR_DC_MONSTER_SFX)
 #error The private M168 control needs the monster worker.
 #endif
 
@@ -29,12 +29,13 @@ struct dotr_sfx_bank;
 struct dotr_stage_receipt {
     snd_port_t port;
     uint32_t session, start_token, command_token, address, frames;
+    uint32_t park_token;
     unsigned rejected;
 };
 
 /* Capture the validated source pair before the SFB staging is dropped.
  * Existing captures remain immutable while the worker owns any PCM. */
-#ifndef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifndef DOTR_DC_MONSTER_POOL
 int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member);
 #endif
 
@@ -42,7 +43,7 @@ int dotr_stage_prepare(const struct dotr_sfx_bank *bank,int member);
  * The port is never closed by the stage worker. The caller has already
  * run the common voice selection and validated the authored bank.
  * On refusal return -1 and preserve any existing worker ownership. */
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 enum { DOTR_CARD_LONG_CUE = 87, DOTR_CARD_LONG_FRAMES = 75320 };
 int dotr_stage_submit_pool(unsigned voice,unsigned slot,int group,unsigned cue,
                            const snd_channel_config_t *config,unsigned old_slot,
@@ -72,7 +73,7 @@ int dotr_stage_inspect(unsigned voice,struct dotr_stage_receipt *receipt);
  * owned until resolved. Zero accepts or confirms the request.
  * Repeating this call makes no second STOP. */
 int dotr_stage_stop(unsigned voice);
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
 /* Retire a matching source bank. A canceled or rejected incoming START
  * must preserve a confirmed predecessor belonging to another bank. */
 int dotr_stage_retire_pool(unsigned voice,unsigned slot);

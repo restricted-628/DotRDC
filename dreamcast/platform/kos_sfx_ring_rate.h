@@ -15,17 +15,20 @@ static uint64_t dotr_sfx_ring_travel(uint32_t bound_hz,uint64_t elapsed) {
     return elapsed>=1000 ? UINT64_MAX : (bound_hz*(elapsed+1)+999)/1000+2;
 }
 
-/* The pinned Flycast mixer applies this fixed-point phase step. Scale
- * the qualified 11,016 Hz profile's guard by the encoded step. */
+/* Use the AICA OCT/FNS ratio without truncating fractional steps at
+ * negative octaves. Round up and allow 2% clock margin. */
 static bool dotr_sfx_ring_rate_plan(uint32_t hz,uint32_t reserve_ms,
                                    struct dotr_sfx_ring_rate *out) {
     if(!hz || hz>48000 || !out) return false;
     uint32_t word=calc_aica_pitch(hz);
     unsigned octave=(word>>11)&15;
     unsigned mantissa=1024+(word&1023);
-    unsigned step=octave&8 ? mantissa>>(16-octave) : mantissa<<octave;
-    if(!step) return false;
-    uint32_t bound=(11200*step+254)/255;
+    uint32_t numerator=44100u*mantissa;
+    uint32_t denominator=1024u;
+    if(octave&8) denominator<<=16-octave;
+    else numerator<<=octave;
+    uint32_t rate=(numerator+denominator-1)/denominator;
+    uint32_t bound=(rate*102u+99u)/100u;
     uint64_t travel=dotr_sfx_ring_travel(bound,reserve_ms);
     uint32_t frames=travel<DOTR_SFX_LOW_RING/2 ? DOTR_SFX_LOW_RING : DOTR_SFX_HIGH_RING;
     if(travel>=frames/2) return false;

@@ -2,14 +2,15 @@
  * START/STOP attribution. All calls are made from the game thread. */
 #include <dc/sound/playback.h>
 #include <errno.h>
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
+#include "snd_pcm16_restart.h"
 #include <arch/timer.h>
 #include <dc/g2bus.h>
 #include <kos/thread.h>
 #endif
 #include "dreamcast/sfx_device.h"
 #include "dreamcast/sfx_voice.h"
-#if defined(DOTR_DC_FLYCAST_STAGE_SFX) || defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#if defined(DOTR_DC_STAGE_SFX) || defined(DOTR_DC_MONSTER_SFX)
 #include "kos_sfx_stage.h"
 #endif
 
@@ -23,23 +24,23 @@ static struct slot {
     uint32_t stage_floor, stage_frames, stage_pending_frames;
     unsigned stage, stage_committed, stage_predecessor;
     struct dotr_voice stage_previous;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
     unsigned ring_bank, ring_previous_bank;
 #endif
     int next_bank;
     unsigned next_normal, next_new_loan;
     snd_channel_config_t next_config;
 #endif
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     uint32_t pending_address,pending_format,pending_frames;
     uint32_t format,frames;
     unsigned bank,stopped,new_loan;
 #endif
-#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_FLYCAST_BANK_REUSE)
+#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_BANK_REUSE)
     uint32_t address,session,command_token;
 #endif
 } hw[DOTR_SFX_PORTS];
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
 static uint32_t borrowers[4];
 #endif
 static uint32_t group_stops;
@@ -61,18 +62,18 @@ static int settle(unsigned i) {
     if(snd_port_playback_consume(&s->op,100)<0) return 0;
     if(s->applied && !s->lost) {
         voices[i]=s->pending==SND_OBSERVATION_START?s->proposed:(struct dotr_voice){0};
-#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_FLYCAST_BANK_REUSE)
+#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_BANK_REUSE)
         s->command_token=s->op.token;
 #endif
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
         s->stopped=s->pending==SND_OBSERVATION_STOP;
 #endif
         if(s->pending==SND_OBSERVATION_START) {
             s->start_token=s->op.token;
-#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_FLYCAST_BANK_REUSE)
+#if defined(DOTR_DC_SFX_RING_WORKER) || defined(DOTR_DC_BANK_REUSE)
             s->session=s->op.session;
 #endif
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
             s->address=s->pending_address;
             s->format=s->pending_format;
             s->frames=s->pending_frames;
@@ -81,7 +82,7 @@ static int settle(unsigned i) {
             group_stops|=proposed_stops[i];
         } else group_stops&=~(1u<<i);
     }
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     if(s->pending==SND_OBSERVATION_START && !s->applied && !s->lost && s->new_loan)
         borrowers[s->proposed.bank]&=~(1u<<i);
 #endif
@@ -114,7 +115,7 @@ static int stage_sync(unsigned i) {
         }
         if(r.address!=s->address ||
            (s->stage_committed && s->start_token!=s->stage_floor)) goto stale;
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
         if(!s->stage_committed) s->ring_bank=s->ring_previous_bank;
 #endif
     } else if(r.start_token<=s->stage_floor ||
@@ -124,9 +125,12 @@ static int stage_sync(unsigned i) {
     if(!r.session || !r.address || !frames || r.frames!=frames ||
        (state==DOTR_STAGE_PLAYING && r.command_token!=r.start_token) ||
        (state==DOTR_STAGE_RETURNED && r.command_token<=r.start_token)) goto stale;
+    if(state==DOTR_STAGE_RETURNED) {
+        if(r.park_token<=r.start_token || r.command_token<=r.park_token) goto stale;
+    } else if(r.park_token) goto stale;
     if(r.rejected && !s->stage_committed && !s->next_normal)
         voices[i]=s->stage_previous;
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     if(!s->stage_committed && !r.rejected) {
         /* This owner observed the same physical voice fetch from its
          * independent stage ring. Preserve any prospectively queued
@@ -144,7 +148,7 @@ static int stage_sync(unsigned i) {
     s->address=r.address;
     s->session=r.session;
     s->command_token=r.command_token;
-    s->start_token=r.start_token;
+    s->start_token=r.park_token ? r.park_token : r.start_token;
     s->stage_frames=r.frames;
     s->stage_committed=1;
     if(state==DOTR_STAGE_RETURNED) {
@@ -161,7 +165,7 @@ stale:
 static int post_normal(unsigned i,int bank,const snd_channel_config_t *config) {
     struct slot *s=&hw[i];
     if(snd_port_playback_start(s->port,config,0,&s->op)!=1) return 0;
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     dotr_sfx_device_lend_managed(bank);
     s->new_loan=!(borrowers[bank]&(1u<<i));
     borrowers[bank]|=1u<<i;
@@ -181,7 +185,7 @@ static int post_normal(unsigned i,int bank,const snd_channel_config_t *config) {
  * inferred from this shortcut. */
 static int repeat_port(unsigned bank,unsigned cue,unsigned second,int once,
                        const struct dotr_device_sample *sample) {
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
     if(!once && cue==second && !group_stops && sample->policy[3]==0x10 &&
        sample->loop_start==UINT32_MAX && sample->frames<=65534) {
         int target=-1;
@@ -221,7 +225,7 @@ static int refresh_voices(uint32_t *late, int selecting) {
         if(slot->stage) continue;
         if(slot->next_normal) {
             if(!post_normal(i,slot->next_bank,&slot->next_config)) { ok=0; continue; }
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
             slot->new_loan=slot->next_new_loan;
 #endif
             slot->next_normal=0;
@@ -328,14 +332,8 @@ int dotr_sfx_quiesce(void) {
     return 0;
 }
 
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
-/* The pinned Flycast mixer advances unprescaled Timer B once per sample.
- * RR=31 takes at most 159 ticks to disable; a full unseen timer traversal
- * only reduces the credit below. There is no hardware retirement claim. */
-#define FLYCAST_TIMER_B UINT32_C(0xa0702894)
-#define FLYCAST_RELEASE_TICKS 160u
-
-static int checked_bank_voice(const struct slot *voice,int terminal) {
+#ifdef DOTR_DC_BANK_REUSE
+static int checked_bank_voice(const struct slot *voice,snd_port_playback_state_t *out) {
     snd_port_info_t port;
     snd_port_playback_state_t state;
     if(!voice->start_token || snd_port_query(voice->port,&port)<0 ||
@@ -345,8 +343,9 @@ static int checked_bank_voice(const struct slot *voice,int terminal) {
        state.channel!=(unsigned)port.channels[0] ||
        state.start_token!=voice->start_token || state.command_token!=voice->command_token ||
        state.state!=(voice->stopped?SND_PLAYBACK_STOPPED:SND_PLAYBACK_ACTIVE) ||
-       (voice->stopped && state.key_on) || (terminal && state.position)) return 0;
+       (voice->stopped && state.key_on)) return 0;
 
+    if(out) *out=state;
     uintptr_t reg=UINT32_C(0xa0700000)+state.channel*0x80u;
     uint32_t control=g2_read_32(reg);
     uint32_t address=((control&0x7fu)<<16)|(g2_read_32(reg+4)&0xffffu);
@@ -355,22 +354,8 @@ static int checked_bank_voice(const struct slot *voice,int terminal) {
            (!voice->stopped || (!(control&0x4000u) && (g2_read_32(reg+0x14)&31u)==31u));
 }
 
-static int wait_bank_release(void) {
-    uint64_t until=timer_ms_gettime64()+100;
-    uint32_t previous=g2_read_32(FLYCAST_TIMER_B),elapsed=0;
-    while(timer_ms_gettime64()<until) {
-        uint32_t now=g2_read_32(FLYCAST_TIMER_B);
-        if((previous|now)&0x700u) return 0;
-        elapsed+=(now-previous)&0xffu;
-        if(elapsed>=FLYCAST_RELEASE_TICKS) return 1;
-        previous=now;
-        thd_pass();
-    }
-    return 0;
-}
-
 int dotr_sfx_retire_bank(unsigned bank,uint32_t begin,uint32_t bytes) {
-    uint32_t mask=borrowers[bank],stopped=0;
+    uint32_t mask=borrowers[bank];
     for(unsigned i=0;i<DOTR_SFX_PORTS;i++) if(mask&(1u<<i)) {
         struct slot *voice=&hw[i];
 #ifdef DOTR_DC_SFX_RING_WORKER
@@ -390,7 +375,7 @@ int dotr_sfx_retire_bank(unsigned bank,uint32_t begin,uint32_t bytes) {
             /* A known successor has fetched from its own sample range.
                Never stop an unrelated voice to retire an old loan. */
             if((voice->address<begin+bytes && end>begin) ||
-               !checked_bank_voice(voice,0)) return 0;
+               !checked_bank_voice(voice,NULL)) return 0;
             continue;
         }
         if(!voice->stopped) {
@@ -398,18 +383,26 @@ int dotr_sfx_retire_bank(unsigned bank,uint32_t begin,uint32_t bytes) {
             voice->pending=SND_OBSERVATION_STOP;
             if(!settle(i)) return 0;
         }
-        if(!checked_bank_voice(voice,0)) return 0;
-        stopped|=1u<<i;
+        /* Only rewrite a borrowed bank after the same hardware channel
+         * has advanced on the SDK's independent, silent PCM loop. */
+        snd_port_playback_state_t old,parked;
+        if(!checked_bank_voice(voice,&old)) return 0;
+        if(snd_pcm16_park_port(&old,SND_PLAYBACK_TIMEOUT_MS,&parked)<0) {
+            voice->lost=1;
+            return 0;
+        }
+        voice->start_token=parked.start_token;
+        voice->command_token=parked.command_token;
+        voice->bank=4;
+        voice->frames=voice->address=0;
+        for(unsigned b=0;b<4;b++) borrowers[b]&=~(1u<<i);
     }
-    if(stopped && !wait_bank_release()) return 0;
-    for(unsigned i=0;i<DOTR_SFX_PORTS;i++)
-        if((stopped&(1u<<i)) && !checked_bank_voice(&hw[i],1)) return 0;
     borrowers[bank]=0;
     return 1;
 }
 #endif
 
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
 int dotr_sfx_retire_monster(unsigned bank) {
     int retired=1;
     for(unsigned i=0;i<DOTR_SFX_PORTS;i++) {
@@ -424,7 +417,7 @@ int dotr_sfx_retire_monster(unsigned bank) {
         if(!s->stage) continue;
         if(s->ring_bank==bank) {
             /* The successor on an unrelated bank, if any, remains queued. */
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
             dotr_stage_retire_pool(i,bank);
 #else
             dotr_stage_stop(i);
@@ -480,21 +473,21 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
     struct slot *s=&hw[i];
 #ifdef DOTR_DC_SFX_RING_WORKER
     if(s->next_normal) { errno=EAGAIN; return 0; }
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
     unsigned ring_frames;
     const bool system_cue=bank==0 && group==0 && cue>=0x22 && cue<=0x25 &&
         (second==cue || ((cue==0x22 || cue==0x24) && second==cue+1 && !volume && !once));
     const bool monster_cue=bank>=2 && second==cue;
     const bool card_cue=bank==1 && group==0 && cue==DOTR_CARD_LONG_CUE && second==cue;
     if((system_cue || monster_cue || card_cue) && !c.loop_enabled && a.frames>65534) {
-#elif defined(DOTR_DC_FLYCAST_MONSTER_SFX)
+#elif defined(DOTR_DC_MONSTER_SFX)
     unsigned ring_frames=0;
     if(bank>=2 && second==cue && !volume && a.loop_start==UINT32_MAX) {
         int member=dotr_sfx_device_monster_source(bank,group);
         if(member==35 && (cue==3 || cue==6) && a.policy[3]==0x10 &&
            a.frames==(cue==3 ? 142660u : 70952u) && c.sample_rate==11016)
             ring_frames=8192;
-#ifdef DOTR_DC_FLYCAST_MONSTER_M168
+#ifdef DOTR_DC_MONSTER_M168
         if(member==168 && cue==10 && a.policy[3]==0x20 && a.frames==78036 &&
            c.sample_rate==34980) ring_frames=16384;
 #endif
@@ -511,13 +504,13 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
         struct dotr_stage_receipt predecessor={.port=s->port,.session=s->session,
             .start_token=s->start_token,.command_token=s->command_token,
             .address=s->stage?s->address:0,.frames=s->stage?s->stage_frames:0};
-#ifdef DOTR_DC_FLYCAST_MONSTER_POOL
+#ifdef DOTR_DC_MONSTER_POOL
         if(dotr_stage_submit_pool(i,bank,group,cue,&c,s->ring_bank,&predecessor,&ring_frames)<0)
             return 0;
 #else
         if(dotr_stage_submit(i,cue,&predecessor)<0) return 0;
 #endif
-#ifdef DOTR_DC_FLYCAST_MONSTER_SFX
+#ifdef DOTR_DC_MONSTER_SFX
         s->ring_previous_bank=s->ring_bank;
         s->ring_bank=bank;
 #endif
@@ -533,13 +526,13 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
 #endif
     if(snd_channel_config_validate(&c)<0) return 0; /* never truncate a long cue */
     if(!acquire(s)) return 0;
-#ifndef DOTR_DC_FLYCAST_BANK_REUSE
+#ifndef DOTR_DC_BANK_REUSE
     if(!dotr_sfx_device_sample(bank,group,cue,&a)) return 0;
 #endif
 #ifdef DOTR_DC_SFX_RING_WORKER
     if(s->stage) {
         if(dotr_stage_stop(i)<0) return 0;
-#ifdef DOTR_DC_FLYCAST_BANK_REUSE
+#ifdef DOTR_DC_BANK_REUSE
         dotr_sfx_device_lend_managed(bank);
         s->next_new_loan=!(borrowers[bank]&(1u<<i));
         borrowers[bank]|=1u<<i;
