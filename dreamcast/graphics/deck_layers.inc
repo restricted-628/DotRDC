@@ -8,17 +8,25 @@ extern const uint8_t dotr_deck_tokens[];
 static void deck_message_ink(deck_writer_t *w,const dotr_deck_text_t *text,unsigned id,
                              int x,int y,unsigned width,bool center,unsigned ink) {
     if(w->status) return;
+    /* The duel shares the HUD font. Modulate that white palette for dark
+     * field labels, leaving the deck editor's own ink banks untouched. */
+    const bool dark=!text->bound && ink==0;
+    const uint32_t tint=dark ? 0xc0000000 : 0xffffffff;
     const banner_font_line_t *name=banner_line(id);
-    if(name) {
+    if(name && !dark) {
         unsigned fit=name->width<width ? name->width : width;
         w->status=emit_font_line(&w->writer,&text->headers[ink],id,
                                  w->x+x-(center?(int)fit/2:0),w->y+y,width);
         return;
     }
     if(id>=2028) { w->status=-ERANGE; return; }
-    const deck_message_t line=dotr_deck_messages[id];
+    /* Titles live in the banner table even when drawing their shadow.
+     * Both token streams index the same glyphs on the duel atlas. */
+    const deck_message_t line=name ?
+        (deck_message_t){.offset=name->offset,.count=name->count,.width=name->width} :
+        dotr_deck_messages[id];
     if(!line.count || !line.width) return;
-    const uint8_t *tokens=dotr_deck_tokens+line.offset;
+    const uint8_t *tokens=(name ? duel_font_tokens : dotr_deck_tokens)+line.offset;
     unsigned lines=1;
     for(unsigned i=0;i<line.count;++i) lines+=tokens[i]==127;
     unsigned fit=line.width<width ? line.width : width;
@@ -31,8 +39,8 @@ static void deck_message_ink(deck_writer_t *w,const dotr_deck_text_t *text,unsig
         unsigned advance=token&128 ? 12 : 22;
         unsigned u=(token&127)%10*24*16, v=(token&127)/10*24*16;
         panel_quad_t q={left+(int)at*sx,w->y+y+(int)row*22*sy,(int)advance*sx,22*sy,
-                         {u,v,u+advance*16,v+22*16},0xffffffff,0xffffffff,0};
-        w->status=emit_quad(&w->writer,q,&text->headers[ink],0x1p-12f,0x1p-12f);
+                         {u,v,u+advance*16,v+22*16},tint,tint,0};
+        w->status=emit_quad(&w->writer,q,&text->headers[dark ? 2 : ink],0x1p-12f,0x1p-12f);
         at+=advance;
     }
 }
@@ -162,41 +170,82 @@ static void deck_library(deck_writer_t *w,const dotr_deck_frame_t *f) {
     }
 }
 
+static void detail_fill(deck_writer_t *w,int x,int y,int width,int height,unsigned color) {
+    if(w->status) return;
+    const uint8_t *c=sideColors+color*8;
+    const uint32_t rgb=0xff000000u | (c[2]<<16) | (c[1]<<8) | c[0];
+    const panel_quad_t box={w->x+x,w->y+y,width,height,{0},rgb,rgb,0};
+    w->status=emit_quad(&w->writer,box,&w->writer.materials->solid,0,0);
+}
+
+/* Use the card's highlight colour for the inset bevels. The deck list
+ * and prompt boxes keep their independent blue frame palette. */
+static void detail_board(deck_writer_t *w,unsigned color,int x,int y,int width,int height) {
+    const uint8_t *ink=sideColors+8*color+4;
+    uint32_t tint=0xff000000u;
+    for(unsigned i=0;i<3;++i) {
+        unsigned level=(ink[i]*255u+64u)>>7;
+        tint|=(level>255 ? 255 : level)<<(8*i);
+    }
+    deck_border(w,x,y,width,height,9,tint);
+}
+
+/* Four stat digits fit the narrow column. Cost keeps the HUD spacing. */
+static void detail_stat(deck_writer_t *w,int x,int y,unsigned columns,unsigned value,unsigned pitch) {
+    if(!w->status)
+        w->status=emit_number_spaced(&w->writer,w->x+x,w->y+y,columns,value,false,
+                                     0xffffffffu,&w->writer.materials->digits,pitch);
+}
+
+static void detail_number(deck_writer_t *w,unsigned id) {
+    char text[]="NUMBER 000";
+    for(int i=9;i>=7;--i,id/=10) text[i]='0'+id%10;
+    const int step=windowFontSizes[2];
+    for(int i=0;i<10;++i) {
+        if(text[i]==' ') continue;
+        const unsigned glyph=i<6 ? text[i]-'A' : 26+text[i]-'0';
+        deck_glyph(w,deck_cell(windowFontGlyphs,37+glyph),221+(i-5)*step,222,step,0xffffffffu);
+    }
+}
+
 static void deck_basic(deck_writer_t *w,const dotr_deck_text_t *t,
                        const dotr_deck_frame_t *f,const dotr_deck_art_t *art) {
     const dotr_deck_card_t *c=&f->detail;
     const bool secret=f->detail_card==671;
+    const unsigned color=secret ? 7 : c->color;
     unsigned kind=secret ? 1 : c->kind_icon;
     if(kind>25 || c->attr_icon>=9 || c->rank>12) { w->status=-EBADMSG; return; }
     deck_picture(w,art,&f->picture,0);
     deck_border(w,152,82,138,138,11,0xffffffff);
-    deck_number(w,207,222,3,f->detail_card);
-    deck_message(w,t,154,29,53,48,false);
-    deck_board(w,78,48,212,32);
+    detail_number(w,f->detail_card);
+    deck_message_ink(w,t,154,29,53,48,false,0);
+    detail_board(w,color,78,48,212,32);
     deck_icon(w,duelIcons,kind,82,52);
     deck_message(w,t,secret || c->monster ? kind+37 : kind+10,115,52,170,false);
     if(secret || c->monster) {
         for(int i=0;i<3;++i) {
-            deck_message(w,t,155+i,29,86+i*33,48,false);
-            deck_board(w,78,81+i*33,72,32);
+            deck_message_ink(w,t,155+i,29,86+i*33,48,false,0);
+            detail_board(w,color,78,81+i*33,72,32);
         }
         deck_icon(w,duelAttrIcons,secret?1:c->attr_icon,102,85);
         if(!secret) {
-            deck_number(w,96,123,4,c->attack);
-            deck_number(w,96,156,4,c->defense);
+            detail_stat(w,82,119,4,c->attack,16);
+            detail_stat(w,82,152,4,c->defense,16);
         }
-        deck_message(w,t,158,29,179,116,false);
-        deck_board(w,26,201,124,38);
+        deck_message_ink(w,t,158,29,179,116,false,0);
+        detail_board(w,color,26,201,124,38);
         for(int i=0;i<c->level;++i) deck_icon(w,duelIcons,31,29+16*(i%6),204+16*(i/6));
         if(!secret) deck_number(w,126,214,2,c->level);
-        deck_message(w,t,160,29,244,116,false);
-        deck_board(w,180,239,110,32);
+        deck_message_ink(w,t,160,29,244,116,false,0);
+        if(!secret && !w->status)
+            w->status=emit_rank(&w->writer,c->rank,w->x+147,w->y+239);
+        detail_board(w,color,180,239,110,32);
         if(!secret) deck_message(w,t,82+c->rank,191,245,96,false);
     }
-    deck_message(w,t,159,29,277,116,false);
-    deck_board(w,180,272,110,32);
+    deck_message_ink(w,t,159,29,277,116,false,0);
+    detail_board(w,color,180,272,110,32);
     deck_icon(w,duelIcons,216,187,280);
-    if(!secret) deck_number(w,218,278,3,c->cost);
+    if(!secret) detail_stat(w,207,277,3,c->cost,20);
 }
 
 static void deck_detail(deck_writer_t *w,const dotr_deck_text_t *t,
@@ -205,23 +254,32 @@ static void deck_detail(deck_writer_t *w,const dotr_deck_text_t *t,
     if(id<0) return;
     const bool right=f->scroll<0;
     w->x=f->scroll+(right ? 640 : -320);
-    if(id<854 && (!f->detail.empty || id==671)) {
-        deck_box(w,20,46,278,260,0);
-        deck_box(w,39,16,240,30,4);
-        deck_message(w,t,320+id,159,19,230,true);
+    const bool visible=id<854 && (!f->detail.empty || id==671);
+    const unsigned color=id==671 ? 7 : visible ? f->detail.color : 2;
+    if(color>=12) { w->status=-EBADMSG; return; }
+    if(visible) {
+        extern const uint8_t windowFrameOffsets[];
+        const uint8_t *pad=windowFrameOffsets;
+        detail_fill(w,20,46,278,260,color);
+        deck_border(w,20-pad[0],46-pad[2],278+pad[0]+pad[1],260+pad[2]+pad[3],0,0xffffffff);
+        detail_fill(w,39,16,240,30,color);
+        deck_border(w,39,16,240,30,4,0xffffffff);
+        const unsigned title=id==671 ? 320+id : f->detail.message;
+        deck_message_ink(w,t,title,161,21,230,true,0);
+        deck_message(w,t,title,159,19,230,true);
         switch(f->detail_page) {
         case 0: deck_basic(w,t,f,art); break;
-        case 1: deck_message(w,t,1174+id,28,48,262,false); break;
+        case 1: deck_message_ink(w,t,1174+id,28,48,262,false,0); break;
         case 2:
             for(unsigned i=0;i<f->equip_count && i<12;++i) {
-                deck_board(w,28,48+i*26,262,26);
+                detail_board(w,color,28,48+i*26,262,26);
                 deck_message(w,t,320+f->equip[i],33,50+i*26,254,false);
             }
             break;
         case 3:
             for(unsigned i=0,y=48;i<13;++i) if(f->abilities&(1u<<i)) {
                 deck_icon(w,duelIcons,34+i,28,y+1);
-                deck_board(w,54,y,236,26);
+                detail_board(w,color,54,y,236,26);
                 deck_message(w,t,101+i,59,y+2,226,false);
                 y+=26;
             }
@@ -230,7 +288,9 @@ static void deck_detail(deck_writer_t *w,const dotr_deck_text_t *t,
         }
     }
     int x=right ? 79 : 115;
-    deck_board(w,x,318,160,114);
+    if(!t->bound) detail_fill(w,x,318,160,114,color);
+    if(t->bound) deck_board(w,x,318,160,114);
+    else detail_board(w,color,x,318,160,114);
     if(f->mode==1 || f->mode==6)
         deck_border(w,x+6,318+26*f->detail_page,146,32,6,0xffffffff);
     else deck_board(w,x+10,322+26*f->detail_page,142,28);
@@ -238,7 +298,7 @@ static void deck_detail(deck_writer_t *w,const dotr_deck_text_t *t,
     if(!right && !f->mode) {
         deck_key(w,DOTR_KEY_L,53,331);
         deck_key(w,DOTR_KEY_R,53,409);
-    } else if(f->mode==1) {
+    } else if(t->bound && f->mode==1) {
         deck_key(w,DOTR_KEY_START,68,358);
         deck_caption(w,D_002BEFC3,78,379,1,true,0xffffffff);
     }

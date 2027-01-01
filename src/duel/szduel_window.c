@@ -1031,6 +1031,8 @@ static int duel_detail(dotr_practice_after_t *frame) {
     }
     int rc=dotr_duel_detail_capture(&frame->detail,card,side);
     if(rc) return rc;
+    if(frame->detail.has_picture)
+        frame->detail.picture.depth=frame->detail.depth;
     state[0xd5c]=side;
     frame->detail_visible=true;
     return 0;

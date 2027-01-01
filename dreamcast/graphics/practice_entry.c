@@ -7,6 +7,7 @@
 #ifdef DOTR_DREAMCAST_PRACTICE_CLASH
 #include "../effects/shared_effect_window.h"
 #include "practice_c604_numeral.h"
+#include "duel_clash_card.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_FIELD_GLOW
 #include "practice_field_glow.h"
 #ifdef DOTR_DREAMCAST_PRACTICE_C611
@@ -606,14 +607,14 @@ static int clash_after(void *context, unsigned slot, unsigned card, int invoke_s
     if(card == 603)
         return dotr_practice_c603_finish(&frame->capture.c603, invoke_status);
 #endif
-    /* The damage and defeat cards share the foreground with the hit
-     * glyphs. Keep their perspective and ordered insertion, but ignore
-     * depth left by the actors behind this screen-space composition. */
-    if((card == 604 || card == 605) && !invoke_status && frame->cards) {
+    /* Activation, damage and defeat use the same foreground layer. The
+     * detail flag selects the texture cache independently of depth mode. */
+    if((card == 601 || card == 604 || card == 605) && !invoke_status && frame->cards) {
         for(unsigned i = 0; i < frame->cards->count; ++i) {
             dotr_duel_card_draw_t *draw = &frame->cards->cards[i];
-            if(draw->material.large && draw->mode == DOTR_CARD_EFFECT_DRAW)
-                draw->mode = DOTR_CARD_HAND_FOREGROUND;
+            const unsigned detail = draw->mode & DOTR_CLASH_DETAIL;
+            if(draw->material.large && (draw->mode & ~DOTR_CLASH_DETAIL) == DOTR_CARD_EFFECT_DRAW)
+                draw->mode = DOTR_CARD_HAND_FOREGROUND | detail;
         }
     }
     if(card == 605)

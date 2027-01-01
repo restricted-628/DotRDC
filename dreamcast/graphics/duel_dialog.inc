@@ -8,6 +8,7 @@ static int dialog_writer(deck_writer_t *w,dotr_deck_text_t *text,
        (((uintptr_t)ui->packets|ui->bytes)&31)) return -EINVAL;
     *w=(deck_writer_t){.writer={m,NULL,ui->packets,ui->capacity,ui->bytes,0,0xffffff*0x1p-24f},
                        .windows=&m->icons};
+    text->bound=false;
     text->headers[2]=m->banner_font;
     return 0;
 }

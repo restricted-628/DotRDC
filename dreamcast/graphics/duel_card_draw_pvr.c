@@ -57,11 +57,13 @@ int dotr_duel_card_bind_reward(dotr_duel_card_binding_t *out, const pvr_txr_surf
 int dotr_duel_card_bind_effect(dotr_duel_card_binding_t *out, const pvr_txr_surface_t *canvas,
                               bool large, enum dotr_duel_card_draw_mode mode) {
     if(large && canvas && canvas->width == DOTR_SMALL_CARD_WIDTH &&
-       (mode == DOTR_CARD_EFFECT_DRAW || mode == DOTR_CARD_EFFECT_ERASE)) {
+       (mode == DOTR_CARD_EFFECT_DRAW || mode == DOTR_CARD_HAND_FOREGROUND ||
+        mode == DOTR_CARD_EFFECT_ERASE)) {
         /* A clash face uses a hand slot but keeps full-card coordinates,
          * including the partial strip used as the card burns away. */
         const pvr_blend_mode_t dst = mode == DOTR_CARD_EFFECT_ERASE ? PVR_BLEND_ZERO : PVR_BLEND_INVSRCALPHA;
-        int rc = bind_card(out, canvas, false, false, PVR_LIST_TR_POLY, false, dst, false);
+        int rc = bind_card(out, canvas, false, false, PVR_LIST_TR_POLY, false, dst,
+                           mode == DOTR_CARD_HAND_FOREGROUND);
         if(!rc) {
             out->content_width = DOTR_LARGE_CARD_WIDTH;
             out->content_height = DOTR_LARGE_CARD_ROWS;

@@ -135,7 +135,7 @@ int dotr_duel_banner_font_bind(dotr_duel_panel_materials_t *materials,
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, format, DUEL_FONT_WIDTH, DUEL_FONT_HEIGHT,
                      font->vram, PVR_FILTER_NONE);
     set_overlay_context(&context);
-    context.txr.env = PVR_TXRENV_REPLACE;
+    context.txr.env = PVR_TXRENV_MODULATEALPHA;
     context.txr.uv_clamp = PVR_UVCLAMP_UV;
     pvr_poly_compile(&materials->banner_font, &context);
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(controller),
@@ -337,11 +337,11 @@ static int emit_portrait(panel_writer_t *writer, unsigned side, int index, bool 
     return emit_quad(writer, q, &writer->materials->portraits, 0x1p-11f, 0x1p-9f);
 }
 
-static int emit_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value,
-                       bool padded, uint32_t tint, const pvr_poly_hdr_t *digits) {
+static int emit_number_spaced(panel_writer_t *writer, float x, float y, unsigned width, unsigned value,
+                       bool padded, uint32_t tint, const pvr_poly_hdr_t *digits, unsigned pitch) {
     for(unsigned i = 0; i < width; ++i) {
         const unsigned digit = value % 10, u0 = 384 * (digit % 5) + 8, v0 = 384 * (digit / 5) + 8;
-        const panel_quad_t q = {x + (width - 1 - i) * 20, y, 22, 22,
+        const panel_quad_t q = {x + (width - 1 - i) * pitch, y, pitch + 2, 22,
                                {u0, v0, u0 + 352, v0 + 352}, tint, tint, 0};
         const int status = emit_quad(writer, q, digits, 0x1p-11f, 0x1p-10f);
         if(status < 0)
@@ -351,6 +351,11 @@ static int emit_number(panel_writer_t *writer, float x, float y, unsigned width,
             break;
     }
     return 0;
+}
+
+static int emit_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value,
+                       bool padded, uint32_t tint, const pvr_poly_hdr_t *digits) {
+    return emit_number_spaced(writer,x,y,width,value,padded,tint,digits,20);
 }
 
 static int emit_large_number(panel_writer_t *writer, float x, float y, unsigned width, unsigned value) {
@@ -527,21 +532,26 @@ static int emit_banner_icons(panel_writer_t *writer, const dotr_duel_card_info_t
     return status;
 }
 
-static int emit_banner_leader(panel_writer_t *writer, const dotr_duel_card_info_t *banner, unsigned alpha) {
-    const float top = banner->top;
+static int emit_rank(panel_writer_t *writer, unsigned rank, int x, float y) {
     int status = 0;
-    if(banner->rank > 0) {
-        const unsigned width = (banner->rank - 1) % 3 + 1;
-        const panel_quad_t *emblem = &banner_emblems[(banner->rank - 1) / 3];
-        status = emit_guide_frame(writer, emblem, 1, 348, top + 6);
+    if(rank > 0) {
+        const unsigned width = (rank - 1) % 3 + 1;
+        const panel_quad_t *emblem = &banner_emblems[(rank - 1) / 3];
+        status = emit_guide_frame(writer, emblem, 1, x, y);
         if(!status && (width & 1))
-            status = emit_guide_frame(writer, banner_star, 1, 360, top + 6);
+            status = emit_guide_frame(writer, banner_star, 1, x + 12, y);
         if(!status && (width & 2)) {
-            status = emit_guide_frame(writer, banner_star, 1, 348, top + 6);
+            status = emit_guide_frame(writer, banner_star, 1, x, y);
             if(!status)
-                status = emit_guide_frame(writer, banner_star, 1, 360, top + 18);
+                status = emit_guide_frame(writer, banner_star, 1, x + 12, y + 12);
         }
     }
+    return status;
+}
+
+static int emit_banner_leader(panel_writer_t *writer, const dotr_duel_card_info_t *banner, unsigned alpha) {
+    const float top = banner->top;
+    int status = emit_rank(writer, banner->rank, 348, top + 6);
     if(!status && banner->summon_icon)
         status = emit_banner_badge(writer, BANNER_SUMMON, top);
     if(!status && banner->summon_icon && banner->summon_ready && alpha) {

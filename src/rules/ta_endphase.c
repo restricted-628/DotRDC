@@ -693,7 +693,9 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
         }
         func_00255AC0_273e60(Temp, 604);
         func_00255AC0_273e60(Temp, 605);
-        focus_clash(0, eInfo->dwFrom, 300, 280);
+        /* Direct damage cuts between the attacker and the leader's
+         * model front. The two-monster sequence keeps the board yaw. */
+        TaView_ReqFocusCamera(0, eInfo->dwFrom, 300, 280);
         Temp->wCount_1 = 128;
         return 1;
     }
@@ -702,7 +704,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
         if (Temp->wCamTime++ == 0) {
             SzSound_PlaySE(0, 39);
             SzGame_SetAutoBlur(6);
-            focus_clash(12, eInfo->dwFrom, 100, 180);
+            TaView_ReqFocusCamera(12, eInfo->dwFrom, 100, 180);
             return 1;
         }
         if (Temp->wCamTime >= 12) {
@@ -713,7 +715,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
                 if (func_001E1CB0_b(eInfo->dwFrom >> 8, eInfo->dwFrom & 0xFF) == 128) {
                     if (SzEffect_IsModelStandby2(eInfo->dwFrom) != 0) {
                         SzGame_SetAutoBlur(0);
-                        focus_clash(0, eInfo->dwTo << 8, 300, 280);
+                        TaView_ReqFocusCamera(0, eInfo->dwTo << 8, 300, 280);
                         Temp->wCamTime = 0;
                         Temp->bCamLvl++;
                     }
@@ -725,7 +727,7 @@ int Ta_Eff_BTL_000_Atk_Leader(void *eInfo_v, void *Temp_v, int ID)
         if (Temp->wCamTime++ == 0) {
             SzSound_PlaySE(0, 39);
             SzGame_SetAutoBlur(6);
-            focus_clash(12, eInfo->dwTo << 8, 100, 180);
+            TaView_ReqFocusCamera(12, eInfo->dwTo << 8, 100, 180);
             return 1;
         }
         if (Temp->wCamTime >= 12) {

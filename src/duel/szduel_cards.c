@@ -772,12 +772,19 @@ void lSzDuel_LockCamera(s32 frames, s32 x, s32 z) {
     SzView_ReqCamera(0, 0, 4, frames & 0xFFFF, 0, look);
 }
 
-/* Center the clash without changing the turn player's board heading.
- * At exactly 0x4000 the view loses its horizontal direction, while the
- * burning card still uses the requested heading to face the screen. */
+/* A direct hit frames the last step across the screen. Ordinary battles
+ * keep the turn player's heading. Retain a small horizontal component so
+ * the look-at basis and burning card agree at the end of the move. */
 void lSzDuel_LockCamera2(s32 frames, s32 column0, s32 row0, s32 column1, s32 row1) {
     const DuelPlayer *player = DUEL_PLAYER(duelState.s.turnOwner);
-    s32 orbit[4] = {150, player->cameraOrbit[1], 0x3ff0, player->cameraOrbit[3]};
+    const s32 dx = column1 - column0, dz = row1 - row0;
+    s32 heading = player->cameraOrbit[1];
+    const Unit *target = (const Unit *)SzDuel_GetMapUnit(column1, row1);
+    if (target && target->slot == 0 && (dx || dz)) {
+        const s32 angle = (s32)(dotr_atan2f((f32)dz, (f32)dx) * (65536.f / 6.2831855f));
+        heading = ((angle + 0x80) & ~0xff) + 0x4000;
+    }
+    s32 orbit[4] = {150, heading, 0x3ff0, player->cameraOrbit[3]};
     f32 camera[4];
     f32 pos[4] = {(column0 + column1 - 6) * 25.f, (f32)player->cursorHeight,
                   (row0 + row1 - 6) * 25.f, 0.f};
