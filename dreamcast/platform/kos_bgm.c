@@ -445,13 +445,38 @@ static void fail_cue(int *w, int track, int error) {
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
 /* Output-only service must never postpone the next title/watchdog pass. */
 static uint32_t last_output_field;
-static uint64_t last_output_ms;
+static uint64_t last_title_ms, last_checkpoint_ms;
+
+/* Each PCM16 callback consumes half the per-channel ring. Leave four
+ * opportunities per callback, using the unpitched track's sample rate. */
+static unsigned poll_interval_ms(void) {
+    const unsigned rate=music.status.rate;
+    return rate ? (SOUND/4u)*250u/rate : 0;
+}
+
+/* Called with the producer collected. Keep checking the worker and
+ * advancing the envelope every tick, but avoid synchronous AICA cursor
+ * reads on short ticks of an unchanged, healthy loop. */
+static bool defer_loop_poll(const dotr_cue_state_t *state) {
+    /* A full producer can sit still between callbacks. Return to every
+     * visit on low input or a whole callback of stalled observations so
+     * a sustained fault still advances the SDK's check-count watchdog. */
+    if(music.title.low_checks || music.title.stalled_checks>=4 ||
+       !music.requested || !music.stream.repeat || music.suspended ||
+       music.status.shortages || music.step || music.target!=music.status.source_gain ||
+       state->phase || state->action || (state->flags&0x2100)!=0x100 ||
+       state->playing_id!=state->current || !last_title_ms)
+        return false;
+    const uint64_t now=timer_ms_gettime64();
+    if(now-last_title_ms>=poll_interval_ms()) return false;
+    last_checkpoint_ms=now;
+    return true;
+}
 #endif
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
 static int poll_checked_player(void) {
     struct kosdec_adx_compat_result pass;
-    /* Service every owner visit. Count only new fields observed by the
-     * owner, keeping the monotonic watchdog independent of frame rate. */
+    /* Count only new fields observed on checked service passes. */
     static uint32_t last_field;
     uint32_t field=dotr_game_refresh_count();
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
@@ -467,7 +492,7 @@ static int poll_checked_player(void) {
     }
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
     last_output_field=field;
-    last_output_ms=started;
+    last_checkpoint_ms=last_title_ms=started;
 #endif
     return 0;
 }
@@ -484,21 +509,19 @@ void dotr_bgm_refill_due(int *w) {
        music.stop_pending || music.status.error || music.suspended ||
        dotr_game_refresh_count()==last_output_field)
         return;
-    /* Only the extra draw-time checkpoint is optional. Sampling both
-     * AICA cursors here can duplicate the normal watch a few ms later.
-     * Allow one quarter of a half-ring (85 ms at 24 kHz), measured from
-     * the start of the last successful pass. Long draws and file retries
-     * still service output even if the game tick has not advanced. */
+    /* A short tick may have deliberately deferred its poll. Give that
+     * tick one interval before intervening during a long draw or read.
+     * Neither a deferral nor an output refill advances last_title_ms. */
     const uint64_t now=timer_ms_gettime64();
-    const unsigned rate=music.status.rate;
-    if(rate && now-last_output_ms < (SOUND/4u)*250u/rate)
+    const unsigned interval=poll_interval_ms();
+    if(now-last_checkpoint_ms<interval)
         return;
     int worker=collect_bgm_worker();
     if(worker>0) return;
     if(worker==0) {
         if(kosdec_adx_player_service_output(&music.player)==0) {
             last_output_field=dotr_game_refresh_count();
-            last_output_ms=now;
+            last_checkpoint_ms=now;
             if(schedule_bgm_worker()==0) return;
         } else if(errno==EAGAIN) {
             /* A deferred poll leaves the next attempt due. A backend fault can
@@ -552,8 +575,8 @@ void dotr_bgm_watch(int *w) {
     /* A live volume change samples both hardware cursors. Service the
      * outgoing track first, using this tick's poll, so the fade doesn't
      * depend on the previous frame's cursor after a long render. */
-    bool serviced=music.bound && music.status.playing && !music.status.error;
-    if(serviced && poll_checked_player()<0) goto error;
+    bool continuing=music.bound && music.status.playing && !music.status.error;
+    if(continuing && !defer_loop_poll(state) && poll_checked_player()<0) goto error;
 #endif
     dotr_bgm_vblank(w);
     if(music.stop_pending || (music.status.error && state->phase!=100))
@@ -578,7 +601,7 @@ void dotr_bgm_watch(int *w) {
             return;
         }
 #if defined(DOTR_DC_SHARED_MEDIA_EXECUTOR) && defined(DOTR_DC_BGM_CHECKED_RESTART)
-        serviced=false; /* The new held stream still needs its own first poll. */
+        continuing=false; /* The new held stream still needs its own first poll. */
 #endif
         music.cue_deadline=timer_ms_gettime64()+5000;
         state->phase=2;
@@ -605,7 +628,7 @@ void dotr_bgm_watch(int *w) {
     }
 #ifdef DOTR_DC_BGM_CHECKED_RESTART
 #ifdef DOTR_DC_SHARED_MEDIA_EXECUTOR
-    if(!serviced && poll_checked_player()<0) goto error;
+    if(!continuing && poll_checked_player()<0) goto error;
 #else
     if(poll_checked_player()<0) goto error;
 #endif
