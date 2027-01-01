@@ -830,13 +830,10 @@ static s32 draw_units(s32 packet, dotr_duel_unit_draw_t draw, void *context) {
                     info = SzDuel_GetMapInfo(object->locCol, object->locRow);
                     if (mode == 1 && game[0xD38] == 0) {
                         Unit *target;
-                        if (object->curseRest != 0 || object->spellRest != 0) {
-                            if ((u32)func_001A23B0(SzModel_GetAnimFrame(model)) < 2U) {
-                                SzModel_SetAnimDir(model, 0);
-                            }
-                        } else {
-                            SzModel_SetAnimDir(model, 1);
-                        }
+                        /* Hold the current board pose as soon as the rule commits.
+                         * Waiting for frames 0/1 can cost a whole idle loop or
+                         * miss the stop altogether when a frame advances by two. */
+                        SzModel_SetAnimDir(model, object->curseRest || object->spellRest ? 0 : 1);
                         target = *(Unit **)(game + 0x6C8);
                         if (target != NULL) {
                             if (target == object) {

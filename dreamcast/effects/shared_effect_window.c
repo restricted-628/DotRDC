@@ -126,7 +126,11 @@ static int cache_member(unsigned group, unsigned card, const uint8_t *staged) {
         return -ENOENT;
     if (find(row))
         return 0;
-    if (drawing || executing || prefetching)
+    /* World preparation pumps SzFile while a frame is open. A completed
+     * demand read owns its staging buffer only until its callback returns.
+     * Cache it now on the scene thread. Loans protect live records and
+     * only dotr_shared_effect_call installs code in the execution window. */
+    if (executing || prefetching)
         return -EAGAIN;
     if (serial == UINT64_MAX)
         return -EOVERFLOW;

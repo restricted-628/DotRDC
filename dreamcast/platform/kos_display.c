@@ -650,7 +650,9 @@ static int submit_world_history(pvr_ptr_t front, unsigned level, const dotr_fiel
     c.depth.comparison = PVR_DEPTHCMP_ALWAYS;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     c.txr.alpha = PVR_TXRALPHA_DISABLE;
-    c.txr.env = tinted ? PVR_TXRENV_MODULATE : PVR_TXRENV_DECAL;
+    /* The RGB565 history sample is opaque. Keep the per-frame vertex
+     * alpha or a tinted replay covers the new lightning and particles. */
+    c.txr.env = tinted ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_DECAL;
     c.blend.src = PVR_BLEND_SRCALPHA;
     c.blend.dst = PVR_BLEND_INVSRCALPHA;
     pvr_poly_hdr_t hdr;
