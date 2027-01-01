@@ -32,26 +32,25 @@ int dotr_model_volume_sphere(const dotr_model_volume_t *volume, const float view
     const float x = volume->focal_distance * view_center[0];
     const float half_guard = 2046.0f * z;
     const float rr = radius * radius;
-    const float guard_distances[] = {half_guard - y, half_guard + y, half_guard - x, half_guard + x};
-    for (int i = 0; i < 4; ++i) {
-        const int relation = sphere_side(guard_distances[i], volume->guard_plane_squared, rr);
-        if (relation < 0)
-            return guard;
-        if (relation > 0)
-            flags |= guard | viewport;
-    }
+    /* Opposite planes share a squared normal. Only the smaller signed
+     * distance can change the pair's result. Keep the original division
+     * and the distinct tests for inner and outer tangency. */
+    const float ax = __builtin_fabsf(x), ay = __builtin_fabsf(y);
+    const int gy = sphere_side(half_guard - ay, volume->guard_plane_squared, rr);
+    const int gx = sphere_side(half_guard - ax, volume->guard_plane_squared, rr);
+    if (gy < 0 || gx < 0)
+        return guard;
+    if (gy || gx)
+        flags |= guard | viewport;
 
     const float hy = z * volume->height_over_aspect / 2.0f;
     const float hx = z * volume->width_over_aspect / 2.0f;
-    const float view_distances[] = {hy - y, hy + y, hx - x, hx + x};
-    for (int i = 0; i < 4; ++i) {
-        const float norm = i < 2 ? volume->height_plane_squared : volume->width_plane_squared;
-        const int relation = sphere_side(view_distances[i], norm, rr);
-        if (relation < 0)
-            return flags | viewport;
-        if (relation > 0)
-            flags |= viewport;
-    }
+    const int vy = sphere_side(hy - ay, volume->height_plane_squared, rr);
+    const int vx = sphere_side(hx - ax, volume->width_plane_squared, rr);
+    if (vy < 0 || vx < 0)
+        return flags | viewport;
+    if (vy || vx)
+        flags |= viewport;
     return flags | DOTR_MODEL_VOLUME_VISIBLE;
 }
 

@@ -782,18 +782,25 @@ static int blur_quad(unsigned page, unsigned level) {
         context.blend.src = PVR_BLEND_SRCALPHA;
         context.blend.dst = PVR_BLEND_INVSRCALPHA;
     }
-    _Alignas(32) pvr_poly_hdr_t header;
-    pvr_poly_compile(&header, &context);
-    _Alignas(32) pvr_vertex_t v[4];
+    /* Submit the header and its strip together for both history and
+     * presentation. Keep the two render targets under their tickets. */
+    _Alignas(32) struct {
+        pvr_poly_hdr_t header;
+        pvr_vertex_t vertices[4];
+    } quad;
+    _Static_assert(sizeof(quad) == 5 * 32, "one header and four TA vertices");
+    /* The packed-color header leaves the modifier words untouched. */
+    memset(&quad.header, 0, sizeof(quad.header));
+    pvr_poly_compile(&quad.header, &context);
     for(unsigned i = 0; i < 4; ++i) {
-        v[i] = (pvr_vertex_t){
+        quad.vertices[i] = (pvr_vertex_t){
             .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
             .x = i & 1 ? W : 0, .y = i & 2 ? BLUR_ROWS : 0, .z = 1.f,
             .u = i & 1 ? W / 1024.f : 0, .v = i & 2 ? (float)BLUR_ROWS / BLUR_TEXTURE_ROWS : 0,
             .argb = (alpha << 24) | 0xffffffu,
         };
     }
-    if(pvr_prim(&header, sizeof(header)) < 0 || pvr_prim(v, sizeof(v)) < 0)
+    if(pvr_prim(&quad, sizeof(quad)) < 0)
         return world_device_error();
     return 0;
 }

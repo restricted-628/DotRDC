@@ -102,14 +102,42 @@ static inline void shade_neutral(dotr_model_vertex_t *vertex, float light,
     vertex->rgba[3] = (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha));
 }
 
-static inline __attribute__((always_inline)) bool finish_vertex(const dotr_model_nonpoint_t *method,
-                                 shz_vec4_t position, shz_vec3_t light,
-                                 const dotr_model_material_t *material, dotr_model_vertex_t *vertex,
-                                 bool homogeneous)
+/* Specialize the same influence loop for neutral and colored draws.
+ * The neutral lanes are identical, so only the first one is consumed. */
+static inline __attribute__((always_inline)) bool accumulate_vertex(
+                                const dotr_model_nonpoint_t *method,
+                                const dotr_model_joint_t *joints, size_t joint_count,
+                                const dotr_model_influence_t *influences, size_t count,
+                                bool weighted, const dotr_model_material_t *material,
+                                dotr_model_vertex_t *vertex, bool neutral)
 {
-    if(!finish_position(method, position, vertex, homogeneous, false))
+    shz_vec4_t position = shz_vec4_fill(0.0f);
+    shz_vec3_t light = shz_vec3_fill(0.0f);
+    for (size_t i = 0; i < count; ++i) {
+        const dotr_model_influence_t *input = &influences[i];
+        if (input->joint >= joint_count)
+            return false;
+        const dotr_model_joint_t *joint = &joints[input->joint];
+        shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+        shz_vec4_t transformed = skin_position(joint->position, point, method->joint_in_xmtrx);
+        shz_vec3_t lit = neutral ? shz_vec3_fill(neutral_light(joint, input->normal)) :
+                                   direct_rgb(joint->normal_rgb, input->normal);
+        if (weighted) {
+            float w = input->weight * (1.0f / 4096.0f);
+            position = shz_vec4_add(position, shz_vec4_scale(transformed, w));
+            light = shz_vec3_add(light, shz_vec3_scale(lit, w));
+        } else {
+            position = transformed;
+            light = lit;
+        }
+    }
+
+    if (!finish_position(method, position, vertex, method->homogeneous, false))
         return false;
-    shade_vertex(vertex, light, material);
+    if (neutral)
+        shade_neutral(vertex, light.x, material);
+    else
+        shade_vertex(vertex, light, material);
     return true;
 }
 
@@ -143,27 +171,11 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
         return true;
     }
 
-    shz_vec4_t position = shz_vec4_fill(0.0f);
-    shz_vec3_t light = shz_vec3_fill(0.0f);
-    for (size_t i = 0; i < count; ++i) {
-        const dotr_model_influence_t *input = &influences[i];
-        if (input->joint >= joint_count)
-            return false;
-        const dotr_model_joint_t *joint = &joints[input->joint];
-        shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
-        shz_vec4_t transformed = skin_position(joint->position, point, method->joint_in_xmtrx);
-        shz_vec3_t lit = direct_rgb(joint->normal_rgb, input->normal);
-        if (weighted) {
-            float w = input->weight * (1.0f / 4096.0f);
-            position = shz_vec4_add(position, shz_vec4_scale(transformed, w));
-            light = shz_vec3_add(light, shz_vec3_scale(lit, w));
-        } else {
-            position = transformed;
-            light = lit;
-        }
-    }
-
-    return finish_vertex(method, position, light, material, vertex, method->homogeneous);
+    if (method->neutral_rgb)
+        return accumulate_vertex(method, joints, joint_count, influences, count, weighted,
+                                 material, vertex, true);
+    return accumulate_vertex(method, joints, joint_count, influences, count, weighted,
+                             material, vertex, false);
 }
 
 /* Select once per run. For screen-space joints without height fog the
@@ -172,7 +184,7 @@ static inline __attribute__((always_inline)) void rigid_span(const dotr_model_no
                            const dotr_model_joint_t *joint,
                            const dotr_model_rigid_row_t *rows, size_t count,
                            const dotr_model_material_t *materials,
-                           dotr_model_vertex_t *vertices, bool *accepted, bool simple)
+                           dotr_model_vertex_t *vertices, bool *accepted, bool simple, bool neutral)
 {
     for(size_t i = 0; i < count; ++i) {
 #if SHZ_BACKEND == SHZ_SH4
@@ -189,7 +201,7 @@ static inline __attribute__((always_inline)) void rigid_span(const dotr_model_no
         if (!accepted[i])
             continue;
         const dotr_model_material_t *material = &materials[rows[i].material];
-        if (method->neutral_rgb)
+        if (neutral)
             shade_neutral(vertex, neutral_light(joint, input->normal), material);
         else
             shade_vertex(vertex, direct_rgb(joint->normal_rgb, input->normal), material);
@@ -204,10 +216,14 @@ void dotr_model_rigid_span(const dotr_model_nonpoint_t *method,
 {
     if (count == 0)
         return;
-    if (!method->clipped && !method->height_fog)
-        rigid_span(method, joint, rows, count, materials, vertices, accepted, true);
-    else
-        rigid_span(method, joint, rows, count, materials, vertices, accepted, false);
+    if (!method->clipped && !method->height_fog) {
+        if (method->neutral_rgb)
+            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, true);
+        else
+            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, false);
+    } else {
+        rigid_span(method, joint, rows, count, materials, vertices, accepted, false, method->neutral_rgb);
+    }
 }
 
 int dotr_model_surface_box(const dotr_model_joint_t *joint, const int16_t box[6],
