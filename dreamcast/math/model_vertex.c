@@ -1,5 +1,5 @@
 #include <sh4zam/shz_scalar.h>
-#include "model_vertex.h"
+#include "model_weighted.h"
 #include "model_transform.h"
 #include "model_fog.h"
 
@@ -45,7 +45,7 @@ static uint8_t material_channel(float direct, const dotr_model_material_t *m, si
  * the arithmetic shared with weighted and non-surface draws. */
 static inline __attribute__((always_inline)) bool finish_position(const dotr_model_nonpoint_t *method,
                                  shz_vec4_t position, dotr_model_vertex_t *vertex,
-                                 bool homogeneous, bool simple)
+                                 bool homogeneous, bool simple, bool no_fog)
 {
     shz_vec4_t projected = position;
     float depth = position.w;
@@ -73,7 +73,7 @@ static inline __attribute__((always_inline)) bool finish_position(const dotr_mod
     vertex->screen[1] = projected.y * q;
     vertex->screen[2] = homogeneous ? projected.w : projected.z * q;
     vertex->q = q;
-    vertex->fog = dotr_model_fog_inline(&fog, depth, world_y);
+    vertex->fog = no_fog ? 255 : dotr_model_fog_inline(&fog, depth, world_y);
     return true;
 }
 
@@ -132,12 +132,34 @@ static inline __attribute__((always_inline)) bool accumulate_vertex(
         }
     }
 
-    if (!finish_position(method, position, vertex, method->homogeneous, false))
+    if (!finish_position(method, position, vertex, method->homogeneous, false, false))
         return false;
     if (neutral)
         shade_neutral(vertex, light.x, material);
     else
         shade_vertex(vertex, light, material);
+    return true;
+}
+
+static inline __attribute__((always_inline)) bool neutral_pair(
+        const dotr_model_nonpoint_t *method, const dotr_model_joint_t *joints,
+        size_t joint_count, const dotr_model_influence_t *influences,
+        const dotr_model_material_t *material, dotr_model_vertex_t *vertex, bool no_fog)
+{
+    const dotr_model_influence_t *a = influences, *b = influences + 1;
+    if (a->joint >= joint_count || b->joint >= joint_count)
+        return false;
+    const dotr_model_joint_t *ja = joints + a->joint, *jb = joints + b->joint;
+    const float wa = a->weight * (1.0f / 4096.0f);
+    const float wb = b->weight * (1.0f / 4096.0f);
+    const shz_vec4_t pa = project(ja->position, shz_vec4_init(a->xyz[0], a->xyz[1], a->xyz[2], 1.0f));
+    const shz_vec4_t pb = project(jb->position, shz_vec4_init(b->xyz[0], b->xyz[1], b->xyz[2], 1.0f));
+    shz_vec4_t p = shz_vec4_add(shz_vec4_fill(0.0f), shz_vec4_scale(pa, wa));
+    p = shz_vec4_add(p, shz_vec4_scale(pb, wb));
+    if (!finish_position(method, p, vertex, false, true, no_fog))
+        return false;
+    const float light = neutral_light(ja, a->normal) * wa + neutral_light(jb, b->normal) * wb;
+    shade_neutral(vertex, light, material);
     return true;
 }
 
@@ -154,21 +176,7 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
      * the FIPR transforms need no live RGB accumulators or XMTRX swap. */
     if (count == 2 && method->neutral_rgb && !method->clipped && !method->height_fog &&
         !method->homogeneous && !method->joint_in_xmtrx) {
-        const dotr_model_influence_t *a = influences, *b = influences + 1;
-        if (a->joint >= joint_count || b->joint >= joint_count)
-            return false;
-        const dotr_model_joint_t *ja = joints + a->joint, *jb = joints + b->joint;
-        const float wa = a->weight * (1.0f / 4096.0f);
-        const float wb = b->weight * (1.0f / 4096.0f);
-        const shz_vec4_t pa = project(ja->position, shz_vec4_init(a->xyz[0], a->xyz[1], a->xyz[2], 1.0f));
-        const shz_vec4_t pb = project(jb->position, shz_vec4_init(b->xyz[0], b->xyz[1], b->xyz[2], 1.0f));
-        shz_vec4_t p = shz_vec4_add(shz_vec4_fill(0.0f), shz_vec4_scale(pa, wa));
-        p = shz_vec4_add(p, shz_vec4_scale(pb, wb));
-        if (!finish_position(method, p, vertex, false, true))
-            return false;
-        const float light = neutral_light(ja, a->normal) * wa + neutral_light(jb, b->normal) * wb;
-        shade_neutral(vertex, light, material);
-        return true;
+        return neutral_pair(method, joints, joint_count, influences, material, vertex, false);
     }
 
     if (method->neutral_rgb)
@@ -178,13 +186,43 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
                              material, vertex, false);
 }
 
+/* These are the exact disabled-depth coefficients from dotr_model_prepare_fog.
+ * Only use this on screen-space paths with no height fog. */
+static inline bool constant_fog(const dotr_model_nonpoint_t *method)
+{
+    return method->fog.depth_slope == 0.0f && method->fog.depth_offset == 255.0f;
+}
+
+void dotr_model_weighted_span(const dotr_model_nonpoint_t *method,
+                              const dotr_model_joint_t *joints, size_t joint_count,
+                              const uint8_t *cursor, size_t count,
+                              const dotr_model_material_t *materials,
+                              dotr_model_vertex_t *vertices, bool *accepted)
+{
+    /* Keep the two-joint projection in the loop. A multi-joint correction
+     * can occur anywhere in the run and retains the scalar influence order. */
+    const bool pairs = method->neutral_rgb && !method->clipped && !method->height_fog &&
+                       !method->homogeneous && !method->joint_in_xmtrx && constant_fog(method);
+    for (size_t i = 0; i < count; ++i) {
+        const dotr_packed_skin_row_t *row = (const void *)cursor;
+        const dotr_model_material_t *material = &materials[row->material];
+        if (pairs && row->count == 2)
+            accepted[i] = neutral_pair(method, joints, joint_count, row->influences, material,
+                                       vertices + i, true);
+        else
+            accepted[i] = dotr_model_nonpoint_vertex(method, joints, joint_count, row->influences,
+                                                       row->count, true, material, vertices + i);
+        cursor += dotr_packed_skin_row_bytes(row);
+    }
+}
+
 /* Select once per run. For screen-space joints without height fog the
  * inner loop needs neither the view transform nor the world-height row. */
 static inline __attribute__((always_inline)) void rigid_span(const dotr_model_nonpoint_t *method,
                            const dotr_model_joint_t *joint,
                            const dotr_model_rigid_row_t *rows, size_t count,
                            const dotr_model_material_t *materials,
-                           dotr_model_vertex_t *vertices, bool *accepted, bool simple, bool neutral)
+                           dotr_model_vertex_t *vertices, bool *accepted, bool simple, bool neutral, bool no_fog)
 {
     for(size_t i = 0; i < count; ++i) {
 #if SHZ_BACKEND == SHZ_SH4
@@ -197,7 +235,7 @@ static inline __attribute__((always_inline)) void rigid_span(const dotr_model_no
         const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
         const shz_vec4_t position = skin_position(joint->position, point, i != 0 || method->joint_in_xmtrx);
         dotr_model_vertex_t *vertex = vertices + i;
-        accepted[i] = finish_position(method, position, vertex, false, simple);
+        accepted[i] = finish_position(method, position, vertex, false, simple, no_fog);
         if (!accepted[i])
             continue;
         const dotr_model_material_t *material = &materials[rows[i].material];
@@ -217,12 +255,14 @@ void dotr_model_rigid_span(const dotr_model_nonpoint_t *method,
     if (count == 0)
         return;
     if (!method->clipped && !method->height_fog) {
-        if (method->neutral_rgb)
-            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, true);
+        if (method->neutral_rgb && constant_fog(method))
+            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, true, true);
+        else if (method->neutral_rgb)
+            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, true, false);
         else
-            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, false);
+            rigid_span(method, joint, rows, count, materials, vertices, accepted, true, false, false);
     } else {
-        rigid_span(method, joint, rows, count, materials, vertices, accepted, false, method->neutral_rgb);
+        rigid_span(method, joint, rows, count, materials, vertices, accepted, false, method->neutral_rgb, false);
     }
 }
 
@@ -272,7 +312,7 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
         const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
         /* Keep the same FIPR/FTRV split as the general skin loop. */
         const shz_vec4_t position = skin_position(joint->position, point, i != 0);
-        finish_position(method, position, vertices + i, true, false);
+        finish_position(method, position, vertices + i, true, false, false);
         /* Only RGBA is position-independent. Never reuse depth, fog or
          * clip codes, and never read color from another model or frame. */
         const unsigned back = shade_back ? shade_back[i] : 0;

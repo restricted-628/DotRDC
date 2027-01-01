@@ -167,18 +167,18 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
 #if SHZ_BACKEND == SHZ_SH4
                 previous_joint = model->joint_count;
 #endif
-                if(point)
-                    method.point.joint_in_xmtrx = false;
-                else
+                if(!point) {
                     method.directional.joint_in_xmtrx = false;
+                    dotr_model_weighted_span(&method.directional, directional, model->joint_count,
+                                             cursor, run->count, packed->materials,
+                                             work->vertices + first, work->accepted + first);
+                    continue;
+                }
+                method.point.joint_in_xmtrx = false;
                 for(size_t i = first; i < end; ++i) {
                     row = (const void *)cursor;
-                    const dotr_model_material_t *material = &packed->materials[row->material];
-                    work->accepted[i] = point ?
-                        dotr_model_point_vertex(&method.point, point_joints, model->joint_count,
-                                                row->influences, row->count, true, material, work->vertices + i) :
-                        dotr_model_nonpoint_vertex(&method.directional, directional, model->joint_count,
-                                                   row->influences, row->count, true, material, work->vertices + i);
+                    work->accepted[i] = dotr_model_point_vertex(&method.point, point_joints, model->joint_count,
+                        row->influences, row->count, true, &packed->materials[row->material], work->vertices + i);
                     cursor += dotr_packed_skin_row_bytes(row);
                 }
                 continue;

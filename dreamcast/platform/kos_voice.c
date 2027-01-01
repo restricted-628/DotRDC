@@ -177,7 +177,7 @@ static int post_normal(unsigned i,int bank,const snd_channel_config_t *config) {
 
 /* A late SAMPLE on an already settled voice is distinct from an
  * uncertain START/STOP. Leave that voice occupied until it qualifies. */
-static int refresh_voices(uint32_t *late) {
+static int refresh_voices(uint32_t *late, int selecting) {
     int ok=1;
     *late=0;
     for(unsigned i=0;i<DOTR_SFX_PORTS;i++) {
@@ -194,7 +194,11 @@ static int refresh_voices(uint32_t *late) {
         }
 #endif
         if(!settle(i)) { ok=0; continue; }
-        if(!voices[i].used) continue;
+        /* SAMPLE waits on the audio CPU. A watch tick must still settle
+         * commands and service ring transitions, but a finished one-shot
+         * can stay occupied until the next selection. No sample loans
+         * are released here. Keep group stops on the checked path. */
+        if(!voices[i].used || (!selecting && !group_stops)) continue;
         snd_port_playback_state_t s;
         if(snd_port_playback_get_state(hw[i].port,100,&s)<0) {
             if(errno==ETIMEDOUT) *late|=UINT32_C(1)<<i;
@@ -214,7 +218,7 @@ static int refresh_voices(uint32_t *late) {
 
 int dotr_sfx_watch(void) {
     uint32_t late;
-    return refresh_voices(&late) && !late && stop_mask(group_stops);
+    return refresh_voices(&late,0) && !late && stop_mask(group_stops);
 }
 
 static int acquire(struct slot *s) {
@@ -406,7 +410,7 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
     struct dotr_device_sample a;
     int group;
     uint32_t late;
-    if(!refresh_voices(&late) || (!late && !stop_mask(group_stops)) ||
+    if(!refresh_voices(&late,1) || (!late && !stop_mask(group_stops)) ||
        send || volume>255 || pan>127 ||
        !dotr_sfx_device_pair(bank,cue,second,&group,&a)) return 0;
     struct dotr_voice_plan plan=dotr_voice_choose(voices,bank,cue,a.policy,once);

@@ -447,11 +447,13 @@ static void fail_cue(int *w, int track, int error) {
 static uint32_t last_output_field;
 static uint64_t last_title_ms, last_checkpoint_ms;
 
-/* Each PCM16 callback consumes half the per-channel ring. Leave four
- * opportunities per callback, using the unpitched track's sample rate. */
-static unsigned poll_interval_ms(void) {
+/* Half the per-channel PCM16 ring is one callback. Check stable loops
+ * at one third of a callback and keep the tighter quarter-period output
+ * check on long draws. At 24 kHz these intervals are 113 and 85 ms. */
+enum { LOOP_CHECKS = 3, OUTPUT_CHECKS = 4 };
+static unsigned poll_interval_ms(unsigned checks) {
     const unsigned rate=music.status.rate;
-    return rate ? (SOUND/4u)*250u/rate : 0;
+    return rate ? ((SOUND/4u)*1000u/checks)/rate : 0;
 }
 
 /* Called with the producer collected. Keep checking the worker and
@@ -461,14 +463,14 @@ static bool defer_loop_poll(const dotr_cue_state_t *state) {
     /* A full producer can sit still between callbacks. Return to every
      * visit on low input or a whole callback of stalled observations so
      * a sustained fault still advances the SDK's check-count watchdog. */
-    if(music.title.low_checks || music.title.stalled_checks>=4 ||
+    if(music.title.low_checks || music.title.stalled_checks>=LOOP_CHECKS ||
        !music.requested || !music.stream.repeat || music.suspended ||
        music.status.shortages || music.step || music.target!=music.status.source_gain ||
        state->phase || state->action || (state->flags&0x2100)!=0x100 ||
        state->playing_id!=state->current || !last_title_ms)
         return false;
     const uint64_t now=timer_ms_gettime64();
-    if(now-last_title_ms>=poll_interval_ms()) return false;
+    if(now-last_title_ms>=poll_interval_ms(LOOP_CHECKS)) return false;
     last_checkpoint_ms=now;
     return true;
 }
@@ -513,7 +515,7 @@ void dotr_bgm_refill_due(int *w) {
      * tick one interval before intervening during a long draw or read.
      * Neither a deferral nor an output refill advances last_title_ms. */
     const uint64_t now=timer_ms_gettime64();
-    const unsigned interval=poll_interval_ms();
+    const unsigned interval=poll_interval_ms(OUTPUT_CHECKS);
     if(now-last_checkpoint_ms<interval)
         return;
     int worker=collect_bgm_worker();
