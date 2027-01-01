@@ -298,6 +298,10 @@ static int collect_retiring(void) {
     return board.retiring ? -EAGAIN : 0;
 }
 
+bool dotr_practice_actor_game_busy(void) {
+    return board.loading || board.retiring;
+}
+
 int dotr_practice_actor_game_service(uint32_t medium) {
     const int result = collect_retiring();
     if(result < 0) return result;

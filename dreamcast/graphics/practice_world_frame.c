@@ -464,8 +464,12 @@ int dotr_practice_world_frame_prepare(dotr_practice_world_frame_t *frame,
     }
     const size_t layers = frame->ui.bytes;
     status = dotr_practice_hud_frame_prepare(&frame->hud, preceding, frame->stage.fog_rgba, &frame->ui);
+    /* The panel only waits for its preview render. Keep loading-time
+     * audio service if an actor is still streaming behind that panel. */
+    if(status == -EAGAIN)
+        return dotr_practice_actor_game_busy() ? -EAGAIN : -EINPROGRESS;
     if(status < 0)
-        return status == -EAGAIN ? status : refuse(frame, status);
+        return refuse(frame, status);
     /* Budget the preview last, but draw it before banners and dialogue. */
     dotr_world_base_t *base = &frame->stage.base.packets;
     base->ui_insert_bytes = 0;

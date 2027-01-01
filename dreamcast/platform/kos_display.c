@@ -358,18 +358,22 @@ int dotr_native_world_record(int mode) {
 #endif
     if(world_renderer->prepare) {
         int status = world_renderer->prepare(mode);
-        if(status == -EAGAIN) {
+        if(status == -EAGAIN || status == -EINPROGRESS) {
 #ifdef DOTR_DC_PVR_TRACE
             ++retries;
 #endif
             /* Don't wait a whole field per texture band. Give the file
              * queue one turn and yield to workers when it can't advance. */
 #ifdef DOTR_DC_BGM_CHECKPOINT
-            dotr_bgm_refill_loading(g_SDValue);
+            if(status == -EAGAIN)
+                dotr_bgm_refill_loading(g_SDValue);
 #endif
             int progress = SzFile_DoRequestS();
 #ifdef DOTR_DC_BGM_CHECKPOINT
-            dotr_bgm_refill_loading(g_SDValue);
+            if(status == -EAGAIN)
+                dotr_bgm_refill_loading(g_SDValue);
+            else
+                dotr_bgm_refill_due(g_SDValue);
 #endif
             if(!progress) thd_pass();
             return 1;

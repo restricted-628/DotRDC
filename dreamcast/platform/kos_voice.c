@@ -520,5 +520,11 @@ int dotr_sfx_play(unsigned bank,unsigned cue,unsigned second,unsigned volume,
     if(!post_normal(i,bank,&c)) return 0;
     dotr_voice_started(&s->proposed,bank,cue,a.policy);
     proposed_stops[i]=plan.stop_others;
+    /* The bank loan and START receipt are already owned. Let independent
+     * one-shots start while the game draws. The next watch, selection,
+     * STOP or bank retirement settles the receipt before using the port.
+     * Group transitions still wait here before stopping their siblings. */
+    if(!c.loop_enabled && !(a.policy[3]&15) && !plan.stop_others && !group_stops)
+        return 1;
     return settle(i) && stop_mask(group_stops);
 }
