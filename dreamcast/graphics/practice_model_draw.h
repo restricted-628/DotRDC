@@ -131,6 +131,12 @@ int dotr_viewer_mixed_bind(dotr_practice_model_draw_t *out, const dotr_practice_
     const pvr_poly_cxt_t *base, pvr_poly_hdr_t *headers, const pvr_poly_hdr_t **materials,
     size_t strip_capacity, const pvr_poly_hdr_t cells[4]);
 
+/* Update hidden actor coordinates without lighting or projecting the mesh. */
+int dotr_practice_model_anchors(const dotr_practice_model_state_t *state,
+                               const dotr_practice_draw_view_t *view,
+                               const float position[3], const int rotation[3],
+                               dotr_practice_model_work_t *work);
+
 /* Return 1 for projected vertices, 0 for suppressed/culled, negative on error. */
 int dotr_practice_model_project(const dotr_practice_model_state_t *state,
                                const dotr_practice_draw_view_t *view,

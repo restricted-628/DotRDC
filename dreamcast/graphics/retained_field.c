@@ -452,6 +452,59 @@ static void shift_prefix(dotr_field_packet_buffer_t *span, size_t distance) {
     span->packets = dst;
 }
 
+/* A fully accepted actor with static UVs and one offset per strip does
+ * not need to rediscover visible runs or select a sheet for each strip.
+ * Keep independent active headers across interleaved PVR lists. */
+static int emit_whole_actor(const dotr_actor_geometry_t *actor,
+        const dotr_model_vertex_t *vertices, const pvr_poly_hdr_t *const *materials,
+        float viewport_y, uint32_t tint, dotr_field_packet_buffer_t *opaque,
+        dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted) {
+    field_writer_t writers[3] = {{.buffer = *opaque}, {.buffer = *cutout}, {.buffer = *sorted}};
+    for(size_t i = 0; i < actor->strip_count; ++i) {
+        const dotr_actor_strip_t *strip = actor->strips + i;
+        const unsigned count = strip->count;
+        if(count < 3)
+            continue;
+        const pvr_poly_hdr_t *header = materials[i];
+        const bool blend = header->m0.list_type == PVR_LIST_TR_POLY;
+        field_writer_t *writer = writers + (blend ? 2 : header->m0.list_type == PVR_LIST_PT_POLY);
+        dotr_field_packet_buffer_t *buffer = &writer->buffer;
+        const bool change = writer->active != header;
+        const size_t bytes = (count + change) * sizeof(pvr_vertex_t);
+        if(bytes > buffer->capacity - buffer->bytes)
+            return -ENOSPC;
+        uint8_t *dst = (uint8_t *)buffer->packets + buffer->bytes;
+        buffer->bytes += bytes;
+        if(change) {
+            pvr_poly_hdr_t bound = *header;
+            if(tint)
+                bound.m0.oargb_en = true;
+            memcpy(dst, &bound, sizeof(bound));
+            dst += sizeof(bound);
+            writer->active = header;
+        }
+        const uint32_t color = strip->alpha_rgb;
+        const uint32_t offset = tint ? add_rgb(color, tint) : color;
+        const uint16_t *indices = actor->indices + strip->first;
+        const dotr_actor_uv_t *uv = actor->uv + strip->first;
+        pvr_vertex_t *out = (void *)dst;
+        if(!blend) {
+            pack_actor_run(NULL, out, actor, vertices, strip->first, count, 0, viewport_y, offset);
+            continue;
+        }
+        for(unsigned j = 0; j < count; ++j) {
+            pack_vertex(out + j, vertices + indices[j], viewport_y, PVR_CMD_VERTEX,
+                        uv[j].u, uv[j].v, offset);
+            out[j].argb = (out[j].argb & 0xffffffu) | (color & 0xff000000u);
+        }
+        out[count - 1].flags = PVR_CMD_VERTEX_EOL;
+    }
+    opaque->bytes = writers[0].buffer.bytes;
+    cutout->bytes = writers[1].buffer.bytes;
+    sorted->bytes = writers[2].buffer.bytes;
+    return 0;
+}
+
 int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
     const dotr_model_vertex_t *vertices, const bool *visible, const pvr_poly_hdr_t *const *materials,
     float viewport_y, const dotr_field_mixed_t *mixed, dotr_field_packet_buffer_t *opaque,
@@ -513,6 +566,10 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
             cutout->capacity += punch;
         }
     }
+    if(whole && mesh->actor && !mesh->actor->offsets && !mixed->sheets[0].end &&
+       !mixed->program && !mixed->trim_display && !mixed->invert)
+        return emit_whole_actor(mesh->actor, vertices, materials, viewport_y, mixed->additive,
+                                opaque, cutout, sorted);
     return emit_lists(mesh, vertices, visible, whole, materials, viewport_y,
                       opaque, cutout, sorted, mixed, false, false, NULL, NULL);
 }

@@ -274,12 +274,7 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
      * The battle, map and offscreen portraits have independent visibility. */
     if(!frame->battle && !frame->map_leader && !capture->private_fog &&
        !SzEffect_GetBlackOutForMonster()) {
-        if(model.publish_coordinates) {
-            result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
-            if(result < 0)
-                return result;
-        }
-        return 0;
+        return dotr_practice_model_anchors(&model, capture->view, position, rotation, capture->work);
     }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;

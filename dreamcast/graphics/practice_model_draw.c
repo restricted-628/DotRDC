@@ -488,6 +488,41 @@ static bool neutral_lighting(const float light[3][3], const dotr_model_material_
     return true;
 }
 
+/* Motion bounds populate all requested view-space anchors even on early
+ * rejection. Rest poses use the root because their joints can be projected. */
+static int publish_anchors(const dotr_practice_model_state_t *state,
+                           const dotr_practice_draw_view_t *view, const float basis[16],
+                           const dotr_practice_model_work_t *work) {
+    const dotr_practice_model_asset_t *asset = state->model->asset;
+    const dotr_model_pose_t *pose = state->motion.kind != DOTR_MODEL_REST ? work->project.pose : NULL;
+    float root[4];
+    if(!pose) {
+        const float *center = state->placement.root_center;
+        const float local[4] = {center[0], center[1], center[2], 1.0f};
+        dotr_transform(basis, local, root);
+    }
+    return state->publish_coordinates(asset->slot, pose, asset->node_count,
+                                      pose ? NULL : root, view->view.view_to_world);
+}
+
+int dotr_practice_model_anchors(const dotr_practice_model_state_t *state,
+                               const dotr_practice_draw_view_t *view,
+                               const float position[3], const int rotation[3],
+                               dotr_practice_model_work_t *work) {
+    if(!state || !state->model || !view || !work)
+        return -EINVAL;
+    if(!state->publish_coordinates || state->lighting.suppress_base_draw)
+        return 0;
+
+    if(state->model->list != PVR_LIST_OP_POLY)
+        return -EINVAL;
+    float basis[16];
+    dotr_model_draw_bounds_t bounds;
+    if(!prepare_bounds(&bounds, basis, state, view, position, rotation, work))
+        return -EINVAL;
+    return publish_anchors(state, view, basis, work);
+}
+
 int dotr_practice_model_project(const dotr_practice_model_state_t *state,
                                const dotr_practice_draw_view_t *view,
                                const float position[3], const int rotation[3],
@@ -548,17 +583,7 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     if(status < 0)
         return status;
     if(state->publish_coordinates) {
-        /* Motion bounds populate all requested view-space anchors even
-         * on early rejection. A rest pose may contain screen coordinates. */
-        const dotr_model_pose_t *pose = instance.reuse_view_pose ? work->project.pose : NULL;
-        float root[4];
-        if(!pose) {
-            const float *center = state->placement.root_center;
-            const float local[4] = {center[0], center[1], center[2], 1.0f};
-            dotr_transform(basis, local, root);
-        }
-        status = state->publish_coordinates(asset->slot, pose, asset->node_count,
-                                             pose ? NULL : root, view->view.view_to_world);
+        status = publish_anchors(state, view, basis, work);
         if(status < 0)
             return status;
     }
