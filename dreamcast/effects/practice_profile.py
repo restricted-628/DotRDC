@@ -281,6 +281,8 @@ HUD_TEXTURES = {
 }
 # Match the archive to the SDK, not just to a list of known hashes.
 SH4DER_BY_SDK = {
+    "90e55b6fac2d0d034140a7f9051684e5518c7166":
+        "2087289702ac5afb79f83ca454281008a644210015a28463ea7c28105b6fc205",
     "c1cfe58632b74534e5edd5796114dfe83567788e":
         "1803d1c557df027e960a5c9dc07a4b267e6cd546b0b2164f29f2a73ac6e81680",
     "97a997f67e49d92a1d8e9a81ea5cdc2061a588bb":

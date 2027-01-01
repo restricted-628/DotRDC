@@ -7,10 +7,14 @@ See [LICENSE.decomp](LICENSE.decomp) and [third-party notices](THIRD_PARTY_NOTIC
 
 ## Open in Xcast
 
-Open this folder as a KOS-Experimental project. Select SDK-c1cfe58632b7
+Open this folder as a KOS-Experimental project. Select SDK-90e55b6fac2d
 and Flycast. **Release** starts with the memory card check, opening and
 title. **Debug** starts Practice Lesson 1 with resident debug information.
 Run the CDI so the game has its data and the matching overlay archives.
+
+This SDK requests both stereo playback positions together, reducing the
+time spent servicing ADX during gameplay. SDK-c1cfe58632b7 remains
+compatible. Switching SDKs rebuilds the media libraries and game code.
 
 The same Xcast actions are available from the project directory.
 
@@ -24,7 +28,7 @@ Each image gets a new name under its scheme in `build/`. To verify the
 latest build for one scheme, use the path printed by that image action.
 
 ```sh
-source "$workspace/SDK-c1cfe58632b7/env.sh"
+source "$workspace/SDK-90e55b6fac2d/env.sh"
 python3 -B xcast/disc.py build/Release/Game-YYYYMMDD-HHMMSS-PID.cdi
 ```
 

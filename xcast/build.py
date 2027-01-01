@@ -38,7 +38,9 @@ def keys():
     for path in a.values():
         require(Path(path).exists(), f"missing private input {path}")
     rev = subprocess.check_output(["git", "-C", SDK, "rev-parse", "HEAD"], text=True).strip()
-    require(rev == "c1cfe58632b74534e5edd5796114dfe83567788e", "select SDK-c1cfe58632b7 in Xcast")
+    require(rev in ("90e55b6fac2d0d034140a7f9051684e5518c7166",
+                    "c1cfe58632b74534e5edd5796114dfe83567788e"),
+            "select SDK-90e55b6fac2d or SDK-c1cfe58632b7 in Xcast")
     tools = [str(SDK), rev, str(CC), subprocess.check_output([CC, "--version"], text=True).splitlines()[0]]
     media = fingerprint(tools, inputs("xcast/adx", "xcast/media.sh", content=True),
                         inputs(SDK/"addons/libKOSdec/libADX", SDK.parent/"TargetLibraries/KOSdec"))
