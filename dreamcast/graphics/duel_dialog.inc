@@ -21,10 +21,10 @@ static void dialog_title(deck_writer_t *w,unsigned type,int center,int y,int wid
     deck_caption(w,title,center,y+20,2,true,0xffffffff);
 }
 
-static void dialog_choices(deck_writer_t *w,int y,unsigned yes) {
+static void dialog_choices(deck_writer_t *w,int y,unsigned yes,bool framed) {
     deck_caption(w,D_002BEF6F,234,y,2,true,yes?0xffffffff:0xff808080);
     deck_caption(w,D_002BEF73,406,y,2,true,yes?0xff808080:0xffffffff);
-    deck_border(w,(yes?234:406)-76,y-6,152,32,7,0xffffffff);
+    if(framed) deck_border(w,(yes?234:406)-76,y-6,152,32,7,0xffffffff);
 }
 
 static void dialog_graves(deck_writer_t *w,const dotr_deck_text_t *t,const dotr_duel_modal_t *f) {
@@ -86,7 +86,8 @@ int dotr_duel_modal_append(const dotr_duel_panel_materials_t *m,const dotr_duel_
     case 8:
         dialog_title(&w,8,320,y+159,346,130);
         deck_message(&w,&t,123,320,y+218,322,true);
-        dialog_choices(&w,y+253,f->selection);
+        /* Surrender indicates focus by text brightness alone. */
+        dialog_choices(&w,y+253,f->selection,false);
         break;
     case 9: case 10:
         if(!art) return -EINVAL;
@@ -106,7 +107,7 @@ int dotr_duel_modal_append(const dotr_duel_panel_materials_t *m,const dotr_duel_
     case 22:
         deck_box(&w,143,y+183,346,82,0);
         deck_message(&w,&t,f->message,320,y+195,322,true);
-        dialog_choices(&w,y+229,f->selection);
+        dialog_choices(&w,y+229,f->selection,true);
         break;
     default: return -EINVAL;
     }
@@ -152,7 +153,7 @@ int dotr_duel_notice_append(const dotr_duel_panel_materials_t *m,const dotr_prac
         if(f->notice>=20) y-=h/2;
         if(f->notice==22) { x=320; width=322; }
         deck_box(&w,x-width/2-16,y,width+24,h,0);
-        if(f->notice==22) dialog_choices(&w,y+h-36,f->selection);
+        if(f->notice==22) dialog_choices(&w,y+h-36,f->selection,true);
         y+=12;
     }
     deck_message(&w,&t,f->message,x,y,width,true);

@@ -21,7 +21,7 @@ typedef struct {
     dotr_duel_small_card_key_t pending;
     uint64_t session;
     uint32_t next_id, transfer;
-    bool open, loading, base_ready, face_ready, unknown;
+    bool open, loading, base_ready, face_ready, unknown, clash;
 } dotr_duel_field_card_media_t;
 
 /* The scene budgets the number of unique ready or render-pinned faces.

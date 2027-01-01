@@ -121,9 +121,9 @@ def field_inputs(bundle, dest, digest, disc):
     from graphics.tools import cook_field_faces as faces
     files = faces.cook(bundle, dest)
     if [digest(p) for p in files] != [
-        "306bbba93a176a7fb287cd98c34a51416809c769da0002689185e2dc630363f2",
+        "953fde2c1c0d58d9e4f5a7cd97b0edf7442e5fe2193a47c36227f1fc7ea36096",
         "f111cc268ca57138c4220351f03e9f475987f129cd78720def8848bdb6f496bc",
-        "cd3afca0baadb65c3412187324743b2c5820a09722c180f9c782688487a48ff4",
+        "97cc23b6141dfa44a2fd1ec006f25d824f6b7c3a0f04dc17f33943d64defdd0e",
     ]:
         raise ValueError("unexpected field face records")
     del disc[faces.OLD]

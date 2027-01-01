@@ -299,8 +299,8 @@ static int prepare_base(dotr_duel_hand_media_t *owner, unsigned base,
     return 0;
 }
 
-/* A clash has two visible faces. Keep the same gallery queue, field
- * frame and name read, and upload into the spare hand slots. A large
+/* A clash has two visible faces. Keep the same gallery queue,
+ * read the detailed frame and name, and upload into the spare hand slots. A large
  * face has a nonzero name key, so it cannot alias a hand thumbnail. */
 static int prepare_clash(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *m,
                          dotr_duel_small_card_loan_t *loan) {
@@ -315,12 +315,7 @@ static int prepare_clash(dotr_duel_hand_media_t *owner, const dotr_duel_card_mat
             available += !owner->cache.slots[i].pin_count;
         if(!available)
             return prepare_field_card(owner, m, row, owner->medium, loan);
-        if(!owner->field.loading) {
-            status = dotr_duel_field_card_hand_canvas(&owner->field);
-            if(status < 0)
-                return status;
-        }
-        status = dotr_duel_field_card_prepare(&owner->field, &key, m, owner->campaign_backs, owner->verify);
+        status = dotr_clash_prepare(&owner->field, &key, m, owner->verify);
         if(status < 0)
             return status;
         dotr_gallery_row_t picture;

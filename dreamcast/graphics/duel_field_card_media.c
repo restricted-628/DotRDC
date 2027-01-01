@@ -198,9 +198,10 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
             if(fit < 0)
                 return fit;
         }
+        owner->clash = false;
         owner->pending = *key;
         owner->loading = true;
-    } else if(!dotr_duel_card_same_key(&owner->pending, key)) {
+    } else if(owner->clash || !dotr_duel_card_same_key(&owner->pending, key)) {
         return -EBUSY;
     }
     if(direct)
@@ -232,7 +233,7 @@ int dotr_duel_field_card_prepare(dotr_duel_field_card_media_t *owner, const dotr
 
 int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr_duel_card_material_t *material,
                                  const dotr_duel_card_art_view_t *art, dotr_duel_small_card_loan_t *loan) {
-    if(!owner || !material || !loan || !owner->loading || !owner->base_ready ||
+    if(!owner || !material || !loan || owner->clash || !owner->loading || !owner->base_ready ||
        (owner->pending.face == DOTR_CARD_FACE && !owner->face_ready) || owner->unknown)
         return -EINVAL;
     if(material->tint_mode > 3)
@@ -264,7 +265,7 @@ int dotr_duel_field_card_publish(dotr_duel_field_card_media_t *owner, const dotr
         return status;
     }
     owner->keys[owner->reservation.slot] = key;
-    owner->loading = owner->base_ready = owner->face_ready = false;
+    owner->clash = owner->loading = owner->base_ready = owner->face_ready = false;
     *loan = (dotr_duel_small_card_loan_t){
         .session = owner->session, .handle = owner->reservation, .surface = owner->reserved,
     };
@@ -310,7 +311,7 @@ int dotr_duel_field_card_discard(dotr_duel_field_card_media_t *owner) {
             return status == -EBUSY ? -EAGAIN : status;
         owner->transfer = 0;
     }
-    owner->loading = owner->base_ready = owner->face_ready = false;
+    owner->clash = owner->loading = owner->base_ready = owner->face_ready = false;
     return 0;
 }
 
@@ -335,20 +336,67 @@ int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner) {
     return 0;
 }
 
+static int clash_read(dotr_duel_field_card_media_t *owner, unsigned offset, unsigned length,
+                      unsigned dest, dotr_model_verify_t verify) {
+    if(!owner->transfer) {
+        const dotr_model_extent_t extent = {
+            .offset = offset, .logical_bytes = length, .stored_bytes = length,
+        };
+        int rc = dotr_model_begin(&owner->reader, "UI/FLDFACE.BIN", DOTR_FACE_FILE_BYTES, &extent,
+                                  owner->scratch + dest, length, verify, &owner->transfer);
+        if(rc < 0)
+            return rc;
+    }
+    size_t bytes;
+    int rc = finish_read(owner, &bytes);
+    if(rc < 0)
+        return rc;
+    return bytes == length ? 0 : -EIO;
+}
+
+int dotr_clash_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_small_card_key_t *key,
+                       const dotr_duel_card_material_t *material, dotr_model_verify_t verify) {
+    if(!owner->open || owner->unknown || material->face != DOTR_CARD_FACE ||
+       !material->large || material->skin > 7 ||
+       (unsigned)(material->name - DOTR_FIELD_FIRST_NAME) >= DOTR_FIELD_NAMES)
+        return -EINVAL;
+    if(!owner->loading) {
+        int rc = dotr_duel_field_card_hand_canvas(owner);
+        if(rc < 0)
+            return rc;
+        owner->pending = *key;
+        owner->loading = owner->clash = true;
+    } else if(!owner->clash || !dotr_duel_card_same_key(&owner->pending, key)) {
+        return -EBUSY;
+    }
+    if(!owner->base_ready) {
+        int rc = clash_read(owner, DOTR_CLASH_START + material->skin * DOTR_CLASH_FRAME,
+                            DOTR_CLASH_FRAME, DOTR_CLASH_OFFSET, verify);
+        if(rc < 0)
+            return rc;
+        owner->base_ready = true;
+    }
+    if(!owner->face_ready) {
+        unsigned index = material->name - DOTR_FIELD_FIRST_NAME;
+        int rc = clash_read(owner, DOTR_CLASH_NAMES + index * DOTR_CLASH_NAME,
+                            DOTR_CLASH_NAME, DOTR_CLASH_OFFSET + DOTR_CLASH_FRAME, verify);
+        if(rc < 0)
+            return rc;
+        owner->face_ready = true;
+    }
+    return 0;
+}
+
 int dotr_clash_compose(dotr_duel_field_card_media_t *owner,
                        const dotr_duel_card_material_t *material,
                        const dotr_duel_card_art_view_t *art) {
-    if(!owner->loading || !owner->base_ready || !owner->face_ready || owner->reserved ||
+    if(!owner->clash || !owner->loading || !owner->base_ready || !owner->face_ready || owner->reserved ||
        owner->transfer || owner->scratch_bytes < DOTR_SMALL_CARD_WORDS * sizeof(uint16_t))
         return -EINVAL;
     const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, owner->pending.sources, art->row);
     if(!dotr_duel_card_same_key(&key, &owner->pending))
         return -ESTALE;
-    struct field_canvas *canvas = (void *)owner->scratch;
-    const unsigned offset = ((key.name - DOTR_FIELD_FIRST_NAME) * (unsigned)DOTR_FIELD_RECORD_BYTES)
-                            & (DOTR_MODEL_SECTOR_BYTES - 1u);
-    const dotr_field_face_t *face = (const void *)(canvas->window + offset);
-    const int rc = dotr_clash_canvas((uint16_t *)owner->scratch, material, face, art);
-    owner->loading = owner->base_ready = owner->face_ready = false;
+    const int rc = dotr_clash_canvas((uint16_t *)owner->scratch, material, art);
+    owner->clash = owner->loading = owner->base_ready = owner->face_ready = false;
     return rc;
 }

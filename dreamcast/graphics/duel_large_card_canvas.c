@@ -1,4 +1,4 @@
-#include "duel_large_card_canvas.h"
+#include "duel_large_card_io.h"
 
 #include <errno.h>
 
@@ -265,11 +265,12 @@ int dotr_duel_large_card_band(uint16_t *tiles, size_t words, unsigned band, cons
     return 0;
 }
 
-/* The pre-sampled layers land directly on the 64x92 live texels. */
+/* Both frame sizes use pre-sampled badges. */
 static void field_stamp(const card_rows_t *rows, unsigned left, unsigned top, unsigned side,
                         const uint16_t *texels) {
-    for(unsigned y = first_sample(top, 4); y < side; y += 4)
-        for(unsigned x = first_sample(left, 4); x < side; x += 4) {
+    const unsigned step = sample_step(rows);
+    for(unsigned y = first_sample(top, step); y < side; y += step)
+        for(unsigned x = first_sample(left, step); x < side; x += step) {
             const uint16_t color = *texels++;
             if(color & 0x8000)
                 *pixel(rows, left+x, top+y) = color;
@@ -278,9 +279,11 @@ static void field_stamp(const card_rows_t *rows, unsigned left, unsigned top, un
 
 static void field_ink(const card_rows_t *rows, unsigned left, unsigned top, unsigned width,
                       const uint8_t *mask) {
-    for(unsigned y = first_sample(top, 4); y < GLYPH; y += 4)
-        for(unsigned x = first_sample(left, 4); x < width; x += 4) {
-            const unsigned remain = 128u - large_card_alpha[*mask++];
+    const unsigned step = sample_step(rows);
+    for(unsigned y = first_sample(top, step); y < GLYPH; y += step)
+        for(unsigned x = first_sample(left, step); x < width; x += step) {
+            unsigned sample = *mask++;
+            const unsigned remain = 128u - (step == 2 ? sample : large_card_alpha[sample]);
             if(remain == 128)
                 continue;
             uint16_t *word = pixel(rows, left+x, top+y);
@@ -345,28 +348,78 @@ int dotr_duel_field_layers(uint16_t *canvas, const dotr_duel_card_material_t *m,
 
 extern const uint8_t *dotr_clash_stat_tiles(void);
 
+/* A 4x4 block of gallery indices is contiguous in Morton order. Filter
+ * it to 3x3 instead of dropping seven of its sixteen samples. Ten-bit
+ * lanes keep the channel sums separate through both passes (max 496). */
+static inline uint16_t average_color(uint32_t channels) {
+    channels += 8u | (8u << 10) | (8u << 20);
+    return 0x8000u | ((channels >> 4) & 31) | ((channels >> 9) & 992) |
+           ((channels >> 14) & 0x7c00);
+}
+
+static void clash_picture(const card_rows_t *rows, const uint8_t *picture) {
+    /* The final Morton block has no live pixels. Badges and name have already
+     * been consumed, so the slot itself can hold the expanded palette. */
+    uint32_t *palette = (void *)(rows->texels + DOTR_SMALL_CARD_WORDS - 4096);
+    for(unsigned i = 0; i < 256; ++i) {
+        uint16_t c = picture[i*8] | (uint16_t)picture[i*8+1] << 8;
+        palette[i] = (c & 31) | ((c & 992u) << 5) | ((c & 0x7c00u) << 10);
+    }
+    for(unsigned y = 0; y < 32; ++y) {
+        unsigned dy[3];
+        for(unsigned i = 0; i < 3; ++i) {
+            unsigned v = LARGE_PICTURE_Y/2 + 3*y+i;
+            dy[i] = ((v & 128) << 7) | spread(v & 127);
+        }
+        for(unsigned x = 0; x < 32; ++x) {
+            const uint8_t *src = picture + 2048 + ((2*spread(x) + spread(y)) << 4);
+            uint32_t line[4][3];
+            for(unsigned i = 0; i < 4; ++i) {
+                const uint8_t *p = src + (i & 1) + 2*(i & 2);
+                uint32_t a = palette[p[0]], b = palette[p[2]], c = palette[p[8]], d = palette[p[10]];
+                line[i][0] = a*3+b;
+                line[i][1] = (b+c)*2;
+                line[i][2] = c+d*3;
+            }
+            for(unsigned j = 0; j < 3; ++j) {
+                uint16_t *dst = rows->texels + 2*spread(LARGE_PICTURE_X/2 + 3*x+j);
+                dst[dy[0]] = average_color(3*line[0][j]+line[1][j]);
+                dst[dy[1]] = average_color(2*(line[1][j]+line[2][j]));
+                dst[dy[2]] = average_color(line[2][j]+3*line[3][j]);
+            }
+        }
+    }
+}
+
 int dotr_clash_canvas(uint16_t *canvas, const dotr_duel_card_material_t *m,
-                      const dotr_field_face_t *face, const dotr_duel_card_art_view_t *art) {
-    if(!m || m->face != DOTR_CARD_FACE || m->tint_mode > 3 || !art || !art->payload ||
+                      const dotr_duel_card_art_view_t *art) {
+    if(!canvas || !m || !m->large || m->face != DOTR_CARD_FACE || m->level > 12 || m->attribute >= 9 ||
+       m->attack > 9999 || m->defense > 9999 || m->tint_mode > 3 || !art || !art->payload ||
        art->bytes != DOTR_CARD_ART_BYTES || art->row >= 871 ||
        (art->row != m->picture && art->row != m->alternate_picture))
         return -EINVAL;
-    dotr_duel_card_material_t frame = *m;
-    frame.show_stats = frame.tint_mode = 0;
-    int rc = dotr_duel_field_layers(canvas, &frame, face, NULL);
-    if(rc < 0)
-        return rc;
-
-    /* The field face and the hand canvas use the same Morton order.
-     * Expand backwards after the packed name has been consumed. */
-    _Static_assert(DOTR_SMALL_CARD_WORDS == 4 * DOTR_FIELD_CARD_WORDS, "clash surface");
-    for(unsigned i = DOTR_FIELD_CARD_WORDS; i-- > 0;) {
-        const uint16_t pixel = canvas[i];
-        for(unsigned j = 0; j < 4; ++j)
-            canvas[4 * i + j] = pixel;
-    }
+    /* The cooker proves the forward writes cannot reach unread indices.
+     * The highest visible Morton address is below the final 64x64 tile. */
+    enum { FRAME_INDICES = 14720, STAR_WORDS = 2*8*8, ATTR_WORDS = 9*12*12 };
+    _Static_assert(FRAME_INDICES + 2*(256 + STAR_WORDS + ATTR_WORDS) <= DOTR_CLASH_FRAME,
+                   "clash frame storage");
+    _Static_assert(DOTR_CLASH_OFFSET + FRAME_INDICES >= (DOTR_SMALL_CARD_WORDS-4096)*2,
+                   "clash palette outside visible rows");
+    const uint8_t *frame = (const uint8_t *)canvas + DOTR_CLASH_OFFSET;
+    const uint16_t *palette = (const void *)(frame + FRAME_INDICES);
+    const uint16_t *stars = palette + 256, *attrs = stars + STAR_WORDS;
+    const uint8_t *src = frame;
+    for(unsigned i = 0; i < sizeof(clash_spans)/sizeof(*clash_spans); ++i)
+        for(unsigned j = clash_spans[i][0]; j < clash_spans[i][1]; ++j)
+            canvas[j] = palette[*src++];
     const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, CARD_CLASH};
-    overlay_art(&rows, art->payload);
+    for(unsigned i = 0; i < m->level; ++i) {
+        unsigned left = LARGE_STARS_X + 17*(11-i);
+        field_stamp(&rows, left, LARGE_STARS_Y, 16, stars + 64*first_sample(left, 2));
+    }
+    field_stamp(&rows, LARGE_ATTRIBUTE_X, LARGE_ATTRIBUTE_Y, 24, attrs + 144*m->attribute);
+    field_ink(&rows, LARGE_NAME_X, LARGE_NAME_Y, NAME_LIMIT, frame + DOTR_CLASH_FRAME);
+    clash_picture(&rows, art->payload);
     if(m->show_stats) {
         const uint8_t *digits = dotr_clash_stat_tiles();
         mask(&rows, digits + 10 * GLYPH_BYTES, LARGE_ATK_LABEL_X, LARGE_ATK_LABEL_Y, GLYPH);
@@ -376,5 +429,7 @@ int dotr_clash_canvas(uint16_t *canvas, const dotr_duel_card_material_t *m,
     }
     if(m->tint_mode && m->tint[3])
         tint(&rows, m);
+    for(unsigned x = 1; x < DOTR_LARGE_CARD_WIDTH; x += 2)
+        *pixel(&rows, x, DOTR_LARGE_CARD_ROWS+1) = *pixel(&rows, x, DOTR_LARGE_CARD_ROWS-1);
     return 0;
 }

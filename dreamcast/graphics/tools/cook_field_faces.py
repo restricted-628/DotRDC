@@ -22,6 +22,57 @@ def mask(data, width, start):
                  for y in range(2, 22, 4) for x in range(start, width, 4))
 
 
+def clash_layers(header, chunk, names, badges, alpha):
+    """Half-scale frames in upload order, followed by one name sector per card."""
+    def values(name):
+        block = header.split("duel_large_card_" + name, 1)[1].split("=", 1)[1].split(";", 1)[0]
+        return list(map(int, re.findall(r"\d+", block)))
+
+    roles, palettes, bands = map(values, ("roles", "palettes", "rows"))
+    # Skip complete Morton blocks covered by the picture. The rest is
+    # expanded forwards from byte 45056 in the existing 64 KiB hand slot.
+    coords = sorted((((y // 128) << 14) + 2*spread(x) + spread(y & 127), x, y)
+                    for y in range(184) for x in range(128)
+                    if not (16 <= x < 112 and 44 <= y < 136))
+    spans = []
+    for src, (dst, x, y) in enumerate(coords):
+        if 2*dst+1 >= 45056+src:
+            raise ValueError("clash expansion overwrites unread indices")
+        if not spans or spans[-1][1] != dst:
+            spans.append([dst, dst])
+        spans[-1][1] += 1
+    if len(coords) != 14720 or len(roles) != 12:
+        raise ValueError("unexpected clash frame layout")
+
+    stars = [badges[y*16+x] for first in (0, 1) for y in range(1,16,2)
+             for x in range(first,16,2)]
+    attrs = [badges[256+a*576+y*24+x] for a in range(9)
+             for y in range(1,24,2) for x in range(1,24,2)]
+    payload = bytearray()
+    for role in roles[:8]:
+        pixels = b"".join(chunk(i) for i in bands[role*3:role*3+3])
+        colors = chunk(palettes[role])
+        if len(pixels) != 256*368 or len(colors) != 512:
+            raise ValueError("incomplete clash frame")
+        frame = bytes(pixels[(2*y+1)*256+2*x+1] for _, x, y in coords)
+        frame += colors + struct.pack("<1424H", *stars, *attrs)
+        payload.extend(frame.ljust(9*2048, b"\0"))
+
+    # Average coverage, not palette indices. Retain thin strokes even
+    # on odd-width names and keep the name independent of alternate art.
+    for index, width in names:
+        data = chunk(index)
+        pitch = (width+1)//2
+        def ink(x, y):
+            if x >= width:
+                return 0
+            return alpha[(data[y*pitch+x//2] >> (4*(x&1))) & 15]
+        name = bytes((ink(x,y)+ink(x+1,y)+ink(x,y+1)+ink(x+1,y+1)+2)//4
+                     for y in range(0,22,2) for x in range(0,192,2))
+        payload.extend(name.ljust(2048, b"\0"))
+    return payload, spans
+
+
 def cook(bundle, dest):
     # selected_inputs authenticates the archived private recipes and files.
     header = (bundle/"headers/duel_large_card_ranges.inc").read_text()
@@ -64,6 +115,11 @@ def cook(bundle, dest):
     for i in range(COUNT):
         start = (i*STRIDE) & ~2047
         hashes.append(sha256(payload[start:start+4096]).digest())
+    layout = (bundle/"headers/duel_large_card_layout.inc").read_text()
+    alpha = list(map(int, re.findall(r"\d+", layout.split("large_card_alpha[] = {")[1].split("}")[0])))
+    badges = struct.unpack("<5440H", role("BADGE"))
+    extra, spans = clash_layers(header, chunk, names, badges, alpha)
+    payload.extend(extra)
     target = dest/PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(payload)
@@ -74,7 +130,6 @@ def cook(bundle, dest):
 
     recipe = dest/"field_faces.inc"
     recipe.write_text(table("field_face_hash", hashes))
-    badges = struct.unpack("<5440H", role("BADGE"))
     stars = [[badges[y*16+x] for y in range(2,16,4) for x in range(first,16,4)]
              for first in range(4)]
     attrs = [[badges[256+a*576+y*24+x] for y in range(2,24,4) for x in range(2,24,4)]
@@ -88,5 +143,6 @@ def cook(bundle, dest):
     columns = ",".join(str(2 * spread(x)) for x in range(8, 56))
     layers.write_text("static const uint16_t field_columns[] = {" + columns + "};\n" +
                       table("field_stars", stars, "uint16_t") +
-                      table("field_attrs", attrs, "uint16_t") + table("field_masks", glyphs))
+                      table("field_attrs", attrs, "uint16_t") + table("field_masks", glyphs) +
+                      table("clash_spans", spans, "uint16_t"))
     return target, recipe, layers
