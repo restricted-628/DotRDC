@@ -55,7 +55,11 @@ int dotr_sound_boot_bank(void) {
         if(!dotr_sfx_device_begin_boot()) return 0;
         int status;
         while(!(status=dotr_sfx_device_poll())) thd_sleep(1);
-        return status>0;
+        if(status < 0) return 0;
+        /* The direct Practice boot skips the title's group selection.
+         * Publish the system slot only after the device has committed it. */
+        soundState.slots[0] = 0;
+        return 1;
     }
     return 1;
 }
