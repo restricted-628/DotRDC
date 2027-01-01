@@ -266,7 +266,10 @@ static size_t board_spans(const retained_packed_model_t *source, const uint8_t *
             const size_t key = dotr_packed_skin_uses_weights(row) ?
                 source->model.joint_count : row->influences[0].joint;
             if(key != previous) {
-                if(runs) runs[count] = (retained_skin_run_t){(uint32_t)(cursor - base), (uint16_t)i, 1};
+                const size_t offset = (size_t)(cursor - base) / sizeof(uint32_t);
+                if(offset > UINT16_MAX)
+                    return 0; /* Retain the full schedule for a larger stream. */
+                if(runs) runs[count] = (retained_skin_run_t){(uint16_t)offset, (uint16_t)i, 1};
                 ++count;
             } else if(runs) {
                 ++runs[count - 1].count;

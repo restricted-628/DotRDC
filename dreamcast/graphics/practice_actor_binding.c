@@ -155,7 +155,7 @@ typedef struct {
     retained_skin_run_t *runs;
 #ifdef DOTR_COMPACT_JOINT_SPANS
     pvr_chunk_vertex_work_t keys[WORK_BATCH];
-    uint32_t offsets[WORK_BATCH];
+    uint16_t offsets[WORK_BATCH];
 #endif
 } actor_schedule_t;
 
@@ -180,7 +180,10 @@ static int visit_skin(const retained_packed_model_t *packed, actor_schedule_t *s
         size_t n = 0;
         while(n < WORK_BATCH && i < packed->model.sample_count) {
             const dotr_packed_skin_row_t *row = (const void *)cursor;
-            s->offsets[n] = (uint32_t)(cursor - base);
+            const size_t offset = (size_t)(cursor - base) / sizeof(uint32_t);
+            if(offset > UINT16_MAX)
+                return -EOVERFLOW;
+            s->offsets[n] = (uint16_t)offset;
             s->keys[n++] = (pvr_chunk_vertex_work_t){
                 dotr_packed_skin_uses_weights(row) ? PVR_CHUNK_WORK_WEIGHTED : row->influences[0].joint,
                 (uint16_t)i++
@@ -203,9 +206,12 @@ static int visit_skin(const retained_packed_model_t *packed, actor_schedule_t *s
         const dotr_packed_skin_row_t *row = (const void *)cursor;
         size_t key = dotr_packed_skin_uses_weights(row) ? s->weighted : row->influences[0].joint;
         if(key != previous || i == UINT16_MAX) {
+            const size_t offset = (size_t)(cursor - base) / sizeof(uint32_t);
+            if(offset > UINT16_MAX)
+                return -EOVERFLOW;
             at = s->next[key]++;
             if(s->runs)
-                s->runs[at] = (retained_skin_run_t){(uint32_t)(cursor-base), (uint16_t)i, 1};
+                s->runs[at] = (retained_skin_run_t){(uint16_t)offset, (uint16_t)i, 1};
             else
                 ++s->total;
             previous = key;

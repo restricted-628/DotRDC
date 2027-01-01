@@ -159,7 +159,7 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
         const size_t end = run ? first + run->count : model->sample_count;
         const uint8_t *cursor = packed ? packed->skin : NULL;
         if(run) {
-            cursor += run->byte_offset;
+            cursor += (size_t)run->word_offset * sizeof(uint32_t);
             const dotr_packed_skin_row_t *row = (const void *)cursor;
             if(dotr_packed_skin_uses_weights(row)) {
                 /* The scheduler keeps weighted rows together without changing
@@ -183,14 +183,15 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
                 }
                 continue;
             }
-            if(run->count > 1 && !instance->homogeneous) {
+            if(!instance->homogeneous && (!point || run->count > 1)) {
                 const size_t joint = row->influences[0].joint;
-                /* The scheduler groups only rigid rows with the same joint.
-                 * Load once, retaining the original FIPR for a cold first row. */
+                /* A single directional row also uses the rigid kernel.
+                 * Leave a cold singleton on FIPR without evicting the
+                 * current matrix. A second hit pays for the XMTRX load. */
                 bool warm = false;
 #if SHZ_BACKEND == SHZ_SH4
                 warm = joint == active_joint || joint == previous_joint;
-                if(joint != active_joint) {
+                if(joint != active_joint && (run->count > 1 || warm)) {
                     load_joint(&saved_xmtrx, active_joint == model->joint_count,
                                point ? &point_joints[joint].joint : directional + joint);
                     active_joint = joint;

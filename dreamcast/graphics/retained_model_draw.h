@@ -28,9 +28,12 @@ typedef struct {
  * all rigid with the same joint. Work order may differ from
  * strip order; first always indexes the original projected vertex table. */
 typedef struct {
-    uint32_t byte_offset;
+    /* Packed skin rows start on four-byte boundaries. This offset
+     * indexes the in-memory stream, never the on-disc vertex table. */
+    uint16_t word_offset;
     uint16_t first, count;
 } retained_skin_run_t;
+_Static_assert(sizeof(retained_skin_run_t) == 6, "actor schedule footprint");
 
 /* Alternate topology for a verified sequential MONSTER skin stream.
  * The influence/material views are derived while visiting vertices. This
