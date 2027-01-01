@@ -57,6 +57,7 @@ typedef struct {
      * The same pose can feed the final volume test, opaque and alpha draws. */
     bool reuse_view_pose;
     bool homogeneous; /* Surface consumer performs clipping before division. */
+    bool neutral_rgb; /* Both directional and prepared material RGB lanes agree. */
     bool scene_saves_xmtrx; /* Rigid surfaces only; matrix contents never shared across models. */
     bool stone_surface; /* Emit guarded outcodes into accepted[] for the packet pass. */
     uint16_t rigid_joint; /* Nonzero certifies fixed rows with this joint. */

@@ -62,6 +62,7 @@ void dotr_practice_field_prepare_method(dotr_model_nonpoint_t *out,
     out->clipped = clipped;
     out->height_fog = height_fog;
     out->joint_in_xmtrx = false;
+    out->neutral_rgb = false;
     out->fog = fog;
     out->clip = camera->strip_clip;
     __builtin_memcpy(out->view_to_screen, camera->view_to_screen, sizeof(matrix_t));

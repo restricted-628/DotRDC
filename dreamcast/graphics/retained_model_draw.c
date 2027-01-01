@@ -118,7 +118,8 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
                                            .homogeneous = instance->homogeneous, .light = *instance->point_in_range};
         memcpy(method.point.view_to_screen, view->view_to_screen, sizeof(view->view_to_screen));
     } else {
-        method.directional = (dotr_model_nonpoint_t){.clipped = clipped, .clip = clip, .fog = fog,
+        method.directional = (dotr_model_nonpoint_t){.neutral_rgb = instance->neutral_rgb,
+                                                 .clipped = clipped, .clip = clip, .fog = fog,
                                                  .homogeneous = instance->homogeneous, .height_fog = instance->use_height_fog};
         memcpy(method.directional.view_to_screen, view->view_to_screen, sizeof(view->view_to_screen));
         memcpy(method.directional.screen_to_world_y, view->screen_to_world_y, sizeof(view->screen_to_world_y));

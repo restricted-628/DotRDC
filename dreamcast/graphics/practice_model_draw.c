@@ -468,6 +468,26 @@ int dotr_practice_opaque_append_split(const dotr_practice_model_state_t *state,
                                           model->has_cutout ? cutout : NULL);
 }
 
+static bool neutral_channels(const float rgb[3]) {
+    return rgb[0] == rgb[1] && rgb[0] == rgb[2];
+}
+
+/* Inspect the final per-draw values after gains and texture modulation.
+ * A colored material or light anywhere in this draw keeps the RGB path. */
+static bool neutral_lighting(const float light[3][3], const dotr_model_material_t *materials,
+                             size_t count) {
+    for(unsigned i = 0; i < 3; ++i)
+        if(!neutral_channels(light[i]))
+            return false;
+    for(size_t i = 0; i < count; ++i) {
+        const dotr_model_material_t *m = materials + i;
+        if(!neutral_channels(m->ambient) || !neutral_channels(m->diffuse) ||
+           !neutral_channels(m->ceiling))
+            return false;
+    }
+    return true;
+}
+
 int dotr_practice_model_project(const dotr_practice_model_state_t *state,
                                const dotr_practice_draw_view_t *view,
                                const float position[3], const int rotation[3],
@@ -492,6 +512,9 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     };
     const retained_instance_t instance = {
         .view = &view->view, .object_to_view = basis, .motion = &state->motion,
+        .neutral_rgb = model->packed && !bounds.point_in_range &&
+                       neutral_lighting(state->directional, work->materials,
+                           asset->materials.bytes / sizeof(dotr_model_material_record_t)),
         .light_rgb = state->directional, .point_in_range = bounds.point_in_range ? &state->point : NULL,
         .fog_override = &state->fog, .route = bounds.route, .volume_flags = bounds.volume_flags,
         .use_depth_fog = state->lighting.light.depth_fog, .use_height_fog = state->lighting.light.height_fog,

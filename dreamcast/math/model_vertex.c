@@ -86,6 +86,22 @@ static inline __attribute__((always_inline)) void shade_vertex(dotr_model_vertex
     vertex->rgba[3] = (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha));
 }
 
+/* The directional palette composes identical RGB columns when each
+ * source light row is neutral. Preserve the RGB multiply/add order. */
+static inline float neutral_light(const dotr_model_joint_t *joint, const int16_t normal[3])
+{
+    const float (*b)[3] = joint->normal_rgb;
+    return (b[0][0] * normal[0] + b[1][0] * normal[1]) + b[2][0] * normal[2];
+}
+
+static inline void shade_neutral(dotr_model_vertex_t *vertex, float light,
+                                 const dotr_model_material_t *material)
+{
+    uint8_t value = material_channel(light, material, 0);
+    vertex->rgba[0] = vertex->rgba[1] = vertex->rgba[2] = value;
+    vertex->rgba[3] = (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha));
+}
+
 static inline __attribute__((always_inline)) bool finish_vertex(const dotr_model_nonpoint_t *method,
                                  shz_vec4_t position, shz_vec3_t light,
                                  const dotr_model_material_t *material, dotr_model_vertex_t *vertex,
@@ -105,6 +121,27 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
 {
     if (count == 0 || (!weighted && count != 1))
         return false;
+
+    /* Common packed actor pair. Project both joints before lighting so
+     * the FIPR transforms need no live RGB accumulators or XMTRX swap. */
+    if (count == 2 && method->neutral_rgb && !method->clipped && !method->height_fog &&
+        !method->homogeneous && !method->joint_in_xmtrx) {
+        const dotr_model_influence_t *a = influences, *b = influences + 1;
+        if (a->joint >= joint_count || b->joint >= joint_count)
+            return false;
+        const dotr_model_joint_t *ja = joints + a->joint, *jb = joints + b->joint;
+        const float wa = a->weight * (1.0f / 4096.0f);
+        const float wb = b->weight * (1.0f / 4096.0f);
+        const shz_vec4_t pa = project(ja->position, shz_vec4_init(a->xyz[0], a->xyz[1], a->xyz[2], 1.0f));
+        const shz_vec4_t pb = project(jb->position, shz_vec4_init(b->xyz[0], b->xyz[1], b->xyz[2], 1.0f));
+        shz_vec4_t p = shz_vec4_add(shz_vec4_fill(0.0f), shz_vec4_scale(pa, wa));
+        p = shz_vec4_add(p, shz_vec4_scale(pb, wb));
+        if (!finish_position(method, p, vertex, false, true))
+            return false;
+        const float light = neutral_light(ja, a->normal) * wa + neutral_light(jb, b->normal) * wb;
+        shade_neutral(vertex, light, material);
+        return true;
+    }
 
     shz_vec4_t position = shz_vec4_fill(0.0f);
     shz_vec3_t light = shz_vec3_fill(0.0f);
@@ -149,8 +186,13 @@ static inline __attribute__((always_inline)) void rigid_span(const dotr_model_no
         const shz_vec4_t position = skin_position(joint->position, point, i != 0 || method->joint_in_xmtrx);
         dotr_model_vertex_t *vertex = vertices + i;
         accepted[i] = finish_position(method, position, vertex, false, simple);
-        if (accepted[i])
-            shade_vertex(vertex, direct_rgb(joint->normal_rgb, input->normal), &materials[rows[i].material]);
+        if (!accepted[i])
+            continue;
+        const dotr_model_material_t *material = &materials[rows[i].material];
+        if (method->neutral_rgb)
+            shade_neutral(vertex, neutral_light(joint, input->normal), material);
+        else
+            shade_vertex(vertex, direct_rgb(joint->normal_rgb, input->normal), material);
     }
 }
 

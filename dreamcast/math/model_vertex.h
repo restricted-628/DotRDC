@@ -39,6 +39,7 @@ typedef struct {
     bool height_fog;
     bool joint_in_xmtrx;
     bool homogeneous;
+    bool neutral_rgb; /* Caller proved identical RGB lighting and material responses. */
     dotr_model_clip_t clip;
     dotr_model_fog_t fog;
     _Alignas(8) float view_to_screen[4][4];
