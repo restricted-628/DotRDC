@@ -150,10 +150,11 @@ static inline __attribute__((always_inline)) bool neutral_pair(
     if (a->joint >= joint_count || b->joint >= joint_count)
         return false;
     const dotr_model_joint_t *ja = joints + a->joint, *jb = joints + b->joint;
-    const float wa = a->weight * (1.0f / 4096.0f);
-    const float wb = b->weight * (1.0f / 4096.0f);
     const shz_vec4_t pa = project(ja->position, shz_vec4_init(a->xyz[0], a->xyz[1], a->xyz[2], 1.0f));
     const shz_vec4_t pb = project(jb->position, shz_vec4_init(b->xyz[0], b->xyz[1], b->xyz[2], 1.0f));
+    /* Delay the weights until both FIPR transforms have released their registers. */
+    const float wa = a->weight * (1.0f / 4096.0f);
+    const float wb = b->weight * (1.0f / 4096.0f);
     shz_vec4_t p = shz_vec4_add(shz_vec4_fill(0.0f), shz_vec4_scale(pa, wa));
     p = shz_vec4_add(p, shz_vec4_scale(pb, wb));
     if (!finish_position(method, p, vertex, false, true, no_fog))
@@ -216,6 +217,24 @@ void dotr_model_weighted_span(const dotr_model_nonpoint_t *method,
     }
 }
 
+static inline __attribute__((always_inline)) void rigid_row(const dotr_model_nonpoint_t *method,
+        const dotr_model_joint_t *joint, const dotr_model_rigid_row_t *row,
+        const dotr_model_material_t *materials, dotr_model_vertex_t *vertex, bool *accepted,
+        bool simple, bool neutral, bool no_fog, bool warm)
+{
+    const dotr_model_influence_t *input = &row->influence;
+    const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+    const shz_vec4_t position = skin_position(joint->position, point, warm);
+    *accepted = finish_position(method, position, vertex, false, simple, no_fog);
+    if (!*accepted)
+        return;
+    const dotr_model_material_t *material = &materials[row->material];
+    if (neutral)
+        shade_neutral(vertex, neutral_light(joint, input->normal), material);
+    else
+        shade_vertex(vertex, direct_rgb(joint->normal_rgb, input->normal), material);
+}
+
 /* Select once per run. For screen-space joints without height fog the
  * inner loop needs neither the view transform nor the world-height row. */
 static inline __attribute__((always_inline)) void rigid_span(const dotr_model_nonpoint_t *method,
@@ -224,25 +243,23 @@ static inline __attribute__((always_inline)) void rigid_span(const dotr_model_no
                            const dotr_model_material_t *materials,
                            dotr_model_vertex_t *vertices, bool *accepted, bool simple, bool neutral, bool no_fog)
 {
-    for(size_t i = 0; i < count; ++i) {
+#if SHZ_BACKEND == SHZ_SH4
+    if(count > 2)
+        __builtin_prefetch(rows + 2, 0, 0);
+#endif
+    /* Only the first row can require FIPR. The remaining rows share
+     * the active joint in XMTRX and need no per-vertex dispatch. */
+    rigid_row(method, joint, rows, materials, vertices, accepted,
+              simple, neutral, no_fog, method->joint_in_xmtrx);
+    for(size_t i = 1; i < count; ++i) {
 #if SHZ_BACKEND == SHZ_SH4
         /* Stream the packed rigid rows two vertices ahead, as in the
          * first port. Never form a pointer past the last row. */
         if(i + 2 < count)
             __builtin_prefetch(rows + i + 2, 0, 0);
 #endif
-        const dotr_model_influence_t *input = &rows[i].influence;
-        const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
-        const shz_vec4_t position = skin_position(joint->position, point, i != 0 || method->joint_in_xmtrx);
-        dotr_model_vertex_t *vertex = vertices + i;
-        accepted[i] = finish_position(method, position, vertex, false, simple, no_fog);
-        if (!accepted[i])
-            continue;
-        const dotr_model_material_t *material = &materials[rows[i].material];
-        if (neutral)
-            shade_neutral(vertex, neutral_light(joint, input->normal), material);
-        else
-            shade_vertex(vertex, direct_rgb(joint->normal_rgb, input->normal), material);
+        rigid_row(method, joint, rows + i, materials, vertices + i, accepted + i,
+                  simple, neutral, no_fog, true);
     }
 }
 
