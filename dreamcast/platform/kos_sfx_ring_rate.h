@@ -5,7 +5,10 @@
 #include <stdint.h>
 #include "aica_pitch.h"
 
-enum { DOTR_SFX_LOW_RING = 8192, DOTR_SFX_HIGH_RING = 16384 };
+enum {
+    DOTR_SFX_SLOW_RING = 6144, DOTR_SFX_LOW_RING = 8192,
+    DOTR_SFX_MID_RING = 12288, DOTR_SFX_HIGH_RING = 16384
+};
 
 struct dotr_sfx_ring_rate {
     uint32_t hz, word, bound_hz, frames;
@@ -32,6 +35,15 @@ static bool dotr_sfx_ring_rate_plan(uint32_t hz,uint32_t reserve_ms,
     uint64_t travel=dotr_sfx_ring_travel(bound,reserve_ms);
     uint32_t frames=travel<DOTR_SFX_LOW_RING/2 ? DOTR_SFX_LOW_RING : DOTR_SFX_HIGH_RING;
     if(travel>=frames/2) return false;
+#ifdef DOTR_DC_MONSTER_POOL
+    /* Only shrink pooled rings if each half still covers replacement plus
+     * two extra worker observations. DMA alternates aligned halves and
+     * cursor arithmetic uses the actual loop length, including wrap. */
+    uint64_t padded=dotr_sfx_ring_travel(bound,(uint64_t)reserve_ms+2*STAGE_OBSERVE_MS);
+    if(padded<DOTR_SFX_SLOW_RING/2) frames=DOTR_SFX_SLOW_RING;
+    else if(frames==DOTR_SFX_HIGH_RING && padded<DOTR_SFX_MID_RING/2)
+        frames=DOTR_SFX_MID_RING;
+#endif
     *out=(struct dotr_sfx_ring_rate){hz,word,bound,frames};
     return true;
 }

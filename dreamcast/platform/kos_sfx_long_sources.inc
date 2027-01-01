@@ -9,6 +9,10 @@
 #include <string.h>
 #include "dreamcast/sfx_bank.h"
 
+#ifdef DOTR_DC_MONSTER_POOL
+#include "kos_sfx_ring_rate.h"
+#endif
+
 enum {
     LONG_SOURCE_MONSTER_SAMPLES = 2,
 #ifdef DOTR_DC_MONSTER_POOL
@@ -23,8 +27,8 @@ enum {
     LONG_SOURCE_CARD_SIDE = 3,
     LONG_SOURCE_SYSTEM_BYTES = 175616,
     LONG_SOURCE_CARD_BYTES = DOTR_CARD_LONG_FRAMES/2,
-    LONG_SOURCE_CARD_ARAM = 2*2*8192,
-    LONG_SOURCE_SYSTEM_ARAM = 12*2*8192,
+    LONG_SOURCE_CARD_ARAM = 2*2*DOTR_SFX_SLOW_RING,
+    LONG_SOURCE_SYSTEM_ARAM = 12*2*DOTR_SFX_SLOW_RING,
     LONG_SOURCE_MONSTER_RINGS = 10,
     LONG_SOURCE_RINGS_PER_SIDE = 12,
     LONG_SOURCE_RINGS = LONG_SOURCE_SIDES*LONG_SOURCE_RINGS_PER_SIDE,
@@ -65,10 +69,6 @@ struct long_source_lease {
     uint32_t generation, serial;
     unsigned side, ring;
 };
-
-#ifdef DOTR_DC_MONSTER_POOL
-#include "kos_sfx_ring_rate.h"
-#endif
 
 static struct long_source_side long_sources[LONG_SOURCE_SIDES];
 #ifdef DOTR_DC_MONSTER_POOL

@@ -9,6 +9,15 @@
  * with the same read, destination and role until the transfer retires. */
 int dotr_duel_field_base_step(dotr_vram_read_t *, pvr_txr_surface_t *, unsigned role);
 
+/* Optional single-medium duel cache. Only the original indexed skins and
+ * untinted bases survive composition. Names, art, stats and loans stay live. */
+struct dotr_duel_frames {
+    unsigned hand_valid, field_valid, clash_valid;
+    uint8_t hand[8][DOTR_CARD_SKIN_BYTES];
+    uint16_t field[10][DOTR_FIELD_CARD_WORDS];
+    uint8_t clash[8][DOTR_CLASH_FRAME];
+};
+
 typedef struct {
     pvr_txr_residency_t cache;
     dotr_model_reader_t reader;
@@ -16,6 +25,7 @@ typedef struct {
     pvr_txr_residency_handle_t reservation;
     pvr_txr_surface_t *reserved;
     dotr_duel_small_card_key_t *keys;
+    struct dotr_duel_frames *frames;
     uint8_t *scratch;
     size_t scratch_bytes;
     dotr_duel_small_card_key_t pending;

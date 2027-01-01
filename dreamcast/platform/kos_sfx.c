@@ -93,7 +93,8 @@ static struct bank slots[4];
 /* Keep the per-side arena reserved across bank generations. The pooled
  * layout includes that bank's native waveform and checked PCM rings. */
 #ifdef DOTR_DC_MONSTER_POOL
-enum { MONSTER_ARENA_BYTES=282336 };
+/* Largest packed bank (member 7): native waves and four rings at each rate. */
+enum { MONSTER_ARENA_BYTES=85728 + 4*2*(DOTR_SFX_SLOW_RING+DOTR_SFX_MID_RING) };
 #else
 enum { MONSTER_ARENA_BYTES=174816 };
 #endif

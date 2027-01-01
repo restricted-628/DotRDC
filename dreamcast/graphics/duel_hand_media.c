@@ -4,6 +4,7 @@
 #include "dreamcast/file_disc.h"
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "duel_card_skin_ranges.inc"
@@ -50,7 +51,16 @@ int dotr_duel_hand_media_enable_field(dotr_duel_hand_media_t *owner, unsigned su
         return -EINVAL;
     if(owner->active || owner->closing)
         return -EBUSY;
-    return dotr_duel_field_card_media_open(&owner->field, surfaces);
+    int status = dotr_duel_field_card_media_open(&owner->field, surfaces);
+    if(!status && !owner->verify) {
+        /* No prefetch or bulk clear. A failed allocation just keeps the disc path. */
+        struct dotr_duel_frames *frames = malloc(sizeof(*frames));
+        if(frames) {
+            frames->hand_valid = frames->field_valid = frames->clash_valid = 0;
+            owner->field.frames = frames;
+        }
+    }
+    return status;
 }
 
 int dotr_duel_hand_media_begin(dotr_duel_hand_media_t *owner,
@@ -92,6 +102,29 @@ static int release_member(dotr_duel_hand_media_t *owner) {
     const int status = dotr_model_release(&owner->reader, owner->transfer);
     if(!status)
         owner->transfer = 0;
+    return status;
+}
+
+static int load_skin(dotr_duel_hand_media_t *owner, bool back, unsigned skin) {
+    struct dotr_duel_frames *frames = back ? NULL : owner->field.frames;
+    unsigned role = back ? 0 : duel_card_skin_roles[skin];
+    const dotr_model_extent_t *extent = back ? &duel_card_back_ranges[1 + skin - 8] : &hand_skins[role];
+    if(frames && !owner->transfer && (frames->hand_valid & (1u << role))) {
+        memcpy(owner->field.scratch, frames->hand[role], extent->logical_bytes);
+        return 0;
+    }
+
+    const void *data;
+    int status = try_member(owner, back, extent, &data);
+    if(status < 0)
+        return status;
+    /* The owner retains its private scratch while waiting for gallery art.
+     * Release the reader before publishing or expanding the indexed bytes. */
+    status = release_member(owner);
+    if(!status && frames) {
+        memcpy(frames->hand[role], owner->field.scratch, extent->logical_bytes);
+        frames->hand_valid |= 1u << role;
+    }
     return status;
 }
 
@@ -374,13 +407,9 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
         if(status < 0)
             return status;
         if(!owner->skin_ready) {
-            const void *data;
-            const dotr_model_extent_t *extent = back ? &duel_card_back_ranges[1 + m->skin - 8] :
-                                                   &hand_skins[duel_card_skin_roles[m->skin]];
-            status = try_member(owner, back, extent, &data);
+            status = load_skin(owner, back, m->skin);
             if(status < 0)
                 return status;
-            /* The bytes stay private in owner scratch with a reader lease. */
             owner->skin_ready = true;
         }
         const uint16_t *palette = back ? owner->back_palette : owner->palette;
@@ -398,14 +427,7 @@ static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_mate
         owner->picture_ticket = picture.ticket;
         art = (dotr_duel_card_art_view_t){picture.data, picture.row_bytes, row};
     }
-    if(owner->skin_ready) {
-        /* No other reader can use this private scratch. End the read loan
-         * before expanding the padded index bytes into the same buffer. */
-        status = release_member(owner);
-        if(status < 0)
-            return status;
-        owner->skin_ready = false;
-    }
+    owner->skin_ready = false;
     status = dotr_duel_small_card_cache_acquire(&owner->cache, m, source, row,
                         &skin, face ? &art : NULL, (uint16_t *)owner->field.scratch, loan);
     if(!status)
@@ -592,8 +614,8 @@ int dotr_duel_hand_media_discard(dotr_duel_hand_media_t *owner) {
         }
         if(status < 0)
             return status;
-        owner->skin_ready = false;
     }
+    owner->skin_ready = false;
     int status = dotr_duel_field_card_discard(&owner->field);
     if(status < 0)
         return status;

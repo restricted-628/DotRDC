@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "duel_field_card_ranges.inc"
 
@@ -160,8 +161,15 @@ static int load_direct(dotr_duel_field_card_media_t *owner, unsigned role) {
 
 static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_model_verify_t verify) {
     struct field_canvas *canvas = (void *)owner->scratch;
+    struct dotr_duel_frames *frames = verify ? NULL : owner->frames;
+    unsigned index = duel_field_roles[role];
     if(!owner->transfer) {
-        const dotr_model_extent_t *extent = &duel_field_ranges[duel_field_roles[role]];
+        if(frames && (frames->field_valid & (1u << index))) {
+            memcpy(canvas->base, frames->field[index], sizeof(canvas->base));
+            owner->base_ready = true;
+            return 0;
+        }
+        const dotr_model_extent_t *extent = &duel_field_ranges[index];
         const int status = dotr_model_begin(&owner->reader, "UI/DUELFLD.PVR", DUEL_FIELD_FILE_BYTES, extent,
                                           canvas->base, sizeof(canvas->base),
                                           verify, &owner->transfer);
@@ -174,6 +182,10 @@ static int load_base(dotr_duel_field_card_media_t *owner, unsigned role, dotr_mo
         return status;
     if(bytes != sizeof(canvas->base))
         return -EIO;
+    if(frames) {
+        memcpy(frames->field[index], canvas->base, sizeof(canvas->base));
+        frames->field_valid |= 1u << index;
+    }
     owner->base_ready = true;
     return 0;
 }
@@ -319,6 +331,8 @@ int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner) {
     const int status = dotr_duel_field_card_discard(owner);
     if(status < 0)
         return status;
+    free(owner->frames);
+    owner->frames = NULL;
     free(owner->scratch);
     owner->scratch = NULL;
     owner->scratch_bytes = 0;
@@ -370,10 +384,20 @@ int dotr_clash_prepare(dotr_duel_field_card_media_t *owner, const dotr_duel_smal
         return -EBUSY;
     }
     if(!owner->base_ready) {
-        int rc = clash_read(owner, DOTR_CLASH_START + material->skin * DOTR_CLASH_FRAME,
-                            DOTR_CLASH_FRAME, DOTR_CLASH_OFFSET, verify);
-        if(rc < 0)
-            return rc;
+        struct dotr_duel_frames *frames = verify ? NULL : owner->frames;
+        unsigned skin = material->skin;
+        if(frames && !owner->transfer && (frames->clash_valid & (1u << skin))) {
+            memcpy(owner->scratch + DOTR_CLASH_OFFSET, frames->clash[skin], DOTR_CLASH_FRAME);
+        } else {
+            int rc = clash_read(owner, DOTR_CLASH_START + skin * DOTR_CLASH_FRAME,
+                                DOTR_CLASH_FRAME, DOTR_CLASH_OFFSET, verify);
+            if(rc < 0)
+                return rc;
+            if(frames) {
+                memcpy(frames->clash[skin], owner->scratch + DOTR_CLASH_OFFSET, DOTR_CLASH_FRAME);
+                frames->clash_valid |= 1u << skin;
+            }
+        }
         owner->base_ready = true;
     }
     if(!owner->face_ready) {
