@@ -37,21 +37,31 @@ BUTTON_CROPS = {
 
 
 def guide_rows(read):
+    continuations = {184: "A", 192: "Y"}
     rows = []
     for i in range(21):
         row = []
         for j in range(4):
             code, message = struct.unpack("<2H", read(0x291180 + (4 * i + j) * 4, 4))
-            icon, x, y = code & 1023, (code >> 10) & 7, code >> 13
+            # Maple crops already position each glyph in a 22px cell.
+            # The high bits offset a different controller's artwork.
+            icon = code & 1023
             if icon not in BUTTONS and icon != 1023:
                 raise ValueError(f"unmapped retail guide icon {icon}")
-            row.append((BUTTONS.get(icon), message if message != 65535 else None, x, y))
+            key = BUTTONS.get(icon)
+            if (i, j) == (8, 3):
+                # State 0x43 uses Up/Down for combo order and B to leave.
+                if key is not None or message != 190:
+                    raise ValueError("unexpected hand-cancel guide preimage")
+                key, message = "B", 185
+            elif key is None and message != 65535:
+                # Ent and Ref continue the preceding A and Y actions.
+                # Draw one Maple glyph per action, on the first line.
+                expected = continuations.get(message)
+                if not expected or not row or row[-1][0] != expected:
+                    raise ValueError(f"guide {i} row {j} has no Maple button for {message}")
+            row.append((key, message if message != 65535 else None, 0, 0))
         rows.append(row)
-    # The actual state-0x43 receiver uses Up/Down to order the combo and
-    # B to leave the hand. Its spare fourth row has only a text label.
-    if rows[8][3] != (None, 190, 0, 0):
-        raise ValueError("unexpected hand-cancel guide preimage")
-    rows[8][3] = ("B", 185, 0, 0)
     return rows
 
 
@@ -237,8 +247,15 @@ def cook(read, out, buttons=None):
         "    .sha256 = {" + ", ".join(f"0x{b:02x}" for b in bytes.fromhex(GUIDE_TEXTURE_SHA)) + "}\n};\n"
     )
 
+    # The packed Start tile has its own caption under the triangle. Only
+    # change the views, keeping the atlas bytes and action labels intact.
+    u, v, *_ = rects["START"]
+    rects["START"] = (u + 2, v, 16, 10, 3, 6)
+    u, v, *_ = rects["surrender"]
+    rects["surrender"] = (u, v, 21, 16, 1, 3)
+
     def tile(name):
-        return "{" + ", ".join(map(str, rects.get(name, (0,) * 6))) + "}"
+        return "{" + ", ".join(map(str, rects[name] if name is not None else (0,) * 6)) + "}"
 
     lines = [layout(read, guide_only=True), "static const guide_row_t guide_rows[21][4] = {\n"]
     for row in rows:

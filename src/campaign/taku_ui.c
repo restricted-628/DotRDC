@@ -85,12 +85,14 @@ static int emit_window_sprite(const dotr_campaign_ui_sink_t *sink, const Prim_00
     if (tex->texture > 1 || tex->u < 0 || v < 0 ||
         tex->u + tex->width > 256 || v + tex->height > 256)
         return -ENOTSUP;
+    /* The PVR samples at pixel centers. Give it cell edges, including
+     * on the one-texel strips stretched along the portrait frame. */
     dotr_campaign_ui_quad_t quad = {.depth = 0xfffff8 + part->depth, .texture = tex->texture};
     for (unsigned i = 0; i < 4; ++i) {
         quad.corners[i] = (dotr_campaign_ui_corner_t){
             .x = x + (i & 1 ? part->x1 : part->x0), .y = y + (i & 2 ? part->y1 : part->y0),
-            .u = (tex->u + (i & 1 ? tex->width : 0)) * 16 + 8,
-            .v = (v + (i & 2 ? tex->height : 0)) * 16 + 8,
+            .u = (tex->u + (i & 1 ? tex->width : 0)) * 16,
+            .v = (v + (i & 2 ? tex->height : 0)) * 16,
             .r = part->data[0], .g = part->data[1], .b = part->data[2], .a = part->data[3],
         };
     }
@@ -756,14 +758,15 @@ int dotr_campaign_ui_object(const dotr_campaign_ui_sink_t *sink, const void *obj
     const Entry_00217BD0 *texture = &((const Entry_00217BD0 *)campaignSprites)[sprite.index];
     if(texture->field10 > 1)
         return -ENOTSUP;
+    /* Keep the rose on the same texel grid as its adjoining nameplate. */
     dotr_campaign_ui_quad_t quad = {.texture = texture->field10, .depth = 0xfffff8 + sprite.field22};
     for(unsigned i = 0; i < 4; ++i) {
         bool right = i & 1, bottom = i & 2;
         quad.corners[i] = (dotr_campaign_ui_corner_t){
             .x = (right ? sprite.x1 : sprite.x0) + dx,
             .y = (bottom ? sprite.y1 : sprite.y0) + dy,
-            .u = 16 * (texture->x + (right ? texture->width : 0)) + 8,
-            .v = 16 * (texture->y + (bottom ? texture->height : 0)) + 8,
+            .u = 16 * (texture->x + (right ? texture->width : 0)),
+            .v = 16 * (texture->y + (bottom ? texture->height : 0)),
             .r = sprite.r, .g = sprite.g, .b = sprite.b, .a = sprite.a,
         };
     }

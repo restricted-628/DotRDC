@@ -314,6 +314,9 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
                               dotr_surface_summary_t *summary, const uint8_t *shade_back)
 {
     unsigned any = 0, common = codes ? 63 : 0;
+    const bool neutral = method->neutral_rgb;
+    const bool projected = !method->clipped && !method->height_fog;
+    const bool clear = constant_fog(method);
 #if SHZ_BACKEND == SHZ_SH4
     shz_mat4x4_t saved;
     if(count > 1) {
@@ -329,7 +332,19 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
         const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
         /* Keep the same FIPR/FTRV split as the general skin loop. */
         const shz_vec4_t position = skin_position(joint->position, point, i != 0);
-        finish_position(method, position, vertices + i, true, false, false);
+        /* The spinning camera changes every position. When projection is
+         * folded into the joint, W also gives the depth for distance fog. */
+        if(projected) {
+            vertices[i].screen[0] = position.x;
+            vertices[i].screen[1] = position.y;
+            vertices[i].screen[2] = position.w;
+            vertices[i].fog = clear ? 255 : (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f,
+                method->fog.depth_offset - position.w * method->fog.depth_slope));
+            vertices[i].q = planes ? 0.0f : 1.0f;
+        } else {
+            finish_position(method, position, vertices + i, true, false, false);
+            if(planes) vertices[i].q = 0; /* Strip pass computes reciprocal W on first use. */
+        }
         /* Only RGBA is position-independent. Never reuse depth, fog or
          * clip codes, and never read color from another model or frame. */
         const unsigned back = shade_back ? shade_back[i] : 0;
@@ -339,10 +354,12 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
             _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0, "aligned color");
             __builtin_memcpy(__builtin_assume_aligned(vertices[i].rgba, 4),
                              __builtin_assume_aligned(vertices[i-back].rgba, 4), 4);
-        } else
+        } else if(neutral)
+            shade_neutral(vertices + i, neutral_light(joint, input->normal),
+                          &materials[rows[i].material]);
+        else
             shade_vertex(vertices + i, direct_rgb(joint->normal_rgb, input->normal),
                          &materials[rows[i].material]);
-        if(planes) vertices[i].q = 0; /* Strip pass computes reciprocal W on first use. */
         if(planes && codes) {
             const float *p = vertices[i].screen;
             unsigned code = dotr_surface_code(p, planes, true);
