@@ -304,6 +304,20 @@ static int emit_layout(panel_writer_t *writer, const panel_quad_t *quads, size_t
         panel_quad_t quad = quads[i];
         if(dim)
             quad.top = quad.bottom = 0xff606060u;
+        /* Several window sprites store a half-texel bias on BOTH ends
+         * of a full-width rectangle. Point sampling at pixel centers then
+         * reaches the next atlas cell. Leave edge-based nine-slices and
+         * authored insets alone. Convert before slide and clipping. */
+        if(quad.slot) {
+            for(unsigned axis = 0; axis < 2; ++axis) {
+                const int span = (int)quad.uv[axis + 2] - quad.uv[axis];
+                const float pixels = axis ? quad.height : quad.width;
+                if((quad.uv[axis] & 15) == 8 && (span < 0 ? -span : span) == pixels * 16) {
+                    quad.uv[axis] -= 8;
+                    quad.uv[axis + 2] -= 8;
+                }
+            }
+        }
         const pvr_poly_hdr_t *header = quad.slot ? &writer->materials->icons.images[quad.slot - 6]
                                                 : &writer->materials->solid;
         const int status = emit_quad(writer, quad, header, 0x1p-12f, 0x1p-12f);

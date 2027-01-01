@@ -1,3 +1,4 @@
+#include "duel_clash_card.h"
 #include "duel_card_cache.h"
 
 #include <errno.h>
@@ -78,13 +79,28 @@ int dotr_duel_small_card_cache_acquire(dotr_duel_small_card_cache_t *owner,
        (material->face == DOTR_CARD_FACE && (picture_row >= 871 ||
         (picture_row != material->picture && picture_row != material->alternate_picture))))
         return -EINVAL;
+    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, source_generation, picture_row);
+    const int hit = dotr_hand_slot_find(owner, &key, out);
+    if(hit != -ENOENT)
+        return hit;
+    if(!scratch || !skin || (material->face == DOTR_CARD_FACE && !art))
+        return -ENOENT;
+    if(((uintptr_t)scratch & 31u) || (material->face == DOTR_CARD_FACE && art->row != picture_row))
+        return -EINVAL;
+    int status = dotr_duel_small_card_canvas(scratch, DOTR_SMALL_CARD_WORDS, material, skin, art);
+    if(status < 0)
+        return status;
+    return dotr_hand_slot_publish(owner, &key, scratch, out);
+}
+
+int dotr_hand_slot_find(dotr_duel_small_card_cache_t *owner, const dotr_duel_small_card_key_t *key,
+                        dotr_duel_small_card_loan_t *out) {
     if(!owner->open || owner->unknown)
         return -EBUSY;
     dotr_duel_small_card_loan_t next = {.session = owner->session};
     pvr_txr_surface_t *surface;
-    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, source_generation, picture_row);
     for(unsigned i = 0; i < owner->cache.slot_count; ++i) {
-        if(owner->slots[i].state == PVR_TXR_RESIDENCY_READY && dotr_duel_card_same_key(&key, &owner->keys[i])) {
+        if(owner->slots[i].state == PVR_TXR_RESIDENCY_READY && dotr_duel_card_same_key(key, &owner->keys[i])) {
             if(pvr_txr_residency_acquire(&owner->cache, owner->slots[i].identifier,
                                          &next.handle, &surface) < 0)
                 return transfer_error();
@@ -93,16 +109,16 @@ int dotr_duel_small_card_cache_acquire(dotr_duel_small_card_cache_t *owner,
             return 0;
         }
     }
-    if(!scratch || !skin || (material->face == DOTR_CARD_FACE && !art))
-        return -ENOENT;
-    if(((uintptr_t)scratch & 31u) || (material->face == DOTR_CARD_FACE && art->row != picture_row))
-        return -EINVAL;
+    return -ENOENT;
+}
+
+int dotr_hand_slot_publish(dotr_duel_small_card_cache_t *owner, const dotr_duel_small_card_key_t *key,
+                           const uint16_t *scratch, dotr_duel_small_card_loan_t *out) {
     if(owner->next_id == UINT32_MAX)
         return -EOVERFLOW;
-
-    int status = dotr_duel_small_card_canvas(scratch, DOTR_SMALL_CARD_WORDS, material, skin, art);
-    if(status < 0)
-        return status;
+    dotr_duel_small_card_loan_t next = {.session = owner->session};
+    pvr_txr_surface_t *surface;
+    int status;
     if(pvr_txr_residency_reserve(&owner->cache, ++owner->next_id, &next.handle, &surface) < 0)
         return transfer_error();
     status = upload_canvas(surface, scratch);
@@ -113,7 +129,7 @@ int dotr_duel_small_card_cache_acquire(dotr_duel_small_card_cache_t *owner,
             owner->unknown = true;
         return status;
     }
-    owner->keys[next.handle.slot] = key;
+    owner->keys[next.handle.slot] = *key;
     next.surface = surface;
     *out = next;
     return 0;

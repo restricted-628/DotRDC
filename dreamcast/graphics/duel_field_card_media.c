@@ -1,3 +1,4 @@
+#include "duel_clash_card.h"
 #include "duel_field_card_media.h"
 #include "ready_texture_read.h"
 
@@ -332,4 +333,22 @@ int dotr_duel_field_card_close(dotr_duel_field_card_media_t *owner) {
     owner->keys = NULL;
     owner->open = false;
     return 0;
+}
+
+int dotr_clash_compose(dotr_duel_field_card_media_t *owner,
+                       const dotr_duel_card_material_t *material,
+                       const dotr_duel_card_art_view_t *art) {
+    if(!owner->loading || !owner->base_ready || !owner->face_ready || owner->reserved ||
+       owner->transfer || owner->scratch_bytes < DOTR_SMALL_CARD_WORDS * sizeof(uint16_t))
+        return -EINVAL;
+    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(material, owner->pending.sources, art->row);
+    if(!dotr_duel_card_same_key(&key, &owner->pending))
+        return -ESTALE;
+    struct field_canvas *canvas = (void *)owner->scratch;
+    const unsigned offset = ((key.name - DOTR_FIELD_FIRST_NAME) * (unsigned)DOTR_FIELD_RECORD_BYTES)
+                            & (DOTR_MODEL_SECTOR_BYTES - 1u);
+    const dotr_field_face_t *face = (const void *)(canvas->window + offset);
+    const int rc = dotr_clash_canvas((uint16_t *)owner->scratch, material, face, art);
+    owner->loading = owner->base_ready = owner->face_ready = false;
+    return rc;
 }

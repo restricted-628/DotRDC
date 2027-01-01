@@ -165,3 +165,8 @@ int dotr_duel_small_card_canvas(uint16_t *canvas, size_t words,
     extend_clamp(canvas);
     return 0;
 }
+
+/* The two canvas sizes share the same twelve 22x22 glyphs. */
+const uint8_t *dotr_clash_stat_tiles(void) {
+    return (const uint8_t *)stat_tiles;
+}

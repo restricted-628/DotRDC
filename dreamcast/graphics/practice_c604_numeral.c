@@ -1,3 +1,4 @@
+#include "duel_clash_card.h"
 #include "practice_c604_numeral.h"
 #include "effect_packet_move.h"
 #include "dreamcast/c604_card.h"
@@ -95,7 +96,7 @@ void dotr_practice_c604_card(const void *source, const void *node) {
     if(result < 0) {
         capture->error = result;
     } else if(result > 0) {
-        draw->mode = DOTR_CARD_EFFECT_DRAW;
+        draw->mode = DOTR_CARD_EFFECT_DRAW | DOTR_CLASH_DETAIL;
         ++cards->count;
     }
 }

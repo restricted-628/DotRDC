@@ -19,7 +19,7 @@ static unsigned spread(unsigned n) {
     return (n | (n << 1)) & 0x5555;
 }
 
-enum { CARD_CANVAS, CARD_BAND, CARD_FIELD };
+enum { CARD_CANVAS, CARD_BAND, CARD_FIELD, CARD_CLASH };
 
 typedef struct {
     uint16_t *texels;
@@ -27,7 +27,7 @@ typedef struct {
 } card_rows_t;
 
 static unsigned sample_step(const card_rows_t *rows) {
-    return rows->layout == CARD_FIELD ? 4 : 1;
+    return rows->layout == CARD_FIELD ? 4 : rows->layout == CARD_CLASH ? 2 : 1;
 }
 
 /* Point-sample source positions 2, 6, 10 ... across the entire face.
@@ -42,6 +42,10 @@ static uint16_t *pixel(const card_rows_t *rows, unsigned x, unsigned y) {
         x >>= 2;
         y >>= 2;
         address = ((y & 64) << 6) | (spread(x) << 1) | spread(y & 63);
+    } else if(rows->layout == CARD_CLASH) {
+        x >>= 1;
+        y >>= 1;
+        address = ((y & 128) << 7) | (spread(x) << 1) | spread(y & 127);
     } else if(rows->layout == CARD_BAND) {
         address = ((x & 128) << 7) | (spread(x & 127) << 1) | spread(y - rows->first);
     } else {
@@ -336,5 +340,41 @@ int dotr_duel_field_layers(uint16_t *canvas, const dotr_duel_card_material_t *m,
         tint(&rows, m);
     for(unsigned x = 2; x < DOTR_LARGE_CARD_WIDTH; x += 4)
         *pixel(&rows, x, DOTR_LARGE_CARD_ROWS + 2) = *pixel(&rows, x, DOTR_LARGE_CARD_ROWS - 2);
+    return 0;
+}
+
+extern const uint8_t *dotr_clash_stat_tiles(void);
+
+int dotr_clash_canvas(uint16_t *canvas, const dotr_duel_card_material_t *m,
+                      const dotr_field_face_t *face, const dotr_duel_card_art_view_t *art) {
+    if(!m || m->face != DOTR_CARD_FACE || m->tint_mode > 3 || !art || !art->payload ||
+       art->bytes != DOTR_CARD_ART_BYTES || art->row >= 871 ||
+       (art->row != m->picture && art->row != m->alternate_picture))
+        return -EINVAL;
+    dotr_duel_card_material_t frame = *m;
+    frame.show_stats = frame.tint_mode = 0;
+    int rc = dotr_duel_field_layers(canvas, &frame, face, NULL);
+    if(rc < 0)
+        return rc;
+
+    /* The field face and the hand canvas use the same Morton order.
+     * Expand backwards after the packed name has been consumed. */
+    _Static_assert(DOTR_SMALL_CARD_WORDS == 4 * DOTR_FIELD_CARD_WORDS, "clash surface");
+    for(unsigned i = DOTR_FIELD_CARD_WORDS; i-- > 0;) {
+        const uint16_t pixel = canvas[i];
+        for(unsigned j = 0; j < 4; ++j)
+            canvas[4 * i + j] = pixel;
+    }
+    const card_rows_t rows = {canvas, 0, DOTR_LARGE_CARD_ROWS, CARD_CLASH};
+    overlay_art(&rows, art->payload);
+    if(m->show_stats) {
+        const uint8_t *digits = dotr_clash_stat_tiles();
+        mask(&rows, digits + 10 * GLYPH_BYTES, LARGE_ATK_LABEL_X, LARGE_ATK_LABEL_Y, GLYPH);
+        stat(&rows, digits, m->attack, LARGE_ATTACK_X, LARGE_ATTACK_Y);
+        mask(&rows, digits + 11 * GLYPH_BYTES, LARGE_DEF_LABEL_X, LARGE_DEF_LABEL_Y, GLYPH);
+        stat(&rows, digits, m->defense, LARGE_DEFENSE_X, LARGE_DEFENSE_Y);
+    }
+    if(m->tint_mode && m->tint[3])
+        tint(&rows, m);
     return 0;
 }

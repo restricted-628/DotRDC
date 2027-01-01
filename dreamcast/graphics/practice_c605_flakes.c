@@ -1,3 +1,4 @@
+#include "duel_clash_card.h"
 #include "practice_c605_flakes.h"
 #include "effect_packet_move.h"
 #include "dreamcast/c605_flake.h"
@@ -198,7 +199,7 @@ void dotr_practice_c605_card(const void *source, const void *node, const dotr_c6
         if(result < 0) {
             capture->error = result;
         } else if(result > 0) {
-            draw->mode = DOTR_CARD_EFFECT_DRAW;
+            draw->mode = DOTR_CARD_EFFECT_DRAW | DOTR_CLASH_DETAIL;
             ++cards->count;
         }
         return;
@@ -229,7 +230,7 @@ void dotr_practice_c605_card(const void *source, const void *node, const dotr_c6
         };
     }
     draw->count = 4;
-    draw->mode = DOTR_CARD_EFFECT_ERASE;
+    draw->mode = DOTR_CARD_EFFECT_ERASE | DOTR_CLASH_DETAIL;
     ++cards->count;
 }
 

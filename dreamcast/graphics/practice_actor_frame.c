@@ -11,6 +11,7 @@
 
 /* Read the original live texture state before the temporary draw setup is
  * unwound. The retained motion snapshot supplies the pointer-free clock. */
+extern uint8_t SzEffect_GetBlackOutForMonster(void);
 extern int8_t SzModel_GetAnim(int slot);
 extern int SzModel_GetPauseFlag(int slot);
 extern int SzModel_GetStoneFlag(int slot);
@@ -266,6 +267,20 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
     if(slot == DOTR_SUMMON_SLOT && model.placement.scale[0] == 0.0f &&
        model.placement.scale[1] == 0.0f && model.placement.scale[2] == 0.0f)
         return 0;
+
+    /* A zero light gain alone leaves fog, silhouette composites and depth
+     * coverage alive across the camera cut. Advance the texture clock and
+     * retain any effect anchors, but submit no board geometry at blackout.
+     * The battle, map and offscreen portraits have independent visibility. */
+    if(!frame->battle && !frame->map_leader && !capture->private_fog &&
+       !SzEffect_GetBlackOutForMonster()) {
+        if(model.publish_coordinates) {
+            result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+            if(result < 0)
+                return result;
+        }
+        return 0;
+    }
 
     const dotr_practice_light_state_t *light = &model.lighting.light;
     if(capture->private_fog) {

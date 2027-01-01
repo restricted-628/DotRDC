@@ -1,3 +1,4 @@
+#include "duel_clash_card.h"
 #include "duel_hand_media.h"
 #include "ready_texture_read.h"
 #include "dreamcast/file_disc.h"
@@ -298,6 +299,49 @@ static int prepare_base(dotr_duel_hand_media_t *owner, unsigned base,
     return 0;
 }
 
+/* A clash has two visible faces. Keep the same gallery queue, field
+ * frame and name read, and upload into the spare hand slots. A large
+ * face has a nonzero name key, so it cannot alias a hand thumbnail. */
+static int prepare_clash(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *m,
+                         dotr_duel_small_card_loan_t *loan) {
+    const uint16_t row = m->alternate_picture < DOTR_GALLERY_ROWS ? m->alternate_picture : m->picture;
+    if(row >= DOTR_GALLERY_ROWS || (unsigned)(m->name - DOTR_FIELD_FIRST_NAME) >= DOTR_FIELD_NAMES)
+        return -EINVAL;
+    const dotr_duel_small_card_key_t key = dotr_duel_card_make_key(m, owner->medium, row);
+    int status = dotr_hand_slot_find(&owner->cache, &key, loan);
+    if(status == -ENOENT) {
+        unsigned available = 0;
+        for(unsigned i = 0; i < owner->cache.cache.slot_count; ++i)
+            available += !owner->cache.slots[i].pin_count;
+        if(!available)
+            return prepare_field_card(owner, m, row, owner->medium, loan);
+        if(!owner->field.loading) {
+            status = dotr_duel_field_card_hand_canvas(&owner->field);
+            if(status < 0)
+                return status;
+        }
+        status = dotr_duel_field_card_prepare(&owner->field, &key, m, owner->campaign_backs, owner->verify);
+        if(status < 0)
+            return status;
+        dotr_gallery_row_t picture;
+        status = acquire_picture(owner, row, &picture);
+        if(status < 0)
+            return status;
+        owner->picture_ticket = picture.ticket;
+        const dotr_duel_card_art_view_t art = {picture.data, picture.row_bytes, row};
+        status = dotr_clash_compose(&owner->field, m, &art);
+        const int released = release_picture(owner);
+        if(released < 0)
+            return released;
+        if(status < 0)
+            return status;
+        status = dotr_hand_slot_publish(&owner->cache, &key, (uint16_t *)owner->field.scratch, loan);
+    }
+    if(!status)
+        ++owner->pending.count;
+    return status;
+}
+
 static int prepare_card(dotr_duel_hand_media_t *owner, const dotr_duel_card_material_t *m,
                         const dotr_duel_card_skin_view_t backs[2],
                         dotr_duel_small_card_loan_t *loan) {
@@ -465,7 +509,9 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
         dotr_duel_card_material_t base;
         uint32_t offset;
         const dotr_duel_card_material_t *texture = dotr_hand_texture(card, &base, &offset);
-        int status = prepare_card(owner, texture, backs, loan);
+        const bool clash = (card->mode & DOTR_CLASH_DETAIL) != 0;
+        int status = clash && texture->large && texture->face == DOTR_CARD_FACE
+            ? prepare_clash(owner, texture, loan) : prepare_card(owner, texture, backs, loan);
         if(status < 0)
             return status == -EAGAIN ? status : (owner->failure = status);
         const bool pt = board_cutout(card, loan->surface, cutout);
@@ -473,7 +519,8 @@ int dotr_duel_hand_media_poll(dotr_duel_hand_media_t *owner, uint32_t medium,
         if(!bound || bound != loan->surface || mode != card->mode || large != card->material.large ||
            binding.list != list) {
             if(card->mode != DOTR_CARD_BOARD_DRAW) {
-                status = dotr_duel_card_bind_effect(&binding, loan->surface, card->material.large, card->mode);
+                status = dotr_duel_card_bind_effect(&binding, loan->surface, card->material.large,
+                                                    card->mode & ~DOTR_CLASH_DETAIL);
             } else if(card->material.large) {
                 status = dotr_duel_card_bind_field(&binding, loan->surface, list, true);
             } else {
