@@ -19,22 +19,32 @@ int dotr_retained_field_bind(dotr_retained_field_mesh_t *out,
     return 0;
 }
 
+/* SH-4 can copy the unchanged float bits with displaced MOV.L loads and
+ * stores. Only the viewport adjustment needs a floating-point add. */
+typedef uint32_t __attribute__((may_alias)) packet_word_t;
+_Static_assert(sizeof(float) == sizeof(packet_word_t) &&
+               _Alignof(float) >= _Alignof(packet_word_t), "aligned packet words");
+
+static inline __attribute__((always_inline)) void copy_float_word(float *dst, const float *src) {
+    *(packet_word_t *)dst = *(const packet_word_t *)src;
+}
+
 static inline __attribute__((always_inline)) void pack_vertex(pvr_vertex_t *packet,
         const dotr_model_vertex_t *projection, float viewport_y, unsigned flags,
         float u, float v, uint32_t offset) {
     /* RGBA bytes form ABGR on SH-4. Exchange red and blue in one
      * aligned word; leave green and alpha in their original lanes. */
-    typedef uint32_t __attribute__((may_alias)) rgba_word_t;
     _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0, "aligned projected color");
-    const uint32_t color = *(const rgba_word_t *)projection->rgba;
+    const uint32_t color = *(const packet_word_t *)projection->rgba;
     const uint32_t swap = (color ^ (color >> 16)) & 0xffu;
-    *packet = (pvr_vertex_t){
-        .flags = flags, .x = projection->screen[0],
-        .y = projection->screen[1] + viewport_y, .z = projection->q,
-        .u = u, .v = v,
-        .argb = color ^ swap ^ (swap << 16),
-        .oargb = (offset & 0x00ffffffu) | (uint32_t)(255u - projection->fog) << 24,
-    };
+    packet->flags = flags;
+    packet->y = projection->screen[1] + viewport_y;
+    copy_float_word(&packet->x, &projection->screen[0]);
+    copy_float_word(&packet->z, &projection->q);
+    copy_float_word(&packet->u, &u);
+    copy_float_word(&packet->v, &v);
+    packet->argb = color ^ swap ^ (swap << 16);
+    packet->oargb = (offset & 0x00ffffffu) | (~(uint32_t)projection->fog << 24);
 }
 
 static void write_vertex(pvr_vertex_t *packet, const dotr_retained_field_mesh_t *mesh,
@@ -58,12 +68,13 @@ static void write_vertex(pvr_vertex_t *packet, const dotr_retained_field_mesh_t 
 /* Once a plain actor run has passed clipping and capacity checks, advance
  * its TA destination directly. Odd runs need one copy of the first vertex
  * to retain winding. The final real corner alone ends the strip. */
-static void write_actor_run(pvr_vertex_t *dst, const dotr_actor_geometry_t *actor,
+static inline __attribute__((always_inline)) void pack_actor_run(
+        const uint32_t *offsets, pvr_vertex_t *dst, const dotr_actor_geometry_t *actor,
         const dotr_model_vertex_t *vertices, size_t first, size_t count,
         size_t parity, float viewport_y, uint32_t strip_color) {
     const uint16_t *indices = actor->indices + first;
     const dotr_actor_uv_t *uv = actor->uv + first;
-    const uint32_t *offsets = actor->offsets;
+
     pvr_vertex_t *out = dst + parity;
     for(size_t i = 0; i < count; ++i) {
         const uint32_t rgb = offsets ? offsets[first+i] : strip_color;
@@ -72,6 +83,16 @@ static void write_actor_run(pvr_vertex_t *dst, const dotr_actor_geometry_t *acto
     }
     if(parity) *dst = *out;
     out[count-1].flags = PVR_CMD_VERTEX_EOL;
+}
+
+static void write_actor_run(pvr_vertex_t *dst, const dotr_actor_geometry_t *actor,
+        const dotr_model_vertex_t *vertices, size_t first, size_t count,
+        size_t parity, float viewport_y, uint32_t strip_color) {
+    /* Select uniform or per-corner offset color once per run. */
+    if(actor->offsets)
+        pack_actor_run(actor->offsets, dst, actor, vertices, first, count, parity, viewport_y, strip_color);
+    else
+        pack_actor_run(NULL, dst, actor, vertices, first, count, parity, viewport_y, strip_color);
 }
 
 static bool frame_valid(const dotr_retained_field_mesh_t *mesh,
@@ -300,10 +321,14 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
                     buffer->bytes += sizeof(*header);
                     writer->active = header;
                 }
+                const uint32_t tint = mixed ? mixed->additive : 0;
                 if(mesh->actor && !modulate && !blend && !style && !moving &&
-                   (!mixed || !mixed->additive)) {
+                   (!tint || !mesh->actor->offsets)) {
+                    /* A uniform offset can be saturated once for the entire
+                     * run. The writer still installs each vertex's own fog. */
+                    const uint32_t rgb = tint ? add_rgb(strip_color, tint) : strip_color;
                     write_actor_run((void *)(packets + buffer->bytes), mesh->actor, vertices,
-                                    first + begin, end - begin, parity, viewport_y, strip_color);
+                                    first + begin, end - begin, parity, viewport_y, rgb);
                     buffer->bytes += (end - begin + parity) * sizeof(pvr_vertex_t);
                     begin = next;
                     continue;
