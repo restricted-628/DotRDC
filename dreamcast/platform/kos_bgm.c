@@ -447,10 +447,12 @@ static void fail_cue(int *w, int track, int error) {
 static uint32_t last_output_field;
 static uint64_t last_title_ms, last_checkpoint_ms;
 
-/* Half the per-channel PCM16 ring is one callback. Check stable loops
- * at one third of a callback and keep the tighter quarter-period output
- * check on long draws. At 24 kHz these intervals are 113 and 85 ms. */
-enum { LOOP_CHECKS = 3, OUTPUT_CHECKS = 4 };
+/* Half the per-channel PCM16 ring is one callback. A stable loop
+ * checks the title twice per callback. Keep a quarter-period watchdog
+ * on long draws, with at most one third of a callback of deferrals.
+ * At 24 kHz the title is due at 170 ms and a draw crossing 198 ms
+ * can already service output, even if its tick began at 169 ms. */
+enum { LOOP_CHECKS = 2, DEFERRAL_LIMIT = 3, OUTPUT_CHECKS = 4 };
 static unsigned poll_interval_ms(unsigned checks) {
     const unsigned rate=music.status.rate;
     return rate ? ((SOUND/4u)*1000u/checks)/rate : 0;
@@ -471,7 +473,11 @@ static bool defer_loop_poll(const dotr_cue_state_t *state) {
         return false;
     const uint64_t now=timer_ms_gettime64();
     if(now-last_title_ms>=poll_interval_ms(LOOP_CHECKS)) return false;
-    last_checkpoint_ms=now;
+    /* A deferred tick is not a refill. Never push the long-draw check
+     * past its original deadline or roll back a real output service. */
+    const uint64_t limit=last_title_ms+poll_interval_ms(DEFERRAL_LIMIT);
+    if(last_checkpoint_ms<limit)
+        last_checkpoint_ms=now<limit ? now : limit;
     return true;
 }
 #endif

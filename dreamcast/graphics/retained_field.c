@@ -168,6 +168,22 @@ static inline uint32_t stage_modulate(uint32_t argb) {
     return (argb & 0xff000000u) | ((argb & 0x007f7f7fu) << 1) | (high * 255u);
 }
 
+/* Cached terrain has immutable UVs and per-corner offset color.
+ * Material selection and winding correction apply to a complete run. */
+static void write_stage_run(pvr_vertex_t *dst, const pvr_vertex_t *base,
+        const dotr_model_vertex_t *vertices, const uint16_t *indices,
+        size_t count, size_t parity, float viewport_y, bool modulate) {
+    pvr_vertex_t *out = dst + parity;
+    for(size_t i = 0; i < count; ++i) {
+        pack_vertex(out+i, vertices + indices[i], viewport_y, PVR_CMD_VERTEX,
+                    base[i].u, base[i].v, base[i].oargb);
+        if(modulate)
+            out[i].argb = stage_modulate(out[i].argb);
+    }
+    if(parity) *dst = *out;
+    out[count-1].flags = PVR_CMD_VERTEX_EOL;
+}
+
 /* Keep the regular field path free of mixed-material corner work. */
 typedef struct {
     const dotr_actor_atlas_t *atlas;
@@ -320,6 +336,14 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
                         memcpy(packets + buffer->bytes, header, sizeof(*header));
                     buffer->bytes += sizeof(*header);
                     writer->active = header;
+                }
+                if(stage && !mesh->actor) {
+                    write_stage_run((void *)(packets + buffer->bytes),
+                                    mesh->cache->vertices + first + begin, vertices,
+                                    indices + begin, end - begin, parity, viewport_y, modulate);
+                    buffer->bytes += (end - begin + parity) * sizeof(pvr_vertex_t);
+                    begin = next;
+                    continue;
                 }
                 const uint32_t tint = mixed ? mixed->additive : 0;
                 if(mesh->actor && !modulate && !blend && !style && !moving &&
