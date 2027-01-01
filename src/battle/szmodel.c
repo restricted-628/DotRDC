@@ -1,6 +1,7 @@
 /* The 3D model system (84 model slots; SzModel_*). */
 
 #include "common.h"
+#include "../../dreamcast/graphics/model_gain.h"
 #include "dreamcast/duel_unit_draw.h"
 #include "dreamcast/file_disc.h"
 #include "dreamcast/model_draw_inputs.h"
@@ -5618,6 +5619,16 @@ s8 SzModel_GetModelType(s32 index) {
         }
     }
     return ret;
+}
+
+/* Keep stage and actor updates at their respective capture points. A
+ * newly assigned slot needs the current gain even on a steady frame. */
+void dotr_szmodel_set_group_gain(unsigned kinds, float gain) {
+    for (int i = 0; i < 0x54; ++i) {
+        const unsigned kind = (unsigned)SzModel_GetModelType(i);
+        if (kind < 32 && (kinds & (1u << kind)))
+            SzModel_SetIntensityOnly(i, gain);
+    }
 }
 
 typedef struct {

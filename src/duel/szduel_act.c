@@ -1,6 +1,7 @@
 /* The duel screen, part 6 of 12: the custom duel's last menus, the map editor, drawing all cards, card requests, card control, unit drawing, and SzDuel_Act, the duel's state machine (one frame of a duel). Starts where it does for the compiler (see README, How the files are split). */
 
 #include "common.h"
+#include "../../dreamcast/graphics/model_gain.h"
 #if defined(DOTR_DREAMCAST_GAME)
 #include "dreamcast/game_clock.h"
 #define HAND_SAMPLE(first) hand_ticks = dotr_hand_ticks(&hand_clock, dotr_game_refresh_count(), (first))
@@ -799,8 +800,7 @@ static s32 draw_units(s32 packet, dotr_duel_unit_draw_t draw, void *context) {
     tint = NULL;
     pos = NULL;
     fade = (f32)(u32)(u8)SzEffect_GetBlackOutForMonster() / 128.0f;
-    SzEffect_SetIntensityOnly(4, fade);
-    SzEffect_SetIntensityOnly(5, fade);
+    dotr_szmodel_set_group_gain(DOTR_ACTOR_KINDS, fade);
     if (mode == 1) {
         Unit *target;
         target = (Unit *)SzDuel_GetMapUnit(player[0x33D], player[0x33E]);

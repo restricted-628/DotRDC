@@ -1,6 +1,7 @@
 /* The duel screen (SzDuel_*), part 1 of 12 of one original Konami file (szduel, 361 functions, cut here by feature): start-up, shutdown, the stage. */
 
 #include "common.h"
+#include "../../dreamcast/graphics/model_gain.h"
 
 /* Clears the duel state and sets up the cards, map and requests for a new duel. */
 void SzDuel_Initialize(void) {
@@ -497,9 +498,7 @@ static void prepare_field_placements(void) {
 static u8 apply_stage_intensity(void) {
     const u8 opacity = SzEffect_GetBlackOutForDuel();
     const f32 gain = (f32)opacity / 128.0f;
-    SzEffect_SetIntensityOnly(0, gain);
-    SzEffect_SetIntensityOnly(1, gain);
-    SzEffect_SetIntensityOnly(8, gain);
+    dotr_szmodel_set_group_gain(DOTR_STAGE_KINDS, gain);
     return opacity;
 }
 
