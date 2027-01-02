@@ -73,7 +73,7 @@ def render_contracts(rows):
                           "_dotr_b_mesh_ribbon", "_dotr_b_mesh_cross", "_dotr_b_mesh_bolt", "_dotr_b_mesh_star",
                           "_dotr_b_mesh_facing", "_dotr_b_mesh_window",
                           "_dotr_b_mesh_frame", "_dotr_b_mesh_tile", "_dotr_b_mesh_wave"},
-        "native_c_scene": {"_dotr_mesh_prepare", "_dotr_c_scene_submit", "_dotr_mesh_paint", "_dotr_mesh_rect",
+        "native_c_scene": {"_dotr_mesh_prepare", "_dotr_c_scene_submit", "_dotr_c_scene_beam_row", "_dotr_mesh_paint", "_dotr_mesh_rect",
                            "_dotr_c_scene_spot", "_dotr_c_scene_annulus", "_dotr_c_scene_outline",
                            "_dotr_b_mesh_draw", "_dotr_c_scene_draw", "_dotr_b_mesh_draw_corners",
                            "_dotr_mesh_half", "_dotr_mesh_cell", "_dotr_mesh_particle",

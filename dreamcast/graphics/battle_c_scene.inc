@@ -76,7 +76,9 @@ void dotr_b_mesh_shot(void *packet,int unit,unsigned filter) {
     }
     const pvr_txr_surface_t *s=actor_crop.image;
     if(s && (!s->vram || !actor_crop.width || !actor_crop.height ||
-             actor_crop.width>s->width || actor_crop.height>s->height)) {
+             actor_crop.shift_x>2 || actor_crop.shift_y>2 ||
+             actor_crop.width>((unsigned)s->width<<actor_crop.shift_x) ||
+             actor_crop.height>((unsigned)s->height<<actor_crop.shift_y))) {
         pool.error=-ESTALE;
         return;
     }
@@ -121,8 +123,8 @@ void dotr_b_mesh_post(void *(*draw)(void *)) {
         memcpy(out,&header,sizeof header);
         out+=sizeof header;
         for(unsigned j=0;j<4;++j) {
-            q.v[j].x-=actor_crop.x;
-            q.v[j].y-=actor_crop.y;
+            q.v[j].x=(q.v[j].x-actor_crop.x)/(1<<actor_crop.shift_x);
+            q.v[j].y=(q.v[j].y-actor_crop.y)/(1<<actor_crop.shift_y);
             q.v[j].z=0x1p-25f;
             q.v[j].oargb=0;
         }
@@ -839,6 +841,18 @@ static float mesh_limit(float v,float lo,float hi) {
     return v<lo ? lo : v>hi ? hi : v;
 }
 
+static inline __attribute__((always_inline)) void mesh_texel(const dotr_mesh_t *m,
+        const c_view_t *view,const uint8_t *st,pvr_vertex_t *v,bool crop) {
+    uint32_t uv=mesh_word(st);
+    float x=(uv&16383)/16.f,y=((uv>>16)&16383)/16.f;
+    if(crop) {
+        x=mesh_limit(x,m->bounds[0]+.5f,m->bounds[0]+m->bounds[2]-.5f);
+        y=mesh_limit(y,m->bounds[1]+.5f,m->bounds[1]+m->bounds[3]-.5f);
+    }
+    v->u=x*view->du;
+    v->v=y*view->dv;
+}
+
 static void mesh_uv(const dotr_mesh_t *m,const c_view_t *view,const uint8_t *st,pvr_vertex_t *v) {
     if(!m->texels) {
         v->u=mesh_float(mesh_word(st));
@@ -860,14 +874,7 @@ static void mesh_uv(const dotr_mesh_t *m,const c_view_t *view,const uint8_t *st,
         }
         return;
     }
-    uint32_t uv=mesh_word(st);
-    float x=(uv&16383)/16.f,y=((uv>>16)&16383)/16.f;
-    if(m->crop) {
-        x=mesh_limit(x,m->bounds[0]+.5f,m->bounds[0]+m->bounds[2]-.5f);
-        y=mesh_limit(y,m->bounds[1]+.5f,m->bounds[1]+m->bounds[3]-.5f);
-    }
-    v->u=x*view->du;
-    v->v=y*view->dv;
+    mesh_texel(m,view,st,v,m->crop);
 }
 
 static uint32_t mesh_color(const uint8_t *rgba,bool textured,bool subtract) {
@@ -990,7 +997,9 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
         n=shot_clip(b,n,a,true,(int)actor_crop.height,-1);
         if(n<3) return;
     }
-    const float du=1.f/(int)actor_crop.image->width,dv=1.f/(int)actor_crop.image->height;
+    const float du=1.f/(actor_crop.image->width<<actor_crop.shift_x);
+    const float dv=1.f/(actor_crop.image->height<<actor_crop.shift_y);
+    const float hx=.5f*(1<<actor_crop.shift_x),hy=.5f*(1<<actor_crop.shift_y);
     for(unsigned j=2;j<n;++j) {
         if(!sh4der_tri_area_px_ok(a[0].x,a[0].y,a[j-1].x,a[j-1].y,a[j].x,a[j].y,1.f/256)) continue;
         if(pool.count>=(pool.out->capacity-pool.out->bytes)/DOTR_EFFECT_QUAD_BYTES) {
@@ -1001,8 +1010,8 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
         for(unsigned i=0;i<3;++i) {
             const shot_corner_t *p=&a[i ? j-2+i : 0];
             out[i]=(pvr_vertex_t){.flags=PVR_CMD_VERTEX,.x=p->x,.y=p->y,.z=z,
-                .u=mesh_limit(p->u,.5f,(int)actor_crop.width-.5f)*du,
-                .v=mesh_limit(p->v,.5f,(int)actor_crop.height-.5f)*dv,.argb=p->color};
+                .u=mesh_limit(p->u,hx,(int)actor_crop.width-hx)*du,
+                .v=mesh_limit(p->v,hy,(int)actor_crop.height-hy)*dv,.argb=p->color};
         }
         out[3]=out[2];
         out[3].flags=PVR_CMD_VERTEX_EOL;
@@ -1014,7 +1023,8 @@ static void shot_triangle(const pvr_vertex_t *v,unsigned key,unsigned material) 
 /* Preserve either orientation. Clip the two intervals together, not
  * the UVs alone: moving the edge also moves its projected coordinate. */
 static bool shot_interval(float *a,float *b,float *s,float *t,
-                          float start,float extent,float scale) {
+                          float start,float extent,int dimension,unsigned shift) {
+    const float scale=1.f/(dimension<<shift),half=.5f*(1<<shift);
     float lo=*s-start,hi=*t-start;
     if((lo<0 && hi<0) || (lo>extent && hi>extent))
         return false;
@@ -1024,8 +1034,8 @@ static bool shot_interval(float *a,float *b,float *s,float *t,
         *a+=(u-lo)*slope;
         *b+=(v-hi)*slope;
     }
-    *s=mesh_limit(u,.5f,extent-.5f)*scale;
-    *t=mesh_limit(v,.5f,extent-.5f)*scale;
+    *s=mesh_limit(u,half,extent-half)*scale;
+    *t=mesh_limit(v,half,extent-half)*scale;
     return *a!=*b;
 }
 
@@ -1034,9 +1044,9 @@ static bool shot_sprite(pvr_vertex_t *v) {
     v[0].u*=1024; v[1].u*=1024;
     v[0].v*=512; v[1].v*=512;
     return shot_interval(&v[0].x,&v[1].x,&v[0].u,&v[1].u,
-                         c->x,(int)c->width,1.f/(int)c->image->width) &&
+                         c->x,(int)c->width,c->image->width,c->shift_x) &&
            shot_interval(&v[0].y,&v[1].y,&v[0].v,&v[1].v,
-                         c->y-16,(int)c->height,1.f/(int)c->image->height);
+                         c->y-16,(int)c->height,c->image->height,c->shift_y);
 }
 
 static void shot_composite(const dotr_mesh_t *mesh, unsigned first) {
@@ -1084,6 +1094,79 @@ static void shot_composite(const dotr_mesh_t *mesh, unsigned first) {
     pool.count+=n;
 }
 
+static inline bool scene_commit_quad(pvr_vertex_t *dst,unsigned key,unsigned material) {
+    /* 12.4 screen coordinates: the smallest nonzero doubled area is
+     * 1/256 pixel². A collapsed first triangle need not collapse the strip. */
+    if(!sh4der_tri_area_px_ok(dst[0].x,dst[0].y,dst[1].x,dst[1].y,dst[2].x,dst[2].y,1.f/256) &&
+       !sh4der_tri_area_px_ok(dst[1].x,dst[1].y,dst[2].x,dst[2].y,dst[3].x,dst[3].y,1.f/256)) return false;
+    dst[3].flags=PVR_CMD_VERTEX_EOL;
+    dst[0].oargb=key>DOTR_EFFECT_LAST_OT_KEY ? DOTR_EFFECT_LAST_OT_KEY : key;
+    dst[1].oargb=material;
+    ++pool.count;
+    return true;
+}
+
+static inline pvr_vertex_t beam_vertex(const float *p,float u,float v,uint32_t color) {
+    return (pvr_vertex_t){.flags=PVR_CMD_VERTEX,.x=p[0]-pool.x,.y=p[1]-pool.y,
+                          .z=p[2],.u=u,.v=v,.argb=color};
+}
+
+/* Keep one independently sorted quad per face. The two rings share a
+ * sampler, crop and pair of colors, so resolve those once per visible row.
+ * Only the column index wraps at the seam, never the right-hand U. */
+void dotr_c_scene_beam_row(const dotr_beam_row_t *row,const float lo[][4],
+                           const float hi[][4],unsigned valid) {
+    const unsigned mask=(1u<<DOTR_BEAM_SIDES)-1;
+    valid&=mask;
+    unsigned faces=valid&((valid>>1)|(valid<<(DOTR_BEAM_SIDES-1)));
+    if(!faces || !pool.out || pool.error) return;
+    const dotr_mesh_t *m=&row->mesh;
+    if(!scene.cards || scene.strip_bytes || m->layout!=DOTR_MESH_LIT ||
+       !m->texels || !m->crop || m->surface>=DOTR_MESH_ACTOR || m->blend>DOTR_MESH_DARK) {
+        pool.error=-EINVAL;
+        return;
+    }
+    bool dark=m->blend==DOTR_MESH_DARK;
+    const float left=pool.x-1.f,right=pool.x+641.f;
+    const float top=pool.y-17.f,bottom=pool.y+481.f;
+    int material=-1;
+    float u0=0,u1=0,du=0,v0=0,v1=0;
+    unsigned c0=0,c1=0;
+    const unsigned capacity=(pool.out->capacity-pool.out->bytes)/DOTR_EFFECT_QUAD_BYTES;
+    for(unsigned j=0;faces;++j,faces>>=1) {
+        if(!(faces&1)) continue;
+        unsigned k=(j+1)%DOTR_BEAM_SIDES;
+        const float *a=lo[j],*b=hi[j],*c=lo[k],*d=hi[k];
+        if(!dark && ((a[0]<left && b[0]<left && c[0]<left && d[0]<left) ||
+                     (a[0]>right && b[0]>right && c[0]>right && d[0]>right) ||
+                     (a[1]<top && b[1]<top && c[1]<top && d[1]<top) ||
+                     (a[1]>bottom && b[1]>bottom && c[1]>bottom && d[1]>bottom))) continue;
+        if(material<0) {
+            material=c_material(m,true);
+            if(material<0) { pool.error=material; return; }
+            const c_view_t *view=mesh_view(scene.samplers[material].surface);
+            du=view->du;
+            u0=m->bounds[0]+.5f;
+            u1=m->bounds[0]+m->bounds[2]-.5f;
+            const float low=m->bounds[1]+.5f,high=m->bounds[1]+m->bounds[3]-.5f;
+            v0=mesh_limit(row->v[0]&1023,low,high)*view->dv;
+            v1=mesh_limit(row->v[1]&1023,low,high)*view->dv;
+            c0=mesh_color(row->rgba[0],true,dark);
+            c1=mesh_color(row->rgba[1],true,dark);
+        }
+        if(pool.count>=capacity) { pool.error=-ENOSPC; return; }
+        const float s=mesh_limit((j*row->u_step)&1023,u0,u1)*du;
+        const float t=mesh_limit(((j+1)*row->u_step)&1023,u0,u1)*du;
+        pvr_vertex_t *dst=(pvr_vertex_t *)pool.packets+pool.count*4;
+        dst[0]=beam_vertex(a,s,v0,c0);
+        dst[1]=beam_vertex(b,s,v1,c1);
+        dst[2]=beam_vertex(c,t,v0,c0);
+        dst[3]=beam_vertex(d,t,v1,c1);
+        float depth=d[3]+(c[3]+(a[3]+b[3]));
+        scene_commit_quad(dst,(unsigned)(depth*.25f),material);
+    }
+}
+
 static void scene_emit(const void *vertices,unsigned key,const float native[][4]) {
     const dotr_mesh_t *m=vertices;
     if(!pool.out || pool.error) return;
@@ -1099,6 +1182,20 @@ static void scene_emit(const void *vertices,unsigned key,const float native[][4]
         c_history(bytes);
         return;
     }
+    /* Only independent textured quads have four projected corners
+     * with no later expansion or framebuffer sampling. A shared outside
+     * edge rejects both triangles, even if the strip crosses the seam.
+     * Retain a pixel beyond the entire display, including the bars. */
+    if(m->layout==DOTR_MESH_LIT && m->surface<DOTR_MESH_ACTOR &&
+       m->blend<=DOTR_MESH_COPY) {
+        const float left=pool.x-1.f, right=pool.x+641.f;
+        const float top=pool.y-17.f, bottom=pool.y+481.f;
+        if((native[0][0]<left && native[1][0]<left && native[2][0]<left && native[3][0]<left) ||
+           (native[0][0]>right && native[1][0]>right && native[2][0]>right && native[3][0]>right) ||
+           (native[0][1]<top && native[1][1]<top && native[2][1]<top && native[3][1]<top) ||
+           (native[0][1]>bottom && native[1][1]>bottom && native[2][1]>bottom && native[3][1]>bottom))
+            return;
+    }
     const mesh_format_t *fmt=&formats[m->layout];
     int material=c_material(m,fmt->texture);
     if(material<0) {
@@ -1111,7 +1208,23 @@ static void scene_emit(const void *vertices,unsigned key,const float native[][4]
     }
     const c_view_t *view=fmt->texture ? mesh_view(scene.samplers[material].surface) : NULL;
     pvr_vertex_t *dst=(pvr_vertex_t *)pool.packets+pool.count*4;
-    for(unsigned i=0;i<fmt->count;++i) {
+    /* Beam and particle quads use four 24-byte colored corners.
+     * Keep the crop and fixed-point UV path independent of sprite,
+     * feedback and perspective layout decisions inside the loop. */
+    if(m->layout==DOTR_MESH_LIT && m->texels && m->crop &&
+       m->surface<DOTR_MESH_ACTOR && m->blend<=DOTR_MESH_COPY) {
+        for(unsigned i=0;i<4;++i) {
+            const uint8_t *color=bytes+16+formats[DOTR_MESH_LIT].color_stride*i;
+            if(!(native[i][2]>0.f)) return;
+            dst[i].flags=PVR_CMD_VERTEX;
+            dst[i].x=native[i][0]-pool.x;
+            dst[i].y=native[i][1]-pool.y;
+            dst[i].z=native[i][2];
+            dst[i].argb=mesh_color(color,true,false);
+            dst[i].oargb=0;
+            mesh_texel(m,view,color+8,dst+i,true);
+        }
+    } else for(unsigned i=0;i<fmt->count;++i) {
         const uint8_t *point=bytes+fmt->first+i*fmt->stride;
         screen_point_t pos={native[i][0]-pool.x,native[i][1]-pool.y,native[i][2]};
         if(!(pos.q>0.f)) return;
@@ -1163,14 +1276,7 @@ static void scene_emit(const void *vertices,unsigned key,const float native[][4]
         dst[2].v=dst[3].v;
         dst[0].z=dst[2].z=dst[3].z;
     } else if(fmt->count==3) dst[3]=dst[2];
-    /* 12.4 screen coordinates: the smallest nonzero doubled area is
-     * 1/256 pixel². A collapsed first triangle need not collapse the strip. */
-    if(!sh4der_tri_area_px_ok(dst[0].x,dst[0].y,dst[1].x,dst[1].y,dst[2].x,dst[2].y,1.f/256) &&
-       !sh4der_tri_area_px_ok(dst[1].x,dst[1].y,dst[2].x,dst[2].y,dst[3].x,dst[3].y,1.f/256)) return;
-    dst[3].flags=PVR_CMD_VERTEX_EOL;
-    dst[0].oargb=key>DOTR_EFFECT_LAST_OT_KEY ? DOTR_EFFECT_LAST_OT_KEY : key;
-    dst[1].oargb=material;
-    ++pool.count;
+    if(!scene_commit_quad(dst,key,material)) return;
     if(m->surface==DOTR_MESH_ACTOR) shot_composite(m,first);
     /* Grouped solid masks: max(0,(source-destination)*alpha).
      * First clamp 1-source*alpha+destination*alpha, then invert. Keep
@@ -1236,6 +1342,13 @@ void dotr_b_mesh_cover(const void *attributes) {
     static const dotr_mesh_span_t display={.v={
         {1727.5f,1823.5f,0x1.fffffep-1f},{2367.5f,2271.5f,0x1.fffffep-1f}}};
     const dotr_mesh_t *m=attributes;
+    /* B000 covers the display. Use the previous frame directly so the
+     * attack can run without allocating a second full-size history surface. */
+    if(scene.recipe && scene.recipe->id==0 && m->surface==DOTR_MESH_DISPLAY && m->blend==DOTR_MESH_OVER) {
+        const unsigned char *rgba=(const unsigned char *)attributes+16;
+        dotr_b_previous_frame((unsigned char[]){rgba[2],rgba[1],rgba[0],rgba[3]});
+        return;
+    }
     dotr_b_mesh_submit(m->layout==DOTR_MESH_FLAT ? &wide : &display,attributes,0);
 }
 
@@ -1254,6 +1367,20 @@ void dotr_b_mesh_gradient(const void *top,const void *bottom,unsigned blend,unsi
 }
 
 void dotr_b_mesh_feedback(void *attributes,const int *x,const int *y,unsigned key) {
+    /* Unshifted, uniformly tinted display quads need no copy. Retain
+     * the textured path for distortion, gradients and other blends. */
+    const dotr_mesh_t *m=attributes;
+    const uint8_t *rgba=(const uint8_t *)attributes+16;
+    if(scene.recipe && !scene.history_color && m->layout==DOTR_MESH_LIT &&
+       m->surface==DOTR_MESH_DISPLAY && m->blend==DOTR_MESH_OVER && !key) {
+        bool plain=true;
+        for(unsigned i=0;i<4;++i)
+            if(x[i] || y[i] || memcmp(rgba,rgba+24*i,4)) plain=false;
+        if(plain) {
+            dotr_b_previous_frame((unsigned char[]){rgba[2],rgba[1],rgba[0],rgba[3]});
+            return;
+        }
+    }
     dotr_mesh_span_t span;
     for(unsigned i=0;i<4;i++) {
         float uv[2]={i&1 ? 640.f/1024 : 0.f, i&2 ? 448.f/512 : 0.f};

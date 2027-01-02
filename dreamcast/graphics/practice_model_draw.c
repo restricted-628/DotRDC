@@ -574,7 +574,8 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
     };
     const retained_instance_t instance = {
         .view = &view->view, .object_to_view = basis, .motion = &state->motion,
-        .neutral_rgb = model->packed && !bounds.point_in_range &&
+        .neutral_rgb = (model->packed || (state->stone_surface && model->rigid_joint)) &&
+                       !bounds.point_in_range &&
                        neutral_lighting(state->directional, work->materials,
                            asset->materials.bytes / sizeof(dotr_model_material_record_t)),
         .light_rgb = state->directional, .point_in_range = bounds.point_in_range ? &state->point : NULL,
@@ -584,9 +585,11 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
         .homogeneous = state->homogeneous,
         .scene_saves_xmtrx = state->scene_saves_xmtrx,
         .stone_surface = state->stone_surface,
+        .surface_groups = state->surface_groups,
         .shade_back = state->shade_back, .stone_box = state->stone_box,
         .rigid_joint = model->rigid_joint,
     };
+    work->shot.model = NULL;
     dotr_model_draw_plan_t plan;
     int status;
     if(uses_skin_rows(model)) {
@@ -596,7 +599,10 @@ int dotr_practice_model_project(const dotr_practice_model_state_t *state,
          * empty for the existing homogeneous surface kernel. The other
          * field draws use the same cold first row and warm XMTRX as actors. */
         retained_skin_run_t span;
-        if(model->rigid_joint && !state->homogeneous && !model->packed && model->sheet_phase != &arena_policy) {
+        if(model->field_runs && !state->homogeneous) {
+            topology.runs = model->field_runs;
+            topology.run_count = model->field_run_count;
+        } else if(model->rigid_joint && !state->homogeneous && !model->packed && model->sheet_phase != &arena_policy) {
             _Static_assert(DOTR_WORLD_VERTICES <= UINT16_MAX, "field span count");
             span = (retained_skin_run_t){.count = drawable.sample_count};
             topology.runs = &span;
@@ -644,6 +650,7 @@ int dotr_practice_alpha_append(const dotr_practice_model_state_t *state,
 
     float view_to_screen[16];
     memcpy(view_to_screen, view->view.view_to_screen, sizeof(view_to_screen));
+    work->shot.model = NULL;
     float (*positions)[16] = work->project.joint_storage;
     if(!dotr_model_prepare_alpha_palette(positions, model->joint_count, work->project.pose,
                                         asset->skeleton, asset->node_count, view_to_screen))

@@ -87,6 +87,7 @@ static int world_mesh_capture(void *context,int unit,unsigned filter,dotr_battle
         void *post=(uint8_t *)remaining->packets+img->bytes;
         img->post=post;
         *result=(dotr_battle_crop_t){&img->target,img->x,img->y,img->width,img->height,
+            .shift_x=img->shift_x,.shift_y=img->shift_y,
             .prepare_mask=world_mask,.post=post,.post_capacity=remaining->capacity-img->bytes,
             .post_bytes=&img->post_bytes};
     }

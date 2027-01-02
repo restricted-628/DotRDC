@@ -1,6 +1,8 @@
 #include "battle_world.h"
+#include "practice_actor_mesh.h"
 #include "dreamcast/fp32.h"
 #include <errno.h>
+#include <string.h>
 
 extern int SzModel_GetPauseFlag(int);
 
@@ -70,6 +72,9 @@ static void display_lists(dotr_battle_world_t *bank, const dotr_practice_frame_b
         punch += 32u * draw->cutout_packets;
         blend += 32u * draw->blend_packets;
     }
+    /* Frustum clipping can split the checkerboard ring strips. Borrow
+     * packet space from opaque without growing the frame allocation. */
+    punch += 12 * 1024;
     if(punch < d->cutout.capacity) punch = d->cutout.capacity;
     if(ordered < d->ordered.capacity) ordered = d->ordered.capacity;
     size_t sorted = blend + 4096 < tr->capacity ? blend + 4096 : tr->capacity;
@@ -95,6 +100,8 @@ static void reflection_lists(dotr_battle_world_t *bank, dotr_scene_model_frame_t
     size += s->ordered.capacity;
     size_t punch = field->mirror_punch, subjects = field->mirror_opaque;
     size_t ordered = field->mirror_ordered;
+    /* Allow the clipped reflection of the ring to split at the near plane. */
+    punch += 12 * 1024;
     if(punch < 32*1024) punch = 32*1024;
     if(ordered < 128*1024) ordered = 128*1024;
     for(unsigned i = 0; i < 2; ++i)
@@ -181,6 +188,26 @@ int dotr_battle_world_prepare(dotr_battle_world_t *bank, dotr_battle_room_t *roo
             const dotr_practice_model_draw_t *reflected[2];
             rc = dotr_practice_actor_reflections(&bank->held, reflected);
             if(!rc) reflection_lists(bank, &scratch, reflected, &field);
+            /* Only the small water target uses the reduced strips. Keep
+             * the selected texture phase and the full packet reservation.
+             * The matching skin schedule belongs to the same frame lease.
+             * Recording consumes the draw copies synchronously. */
+            dotr_practice_model_draw_t distant[2];
+            for(unsigned i=0; !rc && i<2; ++i) {
+                const dotr_practice_model_draw_t *draw = reflected[i];
+                /* Texture previews share the base geometry but the optional
+                 * reduced strips are stored only on the leased base draw. */
+                const dotr_practice_model_draw_t *base = bank->held.actors[i];
+                if(!draw || !base || !base->board_lod) continue;
+                const dotr_practice_actor_mesh_t *mesh = dotr_practice_actor_slot_mesh(
+                    bank->held.owners[i], bank->held.actor_leases[i]);
+                if(dotr_practice_actor_mesh_draw(mesh) != base || draw->mesh.actor != base->mesh.actor)
+                    return bank->failure = -ESTALE;
+                distant[i] = *draw;
+                distant[i].mesh.actor = base->board_lod;
+                distant[i].packed = dotr_practice_actor_board_skin(mesh);
+                reflected[i] = &distant[i];
+            }
             if(!rc) rc = dotr_sea_record(&bank->pass.sea, bank->held.fields, bank->held.lease,
                 reflected, src->model_scratch, &bank->display, &scratch,
                 DOTR_SEA_WAVES, dotr_u32_float(*ticks) / 30.0f);
@@ -196,6 +223,23 @@ int dotr_battle_world_prepare(dotr_battle_world_t *bank, dotr_battle_room_t *roo
     rc = bank->sea ? dotr_sea_resolve(&bank->pass.sea, previous, &bank->display)
                    : dotr_battle_shadow_resolve(&bank->pass.shadow, previous);
     if(!rc) {
+        /* Sea disables fog on most scenery. If no submitted surface owns
+         * the PVR fog colour, use the first fogged fighter's live settings.
+         * The retained snapshot does not advance pose or texture clocks. */
+        if(bank->sea && !bank->display.has_fog) {
+            for(unsigned i = 0; i < 2; ++i) {
+                const dotr_practice_model_draw_t *actor = bank->held.actors[i];
+                dotr_retained_draw_inputs_t input;
+                if(!actor || !dotr_szmodel_capture_retained_draw(actor->asset->slot, &input, &actor->source))
+                    continue;
+                const dotr_practice_light_state_t *light = &input.lighting.light;
+                if(input.lighting.suppress_base_draw || !(light->depth_fog || light->height_fog))
+                    continue;
+                memcpy(bank->display.fog_rgba, light->fog_rgba, sizeof bank->display.fog_rgba);
+                bank->display.has_fog = true;
+                break;
+            }
+        }
         bank->display.opaque.capacity += bank->borrowed;
         bank->borrowed = 0;
         bank->ready = true;

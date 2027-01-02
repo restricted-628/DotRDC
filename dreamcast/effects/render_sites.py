@@ -39,7 +39,7 @@ TRACK = LEGACY | {"_dotr_overlay_projection_work", "_dotr_battle_jitter_emit", "
                   "_dotr_b_mesh_square", "_dotr_b_mesh_trail", "_dotr_b_mesh_beam",
                   "_dotr_b_mesh_sword", "_dotr_b_mesh_outline", "_dotr_b_mesh_laser",
                   "_dotr_b_mesh_ribbon", "_dotr_b_mesh_cross", "_dotr_b_mesh_bolt", "_dotr_b_mesh_star",
-                  "_dotr_b_mesh_submit", "_dotr_c_scene_submit",
+                  "_dotr_b_mesh_submit", "_dotr_c_scene_submit", "_dotr_c_scene_beam_row",
                   "_dotr_c_scene_outline",
                   "_dotr_b_mesh_spot", "_dotr_b_mesh_annulus", "_dotr_c_scene_spot", "_dotr_c_scene_annulus",
                   "_dotr_b_mesh_draw", "_dotr_c_scene_draw", "_dotr_b_mesh_draw_corners",

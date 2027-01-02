@@ -23,8 +23,18 @@ def camera(source):
         keys = extent(source, 32 + 8 * offset, count * stride)
         if not count or len(values) // 8 > 65535:
             raise ValueError('invalid camera key count or offset')
+        # Physical monster 7 has three empty eye records between keys 387
+        # and 391. Remove only interior blank records before binary search.
+        if count > 2:
+            keys = b"".join(keys[j:j+stride] for j in range(0, len(keys), stride)
+                            if j == 0 or j == len(keys)-stride or any(keys[j:j+stride]))
+            count = len(keys) // stride
         native_table.extend((len(values) // 8, count))
+        previous = -1
         for key in struct.iter_unpack('<I' + 'f' * width, keys):
+            if key[0] <= previous:
+                raise ValueError('unordered camera keys')
+            previous = key[0]
             if not all(map(math.isfinite, key[1:])):
                 raise ValueError('nonfinite camera input')
         values.extend(keys)
@@ -70,11 +80,22 @@ def event_ranges(source):
 def cook_cues(iso, base, output):
     from hashlib import sha256
     check = sha256()
+    # Keep the two moves together. Only the combatants need their tracks.
+    tracks = output.parent / "actor-cameras"
+    tracks.mkdir(exist_ok=True)
     offsets, entries = [0], []
     for physical in range(683):
         source = iso.read(base + 512 * physical, 1 << 20)
         check.update(source)
-        _, _, cues = event_ranges(source)
+        cameras, _, cues = event_ranges(source)
+        first = camera(cameras[19][1])
+        second = camera(cameras[20][1]) if 20 in cameras else b""
+        # The unused second CMOT header word stays zero. A leading pair
+        # of offsets keeps each track 16-byte aligned and absent moves null.
+        offset = (16 + len(first) + 15) & ~15
+        payload = struct.pack("<4I", 16, offset if second else 0, 0, 0) + first
+        payload = payload.ljust(offset, b"\0") + second
+        (tracks / str(physical)).write_bytes(payload.ljust((len(payload)+2047) & ~2047, b"\0"))
         groups = {}
         for key, code in struct.iter_unpack('<HH', cues):
             kind, frame = key & 15, key >> 4

@@ -349,6 +349,15 @@ void *dotr_file_queue_texture(const char *path,int category,void *dst,int size,
                        EXACT_DATA_BYTES|DMA_ALIGNED_READ,FULL_MAP_PATH);
 }
 #ifdef DOTR_DATA_AFS
+void *dotr_file_queue_actor_camera(unsigned physical, dotr_file_owned_complete_t cb, int arg) {
+    static const char path[] = "DATA/STAGECAM.AFS";
+    unsigned file_bytes, offset, bytes;
+    if (physical >= 683 ||
+        dotr_data_afs_member(path, 10 + physical, &file_bytes, &offset, &bytes) < 0)
+        return NULL;
+    return queue_checked_range(path, file_bytes, offset, bytes, 0x400, 1, cb, arg);
+}
+
 void *dotr_file_queue_stage_camera(unsigned stage, dotr_file_owned_complete_t cb, int arg) {
     static const char path[] = "DATA/STAGECAM.AFS";
     unsigned file_bytes, offset, bytes;

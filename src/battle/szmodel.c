@@ -4492,6 +4492,16 @@ s32 lSzModel_FreeMotion(s32 index, s32 motion) {
     return 1;
 }
 
+static void *battle_camera_track(Obj_0031ABB0 *obj, int side, unsigned move) {
+#if defined(DOTR_DATA_AFS) && defined(DOTR_DREAMCAST_PRACTICE_ACTORS)
+    if (dotr_practice_mode_active()) {
+        const struct DotrModelLoadObject *model = (const void *)obj;
+        return dotr_battle_camera(side, model_physical_id(model->id), move);
+    }
+#endif
+    return *(void **)((u8 *)obj + 0x16C + 4 * move);
+}
+
 /* Starts side `side`'s battle motion (`start`) with its camera (`close` for the close one) and effects. */
 s32 SzModel_BattleSeq(s32 side, s32 start, s32 close) {
     Obj_0031ABB0 *obj;
@@ -4525,9 +4535,9 @@ s32 SzModel_BattleSeq(s32 side, s32 start, s32 close) {
     } while (i < 8);
     *(s32 *)((u8 *)obj + 0x1EC) = SzEffect_EntryCallback(1, *(u16 *)((u8 *)obj + 0x206), *(u16 *)((u8 *)obj + 0x208), s2, s1, (s32)lSzModel_EffectCB, index);
     if (start != 0) {
-        if (*(s32 *)((u8 *)obj + 0x16C) != 0) {
-            SzView_ReqCamera(0, 1, ((close != 0) ? 1 : 0) + 8, *(u16 *)((u8 *)obj + 0x202), index, (void *)*(s32 *)((u8 *)obj + 0x16C));
-        }
+        void *track = battle_camera_track(obj, side, 0);
+        if (track)
+            SzView_ReqCamera(0, 1, (close != 0) + 8, *(u16 *)((u8 *)obj + 0x202), index, track);
     }
     return 1;
 }
@@ -4550,7 +4560,7 @@ s32 SzModel_BattleSeq2(s32 side, s32 start, s32 close) {
     }
     SzModel_SetAnimIntr(index, 5);
     if (start != 0) {
-        data = *(void **)((u8 *)obj + 0x170);
+        data = battle_camera_track(obj, side, 1);
         if (data != NULL) {
             SzView_ReqCamera(0, 1, (close != 0 ? 1 : 0) + 8, 0, index, data);
         }

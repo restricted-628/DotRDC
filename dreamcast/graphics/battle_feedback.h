@@ -26,6 +26,7 @@ typedef struct {
     const pvr_txr_surface_t *mask;
     void *post;
     size_t post_capacity, *post_bytes;
+    unsigned shift_x, shift_y;
     int (*prepare_mask)(void *,const pvr_txr_surface_t **);
 } dotr_battle_crop_t;
 typedef int (*dotr_battle_capture_fn)(void *,int,unsigned,dotr_battle_crop_t *);

@@ -860,6 +860,11 @@ static int check_effect_capture(enum effect_capture_route route, struct practice
             return status;
         if (route != CAPTURE_PRACTICE || (entry[i].kind != 1 && entry[i].kind != 2))
             continue;
+        /* A paused C604/C605 retains its slot while the arena is running.
+         * It passed the ownership check above. Only a resumed slot draws. */
+        if (entry[i].kind == 2 && entry[i].source == 0 &&
+            (entry[i].target == 604 || entry[i].target == 605))
+            continue;
         /* Each family owns its ordering and palette. Crush combines its
          * own matches into one checked packet span, including key-zero
          * ordering across slots. A different member still ends the batch. */

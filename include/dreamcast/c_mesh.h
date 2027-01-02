@@ -182,6 +182,16 @@ int dotr_mesh_prepare(dotr_mesh_span_t *span,const void *xyz,const void *view,
 int dotr_b_mesh_prepare_corners(dotr_mesh_span_t *span,const void *a,const void *b,
                                 const void *c,const void *d,const void *view,void *p,float *depth);
 void dotr_b_mesh_submit(const dotr_mesh_span_t *span,const void *p,unsigned key);
+/* Eight-sided beam. A set bit means both rings projected at that
+ * column. U wraps only after the last face, independently of position. */
+enum { DOTR_BEAM_SIDES = 8 };
+typedef struct {
+    dotr_mesh_t mesh;
+    unsigned char rgba[2][4];
+    int u_step, v[2]; /* whole texels, before ten-bit wrapping */
+} dotr_beam_row_t;
+void dotr_c_scene_beam_row(const dotr_beam_row_t *row, const float lo[][4],
+                           const float hi[][4], unsigned valid);
 void dotr_c_scene_submit(const dotr_mesh_span_t *span,const void *p,unsigned key);
 void dotr_b_mesh_spot(const void *view,void *p,float radius,float z,int count,unsigned flags);
 void dotr_c_scene_spot(const void *view,void *p,float radius,float z,int count,unsigned flags);

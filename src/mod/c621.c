@@ -1094,33 +1094,6 @@ static s32 func_01E03780_c621(void *raw_o, s32 owner) {
    ends faded; drawn when all four corners project */
 
 typedef struct {
-    u16 s : 14;
-    u16 s_pad : 2;
-    u16 t : 14;
-    u16 t_pad : 2;
-    u32 pad;
-} Uv_b047_01E01270;
-
-typedef struct {
-    u8 r, g, b, a;
-    f32 q;
-    Uv_b047_01E01270 st;
-    u64 x : 16;
-    u64 y : 16;
-    u64 z : 24;
-    u64 f : 8;
-} Vtx_b047_01E01270;
-
-typedef struct {
-    s16 tag;
-    u16 count;
-    s32 pad;
-    u64 regs;
-    Vtx_b047_01E01270 v[4];
-    u8 tail[0x20];
-} Pkt_b047_01E01270;
-
-typedef struct {
     u8 pad0[0xC];
     u8 a;
     u8 padD[3];
@@ -1152,123 +1125,83 @@ typedef struct {
     f32 m[16];
 } Cam_b047_01E01270;
 
-static s32 func_01E03880_c621(s32 ot, void *raw_o, void *raw_cam) {
-    dotr_mesh_span_t view_pkt = {0};
-    Beam_b047_01E01270 *o = raw_o;
-    Cam_b047_01E01270 *cam = raw_cam;
-    extern s32 func_00205440(void *, void *, void *, f32 *);
-    extern void func_002075F0(void *, s32, s32);
-    Vec4f p[4];
-    f32 d[4];
-    Pkt_b047_01E01270 pkt;
-    s32 i;
-    s32 j;
-    s32 k;
-    s32 base;
-    s32 vs;
-    s32 us;
-    f32 r0;
-    f32 r1;
-    s32 t0;
-    s32 t1;
-    s32 u0;
-    s32 u1;
+/* C621 builds eight-sided beams. A ring is shared by adjacent rows,
+ * including the wraparound edge, but the UVs belong to each face. */
+enum { C621_SIDES = DOTR_BEAM_SIDES };
+typedef struct {
+    _Alignas(16) float point[C621_SIDES][4];
+    unsigned valid;
+} C621Ring;
 
-    dotr_mesh_begin(&pkt, DOTR_MESH_LIT);
-    ((Pkt_b047_01E01270 *)(s32)&pkt)->pad = 0;
-    if (func_00104520(o->flags, 0xC) != 0) {
-        dotr_mesh_blend(&pkt, DOTR_MESH_OVER);
-    } else if (func_00104520(o->flags, 0xB) != 0) {
-        dotr_mesh_blend(&pkt, DOTR_MESH_COPY);
-    } else if (func_00104520(o->flags, 0xA) != 0) {
-        dotr_mesh_blend(&pkt, DOTR_MESH_DARK);
-    } else {
-        dotr_mesh_blend(&pkt, DOTR_MESH_ADD);
+static void c621_project_ring(C621Ring *ring, const Beam_b047_01E01270 *o,
+                              const Cam_b047_01E01270 *cam, int row, int growing) {
+    const float radius = growing ? o->scale + o->speed * row : o->scale;
+    const float y = o->width * row;
+    unsigned valid = 0;
+    /* Four positions fit one span. The aligned batch borrows XMTRX
+     * once, retaining one clip bit per corner, including the seam. */
+    _Alignas(16) float points[4][4];
+    for (int base = 0; base < C621_SIDES; base += 4) {
+        for (int j = 0; j < 4; ++j) {
+            points[j][0] = o->pts[base + j].y * radius;
+            points[j][1] = y;
+            points[j][2] = o->pts[base + j].x * radius;
+            points[j][3] = 1.0f;
+        }
+        valid |= dotr_mesh_span_project(&ring->point[base], points, cam->m, NULL, 4) << base;
     }
-    func_01E00100_c621((Vtx_b000_01E00100 *)&pkt, &o->col);
-    dotr_mesh_texels(&pkt);
-    dotr_mesh_crop(&pkt, &o->u);
-    dotr_mesh_surface(&pkt, (unsigned)o->texture, 1);
+    ring->valid = valid;
+}
+
+static s32 func_01E03880_c621(s32 ot, void *raw_o, void *raw_cam) {
+    Beam_b047_01E01270 *o = raw_o;
+    const Cam_b047_01E01270 *cam = raw_cam;
+    dotr_beam_row_t row;
+    C621Ring rings[2];
+
+    dotr_mesh_begin(&row.mesh, DOTR_MESH_LIT);
+    if (func_00104520(o->flags, 0xC) != 0) {
+        dotr_mesh_blend(&row.mesh, DOTR_MESH_OVER);
+    } else if (func_00104520(o->flags, 0xB) != 0) {
+        dotr_mesh_blend(&row.mesh, DOTR_MESH_COPY);
+    } else if (func_00104520(o->flags, 0xA) != 0) {
+        dotr_mesh_blend(&row.mesh, DOTR_MESH_DARK);
+    } else {
+        dotr_mesh_blend(&row.mesh, DOTR_MESH_ADD);
+    }
+    /* Beam data is BGRA. The mesh writer consumes RGBA. */
+    for (int edge = 0; edge < 2; ++edge) {
+        row.rgba[edge][0] = o->col.r;
+        row.rgba[edge][1] = o->col.g;
+        row.rgba[edge][2] = o->col.b;
+    }
+    dotr_mesh_texels(&row.mesh);
+    dotr_mesh_crop(&row.mesh, &o->u);
+    dotr_mesh_surface(&row.mesh, (unsigned)o->texture, 1);
     if (o->rows > o->count - 1) {
         o->rows = o->count - 1;
     }
-    for (i = 0; i < o->rows; i++) {
-        base = o->h - o->phase % o->h;
-        vs = o->h / o->count;
-        t0 = (s16)(base + i * vs);
-        t1 = (s16)(base + (i + 1) * vs);
-        t0 *= 16;
-        t1 *= 16;
-        for (j = 0; j < o->n; j++) {
-            us = o->w / o->n;
-            u0 = (s16)(j * us);
-            u1 = (s16)((j + 1) * us);
-            u0 *= 16;
-            pkt.v[0].st.s = u0;
-            ((Uv_b047_01E01270 *)(s32)&pkt.v[0].st)->t = t0;
-            pkt.v[1].st.s = u0;
-            ((Uv_b047_01E01270 *)(s32)&pkt.v[1].st)->t = t1;
-            u1 *= 16;
-            pkt.v[2].st.s = u1;
-            ((Uv_b047_01E01270 *)(s32)&pkt.v[2].st)->t = t0;
-            pkt.v[3].st.s = u1;
-            ((Uv_b047_01E01270 *)(s32)&pkt.v[3].st)->t = t1;
-            if (o->items[i].a < o->col.a) {
-                pkt.v[0].a = pkt.v[2].a = o->items[i].a;
-            } else {
-                pkt.v[0].a = pkt.v[2].a = o->col.a;
-            }
-            if (o->items[i + 1].a < o->col.a) {
-                pkt.v[1].a = pkt.v[3].a = o->items[i + 1].a;
-            } else {
-                pkt.v[1].a = pkt.v[3].a = o->col.a;
-            }
-            if (i == 0) {
-                pkt.v[0].a = pkt.v[2].a = 0;
-            }
-            if (i == o->rows - 1) {
-                pkt.v[1].a = pkt.v[3].a = 0;
-            }
-            k = j + 1;
-            if (k >= o->n) {
-                k = 0;
-            }
-            if (func_00104520(o->flags, 0xF) != 0) {
-                r0 = o->scale + o->speed * i;
-                r1 = o->scale + o->speed * (i + 1);
-            } else {
-                r0 = r1 = o->scale;
-            }
-            p[0].z = o->pts[j].x * r0;
-            p[0].x = o->pts[j].y * r0;
-            p[0].y = o->width * i;
-            if (dotr_mesh_span_project(&view_pkt.v[0], &p[0], cam->m, &d[0], 1) != 0) {
-                o->flags |= 0x100000;
-            }
-            p[1].z = o->pts[j].x * r1;
-            p[1].x = o->pts[j].y * r1;
-            p[1].y = o->width * (i + 1);
-            if (dotr_mesh_span_project(&view_pkt.v[1], &p[1], cam->m, &d[1], 1) != 0) {
-                o->flags |= 0x200000;
-            }
-            p[2].z = o->pts[k].x * r0;
-            p[2].x = o->pts[k].y * r0;
-            p[2].y = o->width * i;
-            if (dotr_mesh_span_project(&view_pkt.v[2], &p[2], cam->m, &d[2], 1) != 0) {
-                o->flags |= 0x400000;
-            }
-            p[3].z = o->pts[k].x * r1;
-            p[3].x = o->pts[k].y * r1;
-            p[3].y = o->width * (i + 1);
-            if (dotr_mesh_span_project(&view_pkt.v[3], &p[3], cam->m, &d[3], 1) != 0) {
-                o->flags |= 0x800000;
-            }
-            if (func_00104520(o->flags, 0x14) != 0 && func_00104520(o->flags, 0x15) != 0 &&
-                func_00104520(o->flags, 0x16) != 0 && func_00104520(o->flags, 0x17) != 0) {
-                dotr_c_scene_submit(&view_pkt, &pkt, (u32)((d[3] + (d[2] + (d[0] + d[1]))) / 4.0f));
-            }
-            o->flags &= 0xFF0FFFFF;
+    if (o->rows > 0) {
+        const int growing = func_00104520(o->flags, 0xF);
+        const int base = o->h - o->phase % o->h;
+        const int vs = o->h / o->count;
+        row.u_step = o->w / C621_SIDES;
+        c621_project_ring(&rings[0], o, cam, 0, growing);
+        for (int i = 0; i < o->rows; ++i) {
+            const C621Ring *lo = &rings[i & 1];
+            C621Ring *hi = &rings[(i + 1) & 1];
+            c621_project_ring(hi, o, cam, i + 1, growing);
+            const unsigned valid = lo->valid & hi->valid;
+            if (!valid) continue;
+
+            row.v[0] = base + i * vs;
+            row.v[1] = base + (i + 1) * vs;
+            const u8 a = o->items[i].a, b = o->items[i + 1].a;
+            row.rgba[0][3] = !i ? 0 : a < o->col.a ? a : o->col.a;
+            row.rgba[1][3] = i + 1 == o->rows ? 0 : b < o->col.a ? b : o->col.a;
+            dotr_c_scene_beam_row(&row, lo->point, hi->point, valid);
         }
+        o->flags &= 0xFF0FFFFF;
     }
     o->phase++;
     return 0;
@@ -1656,7 +1589,7 @@ static s32 func_01E03FA0_c621(s32 arg0, s32 code) {
             g->beam[i].color.a = 0x60;
             g->beam[i].flags = 0;
             g->beam[i].scale = 0.0f;
-            g->beam[i].n = 8;
+            g->beam[i].n = C621_SIDES;
             g->beam[i].phase = 0;
             g->beam[i].width = 3.0f;
             g->beam[i].u = 0x80;

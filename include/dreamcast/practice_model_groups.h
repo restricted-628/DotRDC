@@ -10,6 +10,12 @@ int dotr_szmodel_practice_actor_hooks(void);
 /* Check the live combatant before SzBattle_Entry moves it. A pending
  * Preset or Compact admission is retryable; a different booking is not. */
 int dotr_szmodel_battle_actor_ready(int slot, unsigned card);
+#ifdef DOTR_DATA_AFS
+/* Queue after stage setup, release after the last view request is cancelled. */
+void dotr_battle_load_cameras(unsigned attacker, unsigned defender);
+void dotr_battle_release_cameras(void);
+void *dotr_battle_camera(unsigned side, unsigned physical, unsigned move);
+#endif
 
 /* Run the original field/stage group housekeeping and reserve the selected
  * leader slots for one admitted cooked practice scene. The caller has

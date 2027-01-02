@@ -8,6 +8,54 @@ extern u8 battleStageBytes[] __asm__("_battleStageParams");
 extern s32 battleStateWords[] __asm__("_battleState");
 static u32 camera_request_epoch;
 static int camera_owned;
+
+#ifdef DOTR_DATA_AFS
+#include "dreamcast/practice_model_groups.h"
+/* A track is borrowed by SzView across multiple ticks. Its storage belongs
+ * to the encounter, never to the board's recyclable actor slots. */
+static struct {
+    unsigned physical;
+    u32 *data;
+} actor_camera[2];
+static u32 actor_camera_epoch;
+
+void dotr_battle_release_cameras(void) {
+    actor_camera_epoch += 2;
+    for (unsigned side = 0; side < 2; ++side) {
+        if (actor_camera[side].data) SzMem_Free((s32)actor_camera[side].data);
+        actor_camera[side].data = NULL;
+    }
+}
+
+static void actor_camera_ready(void *request, s32 ok) {
+    u32 token = ((const u32 *)request)[7];
+    unsigned bytes;
+    u32 *data = dotr_file_take_camera(request, ok, &bytes);
+    if (!data) return;
+    if ((token & ~1u) != actor_camera_epoch) {
+        SzMem_Free((s32)data);
+        return;
+    }
+    actor_camera[token & 1].data = data;
+}
+
+void dotr_battle_load_cameras(unsigned attacker, unsigned defender) {
+    dotr_battle_release_cameras();
+    actor_camera[0].physical = attacker;
+    actor_camera[1].physical = defender;
+    for (unsigned side = 0; side < 2; ++side)
+        if (!side || attacker != defender)
+            dotr_file_queue_actor_camera(actor_camera[side].physical, actor_camera_ready,
+                                         (s32)(actor_camera_epoch | side));
+}
+
+void *dotr_battle_camera(unsigned side, unsigned physical, unsigned move) {
+    if (side > 1 || move > 1 || actor_camera[side].physical != physical) return NULL;
+    if (physical == actor_camera[0].physical) side = 0;
+    u32 *pair = actor_camera[side].data;
+    return pair && pair[move] ? (u8 *)pair + pair[move] : NULL;
+}
+#endif
 #define BATTLE_ADDRESS(p) ((s32)(p))
 #define BATTLE_CURSOR(c) (c)
 
@@ -39,6 +87,9 @@ typedef struct {
 void SzBattle_Initialize(void) {
     State_001E4E90 *state = (void *)battleStateWords;
     ++camera_request_epoch;
+#ifdef DOTR_DATA_AFS
+    dotr_battle_release_cameras();
+#endif
     if (camera_owned) SzMem_Free(state->count);
     camera_owned = 0;
     s32 i;

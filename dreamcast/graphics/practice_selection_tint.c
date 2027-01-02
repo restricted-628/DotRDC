@@ -52,7 +52,7 @@ static float crop_scale(unsigned shift) {
 
 static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t bytes,
                         const uint8_t rgba[4], const uint8_t fog[4],
-                        void *color_packets, size_t capacity, bool board) {
+                        void *color_packets, size_t capacity, bool compact) {
     if(!bytes)
         return 0;
     if(!source || !color_packets || (((uintptr_t)source | (uintptr_t)color_packets | bytes) & 31u))
@@ -85,12 +85,12 @@ static int prepare_crop(dotr_practice_tint_t *tint, const void *source, size_t b
 #ifdef DOTR_BOARD_VQ
     /* Cap only the intermediate actor color. Keep the projected silhouette
      * and depth at full resolution, with matching UVs even for odd crops. */
-    if(board) {
+    if(compact) {
         while(width > 256) { width = (width+1)/2; ++sx; }
         while(height > 256) { height = (height+1)/2; ++sy; }
     }
 #else
-    (void)board;
+    (void)compact;
 #endif
     if(tint->target.width < width || tint->target.height < height) {
         pvr_txr_surface_t replacement;
@@ -139,14 +139,14 @@ int dotr_practice_tint_mask(dotr_practice_tint_t *mask, const dotr_practice_tint
 
 int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
     const dotr_field_packet_buffer_t *coverage, const uint8_t fog[4],
-    void *color_packets, size_t capacity) {
+    void *color_packets, size_t capacity, bool compact) {
     static const uint8_t no_tint[4] = {0};
     if(!tint || !coverage || !fog || coverage->bytes > coverage->capacity)
         return -EINVAL;
     if(tint->phase != TINT_IDLE)
         return -EBUSY;
     const int status = prepare_crop(tint, coverage->packets, coverage->bytes, no_tint,
-                                    fog, color_packets, capacity, false);
+                                    fog, color_packets, capacity, compact);
     if(status > 0)
         tint->snapshot = true;
     return status;
@@ -218,7 +218,7 @@ int dotr_campaign_tint_prepare_leader(dotr_practice_tint_t *tint,
     if(!alpha)
         return 0;
     int rc = dotr_practice_tint_prepare_snapshot(tint, &layer->coverage, layer->fog_rgba,
-                                                 color_packets, capacity);
+                                                 color_packets, capacity, false);
     if(rc > 0)
         tint->fade_alpha = (alpha * 255u + 64u) >> 7;
     return rc;
@@ -336,22 +336,31 @@ int dotr_practice_tint_render(dotr_practice_tint_t *tint,
         c.gen.fog_type = PVR_FOG_DISABLE;
         pvr_poly_compile(&white, &c);
     }
-    memcpy(color_packets, tint->coverage, tint->bytes);
+    /* prepare_crop guarantees disjoint 32-byte spans. Translate as we
+     * copy so the SH-4 never has to walk the destination a second time.
+     * Keep coverage immutable for a later mask or silhouette composite. */
     const float sx = crop_scale(tint->shift_x), sy = crop_scale(tint->shift_y);
     const float x = (int)tint->x, y = (int)tint->y;
-    dotr_field_packet_t *packets = color_packets;
+    dotr_field_packet_t *restrict packets = color_packets;
+    const dotr_field_packet_t *restrict src = tint->coverage;
+    const bool matte = tint->matte;
     for(size_t i = 0; i < tint->bytes / sizeof(*packets); ++i) {
-        if(is_vertex(packets[i].command)) {
-            pvr_vertex_t *vertex = &packets[i].vertex;
-            vertex->x = (vertex->x - x) * sx;
-            vertex->y = (vertex->y - y) * sy;
-            if(tint->matte) {
-                vertex->argb = 0xffffffffu;
-                vertex->oargb = 0;
-            }
-        } else if(tint->matte) {
-            white.m1.culling = packets[i].header.m1.culling;
+        if(is_vertex(src[i].command)) {
+            const pvr_vertex_t *in = &src[i].vertex;
+            pvr_vertex_t *out = &packets[i].vertex;
+            out->flags = in->flags;
+            out->x = (in->x - x) * sx;
+            out->y = (in->y - y) * sy;
+            out->z = in->z;
+            out->argb0 = in->argb0;
+            out->argb1 = in->argb1;
+            out->argb = matte ? 0xffffffffu : in->argb;
+            out->oargb = matte ? 0 : in->oargb;
+        } else if(matte) {
+            white.m1.culling = src[i].header.m1.culling;
             packets[i].header = white;
+        } else {
+            packets[i].header = src[i].header;
         }
     }
     int status = 0;

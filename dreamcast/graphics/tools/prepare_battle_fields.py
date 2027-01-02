@@ -15,6 +15,122 @@ def array(values):
     return "{ " + ", ".join(map(str, values)) + " }"
 
 
+def arena_skin_runs(skin, skeleton, count):
+    """Keep authored vertex order, including disjoint spans of a moving joint."""
+    joints = {r[2] for r in struct.iter_unpack("<iHH3f3i3f", skeleton)}
+    if not 0 < count <= 7860 or len(skin) != 20 * count:
+        raise ValueError("unexpected arena skin extent")
+    runs = []
+    previous = None
+    for i, (_, n, joint, weight) in enumerate(struct.iter_unpack("<4H12x", skin)):
+        if n != 1 or weight != 4096 or not joint or joint not in joints:
+            raise ValueError("invalid arena joint or weight")
+        if joint != previous:
+            # A Compact rigid row occupies five 32-bit words.
+            runs.append([5 * i, i, 0])
+            previous = joint
+        runs[-1][2] += 1
+    return runs
+
+
+def arena_run_tables(schedules):
+    rows, ranges = [], []
+    for runs in schedules:
+        ranges.append(array([len(rows), len(runs)]))
+        rows.extend(map(array, runs))
+    return ("static const retained_skin_run_t arena_runs[] = {\n    " +
+            ",\n    ".join(rows) + "\n};\n" +
+            "static const struct { uint16_t first, count; } arena_spans[] = {\n    " +
+            ",\n    ".join(ranges) + "\n};\n")
+
+
+def clusters(rows, faces):
+    """Partition by the support of each vertex, retaining original strip order."""
+    xyz = [row[-3:] for row in rows]
+    near = [{i} for i in range(len(rows))]
+    for face in faces:
+        for v in face:
+            near[v].update(face)
+
+    def bounds(points):
+        axes = list(zip(*points))
+        return tuple(reduce(a) for reduce in (min, max) for a in axes)
+    boxes = [bounds(xyz[j] for j in neighbors) for neighbors in near]
+    groups, ids = [], [0] * len(rows)
+
+    def visit(indices):
+        box = bounds(corner for i in indices for corner in (boxes[i][:3], boxes[i][3:]))
+        if len(indices) <= 64:
+            for i in indices:
+                ids[i] = len(groups)
+            groups.append(box)
+            return
+        axis = max(range(3), key=lambda i: box[i+3] - box[i])
+        indices.sort(key=lambda i: boxes[i][axis] + boxes[i][axis+3])
+        mid = len(indices) // 2
+        visit(indices[:mid])
+        visit(indices[mid:])
+    visit(list(range(len(rows))))
+    return groups, ids
+
+
+def arena_surface_tables(skins, supports):
+    """Precompute independent position and lighting matches for rigid surfaces."""
+    lines, entries = [], []
+    for (stage, slot), skin in sorted(skins.items()):
+        rows = list(struct.iter_unpack("<4H6h", skin))
+        if not 0 < len(rows) <= 65535 or any(
+                r[1] != 1 or r[2] != rows[0][2] or r[3] != 4096 for r in rows):
+            raise ValueError(f"expected a single rigid joint for arena slot {slot}")
+        axes = list(zip(*rows))[-3:]
+        bounds = [fn(axis) for fn in (min, max) for axis in axes]
+
+        def distances(name, bits, key):
+            seen, offsets = {}, []
+            for i, row in enumerate(rows):
+                value = key(row)
+                delta = i - seen.get(value, i)
+                offsets.append(delta if delta < (1 << bits) else 0)
+                seen[value] = i
+            if sum(bool(v) for v in offsets) * 5 < len(rows):
+                return "NULL"
+            symbol = f"arena_{name}_{stage + 1}_{slot}"
+            lines.append(f"static const uint{bits}_t {symbol}[] = {{")
+            for i in range(0, len(rows), 32):
+                lines.append("    " + ", ".join(map(str, offsets[i:i+32])) + ",")
+            lines.append("};")
+            return symbol
+
+        shade = distances("shade", 8, lambda r: (r[0], *r[4:7]))
+        # Row zero uses FIPR. Keep it separate from FTRV even at shared seams.
+        position = distances("position", 16, lambda r: None if r is rows[0] else r[-3:])
+        groups = "NULL"
+        if (stage, slot) in supports:
+            boxes, ids = supports[stage, slot]
+            if len(boxes) > 128 or len(ids) != len(rows):
+                raise ValueError("invalid arena cluster table")
+            groups = f"arena_groups_{stage+1}_{slot}"
+            lines.append(f"static const int16_t {groups}_boxes[][6] = {{")
+            lines.extend(f"    {array(box)}," for box in boxes)
+            lines.append("};")
+            lines.append(f"static const uint8_t {groups}_ids[] = {{")
+            for i in range(0, len(ids), 32):
+                lines.append("    " + ", ".join(map(str, ids[i:i+32])) + ",")
+            lines.append("};")
+            lines.append(f"static const dotr_surface_groups_t {groups} = {{ "
+                         f"{position}, {groups}_boxes, {groups}_ids, {len(boxes)} }};")
+            groups = "&" + groups
+        elif position != "NULL":
+            name = f"arena_positions_{stage+1}_{slot}"
+            lines.append(f"static const dotr_surface_groups_t {name} = {{ .position_back = {position} }};")
+            groups = "&" + name
+        # Only the ring is shared. The sea mask and moving waves have dedicated passes.
+        for field in range(10) if stage == -1 else (stage,):
+            entries.append(f"    [{field}][{slot}] = {{ {len(rows)}, {array(bounds)}, {shade}, {groups} }},")
+    return "\n".join(lines + ["static const dotr_scene_surface_t arena_surfaces[10][20] = {",
+                              *entries, "};", ""])
+
+
 def generate(disc, package, output, campaign_map=False, strip_converter=None):
     with disc.open("rb") as stream:
         iso = Iso(stream)
@@ -98,6 +214,7 @@ def generate(disc, package, output, campaign_map=False, strip_converter=None):
         images[key] = len(images), [w, h, entries, first, bands, palette, (n+2047)&~2047]
         return images[key][0]
 
+    skins, schedules, supports = {}, [], {}
     with TemporaryDirectory() as tmp:
         pool = Payloads(Path(tmp))
         for ordinal, i, slot, _, data in original_members(read, source):
@@ -124,6 +241,23 @@ def generate(disc, package, output, campaign_map=False, strip_converter=None):
             if len(bounds) != m["nodes"] or not bounds[0][3] > 0:
                 raise ValueError("invalid battle bounds")
             ids = [body_id(m["streams"][k]) for k in ("vertex","polygon","skin","material","skeleton")]
+            if not is_map:
+                skin, nodes = [(pool.path / m["streams"][k]["sha256"]).read_bytes()
+                               for k in ("skin", "skeleton")]
+                schedules.append(arena_skin_runs(skin, nodes, m["vertices"]))
+                # Keep triangles crossing the camera in homogeneous space until
+                # clipping. Animated multi-joint pieces use the span schedule.
+                stage = ordinal - 23
+                if len(schedules[-1]) == 1 and (stage != 4 or slot in (8, 9, 10, 15, 16)):
+                    skins[stage, slot] = skin
+                    if m["vertices"] >= 512:
+                        from arena_strips import records, triangles
+                        # Re-stripification preserves the oriented triangles. Include
+                        # every incident face, even across draw and material seams.
+                        poly = (pool.path / m["streams"]["polygon"]["sha256"]).read_bytes()
+                        faces = triangles(strip for _, strip, _ in records(m, poly))
+                        indices = ([struct.unpack_from("<H", v)[0] for v in face] for face in faces)
+                        supports[stage, slot] = clusters(list(struct.iter_unpack("<4H6h", skin)), indices)
             if strip_converter and not is_map:
                 # Keep the original extent as the key until the AFS binder
                 # has checked every consumer for aliases.
@@ -258,6 +392,8 @@ def generate(disc, package, output, campaign_map=False, strip_converter=None):
         print("late stones:", len(stones), "models,", len(stone_ids), "images, 1 PAL8,",
               sum(records[i][6] for i in stone_ids), "VRAM bytes including sector tails")
         lines.extend(["#define DOTR_STONE_PLAN_FIRST 75", "#define DOTR_MAP_PLAN_FIRST 85"])
+    (output.parent / "battle_surfaces.inc").write_text(
+        arena_surface_tables(skins, supports) + arena_run_tables(schedules))
     output.write_text("\n".join(lines)+"\n")
 
 

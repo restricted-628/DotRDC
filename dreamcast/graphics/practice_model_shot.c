@@ -3,6 +3,23 @@
 #include <errno.h>
 #include <string.h>
 
+/* Main-display strips may be trimmed, so emit the complete private
+ * coverage from the original projection. Match the active camera and
+ * all inputs affecting a directional draw under this same frame loan. */
+static bool same_projection(const dotr_practice_shot_source_t *source,
+                            const dotr_practice_draw_view_t *view,
+                            const dotr_retained_draw_inputs_t *input) {
+    const dotr_practice_model_work_t *w = source->work;
+    const dotr_retained_draw_inputs_t *old = &w->shot.inputs;
+    return w->shot.model == source->model &&
+           !memcmp(&w->shot.view, view, sizeof(*view)) &&
+           !memcmp(&old->placement, &input->placement, sizeof(input->placement)) &&
+           !memcmp(&old->motion, &input->motion, sizeof(input->motion)) &&
+           !memcmp(&old->lighting.light, &input->lighting.light, sizeof(input->lighting.light)) &&
+           !memcmp(old->lighting.material_gain, input->lighting.material_gain,
+                   sizeof(input->lighting.material_gain));
+}
+
 int dotr_practice_shot_record(void *context, const dotr_model_shot_key_t *key) {
     dotr_practice_shot_source_t *source = context;
     if(!source || !source->shot || !source->model || !source->model->asset ||
@@ -26,17 +43,23 @@ int dotr_practice_shot_record(void *context, const dotr_model_shot_key_t *key) {
     dotr_retained_draw_inputs_t inputs;
     if(!dotr_szmodel_capture_retained_shot(key->slot, &inputs, &source->model->source))
         return -ENODATA;
-    dotr_practice_model_state_t state;
-    status = dotr_practice_model_prepare(&state, source->model, &view, source->work, &inputs);
-    if(status < 0)
-        return status;
     dotr_field_packet_buffer_t coverage = source->coverage;
-    status = dotr_practice_opaque_append_split(&state, &view, NULL, NULL,
-                                               source->work, 16.0f, &coverage, NULL);
+    if(same_projection(source, &view, &inputs)) {
+        const retained_model_work_t *project = &source->work->project;
+        status = dotr_retained_field_emit_split(&source->model->mesh, project->vertices,
+            project->accepted, source->model->materials, 16.0f, &coverage, NULL);
+    } else {
+        dotr_practice_model_state_t state;
+        status = dotr_practice_model_prepare(&state, source->model, &view, source->work, &inputs);
+        if(status < 0)
+            return status;
+        status = dotr_practice_opaque_append_split(&state, &view, NULL, NULL,
+                                                   source->work, 16.0f, &coverage, NULL);
+    }
     if(status < 0)
         return status;
     status = dotr_practice_tint_prepare_snapshot(&source->shot->image, &coverage,
-        state.lighting.light.fog_rgba, source->color.packets, source->color.capacity);
+        inputs.lighting.light.fog_rgba, source->color.packets, source->color.capacity, source->compact);
     if(status < 0)
         return status;
     source->shot->key = *key;

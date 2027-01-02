@@ -15,6 +15,13 @@ typedef struct {
     uint32_t serial;
 } dotr_battle_fields_t;
 
+/* One mask per field, shared by all frames holding its lease. */
+typedef struct {
+    pvr_txr_surface_t surface;
+    uint16_t anchors[2][2], actor_id[2];
+} dotr_battle_contacts_t;
+dotr_battle_contacts_t *dotr_battle_contacts(dotr_battle_fields_t *owner, uint32_t lease);
+
 typedef struct {
     const dotr_practice_model_draw_t *slots[13]; /* 7..19; empty slots NULL */
     uint16_t numbers[13]; /* Authored IDs, not always in slot order; 999 absent. */

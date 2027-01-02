@@ -48,14 +48,20 @@ static int water(void *arg, const dotr_stage_draw_t *draw, const dotr_practice_d
               : dotr_szmodel_capture_retained_draw(draw->slot,&input,&model->source))) return -ENODATA;
     int rc=dotr_practice_model_prepare(&state,model,view,work,&input);
     if(rc) return rc;
-    state.homogeneous=true;
+    rc=dotr_scene_bind_surface(&state,&ctx->models->arena[draw->slot]);
+    if(rc) return rc;
+    /* The reflection lookup uses screen coordinates on the clipped
+     * water boundary. Share rigid lighting there, but classify and clip
+     * all six planes normally. Only ordinary scenery can overhang. */
+    if(mask) state.stone_surface=false;
     rc=dotr_practice_model_project(&state,view,NULL,NULL,work);
     if(rc<=0) return rc;
     size_t before=frame->opaque.bytes+frame->cutout.bytes+frame->ordered.bytes;
     if(mask && !sea->layers) return -EINVAL;
     size_t offset=frame->ordered.bytes, corners=0;
-    rc=dotr_surface_packets(&view->view,model,&work->project,frame,false,mask?sea->layers:0,
-                            mask && sea->layers==1 ? distort : NULL,ctx->seconds,&corners);
+    rc=dotr_surface_packets_at(&view->view,model,&work->project,frame,!mask,mask?sea->layers:0,
+                               mask && sea->layers==1 ? distort : NULL,ctx->seconds,&corners,
+                               0.f,16.f,!mask);
     if(!rc && corners) {
         sea->offset=offset;
         sea->corners=corners;
@@ -73,15 +79,16 @@ static int water(void *arg, const dotr_stage_draw_t *draw, const dotr_practice_d
 int dotr_battle_sea_begin(dotr_battle_sea_t *sea, const dotr_battle_fields_t *owner,
                           uint32_t lease, dotr_practice_model_work_t *work,
                           const dotr_scene_model_frame_t *frame,
-                          dotr_sea_style_t style, float seconds) {
+                          dotr_sea_style_t style, float seconds,
+                          const dotr_scene_surface_t **surfaces) {
     extern int battleLoadedStage;
-    if(!sea || !frame || !work || (style != DOTR_SEA_FIVE_LAYERS && style != DOTR_SEA_WAVES)) return -EINVAL;
+    if(!sea || !frame || !work || !surfaces || (style != DOTR_SEA_FIVE_LAYERS && style != DOTR_SEA_WAVES)) return -EINVAL;
     if(sea->ready) return -EBUSY;
     if(battleLoadedStage != 4) return -ESTALE;
     dotr_scene_models_t models;
     int rc = dotr_battle_fields_scene(owner, lease, &models);
     if(rc) return rc;
-    if(!models.slots[15] || !models.slots[15]->asset || models.slots[15]->asset->slot != 15)
+    if(!models.arena || !models.slots[15] || !models.slots[15]->asset || models.slots[15]->asset->slot != 15)
         return -ESTALE;
     *sea = (dotr_battle_sea_t){.pending=*frame, .layers=style == DOTR_SEA_WAVES ? 1 : 5};
     sea_context_t ctx = {sea, &models, seconds};
@@ -91,6 +98,7 @@ int dotr_battle_sea_begin(dotr_battle_sea_t *sea, const dotr_battle_fields_t *ow
     models.context = &ctx;
     rc = dotr_scene_capture_battle(&sea->pending, &models);
     if(rc) return rc;
+    *surfaces = models.arena;
     sea->ready = true;
     return sea->corners != 0;
 }

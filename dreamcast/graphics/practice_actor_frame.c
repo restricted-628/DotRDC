@@ -78,6 +78,41 @@ int dotr_practice_actor_reflections(const dotr_battle_frame_t *battle,
     return 0;
 }
 
+/* Once the arena has been projected, its punch-through and ordered
+ * reservations are upper bounds. Let a solid fighter use the tails of
+ * those lists without increasing the shared TA budget. The existing
+ * actor and effect writers can borrow unused opaque space back later. */
+static bool reserve_solid(actor_capture_t *capture, size_t bytes) {
+    dotr_field_packet_buffer_t *op = &capture->opaque, *tr = &capture->sorted;
+    dotr_field_packet_buffer_t *field = &capture->frame->ordered, *pt = &capture->cutout;
+    const size_t left = op->capacity - op->bytes;
+    if(bytes <= left) return true;
+    size_t shift = bytes - left;
+    const size_t tail = field->capacity - field->bytes;
+    const size_t punch = shift > tail ? shift - tail : 0;
+    if(punch > pt->capacity - pt->bytes ||
+       (uint8_t *)op->packets + op->capacity != tr->packets ||
+       (uint8_t *)tr->packets + tr->capacity != field->packets ||
+       (punch && (uint8_t *)field->packets + field->capacity != pt->packets))
+        return false;
+    /* Growing rightward requires moving the highest live prefix first. */
+    if(punch) {
+        uint8_t *dst = (uint8_t *)pt->packets + punch;
+        dotr_packet_move(dst, pt->packets, pt->bytes);
+        pt->packets = dst;
+        pt->capacity -= punch;
+    }
+    uint8_t *dst = (uint8_t *)field->packets + shift;
+    dotr_packet_move(dst, field->packets, field->bytes);
+    field->packets = dst;
+    field->capacity -= shift - punch;
+    dst = (uint8_t *)tr->packets + shift;
+    dotr_packet_move(dst, tr->packets, tr->bytes);
+    tr->packets = dst;
+    op->capacity += shift;
+    return true;
+}
+
 /* The subtractive body has no opaque runs. Move only live prefixes,
  * keeping sorted geometry separate from the ordered inversion pair. */
 static int reserve_ordered(actor_capture_t *capture, size_t bytes) {
@@ -135,11 +170,11 @@ static int capture_trails(actor_capture_t *capture, int boundary) {
         if(!dotr_szmodel_capture_trail_inputs(&poses[i], &draw->source, &input, &filter))
             return -ESTALE;
         if(input.lighting.suppress_base_draw) continue;
-        const dotr_practice_light_state_t *light = &input.lighting.light;
+        /* Trails share the battle pass's fog register with the live
+         * actors. Saved poses still supply their own fog distances. */
         memcpy(style.rgba,filter.composite_rgba,4);
         style.mode=filter.composite_mode;
-        if((filter.overlay_mode && filter.overlay_raw_alpha) ||
-           ((light->depth_fog || light->height_fog) && memcmp(capture->scene_fog, light->fog_rgba, 3)))
+        if(filter.overlay_mode && filter.overlay_raw_alpha)
             return -ENOTSUP;
         dotr_practice_model_state_t saved;
         rc = dotr_practice_model_prepare(&saved, draw, capture->view, capture->work, &input);
@@ -175,6 +210,27 @@ static bool board_pressure(const actor_capture_t *capture,
             ++remaining;
     const size_t available = capture->opaque.capacity - capture->opaque.bytes;
     return remaining * (size_t)draw->opaque_packets > available / 32u;
+}
+
+static int project_fighter(actor_capture_t *capture, const dotr_practice_model_state_t *model,
+                           const dotr_retained_draw_inputs_t *input, const float *position,
+                           const int *rotation, bool reduced) {
+    dotr_practice_model_work_t *work = capture->work;
+    int result = dotr_practice_model_project(model, capture->view, position, rotation, work);
+    /* A private shot ignores the previous lighting center. That can
+     * change point-light selection, so only share directional draws
+     * under the same lease. Never retain the stack-local reduced draw. */
+    if(result > 0 && capture->frame->battle && !reduced && !model->point_ready) {
+        work->shot.inputs = *input;
+        dotr_model_placement_t *placed = &work->shot.inputs.placement;
+        for(unsigned i = 0; i < 3; ++i) {
+            if(position) placed->position[i] += position[i];
+            if(rotation) placed->rotation[i] = (int)((unsigned)placed->rotation[i] + (unsigned)rotation[i]);
+        }
+        work->shot.view = *capture->view;
+        work->shot.model = model->model;
+    }
+    return result;
 }
 
 static int emit_unit(void *context, unsigned slot, const float position[3],
@@ -228,7 +284,10 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
         return -ENODATA;
 
     dotr_practice_model_state_t model;
-    result = dotr_practice_model_capture(&model, draw, capture->view, capture->work);
+    dotr_retained_draw_inputs_t input;
+    if(!dotr_szmodel_capture_retained_draw(draw->asset->slot, &input, &draw->source))
+        return -ENODATA;
+    result = dotr_practice_model_prepare(&model, draw, capture->view, capture->work, &input);
     if(result < 0 || model.lighting.suppress_base_draw)
         return result;
 
@@ -339,15 +398,18 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
             filter.composite_rgba[3] = 128;
         }
     }
-    /* Pick topology after the animation clock chooses materials. Never
-     * mutate a shared draw or substitute the board tier on another pass. */
+    /* Only an unfiltered, solid body writes solely to opaque. Keep the
+     * full animation and material clocks even if the entire arena and
+     * both fighters cannot fit at full detail in the same TA frame. */
+    const bool pressure = frame->battle && !filtered(&filter) && !draw->has_cutout &&
+        !draw->blend_packets && !reserve_solid(capture, 32u * model.model->opaque_packets);
     dotr_practice_model_draw_t distant;
     const bool board = position && !frame->battle && !frame->map_leader &&
                        !capture->private_fog && slot >= 20 && slot <= 31;
-    const bool reduced = board && draw->board_lod &&
+    const bool reduced = draw->board_lod && (pressure || (board &&
         (dotr_board_distant(slot, false, capture->view->world_to_view,
                             model.placement.position, position) ||
-         board_pressure(capture, model.model));
+         board_pressure(capture, model.model))));
     if(reduced) {
         distant = *model.model;
         distant.mesh.actor = draw->board_lod;
@@ -363,6 +425,13 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
         filter.overlay_mode == 1 && filter.overlay_raw_alpha && !filter.composite_mode &&
         !memcmp(filter.composite_rgba, nominal, sizeof(nominal)) &&
         !light->depth_fog && !light->height_fog && !(texture && texture->atlas);
+    /* Attack flashes scale the field and the actors independently.
+     * Like the mirror, the main battle pass has one PVR fog color.
+     * Keep the actor's lighting and per-vertex fog factors, with the
+     * stage color already selected for this target. A separate tint
+     * target still uses the actor's own color below. */
+    const bool incompatible_fog = !frame->battle && (light->depth_fog || light->height_fog) &&
+        memcmp(capture->scene_fog, light->fog_rgba, 3);
     if(draw->blend_packets || draw->has_cutout || direct_gain) {
         /* An opaque RTT would fill punched holes and flatten translucent
          * layers. Apply the selected-unit gain on surviving fragments. */
@@ -373,8 +442,7 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
          * walk for a mostly opaque mesh with a small translucent detail. */
         mixed.borrow_opaque = model.model->blend_packets >
             (capture->sorted.capacity - capture->sorted.bytes) / 32u;
-        if((light->depth_fog || light->height_fog) &&
-           memcmp(capture->scene_fog, light->fog_rgba, 3))
+        if(incompatible_fog)
             return -ENOTSUP;
         if(filtered(&filter)) {
             if(filter.overlay_mode != 1 || !filter.overlay_raw_alpha || filter.composite_mode ||
@@ -395,7 +463,7 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
             if(result < 0)
                 return result;
         }
-        result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+        result = project_fighter(capture, &model, &input, position, rotation, reduced);
         if(result <= 0)
             return result;
         dotr_field_packet_buffer_t *translucent = &capture->sorted;
@@ -436,11 +504,10 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
         memcpy(layer->fog_rgba, light->fog_rgba, sizeof(layer->fog_rgba));
         target = &layer->coverage;
         cutout = NULL;
-    } else if((light->depth_fog || light->height_fog) &&
-              memcmp(capture->scene_fog, light->fog_rgba, 3))
+    } else if(incompatible_fog)
         return -ENOTSUP;
     if(model.model->sheet_phase) {
-        result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+        result = project_fighter(capture, &model, &input, position, rotation, reduced);
         if(result <= 0)
             return result;
         return dotr_retained_field_emit_mixed(&model.model->mesh, capture->work->project.vertices,
@@ -450,12 +517,27 @@ static int emit_unit(void *context, unsigned slot, const float position[3],
     if(texture && texture->atlas) {
         if(draw->has_cutout || draw->animated_cells)
             return -ENOTSUP;
-        result = dotr_practice_model_project(&model, capture->view, position, rotation, capture->work);
+        result = project_fighter(capture, &model, &input, position, rotation, reduced);
         if(result <= 0)
             return result;
         return dotr_actor_atlas_emit(texture->atlas, views, &assets->plan->surface[texture->surface],
             &model.model->mesh, capture->work->project.vertices, capture->work->project.accepted,
             draw->materials, 16.0f, target);
+    }
+    /* Battle cameras regularly leave an entire fighter behind the
+     * viewport during the other actor's attack and defeat. Keep the pose
+     * and all effect anchors, but trim fully offscreen strip ends before
+     * they consume opaque space or the ordered tint and particle budget. */
+    if(frame->battle) {
+        static const dotr_field_mixed_t clip = {.trim_display = true};
+        result = project_fighter(capture, &model, &input, position, rotation, reduced);
+        if(result <= 0) return result;
+        /* Only the dense schedule writes every acceptance byte. */
+        const dotr_field_counts_t full = {.opaque = model.model->opaque_packets};
+        result = dotr_retained_field_emit_actor(&model.model->mesh, capture->work->project.vertices,
+            capture->work->project.accepted, model.model->materials, 16.0f, &clip,
+            target, &capture->cutout, &capture->sorted, NULL, reduced ? NULL : &full);
+        return result;
     }
     return dotr_practice_opaque_append_split(&model, capture->view, position, rotation,
         capture->work, 16.0f, target, cutout);
@@ -533,6 +615,7 @@ int dotr_practice_actor_frame_capture(dotr_practice_actor_frame_t *frame,
         .frame = frame, .view = view, .work = work, .scene_fog = scene_fog,
         .opaque = *opaque, .cutout = *cutout, .sorted = *sorted, .coverage = coverage, .medium = medium,
     };
+    work->shot.model = NULL;
     frame->sampled[0]=frame->sampled[1]=NULL;
     frame->captured = true;
     const int result = dotr_duel_capture_units(capture_unit, &capture);

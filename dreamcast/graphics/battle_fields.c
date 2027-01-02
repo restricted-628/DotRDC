@@ -16,7 +16,9 @@ typedef struct {
 } battle_plan_t;
 typedef struct { unsigned first, count, banks; } battle_group_t;
 #include <battle_fields.inc>
+#include <battle_surfaces.inc>
 #define COUNT(a) (sizeof(a)/sizeof(*(a)))
+_Static_assert(COUNT(arena_spans) == 75 && COUNT(arena_runs) <= UINT16_MAX, "arena schedules");
 _Static_assert(COUNT(stages) == 10, "battle catalogue");
 #ifdef DOTR_MAP_PLAN_FIRST
 _Static_assert(DOTR_STONE_PLAN_FIRST == 75 &&
@@ -54,6 +56,7 @@ typedef struct dotr_battle_fields_state {
     int failure;
     bool closing, cancel, acquired, published;
     unsigned first_slot, count, banks, plan_base;
+    dotr_battle_contacts_t contacts;
     field_model_t models[];
 } field_t;
 
@@ -240,8 +243,16 @@ static int bind_model(field_t *s, const battle_plan_t *p) {
     base.gen.fog_type = PVR_FOG_VERTEX;
     base.gen.specular = true;
     base.txr.env = PVR_TXRENV_MODULATE;
-    return dotr_battle_field_bind(&m->draw, &m->asset, &base, m->headers, m->materials,
-                                   p->strips, capacity);
+    rc = dotr_battle_field_bind(&m->draw, &m->asset, &base, m->headers, m->materials,
+                                p->strips, capacity);
+    if(rc) return rc;
+    const size_t index = p - plans;
+    /* Campaign maps share this loader but have no arena schedule. */
+    if(index < COUNT(arena_spans)) {
+        m->draw.field_runs = arena_runs + arena_spans[index].first;
+        m->draw.field_run_count = arena_spans[index].count;
+    }
+    return 0;
 }
 
 static int progress(field_t *s) {
@@ -368,6 +379,15 @@ int dotr_battle_fields_acquire(dotr_battle_fields_t *owner, uint32_t medium,
     return -ENOSPC;
 }
 
+dotr_battle_contacts_t *dotr_battle_contacts(dotr_battle_fields_t *owner, uint32_t lease) {
+    field_t *s = owner ? owner->state : NULL;
+    if(!s || !lease || s->closing || !s->published || s->first_slot != DOTR_BATTLE_FIRST ||
+       (s->stage != 3 && s->stage != 7)) return NULL;
+    for(unsigned i=0; i<COUNT(s->leases); ++i)
+        if(s->leases[i] == lease) return &s->contacts;
+    return NULL;
+}
+
 int dotr_battle_fields_scene(const dotr_battle_fields_t *owner, uint32_t lease,
                             dotr_scene_models_t *out) {
     extern int battleLoadedStage;
@@ -378,6 +398,7 @@ int dotr_battle_fields_scene(const dotr_battle_fields_t *owner, uint32_t lease,
     for(unsigned i=0; i<COUNT(s->leases); ++i) {
         if(s->leases[i] != lease) continue;
         dotr_scene_models_t scene = {0};
+        scene.arena = arena_surfaces[s->stage];
         for(unsigned j=0; j<DOTR_BATTLE_COUNT; ++j) {
             int number = j >= s->model ? 999 : plans[j ? stages[s->stage].first+j-1 : 0].number;
             if(SzModel_GetModelNo(7+j) != number) return -ESTALE;
@@ -462,6 +483,7 @@ int dotr_battle_fields_close(dotr_battle_fields_t *owner) {
         rc = dotr_szmodel_retire_battle(s);
         if(rc) return rc;
     }
+    if(s->contacts.surface.vram) pvr_txr_surface_release(&s->contacts.surface);
     for(unsigned i = 0; i < s->count; ++i) {
         free(s->models[i].cache);
         free(s->models[i].headers);

@@ -441,7 +441,8 @@ def run():
             if args.practice_effect_assets:
                 flags.append("-DDOTR_DREAMCAST_CAMPAIGN_STARTER")
         if args.campaign_opening_assets and path.as_posix() in (
-                "src/core/main.c", "src/system/szfile.c", "src/battle/szbattle.c"):
+                "src/core/main.c", "src/system/szfile.c", "src/battle/szbattle.c",
+                "src/battle/szmodel.c", "src/duel/szduel_act.c"):
             flags.append("-DDOTR_DATA_AFS")
             if native_textures and args.sfx_banks and not args.partial_audio and path.as_posix()=="src/system/szfile.c":
                 flags.append("-DDOTR_NATIVE_PATHS")

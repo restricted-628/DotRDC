@@ -155,10 +155,25 @@ static inline unsigned outside(const dotr_model_vertex_t *p, float viewport_y) {
     return (x < 0) | ((x > 640) << 1) | ((y < 0) << 2) | ((y > 480) << 3);
 }
 
-static bool offscreen(const dotr_model_vertex_t *v, const uint16_t *index, float viewport_y) {
-    unsigned mask = outside(&v[index[0]], viewport_y);
-    if(mask) mask &= outside(&v[index[1]], viewport_y);
-    return mask && (mask & outside(&v[index[2]], viewport_y));
+/* Walk from either end of an accepted run. Adjacent triangles share
+ * two indices. Classify each new corner once and stop as soon as the
+ * shared edge alone rules out a common rejection plane. */
+static inline size_t trim_end(const dotr_model_vertex_t *vertices, const uint16_t *index,
+                              int step, size_t limit, float viewport_y) {
+    unsigned a = outside(vertices + *index, viewport_y);
+    if(!a) return 0;
+    index += step;
+    unsigned b = outside(vertices + *index, viewport_y);
+    size_t skipped = 0;
+    while((a & b) && skipped < limit) {
+        index += step;
+        unsigned c = outside(vertices + *index, viewport_y);
+        if(!(a & b & c)) break;
+        ++skipped;
+        a = b;
+        b = c;
+    }
+    return skipped;
 }
 
 /* Authored MODULATE uses 128 for unity, PVR uses 255. Double the
@@ -287,10 +302,10 @@ static inline __attribute__((always_inline)) int emit_lists(const dotr_retained_
             if(mixed && mixed->trim_display) {
                 /* Never split a run or increase its packet count. The
                  * existing odd-start correction preserves source winding. */
-                while(end - begin >= 3 && offscreen(vertices, indices + begin, viewport_y))
-                    ++begin;
-                while(end - begin > 3 && offscreen(vertices, indices + end - 3, viewport_y))
-                    --end;
+                if(end - begin >= 3)
+                    begin += trim_end(vertices, indices + begin, 1, end - begin - 2, viewport_y);
+                if(end - begin > 3)
+                    end -= trim_end(vertices, indices + end - 1, -1, end - begin - 3, viewport_y);
             }
             if(end - begin >= 3) {
                 /* Beginning at an odd source corner needs one degenerate
@@ -481,20 +496,31 @@ static void shift_prefix(dotr_field_packet_buffer_t *span, size_t distance) {
  * Keep independent active headers across interleaved PVR lists. */
 static int emit_whole_actor(const dotr_actor_geometry_t *actor,
         const dotr_model_vertex_t *vertices, const pvr_poly_hdr_t *const *materials,
-        float viewport_y, uint32_t tint, dotr_field_packet_buffer_t *opaque,
+        float viewport_y, uint32_t tint, bool trim, dotr_field_packet_buffer_t *opaque,
         dotr_field_packet_buffer_t *cutout, dotr_field_packet_buffer_t *sorted) {
     field_writer_t writers[3] = {{.buffer = *opaque}, {.buffer = *cutout}, {.buffer = *sorted}};
     for(size_t i = 0; i < actor->strip_count; ++i) {
         const dotr_actor_strip_t *strip = actor->strips + i;
-        const unsigned count = strip->count;
+        size_t first = strip->first, count = strip->count, parity = 0;
         if(count < 3)
             continue;
+        if(trim) {
+            const uint16_t *start = actor->indices + first;
+            const size_t skip = trim_end(vertices, start, 1, count - 2, viewport_y);
+            count -= skip;
+            if(count < 3) continue;
+            first += skip;
+            parity = skip & 1u;
+            if(count > 3)
+                count -= trim_end(vertices, actor->indices + first + count - 1,
+                                  -1, count - 3, viewport_y);
+        }
         const pvr_poly_hdr_t *header = materials[i];
         const bool blend = header->m0.list_type == PVR_LIST_TR_POLY;
         field_writer_t *writer = writers + (blend ? 2 : header->m0.list_type == PVR_LIST_PT_POLY);
         dotr_field_packet_buffer_t *buffer = &writer->buffer;
         const bool change = writer->active != header;
-        const size_t bytes = (count + change) * sizeof(pvr_vertex_t);
+        const size_t bytes = (count + parity + change) * sizeof(pvr_vertex_t);
         if(bytes > buffer->capacity - buffer->bytes)
             return -ENOSPC;
         uint8_t *dst = (uint8_t *)buffer->packets + buffer->bytes;
@@ -509,11 +535,11 @@ static int emit_whole_actor(const dotr_actor_geometry_t *actor,
         }
         const uint32_t color = strip->alpha_rgb;
         const uint32_t offset = tint ? add_rgb(color, tint) : color;
-        const uint16_t *indices = actor->indices + strip->first;
-        const dotr_actor_uv_t *uv = actor->uv + strip->first;
+        const uint16_t *indices = actor->indices + first;
+        const dotr_actor_uv_t *uv = actor->uv + first;
         pvr_vertex_t *out = (void *)dst;
         if(!blend) {
-            pack_actor_run(NULL, out, actor, vertices, strip->first, count, 0, viewport_y, offset);
+            pack_actor_run(NULL, out, actor, vertices, first, count, parity, viewport_y, offset);
             continue;
         }
         for(unsigned j = 0; j < count; ++j) {
@@ -591,9 +617,10 @@ int dotr_retained_field_emit_actor(const dotr_retained_field_mesh_t *mesh,
         }
     }
     if(whole && mesh->actor && !mesh->actor->offsets && !mixed->sheets[0].end &&
-       !mixed->program && !mixed->trim_display && !mixed->invert)
+       !mixed->program && !mixed->invert &&
+       (!mixed->trim_display || (!full->blend && !full->cutout)))
         return emit_whole_actor(mesh->actor, vertices, materials, viewport_y, mixed->additive,
-                                opaque, cutout, sorted);
+                                mixed->trim_display, opaque, cutout, sorted);
     return emit_lists(mesh, vertices, visible, whole, materials, viewport_y,
                       opaque, cutout, sorted, mixed, false, false, NULL, NULL);
 }

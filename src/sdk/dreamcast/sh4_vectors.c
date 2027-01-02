@@ -246,12 +246,25 @@ void transform_batch_words(void *out, const void *matrix, const void *src, int c
 }
 #endif
 
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+/* GCC 16 at -Os calls memcpy to pass the aligned point by value. */
+__attribute__((optimize("O2")))
+#endif
 void dotr_geom_transform_points(void *out, const void *matrix, const void *src, int count)
 {
     if (count <= 0)
         return;
 #ifdef DOTR_DC_SHZ_GEOMETRY
     if (count == 1) {
+        /* Single particle anchors often have only three readable lanes.
+         * Use FIPR directly when aligned, leaving the active XMTRX intact. */
+        if (!((uintptr_t)matrix & (_Alignof(shz_mat4x4_t) - 1u)) &&
+            !((uintptr_t)src & (_Alignof(float) - 1u))) {
+            const dotr_float_word_t *xyz = src;
+            shz_vec4_t v = shz_vec4_init(xyz[0], xyz[1], xyz[2], 1.0f);
+            store_shz_vector(out, shz_mat4x4_transform_vec4((const shz_mat4x4_t *)matrix, v));
+            return;
+        }
         float point[4];
         __builtin_memcpy(point,src,3*sizeof(float));
         point[3] = 1.0f;

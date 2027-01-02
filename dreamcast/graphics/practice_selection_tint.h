@@ -15,7 +15,7 @@ typedef struct {
     uint8_t fog[3];
     bool snapshot, matte;
     uint8_t fade_alpha; /* nonzero only for a partially visible map leader */
-    uint8_t shift_x, shift_y; /* board-only resolve downsampling, not geometry */
+    uint8_t shift_x, shift_y; /* intermediate texture scale, independent of geometry */
     int failure;
 } dotr_practice_tint_t;
 
@@ -25,7 +25,7 @@ int dotr_practice_tint_mask(dotr_practice_tint_t *mask, const dotr_practice_tint
  * lifetime as the selected actor, without the additive pass. */
 int dotr_practice_tint_prepare_snapshot(dotr_practice_tint_t *tint,
     const dotr_field_packet_buffer_t *coverage, const uint8_t fog[4],
-    void *color_packets, size_t capacity);
+    void *color_packets, size_t capacity, bool compact);
 
 /* Replay the selected opaque tile's projected strips as an additive,
  * depth-equal color layer. No RTT, scratch allocation or depth writes. */

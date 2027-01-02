@@ -30,6 +30,9 @@ typedef struct {
     const pvr_poly_hdr_t *animated_cells;
     /* Nonzero only for an admitted single-joint Compact surface. */
     uint16_t rigid_joint;
+    /* Cooked Compact runs for battle scenery, in original vertex order. */
+    uint16_t field_run_count;
+    const retained_skin_run_t *field_runs;
     const dotr_actor_geometry_t *board_lod;
 } dotr_practice_model_draw_t;
 
@@ -55,6 +58,7 @@ typedef struct {
     uint16_t idle_reach;
     size_t (*coordinate_nodes)(int, size_t);
     const uint8_t *shade_back;
+    const dotr_surface_groups_t *surface_groups;
     const int16_t *stone_box; /* Cooked joint-local xyz minima then maxima. */
     int (*publish_coordinates)(int, const dotr_model_pose_t *, size_t, const float *, const float *);
 } dotr_practice_model_state_t;
@@ -75,6 +79,14 @@ typedef struct {
         float basis[3][4], world[3][3], rgb[3][3], result[3][3];
         bool valid;
     } sun;
+    /* The battle effect callback can immediately request the last solid
+     * fighter again. Vertices and acceptance flags stay in project only
+     * until its next writer. The actor lease ends after this callback. */
+    struct {
+        const dotr_practice_model_draw_t *model;
+        dotr_retained_draw_inputs_t inputs;
+        dotr_practice_draw_view_t view;
+    } shot;
 } dotr_practice_model_work_t;
 
 /* Prepare opaque strips once per leased asset and chosen pass. The caller

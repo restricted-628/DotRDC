@@ -16,6 +16,7 @@ LEGACY = re.compile(
     r"snd_flycast_.*|kosdec_adx_compat_player_enable_flycast_pause|screenState|screenModes|frameSkipCounter|VifPacketArea|renderFrameState|tm2x_.*|kosdec_tm2x_.*)"
 )
 REQUIRED = {
+    "_dotr_battle_load_cameras", "_dotr_battle_camera", "_dotr_file_queue_actor_camera",
     "_pvr_wait_vblanks", "_dotr_native_game_flip", "_dotr_mat4_apply", "_pvr_init_multipass_routed",
     "_pvr_render_ticket_wait", "_pvr_txr_residency_reserve", "_pvr_txr_surface_yuv_upload_async",
     "_fs_iso9660_read_direct_async", "_fiber_service_executor_start", "_lz4_block_service_add",

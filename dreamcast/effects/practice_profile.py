@@ -191,6 +191,7 @@ c534 c536 c537 c541 c542 c543 c544 c546 c548 c555 c560 c600 c602 c610 c620 c621 
 # independent, and C610 must not silently lose its intact second card.
 C_TRAILS = frozenset("c536 c537 c541 c542 c543 c600".split())
 C_SCENE_WRITERS = {
+    "_dotr_c_scene_beam_row": {"c621"},
     "_dotr_c_scene_submit": C_SCENES - {"c610"},
     "_dotr_c_scene_bind": C_TRAILS,
     "_dotr_c_scene_pose": C_TRAILS,

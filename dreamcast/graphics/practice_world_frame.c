@@ -265,6 +265,9 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
     if(shot) {
         status=world_flare_begin(&flare,frame,buffers,sources->model_scratch);
         if(status) return refuse(frame,status);
+        /* The radial attack repeats one actor image ten times. Bound
+         * only that intermediate, keeping both full-size fighter draws. */
+        flare.source.compact = recipe == DOTR_POOL_RECIPE(0);
         if(flare.mesh && (status=dotr_battle_shot_bind(world_mesh_capture,&flare))) {
             dotr_flare_finish(&flare.capture,status);
             return refuse(frame,status);
@@ -283,6 +286,7 @@ int dotr_practice_world_frame_begin(dotr_practice_world_frame_t *frame,
                              frame->stage.spans, frame->stage.fog_rgba, anchors,
                              &frame->effect_palette, history, &frame->hud.media);
 #ifdef DOTR_BATTLE_FLARE_OWNER
+    sources->model_scratch->shot.model = NULL;
     if(flare.mesh) dotr_battle_shot_bind(NULL,NULL);
     if(frame->battle) dotr_battle_feedback_bind(NULL);
     if(shot) {

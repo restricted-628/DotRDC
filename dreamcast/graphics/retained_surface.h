@@ -20,7 +20,7 @@ typedef void (*dotr_surface_distort_t)(pvr_vertex_t *, const pvr_vertex_t *,
  * clipped faces, divisor per shared index, and UVs per corner (sky seam). */
 static inline void surface_write_run(pvr_vertex_t *dst, const pvr_vertex_t *base,
                                     const uint16_t *indices, dotr_model_vertex_t *vertices,
-                                    size_t count, size_t pad) {
+                                    size_t count, size_t pad, float viewport_y) {
     pvr_vertex_t *first = dst + pad;
     pvr_vertex_t *out = first;
     for(size_t i = 0; i < count; ++i, ++out) {
@@ -29,12 +29,18 @@ static inline void surface_write_run(pvr_vertex_t *dst, const pvr_vertex_t *base
             p->q = 1.0f / p->screen[2];
         out->flags = PVR_CMD_VERTEX;
         out->x = p->screen[0] * p->q;
-        out->y = p->screen[1] * p->q + 16.0f;
+        out->y = p->screen[1] * p->q + viewport_y;
         out->z = p->q;
         out->u = base[i].u;
         out->v = base[i].v;
-        const uint8_t *rgb = p->rgba;
-        out->argb = ((uint32_t)rgb[3]<<24) | (rgb[0]<<16) | (rgb[1]<<8) | rgb[2];
+        /* The SH-4 sees RGBA bytes as ABGR. Swap the two outer RGB
+         * lanes once per corner and keep the material alpha intact. */
+        _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0 &&
+                       _Alignof(dotr_model_vertex_t) >= 4, "aligned projected color");
+        uint32_t color;
+        __builtin_memcpy(&color, __builtin_assume_aligned(p->rgba, 4), sizeof(color));
+        uint32_t swap = (color ^ (color >> 16)) & 255u;
+        out->argb = color ^ swap ^ (swap << 16);
         out->oargb = (base[i].oargb & 0xffffffu) | ((255u-p->fog)<<24);
     }
     if(pad)
@@ -44,12 +50,17 @@ static inline void surface_write_run(pvr_vertex_t *dst, const pvr_vertex_t *base
 
 /* Reuse the projection acceptance storage as byte outcodes. The caller
  * must project again before reading accepted[] as bools. */
-static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
+static inline int dotr_surface_packets_at(const dotr_model_view_t *v,
         const dotr_practice_model_draw_t *model, retained_model_work_t *project,
         dotr_scene_model_frame_t *frame, bool horizontal_guard, unsigned mask_layers,
-        dotr_surface_distort_t distort, float seconds, size_t *mask_corners, float border) {
+        dotr_surface_distort_t distort, float seconds, size_t *mask_corners, float border, float viewport_y,
+        bool vertical_guard) {
     const bool mask = mask_layers != 0;
     const bool guard = horizontal_guard && !mask;
+    /* Arena views end at either the render target or the opaque letterbox.
+     * The PVR can crop moderate overhang. Still clip near/far crossings
+     * and large projections before division. Water masks keep all planes. */
+    const unsigned clip_bits = !guard ? 63u : vertical_guard ? 112u : 124u;
     const dotr_retained_field_mesh_t *mesh = &model->mesh;
     const pvr_chunk_model_cache_t *cache = mesh->cache;
     /* Projection already produced (X,Y,W). KOS interpolates before division. */
@@ -111,7 +122,7 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
                 out->active=header;
             }
             surface_write_run(out->dst+out->used,cache->vertices+strip->first_vertex,
-                              idx,project->vertices,n,0);
+                              idx,project->vertices,n,0,viewport_y);
             out->used+=n;
             continue;
         }
@@ -123,9 +134,16 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
                 a=codes[idx[j-2]];
                 b=codes[idx[j-1]];
                 c=codes[idx[j]];
+                /* Keep the shared edge while crossing rejected faces.
+                 * j stays relative to the original strip for parity. */
+                while(a & b & c & 63u) {
+                    if(++j == strip->vertex_count) break;
+                    a=b;
+                    b=c;
+                    c=codes[idx[j]];
+                }
+                if(j == strip->vertex_count) break;
             }
-            if(a&b&c&63u) { ++j; continue; }
-            const unsigned clip_bits=guard ? 124u : 63u;
             bool clip=((a|b|c)&clip_bits)!=0;
             size_t start=j-2, end=j+1;
             if(!any) end=strip->vertex_count;
@@ -134,7 +152,7 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
                  * only the next corner, even for runs grazing the guard. */
                 while(end<strip->vertex_count) {
                     const unsigned d=codes[idx[end]];
-                    if((d & clip_bits) || (b & c & d & 3u)) break;
+                    if((d & clip_bits) || (b & c & d & 15u)) break;
                     b=c;
                     c=d;
                     ++end;
@@ -150,7 +168,7 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
             pvr_vertex_t *dst=out->dst+out->used+new_header;
             if(!mask && !clip && list != PVR_LIST_TR_POLY) {
                 surface_write_run(dst,cache->vertices+strip->first_vertex+start,
-                                  idx+start,project->vertices,end-start,pad);
+                                  idx+start,project->vertices,end-start,pad,viewport_y);
             } else for(size_t n=0;n<count;++n) {
                 size_t corner=start+(n<pad?0:n-pad);
                 if(clip && (start&1) && n<2) corner=start+1-n;
@@ -173,7 +191,7 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
                     q.x*=q.z;
                     q.y*=q.z;
                     if(mask) { q.u+=q.x; q.v+=q.y; }
-                    q.y+=16.0f;
+                    q.y+=viewport_y;
                     dst[n]=q;
                 }
             }
@@ -195,7 +213,7 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
                  * projected edge, before the display inset. */
                 for(size_t n=0;n<count;++n) {
                     if(mask) { dst[n].u+=dst[n].x; dst[n].v+=dst[n].y; }
-                    dst[n].y+=16.0f;
+                    dst[n].y+=viewport_y;
                 }
             }
             if(count && new_header) {
@@ -212,6 +230,14 @@ static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
     }
     for(unsigned i=0;i<3;++i) spans[i]->bytes+=lists[i].used*sizeof(pvr_vertex_t);
     return 0;
+}
+
+static inline int dotr_surface_packets_in_view(const dotr_model_view_t *v,
+        const dotr_practice_model_draw_t *model, retained_model_work_t *project,
+        dotr_scene_model_frame_t *frame, bool horizontal_guard, unsigned mask_layers,
+        dotr_surface_distort_t distort, float seconds, size_t *mask_corners, float border) {
+    return dotr_surface_packets_at(v, model, project, frame, horizontal_guard, mask_layers,
+                                   distort, seconds, mask_corners, border, 16.0f, false);
 }
 
 static inline int dotr_surface_packets(const dotr_model_view_t *v,

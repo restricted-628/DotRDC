@@ -1718,6 +1718,11 @@ s32 SzDuel_Act(void) {
             func_001E4F00(field);
             func_001E5260(0, posA);
             func_001E5260(1, posB);
+#ifdef DOTR_DATA_AFS
+            /* Share the existing faded stage-load barrier with both attacks. */
+            if (dotr_practice_mode_active())
+                dotr_battle_load_cameras(DUEL_DUO(0x6C8)->id, DUEL_DUO(0x6CC)->id);
+#endif
             func_001F1070(DUEL_DUO(0x6C8)->model);
             func_001F1070(DUEL_DUO(0x6CC)->model);
             SzEffect_LoadModule(0, 0x26D, 0, NULL);
@@ -2063,6 +2068,9 @@ s32 SzDuel_Act(void) {
             func_001F4E50(0, 0x26D);
             func_001F7260(0);
             func_001FA810(0, -1);
+#ifdef DOTR_DATA_AFS
+            dotr_battle_release_cameras();
+#endif
             func_001F6C10(0);
             func_001F6CA0(0);
             func_001A86A0(0);

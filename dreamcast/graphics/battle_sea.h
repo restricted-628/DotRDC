@@ -20,12 +20,14 @@ typedef struct {
 
 /* Zero initialize. Capture once per game draw into exclusive, borrowed frame
  * storage; the caller's byte counts stay unchanged until finish. Supply
- * simulation time in seconds (held during pause). 1 requests one reflected
+ * simulation time in seconds (held during pause). Return the leased field's
+ * immutable surface table for the reflected camera. 1 requests one reflected
  * RGB565 render from sea->mirror; 0 needs no render. Discard on error. */
 int dotr_battle_sea_begin(dotr_battle_sea_t *sea, const dotr_battle_fields_t *owner,
                           uint32_t lease, dotr_practice_model_work_t *work,
                           const dotr_scene_model_frame_t *frame,
-                          dotr_sea_style_t style, float seconds);
+                          dotr_sea_style_t style, float seconds,
+                          const dotr_scene_surface_t **surfaces);
 
 /* Retry finish, never begin, while the exact producer is pending. Use the
  * full 640:448 view in the history's content rectangle, without scanout bars.

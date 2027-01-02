@@ -451,6 +451,8 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
                 subprocess.run([sys.executable, "-B", cooker, original_disc.resolve(strict=True),
                                 files["DATA/MODEL.AFS"], table, *options], cwd=root, check=True)
                 generated.extend((cooker, table))
+                if scene == "battle_fields":
+                    generated.append(dest / "battle_surfaces.inc")
             battle_pack = dest / "files/UI/BATPAL.PVR"
             disc["UI/BATPAL.PVR"] = digest(battle_pack)
             generated.extend((dest / "battle_palette.inc", battle_pack))
@@ -474,11 +476,11 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
             generated.extend((field_cooker, field_actors, dest / "actor_cues.inc",
                               Path("dreamcast/storage/tools/field_actor_pages.py"),
                               Path("dreamcast/graphics/tools/prepare_monster_events.py")))
-        camera = cook_stage_camera.cook(original_disc, dest)
+        camera = cook_stage_camera.cook(original_disc, dest, field_actors is not None)
         if disc.get(cook_stage_camera.PATH, cook_stage_camera.ARCHIVE) != cook_stage_camera.ARCHIVE:
             raise ValueError("conflicting battle camera input")
         files[cook_stage_camera.PATH] = camera
-        disc[cook_stage_camera.PATH] = cook_stage_camera.ARCHIVE
+        disc[cook_stage_camera.PATH] = digest(camera)
         generated.extend((Path("dreamcast/storage/tools/cook_stage_camera.py"),
                           Path("dreamcast/storage/tools/pack_data_afs.py"), camera))
         bindings, data_catalog = generate(root, dest, files, actor_plan=actor_plan, field_actors=field_actors,
@@ -653,7 +655,9 @@ def build(root, sdk, cc, dest, assets, direct, rose_assets, title_scene, sh4zam_
         # Hoist invariant draw choices out of the weighted skin loop.
         if path == Path("dreamcast/graphics/retained_model_draw.c"):
             select.append("-O3")
-        elif path in (Path("dreamcast/math/model_point.c"), Path("dreamcast/math/model_vertex.c")):
+        elif path in (Path("dreamcast/math/model_point.c"), Path("dreamcast/math/model_vertex.c"),
+                      Path("dreamcast/graphics/battle_sea.c"), Path("dreamcast/graphics/retained_field.c"),
+                      Path("dreamcast/graphics/scene_models.c"), Path("dreamcast/graphics/battle_pool.c")):
             select.append("-O2")
         if path.stem == "card_frame":
             select.append("-DDOTR_SAVE_SPIRAL_ATLAS")

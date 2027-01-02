@@ -33,12 +33,23 @@ typedef int (*dotr_scene_special_t)(void *context, const dotr_stage_draw_t *draw
                                     dotr_scene_model_frame_t *frame);
 
 typedef struct {
+    uint16_t count;
+    int16_t box[6];
+    const uint8_t *shade_back;
+    const dotr_surface_groups_t *surface_groups;
+} dotr_scene_surface_t;
+
+typedef struct {
     const dotr_practice_model_draw_t *slots[84];
+    const dotr_scene_surface_t *arena; /* Indexed by slot for the matching field only. */
     dotr_practice_model_work_t *work;
     dotr_scene_special_t special;
     uint32_t surface_slots; /* Route selected large stage surfaces to special. */
     void *context;
 } dotr_scene_models_t;
+
+/* Main and mirror cameras share only immutable, joint-local data. */
+int dotr_scene_bind_surface(dotr_practice_model_state_t *state, const dotr_scene_surface_t *mesh);
 
 /* Append a prepared slot to a private scene under construction. Discard
  * the scene on failure. Display uses 16 lines of inset; a reflection uses 0. */

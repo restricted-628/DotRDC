@@ -38,7 +38,7 @@ bool dotr_model_point_light_in_range(const dotr_model_point_light_t *light,
     return shz_vec3_magnitude(delta) <= light->far_distance + radius;
 }
 
-static shz_vec3_t point_color(const dotr_model_point_light_t *light, shz_vec4_t position,
+static inline __attribute__((always_inline)) shz_vec3_t point_color(const dotr_model_point_light_t *light, shz_vec4_t position,
                                shz_vec3_t normal)
 {
     const float *p = light->view_position;
@@ -51,6 +51,10 @@ static shz_vec3_t point_color(const dotr_model_point_light_t *light, shz_vec4_t 
     const float q = shz_inv_sqrtf_fsrra(squared);
     const float distance = squared * q;
     const float falloff = shz_fmaxf(0.0f, light->attenuation_offset - light->attenuation_slope * distance);
+    /* Outside the light's reach every channel is zero, including
+     * subtractive lights. Keep the existing attenuation rounding. */
+    if (falloff == 0.0f)
+        return shz_vec3_fill(0.0f);
     const shz_vec3_t rgb = shz_vec3_init(light->rgb[0], light->rgb[1], light->rgb[2]);
     const shz_vec3_t direction = shz_vec3_minv(shz_vec3_scale(delta, q), shz_vec3_fill(1.0f));
     /* Keep the sign through multiplication for subtractive lights. */
@@ -83,8 +87,9 @@ static inline __attribute__((always_inline)) bool finish_point(
     const shz_vec3_t point = point_color(&method->light, position, normal);
     const bool separate = weighted || method->clipped;
     const float q = method->homogeneous ? 1.0f : 1.0f / projected.w;
-    dotr_model_fog_t fog = method->fog;
-    fog.height_offset = fog.height_slope = 0.0f;
+    /* This path has depth fog only. Avoid a per-vertex structure copy
+     * and the height term, which is identically zero here. */
+    const float fog = method->fog.depth_offset - projected.w * method->fog.depth_slope;
     const dotr_model_vertex_t result = {
         .screen = {projected.x * q, projected.y * q, method->homogeneous ? projected.w : projected.z * q},
         .q = q,
@@ -92,7 +97,7 @@ static inline __attribute__((always_inline)) bool finish_point(
                  point_material_channel(directional.y, point.y, material, 1, separate),
                  point_material_channel(directional.z, point.z, material, 2, separate),
                  (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, material->alpha))},
-        .fog = dotr_model_fog_byte(&fog, projected.w, 0.0f),
+        .fog = (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f, fog)),
     };
     *vertex = result;
     return true;

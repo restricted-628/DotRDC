@@ -240,9 +240,9 @@ def generate(root, dest, files, *, actor_plan=None, field_actors=None, compact_s
             plans, used = [], set()
             headers = PLANS.get(name, ())
             if name == cook_stage_camera.PATH:
-                # A stage selects a complete CMOT by ordinal, never a slice.
-                if (count != 10 or file_bytes != 26624 or
-                        sha256(file.read_bytes()).hexdigest() != cook_stage_camera.ARCHIVE):
+                # Ten stages, then optionally one track pair per physical monster.
+                expected = {10: cook_stage_camera.ARCHIVE, 693: cook_stage_camera.BATTLE_ARCHIVE}
+                if sha256(file.read_bytes()).hexdigest() != expected.get(count):
                     raise ValueError("wrong stage camera archive")
                 used.update(range(count))
             if name == "DATA/MODEL.AFS":

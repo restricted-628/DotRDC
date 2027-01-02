@@ -333,7 +333,8 @@ void lSzView_CalcInterpCameraMotion(void *out, void *motion, s32 frame, f32 t) {
     var_a3 = 0;
     if (frame > 2) {
     var_a2 = 0;
-    var_t0 = frame;
+    /* The probe reads both the current key and its successor. */
+    var_t0 = frame - 1;
 loop_2:
     var_a3 = (s32)(var_a2 + var_t0) >> 1;
     if (var_a2 >= var_a3) {
@@ -406,7 +407,8 @@ f32 lSzView_CalcInterpCameraMotion1(u8 *channel, s32 frame, f32 t) {
     var_a3 = 0;
     if (frame > 2) {
     var_a2 = 0;
-    var_t0 = frame;
+    /* The probe reads both the current key and its successor. */
+    var_t0 = frame - 1;
 loop_2:
     var_a3 = (s32)(var_a2 + var_t0) >> 1;
     var_v0 = var_a3 * 8;

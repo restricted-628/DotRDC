@@ -4,7 +4,10 @@
 #include <string.h>
 
 enum { IDLE, CAPTURED, UNCERTAIN, SUBMITTED, PUBLISHED };
-enum { WIDTH = 320, HEIGHT = 224 };
+/* A 320-wide reflection required a 512-wide target. Keep the full
+ * vertical sample count and halve the allocation so attack textures
+ * can coexist with the mirror. Camera and UVs scale independently. */
+enum { WIDTH = 256, HEIGHT = 224, STORAGE_HEIGHT = 256 };
 #include "dreamcast/geom_transform.h"
 
 static int device_error(void) { return errno ? -errno : -EIO; }
@@ -37,7 +40,7 @@ static int reflected_camera(dotr_battle_sea_t *sea) {
 }
 
 static int subjects(dotr_sea_pass_t *pass, const dotr_practice_model_draw_t *const actors[2],
-                    dotr_practice_model_work_t *work) {
+                    dotr_practice_model_work_t *work, const dotr_scene_surface_t *arena) {
     dotr_battle_sea_t *sea = &pass->sea;
     const dotr_battle_mirror_t *m = &sea->mirror;
     if(m->count < 3 || m->count > 5 || m->slots[0] != 15 ||
@@ -60,6 +63,7 @@ static int subjects(dotr_sea_pass_t *pass, const dotr_practice_model_draw_t *con
                 if(actors[j] && actors[j]->asset && actors[j]->asset->slot == slot)
                     model = actors[j];
             alpha = m->actor_alpha[i-1];
+            if(!alpha) continue;
         }
         if(!model || !model->asset || model->asset->slot != slot) return -ESTALE;
         dotr_retained_draw_inputs_t input;
@@ -68,6 +72,19 @@ static int subjects(dotr_sea_pass_t *pass, const dotr_practice_model_draw_t *con
         dotr_practice_model_state_t state;
         rc = dotr_practice_model_prepare(&state, model, &sea->camera, work, &input);
         if(rc) return rc;
+        /* A reflection target has a single PVR fog colour. The defeat
+         * animation fades each actor independently. Keep the per-actor
+         * material gain and fog distances, but share the first visible
+         * fogged subject's colour for this pass. */
+        dotr_practice_light_state_t *fog = &state.lighting.light;
+        if(pass->reflected.has_fog && (fog->depth_fog || fog->height_fog))
+            memcpy(fog->fog_rgba, pass->reflected.fog_rgba, sizeof fog->fog_rgba);
+        /* The ship and ring cross the reflected near plane. Keep XYZW
+         * until clipping, just as for the same geometry in the main view. */
+        if(model == sea->ring || model == sea->ship) {
+            rc = dotr_scene_bind_surface(&state, &arena[slot]);
+            if(rc) return rc;
+        }
         rc = dotr_scene_append_prepared(&pass->reflected, &state, &sea->camera, work, NULL, NULL, 0);
         if(rc) return rc;
     }
@@ -94,12 +111,13 @@ int dotr_sea_record(dotr_sea_pass_t *pass, const dotr_battle_fields_t *owner,
     const dotr_scene_model_frame_t *scratch, dotr_sea_style_t style, float seconds) {
     if(!pass || !disjoint(display, scratch)) return -EINVAL;
     if(pass->phase != IDLE) return -EBUSY;
-    int rc = dotr_battle_sea_begin(&pass->sea, owner, lease, work, display, style, seconds);
+    const dotr_scene_surface_t *arena;
+    int rc = dotr_battle_sea_begin(&pass->sea, owner, lease, work, display, style, seconds, &arena);
     if(rc < 0) return rc;
     if(rc) {
         pass->reflected = *scratch;
         pass->reflected.has_fog = false;
-        rc = subjects(pass, actors, work);
+        rc = subjects(pass, actors, work, arena);
         if(rc) {
             pass->sea.ready = false;
             return rc;
@@ -119,7 +137,7 @@ static int complete(const pvr_render_ticket_t *ticket) {
 static int allocate(dotr_sea_pass_t *pass) {
     if(pass->surface.vram) return 0;
     if(pass->generation == UINT64_MAX) return -EOVERFLOW;
-    if(pvr_txr_surface_alloc(&pass->surface, 512, 256, PVR_TXR_SURFACE_RGB565,
+    if(pvr_txr_surface_alloc(&pass->surface, WIDTH, STORAGE_HEIGHT, PVR_TXR_SURFACE_RGB565,
                              PVR_TXR_SURFACE_LINEAR, false) < 0) return device_error();
     if(sh4der_kos_image_bind(&pass->image, &pass->surface, WIDTH, HEIGHT,
                               PVR_FILTER_NEAREST, false, true) < 0 ||

@@ -116,16 +116,19 @@ typedef struct {
     bool ready;
 } dotr_surface_summary_t;
 
-/* Side guard is only for the full-width stone scene. Preserve exact plane
- * bits for trivial rejection and the large-overhang bit for clipping. */
+/* Preserve exact plane bits for trivial rejection. Bit 6 also forces
+ * software clipping beyond one viewport of overhang in either axis. */
 static inline unsigned dotr_surface_code(const float p[3], const dotr_surface_planes_t *f,
                                          bool guard) {
     const float right = p[2] * f->right;
     unsigned code = (p[0]<0) | (p[0]>right)<<1 |
                     (p[1]<0)<<2 | (p[1]>p[2]*f->bottom)<<3 |
                     (p[2]<f->near_w)<<4 | (p[2]>f->far_w)<<5;
-    if(guard && (code & 3u) && (p[0] < -right || p[0] > 2*f->right*p[2]))
-        code |= 64u;
+    if(guard && (code & 15u)) {
+        const float bottom = p[2] * f->bottom;
+        if(p[0] < -right || p[0] > 2*right || p[1] < -bottom || p[1] > 2*bottom)
+            code |= 64u;
+    }
     return code;
 }
 
@@ -134,18 +137,29 @@ static inline unsigned dotr_surface_code(const float p[3], const dotr_surface_pl
 int dotr_model_surface_box(const dotr_model_joint_t *joint, const int16_t box[6],
                            const dotr_surface_planes_t *planes);
 
+/* Each box encloses every face touching any row assigned to it. */
+typedef struct {
+    const uint16_t *position_back;
+    const int16_t (*boxes)[6];
+    const uint8_t *ids;
+    unsigned count;
+} dotr_surface_groups_t;
+
 /* Admitted homogeneous surface with one common joint. The first sample
  * uses the register-local transform, the remaining samples share XMTRX.
  * Only a caller restoring XMTRX on every scene exit may opt out of local save.
  * shade_back is NULL or a cooked distance per row (0 = shade directly,
- * otherwise an earlier identical normal/material in this same draw). */
+ * otherwise an earlier identical normal/material in this same draw).
+ * position_back similarly identifies identical joint-local XYZ within
+ * the FTRV span. Its matches are independent of material and UV seams. */
 bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
                               const dotr_model_joint_t *joint,
                               const dotr_model_rigid_row_t *rows, size_t count,
                               const dotr_model_material_t *materials,
                               dotr_model_vertex_t *vertices, bool scene_saves_xmtrx,
                               const dotr_surface_planes_t *planes, unsigned char *codes,
-                              dotr_surface_summary_t *summary, const uint8_t *shade_back);
+                              dotr_surface_summary_t *summary, const uint8_t *shade_back,
+                              const dotr_surface_groups_t *groups);
 
 void dotr_model_point_span(const dotr_model_point_t *method,
                            const dotr_model_point_joint_t *joint,

@@ -141,7 +141,7 @@ static inline __attribute__((always_inline)) bool accumulate_vertex(
     return true;
 }
 
-static inline __attribute__((always_inline)) bool neutral_pair(
+static inline __attribute__((always_inline)) bool directional_pair(
         const dotr_model_nonpoint_t *method, const dotr_model_joint_t *joints,
         size_t joint_count, const dotr_model_influence_t *influences,
         const dotr_model_material_t *material, dotr_model_vertex_t *vertex, bool no_fog)
@@ -159,8 +159,16 @@ static inline __attribute__((always_inline)) bool neutral_pair(
     p = shz_vec4_add(p, shz_vec4_scale(pb, wb));
     if (!finish_position(method, p, vertex, false, true, no_fog))
         return false;
-    const float light = neutral_light(ja, a->normal) * wa + neutral_light(jb, b->normal) * wb;
-    shade_neutral(vertex, light, material);
+    if (method->neutral_rgb) {
+        const float light = neutral_light(ja, a->normal) * wa + neutral_light(jb, b->normal) * wb;
+        shade_neutral(vertex, light, material);
+    } else {
+        /* Keep the influence order and defer all RGB work until projection succeeds. */
+        shz_vec3_t light = shz_vec3_add(shz_vec3_fill(0.0f),
+                shz_vec3_scale(direct_rgb(ja->normal_rgb, a->normal), wa));
+        light = shz_vec3_add(light, shz_vec3_scale(direct_rgb(jb->normal_rgb, b->normal), wb));
+        shade_vertex(vertex, light, material);
+    }
     return true;
 }
 
@@ -175,9 +183,9 @@ bool dotr_model_nonpoint_vertex(const dotr_model_nonpoint_t *method,
 
     /* Common packed actor pair. Project both joints before lighting so
      * the FIPR transforms need no live RGB accumulators or XMTRX swap. */
-    if (count == 2 && method->neutral_rgb && !method->clipped && !method->height_fog &&
+    if (count == 2 && !method->clipped && !method->height_fog &&
         !method->homogeneous && !method->joint_in_xmtrx) {
-        return neutral_pair(method, joints, joint_count, influences, material, vertex, false);
+        return directional_pair(method, joints, joint_count, influences, material, vertex, false);
     }
 
     if (method->neutral_rgb)
@@ -202,14 +210,15 @@ void dotr_model_weighted_span(const dotr_model_nonpoint_t *method,
 {
     /* Keep the two-joint projection in the loop. A multi-joint correction
      * can occur anywhere in the run and retains the scalar influence order. */
-    const bool pairs = method->neutral_rgb && !method->clipped && !method->height_fog &&
-                       !method->homogeneous && !method->joint_in_xmtrx && constant_fog(method);
+    const bool pairs = !method->clipped && !method->height_fog &&
+                       !method->homogeneous && !method->joint_in_xmtrx;
+    const bool no_fog = constant_fog(method);
     for (size_t i = 0; i < count; ++i) {
         const dotr_packed_skin_row_t *row = (const void *)cursor;
         const dotr_model_material_t *material = &materials[row->material];
         if (pairs && row->count == 2)
-            accepted[i] = neutral_pair(method, joints, joint_count, row->influences, material,
-                                       vertices + i, true);
+            accepted[i] = directional_pair(method, joints, joint_count, row->influences, material,
+                                           vertices + i, no_fog);
         else
             accepted[i] = dotr_model_nonpoint_vertex(method, joints, joint_count, row->influences,
                                                        row->count, true, material, vertices + i);
@@ -305,14 +314,84 @@ int dotr_model_surface_box(const dotr_model_joint_t *joint, const int16_t box[6]
     return common ? -1 : inside;
 }
 
+/* For a plane in model space the maximum over an AABB occurs at the
+ * endpoint selected by each coefficient's sign. Select once per mesh.
+ * This keeps the group test independent of the caller's live XMTRX. */
+typedef struct {
+    shz_vec4_t plane;
+    float slack;
+    unsigned char x, y, z;
+} surface_support_t;
+
+static inline float surface_maximum(const surface_support_t *s, const int16_t *box)
+{
+    shz_vec4_t v = shz_vec4_init(box[s->x], box[s->y], box[s->z], 1.0f);
+    const shz_vec4_t c = s->plane;
+    return shz_fipr(c.x, c.y, c.z, c.w, v.x, v.y, v.z, v.w) + s->slack;
+}
+
+static unsigned surface_hidden_groups(const dotr_model_joint_t *joint,
+                                       const dotr_surface_planes_t *p,
+                                       const dotr_surface_groups_t *groups,
+                                       uint8_t *outside)
+{
+    /* W, -W, X, right*W-X, Y, bottom*W-Y. Budget for rounding in
+     * both transforms, including cancellation in the two differences.
+     * Coordinates in the compact skin are signed 16-bit. */
+    surface_support_t test[6];
+    for(unsigned k = 0; k < 6; ++k) {
+        float c[4], magnitude = 0;
+        for(unsigned i = 0; i < 4; ++i) {
+            const float *m = joint->position[i];
+            float a = k < 2 ? m[3] : k < 4 ? m[0] : m[1];
+            float b = k == 3 ? p->right*m[3] : k == 5 ? p->bottom*m[3] : 0;
+            c[i] = k & 1 ? b-a : a;
+            magnitude += (shz_fabsf(a) + shz_fabsf(b)) * (i == 3 ? 1 : 32768);
+        }
+        test[k] = (surface_support_t){
+            shz_vec4_init(c[0],c[1],c[2],c[3]), magnitude * 0x1p-16f,
+            c[0] < 0 ? 0 : 3, c[1] < 0 ? 1 : 4, c[2] < 0 ? 2 : 5
+        };
+    }
+    unsigned hidden = 0;
+    for(unsigned g = 0; g < groups->count; ++g) {
+        const int16_t *box = groups->boxes[g];
+        float high = surface_maximum(test, box);
+        float low = -surface_maximum(test+1, box);
+        /* Expand by at least one pixel across the entire depth range.
+         * Ambiguous groups still use exact per-vertex clipping. */
+        float margin = shz_fmaxf(1.0f, shz_fmaxf(high, -low));
+        outside[g] = high < p->near_w-1 || low > p->far_w+1 ||
+                     surface_maximum(test+2, box) < -margin ||
+                     surface_maximum(test+3, box) < -margin ||
+                     surface_maximum(test+4, box) < -margin ||
+                     surface_maximum(test+5, box) < -margin;
+        hidden += outside[g];
+    }
+    return hidden;
+}
+
 bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
                               const dotr_model_joint_t *joint,
                               const dotr_model_rigid_row_t *rows, size_t count,
                               const dotr_model_material_t *materials,
                               dotr_model_vertex_t *vertices, bool scene_saves_xmtrx,
                               const dotr_surface_planes_t *planes, unsigned char *codes,
-                              dotr_surface_summary_t *summary, const uint8_t *shade_back)
+                              dotr_surface_summary_t *summary, const uint8_t *shade_back,
+                              const dotr_surface_groups_t *groups)
 {
+    const uint16_t *position_back = groups ? groups->position_back : NULL;
+    const uint8_t *ids = NULL;
+    uint8_t outside[128];
+    if(planes && codes && groups && groups->count && !method->clipped) {
+        if(groups->count > sizeof(outside)) return false;
+        unsigned hidden = surface_hidden_groups(joint, planes, groups, outside);
+        if(hidden == groups->count) {
+            *summary = (dotr_surface_summary_t){63, 63, true};
+            return true;
+        }
+        if(hidden) ids = groups->ids;
+    }
     unsigned any = 0, common = codes ? 63 : 0;
     const bool neutral = method->neutral_rgb;
     const bool projected = !method->clipped && !method->height_fog;
@@ -329,26 +408,46 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
 #endif
     for(size_t i = 0; i < count; ++i) {
         const dotr_model_influence_t *input = &rows[i].influence;
-        const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
-        /* Keep the same FIPR/FTRV split as the general skin loop. */
-        const shz_vec4_t position = skin_position(joint->position, point, i != 0);
-        /* The spinning camera changes every position. When projection is
-         * folded into the joint, W also gives the depth for distance fog. */
-        if(projected) {
-            vertices[i].screen[0] = position.x;
-            vertices[i].screen[1] = position.y;
-            vertices[i].screen[2] = position.w;
-            vertices[i].fog = clear ? 255 : (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f,
-                method->fog.depth_offset - position.w * method->fog.depth_slope));
-            vertices[i].q = planes ? 0.0f : 1.0f;
-        } else {
-            finish_position(method, position, vertices + i, true, false, false);
-            if(planes) vertices[i].q = 0; /* Strip pass computes reciprocal W on first use. */
+        /* Every incident triangle is outside one plane. Set all six
+         * rejection bits so its other corners (possibly also skipped)
+         * retain that shared plane. Bit 6 ends any open strip run.
+         * Bit 7 distinguishes skipped rows from real clip codes. */
+        if(ids && outside[ids[i]]) {
+            codes[i] = 255;
+            any |= 63;
+            continue;
         }
-        /* Only RGBA is position-independent. Never reuse depth, fog or
-         * clip codes, and never read color from another model or frame. */
+        /* Reuse a position only within this rigid draw. Seams may still
+         * have distinct normals, materials and UVs. Codes from an earlier
+         * vertex have already contributed to both clip reductions. */
+        unsigned previous = planes && position_back ? position_back[i] : 0;
+        if(previous && ids && codes[i-previous] == 255) previous = 0;
+        if(previous) {
+            const dotr_model_vertex_t *src = &vertices[i-previous];
+            __builtin_memcpy(vertices[i].screen, src->screen, sizeof src->screen);
+            vertices[i].fog = src->fog;
+            vertices[i].q = 0;
+            if(codes) codes[i] = codes[i-previous];
+        } else {
+            const shz_vec4_t point = shz_vec4_init(input->xyz[0], input->xyz[1], input->xyz[2], 1.0f);
+            /* Keep the same FIPR/FTRV split as the general skin loop. */
+            const shz_vec4_t position = skin_position(joint->position, point, i != 0);
+            /* The spinning camera changes every position. When projection is
+             * folded into the joint, W also gives the depth for distance fog. */
+            if(projected) {
+                vertices[i].screen[0] = position.x;
+                vertices[i].screen[1] = position.y;
+                vertices[i].screen[2] = position.w;
+                vertices[i].fog = clear ? 255 : (uint8_t)shz_fmaxf(0.0f, shz_fminf(255.0f,
+                    method->fog.depth_offset - position.w * method->fog.depth_slope));
+                vertices[i].q = planes ? 0.0f : 1.0f;
+            } else {
+                finish_position(method, position, vertices + i, true, false, false);
+                if(planes) vertices[i].q = 0; /* Strip pass computes reciprocal W on first use. */
+            }
+        }
         const unsigned back = shade_back ? shade_back[i] : 0;
-        if(back) {
+        if(back && !(ids && codes[i-back] == 255)) {
             /* Both colors are aligned inside the vertex, even though the
              * array element type alone would allow byte alignment. */
             _Static_assert(offsetof(dotr_model_vertex_t, rgba) % 4 == 0, "aligned color");
@@ -360,7 +459,7 @@ bool dotr_model_rigid_surface(const dotr_model_nonpoint_t *method,
         else
             shade_vertex(vertices + i, direct_rgb(joint->normal_rgb, input->normal),
                          &materials[rows[i].material]);
-        if(planes && codes) {
+        if(planes && codes && !previous) {
             const float *p = vertices[i].screen;
             unsigned code = dotr_surface_code(p, planes, true);
             codes[i] = code;

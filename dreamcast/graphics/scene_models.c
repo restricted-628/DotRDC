@@ -28,7 +28,9 @@ int dotr_scene_append_prepared(dotr_scene_model_frame_t *frame, dotr_practice_mo
          * corners of a strip leaves the black bed visible at its edges. */
         rc=dotr_practice_model_project(state,view,position,rotation,work);
         if(rc<=0) return rc;
-        rc=dotr_surface_packets(&view->view,model,&work->project,frame,false,0,NULL,0,NULL);
+        /* Reflection textures have no display letterbox offset. */
+        rc=dotr_surface_packets_at(&view->view,model,&work->project,frame,state->stone_surface,
+                                   0,NULL,0,NULL,0.f,viewport_y,state->stone_surface);
     } else if(model->list==PVR_LIST_TR_POLY) {
         if(model->packed || model->animated_cells) return -ENOTSUP;
         /* Alpha projection takes position separately but uses the prepared
@@ -66,6 +68,16 @@ int dotr_scene_append_prepared(dotr_scene_model_frame_t *frame, dotr_practice_mo
     return 0;
 }
 
+int dotr_scene_bind_surface(dotr_practice_model_state_t *state, const dotr_scene_surface_t *mesh) {
+    if(!mesh->count || mesh->count != state->model->mesh.projected_count) return -ESTALE;
+    state->homogeneous = true;
+    state->stone_surface = true;
+    state->stone_box = mesh->box;
+    state->shade_back = mesh->shade_back;
+    state->surface_groups = mesh->surface_groups;
+    return 0;
+}
+
 static int emit(scene_capture_t *scene,unsigned slot,const float *position,
                 const int *rotation,const float *scale,bool reuse,bool surface) {
     if(slot>=84) return -ERANGE;
@@ -84,6 +96,11 @@ static int emit(scene_capture_t *scene,unsigned slot,const float *position,
         scene->cached=reuse ? model : NULL;
     }
     state->homogeneous=surface;
+    state->stone_surface=false;
+    if(surface && scene->models->arena && slot>=7 && slot<20) {
+        int rc = dotr_scene_bind_surface(state, &scene->models->arena[slot]);
+        if(rc) return rc;
+    }
     return dotr_scene_append_prepared(&scene->frame,state,&scene->view,work,position,rotation,16.0f);
 }
 
@@ -119,7 +136,9 @@ static int battle_model(void *arg,const dotr_stage_draw_t *draw) {
     }
     /* Only the normal arena has a scale, constant for the entire batch.
      * Water subparts change motion frame even on consecutive calls. */
-    return emit(scene,draw->slot,draw->position,draw->rotation,draw->scale,draw->scale!=NULL,false);
+    const unsigned slot=draw->slot;
+    bool surface=scene->models->arena && slot<20 && scene->models->arena[slot].count;
+    return emit(scene,slot,draw->position,draw->rotation,draw->scale,draw->scale!=NULL,surface);
 }
 
 static int begin(scene_capture_t *scene,dotr_scene_model_frame_t *frame,

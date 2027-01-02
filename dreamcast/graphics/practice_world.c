@@ -75,12 +75,15 @@ static int prepare(int mode) {
         status = dotr_battle_pool_service(owner->sources.medium, needed);
         if(status) return status;
 #endif
-        /* Queue the immutable previous board before servicing the next
-         * actor set. A motion retry sees scratch_frame cleared and reuses
-         * the same preceding ticket. Keep arena RTT transitions serialized. */
+        /* Hand the previous packet spans to the TA before reusing scratch.
+         * Stay within one presentation owner. On retries the refreshed
+         * preceding ticket still gates RTT and palette writes, and the
+         * normal flip retains the texture leases until DISPLAYED. */
         if(owner->scratch_frame
 #ifdef DOTR_DREAMCAST_BATTLE_WORLD
-           && !arena.active && !owner->scratch_frame->battle
+           && ((!arena.active && !owner->scratch_frame->battle) ||
+               (arena.active && !arena.leaving && owner->scratch_frame->battle &&
+                owner->scratch_frame->battle->held.fields == &arena.fields))
 #endif
         ) {
             status = dotr_native_world_submit_ahead(owner->scratch_frame);

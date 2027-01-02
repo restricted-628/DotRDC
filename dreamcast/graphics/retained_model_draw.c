@@ -139,7 +139,8 @@ static int project_model(const retained_model_t *model, const retained_packed_mo
             if(!dotr_model_rigid_surface(&method.directional, joint,
                                      packed->skin, model->sample_count, packed->materials, work->vertices,
                                      instance->scene_saves_xmtrx, instance->stone_surface ? &planes : NULL,
-                                     box > 0 ? NULL : (unsigned char *)work->accepted, &work->surface, instance->shade_back))
+                                     box > 0 ? NULL : (unsigned char *)work->accepted, &work->surface,
+                                     instance->shade_back, instance->surface_groups))
                 return -EDOM;
             if(!work->surface.ready)
                 memset(work->accepted, 1, model->sample_count * sizeof(*work->accepted));

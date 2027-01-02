@@ -4,6 +4,9 @@
 #include <errno.h>
 #include <sh4zam/shz_scalar.h>
 #include <string.h>
+#include <sh4der/sh4dow_dc.h>
+#include <sh4der_kos_geometry.h>
+#include "dreamcast/model_placement.h"
 
 extern int SzModel_IsModelDisp(int);
 extern int8_t SzModel_GetModelType(int);
@@ -23,6 +26,7 @@ typedef struct {
     dotr_battle_shadow_t *pass;
     const dotr_battle_frame_t *held;
     dotr_practice_model_work_t *work;
+    dotr_battle_contacts_t *contacts;
 } capture_t;
 
 static int error(void) { return errno ? -errno : -EIO; }
@@ -172,6 +176,117 @@ static int receiver(dotr_field_packet_buffer_t *out, pvr_txr_surface_t *surface,
     return 0;
 }
 
+/* The checkerboard is flat. Follow the two lowest joint spheres from
+ * the first pose so a moving wing or weapon cannot steal a foot shadow. */
+static int contacts(capture_t *ctx, const dotr_stage_draw_t *draw,
+                    const dotr_practice_draw_view_t *view, dotr_scene_model_frame_t *frame,
+                    const dotr_practice_model_draw_t *model, const float light[4], int alpha) {
+    dotr_retained_draw_inputs_t input;
+    if(!dotr_szmodel_capture_retained_shot(draw->slot, &input, &model->source)) return -ENODATA;
+    dotr_practice_model_state_t st;
+    int rc = dotr_practice_model_prepare(&st, model, view, ctx->work, &input);
+    if(rc || st.lighting.suppress_base_draw) return rc;
+    _Alignas(16) static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    _Alignas(16) float basis[16];
+    dotr_model_to_view(basis, identity, &st.placement);
+    const dotr_practice_model_asset_t *asset = model->asset;
+    dotr_model_pose_t *pose = ctx->work->project.pose;
+    if(!model->spheres || asset->node_count > ctx->work->project.pose_capacity ||
+       !dotr_model_pose_build(pose, asset->skeleton, asset->node_count, basis, &st.motion, NULL))
+        return -EINVAL;
+
+    unsigned actor = model != ctx->held->actors[0];
+    const dotr_practice_actor_view_t *held = ctx->held->views[actor];
+    if(!held || !held->plan) return -ESTALE;
+    uint16_t *anchors = ctx->contacts->anchors[actor];
+    if(ctx->contacts->actor_id[actor] != held->plan->physical_id) {
+        ctx->contacts->actor_id[actor] = held->plan->physical_id;
+        anchors[0] = anchors[1] = 0;
+    }
+    bool choose = !anchors[0] && !anchors[1];
+    float feet[2][3] = {{0,1e9f,0},{0,1e9f,0}}, radius[2] = {0};
+    for(unsigned j=0; j < (choose ? asset->node_count : 2); ++j) {
+        unsigned i = choose ? j : anchors[j];
+        if(!i || i >= asset->node_count) continue;
+        const dotr_model_node_sphere_t *sphere = model->spheres + i;
+        if(sphere->radius <= 0 || (asset->skeleton[i].flags & 0x8000)) continue;
+        const float *m = pose[i].position_basis, *s = pose[i].cumulative_scale;
+        float p[3];
+        for(unsigned k=0; k<3; ++k)
+            p[k] = m[k]*s[0]*sphere->center[0] + m[k+4]*s[1]*sphere->center[1] +
+                   m[k+8]*s[2]*sphere->center[2] + m[k+12];
+        float r = sphere->radius * st.motion.translation_factor * shz_fmaxf(s[0], shz_fmaxf(s[1], s[2]));
+        unsigned side = choose ? (p[0]-basis[12])*basis[0] + (p[2]-basis[14])*basis[2] > 0 : j;
+        if(p[1]-r < feet[side][1]-radius[side]) {
+            memcpy(feet[side], p, sizeof p);
+            radius[side] = r;
+            anchors[side] = i;
+        }
+    }
+
+    const float up[] = {0,1,0}, floor[] = {0,draw->plane,0}, forward[] = {basis[8],0,basis[10]};
+    sh4dow_foot_params_t params;
+    sh4dow_foot_params_default(&params);
+    sh4dow_foot_params_scale(&params, 130);
+    params.lift = .20f;
+    params.fade_height = 85;
+    pvr_txr_surface_t *mask = &ctx->contacts->surface;
+    dotr_field_packet_buffer_t *out = &frame->ordered;
+    const pvr_frustum_t f = viewport(&view->view);
+    size_t before = out->bytes;
+    for(unsigned k=0; k<2; ++k) {
+        if(!radius[k]) continue;
+        feet[k][1] -= radius[k];
+        sh4dow_foot_t foot = {.away={-light[0],-light[1],-light[2]}};
+        sh4dow_foot_place(&foot, &params, feet[k], radius[k], forward, up);
+        _Alignas(32) pvr_vertex_t q[4];
+        int n = sh4der_kos_foot_vertices(&foot, &params, floor, up, up, forward, alpha*3/5, q, 4);
+        if(n < 0) return error();
+        if(!n) continue;
+        if(!mask->vram) {
+            _Alignas(32) static uint16_t tex[1024];
+            if(sh4der_kos_foot_alpha4444(tex, 1024, 32) < 0 ||
+               pvr_txr_surface_alloc(mask, 32, 32, PVR_TXR_SURFACE_ARGB4444,
+                                     PVR_TXR_SURFACE_LINEAR, false) < 0) return error();
+            if(pvr_txr_surface_upload(mask, tex, sizeof tex, PVR_TXR_TRANSFER_SQ) < 0) {
+                rc = error();
+                pvr_txr_surface_release(mask);
+                return rc;
+            }
+        }
+        if(out->bytes == before) {
+            if(out->capacity - out->bytes < 32) return -ENOSPC;
+            pvr_poly_cxt_t c;
+            pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, pvr_txr_surface_pvr_format(mask),
+                             32, 32, mask->vram, PVR_FILTER_BILINEAR);
+            c.gen.culling = PVR_CULLING_NONE;
+            c.gen.fog_type = PVR_FOG_DISABLE;
+            c.depth.write = PVR_DEPTHWRITE_DISABLE;
+            c.txr.env = PVR_TXRENV_MODULATEALPHA;
+            c.txr.uv_clamp = PVR_UVCLAMP_UV;
+            c.blend.src = PVR_BLEND_SRCALPHA;
+            c.blend.dst = PVR_BLEND_INVSRCALPHA;
+            pvr_poly_compile((void *)((uint8_t *)out->packets + out->bytes), &c);
+            out->bytes += 32;
+        }
+        for(unsigned i=0; i<4; ++i) {
+            _Alignas(16) float w[] = {q[i].x,q[i].y,q[i].z,1}, eye[4], screen[4];
+            RhGeom_MulMatrixVector(eye, (void *)view->world_to_view, w);
+            RhGeom_MulMatrixVector(screen, (void *)view->view.view_to_screen, eye);
+            q[i].x = screen[0];
+            q[i].y = screen[1];
+            q[i].z = screen[3];
+        }
+        for(unsigned i=0; i<2; ++i) {
+            _Alignas(32) pvr_vertex_t tri[] = {q[i],q[i+1],q[i+2]};
+            rc = triangle(out, &f, tri, 0, 16);
+            if(rc) return rc;
+        }
+    }
+    if(out->bytes == before+32) out->bytes = before;
+    return 0;
+}
+
 static int cast(void *data, const dotr_stage_draw_t *draw, const dotr_practice_draw_view_t *view,
                 dotr_scene_model_frame_t *frame) {
     capture_t *ctx = data;
@@ -181,6 +296,7 @@ static int cast(void *data, const dotr_stage_draw_t *draw, const dotr_practice_d
     if(pass->count >= 3) return -EOVERFLOW;
     const dotr_practice_model_draw_t *model = NULL;
     if(draw->slot == 7) {
+        if(ctx->contacts) return 0; /* The ring itself rests on the floor. */
         dotr_scene_models_t scene;
         int rc = dotr_battle_fields_scene(ctx->held->fields, ctx->held->lease, &scene);
         if(rc) return rc;
@@ -198,6 +314,7 @@ static int cast(void *data, const dotr_stage_draw_t *draw, const dotr_practice_d
     int alpha = SzModel_GetAlpha(draw->slot);
     if(alpha < 0 || alpha > 255) return -ERANGE;
     if(!alpha || light[1] <= 0) return 0;
+    if(ctx->contacts) return contacts(ctx, draw, view, frame, model, light, alpha);
     if(light[1] >= 1) {
         light[1] *= .999999f;
         light[2] = .000001f;
@@ -275,7 +392,7 @@ int dotr_battle_shadow_record(dotr_battle_shadow_t *pass, const dotr_battle_fram
             if(a < b+lists[j]->capacity && b < a+pass->mask[i].capacity) return -EINVAL;
         }
     }
-    capture_t ctx = {pass, held, work};
+    capture_t ctx = {pass, held, work, dotr_battle_contacts(held->fields, held->lease)};
     return dotr_battle_fields_capture(held->fields, held->lease, display, work, cast, &ctx);
 }
 

@@ -18,6 +18,7 @@ typedef struct {
     const dotr_practice_model_draw_t *model;
     dotr_practice_model_work_t *work;
     dotr_field_packet_buffer_t coverage, color;
+    bool compact;
 } dotr_practice_shot_source_t;
 
 /* dotr_model_shot_sink_t.record for a single opaque Compact model. */
